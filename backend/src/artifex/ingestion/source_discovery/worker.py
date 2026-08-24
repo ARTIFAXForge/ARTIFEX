@@ -376,7 +376,9 @@ class SourceDiscoveryWorker:
     ) -> dict[str, Any]:
         previous_checkpoint = checkpoint.checkpoint_json if checkpoint else {}
         state = initial_page_state(profile, previous_checkpoint)
-        seen_states: set[tuple[str, int, str | None]] = set()
+        seen_states: set[tuple[str, int, str | None, int]] = set()
+        seen_page_identities: set[tuple[str, ...]] = set()
+        seen_job_keys: set[str] = set()
         known_page_streak = 0
         previous_boundary = _optional_str(
             previous_checkpoint.get("last_boundary_job_key")
@@ -392,9 +394,12 @@ class SourceDiscoveryWorker:
         pages = 0
         items = 0
         invalid_items = 0
+        duplicate_items = 0
+        total_available: int | None = None
+        repeated_page = False
         maximum_pages = _maximum_pages(claim.run_type, profile)
         while state is not None and pages < maximum_pages:
-            state_key = (state.url, state.page_no, state.cursor_token)
+            state_key = (state.url, state.page_no, state.cursor_token, state.offset)
             if state_key in seen_states:
                 break
             seen_states.add(state_key)
@@ -403,6 +408,18 @@ class SourceDiscoveryWorker:
                 state,
                 allowed_domains=context.allowed_domains,
             )
+            if page.total_items is not None:
+                total_available = page.total_items
+            page_identity = tuple(
+                item.external_job_id or item.detail_url or item.api_resource_url or ""
+                for item in page.items
+            )
+            if page_identity and page_identity in seen_page_identities:
+                duplicate_items += len(page_identity)
+                repeated_page = True
+                break
+            if page_identity:
+                seen_page_identities.add(page_identity)
             observations: list[ObservedCandidate] = []
             for item in page.items:
                 try:
@@ -418,6 +435,10 @@ class SourceDiscoveryWorker:
                 except ValueError:
                     invalid_items += 1
                     continue
+                if identity.source_job_key in seen_job_keys:
+                    duplicate_items += 1
+                    continue
+                seen_job_keys.add(identity.source_job_key)
                 observations.append(
                     ObservedCandidate(
                         source_job_key=identity.source_job_key,
@@ -463,6 +484,7 @@ class SourceDiscoveryWorker:
                     "etag": page.response_etag,
                     "last_modified": page.response_last_modified,
                     "last_scanned_page": page.page_no,
+                    "last_scanned_offset": state.offset,
                     "last_head_job_keys": head_job_keys,
                     "last_boundary_job_key": (
                         head_job_keys[-1] if head_job_keys else previous_boundary
@@ -496,6 +518,11 @@ class SourceDiscoveryWorker:
             "pages": pages,
             "items": items,
             "invalid_items": invalid_items,
+            "duplicate_items": duplicate_items,
+            "repeated_page": repeated_page,
+            "total_available": total_available,
+            "page_size": profile.pagination.page_size,
+            "pagination_type": profile.pagination.type,
             "boundary_observed": boundary_observed,
             "maximum_pages": maximum_pages,
             "stopped_by_known_streak": (
@@ -610,7 +637,7 @@ class SourceDiscoveryWorker:
                         raw_text=raw_text,
                         url=source_url,
                         published_at=claim.date_posted,
-                    )
+                    ),
                 )
                 queued = await SourceDiscoveryRepository(
                     session
@@ -897,7 +924,7 @@ def _checkpoint_type(profile: EndpointProfile) -> str:
         return "sitemap"
     if profile.pagination.type == "cursor":
         return "cursor"
-    if profile.pagination.type in {"page_number", "next_link"}:
+    if profile.pagination.type in {"page_number", "offset", "next_link"}:
         return "page"
     return "none"
 

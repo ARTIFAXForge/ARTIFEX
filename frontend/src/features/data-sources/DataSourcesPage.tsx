@@ -184,12 +184,11 @@ function formatCrawlInterval(seconds: number | null | undefined): string {
 function runAcceptedMessage(
   source: DataSource,
   kind: SourceAction,
-  runId: string,
 ): Feedback {
   return {
     tone: 'notice',
     title: `${runTypeLabels[kind]}已排队`,
-    message: `数据源“${source.name}”的${runTypeLabels[kind]}任务已提交（运行 ID：${runId}），页面会自动更新执行状态。`,
+    message: `数据源“${source.name}”的${runTypeLabels[kind]}任务已提交，页面会自动更新执行状态。`,
   }
 }
 
@@ -263,7 +262,7 @@ export function DataSourcesPage({
       tone: dataSource.probe_run_id ? 'notice' : 'success',
       title: dataSource.probe_run_id ? '数据源已登记，探测已排队' : '登记完成',
       message: dataSource.probe_run_id
-        ? `数据源“${dataSource.name}”已登记，入口探测任务已提交（运行 ID：${dataSource.probe_run_id}）。`
+        ? `数据源“${dataSource.name}”已登记，入口探测任务已提交。`
         : `数据源“${dataSource.name}”已登记，可继续进入导入管理。`,
     })
     if (dataSource.probe_run_id) {
@@ -290,7 +289,7 @@ export function DataSourcesPage({
       tone: dataSource.probe_run_id ? 'notice' : 'success',
       title: dataSource.probe_run_id ? '数据源已更新，探测已排队' : '数据源已更新',
       message: dataSource.probe_run_id
-        ? `“${dataSource.name}”的采集配置已保存，入口探测任务已提交（运行 ID：${dataSource.probe_run_id}）。`
+        ? `“${dataSource.name}”的采集配置已保存，入口探测任务已提交。`
         : `“${dataSource.name}”的资料与采集开关已保存。`,
     })
     if (dataSource.probe_run_id) {
@@ -422,7 +421,7 @@ export function DataSourcesPage({
           status: accepted.status,
         },
       }))
-      setFeedback(runAcceptedMessage(source, kind, accepted.run_id))
+      setFeedback(runAcceptedMessage(source, kind))
     } catch (error: unknown) {
       setFeedback({
         tone: 'error',
@@ -533,7 +532,7 @@ export function DataSourcesPage({
       <ResourcePageHeader
         icon={Database}
         headingId="data-sources-heading"
-        eyebrow="Data registry"
+        eyebrow="数据管理"
         title="数据源"
         actions={
           canManage ? (
@@ -859,9 +858,9 @@ export function DataSourcesPage({
 
       {isCreateOpen && (
         <ResourceDrawer
-          eyebrow="New source"
+          eyebrow="新建数据源"
           title="登记数据源"
-          description="只保存真实来源信息；创建后即可作为岗位导入的父级资源。"
+          description="创建后可用于岗位导入。"
           className="rw-drawer--data-source"
           onClose={() => setIsCreateOpen(false)}
         >
@@ -872,9 +871,9 @@ export function DataSourcesPage({
       {editSource && (
         <ResourceDrawer
           key={editSource.source_id}
-          eyebrow="Edit source"
+          eyebrow="编辑数据源"
           title={`编辑 ${editSource.name}`}
-          description="可更新来源资料、自动采集开关和全部岗位入口；人工导入始终可用。"
+          description="可更新来源资料、自动岗位发现和岗位入口。"
           className="rw-drawer--data-source"
           onClose={() => setEditSource(null)}
         >
@@ -909,7 +908,6 @@ export function DataSourcesPage({
           <div className="data-source-lifecycle-confirm">
             <p>
               <strong>{lifecycleTarget.source.name}</strong>
-              <code>{lifecycleTarget.source.source_id}</code>
             </p>
             <p>
               具有其他来源的共享岗位不会被归档或删除，只会在删除时移除当前来源关联。

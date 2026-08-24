@@ -24,6 +24,7 @@ from artifex.evolution.capability_schema import (
     CapabilityEvolutionConfig,
     PostingObservation,
 )
+from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
 from artifex.evolution.web_supplement import (
     ParsedJobPage,
     SupplementWindow,
@@ -42,6 +43,7 @@ from artifex.models.evolution import CapabilityRetrievalStatus
 from artifex.ontology import normalize_ontology_name
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.role_capability_supplement import (
     RoleCapabilitySupplementRepository,
@@ -84,12 +86,14 @@ class RoleCapabilitySupplementWorker:
         cleaner: JobPostingCleaner,
         settings: Settings,
         *,
+        ecosystem_reviewer: EcosystemImpactReviewer | None = None,
         worker_id: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._web_search = web_search
         self._cleaner = cleaner
         self._settings = settings
+        self._ecosystem_reviewer = ecosystem_reviewer
         self._poll_interval = settings.role_capability_supplement_poll_interval_seconds
         self._lease_duration = timedelta(
             seconds=settings.role_capability_supplement_lease_seconds
@@ -847,8 +851,10 @@ class RoleCapabilitySupplementWorker:
                 await session.rollback()
                 raise
         baseline_count, current_count = await self._target_cohort_window_counts(claim)
-        minimum_sample = CapabilityEvolutionConfig().minimum_effective_sample_size
-        if baseline_count >= minimum_sample and current_count >= minimum_sample:
+        # Counts are diagnostic signals, not readiness gates.  Once the target
+        # extraction cohort exists in both windows, re-run the analysis and let
+        # temporal/statistical/evidence quality decide the result.
+        if baseline_count > 0 and current_count > 0:
             await self._reanalyze_and_complete(claim, included_count=included_count)
             return
         if not has_websearch:
@@ -872,6 +878,8 @@ class RoleCapabilitySupplementWorker:
                     role_repository,
                     session,
                     self._settings,
+                    ecosystem_repository=EcosystemTrendRepository(session),
+                    ecosystem_reviewer=self._ecosystem_reviewer,
                 ).analyze(
                     job_id=claim.job_id,
                     baseline_window=TimeWindow(

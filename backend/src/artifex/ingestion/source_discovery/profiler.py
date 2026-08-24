@@ -16,11 +16,14 @@ from artifex.ingestion.source_discovery.identity import validate_allowed_url
 from artifex.ingestion.source_discovery.parser import (
     CrawlParseError,
     CrawlExecutor,
+    DiscoveryPage,
+    RobotsDisallowedError,
     initial_page_state,
 )
 from artifex.ingestion.source_discovery.profiles import (
     CrawlProfileSpec,
     EndpointProfile,
+    JsonRequestProfile,
     LLMEndpointProfile,
 )
 from artifex.llm import StructuredLLMRuntime
@@ -55,7 +58,9 @@ _VOLATILE_QUERY_KEYS = frozenset(
 _JOB_IDENTITY_KEYS = frozenset(
     {
         "id",
+        "jobadid",
         "jobcode",
+        "jdid",
         "jobid",
         "openingid",
         "positionid",
@@ -70,6 +75,7 @@ _JOB_IDENTITY_KEYS = frozenset(
 _JOB_TITLE_KEYS = frozenset(
     {
         "jobname",
+        "jobadname",
         "jobtitle",
         "positionname",
         "positiontitle",
@@ -82,13 +88,43 @@ _JOB_TITLE_KEYS = frozenset(
 )
 _JOB_URL_KEYS = frozenset({"applyurl", "detailurl", "joburl", "postingurl", "url"})
 _JOB_LOCATION_KEYS = frozenset(
-    {"city", "cityname", "location", "locationname", "workplace"}
+    {
+        "city",
+        "citylist",
+        "cityname",
+        "citynames",
+        "location",
+        "locationname",
+        "locnames",
+        "workcities",
+        "workplace",
+    }
 )
 _JOB_DESCRIPTION_KEYS = frozenset(
-    {"description", "duties", "requirements", "responsibility"}
+    {
+        "desc",
+        "description",
+        "duties",
+        "duty",
+        "jobdescription",
+        "jobdesc",
+        "jobduty",
+        "jobqualification",
+        "jobrequirement",
+        "positiondescription",
+        "require",
+        "requirement",
+        "requirements",
+        "responsibilities",
+        "responsibility",
+        "servicecondition",
+        "workcontent",
+    }
 )
 _EXTERNAL_ID_PREFERENCES = (
     "requisitionid",
+    "jobadid",
+    "jdid",
     "jobid",
     "positionid",
     "postingid",
@@ -102,6 +138,7 @@ _EXTERNAL_ID_PREFERENCES = (
 )
 _TITLE_PREFERENCES = (
     "jobtitle",
+    "jobadname",
     "positiontitle",
     "positionname",
     "postingtitle",
@@ -113,10 +150,27 @@ _TITLE_PREFERENCES = (
 )
 _DETAIL_URL_PREFERENCES = ("detailurl", "joburl", "postingurl", "applyurl", "url")
 _API_URL_PREFERENCES = ("apiresourceurl", "resourceurl", "apiurl")
-_LOCATION_PREFERENCES = ("location", "locationname", "city", "cityname", "workplace")
+_LOCATION_PREFERENCES = (
+    "location",
+    "locationname",
+    "city",
+    "cityname",
+    "citynames",
+    "cityzhnames",
+    "citylist",
+    "jobaddress",
+    "jobarea",
+    "jobcity",
+    "locnames",
+    "workcities",
+    "workplace",
+)
 _DATE_PREFERENCES = (
     "dateposted",
     "posteddate",
+    "postdate",
+    "releasedate",
+    "publishdate",
     "publishtime",
     "lastupdatetime",
     "createdat",
@@ -124,9 +178,25 @@ _DATE_PREFERENCES = (
 )
 _DESCRIPTION_PREFERENCES = (
     "description",
+    "jobdescription",
+    "jobdesc",
+    "positiondescription",
+    "workcontent",
     "responsibility",
+    "responsibilities",
+    "jobduty",
+    "jobqualification",
+    "duty",
     "duties",
+    "mainbusiness",
+    "mostlyduty",
+    "jobrequire",
+    "jobrequirement",
+    "servicecondition",
+    "requirement",
     "requirements",
+    "require",
+    "desc",
 )
 _PAGE_PARAMETER_PREFERENCES = (
     "page",
@@ -134,8 +204,35 @@ _PAGE_PARAMETER_PREFERENCES = (
     "pageno",
     "pagenum",
     "pagenumber",
+    "curpage",
+    "currentpage",
 )
-_PAGE_SIZE_PARAMETER_PREFERENCES = ("pagesize", "limit", "perpage")
+_OFFSET_PARAMETER_PREFERENCES = ("offset", "start", "startrow", "skip")
+_PAGE_SIZE_PARAMETER_PREFERENCES = (
+    "pagesize",
+    "limit",
+    "maxresults",
+    "perpage",
+    "size",
+    "rows",
+)
+_TOTAL_ITEMS_PREFERENCES = (
+    "totalcount",
+    "totalrows",
+    "totalrecords",
+    "totalitems",
+    "total",
+    "count",
+)
+_TOTAL_PAGES_PREFERENCES = (
+    "totalpages",
+    "totalpage",
+    "pagetotal",
+    "pagecount",
+    "pages",
+)
+_HAS_NEXT_PREFERENCES = ("hasnextpage", "hasnext", "hasmore")
+_TARGET_PAGE_SIZE = 200
 _SECRET_FIELD_RE = re.compile(
     r"cookie|authorization|token|secret|password|api[_-]?key|"
     r"signature|credential|jwt|session",
@@ -191,15 +288,19 @@ _SEMANTIC_DATE_SELECTORS = (
     '[class*="post-date" i]',
     '[class*="Posted"]',
     '[class*="Publish"]',
+    '[class*="published" i]',
     '[class*="Date"]',
     "time[datetime]",
 )
 _SEMANTIC_DESCRIPTION_SELECTORS = (
     '[class*="DetailPanel"]',
     '[class*="JobDescription"]',
+    '[class*="job-description" i]',
     '[class*="post-content" i]',
     '[class*="post-description" i]',
     '[class*="Description"]',
+    '[class*="short-description" i]',
+    '[class*="description" i]',
     '[class*="JobContent"]',
     '[class*="DetailDesc"]',
 )
@@ -214,11 +315,19 @@ _TEXT_IDENTITY_PATTERNS = (
 
 class SourceProfileError(RuntimeError):
     def __init__(
-        self, code: str, message: str, *, source_status: str = "degraded"
+        self,
+        code: str,
+        message: str,
+        *,
+        source_status: str = "degraded",
+        retryable: bool = False,
+        endpoint_reports: Sequence[dict[str, Any]] = (),
     ) -> None:
         super().__init__(message)
         self.code = code
         self.source_status = source_status
+        self.retryable = retryable
+        self.endpoint_reports = tuple(deepcopy(report) for report in endpoint_reports)
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,6 +389,7 @@ class SourceProfiler:
                         "status": "failed",
                         "error_code": error.code,
                         "message": str(error),
+                        "retryable": error.retryable,
                     }
                 )
                 continue
@@ -287,6 +397,9 @@ class SourceProfiler:
             confidences.append(confidence)
             reports.append(report)
         if not profiles:
+            retryable_failure = any(
+                report.get("retryable") is True for report in reports
+            )
             authorization_failure = any(
                 report.get("error_code")
                 in {"SOURCE_AUTHORIZATION_REQUIRED", "ROBOTS_DISALLOWED"}
@@ -296,8 +409,14 @@ class SourceProfiler:
                 "SOURCE_PROFILE_REPLAY_FAILED",
                 "所有招聘入口均未通过 Profile 回放",
                 source_status=(
-                    "authorization_required" if authorization_failure else "unsupported"
+                    "degraded"
+                    if retryable_failure
+                    else "authorization_required"
+                    if authorization_failure
+                    else "unsupported"
                 ),
+                retryable=retryable_failure,
+                endpoint_reports=reports,
             )
         source_profile = CrawlProfileSpec(endpoints=profiles)
         created_by = (
@@ -326,6 +445,8 @@ class SourceProfiler:
         *,
         allowed_domains: tuple[str, ...],
     ) -> tuple[EndpointProfile, float, dict[str, Any]]:
+        configured_request = _configured_http_request(endpoint)
+        explicit_request = configured_request is not None
         entry_url = validate_allowed_url(
             endpoint.url,
             allowed_domains,
@@ -336,8 +457,19 @@ class SourceProfiler:
                 entry_url,
                 allowed_domains=allowed_domains,
             )
-        except Exception as error:
+        except RobotsDisallowedError as error:
             raise SourceProfileError("ROBOTS_DISALLOWED", str(error)) from error
+        except (CrawlParseError, WebFetchError) as error:
+            raise SourceProfileError(
+                "ROBOTS_CHECK_FAILED",
+                "robots.txt 校验暂时失败",
+                retryable=_is_retryable_profile_error(error),
+            ) from error
+        except Exception as error:
+            raise SourceProfileError(
+                "ROBOTS_CHECK_FAILED",
+                f"robots.txt 校验失败：{type(error).__name__}",
+            ) from error
         try:
             (
                 source_response,
@@ -357,6 +489,7 @@ class SourceProfiler:
                 ),
                 f"招聘入口抓取失败：{error.code}",
                 source_status=("degraded" if error.retryable else "unsupported"),
+                retryable=error.retryable,
             ) from error
         (
             response,
@@ -368,6 +501,29 @@ class SourceProfiler:
             endpoint=endpoint,
             allowed_domains=allowed_domains,
         )
+        if (
+            not explicit_request
+            and endpoint.fetch_mode != "browser"
+            and browser_response is not None
+            and browser_response.request_method == "POST"
+        ):
+            public_post = await self._probe_public_browser_post(
+                browser_response,
+                listing_url=entry_url,
+                endpoint_id=endpoint.endpoint_id,
+                allowed_domains=allowed_domains,
+            )
+            if public_post is not None:
+                response, configured_request = public_post
+                browser_response_url = None
+                browser_response = None
+                api_probe_report.update(
+                    {
+                        "selection_mode": "credential_free_http_post",
+                        "selected_url": response.final_url,
+                        "selected_method": "POST",
+                    }
+                )
         profile_fetch_mode = (
             "browser"
             if browser_response_url is not None
@@ -388,6 +544,7 @@ class SourceProfiler:
             raise SourceProfileError(
                 "SOURCE_TEMPORARILY_UNAVAILABLE",
                 f"招聘入口暂时不可用（HTTP {response.status_code}）",
+                retryable=True,
             )
         if not 200 <= response.status_code < 300:
             raise SourceProfileError(
@@ -448,15 +605,27 @@ class SourceProfiler:
             browser_request_json=(
                 browser_response.request_json
                 if browser_response is not None
+                else configured_request.body
+                if configured_request is not None
                 else None
             ),
+            http_request=configured_request,
+            optimize_request_page_size=not explicit_request,
+            listing_url=entry_url if not explicit_request else None,
+            listing_content=source_response.content if not explicit_request else None,
         )
         generator = "ai"
         generation_error: Exception | None = None
         llm_skipped_reason: str | None = None
-        if browser_response_url is not None:
-            generation_error = ValueError("浏览器 JSON 响应使用确定性 Profile")
-            llm_skipped_reason = "browser_json_response"
+        if browser_response_url is not None or configured_request is not None:
+            generation_error = ValueError("已验证的招聘请求使用确定性 Profile")
+            llm_skipped_reason = (
+                "browser_json_response"
+                if browser_response_url is not None
+                else "configured_http_request"
+                if explicit_request
+                else "verified_public_http_post"
+            )
         else:
             try:
                 async with asyncio.timeout(self._generation_timeout_seconds):
@@ -501,17 +670,30 @@ class SourceProfiler:
                     raise SourceProfileError(
                         "SOURCE_PROFILE_GENERATION_TIMEOUT",
                         "AI Profile 生成超过总超时限制",
+                        retryable=True,
                     ) from generation_error
                 raise SourceProfileError(
                     "SOURCE_PROFILE_GENERATION_FAILED",
                     f"AI Profile 生成失败：{type(generation_error).__name__}",
+                    retryable=_is_retryable_profile_error(generation_error),
                 ) from generation_error
             if llm_skipped_reason is not None:
-                generator = "deterministic_browser_json"
+                generator = (
+                    "deterministic_browser_json"
+                    if browser_response_url is not None
+                    else "deterministic_public_json"
+                )
                 confidence = 0.85
                 rationale = (
-                    "岗位数据来自页面自身发起的有界浏览器 JSON 响应；使用确定性字段"
-                    "映射和响应选择规则，避免持久化 Cookie、签名或临时请求头。"
+                    (
+                        "岗位数据来自页面自身发起的有界浏览器 JSON 响应；使用确定性"
+                        "字段映射和响应选择规则，避免持久化 Cookie、签名或临时请求头。"
+                    )
+                    if browser_response_url is not None
+                    else (
+                        "岗位数据来自显式声明且真实回放成功的公开 HTTP 请求；使用确定性"
+                        "字段映射，不接受 Cookie、签名、凭据或任意请求头。"
+                    )
                 )
                 llm_usage = {
                     "requests": 0,
@@ -549,6 +731,7 @@ class SourceProfiler:
                 raise SourceProfileError(
                     "SOURCE_PROFILE_REPLAY_FAILED",
                     f"Profile 回放失败：{type(error).__name__}",
+                    retryable=_is_retryable_profile_error(error),
                 ) from error
             candidate_usable = [
                 item
@@ -589,13 +772,32 @@ class SourceProfiler:
             )
 
         replay_fallback_error: Exception | None = None
-        candidates = [(profile, False)]
+        base_candidates = [(profile, False)]
         if deterministic_profile is not None and deterministic_profile.model_dump(
             mode="json"
         ) != profile.model_dump(mode="json"):
-            candidates.append((deterministic_profile, True))
+            base_candidates.append((deterministic_profile, True))
+        observed_page_size = _body_page_size(
+            browser_response.request_json
+            if browser_response is not None
+            else configured_request.body
+            if configured_request is not None
+            else None
+        ) or _observed_query_page_size(response.final_url)
+        candidates = [
+            (variant, used_replay_fallback)
+            for candidate, used_replay_fallback in base_candidates
+            for variant in _pagination_capacity_variants(
+                candidate,
+                observed_page_size=observed_page_size,
+                adaptive=not explicit_request,
+            )
+        ]
+        attempted_page_sizes: list[int] = []
         last_replay_error: SourceProfileError | None = None
         for candidate, used_replay_fallback in candidates:
+            if candidate.pagination.page_size is not None:
+                attempted_page_sizes.append(candidate.pagination.page_size)
             try:
                 (
                     replay,
@@ -608,7 +810,11 @@ class SourceProfiler:
                 if not used_replay_fallback:
                     replay_fallback_error = error
                 continue
-            profile = candidate
+            profile = _adapt_replayed_pagination(
+                candidate,
+                replay,
+                adaptive=not explicit_request,
+            )
             if used_replay_fallback:
                 fallback_kind = "json" if profile.method == "json_api" else "html"
                 generator = f"deterministic_{fallback_kind}_replay_fallback"
@@ -635,6 +841,15 @@ class SourceProfiler:
                 "fetch_mode": profile.fetch_mode,
                 "sample_items": len(usable),
                 "importable_items": len(importable),
+                "pagination": {
+                    "type": profile.pagination.type,
+                    "page_size": profile.pagination.page_size,
+                    "observed_page_size": observed_page_size,
+                    "response_page_size": replay.response_page_size,
+                    "attempted_page_sizes": attempted_page_sizes,
+                    "total_available": replay.total_items,
+                    "total_pages": replay.total_pages,
+                },
                 "detail_validation": detail_validation,
                 "final_url": final_url,
                 "source_url": entry_url,
@@ -667,11 +882,35 @@ class SourceProfiler:
     ) -> tuple[WebFetchResponse, str, dict[str, Any]]:
         """Use cheap public HTTP first and upgrade auto endpoints to a browser."""
 
+        configured_request = _configured_http_request(endpoint)
+        if configured_request is not None and configured_request.referer is not None:
+            validate_allowed_url(configured_request.referer, allowed_domains)
         if endpoint.fetch_mode != "browser":
             try:
                 response = await self._web_search.fetch_page(
                     WebFetchRequest(
                         url=entry_url,
+                        method=(
+                            configured_request.method
+                            if configured_request is not None
+                            else "GET"
+                        ),
+                        body=(
+                            configured_request.body
+                            if configured_request is not None
+                            and configured_request.method == "POST"
+                            else None
+                        ),
+                        body_encoding=(
+                            configured_request.encoding
+                            if configured_request is not None
+                            else "json"
+                        ),
+                        referer=(
+                            configured_request.referer
+                            if configured_request is not None
+                            else None
+                        ),
                         allowed_ports=frozenset({80, 443}),
                         max_redirects=3,
                         max_response_bytes=2 * 1024 * 1024,
@@ -740,6 +979,81 @@ class SourceProfiler:
             {**http_report, "selected_mode": "browser"},
         )
 
+    async def _probe_public_browser_post(
+        self,
+        observed: ObservedJsonResponse,
+        *,
+        listing_url: str,
+        endpoint_id: str,
+        allowed_domains: tuple[str, ...],
+    ) -> tuple[WebFetchResponse, JsonRequestProfile] | None:
+        """Promote credential-free public JSON POSTs to fast bounded HTTP."""
+
+        if observed.request_json is None:
+            return None
+        target = urlsplit(observed.url)
+        listing = urlsplit(listing_url)
+        referer = (
+            urlunsplit((listing.scheme, listing.netloc, listing.path or "/", "", ""))
+            if (target.scheme, target.hostname, target.port)
+            == (listing.scheme, listing.hostname, listing.port)
+            else None
+        )
+        try:
+            _validate_public_request_body(observed.request_json)
+            request = JsonRequestProfile.model_validate(
+                {
+                    "method": "POST",
+                    "encoding": "json",
+                    "body": deepcopy(observed.request_json),
+                    "referer": referer,
+                }
+            )
+            request_url = validate_allowed_url(observed.url, allowed_domains)
+            await self._executor.ensure_robots_allowed(
+                request_url,
+                allowed_domains=allowed_domains,
+            )
+            response = await self._web_search.fetch_page(
+                WebFetchRequest(
+                    url=request_url,
+                    method="POST",
+                    body=request.body,
+                    body_encoding="json",
+                    referer=request.referer,
+                    allowed_ports=frozenset({80, 443}),
+                    max_redirects=3,
+                    max_response_bytes=2 * 1024 * 1024,
+                    total_timeout_seconds=12,
+                    accepted_content_kinds=frozenset({"json"}),
+                ),
+                allowed_domains=allowed_domains,
+            )
+            if not 200 <= response.status_code < 300:
+                return None
+            preview = _infer_json_endpoint_profile(
+                endpoint_id=endpoint_id,
+                entry_url=response.final_url,
+                content=response.content,
+                allowed_domains=allowed_domains,
+                fetch_mode="http",
+                browser_request_json=request.body,
+                http_request=request,
+                optimize_request_page_size=True,
+                listing_url=listing_url,
+            )
+            fields = preview.json_api.fields if preview and preview.json_api else None
+            if fields is None or not (
+                fields.description_path
+                or fields.detail_url_path
+                or fields.api_resource_url_path
+                or (preview is not None and preview.detail.url_template is not None)
+            ):
+                return None
+            return response, request
+        except (CrawlParseError, ValueError, WebFetchError):
+            return None
+
     async def _validate_import_path(
         self,
         profile: EndpointProfile,
@@ -802,6 +1116,7 @@ class SourceProfiler:
             raise SourceProfileError(
                 "SOURCE_PROFILE_DETAIL_REPLAY_FAILED",
                 f"岗位详情样本回放失败：{type(error).__name__}",
+                retryable=_is_retryable_profile_error(error),
             ) from error
         if not 200 <= response.status_code < 300:
             raise SourceProfileError(
@@ -919,9 +1234,19 @@ class SourceProfiler:
             score = _job_json_score(candidate_response.content)
             if score < 9:
                 continue
-            if best is None or score > best[0]:
+            if best is None or _job_response_priority(
+                candidate_response.content,
+                candidate_response.final_url,
+            ) > _job_response_priority(best[1].content, best[1].final_url):
                 best = (score, candidate_response)
-        if captured is not None and (best is None or captured[0] > best[0]):
+        if captured is not None and (
+            best is None
+            or _job_response_priority(
+                captured[1].content,
+                captured[1].url,
+            )
+            > _job_response_priority(best[1].content, best[1].final_url)
+        ):
             score, observed_response = captured
             selected = _captured_json_fetch_response(
                 source_response,
@@ -954,11 +1279,71 @@ class SourceProfiler:
 def _best_captured_job_response(
     responses: tuple[ObservedJsonResponse, ...],
 ) -> tuple[int, ObservedJsonResponse] | None:
-    candidates = [
-        (_job_json_score(response.content), response) for response in responses
-    ]
-    candidates = [candidate for candidate in candidates if candidate[0] >= 9]
-    return max(candidates, key=lambda item: item[0]) if candidates else None
+    candidates: list[
+        tuple[tuple[int, int, int, int, int, int, int], ObservedJsonResponse]
+    ] = []
+    for response in responses:
+        priority = _job_response_priority(response.content, response.url)
+        if priority[2] < 9:
+            continue
+        candidates.append((priority, response))
+    if not candidates:
+        return None
+    _, selected = max(candidates, key=lambda item: item[0])
+    return _job_json_score(selected.content), selected
+
+
+def _job_response_priority(
+    content: bytes,
+    url: str,
+) -> tuple[int, int, int, int, int, int, int]:
+    shape = _find_job_json_shape(content)
+    if shape is None:
+        return (0, 0, 0, 0, 0, 0, 0)
+    description_keys = _description_keys(shape.records, shape.key_map)
+    has_job_collection = _path_has_job_collection_context(shape.items_path)
+    api_keyword_score, _ = _api_url_priority(url)
+    total_path = _response_pagination_metadata(content, shape).get("total_items_path")
+    total_items = len(shape.records)
+    if total_path is not None:
+        try:
+            value: object = json.loads(content.decode("utf-8", errors="strict"))
+            for token in total_path.removeprefix("$.").split("."):
+                if not isinstance(value, dict):
+                    break
+                value = value.get(token)
+            observed_total = _metadata_integer(value)
+            if observed_total is not None:
+                total_items = max(total_items, observed_total)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            pass
+    taxonomy_markers = (
+        "categor",
+        "dictionary",
+        "facet",
+        "families",
+        "family",
+        "filter",
+        "function",
+        "label",
+    )
+    path_segments = (
+        _normalize_json_key(segment)
+        for segment in urlsplit(url).path.split("/")
+        if segment
+    )
+    taxonomy_response = any(
+        marker in segment for segment in path_segments for marker in taxonomy_markers
+    )
+    return (
+        int(not taxonomy_response),
+        int(has_job_collection),
+        shape.score,
+        int(bool(description_keys)),
+        api_keyword_score,
+        total_items,
+        len(shape.records),
+    )
 
 
 def _captured_json_fetch_response(
@@ -1128,6 +1513,56 @@ def _http_sample_is_replayable(
     )
 
 
+def _configured_http_request(endpoint: EndpointRecord) -> JsonRequestProfile | None:
+    value = endpoint.scope_json.get("request")
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise SourceProfileError(
+            "SOURCE_REQUEST_CONFIG_INVALID",
+            "招聘入口 request 配置必须是对象",
+            source_status="unsupported",
+        )
+    try:
+        request = JsonRequestProfile.model_validate(value)
+        WebFetchRequest(
+            url=endpoint.url,
+            method=request.method,
+            body=request.body if request.method == "POST" else None,
+            body_encoding=request.encoding,
+            referer=request.referer,
+            accepted_content_kinds=frozenset({"json"}),
+        )
+        _validate_public_request_body(request.body)
+    except ValueError as error:
+        raise SourceProfileError(
+            "SOURCE_REQUEST_CONFIG_INVALID",
+            f"招聘入口 request 配置无效：{error}",
+            source_status="unsupported",
+        ) from error
+    return request
+
+
+def _validate_public_request_body(value: object, *, depth: int = 0) -> None:
+    if depth > 6:
+        raise ValueError("公开招聘请求正文嵌套过深")
+    if isinstance(value, dict):
+        if len(value) > 50:
+            raise ValueError("公开招聘请求正文字段过多")
+        for key, item in value.items():
+            name = str(key)
+            if len(name) > 100 or _SECRET_FIELD_RE.search(name):
+                raise ValueError("公开招聘请求正文不得包含凭据或敏感字段")
+            _validate_public_request_body(item, depth=depth + 1)
+    elif isinstance(value, list):
+        if len(value) > 100:
+            raise ValueError("公开招聘请求正文数组过长")
+        for item in value:
+            _validate_public_request_body(item, depth=depth + 1)
+    elif value is not None and not isinstance(value, str | int | float | bool):
+        raise ValueError("公开招聘请求正文包含不支持的数据类型")
+
+
 def _infer_deterministic_profile(
     *,
     endpoint_id: str,
@@ -1139,6 +1574,10 @@ def _infer_deterministic_profile(
     browser_response_url: str | None = None,
     browser_response_method: str | None = None,
     browser_request_json: dict[str, object] | None = None,
+    http_request: JsonRequestProfile | None = None,
+    optimize_request_page_size: bool = False,
+    listing_url: str | None = None,
+    listing_content: bytes | None = None,
 ) -> EndpointProfile | None:
     profile = _infer_json_endpoint_profile(
         endpoint_id=endpoint_id,
@@ -1150,6 +1589,10 @@ def _infer_deterministic_profile(
         browser_response_url=browser_response_url,
         browser_response_method=browser_response_method,
         browser_request_json=browser_request_json,
+        http_request=http_request,
+        optimize_request_page_size=optimize_request_page_size,
+        listing_url=listing_url,
+        listing_content=listing_content,
     )
     if profile is not None:
         return profile
@@ -1251,6 +1694,16 @@ def _infer_html_endpoint_profile(
             else []
         )
         required = max(2, (len(roots) * 4 + 4) // 5)
+        populated_external_ids = [
+            value.strip().casefold() for value in external_values if value
+        ]
+        if len(populated_external_ids) >= 2:
+            required_unique_external_ids = max(
+                2,
+                (len(populated_external_ids) * 4 + 4) // 5,
+            )
+            if len(set(populated_external_ids)) < required_unique_external_ids:
+                continue
         if detail_config is not None:
             detail_values = [
                 value
@@ -1306,7 +1759,11 @@ def _infer_html_endpoint_profile(
                     "item_selector": item_selector,
                     "fields": fields,
                 },
-                "pagination": _infer_html_pagination(entry_url, soup),
+                "pagination": _infer_html_pagination(
+                    entry_url,
+                    soup,
+                    item_count=len(roots),
+                ),
                 "detail": detail,
             }
         )
@@ -1428,7 +1885,11 @@ def _generic_html_strategies(
             "requisitions",
         )
     )
-    strategies.append(_anchor_strategy(semantic_selector))
+    strategies.extend(_query_identity_anchor_strategies(soup, entry_url=entry_url))
+    semantic_roots = [
+        node for node in soup.select(semantic_selector) if isinstance(node, Tag)
+    ]
+    strategies.append(_anchor_strategy(semantic_selector, semantic_roots))
 
     entry_host = (urlsplit(entry_url).hostname or "").casefold()
     selector_groups: dict[str, list[Tag]] = {}
@@ -1476,21 +1937,111 @@ def _generic_html_strategies(
         ),
         key=lambda item: (-item[1], item[0]),
     )[:20]
-    strategies.extend(_anchor_strategy(selector) for selector, _ in ranked_selectors)
+    strategies.extend(
+        _anchor_strategy(
+            selector,
+            [node for node in soup.select(selector) if isinstance(node, Tag)],
+        )
+        for selector, _ in ranked_selectors
+    )
     strategies.extend(_semantic_class_strategies(soup))
     return tuple(strategies)
 
 
-def _anchor_strategy(selector: str) -> dict[str, Any]:
+def _query_identity_anchor_strategies(
+    soup: BeautifulSoup,
+    *,
+    entry_url: str,
+) -> tuple[dict[str, Any], ...]:
+    entry_host = (urlsplit(entry_url).hostname or "").casefold()
+    identity_groups: dict[tuple[str, str], list[tuple[Tag, str]]] = {}
+    for anchor in soup.select("a[href]"):
+        if not isinstance(anchor, Tag):
+            continue
+        href = str(anchor.get("href") or "").strip()
+        parsed = urlsplit(urljoin(entry_url, href))
+        if (
+            not href
+            or (parsed.hostname or "").casefold() != entry_host
+            or re.fullmatch(r"/[A-Za-z0-9_./~-]+", parsed.path) is None
+        ):
+            continue
+        class_tokens = {str(item) for item in anchor.get("class") or ()}
+        class_tokens.update(
+            str(item)
+            for node in anchor.select("[class]")
+            for item in node.get("class") or ()
+        )
+        if not _has_job_anchor_context(
+            anchor,
+            path=parsed.path,
+            class_tokens=class_tokens,
+        ):
+            continue
+        for key, value in parse_qsl(parsed.query, keep_blank_values=False):
+            if (
+                _normalize_json_key(key) not in _JOB_IDENTITY_KEYS
+                or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", key) is None
+                or not _stable_path_identity(f"/{value}")
+            ):
+                continue
+            identity_groups.setdefault((parsed.path, key), []).append((anchor, value))
+
+    strategies: list[dict[str, Any]] = []
+    ranked_groups = sorted(
+        identity_groups.items(),
+        key=lambda item: (-len(item[1]), item[0]),
+    )[:20]
+    for (path, key), grouped in ranked_groups:
+        if not 2 <= len(grouped) <= 500:
+            continue
+        required = max(2, (len(grouped) * 4 + 4) // 5)
+        if len({value.casefold() for _, value in grouped}) < required:
+            continue
+        selector = f'a[href*="{path}?{key}="], a[href*="{path}?"][href*="&{key}="]'
+        roots = [node for node in soup.select(selector) if isinstance(node, Tag)]
+        strategies.append(
+            _anchor_strategy(
+                selector,
+                roots,
+                external_id_regex=rf"(?:[?&]){re.escape(key)}=([^&#]+)",
+            )
+        )
+    return tuple(strategies)
+
+
+def _anchor_strategy(
+    selector: str,
+    roots: list[Tag],
+    *,
+    external_id_regex: str = r"/([^/?#]+)(?:[?#].*)?$",
+) -> dict[str, Any]:
+    title_selectors = (
+        *_SEMANTIC_TITLE_SELECTORS,
+        '[class*="title" i]',
+        '[class*="name" i]',
+        '[class~="job"]',
+        "strong",
+    )
+    title = _best_profile_selector(roots, title_selectors) if roots else None
+    location = _best_profile_selector(roots, _SEMANTIC_LOCATION_SELECTORS)
+    date_posted = _best_profile_selector(roots, _SEMANTIC_DATE_SELECTORS)
+    description = _best_profile_selector(roots, _SEMANTIC_DESCRIPTION_SELECTORS)
     return {
         "item_selector": selector,
         "external_id": {
             "attribute": "href",
-            "regex": r"/([^/?#]+)(?:[?#].*)?$",
+            "regex": external_id_regex,
         },
         "detail_url": {"attribute": "href"},
-        "title": {},
-        "location": None,
+        "title": title or {},
+        "location": location if location and location.get("selector") else None,
+        "date_posted": (
+            date_posted if date_posted and date_posted.get("selector") else None
+        ),
+        "description": (
+            description if description and description.get("selector") else None
+        ),
         "detail_url_suffix": None,
     }
 
@@ -1699,7 +2250,12 @@ def _has_job_anchor_context(
     )
 
 
-def _infer_html_pagination(entry_url: str, soup: BeautifulSoup) -> dict[str, Any]:
+def _infer_html_pagination(
+    entry_url: str,
+    soup: BeautifulSoup,
+    *,
+    item_count: int,
+) -> dict[str, Any]:
     selectors = (
         ('a[rel~="next"][href]', True),
         ('a[aria-label*="next" i][href]', True),
@@ -1729,7 +2285,68 @@ def _infer_html_pagination(entry_url: str, soup: BeautifulSoup) -> dict[str, Any
             candidates.append(candidate)
         if len(set(candidates)) == 1:
             return {"type": "next_link", "next_selector": selector}
-    return _page_number_pagination(entry_url)
+    existing_pagination = _page_number_pagination(entry_url)
+    if existing_pagination.get("type") != "none":
+        return existing_pagination
+    containers = soup.select(
+        '[class*="pagination" i], [class*="pager" i], nav[aria-label*="page" i]'
+    )
+    for container in containers:
+        if not isinstance(container, Tag):
+            continue
+        controls = [
+            node
+            for node in container.select('button, [role="button"]')
+            if isinstance(node, Tag)
+        ]
+        if len(controls) < 3:
+            continue
+        page_numbers: list[int] = []
+        current_page: int | None = None
+        forward_control = False
+        for control in controls:
+            label = " ".join(control.get_text(" ", strip=True).split())
+            class_tokens = tuple(
+                str(item).casefold() for item in control.get("class") or ()
+            )
+            semantics = " ".join(
+                (
+                    *class_tokens,
+                    str(control.get("aria-label") or "").casefold(),
+                    str(control.get("title") or "").casefold(),
+                )
+            )
+            if any(marker in semantics for marker in ("next", "forward", "下一页")):
+                forward_control = True
+            if not label.isdecimal():
+                continue
+            page_number = int(label)
+            if not 1 <= page_number <= 500:
+                continue
+            page_numbers.append(page_number)
+            if str(control.get("aria-current") or "").casefold() in {
+                "page",
+                "true",
+            } or any(
+                marker in token
+                for token in class_tokens
+                for marker in ("active", "current", "selected")
+            ):
+                current_page = page_number
+        if not forward_control or current_page is None or len(set(page_numbers)) < 2:
+            continue
+        last_page = max(page_numbers)
+        if last_page <= current_page:
+            continue
+        return {
+            "type": "page_number",
+            "page_param": "page",
+            "start_page": current_page,
+            "page_size_param": "pageSize",
+            "page_size": max(min(item_count, 500), _TARGET_PAGE_SIZE),
+            "total_pages": last_page,
+        }
+    return existing_pagination
 
 
 def _infer_json_endpoint_profile(
@@ -1743,12 +2360,18 @@ def _infer_json_endpoint_profile(
     browser_response_url: str | None = None,
     browser_response_method: str | None = None,
     browser_request_json: dict[str, object] | None = None,
+    http_request: JsonRequestProfile | None = None,
+    optimize_request_page_size: bool = False,
+    listing_url: str | None = None,
+    listing_content: bytes | None = None,
 ) -> EndpointProfile | None:
     shape = _find_job_json_shape(content)
     if shape is None or shape.score < 9:
         return None
-    external_id_key = _preferred_key(
-        shape.key_map, _EXTERNAL_ID_PREFERENCES
+    external_id_key = _preferred_populated_key(
+        shape.records,
+        shape.key_map,
+        _EXTERNAL_ID_PREFERENCES,
     ) or _generic_identity_key(shape.records, shape.key_map)
     json_resource_url = resource_url or entry_url
     detail_url_key = _safe_url_key(
@@ -1772,12 +2395,14 @@ def _infer_json_endpoint_profile(
     )
     if external_id_key is None and detail_url_key is None and api_url_key is None:
         return None
+    description_keys = _description_keys(shape.records, shape.key_map)
+    description_key = description_keys[0] if description_keys else None
     fields = {
         "external_id_path": _field_path(external_id_key),
         "detail_url_path": _field_path(detail_url_key),
         "api_resource_url_path": _field_path(api_url_key),
         "title_path": _field_path(
-            _preferred_key(shape.key_map, _TITLE_PREFERENCES)
+            _preferred_populated_key(shape.records, shape.key_map, _TITLE_PREFERENCES)
             or _generic_title_key(
                 shape.records,
                 shape.key_map,
@@ -1788,42 +2413,62 @@ def _infer_json_endpoint_profile(
             )
         ),
         "location_path": _field_path(
-            _preferred_key(shape.key_map, _LOCATION_PREFERENCES)
+            _preferred_populated_key(
+                shape.records,
+                shape.key_map,
+                _LOCATION_PREFERENCES,
+            )
             or _generic_named_key(
                 shape.records,
                 shape.key_map,
-                signals=("location", "city", "place", "region", "workplace"),
+                signals=(
+                    "location",
+                    "city",
+                    "place",
+                    "region",
+                    "workplace",
+                    "address",
+                    "area",
+                ),
             )
         ),
         "date_posted_path": _field_path(
-            _preferred_key(shape.key_map, _DATE_PREFERENCES)
+            _preferred_populated_key(shape.records, shape.key_map, _DATE_PREFERENCES)
             or _generic_named_key(
                 shape.records,
                 shape.key_map,
                 signals=("posted", "published", "created", "updated", "date", "time"),
             )
         ),
-        "description_path": _field_path(
-            _preferred_key(shape.key_map, _DESCRIPTION_PREFERENCES)
-            or _generic_named_key(
-                shape.records,
-                shape.key_map,
-                signals=(
-                    "description",
-                    "summary",
-                    "responsibil",
-                    "requirement",
-                    "qualification",
-                    "duties",
-                    "content",
-                ),
-                minimum_average_length=40,
-            )
-        ),
+        "description_path": _field_path(description_key),
+        "description_paths": [
+            _field_path(key) for key in description_keys[1:5] if _field_path(key)
+        ],
     }
     pagination = _page_number_pagination(json_resource_url)
-    if pagination["type"] == "none" and browser_response_method == "POST":
-        pagination = _request_body_page_number_pagination(browser_request_json)
+    request_body_pagination = _request_body_page_number_pagination(
+        browser_request_json,
+        optimize_page_size=http_request is None or optimize_request_page_size,
+    )
+    if pagination["type"] == "none":
+        pagination = request_body_pagination
+    elif pagination["type"] == request_body_pagination["type"]:
+        pagination.update(
+            {
+                key: value
+                for key, value in request_body_pagination.items()
+                if key not in {"type", "start_page", "start_offset"}
+            }
+        )
+    if (
+        http_request is not None
+        and http_request.body
+        and not optimize_request_page_size
+    ):
+        observed_size = _body_page_size(browser_request_json)
+        if observed_size is not None:
+            pagination["page_size"] = observed_size
+    pagination.update(_response_pagination_metadata(content, shape))
     browser_response = (
         _browser_response_selector(
             browser_response_url,
@@ -1834,35 +2479,62 @@ def _infer_json_endpoint_profile(
         else None
     )
 
-    return EndpointProfile.model_validate(
-        {
-            "endpoint_id": endpoint_id,
-            "method": "json_api",
-            "fetch_mode": (
-                "browser"
-                if browser_response is not None or fetch_mode == "browser"
-                else "http"
+    profile_payload: dict[str, Any] = {
+        "endpoint_id": endpoint_id,
+        "method": "json_api",
+        "fetch_mode": (
+            "browser"
+            if browser_response is not None or fetch_mode == "browser"
+            else "http"
+        ),
+        "ordering": "unstable",
+        "entry_url": entry_url,
+        "json_api": {
+            "items_path": shape.items_path,
+            "fields": fields,
+            "request": (
+                http_request.model_dump(mode="json") if http_request is not None else {}
             ),
-            "ordering": "unstable",
-            "entry_url": entry_url,
-            "json_api": {
-                "items_path": shape.items_path,
-                "fields": fields,
-                "browser_response_path": (
-                    browser_response["path"] if browser_response is not None else None
-                ),
-                "browser_response_method": (
-                    browser_response["method"]
-                    if browser_response is not None
-                    else None
-                ),
-                "browser_response_query": (
-                    browser_response["query"] if browser_response is not None else {}
-                ),
-            },
-            "pagination": pagination,
-        }
-    )
+            "browser_response_path": (
+                browser_response["path"] if browser_response is not None else None
+            ),
+            "browser_response_method": (
+                browser_response["method"] if browser_response is not None else None
+            ),
+            "browser_response_query": (
+                browser_response["query"] if browser_response is not None else {}
+            ),
+        },
+        "pagination": pagination,
+    }
+    if (
+        (browser_response is not None or listing_url is not None)
+        and external_id_key is not None
+        and detail_url_key is None
+        and api_url_key is None
+        and description_key is None
+    ):
+        detail_template = _infer_rendered_detail_template(
+            listing_url=listing_url or entry_url,
+            listing_content=listing_content,
+            records=shape.records,
+            external_id_key=external_id_key,
+            allowed_domains=allowed_domains,
+        ) or _infer_listing_detail_template(listing_url or entry_url, external_id_key)
+        if detail_template is not None:
+            try:
+                validate_allowed_url(
+                    detail_template.replace("{external_id}", "probe"),
+                    allowed_domains,
+                )
+            except ValueError:
+                pass
+            else:
+                profile_payload["detail"] = {
+                    "url_template": detail_template,
+                    "fetch_mode": "browser",
+                }
+    return EndpointProfile.model_validate(profile_payload)
 
 
 def _browser_response_selector(
@@ -1872,11 +2544,14 @@ def _browser_response_selector(
     request_method: str | None,
 ) -> dict[str, Any]:
     parsed = urlsplit(url)
-    page_param = str(pagination.get("page_param") or "")
+    mutable_params = {
+        str(pagination.get(key) or "")
+        for key in ("page_param", "offset_param", "page_size_param")
+    }
     query = {
         key: value
         for key, value in parse_qsl(parsed.query, keep_blank_values=True)
-        if key != page_param
+        if key not in mutable_params
         and key.casefold() not in _VOLATILE_QUERY_KEYS
         and not _is_sensitive_query_key(key)
     }
@@ -1887,8 +2562,111 @@ def _browser_response_selector(
     }
 
 
+def _infer_rendered_detail_template(
+    *,
+    listing_url: str,
+    listing_content: bytes | None,
+    records: Sequence[dict[str, Any]],
+    external_id_key: str,
+    allowed_domains: tuple[str, ...],
+) -> str | None:
+    if listing_content is None:
+        return None
+    identities = {
+        str(value).strip()
+        for record in records
+        if isinstance(value := record.get(external_id_key), str | int)
+        and not isinstance(value, bool)
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{2,100}", str(value).strip())
+    }
+    if not identities:
+        return None
+    soup = BeautifulSoup(
+        listing_content.decode("utf-8", errors="replace"),
+        "html.parser",
+    )
+    candidates: dict[str, set[str]] = {}
+    for anchor in soup.select("a[href]")[:500]:
+        href = str(anchor.get("href") or "").strip()
+        if not href or href.casefold().startswith(("javascript:", "mailto:")):
+            continue
+        try:
+            detail_url = validate_allowed_url(
+                urljoin(listing_url, href),
+                allowed_domains,
+            )
+        except ValueError:
+            continue
+        parsed = urlsplit(detail_url)
+        query = parse_qsl(parsed.query, keep_blank_values=True)
+        if any(
+            _is_sensitive_query_key(key)
+            or _normalize_json_key(key) in _VOLATILE_QUERY_KEYS
+            for key, _ in query
+        ):
+            continue
+        parts = parsed.path.split("/")
+        path_matches = [
+            (index, value) for index, value in enumerate(parts) if value in identities
+        ]
+        query_matches = [
+            (index, value)
+            for index, (_, value) in enumerate(query)
+            if value in identities
+        ]
+        if len(path_matches) + len(query_matches) != 1:
+            continue
+        if path_matches:
+            index, identity = path_matches[0]
+            parts[index] = "{external_id}"
+            template = urlunsplit(
+                (parsed.scheme, parsed.netloc, "/".join(parts), parsed.query, "")
+            )
+        else:
+            index, identity = query_matches[0]
+            key, _ = query[index]
+            query[index] = (key, "{external_id}")
+            template_query = urlencode(query).replace(
+                "%7Bexternal_id%7D",
+                "{external_id}",
+            )
+            template = urlunsplit(
+                (parsed.scheme, parsed.netloc, parsed.path, template_query, "")
+            )
+        candidates.setdefault(template, set()).add(identity)
+    if not candidates:
+        return None
+    template, matched = max(candidates.items(), key=lambda item: len(item[1]))
+    minimum_matches = min(2, len(identities))
+    return template if len(matched) >= minimum_matches else None
+
+
+def _infer_listing_detail_template(
+    entry_url: str,
+    external_id_key: str,
+) -> str | None:
+    parsed = urlsplit(entry_url)
+    filename = parsed.path.rsplit("/", maxsplit=1)[-1]
+    match = re.fullmatch(r"(?P<stem>[A-Za-z0-9_-]+)(?P<suffix>\.html?)", filename)
+    if match is None:
+        return None
+    stem = match.group("stem")
+    normalized_stem = _normalize_json_key(stem)
+    if not any(
+        token in normalized_stem
+        for token in ("job", "post", "position", "opening", "vacancy", "role")
+    ):
+        return None
+    query_key = _normalize_json_key(external_id_key)
+    if query_key == "id":
+        query_key = f"{normalized_stem}id"
+    if re.fullmatch(r"[a-z][a-z0-9_]{0,49}", query_key) is None:
+        return None
+    detail_path = f"{stem}_detail{match.group('suffix')}"
+    return f"{urljoin(entry_url, detail_path)}?{query_key}={{external_id}}"
+
+
 def _page_number_pagination(entry_url: str) -> dict[str, Any]:
-    pagination: dict[str, Any] = {"type": "none"}
     query = {
         _normalize_json_key(key): (key, value)
         for key, value in parse_qsl(urlsplit(entry_url).query, keep_blank_values=True)
@@ -1897,43 +2675,64 @@ def _page_number_pagination(entry_url: str) -> dict[str, Any]:
         (query[key] for key in _PAGE_PARAMETER_PREFERENCES if key in query),
         None,
     )
+    offset = next(
+        (query[key] for key in _OFFSET_PARAMETER_PREFERENCES if key in query),
+        None,
+    )
     if page is not None:
         page_name, page_value = page
         try:
             start_page = max(0, int(page_value))
         except ValueError:
             start_page = 1
-        pagination = {
+        pagination: dict[str, Any] = {
             "type": "page_number",
             "page_param": page_name,
             "start_page": start_page,
         }
-        page_size = next(
-            (query[key] for key in _PAGE_SIZE_PARAMETER_PREFERENCES if key in query),
-            None,
-        )
-        if page_size is not None:
-            page_size_name, page_size_value = page_size
-            try:
-                parsed_page_size = int(page_size_value)
-            except ValueError:
-                parsed_page_size = 0
-            if 1 <= parsed_page_size <= 500:
-                pagination.update(
-                    {
-                        "page_size_param": page_size_name,
-                        "page_size": parsed_page_size,
-                    }
-                )
+    elif offset is not None:
+        offset_name, offset_value = offset
+        try:
+            start_offset = max(0, int(offset_value))
+        except ValueError:
+            start_offset = 0
+        pagination = {
+            "type": "offset",
+            "offset_param": offset_name,
+            "start_offset": start_offset,
+        }
+    else:
+        return {"type": "none"}
+    page_size = next(
+        (query[key] for key in _PAGE_SIZE_PARAMETER_PREFERENCES if key in query),
+        None,
+    )
+    if page_size is not None:
+        page_size_name, page_size_value = page_size
+        try:
+            parsed_page_size = int(page_size_value)
+        except ValueError:
+            parsed_page_size = 0
+        if 1 <= parsed_page_size <= 500:
+            pagination.update(
+                {
+                    "page_size_param": page_size_name,
+                    "page_size": max(parsed_page_size, _TARGET_PAGE_SIZE),
+                }
+            )
     return pagination
 
 
 def _request_body_page_number_pagination(
     request_json: dict[str, object] | None,
+    *,
+    optimize_page_size: bool = True,
 ) -> dict[str, Any]:
     if request_json is None:
         return {"type": "none"}
-    candidates: list[tuple[int, int, str, int]] = []
+    page_candidates: list[tuple[int, int, tuple[str, ...], int]] = []
+    offset_candidates: list[tuple[int, int, tuple[str, ...], int]] = []
+    size_candidates: list[tuple[int, int, tuple[str, ...], int]] = []
 
     def visit(value: object, path: tuple[str, ...]) -> None:
         if len(path) >= 8 or not isinstance(value, dict):
@@ -1944,34 +2743,285 @@ def _request_body_page_number_pagination(
                 continue
             next_path = (*path, key)
             normalized = _normalize_json_key(key)
-            if normalized in _PAGE_PARAMETER_PREFERENCES and isinstance(
-                item, str | int
-            ) and not isinstance(item, bool):
+            if (
+                normalized
+                in (
+                    *_PAGE_PARAMETER_PREFERENCES,
+                    *_OFFSET_PARAMETER_PREFERENCES,
+                    *_PAGE_SIZE_PARAMETER_PREFERENCES,
+                )
+                and isinstance(item, str | int)
+                and not isinstance(item, bool)
+            ):
                 try:
-                    page_number = int(item)
+                    number = int(item)
                 except ValueError:
                     pass
                 else:
-                    candidates.append(
-                        (
-                            len(next_path),
-                            _PAGE_PARAMETER_PREFERENCES.index(normalized),
-                            f"$.{'.'.join(next_path)}",
-                            max(0, page_number),
+                    if normalized in _PAGE_PARAMETER_PREFERENCES:
+                        page_candidates.append(
+                            (
+                                len(next_path),
+                                _PAGE_PARAMETER_PREFERENCES.index(normalized),
+                                next_path,
+                                max(0, number),
+                            )
                         )
-                    )
+                    elif normalized in _OFFSET_PARAMETER_PREFERENCES:
+                        offset_candidates.append(
+                            (
+                                len(next_path),
+                                _OFFSET_PARAMETER_PREFERENCES.index(normalized),
+                                next_path,
+                                max(0, number),
+                            )
+                        )
+                    elif 1 <= number <= 500:
+                        size_candidates.append(
+                            (
+                                len(next_path),
+                                _PAGE_SIZE_PARAMETER_PREFERENCES.index(normalized),
+                                next_path,
+                                number,
+                            )
+                        )
             if isinstance(item, dict):
                 visit(item, next_path)
 
     visit(request_json, ())
-    if not candidates:
+    if page_candidates:
+        _, _, page_path, start_page = min(page_candidates)
+        pagination: dict[str, Any] = {
+            "type": "page_number",
+            "page_body_path": f"$.{'.'.join(page_path)}",
+            "start_page": start_page,
+        }
+        parameter_path = page_path
+    elif offset_candidates:
+        _, _, offset_path, start_offset = min(offset_candidates)
+        pagination = {
+            "type": "offset",
+            "offset_body_path": f"$.{'.'.join(offset_path)}",
+            "start_offset": start_offset,
+        }
+        parameter_path = offset_path
+    else:
         return {"type": "none"}
-    _, _, page_body_path, start_page = min(candidates)
-    return {
-        "type": "page_number",
-        "page_body_path": page_body_path,
-        "start_page": start_page,
+    if size_candidates:
+        _, _, size_path, observed_size = min(
+            size_candidates,
+            key=lambda item: (
+                item[2][:-1] != parameter_path[:-1],
+                item[0],
+                item[1],
+            ),
+        )
+        pagination.update(
+            {
+                "page_size_body_path": f"$.{'.'.join(size_path)}",
+                "page_size": (
+                    max(observed_size, _TARGET_PAGE_SIZE)
+                    if optimize_page_size
+                    else observed_size
+                ),
+            }
+        )
+    return pagination
+
+
+def _body_page_size(request_json: dict[str, object] | None) -> int | None:
+    pagination = _request_body_page_number_pagination(
+        request_json,
+        optimize_page_size=False,
+    )
+    value = pagination.get("page_size")
+    return value if isinstance(value, int) else None
+
+
+def _observed_query_page_size(url: str) -> int | None:
+    parameters = {
+        _normalize_json_key(key): value
+        for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True)
     }
+    for name in _PAGE_SIZE_PARAMETER_PREFERENCES:
+        value = parameters.get(name)
+        if value is None:
+            continue
+        try:
+            size = int(value)
+        except ValueError:
+            continue
+        if 1 <= size <= 500:
+            return size
+    return None
+
+
+def _pagination_capacity_variants(
+    profile: EndpointProfile,
+    *,
+    observed_page_size: int | None,
+    adaptive: bool,
+) -> tuple[EndpointProfile, ...]:
+    pagination = profile.pagination
+    page_size = pagination.page_size
+    if (
+        not adaptive
+        or page_size is None
+        or pagination.type not in {"page_number", "offset"}
+        or (
+            pagination.page_size_param is None
+            and pagination.page_size_body_path is None
+        )
+    ):
+        return (profile,)
+    alternatives = sorted(
+        {
+            size
+            for size in (page_size, _TARGET_PAGE_SIZE, 100, 50, 20, observed_page_size)
+            if isinstance(size, int) and 1 <= size <= page_size
+        },
+        reverse=True,
+    )
+    return tuple(
+        profile
+        if size == page_size
+        else profile.model_copy(
+            update={"pagination": pagination.model_copy(update={"page_size": size})}
+        )
+        for size in alternatives
+    )
+
+
+def _adapt_replayed_pagination(
+    profile: EndpointProfile,
+    replay: DiscoveryPage,
+    *,
+    adaptive: bool,
+) -> EndpointProfile:
+    pagination = profile.pagination
+    if not adaptive or pagination.type not in {"page_number", "offset"}:
+        return profile
+    requested_size = pagination.page_size
+    returned_size = replay.response_page_size
+    pagination_updates: dict[str, Any] = {}
+    if (
+        requested_size is not None
+        and returned_size is not None
+        and 1 <= returned_size < requested_size
+        and returned_size >= len(replay.items)
+        and (
+            (replay.total_items is not None and replay.total_items > len(replay.items))
+            or (
+                profile.method == "html"
+                and replay.total_pages is not None
+                and replay.total_pages > 1
+            )
+        )
+    ):
+        pagination_updates["page_size"] = returned_size
+    if (
+        pagination.total_pages is not None
+        and replay.total_pages is not None
+        and replay.total_pages != pagination.total_pages
+    ):
+        pagination_updates["total_pages"] = replay.total_pages
+    if pagination_updates:
+        pagination = pagination.model_copy(update=pagination_updates)
+        profile = profile.model_copy(update={"pagination": pagination})
+    effective_size = pagination.page_size
+    if effective_size is None or replay.total_items is None:
+        return profile
+    required_pages = (replay.total_items + effective_size - 1) // effective_size
+    if required_pages <= profile.incremental.maximum_pages:
+        return profile
+    incremental = profile.incremental.model_copy(
+        update={"maximum_pages": min(500, required_pages)}
+    )
+    return profile.model_copy(update={"incremental": incremental})
+
+
+def _response_pagination_metadata(
+    content: bytes,
+    shape: _JsonJobShape,
+) -> dict[str, str]:
+    try:
+        payload = json.loads(content.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    collection_parent = tuple(shape.items_path.removeprefix("$.").split("."))[:-1]
+    found: dict[str, list[tuple[int, int, int, str]]] = {
+        "response_page_size_path": [],
+        "total_items_path": [],
+        "total_pages_path": [],
+        "has_next_path": [],
+    }
+
+    def visit(value: object, path: tuple[str, ...]) -> None:
+        if len(path) > 5 or not isinstance(value, dict):
+            return
+        for key, item in value.items():
+            name = str(key)
+            if re.fullmatch(r"[A-Za-z0-9_:-]+", name) is None:
+                continue
+            item_path = (*path, name)
+            normalized = _normalize_json_key(name)
+            shared = 0
+            for left, right in zip(item_path[:-1], collection_parent, strict=False):
+                if left != right:
+                    break
+                shared += 1
+            preferences: tuple[str, ...] | None = None
+            field: str | None = None
+            if (
+                normalized in _TOTAL_ITEMS_PREFERENCES
+                and _metadata_integer(item) is not None
+            ):
+                if (_metadata_integer(item) or 0) >= len(shape.records):
+                    field = "total_items_path"
+                    preferences = _TOTAL_ITEMS_PREFERENCES
+            elif (
+                normalized in _PAGE_SIZE_PARAMETER_PREFERENCES
+                and _metadata_integer(item) is not None
+                and 1 <= (_metadata_integer(item) or 0) <= 500
+            ):
+                field = "response_page_size_path"
+                preferences = _PAGE_SIZE_PARAMETER_PREFERENCES
+            elif (
+                normalized in _TOTAL_PAGES_PREFERENCES
+                and _metadata_integer(item) is not None
+            ):
+                if (_metadata_integer(item) or 0) >= 1:
+                    field = "total_pages_path"
+                    preferences = _TOTAL_PAGES_PREFERENCES
+            elif normalized in _HAS_NEXT_PREFERENCES and isinstance(item, bool):
+                field = "has_next_path"
+                preferences = _HAS_NEXT_PREFERENCES
+            if field is not None and preferences is not None:
+                found[field].append(
+                    (
+                        -shared,
+                        preferences.index(normalized),
+                        len(item_path),
+                        f"$.{'.'.join(item_path)}",
+                    )
+                )
+            if isinstance(item, dict):
+                visit(item, item_path)
+
+    visit(payload, ())
+    return {key: min(candidates)[-1] for key, candidates in found.items() if candidates}
+
+
+def _metadata_integer(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdecimal():
+        return int(value)
+    return None
 
 
 def _job_json_score(content: bytes) -> int:
@@ -2003,9 +3053,7 @@ def _find_job_json_shape(content: bytes) -> _JsonJobShape | None:
         if not records:
             pending.extend((item, f"{path}[*]", depth + 1) for item in value[:20])
             continue
-        key_map = {
-            _normalize_json_key(key): str(key) for record in records for key in record
-        }
+        key_map = _populated_json_key_map(records)
         keys = set(key_map)
         score = 0
         if keys & _JOB_IDENTITY_KEYS or _generic_identity_key(records, key_map):
@@ -2049,11 +3097,55 @@ def _normalize_json_key(value: object) -> str:
     return re.sub(r"[^a-z0-9]", "", str(value).casefold())
 
 
+def _populated_json_key_map(records: Sequence[dict[str, Any]]) -> dict[str, str]:
+    raw_keys = dict.fromkeys(str(key) for record in records for key in record)
+    selected: dict[str, tuple[tuple[int, int], str]] = {}
+    for key in raw_keys:
+        values = [
+            value
+            for record in records
+            if _meaningful_json_value(value := record.get(key))
+        ]
+        quality = (
+            len(values),
+            sum(len(value) if isinstance(value, str | list) else 1 for value in values),
+        )
+        normalized = _normalize_json_key(key)
+        existing = selected.get(normalized)
+        if existing is None or quality > existing[0]:
+            selected[normalized] = (quality, key)
+    return {normalized: item[1] for normalized, item in selected.items()}
+
+
+def _meaningful_json_value(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list):
+        return bool(value)
+    return not isinstance(value, dict)
+
+
 def _preferred_key(
     key_map: dict[str, str],
     preferences: tuple[str, ...],
 ) -> str | None:
     return next((key_map[key] for key in preferences if key in key_map), None)
+
+
+def _preferred_populated_key(
+    records: Sequence[dict[str, Any]],
+    key_map: dict[str, str],
+    preferences: tuple[str, ...],
+) -> str | None:
+    for preference in preferences:
+        key = key_map.get(preference)
+        if key is not None and any(
+            _meaningful_json_value(record.get(key)) for record in records
+        ):
+            return key
+    return None
 
 
 def _generic_identity_key(
@@ -2189,11 +3281,83 @@ def _generic_named_key(
     return max(candidates)[1] if candidates else None
 
 
+def _description_keys(
+    records: Sequence[dict[str, Any]],
+    key_map: dict[str, str],
+) -> tuple[str, ...]:
+    required = max(1, (len(records) * 2 + 2) // 3)
+    signals = (
+        "desc",
+        "description",
+        "summary",
+        "responsib",
+        "require",
+        "qualification",
+        "duties",
+        "duty",
+        "mainbusiness",
+        "jobcontent",
+        "positioncontent",
+        "workcontent",
+        "servicecondition",
+    )
+    ranked: list[tuple[int, float, str]] = []
+    for normalized, key in key_map.items():
+        if normalized != "desc" and not any(signal in normalized for signal in signals):
+            continue
+        values = [
+            str(record[key]).strip()
+            for record in records
+            if key in record
+            and isinstance(record[key], str)
+            and str(record[key]).strip()
+        ]
+        if len(values) < required:
+            continue
+        average_length = sum(len(value) for value in values) / len(values)
+        if average_length < 40:
+            continue
+        preference = (
+            _DESCRIPTION_PREFERENCES.index(normalized)
+            if normalized in _DESCRIPTION_PREFERENCES
+            else len(_DESCRIPTION_PREFERENCES)
+        )
+        ranked.append((preference, -average_length, key))
+    ranked.sort()
+    return tuple(key for _, _, key in ranked)
+
+
 def _generic_url_preferences(key_map: dict[str, str]) -> tuple[str, ...]:
+    decorative_signals = (
+        "avatar",
+        "banner",
+        "cover",
+        "file",
+        "icon",
+        "image",
+        "logo",
+        "photo",
+        "picture",
+        "video",
+    )
+    job_signals = (
+        "apply",
+        "detail",
+        "job",
+        "opening",
+        "position",
+        "posting",
+        "requisition",
+        "vacancy",
+    )
     candidates = [
         normalized
         for normalized in key_map
         if any(token in normalized for token in ("url", "href", "link"))
+        and (
+            not any(token in normalized for token in decorative_signals)
+            or any(token in normalized for token in job_signals)
+        )
     ]
     return tuple(
         sorted(
@@ -2254,6 +3418,22 @@ def _path_has_job_collection_context(path: str) -> bool:
 
 def _field_path(key: str | None) -> str | None:
     return f"$.{key}" if key is not None else None
+
+
+def _is_retryable_profile_error(error: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, TimeoutError) or getattr(current, "retryable", False):
+            return True
+        status_code = getattr(current, "status_code", None)
+        if isinstance(status_code, int) and (
+            status_code == 429 or 500 <= status_code <= 599
+        ):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _safe_url_key(

@@ -239,8 +239,11 @@ class ResumeExtractor:
         self._runtime = runtime
         self._model_settings = build_llm_model_settings(llm_config)
         self._retries = llm_config.max_retries
-        self._timeout_seconds = llm_config.timeout_seconds * max(
-            llm_config.max_retries + 1, 1
+        request_attempts = max(llm_config.max_retries + 1, 1)
+        retry_backoff_seconds = min(llm_config.timeout_seconds, 8.0)
+        self._timeout_seconds = (
+            llm_config.timeout_seconds * request_attempts
+            + retry_backoff_seconds * llm_config.max_retries
         )
 
     @staticmethod
@@ -297,6 +300,10 @@ class ResumeExtractor:
                     retries=self._retries,
                     model_settings=self._model_settings,
                 )
+        except TimeoutError as error:
+            raise ResumeExtractionError(
+                f"LLM 简历抽取超时：完整调用超过 {self._timeout_seconds:g} 秒"
+            ) from error
         except Exception as error:
             raise ResumeExtractionError(
                 f"LLM 简历抽取失败：{type(error).__name__}: {error}"

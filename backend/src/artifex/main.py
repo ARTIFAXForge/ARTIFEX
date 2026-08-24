@@ -42,6 +42,7 @@ from artifex.core.settings import Settings
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
+from artifex.evolution.ecosystem_worker import EcosystemTrendScanWorker
 from artifex.identity import (
     BootstrapCredentialsLogHandler,
     OwnerBootstrapService,
@@ -70,6 +71,7 @@ async def lifespan(
     status_refresh_worker: StatusRefreshWorker | None = None
     source_discovery_worker: SourceDiscoveryWorker | None = None
     role_capability_supplement_worker: RoleCapabilitySupplementWorker | None = None
+    ecosystem_trend_scan_worker: EcosystemTrendScanWorker | None = None
     agent_worker: AgentWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
     bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
@@ -186,6 +188,10 @@ async def lifespan(
                 role_capability_supplement_worker = await container.get(
                     RoleCapabilitySupplementWorker
                 )
+            if getattr(settings, "ecosystem_trend_scanner_enabled", False):
+                ecosystem_trend_scan_worker = await container.get(
+                    EcosystemTrendScanWorker
+                )
             worker_tasks.extend(
                 (
                     asyncio.create_task(
@@ -229,6 +235,13 @@ async def lifespan(
                         name="artifex-role-capability-supplement-worker",
                     )
                 )
+            if ecosystem_trend_scan_worker is not None:
+                worker_tasks.append(
+                    asyncio.create_task(
+                        ecosystem_trend_scan_worker.run(),
+                        name="artifex-ecosystem-trend-scan-worker",
+                    )
+                )
         else:
             logger.info("Embedded background workers are disabled for this process")
         yield
@@ -260,6 +273,8 @@ async def lifespan(
                 source_discovery_worker.stop()
             if role_capability_supplement_worker is not None:
                 role_capability_supplement_worker.stop()
+            if ecosystem_trend_scan_worker is not None:
+                ecosystem_trend_scan_worker.stop()
             for worker_task in worker_tasks:
                 await _await_worker_shutdown(worker_task)
         finally:

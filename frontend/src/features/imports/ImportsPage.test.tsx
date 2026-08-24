@@ -135,8 +135,8 @@ describe('ImportsPage', () => {
     const user = userEvent.setup()
     render(<ImportsPage />)
 
-    expect(await screen.findByText('岗位 JD 导入')).toBeVisible()
-    expect(screen.getByText(/示例招聘官网 ·/, { selector: 'small' })).toBeVisible()
+    expect(await screen.findByText('示例招聘官网', { selector: 'strong' })).toBeVisible()
+    expect(screen.getByText(/岗位导入 ·/, { selector: 'small' })).toBeVisible()
     expect(screen.queryByText('task_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('source_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('导入必须从具体数据源发起')).not.toBeInTheDocument()
@@ -164,7 +164,7 @@ describe('ImportsPage', () => {
       .mockResolvedValue(emptyTaskPage)
     render(<ImportsPage />)
 
-    await screen.findByText('岗位 JD 导入')
+    await screen.findByText('示例招聘官网', { selector: 'strong' })
     await user.click(screen.getByRole('button', { name: '清空运行记录' }))
 
     const dialog = screen.getByRole('dialog')
@@ -191,9 +191,30 @@ describe('ImportsPage', () => {
 
     render(<ImportsPage source={source} canManage />)
 
-    expect(await screen.findByText('岗位 JD 导入')).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '示例招聘官网' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '导入岗位' }))
-    expect(screen.getByRole('heading', { name: '创建 JD 导入' })).toBeVisible()
-    expect(screen.getByText(/提交后将直接开始抽取/)).toBeVisible()
+    expect(screen.getByRole('heading', { name: '创建岗位导入' })).toBeVisible()
+    expect(screen.getByText(/数据源已锁定为 示例招聘官网/)).toBeVisible()
+  })
+
+  it('prioritizes the data source name for discovery batches without selection counters', async () => {
+    vi.mocked(getImportTasks).mockResolvedValue({
+      ...taskPage,
+      items: [{
+        ...taskPage.items[0],
+        origin: 'discovery',
+        review_status: 'pending',
+        accepted_count: 2,
+        rejected_count: 3,
+      }],
+    })
+    render(<ImportsPage />)
+
+    expect(await screen.findByText('示例招聘官网', { selector: 'strong' })).toBeVisible()
+    expect(screen.getByText(/岗位发现导入批次 ·/, { selector: 'small' })).toBeVisible()
+    expect(screen.queryByText('已选')).not.toBeInTheDocument()
+    expect(screen.queryByText('未选')).not.toBeInTheDocument()
+    expect(screen.queryByText('接收')).not.toBeInTheDocument()
+    expect(screen.queryByText('拒绝')).not.toBeInTheDocument()
   })
 })

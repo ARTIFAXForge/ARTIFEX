@@ -2,10 +2,19 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiRequestError } from '../../api/client'
 import { getOccupationFields } from '../fields/api'
 import { getSkills } from '../skills/api'
-import { archiveJob, createJob, getJob, getJobs, updateJob } from './api'
-import type { JobDetail } from './api'
+import {
+  archiveJob,
+  createJob,
+  getJob,
+  getJobs,
+  getLatestEcosystemTrends,
+  optimizeJob,
+  updateJob,
+} from './api'
+import type { EcosystemTrendSnapshot, JobDetail, JobOptimizationResult } from './api'
 import {
   getCurrentExtraction,
   getCurrentExtractionEvidence,
@@ -33,6 +42,8 @@ vi.mock('./api', async (importOriginal) => {
     createJob: vi.fn(),
     getJob: vi.fn(),
     getJobs: vi.fn(),
+    getLatestEcosystemTrends: vi.fn(),
+    optimizeJob: vi.fn(),
     updateJob: vi.fn(),
   }
 })
@@ -92,11 +103,110 @@ const jobDetail: JobDetail = {
   updated_at: '2026-07-09T02:30:00Z',
 }
 
+const ecosystemSnapshot: EcosystemTrendSnapshot = {
+  scan_run_id: 'ecosystem_scan_01',
+  status: 'succeeded',
+  previous_scan_run_id: null,
+  taxonomy_version: 'ecosystem-topic-taxonomy/1.0',
+  source_policy_version: 'ecosystem-source-policy/1.0',
+  requested_sources: ['juejin', 'csdn', 'cnblogs', 'v2ex', 'homebrew'],
+  source_results: [],
+  evidence_count: 32,
+  matched_evidence_count: 18,
+  topic_count: 1,
+  fetch_request_count: 9,
+  web_request_count: 9,
+  cache_hit_count: 2,
+  llm_request_count: 1,
+  llm_tokens: 320,
+  duration_ms: 5120,
+  stage_timings_ms: { fetch: 4300, review: 820 },
+  started_at: '2026-08-25T07:59:00Z',
+  finished_at: '2026-08-25T08:00:00Z',
+  topics: [{
+    topic_id: 'topic_langgraph',
+    topic_name: 'LangGraph Agent 编排',
+    capability_id: 'agent_orchestration',
+    capability_name: '智能体工作流编排',
+    lifecycle_state: 'rising',
+    weekly_score: 0.91,
+    monthly_score: 0.78,
+    quarterly_score: 0.64,
+    momentum: 0.23,
+    confidence: 0.93,
+    independent_event_count: 12,
+    source_count: 5,
+    source_role_count: 3,
+    practice_source_count: 2,
+    entity_count: 4,
+    evidence_ids: ['trend_evidence_01'],
+    event_ids: ['trend_event_01'],
+    source_types: ['juejin', 'csdn', 'cnblogs', 'v2ex', 'homebrew'],
+    source_roles: ['community', 'practice'],
+    entities: ['LangGraph'],
+    first_seen_at: '2026-08-12T08:00:00Z',
+    last_seen_at: '2026-08-25T08:00:00Z',
+    reason_codes: ['weekly_growth'],
+    robust_cross_source: true,
+  }],
+}
+
+const optimizationResult: JobOptimizationResult = {
+  job_id: jobDetail.job_id,
+  job_name: jobDetail.job_name,
+  changed: true,
+  status: 'published',
+  previous_job_version_id: jobDetail.job_version_id,
+  previous_version: jobDetail.version,
+  job_version_id: 'job_version_04',
+  version: 4,
+  extraction_revision_id: 'revision_04',
+  extraction_revision_no: 4,
+  direction: '强化智能体工作流编排',
+  definition: '面向企业业务设计、构建和治理可靠的多智能体应用。',
+  responsibilities: ['设计智能体工作流', '审核工具调用与模型安全'],
+  application_scenarios: ['企业知识库智能体', '自动化业务审批'],
+  skills: [{
+    skill_id: 'skill_python',
+    name: 'Python',
+    category: 'software_development',
+    requirement_type: 'required',
+    weight: 0.8,
+    confidence: 0.9,
+    action: 'retain',
+    reason: '保留核心服务开发能力。',
+  }, {
+    skill_id: 'skill_langgraph',
+    name: 'LangGraph',
+    category: 'data_ai',
+    requirement_type: 'required',
+    weight: 0.87,
+    confidence: 0.94,
+    action: 'add',
+    reason: '补充可审计的智能体流程编排能力。',
+  }],
+  removed_skills: [{
+    skill_id: 'skill_legacy_script',
+    name: '旧版脚本工具',
+    reason: '岗位更新方向不再依赖旧式单机脚本。',
+  }],
+  change_summary: '新增 LangGraph 编排能力并更新企业业务场景。',
+  model_name: 'qwen3.8-27b',
+  prompt_version: 'job-optimization/1.1.0',
+  llm_requests: 1,
+  input_tokens: 3420,
+  output_tokens: 3007,
+  latency_ms: 44932,
+  human_review_required: false,
+}
+
 const mockedGetOccupationFields = vi.mocked(getOccupationFields)
 const mockedArchiveJob = vi.mocked(archiveJob)
 const mockedCreateJob = vi.mocked(createJob)
 const mockedGetJob = vi.mocked(getJob)
 const mockedGetJobs = vi.mocked(getJobs)
+const mockedGetLatestEcosystemTrends = vi.mocked(getLatestEcosystemTrends)
+const mockedOptimizeJob = vi.mocked(optimizeJob)
 const mockedGetSkills = vi.mocked(getSkills)
 const mockedUpdateJob = vi.mocked(updateJob)
 const mockedGetCurrentExtraction = vi.mocked(getCurrentExtraction)
@@ -222,6 +332,8 @@ beforeEach(() => {
     has_next: false,
   })
   mockedGetJob.mockResolvedValue(jobDetail)
+  mockedGetLatestEcosystemTrends.mockResolvedValue(ecosystemSnapshot)
+  mockedOptimizeJob.mockResolvedValue(optimizationResult)
   mockedArchiveJob.mockResolvedValue({
     resource_type: 'job',
     resource_id: jobDetail.job_id,
@@ -294,6 +406,437 @@ describe('JobsPage detail actions', () => {
       '已发布',
       '归档',
     ])
+  })
+
+  it('automatically uses job-relevant cached hotspots to publish a complete LLM-reviewed version', async () => {
+    const user = userEvent.setup()
+    const updatedJobDetail: JobDetail = {
+      ...jobDetail,
+      job_version_id: optimizationResult.job_version_id,
+      version: optimizationResult.version,
+      definition: optimizationResult.definition,
+      core_responsibilities: optimizationResult.responsibilities,
+      application_scenarios: optimizationResult.application_scenarios,
+      required_skills: [...jobDetail.required_skills, {
+        skill_id: 'skill_langgraph',
+        skill_name: 'LangGraph',
+        category: 'data_ai',
+        category_name: '数据与人工智能',
+        weight: 0.87,
+        confidence: 0.94,
+        evidence_ids: [],
+      }],
+    }
+    mockedGetJob.mockResolvedValueOnce(jobDetail).mockResolvedValue(updatedJobDetail)
+    mockedGetExtractionRevisions.mockResolvedValueOnce(extractionHistory).mockResolvedValue({
+      ...extractionHistory,
+      items: [{
+        ...(currentMetadata as Omit<ExtractionRevisionData, 'payload'>),
+        revision_id: 'revision_04',
+        revision_no: 4,
+        diff_summary: optimizationResult.change_summary,
+      }, ...(extractionHistory.items)],
+      total: 2,
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(mockedGetLatestEcosystemTrends).not.toHaveBeenCalled()
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    expect(await within(detailDialog).findByRole('heading', { name: '能力更新' })).toBeVisible()
+    const sourceGroup = await within(detailDialog).findByRole('group', { name: '热榜来源' })
+    expect(sourceGroup).toHaveTextContent('掘金开发者社区博客园创意社区软件包社区')
+    expect(within(detailDialog).queryByText(/不会触发重新扫描/)).toBeNull()
+    expect(within(detailDialog).queryByText(/真实 LLM 将审核现有技能/)).toBeNull()
+    expect(within(detailDialog).queryByText(/可选择上方热点/)).toBeNull()
+    expect(within(detailDialog).queryByText(/审核通过后直接发布/)).toBeNull()
+    expect(within(detailDialog).queryByText('LangGraph Agent 编排')).toBeNull()
+    const topicList = within(detailDialog).getByRole('list', { name: '技术热点' })
+    expect(within(topicList).getByRole('listitem')).toHaveTextContent('智能体工作流编排')
+    expect(within(topicList).queryByRole('button')).toBeNull()
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+    expect(mockedGetLatestEcosystemTrends).toHaveBeenCalledWith(
+      jobDetail.job_id,
+      expect.any(AbortSignal),
+    )
+    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+
+    await waitFor(() => expect(mockedOptimizeJob).toHaveBeenCalledWith(
+      jobDetail.job_id,
+      expect.objectContaining({ idempotencyKey: expect.any(String), signal: expect.any(AbortSignal) }),
+    ))
+    await waitFor(() => expect(mockedGetJob).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(mockedGetExtractionRevisions).toHaveBeenCalledTimes(2))
+    expect(mockedGetLatestEcosystemTrends).toHaveBeenCalledTimes(1)
+
+    const resultPanel = (await within(detailDialog).findByRole('heading', {
+      name: '能力更新结果',
+    })).closest('section') as HTMLElement
+    expect(within(resultPanel).getByText('v3 → v4')).toBeVisible()
+    expect(within(resultPanel).getByText('qwen3.8-27b')).toBeVisible()
+    expect(within(resultPanel).getByText('44.9 秒')).toBeVisible()
+    expect(within(resultPanel).getByText('优化后技能列表（2）')).toBeVisible()
+    expect(within(resultPanel).getByText('LangGraph')).toBeVisible()
+    expect(within(resultPanel).getByText('旧版脚本工具')).toBeVisible()
+    expect(within(resultPanel).getByText('设计智能体工作流')).toBeVisible()
+    expect(within(resultPanel).getByText('自动化业务审批')).toBeVisible()
+    expect(within(detailDialog).getAllByText('LangGraph')).toHaveLength(2)
+    expect(within(detailDialog).getByText('抽取修订 r4')).toBeVisible()
+  })
+
+  it('shows ecosystem hotspots and their sources as compact Chinese-only labels', async () => {
+    const user = userEvent.setup()
+    const topic = ecosystemSnapshot.topics[0]
+    mockedGetLatestEcosystemTrends.mockResolvedValueOnce({
+      ...ecosystemSnapshot,
+      topic_count: 5,
+      requested_sources: ['juejin', 'csdn', 'v2ex', 'homebrew', 'unknown_source'],
+      topics: [{
+        ...topic,
+        topic_id: 'topic_ai_coding',
+        topic_name: 'AI-Assisted Software Development',
+        capability_id: 'cap_ai_assisted_development',
+        capability_name: 'AI 辅助软件开发',
+        weekly_score: 0.98,
+      }, {
+        ...topic,
+        topic_id: 'topic_agent',
+        topic_name: 'Agent Interoperability and Orchestration',
+        capability_id: 'cap_agent_system_engineering',
+        capability_name: 'Agent 系统工程',
+        weekly_score: 0.93,
+      }, {
+        ...topic,
+        topic_id: 'topic_llm',
+        topic_name: 'LLM Inference Infrastructure',
+        capability_id: 'cap_llm_inference_serving',
+        capability_name: 'LLM 推理服务',
+        weekly_score: 0.88,
+      }, {
+        ...topic,
+        topic_id: 'topic_platform',
+        topic_name: 'Platform Engineering and GitOps',
+        capability_id: 'cap_platform_engineering',
+        capability_name: '平台工程与 GitOps',
+        weekly_score: 0.79,
+      }, {
+        ...topic,
+        topic_id: 'topic_telemetry',
+        topic_name: 'OpenTelemetry Signals',
+        capability_id: 'cap_custom_telemetry',
+        capability_name: 'OpenTelemetry 可观测平台',
+        weekly_score: 0.75,
+      }],
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    const topicList = await within(detailDialog).findByRole('list', { name: '技术热点' })
+    expect(within(topicList).getAllByRole('listitem').map((topicItem) => topicItem.textContent)).toEqual([
+      '智能辅助软件开发',
+      '智能体系统工程',
+      '大模型推理服务',
+      '平台工程与自动化交付',
+      '可观测平台',
+    ])
+    expect(topicList.textContent).not.toMatch(/[A-Za-z]/)
+    expect(within(topicList).queryByRole('button')).toBeNull()
+
+    const sourceGroup = within(detailDialog).getByRole('group', { name: '热榜来源' })
+    expect(sourceGroup).toHaveTextContent('掘金开发者社区创意社区软件包社区技术社区')
+    expect(sourceGroup.textContent).not.toMatch(/[A-Za-z]/)
+
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+  })
+
+  it('renders role-specific capabilities and concise relationship labels without selection controls', async () => {
+    const user = userEvent.setup()
+    const topic = ecosystemSnapshot.topics[0]
+    const relevance: NonNullable<typeof topic.job_relevance> = {
+      role_family: 'backend',
+      capability_id: 'cap_service_observability',
+      capability_name: '服务可观测性',
+      role_relation: 'DIRECT',
+      usage_scenario: '在业务服务中建设追踪、日志和运行诊断。',
+      responsibility: '维护与岗位职责直接相关的服务观测能力。',
+      relevance_score: 0.91,
+      matched_skills: ['服务可观测性'],
+      matched_responsibilities: ['诊断业务服务故障'],
+      matched_scenarios: [],
+      matches_definition: true,
+      evidence: [],
+    }
+    mockedGetLatestEcosystemTrends.mockResolvedValueOnce({
+      ...ecosystemSnapshot,
+      topic_count: 7,
+      topics: [{
+        ...topic,
+        topic_id: 'modern_observability',
+        topic_name: 'Modern Observability',
+        capability_name: 'Modern Observability',
+        job_relevance: relevance,
+      }, {
+        ...topic,
+        topic_id: 'agent_interoperability',
+        topic_name: 'Agent Interoperability',
+        capability_name: 'Agent 系统工程',
+        job_relevance: {
+          ...relevance,
+          capability_id: 'cap_agent_tool_integration',
+          capability_name: 'Agent 工具与服务集成',
+          role_relation: 'ADJACENT',
+          relevance_score: 0.8,
+        },
+      }],
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    const topicList = await within(detailDialog).findByRole('list', { name: '技术热点' })
+    expect(within(topicList).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '服务可观测性核心',
+      '智能体工具与服务集成协同',
+    ])
+    expect(within(detailDialog).getByText('2 项匹配')).toBeVisible()
+    expect(topicList.textContent).not.toMatch(/[A-Za-z]/)
+    expect(within(topicList).queryByRole('button')).toBeNull()
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+  })
+
+  it('preserves the current job when the real LLM is unavailable and never downgrades automatically', async () => {
+    const user = userEvent.setup()
+    mockedOptimizeJob.mockRejectedValueOnce(new ApiRequestError(
+      503,
+      'JOB_OPTIMIZATION_LLM_UNAVAILABLE',
+      '审核模型连接失败',
+    ))
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+    await within(detailDialog).findByRole('list', { name: '技术热点' })
+    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+
+    expect(await within(detailDialog).findByText(
+      '真实 LLM 审核不可用，未发布任何新版本：审核模型连接失败',
+    )).toBeVisible()
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+    expect(within(detailDialog).getByRole('button', { name: '开始' })).toBeEnabled()
+    expect(within(detailDialog).queryByRole('heading', { name: '能力更新结果' })).toBeNull()
+    expect(mockedOptimizeJob).toHaveBeenCalledTimes(1)
+    expect(mockedGetJob).toHaveBeenCalledTimes(1)
+    expect(within(detailDialog).getAllByText('v3').length).toBeGreaterThan(0)
+  })
+
+  it('reuses the idempotency key when the user explicitly retries the same job snapshot', async () => {
+    const user = userEvent.setup()
+    mockedOptimizeJob
+      .mockRejectedValueOnce(new ApiRequestError(503, 'JOB_OPTIMIZATION_LLM_UNAVAILABLE', '模型暂时繁忙'))
+      .mockRejectedValueOnce(new ApiRequestError(503, 'JOB_OPTIMIZATION_LLM_UNAVAILABLE', '模型暂时繁忙'))
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+    await within(detailDialog).findByRole('list', { name: '技术热点' })
+    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    expect(await within(detailDialog).findByText(/真实 LLM 审核不可用/)).toBeVisible()
+    expect(mockedOptimizeJob).toHaveBeenCalledTimes(1)
+
+    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    await waitFor(() => expect(mockedOptimizeJob).toHaveBeenCalledTimes(2))
+    const firstRequestKey = mockedOptimizeJob.mock.calls[0]?.[1].idempotencyKey
+    const secondRequestKey = mockedOptimizeJob.mock.calls[1]?.[1].idempotencyKey
+    expect(firstRequestKey).toEqual(expect.any(String))
+    expect(secondRequestKey).toBe(firstRequestKey)
+    expect(mockedGetJob).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes a conflicted job without exposing manual optimization inputs', async () => {
+    const user = userEvent.setup()
+    mockedOptimizeJob.mockRejectedValueOnce(new ApiRequestError(
+      409,
+      'JOB_OPTIMIZATION_CONFLICT',
+      '岗位版本已经变化',
+    ))
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+    await within(detailDialog).findByRole('list', { name: '技术热点' })
+    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+
+    expect(await within(detailDialog).findByText(/岗位版本已被其他操作更新/)).toBeVisible()
+    await user.click(within(detailDialog).getByRole('button', { name: '刷新岗位' }))
+    await waitFor(() => expect(mockedGetJob).toHaveBeenCalledTimes(2))
+    expect(await within(detailDialog).findByRole('list', { name: '技术热点' })).toBeVisible()
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+    expect(mockedOptimizeJob).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not publish or expose manual inputs when no cached hotspot snapshot exists', async () => {
+    const user = userEvent.setup()
+    mockedGetLatestEcosystemTrends.mockRejectedValueOnce(new ApiRequestError(
+      404,
+      'ECOSYSTEM_TREND_SNAPSHOT_NOT_FOUND',
+      '尚无可用的开发者生态趋势快照',
+    ))
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    expect(await within(detailDialog).findByText('暂无热榜数据。')).toBeVisible()
+    const submitButton = within(detailDialog).getByRole('button', { name: '开始' })
+    expect(submitButton).toBeDisabled()
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+    expect(mockedOptimizeJob).not.toHaveBeenCalled()
+  })
+
+  it('does not publish when cached trends have no valid connection to the current job', async () => {
+    const user = userEvent.setup()
+    mockedGetLatestEcosystemTrends.mockResolvedValueOnce({
+      ...ecosystemSnapshot,
+      topic_count: 7,
+      topics: [],
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    expect(await within(detailDialog).findByText('暂无与当前岗位相关的热点。')).toBeVisible()
+    expect(within(detailDialog).getByRole('button', { name: '开始' })).toBeDisabled()
+    expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+    expect(mockedOptimizeJob).not.toHaveBeenCalled()
+  })
+
+  it('locks publishing and navigation while the real LLM review request is running', async () => {
+    const user = userEvent.setup()
+    let resolveOptimization: ((result: JobOptimizationResult) => void) | undefined
+    mockedOptimizeJob.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveOptimization = resolve
+    }))
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+    await within(detailDialog).findByRole('list', { name: '技术热点' })
+    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+
+    expect(within(detailDialog).getByRole('button', { name: '模型审核中……' })).toBeDisabled()
+    expect(within(detailDialog).getByRole('button', { name: '更新岗位能力' })).toBeDisabled()
+    expect(within(detailDialog).getByRole('button', { name: '编辑岗位信息' })).toBeDisabled()
+    expect(within(detailDialog).getByText('模型审核中，请稍候……')).toBeVisible()
+
+    await user.click(within(detailDialog).getByRole('button', { name: '关闭' }))
+    expect(detailDialog).toBeVisible()
+    expect(mockedOptimizeJob).toHaveBeenCalledTimes(1)
+
+    resolveOptimization?.({
+      ...optimizationResult,
+      changed: false,
+      status: 'unchanged',
+      job_version_id: jobDetail.job_version_id,
+      version: jobDetail.version,
+      extraction_revision_id: null,
+      extraction_revision_no: null,
+    })
+    expect(await within(detailDialog).findByText('无内容变化')).toBeVisible()
+  })
+
+  it('does not expose existing-job capability publishing to read-only users or archived jobs', async () => {
+    const { unmount } = render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        canEdit={false}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+    let detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(within(detailDialog).queryByRole('button', { name: '更新岗位能力' })).toBeNull()
+    unmount()
+
+    mockedGetJob.mockResolvedValue({ ...jobDetail, status: 'archived', review_status: 'archived' })
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        canEdit
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+    detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(within(detailDialog).queryByRole('button', { name: '更新岗位能力' })).toBeNull()
+    expect(mockedGetLatestEcosystemTrends).not.toHaveBeenCalled()
   })
 
   it('opens a structured editor from the detail drawer and saves a revision', async () => {

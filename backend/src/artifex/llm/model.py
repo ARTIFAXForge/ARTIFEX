@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from artifex.core.settings import (
     LLMProfileSettings,
@@ -684,12 +684,16 @@ def create_llm_runtime(
 ) -> OpenAICompatibleRuntime:
     """Create one application-scoped runtime for a resolved LLM profile."""
     config = resolve_llm_profile(settings, scenario)
+    trust_env_proxy = (
+        settings.llm_trust_env_proxy if isinstance(settings, Settings) else True
+    )
     client = AsyncOpenAI(
         api_key=config.api_key.get_secret_value(),
         base_url=config.base_url,
         timeout=config.timeout_seconds,
         max_retries=config.max_retries,
         default_headers=config.headers or None,
+        http_client=DefaultAsyncHttpxClient(trust_env=trust_env_proxy),
     )
     backend = detect_llm_backend(config.base_url)
     endpoint_hostname = _endpoint_hostname(config.base_url) or "openai-compatible"

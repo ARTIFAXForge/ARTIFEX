@@ -439,6 +439,63 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     assert process_calls == 2
 
 
+def test_resume_worker_preserves_extraction_failure_details() -> None:
+    worker = object.__new__(ResumeWorker)
+    worker._worker_id = "worker_001"
+    session = MagicMock(spec=AsyncSession)
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock(return_value=session)
+    session_context.__aexit__ = AsyncMock(return_value=False)
+    transaction_context = MagicMock()
+    transaction_context.__aenter__ = AsyncMock(return_value=None)
+    transaction_context.__aexit__ = AsyncMock(return_value=False)
+    session.begin.return_value = transaction_context
+    worker._session_factory = MagicMock(return_value=session_context)
+    run = ResumeParseRun(
+        parse_run_id="rprun_001",
+        resume_id="resume_001",
+        run_no=1,
+        status="running",
+        attempt_count=1,
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+        locked_by="worker_001",
+        locked_until=datetime.now(UTC),
+    )
+    repository = MagicMock(spec=ResumeRepository)
+    repository.lock_claim = AsyncMock(return_value=run)
+    repository.flush = AsyncMock()
+    claim = ResumeParseClaim(
+        parse_run_id="rprun_001",
+        resume_id="resume_001",
+        attempt_count=1,
+        object_key="resumes/resume_001/source.txt",
+        file_name="resume.txt",
+        media_type="text/plain",
+    )
+    error = ResumeExtractionError("LLM 简历抽取超时：完整调用超过 556 秒")
+
+    with patch(
+        "artifex.ingestion.resume_worker.ResumeRepository",
+        return_value=repository,
+    ):
+        asyncio.run(worker._save_failure(claim, error))
+
+    assert run.status == ResumeParseStatus.FAILED.value
+    assert run.error_code == "RESUME_PARSE_FAILED"
+    assert run.error_message == (
+        "简历解析失败：ResumeExtractionError: LLM 简历抽取超时：完整调用超过 556 秒"
+    )
+    assert run.locked_by is None
+    assert run.locked_until is None
+    repository.flush.assert_awaited_once()
+
+
 def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
     worker = object.__new__(ResumeWorker)
     worker._worker_id = "worker_001"
@@ -856,6 +913,7 @@ def test_resume_extractor_enforces_total_run_timeout() -> None:
         runtime,
         make_llm_profile(timeout_seconds=0.01, max_retries=1),
     )
+    assert extractor._timeout_seconds == pytest.approx(0.03)
 
     async def run_forever(**_kwargs: object) -> None:
         await asyncio.sleep(60)
@@ -865,9 +923,18 @@ def test_resume_extractor_enforces_total_run_timeout() -> None:
     try:
         asyncio.run(extractor.extract(cleaning, []))
     except ResumeExtractionError as error:
-        assert "LLM 简历抽取失败：TimeoutError" in str(error)
+        assert str(error) == "LLM 简历抽取超时：完整调用超过 0.03 秒"
     else:
         raise AssertionError("expected total resume extraction timeout")
+
+
+def test_resume_extractor_reserves_retry_backoff_budget() -> None:
+    extractor = ResumeExtractor(
+        FakeStructuredLLMRuntime(),
+        make_llm_profile(timeout_seconds=60, max_retries=2),
+    )
+
+    assert extractor._timeout_seconds == 196
 
 
 def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:

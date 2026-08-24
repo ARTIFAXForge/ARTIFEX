@@ -7,7 +7,7 @@ import os
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
@@ -45,6 +45,184 @@ def _postgres_test_settings() -> Settings:
             "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
         )
     return settings
+
+
+def test_discovery_page_inserts_candidates_in_one_postgres_statement() -> None:
+    async def exercise() -> None:
+        engine = create_postgres_engine(_postgres_test_settings())
+        suffix = uuid4().hex
+        workspace_id = f"ws_source_batch_{suffix}"
+        source_id = f"src_source_batch_{suffix}"
+        endpoint_id = f"endpoint_source_batch_{suffix}"
+        profile_id = f"profile_source_batch_{suffix}"
+        now = datetime.now(UTC)
+        candidate_inserts: list[str] = []
+
+        @event.listens_for(engine.sync_engine, "before_cursor_execute")
+        def capture_candidate_inserts(
+            _connection,
+            _cursor,
+            statement,
+            _parameters,
+            _context,
+            _executemany,
+        ) -> None:
+            if "INSERT INTO job_candidates" in statement:
+                candidate_inserts.append(statement)
+
+        try:
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                session = AsyncSession(bind=connection, expire_on_commit=False)
+                try:
+                    set_workspace_scope(session, workspace_id)
+                    organization_id = f"org_source_batch_{suffix}"
+                    session.add_all(
+                        [
+                            Organization(
+                                organization_id=organization_id,
+                                name="Source Batch Integration",
+                                slug=f"source-batch-{suffix}",
+                            ),
+                            Workspace(
+                                workspace_id=workspace_id,
+                                organization_id=organization_id,
+                                name="Source Batch Integration",
+                                slug="source-batch",
+                            ),
+                        ]
+                    )
+                    await session.flush()
+                    source = DataSource(
+                        workspace_id=workspace_id,
+                        source_id=source_id,
+                        name=f"Source Batch {suffix}",
+                        source_type="company_site",
+                        base_url="https://jobs.example.com/",
+                        allowed_domains=["example.com"],
+                        crawl_enabled=True,
+                        crawl_interval_seconds=3600,
+                        trust_level="medium",
+                        status="active",
+                        health_score=Decimal("1"),
+                    )
+                    session.add_all(
+                        [
+                            source,
+                            DataSourceEndpoint(
+                                workspace_id=workspace_id,
+                                endpoint_id=endpoint_id,
+                                source_id=source_id,
+                                name="Open roles",
+                                url="https://jobs.example.com/openings",
+                                endpoint_type="listing",
+                                fetch_mode="http",
+                                scope_json={},
+                                priority=10,
+                                enabled=True,
+                                endpoint_status="active",
+                            ),
+                        ]
+                    )
+                    await session.flush()
+                    session.add(
+                        CrawlProfile(
+                            workspace_id=workspace_id,
+                            profile_id=profile_id,
+                            source_id=source_id,
+                            version=1,
+                            profile_json={
+                                "schema_version": "source-crawl-profile/1.0",
+                                "endpoints": [],
+                            },
+                            confidence=Decimal("1"),
+                            test_report_json={},
+                            profile_status="active",
+                            created_by="integration-test",
+                            activated_at=now,
+                        )
+                    )
+                    await session.flush()
+                    source.active_profile_id = profile_id
+                    repository = SourceDiscoveryRepository(session)
+                    await repository.create_run(
+                        workspace_id=workspace_id,
+                        source_id=source_id,
+                        run_type=CrawlRunType.FULL,
+                        trigger_type=CrawlTriggerType.MANUAL,
+                        endpoint_ids=(endpoint_id,),
+                        profile_id=profile_id,
+                    )
+                    claim = await repository.claim_next_run(
+                        worker_id="source-batch-integration",
+                        now=now,
+                        locked_until=now + timedelta(minutes=5),
+                    )
+                    assert claim is not None
+                    endpoint = (await repository.list_endpoints(source_id))[0]
+                    observations = tuple(
+                        ObservedCandidate(
+                            source_job_key=f"{source_id}:external_id:REQ-{index:03d}",
+                            identity_kind="external_id",
+                            external_job_id=f"REQ-{index:03d}",
+                            detail_url=None,
+                            canonical_url=None,
+                            api_resource_url=None,
+                            title=f"Platform Engineer {index:03d}",
+                            location="Shanghai",
+                            date_posted=now,
+                            description="Build reliable systems. " * 5,
+                            listing_url="https://jobs.example.com/openings?page=1",
+                            page_no=1,
+                            cursor_token=None,
+                            item_index=index,
+                            scope_json={},
+                            page_param="page",
+                        )
+                        for index in range(100)
+                    )
+                    result = await repository.persist_discovery_page(
+                        claim=claim,
+                        endpoint=endpoint,
+                        profile_id=profile_id,
+                        observations=observations,
+                        fetched_at=now + timedelta(seconds=1),
+                        checkpoint_type="page",
+                        checkpoint_json={"page_no": 1},
+                        boundary_job_key=None,
+                        full_scan=True,
+                    )
+                    assert len(result.new_candidate_ids) == 100
+                    assert result.known_count == 0
+                    assert len(candidate_inserts) == 1
+                    assert (
+                        await session.scalar(
+                            select(func.count())
+                            .select_from(JobCandidate)
+                            .where(JobCandidate.source_id == source_id)
+                        )
+                        == 100
+                    )
+                    replayed = await repository.persist_discovery_page(
+                        claim=claim,
+                        endpoint=endpoint,
+                        profile_id=profile_id,
+                        observations=observations,
+                        fetched_at=now + timedelta(seconds=2),
+                        checkpoint_type="page",
+                        checkpoint_json={"page_no": 1},
+                        boundary_job_key=None,
+                        full_scan=True,
+                    )
+                    assert replayed.new_candidate_ids == ()
+                    assert len(candidate_inserts) == 1
+                finally:
+                    await session.close()
+                    await transaction.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
 
 
 def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
@@ -146,23 +324,17 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                     endpoint_record = (await repository.list_endpoints(source_id))[0]
                     observations = tuple(
                         ObservedCandidate(
-                            source_job_key=(
-                                f"{source_id}:external_id:REQ-{index:03d}"
-                            ),
+                            source_job_key=(f"{source_id}:external_id:REQ-{index:03d}"),
                             identity_kind="external_id",
                             external_job_id=f"REQ-{index:03d}",
-                            detail_url=(
-                                f"https://jobs.example.com/jobs/{index:03d}"
-                            ),
+                            detail_url=(f"https://jobs.example.com/jobs/{index:03d}"),
                             canonical_url=None,
                             api_resource_url=None,
                             title=f"AI Engineer {index:03d}",
                             location="Shanghai",
                             date_posted=now,
                             description=None,
-                            listing_url=(
-                                "https://jobs.example.com/openings?page=1"
-                            ),
+                            listing_url=("https://jobs.example.com/openings?page=1"),
                             page_no=1,
                             cursor_token=None,
                             item_index=index,
@@ -320,7 +492,11 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                         record.candidate_status_counts[
                             CandidateStatus.PENDING_REVIEW.value
                         ]
-                        == 1
+                        == 0
+                    )
+                    assert (
+                        record.candidate_status_counts[CandidateStatus.DISMISSED.value]
+                        == 49
                     )
                     assert record.candidate_processing_complete is False
                 finally:
@@ -440,9 +616,7 @@ def test_scheduled_runs_are_profile_scoped_and_retry_safe() -> None:
                     )
                     assert len(runs) == 2
                     window = int(now.timestamp()) // source.crawl_interval_seconds
-                    assert {
-                        (run.profile_id, run.dedupe_key) for run in runs
-                    } == {
+                    assert {(run.profile_id, run.dedupe_key) for run in runs} == {
                         (
                             first_profile_id,
                             f"scheduled:{source_id}:{first_profile_id}:{window}",

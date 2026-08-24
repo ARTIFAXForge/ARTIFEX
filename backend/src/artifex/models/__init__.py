@@ -201,6 +201,15 @@ from artifex.models.evolution import (
     SkillProfilePolicy,
     SkillChangeType,
 )
+from artifex.models.ecosystem_trend import (
+    EcosystemSemanticCache,
+    EcosystemSourceResponseCache,
+    EcosystemTrendEvidence,
+    EcosystemTrendScanEvidence,
+    EcosystemTrendScanRun,
+    EcosystemTrendTopicEvidence,
+    EcosystemTrendTopicSnapshot,
+)
 
 __all__ = [
     "AgentActionDecision",
@@ -369,6 +378,13 @@ __all__ = [
     "CapabilityRetrievalStatus",
     "CapabilitySupplementStatus",
     "EvolutionDecision",
+    "EcosystemSemanticCache",
+    "EcosystemSourceResponseCache",
+    "EcosystemTrendEvidence",
+    "EcosystemTrendScanEvidence",
+    "EcosystemTrendScanRun",
+    "EcosystemTrendTopicEvidence",
+    "EcosystemTrendTopicSnapshot",
     "JobEvolutionChange",
     "JobEvolutionRun",
     "RoleCapabilityCandidate",

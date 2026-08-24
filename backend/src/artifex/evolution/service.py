@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time
 from hashlib import sha256
@@ -9,14 +10,20 @@ import json
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from loguru import logger
 
 from artifex.api.schemas.evolution import TimeWindow
 from artifex.core.settings import Settings
 from artifex.evolution.capability_engine import analyze_role_capabilities
 from artifex.evolution.capability_schema import (
     CapabilityEvolutionConfig,
+    CapabilityProfileAnalysis,
     ExtractionCohort,
+    ProfileItemCandidate,
 )
+from artifex.evolution.errors import JobEvolutionSemanticReviewUnavailableError
+from artifex.evolution.hybrid_engine import combine_ecosystem_with_jd_analysis
+from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
 from artifex.extraction import NORMALIZER_VERSION, PROMPT_VERSION, SCHEMA_VERSION
 from artifex.evolution.service_types import (
     CapabilityAnalysisInput,
@@ -25,6 +32,7 @@ from artifex.evolution.service_types import (
     CapabilitySupplementRecord,
 )
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
+from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
@@ -45,10 +53,14 @@ class JobEvolutionService:
         repository: RoleCapabilityRepository,
         session: AsyncSession,
         settings: Settings | None = None,
+        ecosystem_repository: EcosystemTrendRepository | None = None,
+        ecosystem_reviewer: EcosystemImpactReviewer | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._settings = settings
+        self._ecosystem_repository = ecosystem_repository
+        self._ecosystem_reviewer = ecosystem_reviewer
 
     async def analyze(
         self,
@@ -92,6 +104,49 @@ class JobEvolutionService:
             config=config,
             preferred_cohort=preferred_cohort,
         )
+        if self._ecosystem_repository is not None:
+            topic_signals = await self._ecosystem_repository.load_latest_signals()
+            analysis = combine_ecosystem_with_jd_analysis(
+                analysis,
+                topic_signals=topic_signals,
+                role_field=source.role_field,
+                previous_items=source.previous_items,
+                jd_confirmation_items=_ecosystem_jd_confirmation_items(
+                    analysis,
+                    source=source,
+                    baseline_start=baseline_start,
+                    baseline_end=baseline_end,
+                    current_start=current_start,
+                    current_end=current_end,
+                    config=config,
+                ),
+            )
+            if (
+                self._settings is not None
+                and self._settings.ecosystem_trend_semantic_review_enabled
+            ):
+                if self._ecosystem_reviewer is None:
+                    raise JobEvolutionSemanticReviewUnavailableError(
+                        "岗位能力演化的 LLM 语义审核不可用：审核器未配置"
+                    )
+                try:
+                    review = await self._ecosystem_reviewer.review(
+                        analysis,
+                        repository=self._ecosystem_repository,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    logger.warning(
+                        "Ecosystem semantic review unavailable for role_id={}: {}",
+                        source.job_id,
+                        type(error).__name__,
+                    )
+                    raise JobEvolutionSemanticReviewUnavailableError(
+                        "岗位能力演化的 LLM 语义审核不可用，请稍后重试"
+                    ) from error
+                else:
+                    analysis = review.analysis
         existing = await self._repository.get_run_for_analysis(
             source_ids=source_ids,
             base_job_version=source.base_job_version,
@@ -222,6 +277,66 @@ class JobEvolutionService:
         self, *, job_id: str
     ) -> CapabilityProfileRecord | None:
         return await self._repository.get_latest_profile(job_id)
+
+
+def _ecosystem_jd_confirmation_items(
+    analysis: CapabilityProfileAnalysis,
+    *,
+    source: CapabilityAnalysisInput,
+    baseline_start: datetime,
+    baseline_end: datetime,
+    current_start: datetime,
+    current_end: datetime,
+    config: CapabilityEvolutionConfig,
+) -> tuple[ProfileItemCandidate, ...]:
+    """Preserve real current-window JD evidence without claiming a comparison.
+
+    A role with no baseline cannot support JD-derived trend publication, but its
+    evidence-backed current skills remain valid confirmation for an independent
+    ecosystem trend. Pin only one actual current extraction cohort so normal
+    confidence, deduplication, provenance and workspace safeguards still apply.
+    """
+    if analysis.diagnostics.selected_cohort is not None:
+        return analysis.items
+
+    cohort_hashes: dict[ExtractionCohort, set[str]] = {}
+    for observation in source.observations:
+        if (
+            observation.published_at is None
+            or not current_start <= observation.published_at <= current_end
+            or observation.role_confidence < config.minimum_role_confidence
+            or observation.cohort is None
+            or (
+                observation.role_id != source.job_id
+                and observation.parent_role_id != source.job_id
+            )
+        ):
+            continue
+        cohort_hashes.setdefault(observation.cohort, set()).add(
+            observation.content_hash
+        )
+
+    if not cohort_hashes:
+        return analysis.items
+
+    cohort = min(
+        cohort_hashes,
+        key=lambda value: (-len(cohort_hashes[value]), value.key),
+    )
+    confirmation = analyze_role_capabilities(
+        source.observations,
+        role_id=source.job_id,
+        role_name=source.job_name,
+        baseline_start=baseline_start,
+        baseline_end=baseline_end,
+        current_start=current_start,
+        current_end=current_end,
+        policies=source.policies,
+        previous_items=source.previous_items,
+        config=config,
+        preferred_cohort=cohort,
+    )
+    return confirmation.items
 
 
 def _datetime_window(value: TimeWindow) -> tuple[datetime, datetime]:

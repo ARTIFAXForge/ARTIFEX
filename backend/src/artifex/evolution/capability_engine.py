@@ -366,10 +366,9 @@ def analyze_role_capabilities(
         baseline_stats = _skill_stats(baseline, skill_id)
         current_stats = _skill_stats(current, skill_id)
         bucket_prevalences = tuple(
-            _skill_stats(bucket, skill_id).prevalence for bucket in buckets
+            _profile_support(_skill_stats(bucket, skill_id)) for bucket in buckets
         )
         requirement = _requirement_level(
-            current_stats,
             bucket_prevalences=bucket_prevalences,
             previous=previous_level,
             settings=settings,
@@ -409,6 +408,8 @@ def analyze_role_capabilities(
             else None
         )
         reasons: list[str] = []
+        if current_stats.employer_prevalence < current_stats.prevalence:
+            reasons.append("employer_concentration_adjusted")
         p_value = p_values.get(skill_id, 1.0)
         change_significant = skill_id in accepted_hypotheses
         material_change = _material_delta(
@@ -439,10 +440,6 @@ def analyze_role_capabilities(
             reasons.append("parent_generalization_blocked")
         if not diagnostics.ready:
             reasons.append("analysis_not_ready")
-        if current_stats.company_support_count < settings.minimum_companies:
-            reasons.append("company_support_low")
-        if current_stats.source_support_count < settings.minimum_sources:
-            reasons.append("source_support_low")
         evidence_ids, source_posting_ids = _skill_evidence(
             current,
             skill_id,
@@ -808,18 +805,6 @@ def _readiness_reasons(
         reasons.append("no_common_extraction_cohort")
     elif selected_cohort.normalizer_version is None:
         reasons.append("unversioned_normalizer")
-    if baseline.effective_sample_size < settings.minimum_effective_sample_size:
-        reasons.append("baseline_effective_sample_too_small")
-    if current.effective_sample_size < settings.minimum_effective_sample_size:
-        reasons.append("current_effective_sample_too_small")
-    if len(baseline.companies) < settings.minimum_companies:
-        reasons.append("baseline_company_support_low")
-    if len(current.companies) < settings.minimum_companies:
-        reasons.append("current_company_support_low")
-    if len(baseline.sources) < settings.minimum_sources:
-        reasons.append("baseline_source_support_low")
-    if len(current.sources) < settings.minimum_sources:
-        reasons.append("current_source_support_low")
     if baseline.cohort_coverage < settings.minimum_cohort_coverage:
         reasons.append("baseline_cohort_coverage_low")
     if current.cohort_coverage < settings.minimum_cohort_coverage:
@@ -939,24 +924,15 @@ def _evidence_confidence(
     """Score profile evidence independently from temporal change significance.
 
     The score rewards effective sample size, independent employers, source
-    diversity, and a narrow prevalence interval.  Thresholds are versioned in
-    ``CapabilityEvolutionConfig`` and the exact inputs remain in the payload.
+    diversity, and a narrow prevalence interval.  Count signals use smooth
+    diminishing returns and never act as publication gates; the exact inputs
+    remain in the payload for review.
     """
     if current.weighted_total <= 0 or current.effective_sample_size <= 0:
         return 0.0
-    sample_score = min(
-        1.0,
-        current.effective_sample_size
-        / max(1.0, 2.0 * settings.minimum_effective_sample_size),
-    )
-    company_score = min(
-        1.0,
-        current.company_support_count / max(1, 2 * settings.minimum_companies),
-    )
-    source_score = min(
-        1.0,
-        current.source_support_count / max(3, settings.minimum_sources + 1),
-    )
+    sample_score = _diminishing_count_score(current.effective_sample_size)
+    company_score = _diminishing_count_score(current.company_support_count)
+    source_score = _diminishing_count_score(current.source_support_count)
     standard_error = sqrt(
         max(0.0, current.prevalence * (1.0 - current.prevalence))
         / current.effective_sample_size
@@ -974,31 +950,33 @@ def _evidence_confidence(
     )
 
 
+def _diminishing_count_score(value: float | int) -> float:
+    """Map any non-negative count to a smooth score without a pass/fail cut."""
+    bounded = max(0.0, float(value))
+    return bounded / (bounded + 1.0)
+
+
+def _profile_support(stats: WindowStats) -> float:
+    """Continuously damp support concentrated in a small employer share."""
+    return min(stats.prevalence, stats.employer_prevalence)
+
+
 def _requirement_level(
-    current: WindowStats,
     *,
     bucket_prevalences: tuple[float, ...],
     previous: RequirementLevel,
     settings: CapabilityEvolutionConfig,
 ) -> RequirementLevel:
-    support_ready = not (
-        current.company_support_count < settings.minimum_companies
-        or current.source_support_count < settings.minimum_sources
-    )
     if previous == "core" and not _trailing_below(
         bucket_prevalences,
         settings.core_exit_prevalence,
         settings.core_exit_windows,
     ):
         return "core"
-    if (
-        support_ready
-        and _trailing_threshold(
-            bucket_prevalences,
-            settings.core_enter_prevalence,
-            settings.core_enter_windows,
-        )
-        and current.company_support_count >= settings.core_minimum_companies
+    if _trailing_threshold(
+        bucket_prevalences,
+        settings.core_enter_prevalence,
+        settings.core_enter_windows,
     ):
         return "core"
     if previous in {"core", "common"} and not _trailing_below(
@@ -1007,14 +985,10 @@ def _requirement_level(
         settings.common_exit_windows,
     ):
         return "common"
-    if (
-        support_ready
-        and _trailing_threshold(
-            bucket_prevalences,
-            settings.common_enter_prevalence,
-            settings.common_enter_windows,
-        )
-        and current.company_support_count >= settings.common_minimum_companies
+    if _trailing_threshold(
+        bucket_prevalences,
+        settings.common_enter_prevalence,
+        settings.common_enter_windows,
     ):
         return "common"
     if previous in {"core", "common", "optional"} and not _trailing_below(
@@ -1023,7 +997,7 @@ def _requirement_level(
         settings.optional_exit_windows,
     ):
         return "optional"
-    if support_ready and _trailing_threshold(
+    if _trailing_threshold(
         bucket_prevalences,
         settings.optional_enter_prevalence,
         settings.optional_enter_windows,
@@ -1341,7 +1315,6 @@ def _resolve_generic_context(
         and role_allowed
         and top_score >= settings.minimum_context_score
         and margin >= settings.minimum_context_margin
-        and len(companies) >= settings.minimum_context_companies
     )
     reason_codes: list[str] = []
     if not role_allowed:
@@ -1350,8 +1323,6 @@ def _resolve_generic_context(
         reason_codes.append("context_score_low")
     if margin < settings.minimum_context_margin:
         reason_codes.append("context_margin_low")
-    if len(companies) < settings.minimum_context_companies:
-        reason_codes.append("context_company_support_low")
     if evidence_grade == "C":
         reason_codes.append("generic_term_only")
     llm_recommended = (
@@ -1431,10 +1402,10 @@ def _derived_item(
     p_value = _weighted_two_sided_p_value(baseline_stats, current_stats)
     change_significant = p_value <= settings.false_discovery_rate
     bucket_values = tuple(
-        _predicate_stats(bucket, predicate=predicate).prevalence for bucket in buckets
+        _profile_support(_predicate_stats(bucket, predicate=predicate))
+        for bucket in buckets
     )
     requirement = _requirement_level(
-        current_stats,
         bucket_prevalences=bucket_values,
         previous=previous_level,
         settings=settings,
@@ -1463,6 +1434,8 @@ def _derived_item(
         settings=settings,
     )
     reasons: list[str] = ["derived_from_context_anchors"]
+    if current_stats.employer_prevalence < current_stats.prevalence:
+        reasons.append("employer_concentration_adjusted")
     if (
         _material_delta(
             baseline_stats,

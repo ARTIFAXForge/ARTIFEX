@@ -289,7 +289,7 @@ def test_shared_within_child_growth_can_generalize_to_parent() -> None:
     )
 
 
-def test_one_employer_burst_cannot_promote_skill() -> None:
+def test_one_employer_burst_is_dampened_without_company_count_gate() -> None:
     observations: list[PostingObservation] = []
     for month in range(6):
         for index in range(20):
@@ -314,9 +314,10 @@ def test_one_employer_burst_cannot_promote_skill() -> None:
 
     item = next(item for item in result.items if item.item_id == "skill_burst")
     assert item.current.company_support_count == 1
-    assert item.requirement_level == "excluded"
-    assert not item.publishable
-    assert "company_support_low" in item.reason_codes
+    assert item.requirement_level == "optional"
+    assert item.publishable
+    assert "employer_concentration_adjusted" in item.reason_codes
+    assert "company_support_low" not in item.reason_codes
 
 
 def test_source_mix_shift_freezes_publication() -> None:
@@ -347,7 +348,7 @@ def test_source_mix_shift_freezes_publication() -> None:
     assert all(not item.publishable for item in result.items)
 
 
-def test_content_duplicates_reduce_effective_sample_and_fail_closed() -> None:
+def test_content_duplicates_reduce_confidence_without_sample_count_gate() -> None:
     observations: list[PostingObservation] = []
     for month in range(6):
         for index in range(20):
@@ -370,10 +371,12 @@ def test_content_duplicates_reduce_effective_sample_and_fail_closed() -> None:
 
     result = _analyze(observations, role_id="role_ops", role_name="运维工程师")
 
-    assert not result.diagnostics.ready
+    assert result.diagnostics.ready
     assert result.diagnostics.current_selected_count == 3
-    assert "current_effective_sample_too_small" in result.diagnostics.reason_codes
+    assert "current_effective_sample_too_small" not in result.diagnostics.reason_codes
     assert result.diagnostics.duplicate_posting_count >= 50
+    item = next(item for item in result.items if item.item_id == "skill_k8s")
+    assert item.confidence < 0.75
 
 
 def test_extraction_cohort_mismatch_is_not_market_change() -> None:

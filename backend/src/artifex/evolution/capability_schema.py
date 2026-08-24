@@ -17,7 +17,14 @@ from typing import Any, Literal
 
 ItemType = Literal["skill", "derived_capability"]
 RequirementLevel = Literal["core", "common", "optional", "excluded"]
-TrendState = Literal["emerging", "stable", "declining"]
+TrendState = Literal[
+    "emerging",
+    "rising",
+    "established",
+    "stable",
+    "declining",
+    "obsolete",
+]
 CapabilityScope = Literal[
     "exact_role",
     "child_specialization",
@@ -42,6 +49,9 @@ EvolutionEventType = Literal[
     "SPECIALIZATION_EMERGED",
     "CONTEXT_RECLASSIFIED",
     "PARENT_GENERALIZED",
+    "ITEM_REPLACED",
+    "ITEM_MERGED",
+    "ITEM_SPLIT",
 ]
 
 
@@ -230,6 +240,13 @@ class ProfileItemCandidate:
     specialization_role_id: str | None = None
     composition: CompositionBreakdown | None = None
     context: ContextResolution | None = None
+    change_type: str | None = None
+    role_relation: str | None = None
+    usage_scenario: str | None = None
+    responsibility: str | None = None
+    related_item_ids: tuple[str, ...] = ()
+    ecosystem_signal: dict[str, Any] | None = None
+    jd_confirmation: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -259,6 +276,13 @@ class ProfileItemCandidate:
             "specialization_role_id": self.specialization_role_id,
             "composition": self.composition.to_dict() if self.composition else None,
             "context": self.context.to_dict() if self.context else None,
+            "change_type": self.change_type,
+            "role_relation": self.role_relation,
+            "usage_scenario": self.usage_scenario,
+            "responsibility": self.responsibility,
+            "related_item_ids": list(self.related_item_ids),
+            "ecosystem_signal": self.ecosystem_signal,
+            "jd_confirmation": self.jd_confirmation,
         }
 
 
@@ -304,6 +328,11 @@ class CapabilityAnalysisDiagnostics:
     duplicate_posting_count: int
     low_role_confidence_count: int
     global_hot_topic_skill_ids: tuple[str, ...] = ()
+    evidence_mode: Literal["jd_only", "hybrid", "ecosystem_only"] = "jd_only"
+    jd_ready: bool | None = None
+    ecosystem_ready: bool = False
+    ecosystem_topic_count: int = 0
+    ecosystem_candidate_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -332,6 +361,11 @@ class CapabilityAnalysisDiagnostics:
             "duplicate_posting_count": self.duplicate_posting_count,
             "low_role_confidence_count": self.low_role_confidence_count,
             "global_hot_topic_skill_ids": list(self.global_hot_topic_skill_ids),
+            "evidence_mode": self.evidence_mode,
+            "jd_ready": self.jd_ready,
+            "ecosystem_ready": self.ecosystem_ready,
+            "ecosystem_topic_count": self.ecosystem_topic_count,
+            "ecosystem_candidate_count": self.ecosystem_candidate_count,
         }
 
 
@@ -375,14 +409,9 @@ class CapabilityProfileAnalysis:
 class CapabilityEvolutionConfig:
     """Versioned policy; defaults are calibration starting points, not truth."""
 
-    version: str = "capability-evolution/2.0"
+    version: str = "capability-evolution/3.1"
     time_decay_half_life_days: float = 180.0
     employer_weight_cap: float = 5.0
-    minimum_effective_sample_size: float = 30.0
-    minimum_companies: int = 5
-    minimum_sources: int = 2
-    common_minimum_companies: int = 10
-    core_minimum_companies: int = 15
     minimum_role_confidence: float = 0.75
     minimum_skill_confidence: float = 0.50
     minimum_published_at_coverage: float = 0.90
@@ -408,7 +437,6 @@ class CapabilityEvolutionConfig:
     z_critical: float = 1.96
     minimum_context_score: float = 0.45
     minimum_context_margin: float = 0.15
-    minimum_context_companies: int = 5
     llm_context_lower_trigger: float = 0.40
     llm_context_upper_trigger: float = 0.85
     parent_minimum_child_roles: int = 2

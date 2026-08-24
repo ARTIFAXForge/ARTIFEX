@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  TrendingUp,
 } from 'lucide-react'
 import {
   ResourceEmpty,
@@ -30,10 +31,15 @@ import {
   createJob,
   getJob,
   getJobs,
+  getLatestEcosystemTrends,
+  optimizeJob,
   unarchiveJob,
   updateJob,
+  type EcosystemTrendSnapshot,
+  type EcosystemTrendTopic,
   type JobDetail,
   type JobLevel,
+  type JobOptimizationResult,
   type JobPage,
   type JobSummary,
   type ReviewStatus,
@@ -106,6 +112,11 @@ type RestoreTarget = {
   summary: string
 }
 
+type EcosystemTrendState =
+  | { status: 'idle' | 'loading' }
+  | { status: 'success'; data: EcosystemTrendSnapshot }
+  | { status: 'empty' | 'error'; message: string }
+
 type ArchiveTarget = {
   jobId: string
   jobNumber: string
@@ -144,6 +155,64 @@ const qualityStatusLabels: Record<NonNullable<JobDetail['quality_scores']>['scor
   partial: '部分完成',
   not_assessed: '未评估',
   expired: '已过期',
+}
+
+const ecosystemSourceLabels: Record<string, string> = {
+  cnblogs: '博客园',
+  csdn: '开发者社区',
+  gitee: '码云',
+  github: '开源社区',
+  gitlab: '代码协作',
+  homebrew: '软件包社区',
+  juejin: '掘金',
+  pypi: '软件包索引',
+  reddit: '技术论坛',
+  v2ex: '创意社区',
+}
+
+const ecosystemCapabilityLabels: Record<string, string> = {
+  cap_agent_system_engineering: '智能体系统工程',
+  cap_agent_tool_integration: '智能体工具与服务集成',
+  cap_ai_assisted_development: '智能辅助软件开发',
+  cap_ai_infrastructure_architecture: '智能基础设施架构',
+  cap_ai_interaction_integration: '智能交互与流式集成',
+  cap_ai_workload_operations: '智能工作负载部署与运维',
+  cap_cloud_native_delivery: '云原生交付协作',
+  cap_cloud_platform_architecture: '云平台架构与治理',
+  cap_cloud_supply_chain_governance: '云软件供应链治理',
+  cap_edge_ai_deployment: '边缘智能部署',
+  cap_edge_model_optimization: '端侧模型优化',
+  cap_embedded_rust: '嵌入式内存安全开发',
+  cap_embedding_data_pipeline: '向量数据管线',
+  cap_frontend_application_architecture: '现代前端应用架构',
+  cap_lakehouse_analytics: '湖仓分析工作流',
+  cap_llm_inference_optimization: '大模型推理优化',
+  cap_llm_inference_serving: '大模型推理服务',
+  cap_llm_service_integration: '大模型服务集成',
+  cap_memory_safe_systems: '内存安全系统工程',
+  cap_modern_data_processing: '现代数据处理与湖仓',
+  cap_modern_observability: '现代可观测性',
+  cap_model_serving_operations: '模型服务与推理运维',
+  cap_observability_architecture: '可观测性架构',
+  cap_platform_engineering: '平台工程与自动化交付',
+  cap_retrieval_augmented_systems: '检索增强系统',
+  cap_rust_backend_engineering: '高性能后端系统工程',
+  cap_rust_systems_engineering: '高性能系统编程',
+  cap_secure_software_delivery: '安全软件交付',
+  cap_service_observability: '服务可观测性',
+  cap_software_supply_chain_security: '软件供应链安全',
+  cap_vector_retrieval_integration: '向量检索服务集成',
+}
+
+const ecosystemRelationLabels: Record<
+  NonNullable<EcosystemTrendTopic['job_relevance']>['role_relation'],
+  string
+> = {
+  DIRECT: '核心',
+  ADJACENT: '协同',
+  INFRASTRUCTURE: '支撑',
+  TOOL: '辅助',
+  DOMAIN_DEPENDENCY: '领域',
 }
 
 const levels = Object.keys(levelLabels) as JobLevel[]
@@ -229,6 +298,24 @@ function getJobEditorErrorMessage(error: unknown): string {
   return getJobErrorMessage(error)
 }
 
+function getJobOptimizationErrorMessage(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    if (error.code === 'JOB_OPTIMIZATION_LLM_UNAVAILABLE' || error.status === 503) {
+      return `真实 LLM 审核不可用，未发布任何新版本：${error.message}`
+    }
+    if (error.code === 'JOB_OPTIMIZATION_CONFLICT' || error.status === 409) {
+      return '岗位版本已被其他操作更新，本次没有覆盖服务端内容。请刷新岗位后重试。'
+    }
+    if (error.code === 'JOB_OPTIMIZATION_INVALID') {
+      return `岗位相关证据或模型输出未通过校验：${error.message}`
+    }
+    if (error.code === 'NETWORK_ERROR') {
+      return '更新请求连接中断，请先刷新岗位版本核对是否已经发布，再重新发起更新。'
+    }
+  }
+  return getJobErrorMessage(error)
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -238,6 +325,37 @@ function formatDateTime(value: string | null): string {
         dateStyle: 'medium',
         timeStyle: 'short',
       }).format(date)
+}
+
+function formatTrendTime(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date)
+}
+
+function formatEcosystemCapability(topic: EcosystemTrendTopic): string {
+  const capabilityId = topic.job_relevance?.capability_id ?? topic.capability_id
+  const capabilityName = topic.job_relevance?.capability_name ?? topic.capability_name
+  const knownLabel = ecosystemCapabilityLabels[capabilityId]
+  if (knownLabel) return knownLabel
+
+  return capabilityName
+    .replace(/\bLLMs?\b/gi, '大模型')
+    .replace(/\bAgents?\b/gi, '智能体')
+    .replace(/\bGitOps\b/gi, '自动化交付')
+    .replace(/\bLakehouse\b/gi, '湖仓')
+    .replace(/\bTinyML\b/gi, '微型机器学习')
+    .replace(/\bRAG\b/gi, '检索增强')
+    .replace(/\bAI\b/gi, '智能')
+    .replace(/[A-Za-z][A-Za-z\d.+#/-]*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim() || '前沿技术能力'
 }
 
 function revisionEvidenceCount(payload: ExtractionPayload): number {
@@ -316,6 +434,109 @@ function RevisionContent({
   )
 }
 
+function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult }) {
+  const addedSkillCount = result.skills.filter((skill) => skill.action === 'add').length
+
+  return (
+    <section
+      className="jobs-page__optimization-result"
+      aria-labelledby="job-optimization-result-heading"
+    >
+      <div className="jobs-page__optimization-result-heading">
+        <div>
+          <h4 id="job-optimization-result-heading">能力更新结果</h4>
+          <p>{result.change_summary}</p>
+        </div>
+        <span className={`rw-pill${result.changed ? ' rw-pill--published' : ''}`}>
+          {result.changed ? '已发布' : '无内容变化'}
+        </span>
+      </div>
+
+      <dl className="jobs-page__optimization-facts">
+        <div>
+          <dt>岗位版本</dt>
+          <dd>v{result.previous_version} → v{result.version}</dd>
+        </div>
+        <div>
+          <dt>模型审核</dt>
+          <dd>{result.model_name}</dd>
+        </div>
+        <div>
+          <dt>处理耗时</dt>
+          <dd>{(result.latency_ms / 1000).toFixed(1)} 秒</dd>
+        </div>
+        <div>
+          <dt>技能变动</dt>
+          <dd>新增 {addedSkillCount} · 移除 {result.removed_skills.length}</dd>
+        </div>
+        <div>
+          <dt>抽取修订</dt>
+          <dd>{result.extraction_revision_no ? `r${result.extraction_revision_no}` : '—'}</dd>
+        </div>
+        <div>
+          <dt>模型调用</dt>
+          <dd>{result.llm_requests} 次 · {result.input_tokens + result.output_tokens} tokens</dd>
+        </div>
+      </dl>
+
+      <div className="jobs-page__optimization-block">
+        <strong>优化后岗位定义</strong>
+        <p>{result.definition}</p>
+      </div>
+
+      <div className="jobs-page__optimization-block">
+        <strong>优化后技能列表（{result.skills.length}）</strong>
+        {result.skills.length ? (
+          <ul className="jobs-page__optimization-skill-list">
+            {result.skills.map((skill) => (
+              <li key={skill.skill_id}>
+                <div>
+                  <strong>{skill.name}</strong>
+                  <span>{skill.requirement_type === 'required' ? '必备' : '加分'}</span>
+                  <span>{skill.action === 'add' ? '新增' : '保留'}</span>
+                  <span>权重 {percent(skill.weight)} · 置信度 {percent(skill.confidence)}</span>
+                </div>
+                <p>{skill.reason}</p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>没有岗位技能。</p>
+        )}
+      </div>
+
+      {result.removed_skills.length > 0 && (
+        <div className="jobs-page__optimization-block">
+          <strong>移除技能及审核原因</strong>
+          <ul className="jobs-page__optimization-removal-list">
+            {result.removed_skills.map((skill) => (
+              <li key={skill.skill_id}><strong>{skill.name}</strong>{skill.reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="jobs-page__optimization-block">
+        <strong>优化后核心职责</strong>
+        {result.responsibilities.length ? (
+          <ul>{result.responsibilities.map((responsibility) => (
+            <li key={responsibility}>{responsibility}</li>
+          ))}</ul>
+        ) : <p>暂无核心职责。</p>}
+      </div>
+
+      <div className="jobs-page__optimization-block">
+        <strong>优化后应用场景</strong>
+        {result.application_scenarios.length ? (
+          <ul>{result.application_scenarios.map((scenario) => (
+            <li key={scenario}>{scenario}</li>
+          ))}</ul>
+        ) : <p>暂无应用场景。</p>}
+      </div>
+    </section>
+  )
+}
+
 function JobDialog({
   className = '',
   labelledBy,
@@ -386,6 +607,12 @@ export function JobsPage({
   const [jobEditorState, setJobEditorState] = useState<JobEditorState | null>(null)
   const [jobEditorError, setJobEditorError] = useState<string | null>(null)
   const [jobEditorConflict, setJobEditorConflict] = useState(false)
+  const [isOptimizationOpen, setIsOptimizationOpen] = useState(false)
+  const [isOptimizing, setIsOptimizing] = useState(false)
+  const [optimizationError, setOptimizationError] = useState<string | null>(null)
+  const [optimizationConflict, setOptimizationConflict] = useState(false)
+  const [optimizationResult, setOptimizationResult] = useState<JobOptimizationResult | null>(null)
+  const [ecosystemTrendState, setEcosystemTrendState] = useState<EcosystemTrendState>({ status: 'idle' })
   const [versionHistoryState, setVersionHistoryState] = useState<VersionHistoryState | null>(null)
   const [revisionPreviewState, setRevisionPreviewState] = useState<RevisionPreviewState | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<RestoreTarget | null>(null)
@@ -402,6 +629,12 @@ export function JobsPage({
   const mutationControllerRef = useRef<AbortController | null>(null)
   const editorControllerRef = useRef<AbortController | null>(null)
   const revisionControllerRef = useRef<AbortController | null>(null)
+  const optimizationControllerRef = useRef<AbortController | null>(null)
+  const ecosystemTrendControllerRef = useRef<AbortController | null>(null)
+  const optimizationRequestRef = useRef<{
+    requestKey: string
+    idempotencyKey: string
+  } | null>(null)
 
   const displayedDetailState: DetailState | null = selectedJobId
     ? detailState?.jobId === selectedJobId
@@ -549,6 +782,14 @@ export function JobsPage({
     return () => revisionControllerRef.current?.abort()
   }, [])
 
+  useEffect(() => {
+    return () => optimizationControllerRef.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    return () => ecosystemTrendControllerRef.current?.abort()
+  }, [])
+
   function reload() {
     setListState({ status: 'loading' })
     setRequestVersion((version) => version + 1)
@@ -558,6 +799,12 @@ export function JobsPage({
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
     revisionControllerRef.current?.abort()
+    optimizationControllerRef.current?.abort()
+    ecosystemTrendControllerRef.current?.abort()
+    optimizationRequestRef.current = null
+    setIsOptimizing(false)
+    setOptimizationError(null)
+    setOptimizationConflict(false)
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
@@ -572,10 +819,20 @@ export function JobsPage({
   }
 
   function selectJob(jobId: string) {
+    if (isOptimizing) return
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
     revisionControllerRef.current?.abort()
+    optimizationControllerRef.current?.abort()
+    ecosystemTrendControllerRef.current?.abort()
+    optimizationRequestRef.current = null
     setMutationError(null)
+    setIsOptimizationOpen(false)
+    setIsOptimizing(false)
+    setEcosystemTrendState({ status: 'idle' })
+    setOptimizationError(null)
+    setOptimizationConflict(false)
+    setOptimizationResult(null)
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
@@ -589,9 +846,18 @@ export function JobsPage({
   }
 
   function closeDetail() {
+    if (isOptimizing) return
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
     revisionControllerRef.current?.abort()
+    optimizationControllerRef.current?.abort()
+    ecosystemTrendControllerRef.current?.abort()
+    optimizationRequestRef.current = null
+    setIsOptimizationOpen(false)
+    setEcosystemTrendState({ status: 'idle' })
+    setOptimizationError(null)
+    setOptimizationConflict(false)
+    setOptimizationResult(null)
     setIsEditingJob(false)
     setJobEditorState(null)
     setJobEditorError(null)
@@ -604,7 +870,7 @@ export function JobsPage({
   }
 
   function openEvidenceQuality() {
-    if (!selectedJobId || !onOpenEvidenceQuality) return
+    if (!selectedJobId || !onOpenEvidenceQuality || isOptimizing) return
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
     setIsEditingJob(false)
@@ -649,8 +915,10 @@ export function JobsPage({
   }
 
   function openJobEditor(detail: JobDetail) {
+    if (isOptimizing) return
     mutationControllerRef.current?.abort()
     editorControllerRef.current?.abort()
+    setIsOptimizationOpen(false)
     const fallback = makeJobFormDraftFromDetail(detail)
     const controller = new AbortController()
     editorControllerRef.current = controller
@@ -703,6 +971,112 @@ export function JobsPage({
       .finally(() => {
         if (editorControllerRef.current === controller) editorControllerRef.current = null
       })
+  }
+
+  function loadLatestEcosystemTrends() {
+    if (!selectedJobId) return
+    ecosystemTrendControllerRef.current?.abort()
+    const controller = new AbortController()
+    ecosystemTrendControllerRef.current = controller
+    setEcosystemTrendState({ status: 'loading' })
+    void getLatestEcosystemTrends(selectedJobId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setEcosystemTrendState({ status: 'success', data })
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        if (
+          error instanceof ApiRequestError &&
+          (error.status === 404 || error.code === 'ECOSYSTEM_TREND_SNAPSHOT_NOT_FOUND')
+        ) {
+          setEcosystemTrendState({
+            status: 'empty',
+            message: '暂无热榜数据。',
+          })
+          return
+        }
+        setEcosystemTrendState({
+          status: 'error',
+          message: `热榜读取失败：${getJobErrorMessage(error)}`,
+        })
+      })
+      .finally(() => {
+        if (ecosystemTrendControllerRef.current === controller) {
+          ecosystemTrendControllerRef.current = null
+        }
+      })
+  }
+
+  function openJobOptimization() {
+    if (!canEdit || isOptimizing) return
+    setIsOptimizationOpen(true)
+    setOptimizationError(null)
+    setOptimizationConflict(false)
+    setOptimizationResult(null)
+    if (ecosystemTrendState.status === 'idle') loadLatestEcosystemTrends()
+  }
+
+  async function handleJobOptimization() {
+    if (
+      !selectedJobId ||
+      !canEdit ||
+      ecosystemTrendState.status !== 'success' ||
+      ecosystemTrendState.data.topics.length === 0 ||
+      isOptimizing ||
+      optimizationControllerRef.current
+    ) return
+
+    const controller = new AbortController()
+    const requestedJobId = selectedJobId
+    const requestKey = `${requestedJobId}\u001f${ecosystemTrendState.data.scan_run_id}`
+    const previousRequest = optimizationRequestRef.current
+    const idempotencyKey = previousRequest?.requestKey === requestKey
+      ? previousRequest.idempotencyKey
+      : createIdempotencyKey()
+    optimizationRequestRef.current = { requestKey, idempotencyKey }
+    optimizationControllerRef.current = controller
+    setIsOptimizing(true)
+    setOptimizationError(null)
+    setOptimizationConflict(false)
+
+    try {
+      const result = await optimizeJob(
+        requestedJobId,
+        { idempotencyKey, signal: controller.signal },
+      )
+      if (controller.signal.aborted) return
+      optimizationRequestRef.current = null
+      setOptimizationResult(result)
+      setIsOptimizationOpen(false)
+      setOptimizationError(null)
+      if (result.changed) {
+        setVersionHistoryState(null)
+        setRevisionPreviewState(null)
+        setDetailState({ status: 'loading', jobId: requestedJobId })
+        setFeedback(
+          `岗位能力已通过 ${result.model_name} 审核并发布 v${result.version}；评分已加入后台队列`,
+        )
+        reload()
+      } else {
+        setFeedback(`真实 LLM 审核完成，岗位内容没有变化，继续使用 v${result.version}`)
+      }
+    } catch (error: unknown) {
+      if (!controller.signal.aborted) {
+        const conflict = error instanceof ApiRequestError && (
+          error.status === 409 || error.code === 'JOB_OPTIMIZATION_CONFLICT'
+        )
+        if (conflict) optimizationRequestRef.current = null
+        setOptimizationConflict(conflict)
+        setOptimizationError(getJobOptimizationErrorMessage(error))
+      }
+    } finally {
+      if (optimizationControllerRef.current === controller) {
+        optimizationControllerRef.current = null
+        setIsOptimizing(false)
+      }
+    }
   }
 
   function openRevisionPreview(revisionNo: number) {
@@ -1160,22 +1534,195 @@ export function JobsPage({
               ) : (
                 <>
                   <div className="jobs-page__drawer-actions">
+                    {canEdit && displayedDetailState.data.status !== 'archived' && (
+                      <button
+                        type="button"
+                        className="rw-button rw-button--primary"
+                        aria-expanded={isOptimizationOpen}
+                        aria-controls="job-optimization-panel"
+                        disabled={isOptimizing}
+                        onClick={() => {
+                          if (isOptimizationOpen) setIsOptimizationOpen(false)
+                          else openJobOptimization()
+                        }}
+                      >
+                        <TrendingUp size={16} aria-hidden="true" />更新岗位能力
+                      </button>
+                    )}
                     {onOpenEvidenceQuality && (
-                      <button type="button" className="rw-button" onClick={openEvidenceQuality}>
+                      <button type="button" className="rw-button" disabled={isOptimizing} onClick={openEvidenceQuality}>
                         <ShieldCheck size={16} aria-hidden="true" />查看 JD 评分
                       </button>
                     )}
                     {canEdit && (
-                      <button type="button" className="rw-button" onClick={() => openJobEditor(displayedDetailState.data)}>
+                      <button type="button" className="rw-button" disabled={isOptimizing} onClick={() => openJobEditor(displayedDetailState.data)}>
                         编辑岗位信息
                       </button>
                     )}
                     {canEdit && (
-                      <button type="button" className="rw-button" onClick={() => requestArchive(displayedDetailState.data)}>
+                      <button type="button" className="rw-button" disabled={isOptimizing} onClick={() => requestArchive(displayedDetailState.data)}>
                         {displayedDetailState.data.status === 'archived' ? '取消归档' : '归档岗位'}
                       </button>
                     )}
                   </div>
+
+                  {isOptimizationOpen && canEdit && displayedDetailState.data.status !== 'archived' && (
+                    <section
+                      id="job-optimization-panel"
+                      className="jobs-page__optimization-panel"
+                      aria-labelledby="job-optimization-heading"
+                    >
+                      <div className="jobs-page__optimization-heading">
+                        <h4 id="job-optimization-heading">能力更新</h4>
+                        <span className="jobs-page__optimization-version">v{displayedDetailState.data.version}</span>
+                      </div>
+
+                      <div className="jobs-page__trend-panel">
+                        <div className="jobs-page__trend-heading">
+                          <div className="jobs-page__trend-title">
+                            <span className="jobs-page__trend-icon" aria-hidden="true">
+                              <TrendingUp size={16} />
+                            </span>
+                            <div>
+                              <div className="jobs-page__trend-title-line">
+                                <strong>技术热点</strong>
+                                {ecosystemTrendState.status === 'success' && (
+                                  <span className="jobs-page__trend-count">
+                                    {ecosystemTrendState.data.topics.length} 项匹配
+                                  </span>
+                                )}
+                              </div>
+                              {ecosystemTrendState.status === 'success' && (
+                                <span>
+                                  {formatTrendTime(ecosystemTrendState.data.finished_at)}
+                                  {ecosystemTrendState.data.status === 'partial' && ' · 部分可用'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="rw-icon-button jobs-page__trend-refresh"
+                            aria-label="刷新技术热点"
+                            title="刷新技术热点"
+                            disabled={ecosystemTrendState.status === 'loading' || isOptimizing}
+                            onClick={loadLatestEcosystemTrends}
+                          >
+                            <RefreshCw size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        {ecosystemTrendState.status === 'loading' && (
+                          <p className="jobs-page__trend-note" role="status">正在加载热榜……</p>
+                        )}
+
+                        {(ecosystemTrendState.status === 'empty' || ecosystemTrendState.status === 'error') && (
+                          <p className="jobs-page__trend-note">{ecosystemTrendState.message}</p>
+                        )}
+
+                        {ecosystemTrendState.status === 'success' && (
+                          <>
+                            {ecosystemTrendState.data.topics.length > 0 ? (
+                              <>
+                                <div className="jobs-page__trend-topics" role="list" aria-label="技术热点">
+                                  {[...ecosystemTrendState.data.topics]
+                                    .sort((left, right) => (
+                                      (right.job_relevance?.relevance_score ?? right.weekly_score) -
+                                      (left.job_relevance?.relevance_score ?? left.weekly_score)
+                                    ))
+                                    .map((topic) => {
+                                      const capabilityName = formatEcosystemCapability(topic)
+                                      const relation = topic.job_relevance?.role_relation
+                                      return (
+                                        <span
+                                          key={topic.topic_id}
+                                          className={`jobs-page__trend-topic${relation === 'DIRECT' ? ' is-direct' : ''}`}
+                                          role="listitem"
+                                          title={topic.job_relevance?.usage_scenario}
+                                        >
+                                          <span className="jobs-page__trend-topic-indicator" aria-hidden="true" />
+                                          <span className="jobs-page__trend-topic-name">{capabilityName}</span>
+                                          {relation && (
+                                            <span className="jobs-page__trend-topic-relation">
+                                              {ecosystemRelationLabels[relation]}
+                                            </span>
+                                          )}
+                                        </span>
+                                      )
+                                    })}
+                                </div>
+                                <div className="jobs-page__trend-footer">
+                                  <span className="jobs-page__trend-source-label">来源</span>
+                                  <div className="jobs-page__trend-sources" role="group" aria-label="热榜来源">
+                                    {ecosystemTrendState.data.requested_sources.map((source) => (
+                                      <span key={source}>{ecosystemSourceLabels[source] ?? '技术社区'}</span>
+                                    ))}
+                                  </div>
+                                </div>
+                              </>
+                            ) : (
+                              <p className="jobs-page__trend-note">暂无与当前岗位相关的热点。</p>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      <form
+                        className="jobs-page__optimization-form"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          void handleJobOptimization()
+                        }}
+                      >
+                        {optimizationError && (
+                          <ResourceFeedback
+                            tone="error"
+                            title="岗位能力更新没有完成"
+                            action={optimizationConflict ? (
+                              <button className="rw-button" type="button" onClick={refreshAfterJobConflict}>
+                                刷新岗位
+                              </button>
+                            ) : undefined}
+                          >
+                            {optimizationError}
+                          </ResourceFeedback>
+                        )}
+
+                        {isOptimizing && (
+                          <p className="jobs-page__optimization-pending" role="status">
+                            模型审核中，请稍候……
+                          </p>
+                        )}
+
+                        <footer>
+                          <button
+                            className="rw-button"
+                            type="button"
+                            disabled={isOptimizing}
+                            onClick={() => setIsOptimizationOpen(false)}
+                          >
+                            取消
+                          </button>
+                          <button
+                            className="rw-button rw-button--primary"
+                            type="submit"
+                            disabled={
+                              isOptimizing ||
+                              ecosystemTrendState.status !== 'success' ||
+                              ecosystemTrendState.data.topics.length === 0
+                            }
+                          >
+                            {isOptimizing ? '模型审核中……' : '开始'}
+                          </button>
+                        </footer>
+                      </form>
+                    </section>
+                  )}
+
+                  {optimizationResult?.job_id === displayedDetailState.data.job_id && (
+                    <JobOptimizationResultPanel result={optimizationResult} />
+                  )}
+
                   <section className="jobs-page__version-section" aria-labelledby="job-version-management-heading">
                     <div className="jobs-page__version-heading">
                       <div className="jobs-page__version-title">
@@ -1253,7 +1800,7 @@ export function JobsPage({
                                     : <ChevronDown size={15} aria-hidden="true" />}
                                 </button>
                                 {canEdit && !isCurrent && (
-                                  <button className="rw-button rw-button--quiet" type="button" onClick={() => requestRestore(revision)}>
+                                  <button className="rw-button rw-button--quiet" type="button" disabled={isOptimizing} onClick={() => requestRestore(revision)}>
                                     <RotateCcw size={15} aria-hidden="true" />恢复并发布
                                   </button>
                                 )}

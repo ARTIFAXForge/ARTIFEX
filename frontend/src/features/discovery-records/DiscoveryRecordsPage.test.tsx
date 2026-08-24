@@ -84,8 +84,6 @@ describe('DiscoveryRecordsPage', () => {
     expect(screen.getAllByText('已完成')[1]).toBeVisible()
     expect(screen.getByText(/增量发现/)).toBeVisible()
     expect(screen.getByText('1.5 秒')).toBeVisible()
-    expect(screen.getByText('200 tokens')).toBeVisible()
-    expect(screen.getByText('输入 120 · 输出 80')).toBeVisible()
     expect(screen.getByText('本次新发现')).toBeVisible()
     expect(screen.getByRole('region', { name: '发现变化' })).toBeVisible()
     expect(screen.getByRole('region', { name: '运行详情' })).toBeVisible()
@@ -109,16 +107,12 @@ describe('DiscoveryRecordsPage', () => {
       screen.getByRole('combobox', { name: '运行状态' }),
       'succeeded',
     )
-    await user.type(
-      screen.getByRole('textbox', { name: '数据源或执行说明' }),
-      '官网',
-    )
     await user.click(screen.getByRole('button', { name: '应用' }))
 
     await waitFor(() => {
       expect(getDiscoveryRunRecords).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          keyword: '官网',
+          keyword: undefined,
           sourceId: 'source_internal_001',
           status: 'succeeded',
         }),

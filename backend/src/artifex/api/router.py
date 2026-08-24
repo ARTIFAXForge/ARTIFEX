@@ -10,6 +10,7 @@ from artifex.api.routers.dashboard import router as dashboard_router
 from artifex.api.routers.emerging_jobs import router as emerging_jobs_router
 from artifex.api.routers.evaluation import router as evaluation_router
 from artifex.api.routers.evolution import router as evolution_router
+from artifex.api.routers.ecosystem_trends import router as ecosystem_trends_router
 from artifex.api.routers.panorama import router as panorama_router
 from artifex.api.routers.extractions import router as extractions_router
 from artifex.api.routers.extraction_runs import router as extraction_runs_router
@@ -40,6 +41,7 @@ api_router.include_router(source_discovery_router)
 api_router.include_router(emerging_jobs_router)
 api_router.include_router(evaluation_router)
 api_router.include_router(evolution_router)
+api_router.include_router(ecosystem_trends_router)
 api_router.include_router(panorama_router)
 api_router.include_router(extractions_router)
 api_router.include_router(extraction_runs_router)

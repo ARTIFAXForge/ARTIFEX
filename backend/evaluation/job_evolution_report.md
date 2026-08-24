@@ -9,20 +9,20 @@ Gold 表示在当前证据量下产品是否应报告变化；不是外部劳动
 
 | Profile | Precision | Recall | F1 | Macro-F1 | 稳定技能误报率 | 报告数/Gold |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| legacy-1.0 | 0.5804 | 0.8700 | 0.6963 | 0.7269 | 0.2137 | 3897/2600 |
-| guarded-1.1 | 0.9918 | 0.9781 | 0.9849 | 0.9816 | 0.0027 | 2564/2600 |
+| legacy-1.0 | 0.7583 | 0.8621 | 0.8069 | 0.8168 | 0.1363 | 3865/3400 |
+| count-free-1.3 | 0.9896 | 0.9550 | 0.9720 | 0.9655 | 0.0050 | 3281/3400 |
 
 ## 质量门槛
 
-评测对象：`guarded-1.1`。
+评测对象：`count-free-1.3`。
 
 | 指标 | 方向 | 门槛 | 实测 | 结果 |
 | --- | --- | ---: | ---: | --- |
-| `change_precision` | minimum | 0.9800 | 0.9918 | 通过 |
-| `change_recall` | minimum | 0.9500 | 0.9781 | 通过 |
-| `change_f1` | minimum | 0.9700 | 0.9849 | 通过 |
-| `macro_f1` | minimum | 0.9700 | 0.9816 | 通过 |
-| `stable_false_positive_rate` | maximum | 0.0100 | 0.0027 | 通过 |
+| `change_precision` | minimum | 0.9800 | 0.9896 | 通过 |
+| `change_recall` | minimum | 0.9500 | 0.9550 | 通过 |
+| `change_f1` | minimum | 0.9700 | 0.9720 | 通过 |
+| `macro_f1` | minimum | 0.9600 | 0.9655 | 通过 |
+| `stable_false_positive_rate` | maximum | 0.0100 | 0.0050 | 通过 |
 
 ## 分场景结果
 
@@ -35,17 +35,17 @@ Gold 表示在当前证据量下产品是否应报告变化；不是外部劳动
 | legacy-1.0 | many_stable_skills | — | — | — | 0.0447 | 0.9553 |
 | legacy-1.0 | mixed_many_skills | 0.8357 | 1.0000 | 0.9105 | 0.0492 | 0.9607 |
 | legacy-1.0 | unequal_windows | 0.9651 | 1.0000 | 0.9823 | 0.0542 | 0.9783 |
-| legacy-1.0 | minimum_eligible_window | 0.9953 | 0.8025 | 0.8886 | 0.0150 | 0.8350 |
-| legacy-1.0 | small_sample_guard | — | — | — | 0.7110 | 0.2890 |
-| guarded-1.1 | clear_balanced | 0.9917 | 1.0000 | 0.9959 | 0.0333 | 0.9933 |
-| guarded-1.1 | threshold_crossing | 1.0000 | 0.9806 | 0.9902 | 0.0000 | 0.9844 |
-| guarded-1.1 | low_prevalence_trap | — | — | — | 0.0000 | 1.0000 |
-| guarded-1.1 | large_n_trivial_effect | — | — | — | 0.0000 | 1.0000 |
-| guarded-1.1 | many_stable_skills | — | — | — | 0.0007 | 0.9993 |
-| guarded-1.1 | mixed_many_skills | 0.9917 | 1.0000 | 0.9959 | 0.0021 | 0.9983 |
-| guarded-1.1 | unequal_windows | 0.9890 | 1.0000 | 0.9945 | 0.0167 | 0.9933 |
-| guarded-1.1 | minimum_eligible_window | 0.9921 | 0.9375 | 0.9640 | 0.0300 | 0.9270 |
-| guarded-1.1 | small_sample_guard | — | — | — | 0.0000 | 1.0000 |
+| legacy-1.0 | thirty_posting_power | 0.9922 | 0.7975 | 0.8843 | 0.0250 | 0.8290 |
+| legacy-1.0 | small_sample_no_count_gate | 0.9883 | 0.8413 | 0.9088 | 0.0400 | 0.8430 |
+| count-free-1.3 | clear_balanced | 0.9917 | 1.0000 | 0.9959 | 0.0333 | 0.9933 |
+| count-free-1.3 | threshold_crossing | 1.0000 | 0.9806 | 0.9902 | 0.0000 | 0.9844 |
+| count-free-1.3 | low_prevalence_trap | — | — | — | 0.0000 | 1.0000 |
+| count-free-1.3 | large_n_trivial_effect | — | — | — | 0.0000 | 1.0000 |
+| count-free-1.3 | many_stable_skills | — | — | — | 0.0007 | 0.9993 |
+| count-free-1.3 | mixed_many_skills | 0.9917 | 1.0000 | 0.9959 | 0.0021 | 0.9983 |
+| count-free-1.3 | unequal_windows | 0.9890 | 1.0000 | 0.9945 | 0.0167 | 0.9933 |
+| count-free-1.3 | thirty_posting_power | 0.9867 | 0.9275 | 0.9562 | 0.0500 | 0.9150 |
+| count-free-1.3 | small_sample_no_count_gate | 0.9875 | 0.8900 | 0.9362 | 0.0450 | 0.8810 |
 
 ## 局限
 

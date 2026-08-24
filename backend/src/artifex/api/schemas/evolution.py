@@ -15,7 +15,7 @@ from pydantic import (
 
 from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
-from artifex.models.enums import ReviewStatus
+from artifex.models.enums import RequirementType, ReviewStatus, SkillCategory
 from artifex.models.import_task import TaskStatus
 
 
@@ -63,6 +63,61 @@ class AnalyzeEvolutionRequest(StrictRequestModel):
         return self
 
 
+class OptimizeJobRequest(StrictRequestModel):
+    """Request automatic, evidence-backed optimization without user inputs."""
+
+
+class JobOptimizationSkillData(BaseModel):
+    skill_id: str
+    name: str
+    category: SkillCategory
+    requirement_type: RequirementType
+    weight: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
+    action: Literal["retain", "add"]
+    reason: str
+
+
+class JobOptimizationRemovalData(BaseModel):
+    skill_id: str
+    name: str
+    reason: str
+
+
+class JobOptimizationData(BaseModel):
+    job_id: str
+    job_name: str
+    changed: bool
+    status: Literal["published", "unchanged"]
+    previous_job_version_id: str
+    previous_version: int = Field(ge=1)
+    job_version_id: str
+    version: int = Field(ge=1)
+    extraction_revision_id: str | None
+    extraction_revision_no: int | None
+    direction: str
+    definition: str
+    responsibilities: list[str]
+    application_scenarios: list[str]
+    skills: list[JobOptimizationSkillData]
+    removed_skills: list[JobOptimizationRemovalData]
+    change_summary: str
+    model_name: str
+    prompt_version: str
+    llm_requests: int = Field(ge=1)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    latency_ms: float = Field(ge=0)
+    human_review_required: Literal[False] = False
+
+
+class JobOptimizationResponse(BaseModel):
+    success: Literal[True]
+    data: JobOptimizationData
+    error: None
+    meta: ApiMeta
+
+
 class ApproveEvolutionRequest(StrictRequestModel):
     reviewer: ReviewerName
     approved_candidate_ids: list[EvolutionCandidateId] = Field(
@@ -94,7 +149,9 @@ class CapabilityCandidate(BaseModel):
     item_id: str
     name: str
     requirement_level: Literal["core", "common", "optional", "excluded"]
-    trend_state: Literal["emerging", "stable", "declining"]
+    trend_state: Literal[
+        "emerging", "rising", "established", "stable", "declining", "obsolete"
+    ]
     scope: Literal[
         "exact_role",
         "child_specialization",
@@ -262,7 +319,9 @@ class CapabilityProfileItem(BaseModel):
     item_id: str
     name: str
     requirement_level: Literal["core", "common", "optional"]
-    trend_state: Literal["emerging", "stable", "declining"]
+    trend_state: Literal[
+        "emerging", "rising", "established", "stable", "declining", "obsolete"
+    ]
     scope: Literal["exact_role", "parent_generalized"]
     confidence: float = Field(ge=0, le=1)
     details: dict[str, Any]
@@ -305,6 +364,11 @@ __all__ = [
     "EvolutionEventData",
     "EvolutionResponse",
     "ExtractionCohortData",
+    "JobOptimizationData",
+    "JobOptimizationRemovalData",
+    "JobOptimizationResponse",
+    "JobOptimizationSkillData",
+    "OptimizeJobRequest",
     "TaskAcceptedData",
     "TaskAcceptedResponse",
     "TimeWindow",

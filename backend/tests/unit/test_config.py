@@ -67,6 +67,14 @@ OCR_ENV_KEYS = (
     "ARTIFEX_OCR_MAX_PIXELS_PER_PAGE",
     "ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS",
 )
+ECOSYSTEM_TREND_ENV_KEYS = (
+    "ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED",
+    "ARTIFEX_ECOSYSTEM_TREND_SCAN_INTERVAL_HOURS",
+    "ARTIFEX_ECOSYSTEM_TREND_SCAN_SOURCES",
+    "ARTIFEX_ECOSYSTEM_TREND_SCAN_MAX_ITEMS_PER_REQUEST",
+    "ARTIFEX_ECOSYSTEM_TREND_SCAN_SOURCE_CONCURRENCY",
+    "ARTIFEX_ECOSYSTEM_TREND_SEMANTIC_REVIEW_ENABLED",
+)
 POSTGRES_ENV_KEYS = (
     "ARTIFEX_POSTGRES_HOST",
     "ARTIFEX_POSTGRES_PORT",
@@ -129,7 +137,12 @@ AUTH_ENV_KEYS = (
 
 @pytest.fixture(autouse=True)
 def clear_auth_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in (*AUTH_ENV_KEYS, *OCR_ENV_KEYS, *STATUS_REFRESH_ENV_KEYS):
+    for key in (
+        *AUTH_ENV_KEYS,
+        *OCR_ENV_KEYS,
+        *STATUS_REFRESH_ENV_KEYS,
+        *ECOSYSTEM_TREND_ENV_KEYS,
+    ):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -250,6 +263,7 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.extraction_task_concurrency == 200
     assert settings.import_worker_concurrency == 200
     assert settings.llm_concurrency == 50
+    assert settings.llm_trust_env_proxy is True
     assert settings.db_operation_concurrency == 10
     assert settings.import_worker_poll_interval_seconds == 1.0
     assert settings.extraction_lease_seconds == 900.0
@@ -275,6 +289,19 @@ def test_settings_use_safe_llm_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert settings.graph_sync_max_retries == 10
     assert settings.graph_sync_retry_base_seconds == 2.0
     assert settings.graph_sync_retry_max_seconds == 300.0
+    assert settings.ecosystem_trend_scanner_enabled is False
+    assert settings.ecosystem_trend_scan_interval_hours == 24.0
+    assert settings.ecosystem_trend_scan_sources == "juejin,csdn,cnblogs,v2ex,homebrew"
+    assert settings.ecosystem_trend_homebrew_api_base_url == (
+        "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api"
+    )
+    assert settings.ecosystem_trend_homebrew_fallback_api_base_urls == (
+        "https://mirrors.nju.edu.cn/homebrew-bottles/api,"
+        "https://mirrors.aliyun.com/homebrew/homebrew-bottles/api,"
+        "https://mirrors.cloud.tencent.com/homebrew-bottles/api"
+    )
+    assert settings.ecosystem_trend_scan_max_items_per_request == 50
+    assert settings.ecosystem_trend_semantic_review_enabled is True
     assert settings.ocr_max_num_pages == 50
     assert settings.ocr_max_pixels_per_page == 25_000_000
     assert settings.ocr_document_timeout_seconds == 180.0
@@ -880,6 +907,86 @@ def test_qdrant_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_QDRANT_HTTPS=" in example
     assert "ARTIFEX_QDRANT_API_KEY=" in example
     assert "ARTIFEX_QDRANT_TIMEOUT_SECONDS=" in example
+
+
+def test_ecosystem_trend_schedule_and_sources_read_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+    monkeypatch.setenv("ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED", "true")
+    monkeypatch.setenv("ARTIFEX_ECOSYSTEM_TREND_SCAN_INTERVAL_HOURS", "6")
+    monkeypatch.setenv(
+        "ARTIFEX_ECOSYSTEM_TREND_SCAN_SOURCES",
+        " GitHub, npm,github ",
+    )
+    monkeypatch.setenv(
+        "ARTIFEX_ECOSYSTEM_TREND_SEMANTIC_REVIEW_ENABLED",
+        "false",
+    )
+    monkeypatch.setenv(
+        "ARTIFEX_ECOSYSTEM_TREND_HOMEBREW_API_BASE_URL",
+        " https://mirror.example.cn/homebrew/api/ ",
+    )
+    monkeypatch.setenv(
+        "ARTIFEX_ECOSYSTEM_TREND_HOMEBREW_FALLBACK_API_BASE_URLS",
+        " https://backup.example.cn/api/,https://backup.example.cn/api ",
+    )
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ecosystem_trend_scanner_enabled is True
+    assert settings.ecosystem_trend_scan_interval_hours == 6.0
+    assert settings.ecosystem_trend_scan_sources == "github,npm"
+    assert settings.ecosystem_trend_homebrew_api_base_url == (
+        "https://mirror.example.cn/homebrew/api"
+    )
+    assert settings.ecosystem_trend_homebrew_fallback_api_base_urls == (
+        "https://backup.example.cn/api"
+    )
+    assert settings.ecosystem_trend_semantic_review_enabled is False
+
+
+def test_ecosystem_trend_interval_and_empty_sources_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_required_postgres_environment(monkeypatch)
+    set_required_neo4j_environment(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ecosystem_trend_scan_interval_hours=0.1)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ecosystem_trend_scan_sources=" , ")
+    for url in (
+        "http://mirror.example.cn/api",
+        "https://user:secret@mirror.example.cn/api",
+        "https://mirror.example.cn/api?token=private",
+        "https://mirror.example.cn/api#fragment",
+    ):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, ecosystem_trend_homebrew_api_base_url=url)
+        with pytest.raises(ValidationError):
+            Settings(
+                _env_file=None,
+                ecosystem_trend_homebrew_fallback_api_base_urls=(
+                    f"https://mirror.example.cn/api,{url}"
+                ),
+            )
+
+
+def test_ecosystem_trend_environment_example_documents_schedule_and_sources() -> None:
+    backend_root = Path(__file__).resolve().parents[2]
+    example = (backend_root / ".env.example").read_text(encoding="utf-8")
+
+    assert "ARTIFEX_ECOSYSTEM_TREND_SCAN_INTERVAL_HOURS=" in example
+    assert "ARTIFEX_ECOSYSTEM_TREND_SCAN_SOURCES=" in example
+    assert "ARTIFEX_ECOSYSTEM_TREND_SCAN_SOURCES=juejin,csdn,cnblogs,v2ex,homebrew" in (
+        example
+    )
+    assert "ARTIFEX_ECOSYSTEM_TREND_HOMEBREW_API_BASE_URL=" in example
+    assert "ARTIFEX_ECOSYSTEM_TREND_HOMEBREW_FALLBACK_API_BASE_URLS=" in example
+    assert "ARTIFEX_ECOSYSTEM_TREND_SCAN_MAX_ITEMS_PER_REQUEST=50" in example
+    assert "ARTIFEX_ECOSYSTEM_TREND_SCAN_INTERVAL_SECONDS=" not in example
 
 
 def test_ocr_environment_example_documents_all_settings() -> None:

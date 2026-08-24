@@ -376,7 +376,7 @@ class ResumeWorker:
                     return
                 run.status = ResumeParseStatus.FAILED.value
                 run.error_code = "RESUME_PARSE_FAILED"
-                run.error_message = f"简历解析失败：{type(error).__name__}"
+                run.error_message = f"简历解析失败：{type(error).__name__}: {error}"
                 run.finished_at = datetime.now(UTC)
                 run.locked_by = None
                 run.locked_until = None

@@ -7,7 +7,6 @@ from artifex.evolution.pipeline import (
     DEFAULT_EMERGENCE_SHARE,
     DEFAULT_FALSE_DISCOVERY_RATE,
     DEFAULT_MIN_SHARE_CHANGE,
-    DEFAULT_MIN_WINDOW_POSTINGS,
     DEFAULT_PRESENCE_SHARE,
     DEFAULT_Z_CRITICAL,
     diff_skill_profile,
@@ -79,7 +78,6 @@ def test_low_prevalence_rise_is_not_mislabeled_as_added() -> None:
     )
     legacy = diff_skill_profile(
         timeline,
-        min_window_postings=0,
         min_share_change=0,
         false_discovery_rate=None,
         require_material_presence=False,
@@ -99,22 +97,16 @@ def test_threshold_crossing_change_is_strengthened() -> None:
     assert result.changes[0].change_type == "strengthened"
 
 
-def test_small_window_is_not_reported_as_change() -> None:
+def test_small_window_uses_statistical_evidence_without_count_gate() -> None:
     timeline = _timeline(
         early=[("s_small", 0, 20)],
         recent=[("s_small", 8, 20)],
         early_total=20,
         recent_total=20,
     )
-    guarded = diff_skill_profile(timeline, false_discovery_rate=None)
-    unguarded = diff_skill_profile(
-        timeline,
-        min_window_postings=0,
-        false_discovery_rate=None,
-    )
-    assert guarded.changes[0].change_type is None
-    assert "样本不足" in guarded.changes[0].note
-    assert unguarded.changes[0].change_type == "added"
+    result = diff_skill_profile(timeline, false_discovery_rate=None)
+    assert result.changes[0].change_type == "added"
+    assert "样本不足" not in result.changes[0].note
 
 
 def test_large_sample_trivial_effect_is_not_reported() -> None:
@@ -251,7 +243,6 @@ def test_pipeline_aggregates_metrics() -> None:
     assert DEFAULT_PRESENCE_SHARE == 0.15
     assert DEFAULT_EMERGENCE_SHARE == 0.05
     assert DEFAULT_Z_CRITICAL == 1.96
-    assert DEFAULT_MIN_WINDOW_POSTINGS == 30
     assert DEFAULT_MIN_SHARE_CHANGE == 0.10
     assert DEFAULT_FALSE_DISCOVERY_RATE == 0.05
 

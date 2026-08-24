@@ -791,8 +791,7 @@ class SourceDiscoveryRepository:
                     JobSourceBinding,
                     and_(
                         JobSourceBinding.source_id == JobCandidate.source_id,
-                        JobSourceBinding.source_job_key
-                        == JobCandidate.source_job_key,
+                        JobSourceBinding.source_job_key == JobCandidate.source_job_key,
                     ),
                 )
                 .outerjoin(Job, Job.job_id == JobSourceBinding.job_id)
@@ -889,9 +888,7 @@ class SourceDiscoveryRepository:
         for source in sources:
             window = int(now.timestamp()) // max(source.crawl_interval_seconds, 300)
             profile_id = source.active_profile_id
-            dedupe_key = (
-                f"scheduled:{source.source_id}:{profile_id}:{window}"
-            )
+            dedupe_key = f"scheduled:{source.source_id}:{profile_id}:{window}"
             await self._session.execute(
                 postgres_insert(CrawlRun)
                 .values(
@@ -907,9 +904,7 @@ class SourceDiscoveryRepository:
                     dedupe_key=dedupe_key,
                     stats_json={},
                 )
-                .on_conflict_do_nothing(
-                    constraint="uq_crawl_runs_dedupe_key"
-                )
+                .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
             )
             source.next_discovery_at = now + timedelta(
                 seconds=source.crawl_interval_seconds
@@ -1001,8 +996,7 @@ class SourceDiscoveryRepository:
             failed_count=0,
             progress=Decimal("0"),
             message=(
-                f"岗位发现批次包含 {len(candidates)} 条候选，等待人工选择；"
-                "默认不会导入"
+                f"岗位发现批次包含 {len(candidates)} 条候选，等待人工选择；默认不会导入"
             ),
         )
         self._session.add(task)
@@ -1136,9 +1130,7 @@ class SourceDiscoveryRepository:
         task.updated_at = now
         if approve:
             task.review_status = ImportReviewStatus.PREPARING.value
-            task.message = (
-                f"人工已选择 {len(selected)} 条岗位，正在准备详情与导入数据"
-            )
+            task.message = f"人工已选择 {len(selected)} 条岗位，正在准备详情与导入数据"
         else:
             task.review_status = ImportReviewStatus.REJECTED.value
             task.status = TaskStatus.CANCELLED.value
@@ -1352,6 +1344,7 @@ class SourceDiscoveryRepository:
             else {}
         )
         new_candidate_ids: list[str] = []
+        pending_candidates: list[dict[str, Any]] = []
         locator_updates = 0
         known_count = 0
         for observation in observations:
@@ -1384,37 +1377,39 @@ class SourceDiscoveryRepository:
                 observation.source_job_key,
             )
             context = _observation_context(observation, profile_id=profile_id)
+            pending_candidates.append(
+                {
+                    "workspace_id": claim.workspace_id,
+                    "candidate_id": candidate_id,
+                    "source_id": claim.source_id,
+                    "endpoint_id": endpoint.endpoint_id,
+                    "crawl_run_id": claim.run_id,
+                    "source_job_key": observation.source_job_key,
+                    "identity_kind": observation.identity_kind,
+                    "external_job_id": observation.external_job_id,
+                    "observed_detail_url": observation.detail_url,
+                    "observed_title": observation.title,
+                    "observed_location": observation.location,
+                    "observed_date_posted": observation.date_posted,
+                    "discovery_context_json": context,
+                    "candidate_status": CandidateStatus.DISCOVERED.value,
+                    "attempt_count": 0,
+                    "first_discovered_at": fetched_at,
+                    "updated_at": fetched_at,
+                }
+            )
+        if pending_candidates:
             statement = (
                 postgres_insert(JobCandidate)
-                .values(
-                    workspace_id=claim.workspace_id,
-                    candidate_id=candidate_id,
-                    source_id=claim.source_id,
-                    endpoint_id=endpoint.endpoint_id,
-                    crawl_run_id=claim.run_id,
-                    source_job_key=observation.source_job_key,
-                    identity_kind=observation.identity_kind,
-                    external_job_id=observation.external_job_id,
-                    observed_detail_url=observation.detail_url,
-                    observed_title=observation.title,
-                    observed_location=observation.location,
-                    observed_date_posted=observation.date_posted,
-                    discovery_context_json=context,
-                    candidate_status=CandidateStatus.DISCOVERED.value,
-                    attempt_count=0,
-                    first_discovered_at=fetched_at,
-                    updated_at=fetched_at,
-                )
+                .values(pending_candidates)
                 .on_conflict_do_nothing(
                     constraint="uq_job_candidates_source_key",
                 )
                 .returning(JobCandidate.candidate_id)
             )
-            inserted_candidate_id = await self._session.scalar(statement)
-            if inserted_candidate_id is None:
-                known_count += 1
-            else:
-                new_candidate_ids.append(inserted_candidate_id)
+            inserted_candidates = await self._session.scalars(statement)
+            new_candidate_ids.extend(str(item) for item in inserted_candidates.all())
+            known_count += len(pending_candidates) - len(new_candidate_ids)
 
         checkpoint_id = _stable_id(
             "checkpoint", claim.workspace_id, endpoint.endpoint_id
@@ -1515,6 +1510,23 @@ class SourceDiscoveryRepository:
         run.status = CrawlRunStatus.FAILED.value
         run.finished_at = now
         run.error_summary = f"{type(error).__name__}: {error}"[:4000]
+        endpoint_reports = getattr(error, "endpoint_reports", ())
+        if endpoint_reports:
+            failure_stats = deepcopy(run.stats_json)
+            failure_stats["error_code"] = getattr(error, "code", type(error).__name__)
+            failure_stats["retryable"] = bool(getattr(error, "retryable", False))
+            failure_stats["endpoints"] = [
+                {
+                    "endpoint_id": str(report.get("endpoint_id") or "")[:200],
+                    "status": str(report.get("status") or "failed")[:30],
+                    "error_code": str(report.get("error_code") or "")[:100],
+                    "message": str(report.get("message") or "")[:500],
+                    "retryable": bool(report.get("retryable", False)),
+                }
+                for report in endpoint_reports[:50]
+                if isinstance(report, dict)
+            ]
+            run.stats_json = failure_stats
         run.failed_items += 1
         _clear_run_lease(run)
         source = await self.get_source(claim.source_id, for_update=True)
@@ -1822,9 +1834,9 @@ class SourceDiscoveryRepository:
             )
             if item is not None and task is not None:
                 item.status = ImportItemStatus.REJECTED.value
-                item.error_code = str(
-                    getattr(error, "code", "CANDIDATE_PREP_FAILED")
-                )[:100]
+                item.error_code = str(getattr(error, "code", "CANDIDATE_PREP_FAILED"))[
+                    :100
+                ]
                 item.error_message = str(error)[:4000]
                 item.updated_at = now
                 task.accepted_count = max(0, task.accepted_count - 1)
@@ -1850,9 +1862,7 @@ class SourceDiscoveryRepository:
         task: ImportTask | None = None,
     ) -> None:
         current = task or await self._session.scalar(
-            select(ImportTask)
-            .where(ImportTask.task_id == task_id)
-            .with_for_update()
+            select(ImportTask).where(ImportTask.task_id == task_id).with_for_update()
         )
         if (
             current is None

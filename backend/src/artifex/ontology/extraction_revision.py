@@ -143,9 +143,7 @@ class ExtractionRevisionService:
             if not isinstance(value, (list, tuple)):
                 return []
             return [
-                item.strip()
-                for item in value
-                if isinstance(item, str) and item.strip()
+                item.strip() for item in value if isinstance(item, str) and item.strip()
             ]
 
         def mapping(value: Any) -> Mapping[str, Any]:
@@ -168,7 +166,9 @@ class ExtractionRevisionService:
                     await self._session.scalars(
                         select(Evidence)
                         .where(Evidence.extraction_id == run.extraction_id)
-                        .order_by(Evidence.source_order.asc(), Evidence.evidence_id.asc())
+                        .order_by(
+                            Evidence.source_order.asc(), Evidence.evidence_id.asc()
+                        )
                     )
                 ).all()
             )
@@ -178,7 +178,9 @@ class ExtractionRevisionService:
                     await self._session.scalars(
                         select(Evidence)
                         .where(Evidence.evidence_id.in_(payload_evidence_ids))
-                        .order_by(Evidence.source_order.asc(), Evidence.evidence_id.asc())
+                        .order_by(
+                            Evidence.source_order.asc(), Evidence.evidence_id.asc()
+                        )
                     )
                 ).all()
             )
@@ -249,7 +251,9 @@ class ExtractionRevisionService:
         add_claim(
             "title",
             payload.get("title"),
-            parsed_segment_ids=parsed_result.get("normalized_title_evidence_segment_ids"),
+            parsed_segment_ids=parsed_result.get(
+                "normalized_title_evidence_segment_ids"
+            ),
         )
         add_claim(
             "field",
@@ -273,7 +277,9 @@ class ExtractionRevisionService:
 
         responsibilities = payload.get("responsibilities")
         parsed_responsibilities = parsed_result.get("responsibilities")
-        for index, item in enumerate(responsibilities if isinstance(responsibilities, list) else ()):
+        for index, item in enumerate(
+            responsibilities if isinstance(responsibilities, list) else ()
+        ):
             parsed_item = (
                 parsed_responsibilities[index]
                 if isinstance(parsed_responsibilities, list)
@@ -310,8 +316,7 @@ class ExtractionRevisionService:
         for index, item in enumerate(scenarios if isinstance(scenarios, list) else ()):
             parsed_item = (
                 parsed_scenarios[index]
-                if isinstance(parsed_scenarios, list)
-                and index < len(parsed_scenarios)
+                if isinstance(parsed_scenarios, list) and index < len(parsed_scenarios)
                 else None
             )
             add_claim(
@@ -347,7 +352,9 @@ class ExtractionRevisionService:
             has_next=page * page_size < total,
         )
 
-    async def get_revision(self, *, job_id: str, revision_no: int) -> ExtractionRevision:
+    async def get_revision(
+        self, *, job_id: str, revision_no: int
+    ) -> ExtractionRevision:
         revision = await self._repository.get_revision(
             job_id=job_id,
             revision_no=revision_no,
@@ -427,6 +434,8 @@ class ExtractionRevisionService:
         source_revision_id: str | None,
         source_content_digest: str | None,
         job_version_id: str | None = None,
+        idempotency_key: str | None = None,
+        change_reason: str = "AI 抽取自动生效",
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
         return await self._create_revision(
@@ -434,7 +443,8 @@ class ExtractionRevisionService:
             payload=payload,
             source=ExtractionRevisionSource.AI.value,
             expected_revision_id=base_revision_id,
-            change_reason="AI 抽取自动生效",
+            idempotency_key=idempotency_key,
+            change_reason=change_reason,
             created_by=None,
             run_id=run_id,
             source_revision_id=source_revision_id,
@@ -525,8 +535,9 @@ class ExtractionRevisionService:
                             ExtractionRevision.revision_id == original_current_id
                         )
                     )
-                current = original_current or await self._repository.get_current_revision(
-                    job_id
+                current = (
+                    original_current
+                    or await self._repository.get_current_revision(job_id)
                 )
                 original_job_version_id = existing_request.response.get(
                     "job_version_id"
@@ -730,9 +741,7 @@ class ExtractionRevisionService:
             .with_for_update()
         )
         if field is None or field.status != ReviewStatus.PUBLISHED.value:
-            raise ExtractionValidationError(
-                f"职业领域不存在或未发布: {field_code}"
-            )
+            raise ExtractionValidationError(f"职业领域不存在或未发布: {field_code}")
 
         skills = list(payload.get("skills", []))
         resolved_skills: dict[str, Skill | None] = {}
@@ -842,7 +851,9 @@ class ExtractionRevisionService:
                 job_version_skill_id=f"jobvs_{uuid4().hex}",
                 job_version_id=version.job_version_id,
                 skill_id=skill.skill_id,
-                requirement_type="required" if item.get("required", True) else "preferred",
+                requirement_type="required"
+                if item.get("required", True)
+                else "preferred",
                 weight=item.get("weight", 1.0),
                 confidence=item.get("confidence", 1.0),
             )
@@ -905,9 +916,7 @@ class ExtractionRevisionService:
                 "application_scenarios",
             )
             for item in (
-                [payload[key]]
-                if key == "definition"
-                else payload.get(key, [])
+                [payload[key]] if key == "definition" else payload.get(key, [])
             )
             for evidence_id in item.get("evidence_ids", [])
         }
@@ -972,8 +981,9 @@ class ExtractionRevisionService:
             "restored_from_revision_id": restored_from_revision_id,
         }
         return sha256(
-            json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            .encode("utf-8")
+            json.dumps(
+                data, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
         ).hexdigest()
 
     @staticmethod

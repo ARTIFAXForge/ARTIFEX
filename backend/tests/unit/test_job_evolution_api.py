@@ -15,16 +15,25 @@ from artifex.api.routers.evolution import (
     analyze_job_evolution,
     approve_job_evolution,
     get_latest_job_evolution,
+    optimize_job,
 )
 from artifex.api.schemas.evolution import (
     AnalyzeEvolutionRequest,
     ApproveEvolutionRequest,
+    OptimizeJobRequest,
     TimeWindow,
 )
 from artifex.evolution.errors import (
     JobEvolutionApprovalConflictError,
     JobEvolutionNotReadyError,
     JobEvolutionRunNotFoundError,
+    JobEvolutionSemanticReviewUnavailableError,
+    JobOptimizationLLMUnavailableError,
+    JobOptimizationNoRelevantTrendsError,
+)
+from artifex.evolution.job_optimizer import (
+    JobOptimizationPublishResult,
+    JobOptimizationService,
 )
 from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.service_types import (
@@ -83,6 +92,133 @@ def test_latest_endpoint_returns_404_instead_of_fabricated_empty_result() -> Non
     assert isinstance(response, JSONResponse)
     assert response.status_code == 404
     assert json.loads(response.body)["error"]["code"] == "EVOLUTION_NOT_FOUND"
+
+
+def test_analyze_endpoint_rejects_unreviewed_results_when_llm_is_unavailable() -> None:
+    service = MagicMock(spec=JobEvolutionService)
+    service.analyze = AsyncMock(
+        side_effect=JobEvolutionSemanticReviewUnavailableError("LLM 语义审核不可用")
+    )
+
+    response = asyncio.run(analyze_job_evolution("job_1", _analyze_body(), service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 503
+    assert (
+        json.loads(response.body)["error"]["code"]
+        == "EVOLUTION_SEMANTIC_REVIEW_UNAVAILABLE"
+    )
+
+
+def test_optimize_endpoint_fails_closed_when_llm_is_unavailable() -> None:
+    service = MagicMock(spec=JobOptimizationService)
+    service.optimize_and_publish = AsyncMock(
+        side_effect=JobOptimizationLLMUnavailableError("LLM 不可用，未发布")
+    )
+
+    response = asyncio.run(
+        optimize_job(
+            "job_1",
+            OptimizeJobRequest(),
+            service,
+            "job-opt-1",
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 503
+    assert (
+        json.loads(response.body)["error"]["code"] == "JOB_OPTIMIZATION_LLM_UNAVAILABLE"
+    )
+
+
+def test_optimize_endpoint_returns_directly_published_version() -> None:
+    service = MagicMock(spec=JobOptimizationService)
+    service.optimize_and_publish = AsyncMock(
+        return_value=JobOptimizationPublishResult(
+            changed=True,
+            job_id="job_1",
+            job_name="Java开发工程师",
+            previous_job_version_id="jobv_1",
+            previous_version=1,
+            job_version_id="jobv_2",
+            version=2,
+            extraction_revision_id="exrev_2",
+            extraction_revision_no=2,
+            definition="负责 Java AI Agent 系统开发。",
+            responsibilities=("设计 Agent 工作流。",),
+            application_scenarios=("企业知识 Agent。",),
+            skills=(
+                {
+                    "skill_id": "skill_agent",
+                    "name": "Agent 系统设计",
+                    "category": "data_ai",
+                    "requirement_type": "required",
+                    "weight": 0.9,
+                    "confidence": 0.95,
+                    "action": "add",
+                    "reason": "核心能力",
+                },
+            ),
+            removed_skills=(),
+            direction="升级为 AI 原生岗位",
+            change_summary="增加 Agent 能力。",
+            model_name="qwen3.8-27b",
+            prompt_version="job-optimization/1.1.0",
+            llm_requests=1,
+            input_tokens=100,
+            output_tokens=100,
+            latency_ms=1000,
+        )
+    )
+
+    response = asyncio.run(
+        optimize_job(
+            "job_1",
+            OptimizeJobRequest(),
+            service,
+            "job-opt-1",
+        )
+    )
+
+    assert response["data"]["status"] == "published"
+    assert response["data"]["human_review_required"] is False
+    assert response["data"]["version"] == 2
+    service.optimize_and_publish.assert_awaited_once_with(
+        job_id="job_1",
+        idempotency_key="job-opt-1",
+        request_id=None,
+    )
+
+
+def test_optimize_endpoint_rejects_jobs_without_relevant_trends() -> None:
+    service = MagicMock(spec=JobOptimizationService)
+    service.optimize_and_publish = AsyncMock(
+        side_effect=JobOptimizationNoRelevantTrendsError(
+            "当前岗位没有已验证的相关技术趋势，未发布任何变更"
+        )
+    )
+
+    response = asyncio.run(
+        optimize_job(
+            "job_embedded",
+            OptimizeJobRequest(),
+            service,
+            "job-opt-negative",
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 400
+    assert json.loads(response.body)["error"]["code"] == "JOB_OPTIMIZATION_INVALID"
+
+
+def test_optimize_request_rejects_manual_direction_and_topic_selection() -> None:
+    assert OptimizeJobRequest.model_validate({}).model_dump() == {}
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        OptimizeJobRequest.model_validate({"direction": "添加检索增强"})
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        OptimizeJobRequest.model_validate({"topic_ids": ["edge_ai"]})
 
 
 def test_approve_endpoint_maps_transaction_conflict_to_409() -> None:

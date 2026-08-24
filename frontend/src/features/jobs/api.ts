@@ -114,6 +114,122 @@ export type JobDetail = JobSummary & {
   updated_at: string
 }
 
+export type JobOptimizationSkill = {
+  skill_id: string
+  name: string
+  category: SkillCategory
+  requirement_type: 'required' | 'preferred'
+  weight: number
+  confidence: number
+  action: 'retain' | 'add'
+  reason: string
+}
+
+export type JobOptimizationRemovedSkill = {
+  skill_id: string
+  name: string
+  reason: string
+}
+
+export type JobOptimizationResult = {
+  job_id: string
+  job_name: string
+  changed: boolean
+  status: 'published' | 'unchanged'
+  previous_job_version_id: string
+  previous_version: number
+  job_version_id: string
+  version: number
+  extraction_revision_id: string | null
+  extraction_revision_no: number | null
+  direction: string
+  definition: string
+  responsibilities: string[]
+  application_scenarios: string[]
+  skills: JobOptimizationSkill[]
+  removed_skills: JobOptimizationRemovedSkill[]
+  change_summary: string
+  model_name: string
+  prompt_version: string
+  llm_requests: number
+  input_tokens: number
+  output_tokens: number
+  latency_ms: number
+  human_review_required?: false
+}
+
+export type EcosystemTrendTopic = {
+  topic_id: string
+  topic_name: string
+  capability_id: string
+  capability_name: string
+  lifecycle_state: 'emerging' | 'rising' | 'established' | 'declining' | 'obsolete'
+  weekly_score: number
+  monthly_score: number
+  quarterly_score: number
+  momentum: number
+  confidence: number
+  independent_event_count: number
+  source_count: number
+  source_role_count: number
+  practice_source_count: number
+  entity_count: number
+  evidence_ids: string[]
+  event_ids: string[]
+  source_types: string[]
+  source_roles: string[]
+  entities: string[]
+  first_seen_at: string
+  last_seen_at: string
+  reason_codes: string[]
+  robust_cross_source: boolean
+  job_relevance?: {
+    role_family: string
+    capability_id: string
+    capability_name: string
+    role_relation: 'DIRECT' | 'ADJACENT' | 'INFRASTRUCTURE' | 'TOOL' | 'DOMAIN_DEPENDENCY'
+    usage_scenario: string
+    responsibility: string
+    relevance_score: number
+    matched_skills: string[]
+    matched_responsibilities: string[]
+    matched_scenarios: string[]
+    matches_definition: boolean
+    evidence: Array<{
+      evidence_id: string
+      source_type: string
+      source_role: string
+      title: string
+      raw_text: string
+      url: string
+      published_at: string | null
+    }>
+  } | null
+}
+
+export type EcosystemTrendSnapshot = {
+  scan_run_id: string
+  status: 'succeeded' | 'partial'
+  previous_scan_run_id: string | null
+  taxonomy_version: string
+  source_policy_version: string
+  requested_sources: string[]
+  source_results: Array<Record<string, unknown>>
+  evidence_count: number
+  matched_evidence_count: number
+  topic_count: number
+  fetch_request_count: number
+  web_request_count: number
+  cache_hit_count: number
+  llm_request_count: number
+  llm_tokens: number
+  duration_ms: number
+  stage_timings_ms: Record<string, number>
+  started_at: string
+  finished_at: string
+  topics: EcosystemTrendTopic[]
+}
+
 export type JobPage = {
   items: JobSummary[]
   page: number
@@ -198,6 +314,29 @@ export function getJob(jobId: string, signal?: AbortSignal): Promise<JobDetail> 
   return apiRequest<JobDetail>(`${jobsPath}/${encodeURIComponent(jobId)}`, {
     signal,
   })
+}
+
+export function getLatestEcosystemTrends(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<EcosystemTrendSnapshot> {
+  const query = new URLSearchParams({ job_id: jobId })
+  return apiRequest<EcosystemTrendSnapshot>(`/ecosystem-trends/latest?${query}`, { signal })
+}
+
+export function optimizeJob(
+  jobId: string,
+  options: { idempotencyKey: string; signal?: AbortSignal },
+): Promise<JobOptimizationResult> {
+  return apiRequest<JobOptimizationResult>(
+    `${jobsPath}/${encodeURIComponent(jobId)}/evolution/optimize`,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+      headers: { 'Idempotency-Key': options.idempotencyKey },
+      signal: options.signal,
+    },
+  )
 }
 
 export function createJob(
