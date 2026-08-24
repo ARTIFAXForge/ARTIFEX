@@ -6,7 +6,8 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from artifex.models.base import WorkspaceScoped
@@ -181,6 +182,16 @@ class EntityEvidence(WorkspaceScoped, Base):
     prompt_version: Mapped[str] = mapped_column(String(100), nullable=False)
     schema_version: Mapped[str] = mapped_column(String(100), nullable=False)
     locator_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    search_text: Mapped[str] = mapped_column(
+        Text,
+        Computed("coalesce(evidence_text, '') || ' ' || coalesce(source_url, '')", persisted=True),
+        nullable=False,
+    )
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('simple', search_text)", persisted=True),
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
