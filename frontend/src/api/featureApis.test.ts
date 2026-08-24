@@ -5,6 +5,10 @@ import {
   createDataSource,
   getAllDataSources,
   getDataSources,
+  getDiscoveryRun,
+  probeDataSource,
+  reprofileDataSource,
+  startDataSourceDiscovery,
 } from '../features/data-sources/api.ts'
 import {
   createOccupationField,
@@ -90,6 +94,11 @@ describe('feature API read routes', () => {
           sourceType: 'manual',
         }),
         url: '/api/v1/data-sources?page=2&page_size=50&source_type=manual',
+      },
+      {
+        name: 'discovery run detail',
+        action: () => getDiscoveryRun('crawl /1'),
+        url: '/api/v1/discovery-runs/crawl%20%2F1',
       },
       {
         name: 'occupation fields',
@@ -288,6 +297,33 @@ describe('feature API mutation routes', () => {
         action: () => retryFailedImportTask('task /1'),
         method: 'POST',
         url: '/api/v1/imports/task%20%2F1/retry-failed',
+      },
+      {
+        name: 'probe data source',
+        action: () => probeDataSource('source /1'),
+        method: 'POST',
+        url: '/api/v1/data-sources/source%20%2F1/probe',
+      },
+      {
+        name: 'start data-source discovery',
+        action: () => startDataSourceDiscovery('source /1', {
+          run_type: 'incremental',
+          endpoint_ids: ['endpoint_1'],
+          reason: 'manual test',
+        }),
+        method: 'POST',
+        url: '/api/v1/data-sources/source%20%2F1/discovery-runs',
+        body: {
+          run_type: 'incremental',
+          endpoint_ids: ['endpoint_1'],
+          reason: 'manual test',
+        },
+      },
+      {
+        name: 'reprofile data source',
+        action: () => reprofileDataSource('source /1'),
+        method: 'POST',
+        url: '/api/v1/data-sources/source%20%2F1/reprofile',
       },
     ]
 

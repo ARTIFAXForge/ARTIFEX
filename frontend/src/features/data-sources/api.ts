@@ -12,6 +12,59 @@ export type SourceType =
 
 export type TrustLevel = 'low' | 'medium' | 'high'
 
+export type EndpointType =
+  | 'auto'
+  | 'listing'
+  | 'sitemap'
+  | 'api'
+  | 'rss'
+  | 'search'
+  | 'detail_seed'
+
+export type FetchMode = 'auto' | 'http' | 'browser'
+
+export type EndpointStatus =
+  | 'pending'
+  | 'active'
+  | 'degraded'
+  | 'disabled'
+
+export type DataSourceStatus =
+  | 'pending_probe'
+  | 'active'
+  | 'degraded'
+  | 'paused'
+  | 'authorization_required'
+  | 'unsupported'
+  | 'inactive'
+
+export type CrawlRunType =
+  | 'incremental'
+  | 'extended'
+  | 'full'
+  | 'repair'
+  | 'probe'
+  | 'reprofile'
+
+export type CrawlRunStatus =
+  | 'pending'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+
+export type DataSourceEndpoint = {
+  endpoint_id: string
+  name: string
+  url: string
+  endpoint_type: EndpointType
+  fetch_mode: FetchMode
+  scope_json: Record<string, unknown>
+  priority: number
+  enabled: boolean
+  endpoint_status: EndpointStatus
+}
+
 export type DataSource = {
   source_id: string
   name: string
@@ -20,7 +73,19 @@ export type DataSource = {
   license: string | null
   trust_level: TrustLevel
   description: string | null
-  status: 'active' | 'inactive'
+  status: DataSourceStatus
+  allowed_domains?: string[]
+  crawl_enabled?: boolean
+  crawl_interval_seconds?: number
+  active_profile_id?: string | null
+  health_score?: number
+  consecutive_failures?: number
+  last_probe_at?: string | null
+  last_discovery_at?: string | null
+  last_success_at?: string | null
+  next_discovery_at?: string | null
+  endpoints?: DataSourceEndpoint[]
+  probe_run_id?: string | null
 }
 
 export type DataSourcePage = {
@@ -38,6 +103,57 @@ export type CreateDataSourceInput = {
   license?: string
   trust_level: TrustLevel
   description?: string
+  allowed_domains?: string[]
+  crawl_enabled?: boolean
+  crawl_interval_seconds?: number
+  endpoints?: CreateDataSourceEndpointInput[]
+}
+
+export type CreateDataSourceEndpointInput = {
+  name: string
+  url: string
+  endpoint_type?: EndpointType
+  fetch_mode?: FetchMode
+  scope?: Record<string, unknown>
+  priority?: number
+  enabled?: boolean
+}
+
+export type StartDiscoveryRunInput = {
+  run_type?: Extract<CrawlRunType, 'incremental' | 'extended' | 'full'>
+  endpoint_ids?: string[]
+  reason?: string
+}
+
+export type CrawlRunAccepted = {
+  run_id: string
+  status: CrawlRunStatus
+}
+
+export type CrawlRun = {
+  run_id: string
+  source_id: string
+  endpoint_id: string | null
+  profile_id: string | null
+  run_type: CrawlRunType
+  trigger_type: 'manual' | 'scheduled' | 'locator_repair' | 'system'
+  status: CrawlRunStatus
+  reason: string | null
+  pages_fetched: number
+  items_discovered: number
+  known_items: number
+  new_candidates: number
+  new_jobs_created: number
+  locator_updates: number
+  failed_items: number
+  error_summary: string | null
+  stats: Record<string, unknown>
+  candidate_status_counts: Record<string, number>
+  candidate_processing_complete: boolean
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+  updated_at: string
 }
 
 export type GetDataSourcesOptions = {
@@ -106,4 +222,59 @@ export function createDataSource(
     body: JSON.stringify(input),
     signal,
   })
+}
+
+export function probeDataSource(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<CrawlRunAccepted> {
+  return apiRequest<CrawlRunAccepted>(
+    `/data-sources/${encodeURIComponent(sourceId)}/probe`,
+    {
+      method: 'POST',
+      signal,
+    },
+  )
+}
+
+export function startDataSourceDiscovery(
+  sourceId: string,
+  input: StartDiscoveryRunInput = {},
+  signal?: AbortSignal,
+): Promise<CrawlRunAccepted> {
+  return apiRequest<CrawlRunAccepted>(
+    `/data-sources/${encodeURIComponent(sourceId)}/discovery-runs`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        run_type: input.run_type ?? 'incremental',
+        ...(input.endpoint_ids ? { endpoint_ids: input.endpoint_ids } : {}),
+        ...(input.reason ? { reason: input.reason } : {}),
+      }),
+      signal,
+    },
+  )
+}
+
+export function reprofileDataSource(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<CrawlRunAccepted> {
+  return apiRequest<CrawlRunAccepted>(
+    `/data-sources/${encodeURIComponent(sourceId)}/reprofile`,
+    {
+      method: 'POST',
+      signal,
+    },
+  )
+}
+
+export function getDiscoveryRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<CrawlRun> {
+  return apiRequest<CrawlRun>(
+    `/discovery-runs/${encodeURIComponent(runId)}`,
+    { signal },
+  )
 }

@@ -29,7 +29,36 @@ const meta = (requestId = 'req_preview') => ({ request_id: requestId, timestamp:
 const ok = (data, requestId = 'req_preview') => ({ success: true, data, error: null, meta: meta(requestId) })
 const fail = (status, code, message, requestId = 'req_preview', headers = {}) => ({ status, body: { success: false, data: null, error: { code, message }, meta: meta(requestId) }, headers })
 
-const dataSources = [...sourceExample.data.items]
+const dataSources = [...sourceExample.data.items].map((source, index) => ({
+  ...source,
+  allowed_domains: source.base_url
+    ? [new URL(source.base_url).hostname]
+    : [],
+  crawl_enabled: index === 0,
+  crawl_interval_seconds: 3600,
+  active_profile_id: index === 0 ? 'profile_preview_source' : null,
+  health_score: index === 0 ? 0.92 : 1,
+  consecutive_failures: 0,
+  last_probe_at: index === 0 ? '2026-08-23T09:30:00Z' : null,
+  last_discovery_at: index === 0 ? '2026-08-23T09:42:00Z' : null,
+  last_success_at: index === 0 ? '2026-08-23T09:42:00Z' : null,
+  next_discovery_at: index === 0 ? '2026-08-23T10:42:00Z' : null,
+  endpoints: index === 0
+    ? [{
+        endpoint_id: 'endpoint_preview_jobs',
+        name: '岗位列表入口',
+        url: source.base_url ?? 'https://jobs.example.com',
+        endpoint_type: 'auto',
+        fetch_mode: 'auto',
+        scope_json: {},
+        priority: 100,
+        enabled: true,
+        endpoint_status: 'active',
+      }]
+    : [],
+  probe_run_id: null,
+}))
+const discoveryRuns = new Map()
 const fields = [
   { code: 'artificial_intelligence', display_name: '人工智能', description: '面向智能系统与大模型应用的岗位领域。', status: 'published' },
   { code: 'software_engineering', display_name: '软件工程', description: '覆盖后端、平台与工程效率岗位。', status: 'published' },
@@ -1043,6 +1072,90 @@ function pageData(items, requestUrl) {
   const start = (page - 1) * pageSize
   const visible = items.slice(start, start + pageSize)
   return { items: visible, page, page_size: pageSize, total: items.length, has_next: start + pageSize < items.length }
+}
+
+function createPreviewDiscoveryRun(source, runType, reason) {
+  const timestamp = now()
+  const runId = nextId('crawl')
+  const run = {
+    run_id: runId,
+    source_id: source.source_id,
+    endpoint_id: source.endpoints?.find((endpoint) => endpoint.enabled)?.endpoint_id ?? null,
+    profile_id: source.active_profile_id ?? null,
+    run_type: runType,
+    trigger_type: 'manual',
+    status: 'pending',
+    reason,
+    pages_fetched: 0,
+    items_discovered: 0,
+    known_items: 0,
+    new_candidates: 0,
+    new_jobs_created: 0,
+    locator_updates: 0,
+    failed_items: 0,
+    error_summary: null,
+    stats: {},
+    candidate_status_counts: {},
+    candidate_processing_complete: false,
+    started_at: null,
+    finished_at: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+  }
+  discoveryRuns.set(runId, { run, poll_count: 0 })
+  return run
+}
+
+function readPreviewDiscoveryRun(runId) {
+  const record = discoveryRuns.get(runId)
+  if (!record) return null
+
+  record.poll_count += 1
+  const timestamp = now()
+  if (record.poll_count === 1) {
+    record.run = {
+      ...record.run,
+      status: 'running',
+      started_at: record.run.started_at ?? timestamp,
+      updated_at: timestamp,
+    }
+  } else if (record.poll_count >= 2 && record.run.status !== 'succeeded') {
+    const isDiscovery = record.run.run_type === 'incremental'
+      || record.run.run_type === 'extended'
+      || record.run.run_type === 'full'
+    const source = dataSources.find((item) => item.source_id === record.run.source_id)
+    record.run = {
+      ...record.run,
+      status: 'succeeded',
+      pages_fetched: 2,
+      items_discovered: isDiscovery ? 8 : 1,
+      known_items: isDiscovery ? 3 : 0,
+      new_candidates: isDiscovery ? 5 : 0,
+      new_jobs_created: isDiscovery ? 3 : 0,
+      candidate_processing_complete: isDiscovery,
+      candidate_status_counts: isDiscovery ? { queued: 2, ingested: 3 } : {},
+      finished_at: timestamp,
+      updated_at: timestamp,
+      stats: { preview: true },
+    }
+    if (source) {
+      source.status = 'active'
+      source.last_success_at = timestamp
+      if (record.run.run_type === 'probe' || record.run.run_type === 'reprofile') {
+        source.active_profile_id = source.active_profile_id ?? `profile_${record.run.run_id}`
+        source.last_probe_at = timestamp
+        source.endpoints = (source.endpoints ?? []).map((endpoint) => ({
+          ...endpoint,
+          endpoint_status: endpoint.enabled ? 'active' : endpoint.endpoint_status,
+        }))
+      } else {
+        source.last_discovery_at = timestamp
+        source.next_discovery_at = new Date(Date.now() + 3600 * 1000).toISOString()
+      }
+    }
+  }
+  discoveryRuns.set(runId, record)
+  return record.run
 }
 
 async function readRequestBody(request) {
@@ -2424,6 +2537,36 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   }
 
   if (parts[0] === 'data-sources') {
+    if (
+      method === 'POST' &&
+      parts.length === 3 &&
+      (parts[2] === 'probe' || parts[2] === 'reprofile')
+    ) {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      if (!source.endpoints?.some((endpoint) => endpoint.enabled)) {
+        return fail(400, 'DATA_SOURCE_CRAWL_CONFIG_INVALID', '数据源没有启用的岗位入口')
+      }
+      const run = createPreviewDiscoveryRun(
+        source,
+        parts[2] === 'probe' ? 'probe' : 'reprofile',
+        parts[2] === 'probe' ? 'manual_probe' : 'manual_reprofile',
+      )
+      source.status = 'pending_probe'
+      return { status: 202, body: ok({ run_id: run.run_id, status: run.status }, 'req_preview_crawl_accepted') }
+    }
+    if (method === 'POST' && parts.length === 3 && parts[2] === 'discovery-runs') {
+      const source = dataSources.find((item) => item.source_id === parts[1])
+      if (!source) return fail(404, 'DATA_SOURCE_NOT_FOUND', '指定的数据源不存在')
+      if (!source.crawl_enabled || !source.active_profile_id) {
+        return fail(400, 'DATA_SOURCE_NOT_READY', '数据源尚未完成入口探测')
+      }
+      const runType = ['incremental', 'extended', 'full'].includes(body.run_type)
+        ? body.run_type
+        : 'incremental'
+      const run = createPreviewDiscoveryRun(source, runType, body.reason ?? 'manual')
+      return { status: 202, body: ok({ run_id: run.run_id, status: run.status }, 'req_preview_crawl_accepted') }
+    }
     if (method === 'GET' && parts.length === 1) {
       const sourceType = requestUrl.searchParams.get('source_type')
       const filtered = sourceType ? dataSources.filter((item) => item.source_type === sourceType) : dataSources
@@ -2433,10 +2576,55 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (!body.name || !body.source_type || !body.trust_level) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       const duplicate = dataSources.some((item) => item.name === body.name && item.source_type === body.source_type)
       if (duplicate) return fail(409, 'DATA_SOURCE_ALREADY_EXISTS', '同名且同类型的数据源已存在')
-      const source = { source_id: nextId('src'), name: body.name, source_type: body.source_type, base_url: body.base_url ?? null, license: body.license ?? null, trust_level: body.trust_level, description: body.description ?? null, status: 'active' }
+      const endpoints = Array.isArray(body.endpoints)
+        ? body.endpoints.map((endpoint) => ({
+            endpoint_id: nextId('endpoint'),
+            name: endpoint.name,
+            url: endpoint.url,
+            endpoint_type: endpoint.endpoint_type ?? 'auto',
+            fetch_mode: endpoint.fetch_mode ?? 'auto',
+            scope_json: endpoint.scope ?? {},
+            priority: endpoint.priority ?? 100,
+            enabled: endpoint.enabled !== false,
+            endpoint_status: 'pending',
+          }))
+        : []
+      const crawlEnabled = body.crawl_enabled === true || endpoints.some((endpoint) => endpoint.enabled)
+      const source = {
+        source_id: nextId('src'),
+        name: body.name,
+        source_type: body.source_type,
+        base_url: body.base_url ?? null,
+        license: body.license ?? null,
+        trust_level: body.trust_level,
+        description: body.description ?? null,
+        status: crawlEnabled ? 'pending_probe' : 'active',
+        allowed_domains: body.allowed_domains ?? [],
+        crawl_enabled: crawlEnabled,
+        crawl_interval_seconds: body.crawl_interval_seconds ?? 3600,
+        active_profile_id: null,
+        health_score: 1,
+        consecutive_failures: 0,
+        last_probe_at: null,
+        last_discovery_at: null,
+        last_success_at: null,
+        next_discovery_at: null,
+        endpoints,
+        probe_run_id: null,
+      }
       dataSources.unshift(source)
+      if (crawlEnabled && endpoints.some((endpoint) => endpoint.enabled)) {
+        const run = createPreviewDiscoveryRun(source, 'probe', 'source_created')
+        source.probe_run_id = run.run_id
+      }
       return { status: 201, body: ok(source, 'req_preview_source_created') }
     }
+  }
+
+  if (parts[0] === 'discovery-runs' && method === 'GET' && parts.length === 2) {
+    const run = readPreviewDiscoveryRun(parts[1])
+    if (!run) return fail(404, 'DISCOVERY_RUN_NOT_FOUND', '指定的运行不存在')
+    return { status: 200, body: ok(run, 'req_preview_crawl_run') }
   }
 
   if (parts[0] === 'imports') {

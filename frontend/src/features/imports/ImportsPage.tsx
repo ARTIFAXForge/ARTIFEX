@@ -20,7 +20,10 @@ import {
   ResourcePageHeader,
   ResourcePagination,
 } from '../../components/workspace/ResourceWorkspace'
-import { getAllDataSources } from '../data-sources/api'
+import {
+  getAllDataSources,
+  type DataSourceStatus,
+} from '../data-sources/api'
 import {
   buildDataSourceNameMap,
   resolveDataSourceName,
@@ -68,7 +71,7 @@ type DataSourceCatalogState =
 type ImportSource = {
   source_id: string
   name: string
-  status: 'active' | 'inactive'
+  status: DataSourceStatus
 }
 
 type ImportsPageProps = {

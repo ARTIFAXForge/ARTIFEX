@@ -1077,6 +1077,9 @@
 .rw-pill--warning,
 .rw-pill--needs_review,
 .rw-pill--pending,
+.rw-pill--pending_probe,
+.rw-pill--degraded,
+.rw-pill--authorization_required,
 .rw-pill--medium {
   border-color: var(--state-warning-line);
   color: var(--rw-warning);
@@ -1086,6 +1089,7 @@
 .rw-pill--danger,
 .rw-pill--failed,
 .rw-pill--rejected,
+.rw-pill--unsupported,
 .rw-pill--low {
   border-color: var(--state-error-line);
   color: var(--rw-danger);
@@ -1102,6 +1106,7 @@
 
 .rw-pill--archived,
 .rw-pill--cancelled,
+.rw-pill--paused,
 .rw-pill--inactive {
   color: var(--rw-ink-faint);
   background: var(--rw-surface-muted);
@@ -2836,6 +2841,9 @@
 .resource-page .rw-pill--warning,
 .resource-page .rw-pill--needs_review,
 .resource-page .rw-pill--pending,
+.resource-page .rw-pill--pending_probe,
+.resource-page .rw-pill--degraded,
+.resource-page .rw-pill--authorization_required,
 .resource-page .rw-pill--medium {
   color: var(--artifex-warning);
   background: var(--state-warning-soft);
@@ -2845,6 +2853,7 @@
 .resource-page .rw-pill--danger,
 .resource-page .rw-pill--failed,
 .resource-page .rw-pill--rejected,
+.resource-page .rw-pill--unsupported,
 .resource-page .rw-pill--low {
   color: var(--artifex-error);
   background: var(--state-error-soft);
@@ -3689,6 +3698,122 @@
   flex: 0 0 auto;
 }
 
+.data-sources-page .rw-directory__head,
+.data-sources-page .rw-source-row {
+  grid-template-columns: minmax(220px, 1.6fr) 118px 92px 132px minmax(230px, 1.25fr) minmax(260px, 1.45fr);
+}
+
+.data-sources-page .rw-source-row__status,
+.data-sources-page .rw-source-row__meta,
+.data-sources-page .rw-source-row__actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.data-sources-page .rw-source-row__status,
+.data-sources-page .rw-source-row__meta {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.data-sources-page .rw-source-row__status {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+.data-sources-page .rw-source-row__status .rw-pill {
+  gap: 4px;
+}
+
+.data-sources-page .rw-source-row__details {
+  min-width: 0;
+}
+
+.data-sources-page .rw-source-row__meta {
+  margin-top: 7px;
+  color: var(--artifex-text-secondary);
+  font-size: var(--text-2xs);
+}
+
+.data-sources-page .rw-source-row__meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.data-sources-page .rw-source-row__actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.data-sources-page .rw-source-row__actions .rw-button {
+  min-height: 34px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.data-source-form__crawl-config {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--artifex-divider);
+  border-radius: 8px;
+  background: var(--artifex-bg-container);
+}
+
+.data-source-form__crawl-config legend {
+  padding: 0 6px;
+  color: var(--artifex-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.data-source-form__checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--artifex-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.data-source-form__checkbox input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.data-source-form__checkbox span {
+  display: grid;
+  gap: 3px;
+}
+
+.data-source-form__checkbox small,
+.data-source-form__field label span {
+  color: var(--artifex-text-placeholder);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.data-source-form__crawl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--artifex-divider);
+}
+
+.data-source-form__crawl-grid .data-source-form__field {
+  min-width: 0;
+}
+
 @media (max-width: 767px) {
   .data-sources-page .rw-directory > .rw-collection__titlebar {
     align-items: flex-start;
@@ -3703,6 +3828,18 @@
   .data-sources-page .rw-directory > .rw-collection__titlebar .rw-directory__tools {
     width: 100%;
     justify-self: auto;
+  }
+
+  .data-sources-page .rw-source-row__actions {
+    justify-content: flex-start;
+  }
+
+  .data-sources-page .rw-source-row__actions .rw-button {
+    min-height: 44px;
+  }
+
+  .data-source-form__crawl-grid {
+    grid-template-columns: 1fr;
   }
 }
 
