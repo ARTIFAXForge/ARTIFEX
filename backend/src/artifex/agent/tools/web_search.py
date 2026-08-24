@@ -133,7 +133,9 @@ WEB_SEARCH_TOOL = RegisteredTool(
         required_permissions=(Permission.DATA_READ,),
         allowed_modes=(SupervisionMode.ASK_ME,),
         allowed_decision_sources=(),
-        risk_level=RiskLevel.R0,
+        # Keep the executable tool contract aligned with the safety manifest:
+        # web.search is an external network read and therefore R1.
+        risk_level=RiskLevel.R1,
         impact_class="web_search_read",
         side_effect_kind=SideEffectKind.NONE,
         idempotency=IdempotencyStrategy.NONE,

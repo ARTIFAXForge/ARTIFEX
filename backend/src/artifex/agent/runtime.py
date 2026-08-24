@@ -63,6 +63,7 @@ from artifex.agent.query import (
     CurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
+from artifex.agent.security import AgentCapability, AsyncSqlAlchemyAuditSink, SafetyGateway, default_manifests
 from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
 from artifex.agent.tools.emerging_jobs import (
     EMERGING_ANALYZE_TOOL,
@@ -354,6 +355,24 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                 self._session_factory,
                 claim,
                 self._settings,
+            ),
+            safety_gateway=SafetyGateway(
+                manifests=default_manifests(),
+                audit=AsyncSqlAlchemyAuditSink(self._session_factory),
+            ),
+            safety_capability=AgentCapability(
+                allowed_tools=frozenset(
+                    entry.name
+                    for entry in registry.visible_tools(
+                        mode=request.mode,
+                        permissions=authorization.permissions,
+                        maximum_risk=RiskLevel.R3,
+                    )
+                ),
+                readable_resources=frozenset({"jobs", "emerging_jobs", "knowledge", "web"}),
+                writable_resources=frozenset({"matches", "job_graphs", "job_postings", "data_sources"}),
+                allowed_workspace_ids=frozenset({authorization.workspace_id}),
+                max_risk_level=RiskLevel.R3,
             ),
         )
         graph = AgentQueryGraph(
