@@ -17,6 +17,7 @@ from artifex.models.import_task import ImportReviewStatus, ImportTask, ImportTas
 from artifex.models.source_discovery import (
     CandidateStatus,
     CrawlProfile,
+    CrawlRun,
     CrawlRunType,
     CrawlTriggerType,
     DataSourceEndpoint,
@@ -322,6 +323,150 @@ def test_discovered_candidates_wait_for_review_and_batch_at_fifty() -> None:
                         == 1
                     )
                     assert record.candidate_processing_complete is False
+                finally:
+                    await session.close()
+                    await transaction.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_scheduled_runs_are_profile_scoped_and_retry_safe() -> None:
+    async def exercise() -> None:
+        engine = create_postgres_engine(_postgres_test_settings())
+        suffix = uuid4().hex
+        organization_id = f"org_source_schedule_{suffix}"
+        workspace_id = f"ws_source_schedule_{suffix}"
+        source_id = f"src_source_schedule_{suffix}"
+        first_profile_id = f"profile_source_schedule_first_{suffix}"
+        second_profile_id = f"profile_source_schedule_second_{suffix}"
+        now = datetime(2026, 8, 24, 12, 0, tzinfo=UTC)
+        later = now + timedelta(minutes=10)
+        try:
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                session = AsyncSession(bind=connection, expire_on_commit=False)
+                try:
+                    set_workspace_scope(session, workspace_id)
+                    session.add_all(
+                        [
+                            Organization(
+                                organization_id=organization_id,
+                                name="Source Schedule Integration",
+                                slug=f"source-schedule-{suffix}",
+                            ),
+                            Workspace(
+                                workspace_id=workspace_id,
+                                organization_id=organization_id,
+                                name="Source Schedule Integration",
+                                slug="source-schedule",
+                            ),
+                        ]
+                    )
+                    await session.flush()
+                    source = DataSource(
+                        workspace_id=workspace_id,
+                        source_id=source_id,
+                        name=f"Source Schedule {suffix}",
+                        source_type="job_board",
+                        base_url="https://schedule.example.com/",
+                        allowed_domains=["schedule.example.com"],
+                        crawl_enabled=True,
+                        crawl_interval_seconds=86400,
+                        trust_level="medium",
+                        status="active",
+                        health_score=Decimal("1"),
+                        next_discovery_at=now,
+                    )
+                    session.add(source)
+                    await session.flush()
+                    session.add(
+                        CrawlProfile(
+                            workspace_id=workspace_id,
+                            profile_id=first_profile_id,
+                            source_id=source_id,
+                            version=1,
+                            profile_json={
+                                "schema_version": "source-crawl-profile/1.0",
+                                "endpoints": [],
+                            },
+                            confidence=Decimal("1"),
+                            test_report_json={},
+                            profile_status="active",
+                            created_by="integration-test",
+                            activated_at=now,
+                        )
+                    )
+                    await session.flush()
+                    source.active_profile_id = first_profile_id
+                    repository = SourceDiscoveryRepository(session)
+
+                    assert await repository.schedule_due_runs(now=now) == 1
+                    await session.flush()
+
+                    session.add(
+                        CrawlProfile(
+                            workspace_id=workspace_id,
+                            profile_id=second_profile_id,
+                            source_id=source_id,
+                            version=2,
+                            profile_json={
+                                "schema_version": "source-crawl-profile/1.0",
+                                "endpoints": [],
+                            },
+                            confidence=Decimal("1"),
+                            test_report_json={},
+                            profile_status="active",
+                            created_by="integration-test",
+                            activated_at=later,
+                        )
+                    )
+                    await session.flush()
+                    source.active_profile_id = second_profile_id
+                    source.next_discovery_at = later
+                    await session.flush()
+
+                    assert await repository.schedule_due_runs(now=later) == 1
+                    await session.flush()
+                    runs = list(
+                        (
+                            await session.scalars(
+                                select(CrawlRun)
+                                .where(CrawlRun.source_id == source_id)
+                                .order_by(CrawlRun.profile_id)
+                            )
+                        ).all()
+                    )
+                    assert len(runs) == 2
+                    window = int(now.timestamp()) // source.crawl_interval_seconds
+                    assert {
+                        (run.profile_id, run.dedupe_key) for run in runs
+                    } == {
+                        (
+                            first_profile_id,
+                            f"scheduled:{source_id}:{first_profile_id}:{window}",
+                        ),
+                        (
+                            second_profile_id,
+                            f"scheduled:{source_id}:{second_profile_id}:{window}",
+                        ),
+                    }
+
+                    retry_at = later + timedelta(minutes=1)
+                    source.next_discovery_at = retry_at
+                    await session.flush()
+                    assert await repository.schedule_due_runs(now=retry_at) == 1
+                    await session.flush()
+                    assert (
+                        await session.scalar(
+                            select(func.count())
+                            .select_from(CrawlRun)
+                            .where(CrawlRun.source_id == source_id)
+                        )
+                        == 2
+                    )
+                    assert source.next_discovery_at == retry_at + timedelta(days=1)
                 finally:
                     await session.close()
                     await transaction.rollback()

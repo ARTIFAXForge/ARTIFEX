@@ -16,7 +16,152 @@ branch_labels: str | None = None
 depends_on: str | None = None
 
 
+_IMPORT_TASK_COLUMNS = frozenset(
+    {
+        "origin",
+        "review_status",
+        "discovery_run_id",
+        "reviewed_by_actor_id",
+        "reviewed_at",
+    }
+)
+_IMPORT_TASK_CHECKS = frozenset(
+    {
+        "ck_import_tasks_origin",
+        "ck_import_tasks_review_status",
+        "ck_import_tasks_review_origin",
+        "ck_import_tasks_reviewer_pair",
+    }
+)
+_REVIEW_INDEXES = {
+    "import_tasks": frozenset(
+        {
+            "ix_import_tasks_discovery_run_id",
+            "ix_import_tasks_review_status_created_at",
+        }
+    ),
+    "import_task_items": frozenset({"ix_import_task_items_candidate_id"}),
+}
+
+
+def _constraint_names(inspector: sa.Inspector, table_name: str) -> set[str]:
+    names = {
+        constraint["name"]
+        for constraint in inspector.get_check_constraints(table_name)
+    }
+    names.update(
+        constraint["name"] for constraint in inspector.get_foreign_keys(table_name)
+    )
+    names.update(
+        constraint["name"]
+        for constraint in inspector.get_unique_constraints(table_name)
+    )
+    return {name for name in names if name is not None}
+
+
+def _canonical_status_check_present(
+    inspector: sa.Inspector,
+    table_name: str,
+    constraint_name: str,
+    required_values: frozenset[str],
+) -> bool:
+    for constraint in inspector.get_check_constraints(table_name):
+        if constraint["name"] != constraint_name:
+            continue
+        sqltext = str(constraint.get("sqltext") or "")
+        return all(value in sqltext for value in required_values)
+    return False
+
+
+def _legacy_review_schema_state() -> str:
+    inspector = sa.inspect(op.get_bind())
+    present: set[str] = set()
+    if inspector.has_table("import_tasks"):
+        columns = {
+            column["name"] for column in inspector.get_columns("import_tasks")
+        }
+        present.update(
+            f"column:import_tasks.{column_name}"
+            for column_name in _IMPORT_TASK_COLUMNS & columns
+        )
+        constraints = _constraint_names(inspector, "import_tasks")
+        present.update(
+            f"constraint:{constraint_name}"
+            for constraint_name in _IMPORT_TASK_CHECKS & constraints
+        )
+        if "fk_import_tasks_discovery_run_id_crawl_runs" in constraints:
+            present.add("constraint:fk_import_tasks_discovery_run_id_crawl_runs")
+    if inspector.has_table("import_task_items"):
+        columns = {
+            column["name"] for column in inspector.get_columns("import_task_items")
+        }
+        if "candidate_id" in columns:
+            present.add("column:import_task_items.candidate_id")
+        constraints = _constraint_names(inspector, "import_task_items")
+        for constraint_name in (
+            "fk_import_task_items_candidate_id_job_candidates",
+            "uq_import_task_items_candidate",
+        ):
+            if constraint_name in constraints:
+                present.add(f"constraint:{constraint_name}")
+        if _canonical_status_check_present(
+            inspector,
+            "import_task_items",
+            "ck_import_task_items_status",
+            frozenset({"pending_review", "accepted", "rejected"}),
+        ):
+            present.add("constraint:ck_import_task_items_status")
+    if inspector.has_table("job_candidates") and _canonical_status_check_present(
+        inspector,
+        "job_candidates",
+        "ck_job_candidates_status",
+        frozenset({"pending_review", "approved", "dismissed"}),
+    ):
+        present.add("constraint:ck_job_candidates_status")
+    for table_name, expected_indexes in _REVIEW_INDEXES.items():
+        if not inspector.has_table(table_name):
+            continue
+        indexes = {index["name"] for index in inspector.get_indexes(table_name)}
+        present.update(
+            f"index:{index_name}" for index_name in expected_indexes & indexes
+        )
+    expected = {
+        *(
+            f"column:import_tasks.{column_name}"
+            for column_name in _IMPORT_TASK_COLUMNS
+        ),
+        *(f"constraint:{constraint_name}" for constraint_name in _IMPORT_TASK_CHECKS),
+        "constraint:fk_import_tasks_discovery_run_id_crawl_runs",
+        "column:import_task_items.candidate_id",
+        "constraint:fk_import_task_items_candidate_id_job_candidates",
+        "constraint:uq_import_task_items_candidate",
+        "constraint:ck_import_task_items_status",
+        "constraint:ck_job_candidates_status",
+        *(
+            f"index:{index_name}"
+            for index_names in _REVIEW_INDEXES.values()
+            for index_name in index_names
+        ),
+    }
+    if present == expected:
+        return "complete"
+    if not present:
+        return "absent"
+    return "partial"
+
+
 def upgrade() -> None:
+    # Before the branch merge this exact DDL shipped as revision 0060. Detect
+    # that complete legacy shape so the renumbered 0063 can adopt it safely.
+    legacy_state = _legacy_review_schema_state()
+    if legacy_state == "complete":
+        return
+    if legacy_state == "partial":
+        raise RuntimeError(
+            "检测到旧版 discovery import review 结构仅部分存在；"
+            "拒绝自动覆盖，请先审计数据库 schema"
+        )
+
     op.add_column(
         "import_tasks",
         sa.Column(

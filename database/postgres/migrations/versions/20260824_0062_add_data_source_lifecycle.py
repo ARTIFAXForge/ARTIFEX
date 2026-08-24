@@ -16,7 +16,65 @@ branch_labels: str | None = None
 depends_on: str | None = None
 
 
+_LIFECYCLE_COLUMNS = frozenset({"status_before_archive", "archived_at"})
+_LIFECYCLE_INDEXES = frozenset(
+    {
+        "ix_data_source_job_archive_states_workspace_id",
+        "ix_data_source_job_archive_states_source",
+    }
+)
+
+
+def _legacy_lifecycle_schema_state() -> str:
+    inspector = sa.inspect(op.get_bind())
+    present: set[str] = set()
+    if inspector.has_table("data_sources"):
+        columns = {column["name"] for column in inspector.get_columns("data_sources")}
+        present.update(
+            f"column:data_sources.{column_name}"
+            for column_name in _LIFECYCLE_COLUMNS & columns
+        )
+        checks = {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints("data_sources")
+        }
+        if "ck_data_sources_status_before_archive" in checks:
+            present.add("constraint:ck_data_sources_status_before_archive")
+    if inspector.has_table("data_source_job_archive_states"):
+        present.add("table:data_source_job_archive_states")
+        indexes = {
+            index["name"]
+            for index in inspector.get_indexes("data_source_job_archive_states")
+        }
+        present.update(
+            f"index:{index_name}" for index_name in _LIFECYCLE_INDEXES & indexes
+        )
+    expected = {
+        *(f"column:data_sources.{column_name}" for column_name in _LIFECYCLE_COLUMNS),
+        "constraint:ck_data_sources_status_before_archive",
+        "table:data_source_job_archive_states",
+        *(f"index:{index_name}" for index_name in _LIFECYCLE_INDEXES),
+    }
+    if present == expected:
+        return "complete"
+    if not present:
+        return "absent"
+    return "partial"
+
+
 def upgrade() -> None:
+    # Before the branch merge this exact DDL shipped as revision 0059. A legacy
+    # database can therefore already contain it while Alembic now schedules it
+    # again as 0062.
+    legacy_state = _legacy_lifecycle_schema_state()
+    if legacy_state == "complete":
+        return
+    if legacy_state == "partial":
+        raise RuntimeError(
+            "检测到旧版 data-source lifecycle 结构仅部分存在；"
+            "拒绝自动覆盖，请先审计数据库 schema"
+        )
+
     op.drop_constraint("ck_data_sources_status", "data_sources", type_="check")
     op.alter_column(
         "data_sources",

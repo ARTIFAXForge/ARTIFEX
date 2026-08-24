@@ -7,6 +7,9 @@ Create Date: 2026-08-24
 
 from __future__ import annotations
 
+from importlib import util
+from pathlib import Path
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
@@ -17,7 +20,27 @@ branch_labels = None
 depends_on = None
 
 
+def _ensure_reconciled_predecessors() -> None:
+    path = Path(__file__).with_name(
+        "20260824_0060_add_role_capability_web_supplement.py"
+    )
+    spec = util.spec_from_file_location(f"_artifex_reconcile_{path.stem}", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法加载迁移脚本: {path}")
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    revision_upgrade = getattr(module, "upgrade", None)
+    if not callable(revision_upgrade):
+        raise RuntimeError(f"迁移脚本缺少 upgrade(): {path}")
+    revision_upgrade()
+
+
 def upgrade() -> None:
+    # A deployed source-discovery migration also used revision 0060 before the
+    # branch merge. Alembic therefore skips the new 0059/0060 files on those
+    # databases. The idempotent predecessor upgrade repairs that collision.
+    _ensure_reconciled_predecessors()
+
     op.add_column(
         "role_capability_supplement_runs",
         sa.Column(
