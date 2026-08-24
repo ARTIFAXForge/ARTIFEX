@@ -322,10 +322,8 @@ describe('JobsPage detail actions', () => {
     const skillConfidence = within(detailDialog).getByLabelText('必备技能1置信度')
     await user.clear(skillConfidence)
     await user.type(skillConfidence, '74')
-    const evidenceText = within(detailDialog).getByLabelText('必备技能1证据原文1')
-    expect(evidenceText).toHaveValue('熟悉 Python 后端开发。')
-    await user.clear(evidenceText)
-    await user.type(evidenceText, '负责 Python 服务开发与维护。')
+    expect(within(detailDialog).getAllByText('已关联证据 1 条（只读）').length).toBeGreaterThan(0)
+    expect(within(detailDialog).queryByLabelText('必备技能1证据原文1')).toBeNull()
     await user.click(within(detailDialog).getByRole('button', { name: '保存岗位信息' }))
 
     await waitFor(() => expect(mockedUpdateCurrentExtraction).toHaveBeenCalledWith(
@@ -338,7 +336,7 @@ describe('JobsPage detail actions', () => {
           definition: expect.objectContaining({ text: '负责构建可落地的大模型应用。' }),
           skills: [expect.objectContaining({
             confidence: 0.74,
-            evidence_texts: ['负责 Python 服务开发与维护。'],
+            evidence_texts: [],
           })],
         }),
       }),
@@ -379,7 +377,12 @@ describe('JobsPage detail actions', () => {
     expect(await within(detailDialog).findByText('抽取修订 r2')).toBeVisible()
     const revisionActions = within(detailDialog).getAllByRole('button', { name: '查看内容' })
     await user.click(revisionActions[1] as HTMLElement)
-    expect(await within(detailDialog).findByText('修订内容 r2')).toBeVisible()
+    const preview = await within(detailDialog).findByRole('region', { name: '抽取修订 r2 内容' })
+    expect(preview).toBeVisible()
+    const collapseButton = within(detailDialog).getByRole('button', { name: '收起内容' })
+    expect(collapseButton).toHaveAttribute('aria-expanded', 'true')
+    await user.click(collapseButton)
+    expect(within(detailDialog).queryByRole('region', { name: '抽取修订 r2 内容' })).toBeNull()
     expect(mockedGetExtractionRevision).toHaveBeenCalledWith(
       jobDetail.job_id,
       2,

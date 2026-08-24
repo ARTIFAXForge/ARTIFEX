@@ -8,6 +8,8 @@ export type JobFormTextItem = {
   confidence: number
   /** Kept privately so an existing graph relation is not dropped on edit. */
   evidence_ids: string[]
+  /** Resolved from evidence_ids for read-only context; never persisted as manual evidence. */
+  linked_evidence_texts: string[]
   evidence_texts: string[]
 }
 
@@ -20,6 +22,8 @@ export type JobFormSkillItem = {
   confidence: number
   /** Kept privately so an existing graph relation is not dropped on edit. */
   evidence_ids: string[]
+  /** Resolved from evidence_ids for read-only context; never persisted as manual evidence. */
+  linked_evidence_texts: string[]
   evidence_texts: string[]
   category?: string | null
 }
@@ -50,12 +54,14 @@ export function makeTextItem(
   confidence: number,
   evidenceIds: string[] = [],
   evidenceTexts: string[] = [],
+  linkedEvidenceTexts: string[] = [],
 ): JobFormTextItem {
   return {
     id: rowId('text'),
     text,
     confidence,
     evidence_ids: [...evidenceIds],
+    linked_evidence_texts: [...linkedEvidenceTexts],
     evidence_texts: [...evidenceTexts],
   }
 }
@@ -70,6 +76,18 @@ function evidenceTextsForIds(
   })
 }
 
+function evidenceTextKey(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/g, ' ')
+}
+
+function manualEvidenceTexts(
+  evidenceTexts: string[],
+  linkedEvidenceTexts: string[],
+): string[] {
+  const linkedKeys = new Set(linkedEvidenceTexts.map(evidenceTextKey))
+  return evidenceTexts.filter((text) => !linkedKeys.has(evidenceTextKey(text)))
+}
+
 function makeSkillItem(
   skill: JobSkill | ExtractionSkill,
   required: boolean,
@@ -80,9 +98,7 @@ function makeSkillItem(
   const extractionEvidenceTexts = 'evidence_texts' in skill
     ? (skill.evidence_texts ?? [])
     : []
-  const evidenceTexts = extractionEvidenceTexts.length
-    ? [...extractionEvidenceTexts]
-    : evidenceTextsForIds(evidenceIds, evidenceById)
+  const linkedEvidenceTexts = evidenceTextsForIds(evidenceIds, evidenceById)
   return {
     id: rowId('skill'),
     skill_id: skill.skill_id,
@@ -91,7 +107,8 @@ function makeSkillItem(
     weight: skill.weight,
     confidence: skill.confidence,
     evidence_ids: evidenceIds,
-    evidence_texts: evidenceTexts,
+    linked_evidence_texts: linkedEvidenceTexts,
+    evidence_texts: manualEvidenceTexts(extractionEvidenceTexts, linkedEvidenceTexts),
     category: skill.category,
   }
 }
@@ -101,10 +118,15 @@ function textItemFromExtraction(
   evidenceById: ReadonlyMap<string, string>,
 ): JobFormTextItem {
   const evidenceIds = [...item.evidence_ids]
-  const evidenceTexts = item.evidence_texts?.length
-    ? [...item.evidence_texts]
-    : evidenceTextsForIds(evidenceIds, evidenceById)
-  return makeTextItem(item.text, item.confidence, evidenceIds, evidenceTexts)
+  const evidenceTexts = [...(item.evidence_texts ?? [])]
+  const linkedEvidenceTexts = evidenceTextsForIds(evidenceIds, evidenceById)
+  return makeTextItem(
+    item.text,
+    item.confidence,
+    evidenceIds,
+    manualEvidenceTexts(evidenceTexts, linkedEvidenceTexts),
+    linkedEvidenceTexts,
+  )
 }
 
 export function makeEmptyJobFormDraft(fields: OccupationField[]): JobFormDraft {
@@ -236,26 +258,31 @@ export function cloneDraft(value: JobFormDraft): JobFormDraft {
     definition: {
       ...value.definition,
       evidence_ids: [...value.definition.evidence_ids],
+      linked_evidence_texts: [...value.definition.linked_evidence_texts],
       evidence_texts: [...value.definition.evidence_texts],
     },
     responsibilities: value.responsibilities.map((item) => ({
       ...item,
       evidence_ids: [...item.evidence_ids],
+      linked_evidence_texts: [...item.linked_evidence_texts],
       evidence_texts: [...item.evidence_texts],
     })),
     application_scenarios: value.application_scenarios.map((item) => ({
       ...item,
       evidence_ids: [...item.evidence_ids],
+      linked_evidence_texts: [...item.linked_evidence_texts],
       evidence_texts: [...item.evidence_texts],
     })),
     required_skills: value.required_skills.map((item) => ({
       ...item,
       evidence_ids: [...item.evidence_ids],
+      linked_evidence_texts: [...item.linked_evidence_texts],
       evidence_texts: [...item.evidence_texts],
     })),
     preferred_skills: value.preferred_skills.map((item) => ({
       ...item,
       evidence_ids: [...item.evidence_ids],
+      linked_evidence_texts: [...item.linked_evidence_texts],
       evidence_texts: [...item.evidence_texts],
     })),
     warnings: [...value.warnings],

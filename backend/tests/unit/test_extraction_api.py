@@ -24,6 +24,7 @@ from artifex.api.schemas.extraction import (
     ExtractionMutationRequest,
     ExtractionRestoreRequest,
 )
+from artifex.extraction.revisions import build_diff
 from artifex.models.extraction import ExtractionRevision
 from artifex.ontology.extraction_revision import (
     ExtractionMutationResult,
@@ -167,6 +168,24 @@ def test_get_current_extraction_returns_etag_and_snapshot() -> None:
     missing = asyncio.run(get_current_extraction("job_1", service))
     assert missing.status_code == 404
     assert json.loads(missing.body)["error"]["code"] == "EXTRACTION_NOT_FOUND"
+
+
+def test_get_current_extraction_rebuilds_compact_summary_for_legacy_rows() -> None:
+    before = _payload()
+    after = _payload()
+    after["title"] = "Python 工程师2"
+    revision = _revision()
+    revision.diff_from_parent = build_diff(before, after)
+    revision.diff_summary = "旧版摘要包含完整结构化对象"
+    service = MagicMock(spec=ExtractionRevisionService)
+    service.get_current = AsyncMock(return_value=revision)
+
+    response = asyncio.run(get_current_extraction("job_1", service))
+
+    body = json.loads(response.body)
+    assert body["data"]["diff_summary"] == (
+        "岗位名称由“Python 工程师”修改为“Python 工程师2”。"
+    )
 
 
 def test_get_current_extraction_evidence_returns_claim_to_original_mapping() -> None:
