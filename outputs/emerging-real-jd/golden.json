@@ -1,0 +1,25 @@
+{
+  "golden_version": "g1",
+  "source_analysis_version": "emerging-role-discovery/1.4",
+  "note": "评审式参考标注：基于真实 JD 的成员岗位名与核心技能，由评审逐一判定该岗位是否为'新兴/尚未标准化'的角色。判定理由见每条。本轮评估用其作为准确度参考；LLM 语义判定亦作并列证据，二者相互印证而非依赖。",
+  "source": "70 条已发布/已批准真实 JD（emerging-role-discovery/1.4 规则线候选成员）",
+  "labels": {
+    "规控算法工程师": {"emerging": true, "reason": "面向机器人规控/仿真/真机部署，模仿学习+强化学习+机器人控制构成单一内聚新主题，样本少，属新兴方向。"},
+    "模仿学习算法工程师": {"emerging": true, "reason": "模仿学习本身是机器人AI近年新出现的专门角色，核心技能(模仿学习/机器人运动控制/ROS/动力学)为新兴组合。"},
+    "强化学习工程师": {"emerging": true, "reason": "与规控/模仿学习同主题，强化学习在机器人控制中的专门应用属于新兴方向。"},
+    "算法工程师-运筹优化方向": {"emerging": false, "reason": "运筹优化/求解器为成熟算法岗位的常规要求；该簇混入机器学习/大模型RLHF/实习等不同方向，无单一新兴主题。"},
+    "算法工程师-机器学习方向": {"emerging": false, "reason": "成熟机器学习算法岗位，非新兴角色。"},
+    "运筹优化大模型算法工程师": {"emerging": false, "reason": "运筹+大模型偏工程组合，仍是成熟算法岗的变体，无明显新角色特征。"},
+    "算法实习生-机器学习方向": {"emerging": false, "reason": "实习岗，职业阶段标签而非新岗位类型。"},
+    "nlp大模型算法工程师": {"emerging": false, "reason": "成熟NLP/大模型算法岗，技能为通用LLM栈，角色不新。"},
+    "深度学习算法工程师": {"emerging": false, "reason": "成熟深度学习岗。"},
+    "视觉定位工程师": {"emerging": false, "reason": "成熟CV/机器人视觉定位岗；与NLP/深度学习并簇实为异质拼接。"},
+    "算法工程师": {"emerging": false, "reason": "泛算法岗位名。"},
+    "算法工程师(自动驾驶)": {"emerging": false, "reason": "自动驾驶感知/规划/控制为成熟方向，角色不新。"},
+    "ai算法工程师实习生": {"emerging": false, "reason": "实习岗，非新岗位类型。"},
+    "数据开发工程师": {"emerging": false, "reason": "成熟数据工程岗。"},
+    "运维研发工程师": {"emerging": false, "reason": "成熟运维研发岗；与数据开发并簇为异质拼接。"},
+    "bd and strategic analysis intern": {"emerging": false, "reason": "BD/战略分析实习为常见商业职能。"},
+    "business development manager": {"emerging": false, "reason": "成熟BD管理岗。"}
+  }
+}
