@@ -1,27 +1,23 @@
-"""Model price tables and cost calculation for Agent observability.
+"""Cost calculation backed by the single LLM catalogue.
 
-Prices live in a versioned, user-editable table (default
-``configs/agent_prices.yaml``). The calculator resolves ``provider/model`` with
-wildcard fallbacks (``provider/*`` then ``*/model`` then ``default``) so cost
-reports never silently drop unknown models: unless ``allow_unknown`` is set, an
-unpriced model raises :class:`UnknownPriceError` instead of hiding a missing
-price as zero cost.
+Prices come from ``cost`` on each configured ``providers.<id>.models`` entry,
+in RMB per million tokens.  There is deliberately no second YAML price table.
+Unknown models remain explicit errors unless a caller deliberately opts into a
+zero-valued fallback for an offline diagnostic.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from typing import Any
 
-import yaml
-
 from artifex.agent.observability.records import UsageRecord
+from artifex.core.llm_config import LLMCatalog
 from artifex.llm import LLMUsage
 
 
-PRICE_TABLE_SCHEMA_VERSION = "artifex-prices/1.0"
+PRICE_TABLE_SCHEMA_VERSION = "artifex-llm-cost/1.0"
 _DECIMAL_UNITS = Decimal("1000000")
 
 
@@ -41,12 +37,21 @@ class TokenPrice:
     output_per_million: Decimal
     cache_read_per_million: Decimal = Decimal("0")
     cache_write_per_million: Decimal = Decimal("0")
-    currency: str = "USD"
+    currency: str = "CNY"
     notes: str = ""
+
+    def __post_init__(self) -> None:
+        currency = self.currency.upper()
+        if currency not in {"CNY", "RMB"}:
+            raise PriceTableError("TokenPrice.currency 必须为 CNY（人民币/百万 Token）")
+        object.__setattr__(self, "currency", "CNY")
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> "TokenPrice":
         try:
+            currency = str(raw.get("currency", "CNY")).upper()
+            if currency not in {"CNY", "RMB"}:
+                raise PriceTableError("price entry.currency 必须为 CNY（人民币/百万 Token）")
             return cls(
                 input_per_million=_to_decimal(raw["input_per_million"]),
                 output_per_million=_to_decimal(raw["output_per_million"]),
@@ -56,14 +61,14 @@ class TokenPrice:
                 cache_write_per_million=_to_decimal(
                     raw.get("cache_write_per_million", "0")
                 ),
-                currency=str(raw.get("currency", "USD")),
+                currency="CNY",
                 notes=str(raw.get("notes", "")),
             )
         except KeyError as error:
             raise PriceTableError(
                 f"price entry 缺少字段: {error}"
             ) from error
-        except (TypeError, InvalidOperation) as error:
+        except (TypeError, InvalidOperation, ValueError) as error:
             raise PriceTableError(f"price entry 数值非法: {raw!r}") from error
 
     def to_mapping(self) -> dict[str, Any]:
@@ -79,7 +84,7 @@ class TokenPrice:
 
 @dataclass(frozen=True, slots=True)
 class PriceTable:
-    """Versioned lookup from ``provider/model`` keys to token prices."""
+    """Lookup derived exclusively from ``LLMCatalog`` model costs."""
 
     version: str
     entries: dict[str, TokenPrice]
@@ -123,28 +128,22 @@ class PriceTable:
         )
 
     @classmethod
-    def from_yaml(cls, path: Path) -> "PriceTable":
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            raise PriceTableError(f"{path} 顶层必须是对象")
-        version = str(raw.get("version", PRICE_TABLE_SCHEMA_VERSION))
-        default = (
-            TokenPrice.from_mapping(raw["default"])
-            if isinstance(raw.get("default"), dict)
-            else None
-        )
-        entries: dict[str, TokenPrice] = {}
-        for entry in raw.get("entries", []) or []:
-            if not isinstance(entry, dict):
-                raise PriceTableError("entries 中的每一项必须是对象")
-            provider = str(entry.get("provider", "*"))
-            model = str(entry.get("model", "*"))
-            entries[f"{provider}/{model}"] = TokenPrice.from_mapping(entry)
+    def from_catalog(cls, catalog: LLMCatalog) -> "PriceTable":
+        """Build a cost lookup from one validated LLM configuration file."""
+        entries = {
+            f"{provider}/{model}": TokenPrice(
+                input_per_million=cost.input_per_million,
+                output_per_million=cost.output_per_million,
+                cache_read_per_million=cost.cache_read_per_million,
+                cache_write_per_million=cost.cache_write_per_million,
+                currency=cost.currency,
+            )
+            for provider, model, cost in catalog.price_entries()
+        }
         return cls(
-            version=version,
+            version=PRICE_TABLE_SCHEMA_VERSION,
             entries=entries,
-            default=default,
-            source=str(path),
+            source=str(catalog.source),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -186,7 +185,8 @@ class CostCalculator:
             return self._unknown_price or TokenPrice(
                 input_per_million=Decimal("0"),
                 output_per_million=Decimal("0"),
-                notes="未知价格按 0 计，请补充价格表",
+                currency="CNY",
+                notes="未知价格按 0 计，请补充 llm.json 的模型 cost",
             )
 
     def calculate(

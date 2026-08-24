@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 !.env.label-studio.example
+/configs/llm.json
 .venv-label-studio/
 runtime/label-studio/
 /backend/runtime/logs/

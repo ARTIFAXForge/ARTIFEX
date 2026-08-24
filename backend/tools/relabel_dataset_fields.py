@@ -74,7 +74,7 @@ async def run(args: argparse.Namespace):
     targets = eligible[args.offset:end]
     fields = load_field_catalog(args.field_catalog)
     settings = Settings()
-    llm_runtime = create_llm_runtime(settings)
+    llm_runtime = create_llm_runtime(settings, scenario="job_field_relabel")
     try:
         builder = FieldRelabelBuilder(
             LLMFieldClassifier(llm_runtime, settings),

@@ -43,6 +43,7 @@ from typing import AbstractSet, Any, Sequence
 
 from sqlalchemy import select
 
+from artifex.core.settings import Settings
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.ontology.skill_resolver import SkillObservation
@@ -183,12 +184,11 @@ def _validate_paper_inputs(options: PaperOptions) -> None:
             raise SystemExit(f"GSM train gold does not exist: {options.gsm_train_gold}")
         if options.gsm_merge_gold is not None and not options.gsm_merge_gold.is_file():
             raise SystemExit(f"GSM merge gold does not exist: {options.gsm_merge_gold}")
-    env = _read_env(ROOT / ".env")
     if options.llm_rerank or options.translate:
-        if not _env_value(env, "ARTIFEX_LLM_API_KEY"):
-            raise SystemExit(
-                "论文技能判定需要 ARTIFEX_LLM_API_KEY；请配置 backend/.env"
-            )
+        try:
+            Settings().llm_profile("offline_skill_evaluation")
+        except ValueError as error:
+            raise SystemExit(f"论文技能判定需要有效 LLM catalogue: {error}") from error
 
 
 def _serialize_skill_profile(profile: Any) -> dict[str, Any]:
@@ -553,14 +553,14 @@ async def _paper_candidates(
     esco = await asyncio.to_thread(module.load_esco, options.esco_csv)
     _progress("ESCO 技能词表读取完成", f"esco_skill_count={len(esco)}")
     translations: dict[str, str] = {}
-    env = _read_env(ROOT / ".env")
-    base_url = _env_value(env, "ARTIFEX_LLM_BASE_URL", "https://api.deepseek.com")
-    api_key = _env_value(env, "ARTIFEX_LLM_API_KEY")
-    model_name = _env_value(env, "ARTIFEX_LLM_MODEL", "deepseek-chat")
+    llm_profile = Settings().llm_profile("offline_skill_evaluation")
+    base_url = llm_profile.base_url
+    api_key = llm_profile.api_key.get_secret_value()
+    model_name = llm_profile.model
     if options.translate:
         _progress("开始翻译中文技能名", f"term_count={len(set(term for case in cases for term in (case.left, case.right)))}")
         if not api_key:
-            raise RuntimeError("--translate requires ARTIFEX_LLM_API_KEY")
+            raise RuntimeError("--translate requires offline_skill_evaluation profile")
         translations = await module.translate_terms(
             [term for case in cases for term in (case.left, case.right)],
             base_url=base_url,
@@ -591,7 +591,7 @@ async def _paper_candidates(
     _progress("ESCO 候选对筛选完成", f"candidate_pair_count={len(rows)}")
     if options.llm_rerank and rows:
         if not api_key:
-            raise RuntimeError("--llm-rerank requires ARTIFEX_LLM_API_KEY")
+            raise RuntimeError("--llm-rerank requires offline_skill_evaluation profile")
         _progress(
             "开始 LLM 技能对判定",
             f"pair_count={len(rows)} concurrency={options.llm_concurrency} "

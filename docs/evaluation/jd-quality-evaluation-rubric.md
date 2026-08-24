@@ -1617,7 +1617,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 | 证据持久化 | backend/src/artifex/models/job_comprehensive_quality.py | 状态观察、语料快照/成员、成对内容关系和 Embedding 投影状态 |
 | 数据库迁移 | database/postgres/migrations/versions/20260822_0053_upgrade_job_quality_to_v3.py、20260822_0056_merge_main_and_job_quality.py | 从共同祖先保留 main 与 JD v3 两条历史分支后合并为单一 head；升级原表且不创建第二张综合评分表 |
 | Worker 接入 | backend/src/artifex/ingestion/import_worker.py、backend/src/artifex/ingestion/job_quality_worker.py | 导入由 `ImportWorker` 完成 v3 评分；人工发布的新岗位版本由独立评分 Worker 消费 Outbox 请求并追加绑定到该版本的权威评分记录 |
-| LLM 配置 | backend/src/artifex/ioc/provider.py | 评分器直接注入 LLM_AGENT_COMPONENT，复用 ARTIFEX_AGENT_LLM_* profile |
+| LLM 配置 | backend/src/artifex/ioc/provider.py | 评分器直接注入 `LLM_JOB_QUALITY_COMPONENT`，使用 `.env` 的 `job_quality` 场景路由到单一 `llm.json` profile |
 | JD Embedding | backend/src/artifex/storage/qdrant/job_content.py | 版本化 collection、Workspace/语料过滤、确定性 point ID 和 Top-K 召回；关闭或失败时词法降级 |
 | 查询摘要 | GET /api/v1/imports/{task_id}/items、GET /api/v1/jobs/{job_id} | 沿用现有 URL，`quality_scores` 破坏性升级为同一份 v3 摘要 |
 | 状态刷新登记与调度 | backend/src/artifex/storage/postgres/job_status.py | 所有安全公网 URL 均可登记；claim 使用 SKIP LOCKED、lease 和完整 fencing identity |

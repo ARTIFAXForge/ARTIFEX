@@ -76,7 +76,7 @@ class _SupplementSettings:
 
     @staticmethod
     def llm_profile(profile: str):
-        assert profile == "job"
+        assert profile == "job_extraction"
         return SimpleNamespace(model="stealth/ox-alpha")
 
 

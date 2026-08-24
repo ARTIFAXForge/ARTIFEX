@@ -54,16 +54,16 @@ def _summary_table(summary: ObservationSummary) -> str:
         f"| 成功率 | {_ratio(summary.success_rate)} |\n"
         f"| 人工介入率 | {_ratio(summary.expert_intervention_rate)} |\n"
         f"| 被采纳结果数 | {summary.accepted_count} |\n"
-        f"| 总成本 (USD) | {_money(summary.total_cost_usd)} |\n"
-        "| **每个被采纳结果的平均总成本 (USD)** | "
-        f"**{_money(summary.cost_per_accepted_usd)}** |\n"
+        f"| 总成本 (RMB) | {_money(summary.total_cost_rmb)} |\n"
+        "| **每个被采纳结果的平均总成本 (RMB)** | "
+        f"**{_money(summary.cost_per_accepted_rmb)}** |\n"
     )
 
 
 def _per_model_table(summary: ObservationSummary) -> str:
     header = (
-        "| 模型 | Provider | 记录数 | p95 延迟(ms) | 总成本(USD) | "
-        "被采纳 | 每采纳成本(USD) |\n"
+        "| 模型 | Provider | 记录数 | p95 延迟(ms) | 总成本(RMB) | "
+        "被采纳 | 每采纳成本(RMB) |\n"
         "|---|---|---|---|---|---|---|\n"
     )
     rows = [
@@ -71,8 +71,8 @@ def _per_model_table(summary: ObservationSummary) -> str:
         "{m.accepted} | {per} |".format(
             m=item,
             p95=item.latency_ms[1] if item.latency_ms[1] is not None else "-",
-            cost=_money(item.cost_usd),
-            per=_money(item.cost_per_accepted_usd),
+            cost=_money(item.cost_rmb),
+            per=_money(item.cost_per_accepted_rmb),
         )
         for item in summary.per_model
     ]
@@ -82,10 +82,10 @@ def _per_model_table(summary: ObservationSummary) -> str:
 def _workspace_table(summary: ObservationSummary) -> str:
     rows = [
         f"| {workspace} | {_money(cost)} |"
-        for workspace, cost in sorted(summary.per_workspace_cost_usd.items())
+        for workspace, cost in sorted(summary.per_workspace_cost_rmb.items())
     ]
     return (
-        "| Workspace | 成本 (USD) |\n|---|---|\n"
+        "| Workspace | 成本 (RMB) |\n|---|---|\n"
         + ("\n".join(rows) if rows else "（无记录）")
     )
 

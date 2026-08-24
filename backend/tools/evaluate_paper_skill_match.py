@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from artifex.core.settings import Settings
+
 
 ROOT = Path(__file__).parents[1]
 DEFAULT_DATASET = ROOT / "evaluation" / "skill_embedding_pairs.json"
@@ -423,7 +425,7 @@ async def classify_skill_pairs(
     batch_size: int | None = None,
 ) -> dict[str, int]:
     if not api_key:
-        raise RuntimeError("DeepSeek API key is missing; set ARTIFEX_LLM_API_KEY or --api-key")
+        raise RuntimeError("offline_skill_evaluation profile has no API key")
     if batch_size is None:
         batch_size = llm_batch_size_from_env()
     if not 1 <= batch_size <= 32:
@@ -514,7 +516,7 @@ async def translate_terms(
     terms: list[str], *, base_url: str, api_key: str, model_name: str, retries: int = 2
 ) -> dict[str, str]:
     if not api_key:
-        raise RuntimeError("DeepSeek API key is missing; set ARTIFEX_LLM_API_KEY for Chinese-to-English translation")
+        raise RuntimeError("offline_skill_evaluation profile has no API key")
     from openai import AsyncOpenAI
     client = AsyncOpenAI(api_key=api_key, base_url=base_url.rstrip("/"), max_retries=0, timeout=90)
     result: dict[str, str] = {}
@@ -720,9 +722,6 @@ def main() -> int:
     parser.add_argument("--smoke-fallback", action="store_true", help="use deterministic character encoder for pipeline tests only")
     parser.add_argument("--llm-rerank", action="store_true", help="classify skill-pair relation with DeepSeek: EXACT/RELATED/DIFFERENT")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env", help="DeepSeek/OpenAI-compatible settings file")
-    parser.add_argument("--base-url", default="", help="override ARTIFEX_LLM_BASE_URL")
-    parser.add_argument("--api-key", default="", help="override ARTIFEX_LLM_API_KEY")
-    parser.add_argument("--llm-model", default="", help="override ARTIFEX_LLM_MODEL")
     parser.add_argument("--llm-concurrency", type=int, default=2)
     parser.add_argument(
         "--llm-batch-size",
@@ -764,16 +763,12 @@ def main() -> int:
     else:
         encode = import_encoder(args.model_path, args.batch_size, device=args.device)
         model_info = {"mode": f"e5-large-v2_{args.device}", "path": str(args.model_path), "batch_size": args.batch_size, "prefix": "query:/passage:"}
-    env = read_env(args.env_file)
-    llm_base_url = args.base_url or env_value(env, "ARTIFEX_LLM_BASE_URL", "https://api.deepseek.com")
-    llm_api_key = args.api_key or env_value(env, "ARTIFEX_LLM_API_KEY")
-    llm_model = args.llm_model or env_value(env, "ARTIFEX_LLM_MODEL", "deepseek-chat")
-    if args.llm_rerank and not llm_api_key:
-        raise RuntimeError(
-            "DeepSeek API key is missing. The script read env file "
-            f"{args.env_file} (exists={args.env_file.is_file()}). "
-            "Set ARTIFEX_LLM_API_KEY in that file, or pass --api-key."
-        )
+    llm_profile = Settings(_env_file=args.env_file).llm_profile(
+        "offline_skill_evaluation"
+    )
+    llm_base_url = llm_profile.base_url
+    llm_api_key = llm_profile.api_key.get_secret_value()
+    llm_model = llm_profile.model
     translations: dict[str, str] = {}
     if args.esco_csv:
         skills = load_esco(args.esco_csv)
@@ -808,7 +803,7 @@ def main() -> int:
             batch_size=args.llm_batch_size,
         ))
         result["llm_classifier"] = {
-            "provider": "deepseek", "model": llm_model,
+            "provider": llm_profile.provider_id, "model": llm_model,
             "labels": ["EXACT", "RELATED", "DIFFERENT"],
             "merge_label": "EXACT", "stats": llm_stats,
         }

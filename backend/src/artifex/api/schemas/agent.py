@@ -364,7 +364,7 @@ class AgentObservationSummaryData(BaseModel):
     """Agent 观测摘要：对外暴露的关键指标子集。
 
     聚合 :class:`ObservationSummary` 结果，聚焦 p50/p95/p99 延迟、
-    cost_per_accepted_usd、success_rate 等业务口径，不暴露 per_model 明细。
+    cost_per_accepted_rmb、success_rate 等业务口径，不暴露 per_model 明细。
     """
 
     total_records: int = Field(ge=0)
@@ -379,8 +379,8 @@ class AgentObservationSummaryData(BaseModel):
     success_rate: float | None = Field(ge=0, le=1)
     expert_intervention_rate: float | None = Field(ge=0, le=1)
     accepted_count: int = Field(ge=0)
-    total_cost_usd: float = Field(ge=0)
-    cost_per_accepted_usd: float | None = Field(ge=0)
+    total_cost_rmb: float = Field(ge=0)
+    cost_per_accepted_rmb: float | None = Field(ge=0)
 
 
 class AgentObservationSummaryResponse(BaseModel):

@@ -20,14 +20,14 @@ from pydantic import (
 )
 
 from artifex.cleaning import JobCleaningResult
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.llm import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
     StructuredLLMRuntime,
     StructuredOutputRetry,
 )
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
@@ -351,12 +351,12 @@ class JobPostingExtractor:
     def __init__(
         self,
         runtime: StructuredLLMRuntime,
-        settings: Settings,
+        settings: Settings | LLMProfileSettings,
         *,
         prompt_instructions: str | None = None,
         prompt_version: str | None = None,
     ) -> None:
-        llm_config = settings.llm_profile("job")
+        llm_config = resolve_llm_profile(settings, "job_extraction")
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname

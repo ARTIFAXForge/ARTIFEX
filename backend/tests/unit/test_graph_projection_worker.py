@@ -32,9 +32,6 @@ class FakePostgresSession:
 def settings(*, max_retries: int = 4) -> Settings:
     return Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key=SecretStr("secret-key"),
-        llm_model="example-model",
         neo4j_user="neo4j",
         neo4j_password=SecretStr("neo4j-secret"),
         neo4j_db="neo4j",

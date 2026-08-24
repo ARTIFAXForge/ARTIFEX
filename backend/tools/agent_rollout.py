@@ -62,7 +62,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="与 --decide 配合，自动持久化 promote/rollback 得到的阶段（dry-run 默认仅打印）",
     )
     parser.add_argument("--metrics", type=Path, help="观测摘要 JSON（agent_observe 输出）")
-    parser.add_argument("--cost-budget", type=float, default=5.0, help="每采纳结果成本预算(USD)")
+    parser.add_argument("--cost-budget", type=float, default=5.0, help="每采纳结果成本预算(RMB)")
     parser.add_argument("--min-success", type=float, default=0.7, help="成功率下限")
     parser.add_argument("--actor", help="操作人")
     parser.add_argument("--reason", help="操作原因")
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         decider = RolloutDecider(
             policy=policy,
             compliance=_load_compliance(args.compliance_config),
-            max_cost_per_accepted_usd=float_to_decimal(args.cost_budget),
+            max_cost_per_accepted_rmb=float_to_decimal(args.cost_budget),
             min_success_rate=args.min_success,
         )
         if args.autopilot:

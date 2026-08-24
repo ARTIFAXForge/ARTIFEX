@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from artifex.cleaning import JobPostingCleaner
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings
 from artifex.evaluation.dataset_io import read_jsonl
 from artifex.evaluation.dataset_models import DatasetRecord
 from artifex.evaluation.field_relabel import (
@@ -31,21 +31,17 @@ FIELDS = (
 )
 
 
-def make_settings(**overrides: object) -> Settings:
-    values = {
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": "secret-key",
-        "llm_model": "field-model",
-        "llm_max_retries": 1,
-        "neo4j_user": "neo4j",
-        "neo4j_password": "neo4j-secret",
-        "neo4j_db": "neo4j",
-        "postgres_user": "artifex",
-        "postgres_password": "postgres-secret",
-        "postgres_db": "artifex",
+def make_llm_profile(**overrides: object) -> LLMProfileSettings:
+    values: dict[str, object] = {
+        "base_url": "https://llm.example.com/v1",
+        "api_key": "secret-key",
+        "model": "field-model",
+        "timeout_seconds": 60.0,
+        "max_retries": 1,
+        "temperature": 0.0,
     }
     values.update(overrides)
-    return Settings(_env_file=None, **values)
+    return LLMProfileSettings(**values)
 
 
 def make_record(record_id: str) -> DatasetRecord:
@@ -194,7 +190,7 @@ def test_llm_field_classifier_uses_runtime_context_and_preserves_usage() -> None
         input_tokens=11,
         output_tokens=5,
     )
-    classifier = LLMFieldClassifier(runtime, make_settings())
+    classifier = LLMFieldClassifier(runtime, make_llm_profile())
 
     outcomes = asyncio.run(classifier.classify_batch(records, FIELDS))
 
@@ -266,7 +262,7 @@ def test_llm_field_classifier_enforces_batch_validation_context(
         output={"items": items},
         model_name="field-model",
     )
-    classifier = LLMFieldClassifier(runtime, make_settings())
+    classifier = LLMFieldClassifier(runtime, make_llm_profile())
 
     with pytest.raises(ValueError):
         asyncio.run(classifier.classify_batch(records, FIELDS))

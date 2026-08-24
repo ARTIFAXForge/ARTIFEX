@@ -4,7 +4,7 @@
 
     uv run python tools/agent_eval.py --set ../outputs/agent-eval/matching --responses responses.jsonl
     uv run python tools/agent_eval.py --set ../outputs/agent-eval/matching --responses responses.jsonl \
-        --baseline baseline.json --prices ../configs/agent_prices.yaml
+        --baseline baseline.json
 
 ``responses.jsonl`` 每行一个候选回答：``{"case_id": "...", "output": "...",
 "model": "...", "provider": "..."}``；``--baseline`` 提供 ``{case_id: score}``
@@ -74,11 +74,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--threshold", type=int, default=4, help="通过阈值（1-5）")
     parser.add_argument(
-        "--prices",
-        type=Path,
-        help="价格表 YAML；提供后报告包含成本列",
-    )
-    parser.add_argument(
         "--max-regressions",
         type=int,
         default=0,
@@ -101,19 +96,22 @@ def main(argv: list[str] | None = None) -> int:
 
     async def run() -> int:
         settings = Settings()
-        runtime = create_llm_runtime(settings)
+        runtime = create_llm_runtime(settings, scenario="agent_eval_judge")
+        planner_runtime = (
+            create_llm_runtime(settings, scenario="agent_planner")
+            if args.live
+            else None
+        )
         try:
             eval_set = AgentEvalSet.load(args.set)
             judge = AgentJudge(runtime, threshold=args.threshold)
-            cost = (
-                CostCalculator(PriceTable.from_yaml(args.prices))
-                if args.prices
-                else None
-            )
+            cost = CostCalculator(PriceTable.from_catalog(settings.llm_catalog))
             runner = AgentEvalRunner(judge, threshold=args.threshold, cost_calculator=cost)
 
             if args.live:
-                subject = build_live_engine_subject(runtime, settings)
+                if planner_runtime is None:  # pragma: no cover - CLI invariant
+                    raise RuntimeError("live evaluation 缺少 agent_planner runtime")
+                subject = build_live_engine_subject(planner_runtime, settings)
             else:
                 subject = OfflineEvalSubject(_load_responses(args.responses))
 
@@ -152,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         finally:
             await runtime.close()
+            if planner_runtime is not None:
+                await planner_runtime.close()
 
     return asyncio.run(run())
 

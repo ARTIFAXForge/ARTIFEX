@@ -21,12 +21,6 @@ from artifex.storage.postgres import database as postgres_database
 def postgres_settings() -> Settings:
     return Settings(
         _env_file=None,
-        llm_base_url="https://llm.example.com/v1",
-        llm_api_key=SecretStr("secret-key"),
-        llm_model="example-model",
-        llm_timeout_seconds=30.0,
-        llm_max_retries=4,
-        llm_temperature=0.2,
         neo4j_user="neo4j",
         neo4j_password=SecretStr("neo4j-secret"),
         neo4j_db="neo4j",
@@ -43,12 +37,6 @@ def isolated_settings_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     values = {
-        "ARTIFEX_LLM_BASE_URL": "https://llm.example.com/v1",
-        "ARTIFEX_LLM_API_KEY": "secret-key",
-        "ARTIFEX_LLM_MODEL": "example-model",
-        "ARTIFEX_LLM_TIMEOUT_SECONDS": "30.0",
-        "ARTIFEX_LLM_MAX_RETRIES": "4",
-        "ARTIFEX_LLM_TEMPERATURE": "0.2",
         "ARTIFEX_NEO4J_USER": "neo4j",
         "ARTIFEX_NEO4J_PASSWORD": "neo4j-secret",
         "ARTIFEX_NEO4J_DB": "neo4j",

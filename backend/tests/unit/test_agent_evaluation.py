@@ -159,7 +159,7 @@ class TestRegression:
         )
         summary = asyncio.run(runner.run(eval_set, subject))
         assert summary.total_cases == 1
-        assert summary.total_cost_usd == 0.0  # 未定价则记零，不崩溃
+        assert summary.total_cost_rmb == 0.0  # 未定价则记零，不崩溃
 
     def test_empty_eval_set_summary_is_valid(self) -> None:
         # 空评测集 average_score=0.0 是无数据哨兵，不应违反模型约束

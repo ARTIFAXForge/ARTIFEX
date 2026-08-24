@@ -36,7 +36,6 @@ from artifex.websearch.models import (
 from artifex.websearch.providers import (
     DuckDuckGoSearchProvider,
     OfflineSearchProvider,
-    OpenRouterWebSearchProvider,
 )
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
@@ -486,18 +485,6 @@ def build_web_search_service(
             base_url=settings.agent_websearch_duckduckgo_base_url,
             timeout_seconds=timeout,
             max_response_bytes=min(config.max_response_bytes, 1_000_000),
-            client=client,
-            resolver=_search_resolver(config, page_resolver),
-        )
-    elif provider_name == "openrouter":
-        evolution_profile = settings.llm_profile("evolution")
-        provider = OpenRouterWebSearchProvider(
-            base_url=evolution_profile.base_url,
-            api_key=evolution_profile.api_key.get_secret_value(),
-            model=evolution_profile.model,
-            engine=settings.agent_websearch_openrouter_engine,
-            timeout_seconds=min(timeout, evolution_profile.timeout_seconds),
-            max_response_bytes=min(config.max_response_bytes, 2_000_000),
             client=client,
             resolver=_search_resolver(config, page_resolver),
         )

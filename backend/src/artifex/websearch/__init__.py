@@ -23,7 +23,6 @@ from artifex.websearch.models import (
 from artifex.websearch.providers import (
     DuckDuckGoSearchProvider,
     OfflineSearchProvider,
-    OpenRouterWebSearchProvider,
 )
 from artifex.websearch.security import (
     DEFAULT_FAKE_IP_CIDRS,
@@ -47,7 +46,6 @@ __all__ = [
     "InvalidWebUrlError",
     "OfflineSearchProvider",
     "ObservedJsonResponse",
-    "OpenRouterWebSearchProvider",
     "ProviderSearchOutput",
     "SSRFBlockedError",
     "SearchHit",

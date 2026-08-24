@@ -2,10 +2,8 @@
 
 使用（在 ``backend/`` 目录执行）::
 
-    uv run python tools/agent_observe.py --records ../runtime/agent-observations \
-        --prices ../configs/agent_prices.yaml
-    uv run python tools/agent_observe.py --events ../runtime/agent-events \
-        --prices ../configs/agent_prices.yaml
+    uv run python tools/agent_observe.py --records ../runtime/agent-observations
+    uv run python tools/agent_observe.py --events ../runtime/agent-events
 
 ``--records`` 读取 usage 记录，``--events`` 读取 Agent run-event JSONL（通过
 ``from_run_event`` 推导人工介入/accepted 等口径），二者至少提供其一。报告
@@ -29,6 +27,7 @@ from artifex.agent.observability import (
     records_from_event_file,
     render_observability_report,
 )
+from artifex.core.settings import Settings
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -44,12 +43,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="Agent run 事件目录或单个 JSONL 文件（推导人工介入/accepted 等口径）",
-    )
-    parser.add_argument(
-        "--prices",
-        type=Path,
-        required=True,
-        help="价格表 YAML（configs/agent_prices.yaml）",
     )
     parser.add_argument(
         "--out",
@@ -76,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.records and not args.events:
         print("必须提供 --records 或 --events", file=sys.stderr)
         return 2
-    price_table = PriceTable.from_yaml(args.prices)
+    settings = Settings()
+    price_table = PriceTable.from_catalog(settings.llm_catalog)
     calculator = CostCalculator(price_table)
 
     records_path = args.records

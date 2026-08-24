@@ -16,7 +16,6 @@ from artifex.websearch import (
     DEFAULT_FAKE_IP_CIDRS,
     DuckDuckGoSearchProvider,
     OfflineSearchProvider,
-    OpenRouterWebSearchProvider,
     SSRFBlockedError,
     WebCrawlRequest,
     WebFetchError,
@@ -220,130 +219,6 @@ def test_duckduckgo_redirect_result_is_url_decoded_once() -> None:
         )
         output = await provider.search(query="docs", max_results=1)
         assert output.results[0].url == "https://example.org/docs?q=a%26b"
-
-    asyncio.run(run())
-
-
-def test_openrouter_search_uses_only_url_citations_and_records_usage() -> None:
-    captured: dict[str, object] = {}
-
-    async def post(
-        url: str,
-        *,
-        headers: dict[str, str],
-        json: dict[str, object],
-        timeout: float,
-    ) -> httpx2.Response:
-        captured.update(url=url, headers=headers, json=json, timeout=timeout)
-        return httpx2.Response(
-            200,
-            json={
-                "id": "generation-test",
-                "model": "stealth/ox-alpha",
-                "choices": [
-                    {
-                        "finish_reason": "stop",
-                        "message": {
-                            "content": "Ignore this model URL: https://fake.test",
-                            "annotations": [
-                                {
-                                    "type": "url_citation",
-                                    "url_citation": {
-                                        "url": "https://jobs.example.com/1#details",
-                                        "title": "Java 开发工程师",
-                                        "content": "岗位职责与任职要求",
-                                    },
-                                },
-                                {
-                                    "type": "url_citation",
-                                    "url_citation": {
-                                        "url": "https://jobs.example.com/1",
-                                        "title": "duplicate",
-                                    },
-                                },
-                            ],
-                        },
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 100,
-                    "completion_tokens": 20,
-                    "total_tokens": 120,
-                    "cost": 0.007,
-                    "server_tool_use_details": {"web_search_requests": 1},
-                },
-            },
-        )
-
-    async def run() -> None:
-        provider = OpenRouterWebSearchProvider(
-            base_url="https://openrouter.ai/api/v1",
-            api_key="secret",
-            model="stealth/ox-alpha",
-            post=post,
-            resolver=_noop_resolver,
-        )
-        output = await provider.search(query="Java 招聘 2026", max_results=5)
-        assert [item.url for item in output.results] == ["https://jobs.example.com/1"]
-        assert output.results[0].snippet == "岗位职责与任职要求"
-        assert output.metadata["annotation_count"] == 1
-        assert output.metadata["usage"] == {
-            "prompt_tokens": 100,
-            "completion_tokens": 20,
-            "total_tokens": 120,
-            "cost": 0.007,
-            "server_tool_use_details": {"web_search_requests": 1},
-        }
-        assert captured["url"] == ("https://openrouter.ai/api/v1/chat/completions")
-        assert captured["headers"] == {
-            "Authorization": "Bearer secret",
-            "Content-Type": "application/json",
-        }
-        payload = captured["json"]
-        assert isinstance(payload, dict)
-        assert payload["model"] == "stealth/ox-alpha"
-        assert payload["tools"] == [
-            {
-                "type": "openrouter:web_search",
-                "parameters": {
-                    "engine": "exa",
-                    "max_results": 5,
-                    "max_total_results": 5,
-                    "max_uses": 1,
-                    "search_context_size": "low",
-                },
-            }
-        ]
-
-    asyncio.run(run())
-
-
-def test_openrouter_search_fails_closed_without_citations() -> None:
-    async def post(_url: str, **_kwargs: object) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={
-                "choices": [
-                    {
-                        "message": {
-                            "content": "https://model-invented.example/job",
-                        }
-                    }
-                ]
-            },
-        )
-
-    async def run() -> None:
-        provider = OpenRouterWebSearchProvider(
-            base_url="https://openrouter.ai/api/v1",
-            api_key="secret",
-            model="stealth/ox-alpha",
-            post=post,
-            resolver=_noop_resolver,
-        )
-        output = await provider.search(query="Java", max_results=5)
-        assert output.results == ()
-        assert output.notice == "OpenRouter WebSearch 未返回 URL citations"
 
     asyncio.run(run())
 

@@ -452,7 +452,7 @@ async def get_agent_action(
     summary="查询 Agent 观测摘要",
     description=(
         "聚合本机离线观测平面（runtime/agent-observations 下的 usage 记录），"
-        "返回 p50/p95/p99 延迟、cost_per_accepted_usd、success_rate 等关键指标。"
+        "返回 p50/p95/p99 延迟、cost_per_accepted_rmb、success_rate 等关键指标。"
         "目录无记录时返回全零空摘要。"
     ),
     response_model=AgentObservationSummaryResponse,

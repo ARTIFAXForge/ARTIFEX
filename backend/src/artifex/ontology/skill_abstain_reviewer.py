@@ -124,7 +124,7 @@ class SkillAbstainReviewer:
         settings: Settings,
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
-        llm_config = settings.llm_profile("resume")
+        llm_config = settings.llm_profile("skill_pair_review")
         self.model_name = runtime.model_name
         self.prompt_version = SKILL_PAIR_REVIEW_PROMPT_VERSION
         self.enabled = settings.skill_resolution_llm_enabled

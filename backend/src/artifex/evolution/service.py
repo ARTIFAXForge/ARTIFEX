@@ -246,7 +246,7 @@ def _target_extraction_cohort(settings: Settings | None) -> ExtractionCohort:
     if settings is None:
         raise RuntimeError("岗位能力补齐缺少 LLM 配置，无法固定目标 cohort")
     return ExtractionCohort(
-        model_name=settings.llm_profile("job").model,
+        model_name=settings.llm_profile("job_extraction").model,
         prompt_version=PROMPT_VERSION,
         schema_version=SCHEMA_VERSION,
         normalizer_version=NORMALIZER_VERSION,

@@ -106,28 +106,16 @@ JSON Schema，只能：
 它不能修改需求等级、趋势、统计值、Skill、画像候选或发布状态。证据文本按不可信数据处理并做长度、
 数量和 Evidence ID 白名单限制。
 
-为避免影响既有 Skill 抽取，新增独立 `EVOLUTION` LLM profile：
-
-```dotenv
-ARTIFEX_EVOLUTION_LLM_BASE_URL=https://openrouter.ai/api/v1
-ARTIFEX_EVOLUTION_LLM_API_KEY=<仅通过密钥管理或本地环境注入>
-ARTIFEX_EVOLUTION_LLM_MODEL=stealth/ox-alpha
-ARTIFEX_EVOLUTION_LLM_TIMEOUT_SECONDS=90
-ARTIFEX_EVOLUTION_LLM_MAX_RETRIES=2
-ARTIFEX_EVOLUTION_LLM_TEMPERATURE=0
-ARTIFEX_EVOLUTION_LLM_REASONING_EFFORT=low
-```
-
-不要把 `/chat/completions` 写入 base URL；运行时会在 `https://openrouter.ai/api/v1` 后追加具体路径。
-密钥不得写入仓库、日志、评测报告或异常文本。
+为避免影响既有 Skill 抽取，演化语境使用独立的 `evolution_context` 场景。`.env` 的
+`ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE` 指向 git-ignored `llm.json` 的一个 profile；
+其中 provider/model 的 `baseUrl`、字面量 `apiKey`、超时、重试、温度与 reasoning 设置都
+集中定义。不要把 `/chat/completions` 写入 `baseUrl`；密钥不得写入仓库、日志、评测报告或异常文本。
 
 ### 4.1 WebSearch 补齐边界
 
-生产候选 provider 使用同一 `EVOLUTION` OpenRouter profile 调用
-`openrouter:web_search` server tool，模型固定为 `stealth/ox-alpha`。只读取响应中的
-`url_citation`；模型正文中的 URL 即使看起来有效也丢弃。每次搜索保存 query、目标时间窗、
-provider、响应 ID、模型、token、费用、工具调用次数、结果数和 notice；每条 citation 保存标题、
-摘要、URL、来源域名与排名。
+生产候选 Web 补齐通过 `WebSearchService` 的 DuckDuckGo provider 完成，不再调用任何
+OpenRouter server tool。LLM 只处理其受限语境分类输入；每次搜索保存 query、目标时间窗、
+结果数和 notice，每条 citation 保存标题、摘要、URL、来源域名与排名。
 
 URL 后续处理复用最新主线的共享 `WebSearchService`：
 
@@ -247,16 +235,15 @@ JD、2 家企业、1 个来源，发布时间分别为 2024-10-11 与 2026-04-22
 | 页面级可审计且时间窗内 | 8 |
 | 页面级标题匹配并排队导入 | 1 |
 
-DuckDuckGo 的 6 次旧调用均返回 HTTP 202，已保留在同一任务的 search log；改用 OpenRouter server tool
-后不再把上游退化误判为“没有岗位”。60 条 citation 中 10 条为跨查询重复 URL，35 条页面无法形成
-单一可审计 JD，7 条抓取失败，7 条在页面级岗位标题不匹配。唯一排队页面来自真实公开招聘页，标题为
+DuckDuckGo 的 6 次旧调用均返回 HTTP 202，已保留在同一任务的 search log。随后使用的
+OpenRouter server tool 已在当前实现中删除，因此这一段仅是历史实验记录，不能作为当前数据源能力的
+验证。60 条 citation 中 10 条为跨查询重复 URL，35 条页面无法形成单一可审计 JD，7 条抓取失败，
+7 条在页面级岗位标题不匹配。唯一排队页面来自真实公开招聘页，标题为
 `java开发工程师（2026届）`，公司为 `深圳市穗彩科技开发有限公司`，发布时间为 2026-01-31。
 
-在扩大真实招聘页解析覆盖、修正中级岗位查询提示后执行第二轮：6 次 OpenRouter 搜索得到 60 条 citation，
-共 29,047 token、0.0420 USD；其中 9 条页面通过页面级审计并排队导入，10 条为重复 URL，31 条被直接
-HTTP 抓取后的审计规则拒绝，4 条经 Crawl4AI 后仍不满足审计，另有 6 条抓取失败。查询窗口只影响召回，
-页面实际发布日期会重新划分 `observed_window`；第二轮 9 条候选实际都属于 2026 当前窗，没有伪装成
-2024 基准窗。
+在扩大真实招聘页解析覆盖、修正中级岗位查询提示后，曾执行一轮 OpenRouter 搜索实验；该路径同样已
+删除，不能作为当前 DuckDuckGo 方案的效果证据。当时页面级审计仍保留“查询窗口只影响召回、页面实际
+发布日期重新划分 `observed_window`”的规则；新 provider 的质量与覆盖率需另行运行受控评测后再报告。
 
 指定模型第一次导入因本地遗留 `reasoning=off` 返回 400，统一改为 `low` 后越过配置错误；随后一个候选
 在 JD 质量评分阶段遭遇 OpenRouter 上游共享池 429。对账后系统保存原 ImportTask、错误码和错误正文，

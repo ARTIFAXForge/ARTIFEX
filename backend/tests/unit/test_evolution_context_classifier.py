@@ -5,6 +5,7 @@ import asyncio
 from pydantic import SecretStr
 import pytest
 
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings
 from artifex.evolution.context_classifier import (
     ContextEvidence,
@@ -23,6 +24,7 @@ def _profile() -> LLMProfileSettings:
         timeout_seconds=30,
         max_retries=1,
         temperature=0,
+        reasoning_effort=ReasoningEffort.LOW,
     )
 
 

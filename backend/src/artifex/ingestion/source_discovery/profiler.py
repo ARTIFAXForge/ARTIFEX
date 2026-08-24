@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup, Comment, Tag
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.ingestion.source_discovery.identity import validate_allowed_url
 from artifex.ingestion.source_discovery.parser import (
     CrawlParseError,
@@ -24,7 +24,7 @@ from artifex.ingestion.source_discovery.profiles import (
     LLMEndpointProfile,
 )
 from artifex.llm import StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.source_crawl_profile import (
     SOURCE_CRAWL_PROFILE_INSTRUCTIONS,
     SOURCE_CRAWL_PROFILE_PROMPT_VERSION,
@@ -246,15 +246,15 @@ class SourceProfiler:
         runtime: StructuredLLMRuntime,
         web_search: WebSearchService,
         executor: CrawlExecutor,
-        settings: Settings,
+        settings: Settings | LLMProfileSettings,
     ) -> None:
         self._runtime = runtime
         self._web_search = web_search
         self._executor = executor
-        profile_settings = settings.llm_profile("agent")
+        profile_settings = resolve_llm_profile(settings, "source_profile")
         self._retries = profile_settings.max_retries
         self._generation_timeout_seconds = profile_settings.timeout_seconds
-        self._model_settings = build_llm_model_settings(settings, profile="agent")
+        self._model_settings = build_llm_model_settings(profile_settings)
         self._model_settings.setdefault("max_tokens", _MAX_PROFILE_OUTPUT_TOKENS)
 
     async def generate(self, context: DiscoveryRunContext) -> GeneratedSourceProfile:

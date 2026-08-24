@@ -10,7 +10,7 @@ import httpx
 from openai import AsyncOpenAI
 import pytest
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.llm import LLMUsageAccumulator, OpenAICompatibleRuntime
 import artifex.ontology.skill_abstain_reviewer as reviewer_module
 from artifex.ontology.skill import normalize_ontology_name
@@ -28,12 +28,32 @@ from artifex.ontology.skill_resolver import (
 from tests.fakes import FakeStructuredLLMRuntime
 
 
-def make_settings(**overrides: object) -> Settings:
-    values = {
-        "llm_base_url": "https://llm.example.com/v1",
-        "llm_api_key": "secret-key",
-        "llm_model": "review-model",
-        "llm_max_retries": 0,
+class _SettingsWithSkillReviewProfile:
+    def __init__(self, settings: Settings, profile: LLMProfileSettings) -> None:
+        self._settings = settings
+        self._profile = profile
+
+    def llm_profile(self, scenario: str) -> LLMProfileSettings:
+        if scenario == "skill_pair_review":
+            return self._profile
+        return self._settings.llm_profile(scenario)  # type: ignore[arg-type]
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._settings, name)
+
+
+def make_settings(**overrides: object) -> _SettingsWithSkillReviewProfile:
+    profile_values: dict[str, object] = {
+        "base_url": overrides.pop("base_url", "https://llm.example.com/v1"),
+        "api_key": overrides.pop("api_key", "secret-key"),
+        "model": overrides.pop("model", "review-model"),
+        "timeout_seconds": overrides.pop("timeout_seconds", 60.0),
+        "max_retries": overrides.pop("max_retries", 0),
+        "temperature": overrides.pop("temperature", 0.0),
+        "thinking_enabled": overrides.pop("thinking_enabled", None),
+        "reasoning_effort": overrides.pop("reasoning_effort", None),
+    }
+    values: dict[str, object] = {
         "neo4j_user": "neo4j",
         "neo4j_password": "neo4j-secret",
         "neo4j_db": "neo4j",
@@ -42,7 +62,10 @@ def make_settings(**overrides: object) -> Settings:
         "postgres_db": "artifex",
     }
     values.update(overrides)
-    return Settings(_env_file=None, **values)
+    return _SettingsWithSkillReviewProfile(
+        Settings(_env_file=None, **values),
+        LLMProfileSettings(**profile_values),
+    )
 
 
 def make_profile(
@@ -644,15 +667,15 @@ def test_policy_fingerprint_is_stable_secret_free_and_config_sensitive() -> None
     baseline = SkillAbstainReviewer(CapturingRuntime(), make_settings())
     changed_secret = SkillAbstainReviewer(
         CapturingRuntime(),
-        make_settings(llm_api_key="different-secret"),
+        make_settings(api_key="different-secret"),
     )
 
     assert len(baseline.policy_fingerprint) == 64
     assert baseline.policy_fingerprint == changed_secret.policy_fingerprint
     for overrides in (
-        {"llm_model": "other-model"},
-        {"llm_base_url": "https://other.example.com/v1"},
-        {"llm_thinking_enabled": True},
+        {"model": "other-model"},
+        {"base_url": "https://other.example.com/v1"},
+        {"thinking_enabled": True},
         {"skill_resolution_llm_exact_threshold": 0.97},
         {"skill_resolution_llm_batch_size": 8},
     ):
@@ -665,17 +688,17 @@ def test_policy_fingerprint_is_stable_secret_free_and_config_sensitive() -> None
     deepseek_off = SkillAbstainReviewer(
         CapturingRuntime(),
         make_settings(
-            resume_llm_base_url="https://api.deepseek.com",
-            resume_llm_model="deepseek-v4-flash",
-            resume_llm_reasoning_effort="off",
+            base_url="https://api.deepseek.com",
+            model="deepseek-v4-flash",
+            reasoning_effort="off",
         ),
     )
     deepseek_high = SkillAbstainReviewer(
         CapturingRuntime(),
         make_settings(
-            resume_llm_base_url="https://api.deepseek.com",
-            resume_llm_model="deepseek-v4-flash",
-            resume_llm_reasoning_effort="high",
+            base_url="https://api.deepseek.com",
+            model="deepseek-v4-flash",
+            reasoning_effort="high",
         ),
     )
     assert deepseek_off.policy_fingerprint != deepseek_high.policy_fingerprint
@@ -830,7 +853,7 @@ def test_reviewer_repairs_invalid_pair_id_batch_with_real_runtime(
             return await SkillAbstainReviewer(
                 runtime,
                 make_settings(
-                    llm_max_retries=1,
+                    max_retries=1,
                     skill_resolution_llm_batch_size=2,
                 ),
             ).review(profiles, make_plan(profiles, decisions))

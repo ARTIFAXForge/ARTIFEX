@@ -173,7 +173,10 @@ class JobQualityScoringWorker:
         self._poll_interval = settings.import_worker_poll_interval_seconds
         self._lease_duration = timedelta(seconds=settings.extraction_lease_seconds)
         self._lease_renew_interval = settings.extraction_lease_renew_interval_seconds
-        self._max_retries = max(settings.llm_max_retries + 1, 1)
+        self._max_retries = max(
+            settings.llm_profile("job_quality").max_retries + 1,
+            1,
+        )
         self._quality_lexical_threshold = settings.job_quality_lexical_threshold
         self._llm_semaphore = (
             llm_capacity_limiter.semaphore

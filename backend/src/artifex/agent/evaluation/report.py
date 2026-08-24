@@ -39,7 +39,7 @@ def render_eval_report(
         f"| 平均分 | {summary.average_score:.2f} |",
         f"| 总 tokens（输入/输出） | {summary.total_input_tokens} / "
         f"{summary.total_output_tokens} |",
-        f"| 总成本 (USD) | {summary.total_cost_usd if summary.total_cost_usd is not None else '-'} |",
+        f"| 总成本 (RMB) | {summary.total_cost_rmb if summary.total_cost_rmb is not None else '-'} |",
         "",
     ]
     if summary.deltas:

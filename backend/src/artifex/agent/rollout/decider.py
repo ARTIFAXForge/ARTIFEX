@@ -42,12 +42,12 @@ class RolloutDecider:
         *,
         policy: RolloutPolicy | None = None,
         compliance: ComplianceReporter | None = None,
-        max_cost_per_accepted_usd: Decimal = Decimal("5"),
+        max_cost_per_accepted_rmb: Decimal = Decimal("5"),
         min_success_rate: float = 0.7,
     ) -> None:
         self._policy = policy or RolloutPolicy()
         self._compliance = compliance
-        self._max_cost = max_cost_per_accepted_usd
+        self._max_cost = max_cost_per_accepted_rmb
         self._min_success = min_success_rate
 
     def decide(
@@ -76,12 +76,12 @@ class RolloutDecider:
 
         if summary is not None:
             if (
-                summary.cost_per_accepted_usd is not None
-                and summary.cost_per_accepted_usd > self._max_cost
+                summary.cost_per_accepted_rmb is not None
+                and summary.cost_per_accepted_rmb > self._max_cost
             ):
                 rollback_reasons.append(
-                    f"每个被采纳结果成本 {summary.cost_per_accepted_usd:.4f} USD "
-                    f"> 预算 {self._max_cost} USD"
+                    f"每个被采纳结果成本 {summary.cost_per_accepted_rmb:.4f} RMB "
+                    f"> 预算 {self._max_cost} RMB"
                 )
             if (
                 summary.success_rate is not None
