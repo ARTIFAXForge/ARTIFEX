@@ -10,6 +10,7 @@ from artifex.api.routers.emerging_jobs import router as emerging_jobs_router
 from artifex.api.routers.evolution import router as evolution_router
 from artifex.api.routers.panorama import router as panorama_router
 from artifex.api.routers.extractions import router as extractions_router
+from artifex.api.routers.extraction_runs import router as extraction_runs_router
 from artifex.api.routers.fields import router as fields_router
 from artifex.api.routers.graphs import router as graphs_router
 from artifex.api.routers.health import router as health_router
@@ -37,6 +38,7 @@ api_router.include_router(emerging_jobs_router)
 api_router.include_router(evolution_router)
 api_router.include_router(panorama_router)
 api_router.include_router(extractions_router)
+api_router.include_router(extraction_runs_router)
 api_router.include_router(fields_router)
 api_router.include_router(graphs_router)
 api_router.include_router(imports_router)

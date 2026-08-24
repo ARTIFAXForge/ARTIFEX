@@ -67,7 +67,7 @@ type ActionState =
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 404) {
-    return '没有找到该导入任务，它可能已被删除或任务编号已经失效'
+    return '没有找到该导入任务，它可能已被清理或已不可用'
   }
 
   if (
@@ -306,14 +306,14 @@ export function ImportTaskDetail({
         <header className="import-task-detail-dialog__header">
           <div>
             <p>导入任务详情</p>
-            <h2 id="import-task-detail-heading">岗位 JD 导入</h2>
+            <h2 id="import-task-detail-heading">
+              {state.status === 'success' && state.data.origin === 'discovery'
+                ? '岗位发现导入批次'
+                : '岗位 JD 导入'}
+            </h2>
           </div>
           <button type="button" onClick={closeDialog}>关闭</button>
         </header>
-
-        <p className="import-task-detail-dialog__task-id">
-          任务编号：<code>{taskId}</code>
-        </p>
 
         {isActiveTask && (
           <div className="import-task-detail-dialog__polling" role="status">
@@ -421,11 +421,11 @@ export function ImportTaskDetail({
 
               <dl className="import-task-detail-dialog__metadata">
                 <div><dt>任务类型</dt><dd>{isDiscoveryTask ? '岗位发现导入批次' : '岗位 JD 导入'}</dd></div>
-                <div><dt>人工确认</dt><dd>{discoveryReviewStatusLabels[task.review_status]}</dd></div>
-                {task.discovery_run_id && (
-                  <div><dt>发现运行</dt><dd><code>{task.discovery_run_id}</code></dd></div>
+                {isDiscoveryTask ? (
+                  <div><dt>人工确认</dt><dd>{discoveryReviewStatusLabels[task.review_status]}</dd></div>
+                ) : (
+                  <div><dt>处理方式</dt><dd>提交后直接抽取</dd></div>
                 )}
-                <div><dt>结果编号</dt><dd>{task.result_id ?? '暂未生成'}</dd></div>
                 <div><dt>创建时间</dt><dd>{formatDateTime(task.created_at)}</dd></div>
                 <div><dt>更新时间</dt><dd>{formatDateTime(task.updated_at)}</dd></div>
               </dl>

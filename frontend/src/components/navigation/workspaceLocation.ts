@@ -30,6 +30,8 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'jobs',
   'fields',
   'skills',
+  'extraction-runs',
+  'discovery-records',
   'graphs',
   'audit',
   'workspace-admin',
@@ -181,6 +183,20 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     return { section: 'audit' }
   }
   if (
+    segments[1] === 'governance'
+    && segments[2] === 'discovery-records'
+    && segments.length === 3
+  ) {
+    return { section: 'discovery-records' }
+  }
+  if (
+    segments[1] === 'governance'
+    && segments[2] === 'extraction-runs'
+    && segments.length === 3
+  ) {
+    return { section: 'extraction-runs' }
+  }
+  if (
     segments[1] === 'settings'
     && segments[2] === 'workspace'
     && segments.length === 3
@@ -204,6 +220,8 @@ export function getWorkspaceHref(
     jobs: '/app/resources/jobs',
     fields: '/app/resources/fields',
     skills: '/app/resources/skills',
+    'extraction-runs': '/app/governance/extraction-runs',
+    'discovery-records': '/app/governance/discovery-records',
     graphs: '/app/graphs',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',

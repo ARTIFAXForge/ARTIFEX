@@ -5,7 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
-from artifex.models.source_discovery import CrawlRunStatus, CrawlRunType
+from artifex.models.source_discovery import (
+    CandidateStatus,
+    CrawlRunStatus,
+    CrawlRunType,
+)
 
 
 class StartDiscoveryRunRequest(StrictRequestModel):
@@ -64,6 +68,31 @@ class CrawlRunRead(BaseModel):
     updated_at: datetime
 
 
+class DiscoveryRecordRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    candidate_id: str
+    job_id: str | None
+    job_number: str | None
+    job_title: str
+    source_name: str
+    location: str | None
+    source_url: str | None
+    status: CandidateStatus
+    date_posted: datetime | None
+    first_discovered_at: datetime
+    updated_at: datetime
+    error_message: str | None
+
+
+class DiscoveryRecordPage(BaseModel):
+    items: list[DiscoveryRecordRead]
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=100)
+    total: int = Field(ge=0)
+    has_next: bool
+
+
 class JobLocatorRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -115,6 +144,13 @@ class CrawlRunResponse(BaseModel):
     meta: ApiMeta
 
 
+class DiscoveryRecordListResponse(BaseModel):
+    success: Literal[True]
+    data: DiscoveryRecordPage
+    error: None
+    meta: ApiMeta
+
+
 class JobLocatorListResponse(BaseModel):
     success: Literal[True]
     data: JobLocatorList
@@ -134,6 +170,9 @@ __all__ = [
     "CrawlRunAcceptedResponse",
     "CrawlRunRead",
     "CrawlRunResponse",
+    "DiscoveryRecordListResponse",
+    "DiscoveryRecordPage",
+    "DiscoveryRecordRead",
     "JobLocatorList",
     "JobLocatorListResponse",
     "JobLocatorRead",

@@ -1,7 +1,7 @@
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
@@ -12,6 +12,9 @@ from artifex.api.schemas.source_discovery import (
     CrawlRunAcceptedResponse,
     CrawlRunRead,
     CrawlRunResponse,
+    DiscoveryRecordListResponse,
+    DiscoveryRecordPage,
+    DiscoveryRecordRead,
     JobLocatorList,
     JobLocatorListResponse,
     JobLocatorRead,
@@ -21,6 +24,7 @@ from artifex.api.schemas.source_discovery import (
     StartDiscoveryRunRequest,
 )
 from artifex.identity.permissions import Permission
+from artifex.models.source_discovery import CandidateStatus
 from artifex.ingestion.source_discovery.locator import (
     JobBindingNotFoundError,
     JobLocatorService,
@@ -173,6 +177,40 @@ async def get_source_discovery_run(
         finished_at=run.finished_at,
         created_at=run.created_at,
         updated_at=run.updated_at,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/discovery-records",
+    operation_id="listDiscoveryRecords",
+    response_model=DiscoveryRecordListResponse,
+)
+@require_workspace(Permission.DATA_READ)
+async def list_discovery_records(
+    service: FromDishka[SourceDiscoveryService],
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    record_status: CandidateStatus | None = Query(default=None, alias="status"),
+    source_id: str | None = Query(default=None, min_length=1, max_length=200),
+    keyword: str | None = Query(default=None, min_length=1, max_length=200),
+) -> dict[str, object]:
+    result = await service.list_discovery_records(
+        page=page,
+        page_size=page_size,
+        status=record_status,
+        source_id=source_id,
+        keyword=keyword,
+    )
+    data = DiscoveryRecordPage(
+        items=[
+            DiscoveryRecordRead.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+        has_next=result.has_next,
     )
     return api_success(data.model_dump(mode="json"))
 

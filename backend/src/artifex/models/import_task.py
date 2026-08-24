@@ -118,6 +118,12 @@ class ImportTask(WorkspaceScoped, Base):
             "review_status",
             "created_at",
         ),
+        Index(
+            "ix_import_tasks_visible_created_at",
+            "created_at",
+            "task_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
     task_id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -163,6 +169,7 @@ class ImportTask(WorkspaceScoped, Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -106,6 +106,7 @@ from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
 from artifex.ontology.extraction_revision import ExtractionRevisionService
+from artifex.ontology.extraction_run_service import ExtractionRunQueryService
 from artifex.ontology.job_service import JobService
 from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
@@ -489,6 +490,13 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> ExtractionRepository:
         return ExtractionRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_extraction_run_query_service(
+        self,
+        repository: ExtractionRepository,
+    ) -> ExtractionRunQueryService:
+        return ExtractionRunQueryService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_extraction_revision_service(

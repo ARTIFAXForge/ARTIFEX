@@ -9,7 +9,7 @@ import json
 from typing import Any, Sequence
 from uuid import uuid4
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -202,6 +202,22 @@ class DiscoveryImportReviewOutcome:
     rejected_count: int
     reviewed_at: datetime
     reviewed_by_actor_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryRecord:
+    candidate_id: str
+    job_id: str | None
+    job_number: str | None
+    job_title: str
+    source_name: str
+    location: str | None
+    source_url: str | None
+    status: str
+    date_posted: datetime | None
+    first_discovered_at: datetime
+    updated_at: datetime
+    error_message: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -528,6 +544,103 @@ class SourceDiscoveryRepository:
             candidate_processing_complete=processing_complete,
         )
 
+    async def list_discovery_records(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        status: str | None,
+        source_id: str | None,
+        keyword: str | None,
+    ) -> tuple[list[DiscoveryRecord], int]:
+        """List unique jobs found by source discovery without exposing locator IDs."""
+        filters = []
+        if status is not None:
+            filters.append(JobCandidate.candidate_status == status)
+        if source_id is not None:
+            filters.append(JobCandidate.source_id == source_id)
+        if keyword is not None:
+            pattern = f"%{keyword}%"
+            filters.append(
+                or_(
+                    JobCandidate.observed_title.ilike(pattern),
+                    JobCandidate.observed_location.ilike(pattern),
+                    DataSource.name.ilike(pattern),
+                    Job.job_number.ilike(pattern),
+                )
+            )
+
+        def joined(statement):
+            return (
+                statement.join(
+                    DataSource,
+                    DataSource.source_id == JobCandidate.source_id,
+                )
+                .outerjoin(
+                    JobSourceBinding,
+                    and_(
+                        JobSourceBinding.source_id == JobCandidate.source_id,
+                        JobSourceBinding.source_job_key
+                        == JobCandidate.source_job_key,
+                    ),
+                )
+                .outerjoin(Job, Job.job_id == JobSourceBinding.job_id)
+            )
+
+        total = await self._session.scalar(
+            joined(select(func.count()).select_from(JobCandidate)).where(*filters)
+        )
+        rows = (
+            await self._session.execute(
+                joined(
+                    select(
+                        JobCandidate.candidate_id,
+                        Job.job_id,
+                        Job.job_number,
+                        func.coalesce(
+                            JobCandidate.observed_title,
+                            literal("未命名岗位"),
+                        ).label("job_title"),
+                        DataSource.name.label("source_name"),
+                        JobCandidate.observed_location.label("location"),
+                        JobCandidate.observed_detail_url.label("source_url"),
+                        JobCandidate.candidate_status.label("status"),
+                        JobCandidate.observed_date_posted.label("date_posted"),
+                        JobCandidate.first_discovered_at,
+                        JobCandidate.updated_at,
+                        JobCandidate.last_error.label("error_message"),
+                    )
+                )
+                .where(*filters)
+                .order_by(
+                    JobCandidate.first_discovered_at.desc(),
+                    JobCandidate.candidate_id.desc(),
+                )
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        ).all()
+        return (
+            [
+                DiscoveryRecord(
+                    candidate_id=row.candidate_id,
+                    job_id=row.job_id,
+                    job_number=row.job_number,
+                    job_title=row.job_title,
+                    source_name=row.source_name,
+                    location=row.location,
+                    source_url=row.source_url,
+                    status=row.status,
+                    date_posted=row.date_posted,
+                    first_discovered_at=row.first_discovered_at,
+                    updated_at=row.updated_at,
+                    error_message=row.error_message,
+                )
+                for row in rows
+            ],
+            int(total or 0),
+        )
+
     async def schedule_due_runs(self, *, now: datetime, limit: int = 20) -> int:
         sources = list(
             (
@@ -698,15 +811,32 @@ class SourceDiscoveryRepository:
     ) -> DiscoveryImportReviewOutcome | None:
         task = await self._session.scalar(
             select(ImportTask)
-            .where(ImportTask.task_id == task_id)
+            .where(
+                ImportTask.task_id == task_id,
+                ImportTask.deleted_at.is_(None),
+            )
             .with_for_update()
         )
         if task is None:
             return None
+        recoverable_premature_completion = (
+            task.origin == ImportTaskOrigin.DISCOVERY.value
+            and task.review_status == ImportReviewStatus.PENDING.value
+            and task.status == TaskStatus.SUCCEEDED.value
+            and task.accepted_count == 0
+            and task.rejected_count == 0
+            and task.processed_count == 0
+            and task.failed_count == 0
+            and task.reviewed_at is None
+            and task.reviewed_by_actor_id is None
+        )
         if (
             task.origin != ImportTaskOrigin.DISCOVERY.value
             or task.review_status != ImportReviewStatus.PENDING.value
-            or task.status != TaskStatus.PENDING.value
+            or (
+                task.status != TaskStatus.PENDING.value
+                and not recoverable_premature_completion
+            )
         ):
             raise DiscoveryImportReviewConflictError(
                 "只有等待人工确认的岗位发现任务可以提交决定"
@@ -745,6 +875,13 @@ class SourceDiscoveryRepository:
             raise DiscoveryImportSelectionError("确认导入时至少选择一个岗位")
         if not approve and selected:
             raise DiscoveryImportSelectionError("放弃整批时不能同时选择岗位")
+
+        if recoverable_premature_completion:
+            task.status = TaskStatus.PENDING.value
+            task.progress = Decimal("0")
+            task.finished_at = None
+            task.locked_by = None
+            task.locked_until = None
 
         for item, candidate in rows:
             if approve and item.item_id in selected:
@@ -2196,6 +2333,7 @@ __all__ = [
     "CrawlRunClaim",
     "CrawlRunRecord",
     "DiscoveryRunContext",
+    "DiscoveryRecord",
     "EndpointInput",
     "EndpointRecord",
     "LocatorRecord",

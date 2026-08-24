@@ -38,8 +38,10 @@ import { describeMissingPermission, roleHasPermission } from '../features/auth/p
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const AuditLogsPage = lazy(() => import('../features/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })))
 const DataSourcesPage = lazy(() => import('../features/data-sources/DataSourcesPage').then((module) => ({ default: module.DataSourcesPage })))
+const DiscoveryRecordsPage = lazy(() => import('../features/discovery-records/DiscoveryRecordsPage').then((module) => ({ default: module.DiscoveryRecordsPage })))
 const SourceImportsRoute = lazy(() => import('../features/data-sources/SourceImportsRoute').then((module) => ({ default: module.SourceImportsRoute })))
 const EvidenceQualityPage = lazy(() => import('../features/evidence-quality/EvidenceQualityPage').then((module) => ({ default: module.EvidenceQualityPage })))
+const ExtractionRunsPage = lazy(() => import('../features/extraction-runs/ExtractionRunsPage').then((module) => ({ default: module.ExtractionRunsPage })))
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
 const GraphsPage = lazy(() => import('../features/graphs/GraphsPage').then((module) => ({ default: module.GraphsPage })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
@@ -252,7 +254,6 @@ function WorkbenchApp({
   }
 
   function openSourceImports(source: DataSource) {
-    if (source.status !== 'active') return
     setKnownSource(source)
     commitRoute({ section: 'data-sources', sourceId: source.source_id })
   }
@@ -343,7 +344,6 @@ function WorkbenchApp({
           <ImportsPage
             initialTaskId={route.importTaskId}
             canManage={can('data.manage')}
-            onOpenDataSources={() => selectSection('data-sources')}
             onTaskSelected={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
             }
@@ -448,6 +448,19 @@ function WorkbenchApp({
         return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
         return <SkillsPage canEdit={can('catalog.edit')} />
+      case 'discovery-records':
+        return (
+          <DiscoveryRecordsPage
+            onOpenJob={(jobId) => commitRoute({ section: 'jobs', jobId })}
+          />
+        )
+      case 'extraction-runs':
+        return (
+          <ExtractionRunsPage
+            canManage={can('data.manage')}
+            onOpenJob={(jobId) => commitRoute({ section: 'jobs', jobId })}
+          />
+        )
       case 'graphs':
         return (
           <GraphsPage

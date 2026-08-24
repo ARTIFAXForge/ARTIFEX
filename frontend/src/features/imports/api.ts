@@ -63,6 +63,11 @@ export type ImportTaskPage = {
   has_next: boolean
 }
 
+export type ImportTaskClearResult = {
+  deleted_count: number
+  deleted_at: string
+}
+
 export type ImportTaskDetail = {
   task_id: string
   task_type: 'import_job_postings'
@@ -162,6 +167,15 @@ export function getImportTasks(
       signal: options.signal,
     },
   )
+}
+
+export function clearImportTasks(
+  signal?: AbortSignal,
+): Promise<ImportTaskClearResult> {
+  return apiRequest<ImportTaskClearResult>('/imports', {
+    method: 'DELETE',
+    signal,
+  })
 }
 
 export function importJobPostings(
