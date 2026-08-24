@@ -67,7 +67,10 @@ from artifex.storage.postgres.job_status import (
     status_observation_input,
 )
 from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
-from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.storage.postgres.workspace_scope import (
+    set_workspace_scope,
+    set_workspace_scope_bypass,
+)
 from artifex.storage.qdrant import (
     EmbeddingRecallOutcome,
     JobContentEmbeddingError,
@@ -246,6 +249,7 @@ class JobQualityScoringWorker:
 
     async def _claim_next_event(self) -> OutboxEventClaim | None:
         async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
             repository = self._outbox_repository_factory(session)
             try:
                 claim = await repository.claim_next_event_with_lease(
