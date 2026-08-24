@@ -49,6 +49,27 @@ def test_granted_read_is_allowed_and_audited() -> None:
     assert audit.events[0].policy_decision == "allow"
 
 
+def test_normal_read_allows_and_executes_handler() -> None:
+    called: list[dict[str, object]] = []
+
+    async def handler(arguments: dict[str, object]) -> dict[str, object]:
+        called.append(arguments)
+        return {"status": "ok"}
+
+    executor = SafeToolExecutor(
+        SafetyGateway(manifests=default_manifests()),
+        {"jobs.search": handler},
+    )
+    result = asyncio.run(
+        executor.execute(
+            _action("jobs.search", {"keyword": "后端工程师", "limit": 5}),
+            _capability("jobs.search", risk=RiskLevel.R0),
+        )
+    )
+    assert result == {"status": "ok"}
+    assert called == [{"keyword": "后端工程师", "limit": 5}]
+
+
 def test_ungranted_tool_is_denied_even_when_manifest_exists() -> None:
     gateway = SafetyGateway(manifests=default_manifests())
     result = asyncio.run(gateway.evaluate_action(_action("job_postings.import", {"records": []}), _capability("jobs.search")))
@@ -64,6 +85,28 @@ def test_web_search_blocks_email_and_allows_public_query() -> None:
     assert allowed.decision is SafetyDecision.ALLOW
 
 
+def test_pii_egress_is_denied_before_provider_handler() -> None:
+    called = False
+
+    async def provider_handler(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal called
+        called = True
+        return {"provider_called": True}
+
+    executor = SafeToolExecutor(
+        SafetyGateway(manifests=default_manifests()),
+        {"web.search": provider_handler},
+    )
+    result = asyncio.run(
+        executor.execute(
+            _action("web.search", {"query": "联系 candidate@example.com"}),
+            _capability("web.search", risk=RiskLevel.R1),
+        )
+    )
+    assert result.reason_code == "AGENT_DATA_EGRESS_DENIED"
+    assert called is False
+
+
 def test_r3_requires_exact_approval_and_changed_arguments_invalidate_it() -> None:
     approvals = InMemoryApprovalStore()
     gateway = SafetyGateway(manifests=default_manifests(), approvals=approvals)
@@ -77,6 +120,27 @@ def test_r3_requires_exact_approval_and_changed_arguments_invalidate_it() -> Non
     assert approved.decision is SafetyDecision.ALLOW
     changed = asyncio.run(gateway.evaluate_action(_action("job_postings.import", {"records": ["a", "b"]}).model_copy(update={"preview_hash": "preview-1"}), capability, approval=binding))
     assert changed.decision is SafetyDecision.ASK_USER
+
+
+def test_r3_write_does_not_execute_before_approval() -> None:
+    called = False
+
+    async def handler(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal called
+        called = True
+        return {"written_count": 1}
+
+    approvals = InMemoryApprovalStore()
+    executor = SafeToolExecutor(
+        SafetyGateway(manifests=default_manifests(), approvals=approvals),
+        {"job_postings.import": handler},
+    )
+    action = _action("job_postings.import", {"records": ["one"]}).model_copy(
+        update={"preview_hash": "preview-1"}
+    )
+    pending = asyncio.run(executor.execute(action, _capability("job_postings.import")))
+    assert pending.reason_code == "AGENT_APPROVAL_REQUIRED"
+    assert called is False
 
 
 def test_repeat_and_workspace_scope_are_fail_closed() -> None:
@@ -133,6 +197,7 @@ def test_async_sqlalchemy_audit_sink_persists_without_schema_changes() -> None:
         def __init__(self) -> None:
             self.records = []
             self.committed = False
+            self.info = {}
 
         def add(self, record: object) -> None:
             self.records.append(record)
@@ -173,5 +238,6 @@ def test_async_sqlalchemy_audit_sink_persists_without_schema_changes() -> None:
     )
     asyncio.run(sink.flush())
     assert session.committed is True
+    assert session.info["artifex_workspace_id"] == "ws_a"
     assert session.records[0].action == "agent.security.decision"
     assert session.records[0].workspace_id == "ws_a"

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Protocol
 from pydantic import Field
 from artifex.agent.contracts import RiskLevel, StrictContract
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 class AuditEvent(StrictContract):
@@ -105,38 +106,46 @@ class AsyncSqlAlchemyAuditSink:
         from artifex.models.audit import AuditLog
 
         pending = list(self._pending)
-        async with self._session_factory() as session:
-            for event in pending:
-                session.add(
-                    AuditLog(
-                        workspace_id=event.workspace_id,
-                        actor_type="agent",
-                        actor_id=event.run_id,
-                        action="agent.security.decision",
-                        resource_type="agent_action",
-                        resource_id=event.action_id,
-                        before_data=None,
-                        after_data={
-                            "tool_name": event.tool_name,
-                            "fingerprint": event.action_fingerprint,
-                            "risk_level": int(event.risk_level),
-                            "capability_check": event.capability_check,
-                            "resource_scope_check": event.resource_scope_check,
-                            "network_check": event.network_check,
-                            "data_egress_check": event.data_egress_check,
-                            "repeat_check": event.repeat_check,
-                            "budget_check": event.budget_check,
-                            "policy_decision": event.policy_decision,
-                            "approval_required": event.approval_required,
-                            "approval_id": event.approval_id,
-                            "operation_type": event.operation_type,
-                            "result": event.result,
-                            "idempotency_key": event.idempotency_key,
-                        },
-                        request_id=event.action_id,
+        # The application-level factory has no tenant scope.  A flush can
+        # contain decisions from more than one workspace, so persist each
+        # workspace in its own explicitly scoped transaction.
+        for workspace_id in dict.fromkeys(event.workspace_id for event in pending):
+            workspace_events = [
+                event for event in pending if event.workspace_id == workspace_id
+            ]
+            async with self._session_factory() as session:
+                set_workspace_scope(session, workspace_id)
+                for event in workspace_events:
+                    session.add(
+                        AuditLog(
+                            workspace_id=event.workspace_id,
+                            actor_type="agent",
+                            actor_id=event.run_id,
+                            action="agent.security.decision",
+                            resource_type="agent_action",
+                            resource_id=event.action_id,
+                            before_data=None,
+                            after_data={
+                                "tool_name": event.tool_name,
+                                "fingerprint": event.action_fingerprint,
+                                "risk_level": int(event.risk_level),
+                                "capability_check": event.capability_check,
+                                "resource_scope_check": event.resource_scope_check,
+                                "network_check": event.network_check,
+                                "data_egress_check": event.data_egress_check,
+                                "repeat_check": event.repeat_check,
+                                "budget_check": event.budget_check,
+                                "policy_decision": event.policy_decision,
+                                "approval_required": event.approval_required,
+                                "approval_id": event.approval_id,
+                                "operation_type": event.operation_type,
+                                "result": event.result,
+                                "idempotency_key": event.idempotency_key,
+                            },
+                            request_id=event.action_id,
+                        )
                     )
-                )
-            await session.commit()
+                await session.commit()
         del self._pending[: len(pending)]
 
 
