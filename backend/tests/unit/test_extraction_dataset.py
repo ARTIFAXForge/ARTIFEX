@@ -767,7 +767,9 @@ def test_export_uses_production_prompts_and_parseable_assistant(
         dataset_version="test-v1",
         random_seed=42,
     )
-    line = json.loads((tmp_path / "train_silver_a.jsonl").read_text().strip())
+    line = json.loads(
+        (tmp_path / "train_silver_a.jsonl").read_text(encoding="utf-8").strip()
+    )
     assert line["messages"][0]["content"] == JOB_POSTING_EXTRACTION_INSTRUCTIONS
     assert line["messages"][1]["content"] == render_job_posting_extraction_prompt(
         {

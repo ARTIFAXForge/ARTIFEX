@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 import json
 import logging
+import os
 from pathlib import Path
 import stat
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -253,8 +254,9 @@ def test_bootstrap_credentials_file_has_private_permissions(tmp_path: Path) -> N
         "one_time": True,
         "next_step": "POST /api/v1/auth/bootstrap/complete",
     }
-    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_bootstrap_flushes_owner_records_in_foreign_key_order(

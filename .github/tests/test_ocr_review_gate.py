@@ -140,12 +140,12 @@ class OcrReviewGateTests(unittest.TestCase):
 
     def test_invalid_json_file_fails_closed(self) -> None:
         module = load_module()
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as handle:
-            handle.write("{not valid")
-            handle.flush()
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "invalid-review.json"
+            path.write_text("{not valid", encoding="utf-8")
 
             with self.assertRaises(module.GateInputError):
-                module.load_review_json(pathlib.Path(handle.name))
+                module.load_review_json(path)
 
     def test_github_request_fails_closed_on_non_json_response(self) -> None:
         module = load_module()

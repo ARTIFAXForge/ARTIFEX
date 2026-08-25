@@ -84,6 +84,7 @@ class _FakeSession:
         self.info: dict[str, object] = {}
         self.row = row
         self.statement: object | None = None
+        self.execute_called = False
         self.rollback_count = 0
         self.exited = False
 
@@ -100,11 +101,12 @@ class _FakeSession:
 
     async def execute(self, statement: object) -> _ExecuteResult:
         self.statement = statement
+        self.execute_called = True
         return _ExecuteResult(self.row)
 
     async def scalars(self, statement: object) -> _ExecuteResult:
         self.statement = statement
-        return _ExecuteResult(self.row)
+        return _ExecuteResult([] if self.execute_called else self.row)
 
     async def rollback(self) -> None:
         self.rollback_count += 1
@@ -479,6 +481,7 @@ def _install_execution_fakes(
             checkpoint_config: object,
             resume: bool,
             resume_input: Mapping[str, object] | None = None,
+            context_history: tuple[object, ...] = (),
         ) -> dict[str, object]:
             captures.setdefault("calls", []).append(
                 (
@@ -487,6 +490,7 @@ def _install_execution_fakes(
                     checkpoint_config,
                     resume,
                     resume_input,
+                    context_history,
                 )
             )
             if cancel:
@@ -550,9 +554,14 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
     assert isinstance(progress_sink, PostgresAgentProgressSink)
-    request, authorization, checkpoint_config, resume, resume_input = captures["calls"][
-        0
-    ]
+    (
+        request,
+        authorization,
+        checkpoint_config,
+        resume,
+        resume_input,
+        context_history,
+    ) = captures["calls"][0]
     assert request.user_message == "hello"
     assert Permission.AGENT_RUN in authorization.permissions
     assert authorization.snapshot_ref.revision > 0
@@ -560,6 +569,7 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     assert checkpoint_config["configurable"]["checkpoint_id"] == "seed-exact"
     assert resume is False
     assert resume_input is None
+    assert context_history == ()
 
 
 def test_recovery_uses_exact_head_and_fresh_current_permissions(

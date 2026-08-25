@@ -64,7 +64,7 @@ def test_claim_scans_outbox_with_explicit_cross_workspace_scope() -> None:
             import_worker_poll_interval_seconds=0.1,
             extraction_lease_seconds=60.0,
             extraction_lease_renew_interval_seconds=20.0,
-            llm_max_retries=0,
+            llm_profile=lambda _scenario: SimpleNamespace(max_retries=0),
             job_quality_lexical_threshold=0.8,
             llm_concurrency=1,
         ),  # type: ignore[arg-type]
@@ -182,7 +182,7 @@ def test_persist_score_flushes_extraction_run_before_evidence(
             import_worker_poll_interval_seconds=0.1,
             extraction_lease_seconds=60.0,
             extraction_lease_renew_interval_seconds=20.0,
-            llm_max_retries=0,
+            llm_profile=lambda _scenario: SimpleNamespace(max_retries=0),
             job_quality_lexical_threshold=0.8,
             llm_concurrency=1,
         ),  # type: ignore[arg-type]

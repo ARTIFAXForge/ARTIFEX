@@ -8,7 +8,7 @@ LLM 层是可插拔的语义证据层；这里用确定性的 ``FakeStructuredLL
 
 from __future__ import annotations
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings
 from artifex.discovery.llm_refine import (
     CandidateReviewBatch,
     EmergingCandidateReview,
@@ -22,6 +22,17 @@ from tests.fakes.llm import FakeStructuredLLMRuntime
 
 
 FIELD = "IT"
+
+
+def _llm_profile() -> LLMProfileSettings:
+    return LLMProfileSettings(
+        base_url="https://llm.example.com/v1",
+        api_key="test-key",
+        model="test-model",
+        timeout_seconds=60.0,
+        max_retries=1,
+        temperature=0.0,
+    )
 
 
 def _listing(job_id: str, skills: list[str]) -> JobListing:
@@ -79,7 +90,7 @@ def test_identify_extra_soft_skills_orchestration() -> None:
             ]
         )
     )
-    refiner = LLMEmergingRoleRefiner(runtime, Settings(), profile="default")
+    refiner = LLMEmergingRoleRefiner(runtime, _llm_profile(), profile="default")
     listings = (
         _listing("a", ["责任感", "Python"]),
         _listing("b", ["责任感", "Python"]),
@@ -97,7 +108,7 @@ def test_review_candidates_batch_protocol() -> None:
     runtime = FakeStructuredLLMRuntime(
         CandidateReviewBatch(items=[{"judgement": "common_role", "reasons": "常规算法岗"}]),
     )
-    refiner = LLMEmergingRoleRefiner(runtime, Settings(), profile="default")
+    refiner = LLMEmergingRoleRefiner(runtime, _llm_profile(), profile="default")
     candidates = (_candidate("算法工程师-运筹优化", ["Python", "优化求解器"]),)
     import asyncio
 
