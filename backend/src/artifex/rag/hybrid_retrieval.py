@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceRow
@@ -22,6 +22,10 @@ class HybridCandidate:
     dense_rank: int | None
     dense_score: float | None
     rrf_score: float
+    rrf_rank: int | None = None
+    rerank_raw_score: float | None = None
+    rerank_score: float | None = None
+    rerank_rank: int | None = None
     policy_score: float | None = None
     policy_metadata: dict[str, object] | None = None
 
@@ -132,13 +136,17 @@ class HybridEvidenceRetriever:
                 item.evidence_id,
             )
         )
+        candidates = [
+            replace(candidate, rrf_rank=rank)
+            for rank, candidate in enumerate(candidates[:top_k], start=1)
+        ]
         degraded_mode = None
         if isinstance(dense_result, BaseException):
             degraded_mode = "sparse_only"
         elif isinstance(sparse_result, BaseException):
             degraded_mode = "dense_only"
         return HybridSearchResult(
-            candidates=candidates[:top_k],
+            candidates=candidates,
             degraded_mode=degraded_mode,
             sparse_candidate_count=len(sparse_rows),
             dense_candidate_count=len(dense_rows),

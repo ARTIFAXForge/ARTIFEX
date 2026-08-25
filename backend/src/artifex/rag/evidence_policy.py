@@ -74,8 +74,55 @@ class EvidenceRetrievalPolicy:
                 raise
 
     def _apply(self, candidates: list[HybridCandidate], *, workspace_id: str, top_k: int) -> list[HybridCandidate]:
+        valid = self.filter_candidates(candidates, workspace_id=workspace_id)
         if not self.settings.enabled:
-            return candidates[:top_k]
+            return valid[:top_k]
+        if not valid:
+            return []
+        retrieval = _normalize([
+            item.rerank_score if item.rerank_score is not None else item.rrf_score
+            for item in valid
+        ])
+        scored: list[HybridCandidate] = []
+        for index, candidate in enumerate(valid):
+            row = candidate.row
+            confidence = _clamp(
+                getattr(candidate.row.relation, "confidence", None)
+                if candidate.row.relation is not None
+                else getattr(candidate.row.entity, "confidence", None)
+                if candidate.row.entity is not None
+                else getattr(row.version, "quality_score", 0.0)
+            )
+            source = _clamp(getattr(row.source, "trust_score", 0.0))
+            timestamp = (
+                getattr(row.document, "published_at", None)
+                or getattr(row.document, "fetched_at", None)
+                or getattr(row.evidence, "created_at", None)
+            )
+            freshness = _freshness(timestamp, self.settings.unknown_freshness_score)
+            final = (
+                self.settings.retrieval_weight * retrieval[index]
+                + self.settings.confidence_weight * confidence
+                + self.settings.source_weight * source
+                + self.settings.freshness_weight * freshness
+                + self.settings.version_weight
+            )
+            scored.append(replace(candidate, policy_score=final, policy_metadata={
+                "retrieval_score": retrieval[index], "confidence_score": confidence,
+                "source_score": source, "freshness_score": freshness,
+                "version_score": 1.0, "final_score": final,
+                "flags": [], "reasons": _reasons(retrieval[index], confidence, source, freshness),
+            }))
+        scored.sort(key=lambda item: (-float(item.policy_score or 0), item.evidence_id))
+        return scored[:top_k]
+
+    @staticmethod
+    def filter_candidates(
+        candidates: list[HybridCandidate],
+        *,
+        workspace_id: str,
+    ) -> list[HybridCandidate]:
+        """Apply deterministic truth/provenance filters before reranking."""
         valid: list[HybridCandidate] = []
         for candidate in candidates:
             row = candidate.row
@@ -97,44 +144,7 @@ class EvidenceRetrievalPolicy:
             ):
                 continue
             valid.append(candidate)
-
-        if not valid:
-            return []
-        retrieval = _normalize([item.rrf_score for item in valid])
-        scored: list[HybridCandidate] = []
-        for index, candidate in enumerate(valid):
-            row = candidate.row
-            confidence = _clamp(
-                getattr(candidate.row.relation, "confidence", None)
-                if candidate.row.relation is not None
-                else getattr(candidate.row.entity, "confidence", None)
-                if candidate.row.entity is not None
-                else getattr(row.version, "quality_score", 0.0)
-            )
-            source = _clamp(getattr(row.source, "trust_score", 0.0))
-            timestamp = (
-                getattr(row.document, "published_at", None)
-                or getattr(row.document, "fetched_at", None)
-                or getattr(row.evidence, "created_at", None)
-            )
-            freshness = _freshness(timestamp, self.settings.unknown_freshness_score)
-            version = 1.0
-            final = (
-                self.settings.retrieval_weight * retrieval[index]
-                + self.settings.confidence_weight * confidence
-                + self.settings.source_weight * source
-                + self.settings.freshness_weight * freshness
-                + self.settings.version_weight * version
-            )
-            reasons = _reasons(retrieval[index], confidence, source, freshness)
-            scored.append(replace(candidate, policy_score=final, policy_metadata={
-                "retrieval_score": retrieval[index], "confidence_score": confidence,
-                "source_score": source, "freshness_score": freshness,
-                "version_score": version, "final_score": final,
-                "flags": [], "reasons": reasons,
-            }))
-        scored.sort(key=lambda item: (-float(item.policy_score or 0), item.evidence_id))
-        return scored[:top_k]
+        return valid
 
 
 def _clamp(value: object) -> float:
