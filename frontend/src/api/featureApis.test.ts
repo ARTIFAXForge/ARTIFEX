@@ -47,6 +47,7 @@ import {
   getPanoramaOverview,
   getPanoramaSkills,
 } from '../features/workspace-overview/api.ts'
+import { ApiRequestError } from './client.ts'
 
 const originalFetch = globalThis.fetch
 
@@ -99,6 +100,7 @@ describe('feature API read routes', () => {
       action: () => Promise<unknown>
       url: string
       signal?: AbortSignal
+      responseData?: unknown
     }> = [
       {
         name: 'data sources',
@@ -190,6 +192,13 @@ describe('feature API read routes', () => {
           keyword: '招聘 官网',
         }),
         url: '/api/v1/discovery-runs?page=2&page_size=10&status=succeeded&source_id=source+%2F+1&keyword=%E6%8B%9B%E8%81%98+%E5%AE%98%E7%BD%91',
+        responseData: {
+          items: [],
+          page: 2,
+          page_size: 10,
+          total: 0,
+          has_next: false,
+        },
       },
       {
         name: 'extraction runs',
@@ -228,13 +237,51 @@ describe('feature API read routes', () => {
     ]
 
     for (const item of cases) {
-      const request = await captureRequest(item.action)
+      const request = await captureRequest(item.action, item.responseData)
       assert.equal(request.url, item.url, item.name)
       assert.equal(request.init?.method, undefined, item.name)
       if (item.signal) {
         assert.equal(request.init?.signal, item.signal, item.name)
       }
     }
+  })
+
+  it('rejects a stale discovery-run response before rendering it', async () => {
+    globalThis.fetch = (async () => successResponse({
+      items: [
+        {
+          run_id: 'crawl_internal_001',
+          source_id: 'source_internal_001',
+          run_type: 'incremental',
+          trigger_type: 'manual',
+          status: 'succeeded',
+          pages_fetched: 2,
+          items_discovered: 8,
+          known_items: 3,
+          new_candidates: 5,
+          new_jobs_created: 3,
+          failed_items: 0,
+          started_at: '2026-08-24T08:00:00Z',
+          finished_at: '2026-08-24T08:00:01Z',
+          created_at: '2026-08-24T08:00:00Z',
+          updated_at: '2026-08-24T08:00:01Z',
+        },
+      ],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      has_next: false,
+    })) as typeof fetch
+
+    await assert.rejects(
+      () => getDiscoveryRunRecords(),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiRequestError)
+        assert.equal(error.code, 'INVALID_RESPONSE')
+        assert.match(error.message, /前端和后端来自同一版本/)
+        return true
+      },
+    )
   })
 
   it('loads all data-source pages in order', async () => {

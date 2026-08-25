@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getAllDataSources } from '../data-sources/api.ts'
+import { ApiRequestError } from '../../api/client.ts'
 import { DiscoveryRecordsPage } from './DiscoveryRecordsPage.tsx'
 import {
   getDiscoveryRunRecords,
@@ -84,6 +85,8 @@ describe('DiscoveryRecordsPage', () => {
     expect(screen.getAllByText('已完成')[1]).toBeVisible()
     expect(screen.getByText(/增量发现/)).toBeVisible()
     expect(screen.getByText('1.5 秒')).toBeVisible()
+    expect(screen.getByText('200 tokens')).toBeVisible()
+    expect(screen.getByText('输入 120 · 输出 80')).toBeVisible()
     expect(screen.getByText('本次新发现')).toBeVisible()
     expect(screen.getByRole('region', { name: '发现变化' })).toBeVisible()
     expect(screen.getByRole('region', { name: '运行详情' })).toBeVisible()
@@ -93,6 +96,20 @@ describe('DiscoveryRecordsPage', () => {
     expect(screen.queryByText('candidate_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('job_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('岗位编号')).not.toBeInTheDocument()
+  })
+
+  it('shows an incompatible backend response as a page-level error', async () => {
+    vi.mocked(getDiscoveryRunRecords).mockRejectedValueOnce(new ApiRequestError(
+      200,
+      'INVALID_RESPONSE',
+      '岗位发现运行接口与当前页面版本不一致，请确保前端和后端来自同一版本后重试',
+    ))
+
+    render(<DiscoveryRecordsPage />)
+
+    expect(await screen.findByText('岗位发现运行记录不可用')).toBeVisible()
+    expect(screen.getByText(/前端和后端来自同一版本/)).toBeVisible()
+    expect(screen.getByRole('button', { name: '重新加载' })).toBeVisible()
   })
 
   it('filters runs by visible source name and run status', async () => {
