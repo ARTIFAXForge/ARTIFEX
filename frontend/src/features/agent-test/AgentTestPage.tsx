@@ -98,6 +98,25 @@ type AgentRun = {
   updated_at: string
 }
 
+type AgentAction = {
+  action_id: string
+  run_id: string
+  invocation_id: string
+  tool_name: string
+  tool_version: string
+  action_version: number
+  action_digest: string
+  input_digest: string
+  risk_level: number
+  status: string
+  summary: JsonObject
+  current_decision_id: string | null
+  current_decision_source: string | null
+  current_decision_outcome: string | null
+  created_at: string
+  updated_at: string
+}
+
 type AgentMessage = {
   message_id: string
   session_id: string
@@ -382,6 +401,19 @@ function formatDateTime(value: string): string {
   })
 }
 
+function getDynamicAgentEventLabel(eventType: string, payload: JsonObject): string {
+  if (
+    eventType === 'run.progress'
+    || eventType === 'run.tool_called'
+    || eventType === 'run.tool_result'
+  ) {
+    const summary = readStringValue(payload.summary)
+    if (summary) return summary
+  }
+
+  return getAgentEventLabel(eventType)
+}
+
 function EventCard({
   event,
   compact = false,
@@ -390,6 +422,8 @@ function EventCard({
   compact?: boolean
 }) {
   const tone = getEventTone(event.event_type)
+  const title = getDynamicAgentEventLabel(event.event_type, event.payload)
+  const summary = getEventSummary(event)
   return (
     <article className={`agent-chat-event agent-chat-event--${tone}${compact ? ' agent-chat-event--compact' : ''}`}>
       <span className="agent-chat-event__icon" aria-hidden="true">
@@ -397,10 +431,10 @@ function EventCard({
       </span>
       <div className="agent-chat-event__body">
         <div className="agent-chat-event__head">
-          <strong>{getAgentEventLabel(event.event_type)}</strong>
+          <strong>{title}</strong>
           <code>run #{event.run_sequence}</code>
         </div>
-        <p>{getEventSummary(event)}</p>
+        {summary !== title && <p>{summary}</p>}
         <div className="agent-chat-event__meta">
           <span>stream #{event.stream_sequence}</span>
           <time dateTime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
@@ -524,6 +558,8 @@ export function AgentTestPage({
   const [pendingMessage, setPendingMessage] = useState<AgentMessage | null>(
     null,
   )
+  const [pendingAction, setPendingAction] = useState<AgentAction | null>(null)
+  const [decisionReason, setDecisionReason] = useState('')
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [controlReason, setControlReason] = useState('用户主动操作')
   const [messages, setMessages] = useState<AgentMessage[]>([])
@@ -545,6 +581,21 @@ export function AgentTestPage({
   const socketConnectPromiseRef = useRef<Promise<void> | null>(null)
   const activeRunIdRef = useRef<string | null>(null)
   const pendingMessagesByRunRef = useRef<Map<string, AgentMessage>>(new Map())
+  const decisionRequestKeysRef = useRef<Map<string, string>>(new Map())
+
+  const pendingActionId = useMemo(() => {
+    if (!run || run.status !== 'waiting_decision') return null
+    if (run.pending_action_id) return run.pending_action_id
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event.run_id !== run.run_id) continue
+      if (event.event_type === 'run.action_decided') return null
+      if (event.event_type === 'run.action_requested') {
+        return readStringValue(event.payload.action_id)
+      }
+    }
+    return null
+  }, [events, run])
 
   const pendingQuestions = useMemo<AgentInputQuestion[]>(
     () => readInputQuestions(pendingMessage?.content),
@@ -604,6 +655,16 @@ export function AgentTestPage({
     }
     if (event.run) {
       const runProjection = event.run
+      const requestedActionId = event.event_type === 'run.action_requested'
+        ? readStringValue(event.payload.action_id)
+        : null
+      const requestedActionVersion = event.event_type === 'run.action_requested' &&
+        typeof event.payload.action_version === 'number' &&
+        Number.isInteger(event.payload.action_version) &&
+        event.payload.action_version > 0
+        ? event.payload.action_version
+        : null
+      const actionDecided = event.event_type === 'run.action_decided'
       setRun((current) => {
         if (
           !current ||
@@ -617,6 +678,12 @@ export function AgentTestPage({
           last_event_sequence: Math.max(
             current.last_event_sequence,
             runProjection.last_event_sequence,
+          ),
+          pending_action_id: requestedActionId ?? (
+            actionDecided ? null : current.pending_action_id
+          ),
+          pending_action_version: requestedActionVersion ?? (
+            actionDecided ? null : current.pending_action_version
           ),
         }
       })
@@ -723,6 +790,45 @@ export function AgentTestPage({
     },
     [appendRequestLog, workspaceId],
   )
+
+  const pendingActionRunId = run?.run_id ?? null
+  const pendingActionVersion = run?.pending_action_version ?? null
+
+  useEffect(() => {
+    if (!pendingActionId || !pendingActionRunId) {
+      setPendingAction(null)
+      return
+    }
+
+    let active = true
+    void executeRequest<AgentAction>(
+      '加载待审批 Action 脱敏摘要',
+      'GET',
+      `/agent/actions/${encodePathPart(pendingActionId)}`,
+      200,
+    ).then((action) => {
+      if (!active) return
+      if (
+        action.action_id !== pendingActionId ||
+        action.run_id !== pendingActionRunId ||
+        (
+          pendingActionVersion !== null &&
+          action.action_version !== pendingActionVersion
+        )
+      ) {
+        throw new Error('待审批 Action 与当前 Run、Action ID 或版本不一致')
+      }
+      setPendingAction(action)
+    }).catch((error) => {
+      if (!active) return
+      setPendingAction(null)
+      setActionError(getErrorDescription(error))
+    })
+
+    return () => {
+      active = false
+    }
+  }, [executeRequest, pendingActionId, pendingActionRunId, pendingActionVersion])
 
   const connectSocket = useCallback((): Promise<void> => {
     const requestedWorkspaceId = workspaceId.trim()
@@ -958,6 +1064,70 @@ export function AgentTestPage({
     [busyAction],
   )
 
+  const handleDecideAction = useCallback(
+    (outcome: 'approve' | 'deny') => {
+      void runBusyAction(`${outcome}-action`, async () => {
+        if (!run || !pendingAction || run.status !== 'waiting_decision') {
+          throw new Error('当前没有可提交审批的 Agent Action')
+        }
+        if (
+          pendingAction.run_id !== run.run_id ||
+          pendingAction.action_id !== pendingActionId ||
+          pendingAction.status !== 'waiting_decision'
+        ) {
+          throw new Error('待审批 Action 已变化，请先刷新最新状态')
+        }
+        if (
+          run.pending_action_version !== null &&
+          pendingAction.action_version !== run.pending_action_version
+        ) {
+          throw new Error('待审批 Action 版本已变化，请先刷新最新状态')
+        }
+        const reason = decisionReason.trim()
+        const requestSignature = [
+          pendingAction.action_id,
+          pendingAction.action_version,
+          pendingAction.action_digest,
+          outcome,
+          reason,
+        ].join('|')
+        let idempotencyKey = decisionRequestKeysRef.current.get(requestSignature)
+        if (!idempotencyKey) {
+          idempotencyKey = createAgentId('decision')
+          decisionRequestKeysRef.current.set(requestSignature, idempotencyKey)
+        }
+        const action = await executeRequest<AgentAction>(
+          outcome === 'approve' ? '批准 Agent Action' : '拒绝 Agent Action',
+          'POST',
+          `/agent/actions/${encodePathPart(pendingAction.action_id)}/decision`,
+          202,
+          {
+            outcome,
+            expected_action_digest: pendingAction.action_digest,
+            expected_action_version: pendingAction.action_version,
+            ...(reason ? { reason } : {}),
+          },
+          { 'Idempotency-Key': idempotencyKey },
+        )
+        if (action.action_id !== pendingAction.action_id || action.run_id !== run.run_id) {
+          throw new Error('审批接口返回了与当前请求不匹配的 Action')
+        }
+        setPendingAction(action)
+        setDecisionReason('')
+        await refreshRun()
+      })
+    },
+    [
+      decisionReason,
+      executeRequest,
+      pendingAction,
+      pendingActionId,
+      refreshRun,
+      run,
+      runBusyAction,
+    ],
+  )
+
   const handleCreateSession = useCallback(() => {
     void runBusyAction('create-session', async () => {
       const data = await executeRequest<AgentSession>(
@@ -970,8 +1140,11 @@ export function AgentTestPage({
       setSession(data)
       setRun(null)
       setPendingMessage(null)
+      setPendingAction(null)
+      setDecisionReason('')
       activeRunIdRef.current = null
       pendingMessagesByRunRef.current = new Map()
+      decisionRequestKeysRef.current = new Map()
       setMessages([])
       setEvents([])
       cursorRef.current = 0
@@ -1014,6 +1187,9 @@ export function AgentTestPage({
         }),
         { 'Idempotency-Key': createAgentId('run') },
       )
+      setPendingAction(null)
+      setDecisionReason('')
+      decisionRequestKeysRef.current = new Map()
       setRun(data)
     })
   }, [
@@ -1116,8 +1292,11 @@ export function AgentTestPage({
     setSession(null)
     setRun(null)
     setPendingMessage(null)
+    setPendingAction(null)
+    setDecisionReason('')
     activeRunIdRef.current = null
     pendingMessagesByRunRef.current = new Map()
+    decisionRequestKeysRef.current = new Map()
     setAnswers({})
     setMessages([])
     setEvents([])
@@ -1138,8 +1317,11 @@ export function AgentTestPage({
       setSession(null)
       setRun(null)
       setPendingMessage(null)
+      setPendingAction(null)
+      setDecisionReason('')
       activeRunIdRef.current = null
       pendingMessagesByRunRef.current = new Map()
+      decisionRequestKeysRef.current = new Map()
       setAnswers({})
       setMessages([])
       setEvents([])
@@ -1193,6 +1375,21 @@ export function AgentTestPage({
 
   const activeRunStatus = run ? getRunStatusLabel(run.status) : '尚未创建运行'
   const isRunActive = run?.status === 'queued' || run?.status === 'running'
+  const latestProgressEvent = run
+    ? sortedEvents.find(
+        (event) =>
+          event.run_id === run.run_id &&
+          (event.event_type === 'run.progress' ||
+            event.event_type === 'run.tool_called' ||
+            event.event_type === 'run.tool_result') &&
+          Boolean(readStringValue(event.payload.summary)),
+      )
+    : undefined
+  const latestProgressSummary = latestProgressEvent
+    ? getDynamicAgentEventLabel(latestProgressEvent.event_type, latestProgressEvent.payload)
+    : run?.status === 'queued'
+      ? '任务已经进入队列，正在等待 Agent 开始处理'
+      : 'Agent 已开始处理任务，正在等待第一条实时进度'
   const isRunTerminal = Boolean(
     run && ['completed', 'failed', 'manual_repair', 'cancelled'].includes(run.status),
   )
@@ -1369,7 +1566,8 @@ export function AgentTestPage({
                     {[
                       '分析这个候选人是否适合该岗位',
                       '梳理后端工程师岗位的核心技能要求',
-                      '检查 Agent 工具调用和事件恢复链路',
+                      '查询最近岗位导入任务的实际进度和失败数量',
+                      '查看人工智能岗位的能力演化和技术趋势',
                     ].map((suggestion) => (
                       <button key={suggestion} type="button" onClick={() => setUserMessage(suggestion)}>
                         <span>{suggestion}</span>
@@ -1499,15 +1697,86 @@ export function AgentTestPage({
               {isRunActive && (
                 <div className="agent-chat-live-note" role="status" aria-live="polite">
                   <LoaderCircle size={16} className="is-spinning" aria-hidden="true" />
-                  <span>服务端正在推进此 Run；下一条状态以真实事件为准，不在客户端模拟进度。</span>
+                  <span>{latestProgressSummary}</span>
                   <code>{run?.run_id}</code>
                 </div>
               )}
               {isWaitingForDecision && (
-                <div className="agent-chat-inline-notice agent-chat-inline-notice--warning" role="status">
-                  <ShieldAlert size={16} aria-hidden="true" />
-                  <span>当前 Run 等待执行审批。页面会记录 `run.action_requested` / `run.action_decided`，但当前公开接口不提供决策提交控件。</span>
-                </div>
+                <section
+                  className="agent-chat-question-card agent-chat-question-card--pending"
+                  aria-label="Agent 执行审批"
+                >
+                  <div className="agent-chat-question-card__head">
+                    <div>
+                      <strong><ShieldAlert size={16} aria-hidden="true" /> Agent 需要你审批业务操作</strong>
+                      <span>
+                        {latestProgressEvent
+                          ? latestProgressSummary
+                          : '确认下方服务端脱敏摘要后，选择批准或拒绝。'}
+                      </span>
+                    </div>
+                    <code>{pendingActionId ?? '等待 Action 标识'}</code>
+                  </div>
+                  {!pendingAction ? (
+                    <div className="agent-chat-inline-notice" role="status" aria-live="polite">
+                      <LoaderCircle size={16} className="is-spinning" aria-hidden="true" />
+                      <span>
+                        {pendingActionId
+                          ? '正在读取服务端保存的审批摘要与 Action 版本…'
+                          : '正在等待待审批 Action 事件送达…'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="agent-chat-answer-form">
+                      <div className="agent-chat-answer-meta">
+                        <span>Tool {pendingAction.tool_name}@{pendingAction.tool_version}</span>
+                        <span>风险 R{pendingAction.risk_level}</span>
+                        <span>Action version {pendingAction.action_version}</span>
+                        <span>状态 {pendingAction.status}</span>
+                      </div>
+                      <details className="agent-chat-disclosure" open>
+                        <summary><span>服务端审批摘要</span><span>不包含原始输入</span></summary>
+                        <pre>{formatJson(pendingAction.summary)}</pre>
+                      </details>
+                      <label className="agent-chat-field">
+                        <span>审批备注（可选）</span>
+                        <textarea
+                          rows={2}
+                          maxLength={1000}
+                          value={decisionReason}
+                          onChange={(event) => setDecisionReason(event.target.value)}
+                        />
+                      </label>
+                      <div className="agent-chat-button-row">
+                        <button
+                          type="button"
+                          className="agent-chat-button agent-chat-button--primary"
+                          disabled={busyAction !== null || pendingAction.status !== 'waiting_decision'}
+                          onClick={() => handleDecideAction('approve')}
+                        >
+                          {busyAction === 'approve-action'
+                            ? <LoaderCircle size={15} className="is-spinning" aria-hidden="true" />
+                            : <CheckCircle2 size={15} aria-hidden="true" />}
+                          {busyAction === 'approve-action' ? '正在提交批准…' : '批准并继续执行'}
+                        </button>
+                        <button
+                          type="button"
+                          className="agent-chat-button agent-chat-button--danger"
+                          disabled={busyAction !== null || pendingAction.status !== 'waiting_decision'}
+                          onClick={() => handleDecideAction('deny')}
+                        >
+                          {busyAction === 'deny-action'
+                            ? <LoaderCircle size={15} className="is-spinning" aria-hidden="true" />
+                            : <CircleStop size={15} aria-hidden="true" />}
+                          {busyAction === 'deny-action' ? '正在提交拒绝…' : '拒绝执行'}
+                        </button>
+                      </div>
+                      <p className="agent-chat-help">
+                        审批绑定当前 Action 的精确版本和 SHA-256 摘要；批准仅恢复 Run，实际执行结果以服务端后续事件为准。
+                      </p>
+                    </div>
+                  )}
+                </section>
               )}
               {run?.status === 'waiting_input' && !pendingMessage && (
                 <div className="agent-chat-inline-notice" role="status">
@@ -1530,7 +1799,12 @@ export function AgentTestPage({
               aria-label="发送 Agent 任务"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (!userMessage.trim() || busyAction !== null || isWaitingForInput) return
+                if (
+                  !userMessage.trim() ||
+                  busyAction !== null ||
+                  isWaitingForInput ||
+                  isWaitingForDecision
+                ) return
                 handleCreateRun()
               }}
             >
@@ -1539,8 +1813,12 @@ export function AgentTestPage({
                 id="agent-test-composer"
                 rows={3}
                 value={userMessage}
-                disabled={busyAction !== null || Boolean(isWaitingForInput)}
-                placeholder={isWaitingForInput ? '请先完成上方追问，再继续运行。' : '给 Agent 发送消息…'}
+                disabled={busyAction !== null || Boolean(isWaitingForInput) || isWaitingForDecision}
+                placeholder={isWaitingForInput
+                  ? '请先完成上方追问，再继续运行。'
+                  : isWaitingForDecision
+                    ? '请先批准或拒绝上方待执行操作。'
+                    : '给 Agent 发送消息…'}
                 onChange={(event) => setUserMessage(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -1559,7 +1837,12 @@ export function AgentTestPage({
                 <button
                   type="submit"
                   className="agent-chat-send-button"
-                  disabled={busyAction !== null || !userMessage.trim() || Boolean(isWaitingForInput)}
+                  disabled={
+                    busyAction !== null ||
+                    !userMessage.trim() ||
+                    Boolean(isWaitingForInput) ||
+                    isWaitingForDecision
+                  }
                   aria-label={busyAction === 'create-run' ? '正在创建 Run' : run ? '再次运行' : '开始运行'}
                   title={run ? '再次运行' : '开始运行'}
                 >
@@ -1693,6 +1976,19 @@ export function AgentTestPage({
                           <div><dt>mode</dt><dd>{run.effective_mode ?? run.mode ?? 'ask_me'}</dd></div>
                         </dl>
                       </section>
+
+                      {pendingAction && (
+                        <section className="agent-chat-inspector__section">
+                          <div className="agent-chat-inspector__section-head">
+                            <div><span className="agent-chat-section-kicker">ACTION</span><h3>当前审批状态</h3></div>
+                            <span className="agent-chat-inspector__hint">服务端持久化快照</span>
+                          </div>
+                          <div className="agent-chat-readout"><span>Tool</span><code>{pendingAction.tool_name}@{pendingAction.tool_version}</code></div>
+                          <div className="agent-chat-readout"><span>Action / 风险</span><code>{pendingAction.action_id} · R{pendingAction.risk_level}</code></div>
+                          <div className="agent-chat-readout"><span>版本 / 状态</span><code>v{pendingAction.action_version} · {pendingAction.status}</code></div>
+                          <details className="agent-chat-disclosure"><summary><span>Action 安全摘要</span><span>JSON</span></summary><pre>{formatJson(pendingAction)}</pre></details>
+                        </section>
+                      )}
 
                       <section className="agent-chat-inspector__section">
                         <div className="agent-chat-inspector__section-head"><div><span className="agent-chat-section-kicker">BUDGET</span><h3>运行用量</h3></div><span className="agent-chat-inspector__hint">服务端快照</span></div>

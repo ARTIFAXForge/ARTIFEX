@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
+import re
 
 from sqlalchemy import and_, case, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,8 @@ from artifex.storage.postgres.workspace_scope import get_workspace_scope
 _LOCK_JOB_ID = text(
     "SELECT pg_advisory_xact_lock(hashtextextended('job-id:' || :job_id, 0))"
 )
+_JOB_SEARCH_TERM = re.compile(r"[a-z0-9][a-z0-9.+#_-]*|[\u3400-\u9fff]+", re.I)
+_MAX_JOB_SEARCH_TERMS = 8
 
 
 def _display_published_at_expression():
@@ -320,14 +323,32 @@ class JobRepository:
             )
         if job_ids:
             filters.append(Job.job_id.in_(job_ids))
+        name_terms: tuple[str, ...] = ()
         if normalized_name_query is not None:
-            pattern = f"%{_escape_like(normalized_name_query)}%"
+            name_terms = _job_search_terms(normalized_name_query)
+
+            def matches_name(column):
+                predicates = [
+                    column.ilike(
+                        f"%{_escape_like(normalized_name_query)}%",
+                        escape="\\",
+                    ),
+                    column.op("%")(
+                        normalized_name_query,
+                    ),
+                    *(
+                        column.ilike(f"%{_escape_like(term)}%", escape="\\")
+                        for term in name_terms
+                    ),
+                ]
+                return or_(*predicates)
+
             name_matches = (
                 select(Job.job_id.label("job_id"))
-                .where(Job.normalized_name.ilike(pattern, escape="\\"))
+                .where(matches_name(Job.normalized_name))
                 .union(
                     select(JobVersion.job_id.label("job_id")).where(
-                        JobVersion.job_name.ilike(pattern, escape="\\")
+                        matches_name(JobVersion.job_name)
                     )
                 )
                 .cte("job_name_matches")
@@ -371,6 +392,31 @@ class JobRepository:
                 else_=2,
             )
             ordering.insert(0, name_rank)
+            if name_terms:
+                matched_term_count = sum(
+                    case(
+                        (
+                            or_(
+                                Job.normalized_name.ilike(
+                                    f"%{_escape_like(term)}%",
+                                    escape="\\",
+                                ),
+                                JobVersion.job_name.ilike(
+                                    f"%{_escape_like(term)}%",
+                                    escape="\\",
+                                ),
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                    for term in name_terms
+                )
+                ordering.insert(1, matched_term_count.desc())
+            ordering.insert(
+                2 if name_terms else 1,
+                func.similarity(Job.normalized_name, normalized_name_query).desc(),
+            )
         statement = (
             select(
                 Job.job_id.label("job_id"),
@@ -823,6 +869,27 @@ class JobRepository:
 
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _job_search_terms(query: str) -> tuple[str, ...]:
+    """Bound literal keyword and CJK-bigram recall to indexed predicates."""
+
+    terms: dict[str, None] = {}
+    for match in _JOB_SEARCH_TERM.finditer(query):
+        value = match.group(0)
+        if len(value) < 2:
+            continue
+        terms.setdefault(value, None)
+        if len(terms) >= _MAX_JOB_SEARCH_TERMS:
+            break
+        if re.fullmatch(r"[\u3400-\u9fff]{3,}", value):
+            for index in range(len(value) - 1):
+                terms.setdefault(value[index : index + 2], None)
+                if len(terms) >= _MAX_JOB_SEARCH_TERMS:
+                    break
+        if len(terms) >= _MAX_JOB_SEARCH_TERMS:
+            break
+    return tuple(terms)
 
 
 __all__ = [

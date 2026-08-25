@@ -86,6 +86,7 @@ class ResumeRepository:
         *,
         page: int,
         page_size: int,
+        resume_id: str | None = None,
         keyword: str | None = None,
         status: ResumeParseStatus | None = None,
     ) -> tuple[list[ResumeSummaryRow], int]:
@@ -97,12 +98,17 @@ class ResumeRepository:
             .scalar_subquery()
         )
         filters = [Resume.deleted_at.is_(None), latest_status.is_not(None)]
+        if resume_id is not None:
+            filters.append(Resume.resume_id == resume_id)
         if keyword:
-            pattern = f"%{keyword}%"
+            escaped = (
+                keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            pattern = f"%{escaped}%"
             filters.append(
                 or_(
-                    Resume.resume_id.ilike(pattern),
-                    Resume.original_file_name.ilike(pattern),
+                    Resume.resume_id.ilike(pattern, escape="\\"),
+                    Resume.original_file_name.ilike(pattern, escape="\\"),
                 )
             )
         if status is not None:

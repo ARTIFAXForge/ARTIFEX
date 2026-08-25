@@ -44,7 +44,7 @@ def _action(tool: str, arguments: dict[str, object], *, workspace: str = "ws_a")
 def test_granted_read_is_allowed_and_audited() -> None:
     audit = InMemoryAuditSink()
     gateway = SafetyGateway(manifests=default_manifests(), audit=audit)
-    result = asyncio.run(gateway.evaluate_action(_action("jobs.search", {"keyword": "后端工程师"}), _capability("jobs.search", risk=RiskLevel.R0)))
+    result = asyncio.run(gateway.evaluate_action(_action("jobs.search", {"keyword": "后端工程师"}), _capability("jobs.search", risk=RiskLevel.R1)))
     assert result.decision is SafetyDecision.ALLOW
     assert audit.events[0].policy_decision == "allow"
 
@@ -63,7 +63,7 @@ def test_normal_read_allows_and_executes_handler() -> None:
     result = asyncio.run(
         executor.execute(
             _action("jobs.search", {"keyword": "后端工程师", "limit": 5}),
-            _capability("jobs.search", risk=RiskLevel.R0),
+            _capability("jobs.search", risk=RiskLevel.R1),
         )
     )
     assert result == {"status": "ok"}
@@ -107,14 +107,14 @@ def test_pii_egress_is_denied_before_provider_handler() -> None:
     assert called is False
 
 
-def test_r3_requires_exact_approval_and_changed_arguments_invalidate_it() -> None:
+def test_bounded_r2_write_requires_exact_approval_and_changed_arguments_invalidate_it() -> None:
     approvals = InMemoryApprovalStore()
     gateway = SafetyGateway(manifests=default_manifests(), approvals=approvals)
     capability = _capability("job_postings.import")
     action = _action("job_postings.import", {"records": ["a"]}).model_copy(update={"preview_hash": "preview-1"})
     pending = asyncio.run(gateway.evaluate_action(action, capability))
     assert pending.decision is SafetyDecision.ASK_USER
-    binding = ApprovalBinding.for_action(approval_id="approval-1", tool_name=action.tool_name, arguments=action.arguments, target_resource=action.target_resource, risk_level=RiskLevel.R3, scope="ws_a", preview_hash="preview-1")
+    binding = ApprovalBinding.for_action(approval_id="approval-1", tool_name=action.tool_name, arguments=action.arguments, target_resource=action.target_resource, risk_level=RiskLevel.R2, scope="ws_a", preview_hash="preview-1")
     approvals.add(binding)
     approved = asyncio.run(gateway.evaluate_action(action, capability, approval=binding))
     assert approved.decision is SafetyDecision.ALLOW
@@ -122,7 +122,7 @@ def test_r3_requires_exact_approval_and_changed_arguments_invalidate_it() -> Non
     assert changed.decision is SafetyDecision.ASK_USER
 
 
-def test_r3_write_does_not_execute_before_approval() -> None:
+def test_r2_write_does_not_execute_before_approval() -> None:
     called = False
 
     async def handler(_arguments: dict[str, object]) -> dict[str, object]:
@@ -145,7 +145,7 @@ def test_r3_write_does_not_execute_before_approval() -> None:
 
 def test_repeat_and_workspace_scope_are_fail_closed() -> None:
     gateway = SafetyGateway(manifests=default_manifests())
-    capability = _capability("jobs.search", risk=RiskLevel.R0)
+    capability = _capability("jobs.search", risk=RiskLevel.R1)
     action = _action("jobs.search", {"keyword": "后端工程师", "limit": 5})
     assert asyncio.run(gateway.evaluate_action(action, capability)).decision is SafetyDecision.ALLOW
     repeated = asyncio.run(gateway.evaluate_action(action.model_copy(update={"action_id": "new-call-id"}), capability))
@@ -173,6 +173,29 @@ def test_action_fingerprint_includes_workspace() -> None:
     from artifex.agent.security import action_fingerprint
 
     assert action_fingerprint("jobs.search", {"limit": 5}, workspace_id="ws_a") != action_fingerprint("jobs.search", {"limit": 5}, workspace_id="ws_b")
+
+
+def test_bounded_import_stays_r2_but_excessive_batch_is_denied() -> None:
+    gateway = SafetyGateway(manifests=default_manifests())
+    capability = _capability("job_postings.import", risk=RiskLevel.R2)
+
+    allowed_shape = asyncio.run(
+        gateway.evaluate_action(
+            _action("job_postings.import", {"items": ["a", "b"]}),
+            capability,
+        )
+    )
+    assert allowed_shape.risk_level is RiskLevel.R2
+    assert allowed_shape.decision is SafetyDecision.ASK_USER
+
+    excessive = asyncio.run(
+        gateway.evaluate_action(
+            _action("job_postings.import", {"items": ["a"] * 21}),
+            capability,
+        )
+    )
+    assert excessive.risk_level is RiskLevel.R3
+    assert excessive.reason_code == "AGENT_RISK_LEVEL_DENIED"
 
 
 def test_post_condition_rejects_cross_workspace_and_excessive_writes() -> None:

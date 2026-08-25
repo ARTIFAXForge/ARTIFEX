@@ -71,6 +71,17 @@ def test_job_search_input_requires_bounded_indexed_predicate() -> None:
         SearchJobsToolInput(name_query="AI", limit=21)
 
 
+def test_job_search_schema_explains_fuzzy_keywords_and_requires_search_filter() -> None:
+    schema = SearchJobsToolInput.model_json_schema()
+    properties = schema["properties"]
+
+    assert "anyOf" in schema
+    assert {"required": ["name_query"]} in schema["anyOf"]
+    assert "模糊关键词" in properties["name_query"]["description"]
+    assert "不要猜测" in properties["levels"]["description"]
+    assert "Python" in str(properties["skill_names"]["examples"])
+
+
 def test_job_search_executes_without_decision_and_returns_safe_projection() -> None:
     tool = RegisteredTool(
         spec=JOB_SEARCH_TOOL.spec,

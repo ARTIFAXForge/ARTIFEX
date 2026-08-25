@@ -7,6 +7,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -427,6 +428,29 @@ def test_repository_lists_filtered_page_and_total() -> None:
     assert "data_sources.source_type" in str(count_query)
     assert page_query._offset_clause.value == 1
     assert page_query._limit_clause.value == 1
+
+
+def test_repository_data_source_name_search_escapes_literal_wildcards() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = []
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    items, total = asyncio.run(
+        DataSourceRepository(session).list(
+            page=1,
+            page_size=5,
+            keyword="校园%_",
+        )
+    )
+
+    assert items == []
+    assert total == 0
+    statement = session.scalars.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert "data_sources.name ILIKE" in str(compiled)
+    assert "%校园\\%\\_%" in {str(value) for value in compiled.params.values()}
 
 
 def test_list_endpoint_returns_contract_pagination() -> None:

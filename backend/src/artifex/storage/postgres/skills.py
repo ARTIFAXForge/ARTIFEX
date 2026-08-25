@@ -62,10 +62,23 @@ class SkillRepository:
         conditions = []
         if keyword:
             pattern = f"%{keyword}%"
+            matching_alias = (
+                select(SkillAlias.alias_id)
+                .where(
+                    SkillAlias.skill_id == Skill.skill_id,
+                    SkillAlias.workspace_id == Skill.workspace_id,
+                    or_(
+                        SkillAlias.alias.ilike(pattern),
+                        SkillAlias.normalized_alias.ilike(pattern),
+                    ),
+                )
+                .exists()
+            )
             conditions.append(
                 or_(
                     Skill.name.ilike(pattern),
                     Skill.normalized_name.ilike(pattern),
+                    matching_alias,
                 )
             )
         if category:

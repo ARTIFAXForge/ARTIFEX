@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel
 
 from artifex.llm import (
     LLMUsageAccumulator,
+    LLMToolCall,
+    LLMToolDefinition,
     StructuredLLMResult,
     TextLLMResult,
 )
@@ -53,6 +55,11 @@ class FakeStructuredLLMRuntime:
         retries: int = 0,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
+        tools: Sequence[LLMToolDefinition] = (),
+        tool_choice: Literal["auto", "required"] | None = None,
+        tool_call_adapter: (
+            Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
+        ) = None,
     ) -> StructuredLLMResult[TModel]:
         self.calls.append(
             {
@@ -62,6 +69,9 @@ class FakeStructuredLLMRuntime:
                 "validation_context": validation_context,
                 "retries": retries,
                 "model_settings": dict(model_settings or {}),
+                "tools": tuple(tools),
+                "tool_choice": tool_choice,
+                "tool_call_adapter": tool_call_adapter,
             }
         )
         accumulator = usage or LLMUsageAccumulator()

@@ -39,6 +39,7 @@ from artifex.agent import (
 )
 from artifex.llm import LLMUsage
 from artifex.agent.permissions import ToolAdmissionService
+from artifex.agent.progress import AgentProgressPayload
 from artifex.agent.contracts import (
     AgentDecisionResume,
     AgentInputQuestion,
@@ -179,6 +180,7 @@ class RecordingProgressSink:
         payload,
         node: str | None = None,
     ) -> None:
+        AgentProgressPayload.model_validate(dict(payload))
         self.events.append((event_type, dict(payload), node))
 
 
@@ -216,7 +218,13 @@ def test_query_graph_emits_safe_progress_and_tool_events() -> None:
         assert "arguments" not in called
         assert "key" not in called
         assert len(progress.events[2][1]["output_digest"]) == 64
-        assert progress.events[-1][1]["summary"] == "正在整理最终结果"
+        assert [event[1]["summary"] for event in progress.events] == [
+            "正在理解你的问题并准备回复",
+            "正在执行 analysis.read@1 对应的操作",
+            "analysis.read已完成",
+            "analysis.read已完成，正在确认下一步处理方式",
+            "正在整理已获得的信息并生成回复",
+        ]
 
     asyncio.run(run())
 
@@ -557,12 +565,16 @@ def test_durable_action_interrupt_resumes_exact_decision_without_replanning() ->
         assert resumed["pending_action"] is None
         assert len(port.executions) == 1
         assert len(planner.requests) == 2
-        assert planner.requests[1].observations[-1].status is ObservationStatus.SUCCEEDED
+        assert (
+            planner.requests[1].observations[-1].status is ObservationStatus.SUCCEEDED
+        )
 
     asyncio.run(run())
 
 
-def test_durable_decision_resume_does_not_duplicate_pending_authorization_write() -> None:
+def test_durable_decision_resume_does_not_duplicate_pending_authorization_write() -> (
+    None
+):
     class PendingAuthorizationSaver(InMemorySaver):
         inject_authorization_write = False
 
