@@ -19,6 +19,8 @@ __pycache__/
 dist/
 build/
 /outputs/
+# 本地生成产物可能包含简历等个人信息，禁止进入版本库。
+/output/
 /backend/backups/
 node_modules/
 .idea/
