@@ -388,7 +388,7 @@ def test_job_quality_evaluator_marks_generated_findings_without_evidence() -> No
                 extraction_assessment,
             ]
         ),
-        _settings(),
+        _llm_profile(),
     )
 
     outcome = asyncio.run(

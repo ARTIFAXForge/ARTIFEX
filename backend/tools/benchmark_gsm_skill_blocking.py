@@ -287,7 +287,6 @@ def main() -> int:
     pairs = full_pairs(len(terms))
     print(f"[gsm] 全量 pair 生成完成: skills={len(terms)}, pairs={len(pairs)}", flush=True)
     features = build_features(terms, pairs)
-    pair_index = {pair_key(terms[p.left], terms[p.right]): i for i, p in enumerate(pairs)}
 
     train_terms = unique_terms(train_rows)
     train_pairs = full_pairs(len(train_terms))
