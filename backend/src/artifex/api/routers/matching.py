@@ -90,6 +90,9 @@ def _to_match_detail(result: MatchDetailResult) -> MatchDetail:
         error_message=result.error_message,
         created_at=result.created_at,
         updated_at=result.updated_at,
+        evidence_report=result.evidence_report,
+        interview_recommendation=result.interview_recommendation,
+        eligibility_status=result.eligibility_status,
     )
 
 
@@ -133,13 +136,15 @@ async def list_matches(
         )
         for item in result.items
     ]
-    return api_success({
-        "items": [item.model_dump(mode="json") for item in items],
-        "page": result.page,
-        "page_size": result.page_size,
-        "total": result.total,
-        "has_next": (result.page * result.page_size) < result.total,
-    })
+    return api_success(
+        {
+            "items": [item.model_dump(mode="json") for item in items],
+            "page": result.page,
+            "page_size": result.page_size,
+            "total": result.total,
+            "has_next": (result.page * result.page_size) < result.total,
+        }
+    )
 
 
 @router.post(
@@ -204,8 +209,7 @@ async def create_match(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=api_error(
                 "CANDIDATE_SKILL_NOT_FOUND",
-                "以下候选技能无法在当前技能库中解析: "
-                + ", ".join(error.skill_names),
+                "以下候选技能无法在当前技能库中解析: " + ", ".join(error.skill_names),
             ),
         )
     except DuplicateCandidateSkillError as error:

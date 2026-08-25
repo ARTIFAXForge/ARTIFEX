@@ -19,6 +19,13 @@ from artifex.models.resume import (
     ResumeSkillRelation,
 )
 from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.models.enums import ReviewStatus
+from artifex.models.matching_evidence import (
+    CandidateCapabilityClaim,
+    CandidateEvidenceBuildRun,
+    CandidateExperienceEpisode,
+)
+from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.resume_skill import (
     ResumeSkillCatalogEntry,
     ResumeSkillRelationEntry,
@@ -58,6 +65,19 @@ class ResumeRepository:
     def add_run_skills(self, skills: list[ResumeRunSkill]) -> None:
         self._session.add_all(skills)
 
+    async def add_candidate_evidence(
+        self,
+        run: CandidateEvidenceBuildRun,
+        episodes: list[CandidateExperienceEpisode],
+        claims: list[CandidateCapabilityClaim],
+    ) -> None:
+        self._session.add(run)
+        await self._session.flush()
+        self._session.add_all(episodes)
+        if episodes:
+            await self._session.flush()
+        self._session.add_all(claims)
+
     async def flush(self) -> None:
         await self._session.flush()
 
@@ -96,8 +116,7 @@ class ResumeRepository:
             select(func.count()).select_from(statement.subquery())
         )
         result = await self._session.execute(
-            statement
-            .order_by(Resume.updated_at.desc(), Resume.resume_id.desc())
+            statement.order_by(Resume.updated_at.desc(), Resume.resume_id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -123,9 +142,7 @@ class ResumeRepository:
 
     async def get_for_update(self, resume_id: str) -> Resume | None:
         return await self._session.scalar(
-            select(Resume)
-            .where(Resume.resume_id == resume_id)
-            .with_for_update()
+            select(Resume).where(Resume.resume_id == resume_id).with_for_update()
         )
 
     async def get_latest_run(
@@ -196,6 +213,42 @@ class ResumeRepository:
             .order_by(ResumeRunSkill.source_skill_index)
         )
         return list(values)
+
+    async def resolve_canonical_skills(
+        self, normalized_names: list[str]
+    ) -> dict[str, Skill]:
+        if not normalized_names:
+            return {}
+        active = Skill.status != ReviewStatus.ARCHIVED.value
+        canonical = (
+            await self._session.scalars(
+                select(Skill).where(Skill.normalized_name.in_(normalized_names), active)
+            )
+        ).all()
+        resolved = {skill.normalized_name: skill for skill in canonical}
+        aliases = (
+            await self._session.execute(
+                select(SkillAlias.normalized_alias, Skill)
+                .join(Skill, Skill.skill_id == SkillAlias.skill_id)
+                .where(SkillAlias.normalized_alias.in_(normalized_names), active)
+            )
+        ).all()
+        for normalized_alias, skill in aliases:
+            resolved.setdefault(normalized_alias, skill)
+        return resolved
+
+    async def get_candidate_evidence_run(
+        self,
+        parse_run_id: str,
+        *,
+        builder_version: str,
+    ) -> CandidateEvidenceBuildRun | None:
+        return await self._session.scalar(
+            select(CandidateEvidenceBuildRun).where(
+                CandidateEvidenceBuildRun.resume_parse_run_id == parse_run_id,
+                CandidateEvidenceBuildRun.builder_version == builder_version,
+            )
+        )
 
     async def list_mappings(
         self, resume_skill_ids: list[str]
@@ -309,9 +362,7 @@ class ResumeRepository:
             select(ResumeSkill).where(lookup).with_for_update()
         )
         if skill is None:
-            raise RuntimeError(
-                "自动创建简历技能后无法读取技能记录: " f"{normalized_name}"
-            )
+            raise RuntimeError(f"自动创建简历技能后无法读取技能记录: {normalized_name}")
         return skill
 
     async def hard_delete(self, resume: Resume) -> None:
@@ -331,8 +382,7 @@ class ResumeRepository:
                     or_(
                         ResumeParseRun.status == ResumeParseStatus.PENDING.value,
                         and_(
-                            ResumeParseRun.status
-                            == ResumeParseStatus.RUNNING.value,
+                            ResumeParseRun.status == ResumeParseStatus.RUNNING.value,
                             or_(
                                 ResumeParseRun.locked_until.is_(None),
                                 ResumeParseRun.locked_until <= now,

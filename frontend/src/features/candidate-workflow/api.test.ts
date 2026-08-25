@@ -83,6 +83,22 @@ describe('candidate workflow API', () => {
         advantage_skills: [],
         status: 'succeeded',
         error_message: null,
+        interview_recommendation: 'conditional_review',
+        eligibility_status: 'unknown',
+        evidence_report: {
+          algorithm_version: 'evidence-grounded/2.0.0',
+          recommendation: 'conditional_review',
+          eligibility: 'unknown',
+          assessments: [{
+            requirement_id: 'requirement_000000000000000000000001',
+            category: 'responsibility',
+            statement: '实现异步任务重试与恢复',
+            verdict: 'transferable',
+            transfer_reason: '真实项目使用 PostgreSQL Worker 实现相同恢复机制',
+            evidence_segment_ids: ['seg_0123456789abcdef'],
+          }],
+          interview_questions: ['是否实际操作过目标岗位使用的 Celery？'],
+        },
         created_at: '2026-08-22T00:00:00Z',
         updated_at: '2026-08-22T00:00:00Z',
       })
@@ -98,6 +114,12 @@ describe('candidate workflow API', () => {
       include_learning_path: false,
     })
     assert.deepEqual(result.missing_skills[0]?.job_evidence_ids, [])
+    assert.equal(result.interview_recommendation, 'conditional_review')
+    assert.equal(result.eligibility_status, 'unknown')
+    assert.equal(result.evidence_report?.assessments[0]?.verdict, 'transferable')
+    assert.deepEqual(result.evidence_report?.assessments[0]?.evidence_segment_ids, [
+      'seg_0123456789abcdef',
+    ])
   })
 
   it('uses the bodyless resume archive and unarchive routes', async () => {

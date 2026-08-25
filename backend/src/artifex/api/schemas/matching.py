@@ -10,6 +10,7 @@ from pydantic import (
 
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.matching.evidence_engine import EvidenceMatchReport
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
     MatchLevel,
@@ -17,6 +18,7 @@ from artifex.models.matching import (
     RecommendationPriority,
     SkillMatchType,
 )
+from artifex.models.matching_evidence import EligibilityVerdict, InterviewRecommendation
 
 
 class _StrictResponseModel(BaseModel):
@@ -24,7 +26,6 @@ class _StrictResponseModel(BaseModel):
 
 
 class MatchedSkill(_StrictResponseModel):
-
     skill_id: str
     skill_name: str
     candidate_evidence: str
@@ -34,7 +35,6 @@ class MatchedSkill(_StrictResponseModel):
 
 
 class MissingSkill(_StrictResponseModel):
-
     skill_id: str
     skill_name: str
     importance: float = Field(ge=0, le=1)
@@ -42,7 +42,6 @@ class MissingSkill(_StrictResponseModel):
 
 
 class AdvantageSkill(_StrictResponseModel):
-
     skill_id: str
     skill_name: str
     reason: str
@@ -70,6 +69,9 @@ class MatchDetail(_StrictResponseModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    evidence_report: EvidenceMatchReport | None = None
+    interview_recommendation: InterviewRecommendation | None = None
+    eligibility_status: EligibilityVerdict | None = None
 
 
 class MatchListItem(_StrictResponseModel):
@@ -170,7 +172,6 @@ class RecommendationResponse(BaseModel):
 
 
 class LearningResource(_StrictResponseModel):
-
     title: str
     url: str | None = None
     type: str | None = None

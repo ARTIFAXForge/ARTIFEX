@@ -20,6 +20,12 @@ from pydantic import (
 
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection
 from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.extraction.candidate_evidence import (
+    CapabilityClaimDraft,
+    CandidateEvidenceProfile,
+    ExperienceEpisodeDraft,
+    build_candidate_evidence_profile,
+)
 from artifex.llm import GRAPH_VERSION, RUNTIME_VERSION, StructuredLLMRuntime
 from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.resume_extraction import (
@@ -38,7 +44,7 @@ from artifex.ontology.resume_skill import (
 
 
 RESUME_SCHEMA_VERSION = "1.0.0"
-RESUME_EXTRACTOR_VERSION = "llm-resume-skill-discovery/2.2.0"
+RESUME_EXTRACTOR_VERSION = "llm-resume-experience-evidence/3.0.0"
 Confidence = Annotated[float, Field(ge=0, le=1)]
 EvidenceSegmentId = Annotated[str, StringConstraints(pattern=r"^seg_[a-f0-9]{16}$")]
 MentionStatus = Literal[
@@ -117,6 +123,8 @@ class ResumeLLMExtractionResult(_StrictModel):
     education: list[dict[str, Any]]
     work_experiences: list[dict[str, Any]]
     project_experiences: list[dict[str, Any]]
+    experience_episodes: list[ExperienceEpisodeDraft] = Field(default_factory=list)
+    capability_claims: list[CapabilityClaimDraft] = Field(default_factory=list)
     skill_decisions: list[ResumeSkillDecision]
     discovered_skills: list[ResumeDiscoveredSkill]
     warnings: list[Annotated[str, StringConstraints(min_length=1)]]
@@ -143,6 +151,17 @@ class ResumeLLMExtractionResult(_StrictModel):
         }
         if candidate_names.intersection(normalized_discovered):
             raise ValueError("discovered_skills 不能重复已有候选技能")
+        episode_by_key = {
+            episode.episode_key: episode for episode in self.experience_episodes
+        }
+        if len(episode_by_key) != len(self.experience_episodes):
+            raise ValueError("experience_episodes 不能包含重复 episode_key")
+        for claim in self.capability_claims:
+            episode = episode_by_key.get(claim.episode_key)
+            if episode is None:
+                raise ValueError("capability_claims 必须引用实际存在的经历")
+            if not set(claim.evidence_segment_ids) <= set(episode.evidence_segment_ids):
+                raise ValueError("能力声明不能引用所属经历之外的证据")
         return self
 
 
@@ -176,6 +195,7 @@ class ResumeExtractionResult(_StrictModel):
     work_experience_years: Annotated[float, Field(ge=0)]
     work_experiences: list[dict[str, Any]]
     project_experiences: list[dict[str, Any]]
+    evidence_profile: CandidateEvidenceProfile | None = None
     skills: list[ResumeExtractedSkill]
     overall_confidence: Confidence
     warnings: list[Annotated[str, StringConstraints(min_length=1)]]
@@ -289,6 +309,19 @@ class ResumeExtractor:
                 segment.segment_id: segment.section
                 for segment in cleaning_result.segments
             },
+        )
+        result = result.model_copy(
+            update={
+                "evidence_profile": build_candidate_evidence_profile(
+                    parse_run_id=cleaning_result.content_hash,
+                    cleaning_result=cleaning_result.model_dump(mode="json"),
+                    work_experiences=run.output.work_experiences,
+                    project_experiences=run.output.project_experiences,
+                    skills=[skill.model_dump(mode="json") for skill in result.skills],
+                    episode_drafts=run.output.experience_episodes,
+                    claim_drafts=run.output.capability_claims,
+                )
+            }
         )
         return ResumeExtractionOutcome(
             result=result,

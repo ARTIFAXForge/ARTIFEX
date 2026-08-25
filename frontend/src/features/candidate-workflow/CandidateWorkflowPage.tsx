@@ -63,12 +63,15 @@ import type {
   CandidateSkillInput,
   CreateLearningPathInput,
   CreateRecommendationInput,
+  EvidenceMatchReport,
+  InterviewRecommendation,
   LearningPath,
   MatchDetail,
   MatchLevel,
   MatchListItem,
   MatchStatus,
   Recommendation,
+  RequirementAssessment,
   ResumeDetail,
   ResumeParseStatus,
   ResumeSummary,
@@ -733,6 +736,7 @@ function ResumeDetailCanvas({
       <section className="cw-data-section"><div className="cw-section-title"><div><span>技能与证据</span><h2>解析技能表</h2></div><small>点击一行查看右侧证据</small></div>
         {skills.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>技能</th><th>分类</th><th>水平</th><th>经验</th><th>解析状态</th><th>置信度</th></tr></thead><tbody>{skills.map((skill) => { const key = skill.resume_skill_id ?? skill.skill_name; return <tr key={key} className={selectedSkillId === key ? 'is-selected' : undefined} onClick={() => onSelectSkill(key)}><td><button type="button" onClick={() => onSelectSkill(key)}><strong>{skill.skill_name}</strong><small>{skill.resume_skill_id ?? '未返回技能编号'}</small></button></td><td>{skill.category ?? '未分类'}</td><td>{skill.level ?? '未提供'}</td><td>{formatMonths(skill.experience_months)}</td><td><span className={`cw-resolution cw-resolution--${skill.resolution_status}`}>{skill.resolution_status}</span></td><td><strong>{formatScore(skill.confidence)}</strong></td></tr>})}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={detail.parse_status === 'succeeded' ? '没有提取到技能' : '等待解析结果'} description={detail.parse_status === 'succeeded' ? '服务端已完成解析，但没有返回技能条目。' : '解析完成后，服务端技能条目会显示在这里。'} />}
       </section>
+      {profile?.evidence_profile?.episodes.length ? <section className="cw-data-section"><div className="cw-section-title"><div><span>项目、实习与工作经历</span><h2>真实交付经历与能力声明</h2></div><small>{profile.evidence_profile.capability_claims.length} 条证据支持的能力声明</small></div><div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>经历</th><th>个人动作与责任</th><th>技术使用方式</th><th>证据片段</th></tr></thead><tbody>{profile.evidence_profile.episodes.map((episode) => <tr key={episode.episode_id}><td><strong>{episode.title}</strong><small>{episode.episode_type} · {episode.ownership}</small></td><td>{episode.actions.length ? episode.actions.join('；') : '材料未明确说明个人动作'}</td><td>{episode.technology_usage.length ? episode.technology_usage.map((item) => `${item.technology}（${item.usage_mode}）`).join('；') : '未识别到可核实的技术使用方式'}</td><td><div className="cw-id-list">{episode.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div></td></tr>)}</tbody></table></div></section> : null}
       <footer className="cw-detail-actions"><span>文件管理操作直接调用服务端，不在浏览器内伪造状态。</span><div><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button><Button variant="danger" disabled={!canManageResumes || mutation !== null} onClick={onRequestDelete}><Trash2 size={14} />删除</Button></div></footer>
     </div>
   )
@@ -754,7 +758,7 @@ function ResumeInspector({ detail, selectedSkill, tab, disposition, mutation, ca
   return (
     <><InspectorHeader eyebrow={shortId(detail.resume_id)} title={selectedSkill?.skill_name ?? detail.file_name} /><SegmentedTabs value={tab} onChange={onTabChange} label="简历检查器" items={[{ value: 'evidence', label: '证据' }, { value: 'structure', label: '结构' }, { value: 'file', label: '文件' }]} /><div className="cw-inspector-scroll">
       {tab === 'evidence' ? selectedSkill ? <><dl className="cw-inspector-facts"><div><dt>解析状态</dt><dd>{selectedSkill.resolution_status}</dd></div><div><dt>解析方法</dt><dd>{selectedSkill.resolution_method ?? '未返回'}</dd></div><div><dt>置信度</dt><dd>{formatScore(selectedSkill.confidence)}</dd></div><div><dt>岗位映射</dt><dd>{selectedSkill.mapped_job_skills.length} 条</dd></div></dl><section className="cw-evidence-block"><span>候选原文证据</span><p>{selectedSkill.evidence_text || '接口没有返回这项技能的证据文本。'}</p></section><section className="cw-evidence-block"><span>证据分段编号</span>{selectedSkill.evidence_segment_ids.length ? <div className="cw-id-list">{selectedSkill.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div> : <p>接口没有返回分段编号。</p>}</section><Notice>详情接口没有返回完整原文分段正文，仅显示技能项自带的 evidence_text。</Notice></> : <EmptyPanel title="没有技能证据" description="这条解析记录暂未返回技能项。" /> : null}
-      {tab === 'structure' ? <><dl className="cw-inspector-facts"><div><dt>Schema</dt><dd>{profile?.schema_version ?? '未返回'}</dd></div><div><dt>教育经历</dt><dd>{profile?.education.length ?? 0} 条</dd></div><div><dt>工作经历</dt><dd>{profile?.work_experiences.length ?? 0} 条</dd></div><div><dt>项目经历</dt><dd>{profile?.project_experiences.length ?? 0} 条</dd></div><div><dt>技能</dt><dd>{profile?.skills.length ?? 0} 条</dd></div></dl><Notice>当前接口返回结构化对象，但不返回字段定位坐标或原文段落列表。</Notice></> : null}
+      {tab === 'structure' ? <><dl className="cw-inspector-facts"><div><dt>Schema</dt><dd>{profile?.schema_version ?? '未返回'}</dd></div><div><dt>教育经历</dt><dd>{profile?.education.length ?? 0} 条</dd></div><div><dt>工作经历</dt><dd>{profile?.work_experiences.length ?? 0} 条</dd></div><div><dt>项目经历</dt><dd>{profile?.project_experiences.length ?? 0} 条</dd></div><div><dt>可核验经历</dt><dd>{profile?.evidence_profile?.episodes.length ?? 0} 条</dd></div><div><dt>能力声明</dt><dd>{profile?.evidence_profile?.capability_claims.length ?? 0} 条</dd></div><div><dt>技能</dt><dd>{profile?.skills.length ?? 0} 条</dd></div></dl><Notice>只展示具备原文证据编号的真实经历；未说明的责任、成果和生产规模保持未知。</Notice></> : null}
       {tab === 'file' ? <><dl className="cw-inspector-facts"><div><dt>文件名</dt><dd>{detail.file_name}</dd></div><div><dt>解析编号</dt><dd><code>{detail.resume_id}</code></dd></div><div><dt>服务状态</dt><dd>{statusLabels[detail.parse_status]}</dd></div><div><dt>归档状态</dt><dd>{disposition === 'unknown' ? '详情接口未返回' : disposition === 'archived' ? '已归档' : '活跃'}</dd></div></dl>{detail.failure ? <Notice tone="danger">{detail.failure.code}：{detail.failure.message}</Notice> : null}{detail.warnings.map((warning, index) => <Notice key={`${warning}-${index}`} tone="warning">{warning}</Notice>)}<div className="cw-inspector-actions"><Button disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />归档</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button></div></> : null}
     </div></>
   )
@@ -907,8 +911,65 @@ function MatchDiagnosisCanvas({ match, job, resume, rows, selectedRowKey, error,
 }) {
   return <div className="cw-detail-canvas"><header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={match.status} /><code>{match.match_id}</code></div><h1>{job?.job_name ?? match.target_job_id}</h1><p>{resume?.file_name ?? match.candidate_name ?? '手动候选技能'} <span aria-hidden="true">→</span> {job?.job_number ?? match.target_job_id}</p></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="primary" disabled={!canAnalyze} onClick={onNew}><Plus size={14} />新建匹配</Button></div></header><WorkspaceTabs value="diagnosis" onChange={onViewChange} />{error ? <Notice tone="warning">部分关联详情读取失败：{errorText(error)}</Notice> : null}
     <section className="cw-match-summary"><div className="cw-score-hero"><span>综合匹配</span><strong>{formatScore(match.overall_score)}</strong><small>{matchLevelLabels[match.match_level]}</small><div><span style={{ width: `${Math.max(0, Math.min(100, match.overall_score * 100))}%` }} /></div></div><div className="cw-dimensions">{Object.entries(match.dimension_scores).map(([key, value]) => <div key={key}><span>{dimensionLabel(key)}</span><strong>{formatScore(value)}</strong><div><span style={{ width: `${Math.max(0, Math.min(100, value * 100))}%` }} /></div></div>)}</div></section>
+    {match.evidence_report ? <EvidenceReviewSection report={match.evidence_report} /> : null}
     <section className="cw-data-section cw-data-section--match"><div className="cw-section-title"><div><span>统一技能视图</span><h2>候选能力与岗位要求</h2></div><div className="cw-legend"><span className="is-match">匹配 {match.matched_skills.length}</span><span className="is-gap">差距 {match.missing_skills.length}</span><span>优势 {match.advantage_skills.length}</span></div></div>{rows.length ? <div className="cw-table-wrap"><table className="cw-data-table cw-match-skill-table"><thead><tr><th>技能</th><th>结论</th><th>候选证据</th><th>岗位证据</th><th>得分</th></tr></thead><tbody>{rows.map((row) => <tr key={row.key} className={`${selectedRowKey === row.key ? 'is-selected ' : ''}is-${row.kind}`} onClick={() => onSelectRow(row.key)}><td><button type="button" onClick={() => onSelectRow(row.key)}><span className={`cw-kind-mark cw-kind-mark--${row.kind}`} /> <strong>{row.name}</strong></button></td><td>{row.conclusion}</td><td><span className="cw-clamp">{row.candidateEvidence}</span></td><td>{row.jobEvidenceIds.length ? `${row.jobEvidenceIds.length} 条编号` : '未返回'}</td><td><strong>{row.score === null ? '暂无' : formatScore(row.score)}</strong></td></tr>)}</tbody></table></div> : <EmptyPanel title="没有技能对照结果" description="服务端返回了匹配记录，但没有返回匹配、差距或优势技能。" />}</section>
   </div>
+}
+
+function recommendationLabel(value: InterviewRecommendation): string {
+  const labels: Record<InterviewRecommendation, string> = {
+    strong_interview_recommendation: '强烈建议面试',
+    interview_recommendation: '建议面试',
+    conditional_review: '建议带着具体问题复核',
+    insufficient_evidence: '材料证据不足',
+    not_recommended: '暂不建议推进',
+    ineligible: '明确不符合硬性要求',
+  }
+  return labels[value]
+}
+
+function assessmentVerdictLabel(value: RequirementAssessment['verdict']): string {
+  const labels: Record<RequirementAssessment['verdict'], string> = {
+    direct: '直接胜任',
+    equivalent: '等价经验',
+    transferable: '可迁移',
+    potential: '存在潜力',
+    mention_only: '仅有提及',
+    no_evidence: '缺少证据',
+    contradicted: '明确矛盾',
+  }
+  return labels[value]
+}
+
+function EvidenceReviewSection({ report }: { report: EvidenceMatchReport }) {
+  const categoryLabels: Record<RequirementAssessment['category'], string> = {
+    mission: '岗位定义',
+    responsibility: '核心职责',
+    scenario: '应用场景',
+    capability: '交付能力',
+    skill: '技术能力',
+    eligibility: '硬性要求',
+  }
+
+  return <section className="cw-data-section cw-data-section--match">
+    <div className="cw-section-title">
+      <div><span>真实经历证据评审</span><h2>{recommendationLabel(report.recommendation)}</h2></div>
+      <div className="cw-legend"><span>{report.assessments.length} 项岗位要求</span><span>{report.eligibility === 'unknown' ? '硬性条件待核实' : report.eligibility === 'fail' ? '硬性条件明确不符合' : '未发现硬性条件冲突'}</span></div>
+    </div>
+    {report.decision_reasons.length ? <Notice>{report.decision_reasons.join('；')}</Notice> : null}
+    {report.job_profile.mission ? <p><strong>岗位定义：</strong>{report.job_profile.mission}</p> : null}
+    <div className="cw-table-wrap"><table className="cw-data-table cw-match-skill-table"><thead><tr><th>要求维度</th><th>岗位要求</th><th>证据裁决</th><th>真实经历与迁移依据</th><th>待核实内容</th></tr></thead><tbody>
+      {report.assessments.map((assessment) => <tr key={assessment.requirement_id} className={['direct', 'equivalent', 'transferable'].includes(assessment.verdict) ? 'is-match' : 'is-gap'}>
+        <td><strong>{categoryLabels[assessment.category]}</strong></td>
+        <td>{assessment.statement}</td>
+        <td>{assessmentVerdictLabel(assessment.verdict)}</td>
+        <td>{assessment.proven_facts.length ? assessment.proven_facts.join('；') : '当前材料未提供可核验经历'}{assessment.transfer_reason ? <small> {assessment.transfer_reason}</small> : null}{assessment.evidence_segment_ids.length ? <div className="cw-id-list">{assessment.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div> : null}</td>
+        <td>{assessment.unknowns.length ? assessment.unknowns.join('；') : assessment.missing_aspects.length ? assessment.missing_aspects.join('；') : '未发现明确缺口'}</td>
+      </tr>)}
+    </tbody></table></div>
+    {report.interview_questions.length ? <div><h3>建议面试追问</h3><ol>{report.interview_questions.map((question) => <li key={question}>{question}</li>)}</ol></div> : null}
+    {report.warnings.map((warning) => <Notice key={warning} tone="warning">{warning}</Notice>)}
+  </section>
 }
 
 function dimensionLabel(key: string): string {
@@ -928,7 +989,7 @@ function MatchInspector({ match, job, resume, row, tab, onTabChange, onOpenResum
   if (!match) return <><InspectorHeader eyebrow="检查器" title="证据链" /><EmptyPanel title="没有选中记录" description="打开一条匹配记录后，这里显示结论证据。" /></>
   return <><InspectorHeader eyebrow={shortId(match.match_id)} title={row?.name ?? '匹配结果'} /><SegmentedTabs value={tab} onChange={onTabChange} label="匹配检查器" items={[{ value: 'evidence', label: '证据链' }, { value: 'outcome', label: '成果' }, { value: 'input', label: '输入' }]} /><div className="cw-inspector-scroll">
     {tab === 'evidence' ? row ? <ol className="cw-evidence-chain"><li><span>01</span><div><strong>结论</strong><p>{row.conclusion}</p></div></li><li><span>02</span><div><strong>候选证据</strong><p>{row.candidateEvidence}</p></div></li><li><span>03</span><div><strong>岗位证据</strong>{row.jobEvidenceIds.length ? <div className="cw-id-list">{row.jobEvidenceIds.map((id) => <code key={id}>{id}</code>)}</div> : <p>当前运行时没有返回岗位证据编号。</p>}</div></li><li><span>04</span><div><strong>来源运行</strong><p>匹配详情接口没有返回算法运行编号或版本。</p></div></li><li><span>05</span><div><strong>置信度与审核</strong><p>{row.score === null ? '这类结论没有独立得分。' : `技能得分 ${formatScore(row.score)}。`} 接口没有返回人工审核状态。</p></div></li></ol> : <EmptyPanel title="没有技能结论" description="当前匹配没有可检查的技能行。" /> : null}
-    {tab === 'outcome' ? <><dl className="cw-inspector-facts"><div><dt>综合得分</dt><dd>{formatScore(match.overall_score)}</dd></div><div><dt>等级</dt><dd>{matchLevelLabels[match.match_level]}</dd></div><div><dt>命中技能</dt><dd>{match.matched_skills.length}</dd></div><div><dt>差距技能</dt><dd>{match.missing_skills.length}</dd></div><div><dt>优势技能</dt><dd>{match.advantage_skills.length}</dd></div></dl>{match.error_message ? <Notice tone="danger">{match.error_message}</Notice> : null}<Notice>改进建议与学习路径是独立服务端产物，不会在匹配详情中伪装为已经生成。</Notice></> : null}
+    {tab === 'outcome' ? <><dl className="cw-inspector-facts">{match.interview_recommendation ? <div><dt>面试建议</dt><dd>{recommendationLabel(match.interview_recommendation)}</dd></div> : null}<div><dt>核心证据覆盖</dt><dd>{formatScore(match.overall_score)}</dd></div><div><dt>等级</dt><dd>{matchLevelLabels[match.match_level]}</dd></div><div><dt>命中技能</dt><dd>{match.matched_skills.length}</dd></div><div><dt>待核实技能</dt><dd>{match.missing_skills.length}</dd></div><div><dt>优势技能</dt><dd>{match.advantage_skills.length}</dd></div></dl>{match.error_message ? <Notice tone="danger">{match.error_message}</Notice> : null}<Notice>缺少证据表示需要核实，不等同于候选人不会或不符合条件。</Notice></> : null}
     {tab === 'input' ? <><dl className="cw-inspector-facts"><div><dt>岗位</dt><dd>{job?.job_name ?? match.target_job_id}</dd></div><div><dt>岗位版本</dt><dd>{job ? `v${job.version}` : '未读取'}</dd></div><div><dt>候选来源</dt><dd>{match.resume_id ? '解析简历' : '手动技能'}</dd></div><div><dt>候选人</dt><dd>{match.candidate_name ?? '未提供'}</dd></div><div><dt>创建时间</dt><dd>{formatDate(match.created_at)}</dd></div></dl>{match.resume_id ? <Button variant="quiet" disabled={!onOpenResume} onClick={() => onOpenResume?.(match.resume_id as string)}><FileText size={14} />{resume?.file_name ?? '打开候选材料'}</Button> : null}</> : null}
   </div></>
 }

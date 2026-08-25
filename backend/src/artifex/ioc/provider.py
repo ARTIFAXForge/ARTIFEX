@@ -107,6 +107,7 @@ from artifex.ingestion.source_discovery.profiler import SourceProfiler
 from artifex.ingestion.source_discovery.service import SourceDiscoveryService
 from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.matching import MatchingService
+from artifex.matching.evidence_engine import EvidenceMatchingEngine
 from artifex.ontology.audit_service import AuditLogService
 from artifex.ontology.field_service import OccupationFieldService
 from artifex.ontology.graph_service import GraphService
@@ -862,9 +863,14 @@ class AppProvider(Provider):
         job_repository: JobRepository,
         resume_repository: ResumeRepository,
         session: AsyncSession,
+        evidence_engine: EvidenceMatchingEngine,
     ) -> MatchingService:
         return MatchingService(
-            matching_repository, job_repository, resume_repository, session
+            matching_repository,
+            job_repository,
+            resume_repository,
+            session,
+            evidence_engine,
         )
 
     @provide(scope=Scope.REQUEST)
@@ -961,6 +967,17 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> ResumeExtractor:
         return ResumeExtractor(llm_runtime, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_evidence_matching_engine(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
+        ],
+        settings: Settings,
+    ) -> EvidenceMatchingEngine:
+        return EvidenceMatchingEngine(llm_runtime, settings)
 
     @provide(scope=Scope.APP)
     def provide_llm_capacity_limiter(

@@ -44,7 +44,13 @@ def test_prepare_bound_resume_match_uses_exact_published_resources() -> None:
     assert preparation.job_version_id == "jobv_1"
     assert preparation.resume_parse_run_id == "parse_1"
     assert preparation.algorithm_version == MATCHING_ALGORITHM_VERSION
-    assert preparation.detail.overall_score == 1.0
+    assert preparation.detail.overall_score == 0.0
+    assert preparation.detail.interview_recommendation == "insufficient_evidence"
+    assert preparation.detail.evidence_report is not None
+    assert any(
+        assessment["verdict"] == "mention_only"
+        for assessment in preparation.detail.evidence_report["assessments"]
+    )
     assert preparation.detail.matched_skills[0].skill_name == "Python"
     assert preparation.job_snapshot["job_version_id"] == "jobv_1"
     assert preparation.resume_snapshot["parse_run_id"] == "parse_1"

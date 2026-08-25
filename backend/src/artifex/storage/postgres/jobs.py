@@ -154,9 +154,7 @@ class JobRepository:
     ) -> tuple[list[JobSummaryRow], int]:
         filters = []
         if keyword:
-            filters.append(
-                JobVersion.job_name.ilike(f"%{keyword}%")
-            )
+            filters.append(JobVersion.job_name.ilike(f"%{keyword}%"))
         if field is not None:
             filters.append(Job.field == field)
         if level is not None:
@@ -182,8 +180,7 @@ class JobRepository:
         )
 
         result = await self._session.execute(
-            stmt_base
-            .order_by(Job.updated_at.desc(), Job.job_id.desc())
+            stmt_base.order_by(Job.updated_at.desc(), Job.job_id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -664,15 +661,11 @@ class JobRepository:
         options = [
             selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
             selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
+            selectinload(JobVersion.responsibilities),
+            selectinload(JobVersion.scenarios),
         ]
         if include_context:
-            options.extend(
-                (
-                    joinedload(Job.occupation_field),
-                    selectinload(JobVersion.responsibilities),
-                    selectinload(JobVersion.scenarios),
-                )
-            )
+            options.append(joinedload(Job.occupation_field))
         return (
             select(
                 Job,

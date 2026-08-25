@@ -4,6 +4,7 @@ from decimal import Decimal
 from io import BytesIO
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -152,9 +153,7 @@ def test_resume_list_query_filters_active_rows_and_latest_status() -> None:
 
     assert rows == []
     assert total == 0
-    sql = str(
-        session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
-    )
+    sql = str(session.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
     assert "resumes.deleted_at IS NULL" in sql
     assert "resumes.resume_id ILIKE" in sql
     assert "resumes.original_file_name ILIKE" in sql
@@ -473,6 +472,9 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
     repository = MagicMock(spec=ResumeRepository)
     repository.lock_claim = AsyncMock(return_value=run)
     repository.delete_run_skills = AsyncMock()
+    repository.resolve_canonical_skills = AsyncMock(
+        return_value={"langgraph": SimpleNamespace(skill_id="skill_langgraph")}
+    )
     repository.get_or_create_auto_skill = AsyncMock(
         return_value=ResumeSkill(
             resume_skill_id="rskill_langgraph",
@@ -542,13 +544,20 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
     row = repository.add_run_skills.call_args.args[0][0]
     assert row.review_candidate_id is None
     assert row.resume_skill_id == "rskill_langgraph"
+    assert row.canonical_skill_id == "skill_langgraph"
     assert row.resolution_status == "resolved"
     assert row.resolution_method == "auto_created"
-    assert run.parsed_result["skills"][0]["resume_skill_id"] == (
-        "rskill_langgraph"
-    )
+    assert run.parsed_result["skills"][0]["resume_skill_id"] == ("rskill_langgraph")
     assert run.parsed_result["skills"][0]["resolution_status"] == "resolved"
     assert run.parsed_result["skills"][0]["resolution_method"] == "auto_created"
+    assert run.parsed_result["skills"][0]["canonical_skill_id"] == "skill_langgraph"
+    assert run.parsed_result["evidence_profile"]["episodes"] == []
+    repository.add_candidate_evidence.assert_awaited_once()
+    evidence_run, episodes, claims = repository.add_candidate_evidence.call_args.args
+    assert evidence_run.resume_parse_run_id == claim.parse_run_id
+    assert evidence_run.status == "succeeded"
+    assert episodes == []
+    assert claims == []
     assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
         content_hash=cleaning.content_hash,
         model_name=run.model_name,
@@ -797,7 +806,7 @@ def test_resume_extractor_version_invalidates_existing_fingerprint() -> None:
         "schema_version": "1.0.0",
     }
 
-    assert RESUME_EXTRACTOR_VERSION == "llm-resume-skill-discovery/2.2.0"
+    assert RESUME_EXTRACTOR_VERSION == "llm-resume-experience-evidence/3.0.0"
     assert build_resume_extraction_fingerprint(
         **inputs,
         extractor_version=RESUME_EXTRACTOR_VERSION,
@@ -1425,7 +1434,9 @@ def test_unarchive_resume_skill_endpoint_maps_transition_conflict() -> None:
 
     assert isinstance(response, JSONResponse)
     assert response.status_code == 409
-    assert json.loads(response.body)["error"]["code"] == "RESUME_SKILL_INVALID_TRANSITION"
+    assert (
+        json.loads(response.body)["error"]["code"] == "RESUME_SKILL_INVALID_TRANSITION"
+    )
 
 
 def test_openapi_declares_async_resume_contract() -> None:
@@ -1438,9 +1449,12 @@ def test_openapi_declares_async_resume_contract() -> None:
     assert list_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ResumeListResponse"}
-    assert {
-        parameter["name"] for parameter in list_operation["parameters"]
-    } == {"page", "page_size", "keyword", "status"}
+    assert {parameter["name"] for parameter in list_operation["parameters"]} == {
+        "page",
+        "page_size",
+        "keyword",
+        "status",
+    }
     assert "202" in parse["responses"]
     assert "200" not in parse["responses"]
     assert parse["responses"]["202"]["content"]["application/json"]["schema"] == {

@@ -79,6 +79,12 @@
           "type": "array",
           "items": {"type": "object", "additionalProperties": true}
         },
+        "evidence_profile": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/candidateEvidenceProfile"}
+          ]
+        },
         "skills": {
           "type": "array",
           "items": {"$ref": "#/$defs/candidateSkill"}
@@ -86,6 +92,504 @@
         "overall_confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "warnings": {"type": "array", "items": {"type": "string"}}
       }
+    },
+    "candidateEvidenceProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"const": "1.0.0"},
+        "builder_version": {"const": "candidate-evidence/1.0.0"},
+        "episodes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/ExperienceEpisode"}
+        },
+        "capability_claims": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/CapabilityClaim"}
+        },
+        "warnings": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "CapabilityClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "episode_key": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Episode Key",
+          "type": "string"
+        },
+        "capability": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Capability",
+          "type": "string"
+        },
+        "actions": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Actions",
+          "type": "array"
+        },
+        "objects": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Objects",
+          "type": "array"
+        },
+        "methods": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Methods",
+          "type": "array"
+        },
+        "contexts": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Contexts",
+          "type": "array"
+        },
+        "outcomes": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Outcomes",
+          "type": "array"
+        },
+        "ownership": {
+          "$ref": "#/$defs/ExperienceOwnership",
+          "default": "unknown"
+        },
+        "depth": {
+          "default": 0,
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "inference_state": {
+          "$ref": "#/$defs/CapabilityInferenceState",
+          "default": "unknown"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "pattern": "^seg_[a-f0-9]{16}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Segment Ids",
+          "type": "array"
+        },
+        "claim_id": {
+          "pattern": "^claim_[a-f0-9]{24}$",
+          "title": "Claim Id",
+          "type": "string"
+        },
+        "episode_id": {
+          "pattern": "^episode_[a-f0-9]{24}$",
+          "title": "Episode Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "episode_key",
+        "capability",
+        "evidence_segment_ids",
+        "claim_id",
+        "episode_id"
+      ],
+      "title": "CapabilityClaim",
+      "type": "object"
+    },
+    "CapabilityInferenceState": {
+      "enum": [
+        "strongly_supported",
+        "supported",
+        "plausible",
+        "unknown"
+      ],
+      "title": "CapabilityInferenceState",
+      "type": "string"
+    },
+    "EvidenceBackedFact": {
+      "additionalProperties": false,
+      "properties": {
+        "statement": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "pattern": "^seg_[a-f0-9]{16}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Segment Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "statement",
+        "evidence_segment_ids"
+      ],
+      "title": "EvidenceBackedFact",
+      "type": "object"
+    },
+    "ExperienceEpisode": {
+      "additionalProperties": false,
+      "properties": {
+        "episode_key": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Episode Key",
+          "type": "string"
+        },
+        "episode_type": {
+          "$ref": "#/$defs/ExperienceEpisodeType"
+        },
+        "title": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "organization": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Organization"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "end_date": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Date"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Background"
+        },
+        "candidate_role_summary": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate Role Summary"
+        },
+        "actions": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Actions",
+          "type": "array"
+        },
+        "objects": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Objects",
+          "type": "array"
+        },
+        "technology_usage": {
+          "items": {
+            "$ref": "#/$defs/TechnologyUsage"
+          },
+          "maxItems": 30,
+          "title": "Technology Usage",
+          "type": "array"
+        },
+        "contexts": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Contexts",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Constraints",
+          "type": "array"
+        },
+        "outcomes": {
+          "items": {
+            "$ref": "#/$defs/EvidenceBackedFact"
+          },
+          "maxItems": 30,
+          "title": "Outcomes",
+          "type": "array"
+        },
+        "scale_facts": {
+          "items": {
+            "$ref": "#/$defs/EvidenceBackedFact"
+          },
+          "maxItems": 30,
+          "title": "Scale Facts",
+          "type": "array"
+        },
+        "ownership": {
+          "$ref": "#/$defs/ExperienceOwnership",
+          "default": "unknown"
+        },
+        "verification_state": {
+          "default": "document_supported",
+          "enum": [
+            "self_reported",
+            "document_supported",
+            "externally_verified"
+          ],
+          "title": "Verification State",
+          "type": "string"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "pattern": "^seg_[a-f0-9]{16}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Segment Ids",
+          "type": "array"
+        },
+        "unknowns": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Unknowns",
+          "type": "array"
+        },
+        "episode_id": {
+          "pattern": "^episode_[a-f0-9]{24}$",
+          "title": "Episode Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "episode_key",
+        "episode_type",
+        "title",
+        "evidence_segment_ids",
+        "episode_id"
+      ],
+      "title": "ExperienceEpisode",
+      "type": "object"
+    },
+    "ExperienceEpisodeType": {
+      "enum": [
+        "work",
+        "internship",
+        "project",
+        "research",
+        "competition",
+        "open_source",
+        "freelance",
+        "academic_course"
+      ],
+      "title": "ExperienceEpisodeType",
+      "type": "string"
+    },
+    "ExperienceOwnership": {
+      "enum": [
+        "unknown",
+        "observer",
+        "contributor",
+        "independent_contributor",
+        "module_owner",
+        "system_owner",
+        "technical_lead"
+      ],
+      "title": "ExperienceOwnership",
+      "type": "string"
+    },
+    "TechnologyUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "technology": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Technology",
+          "type": "string"
+        },
+        "usage_action": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usage Action"
+        },
+        "usage_object": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usage Object"
+        },
+        "usage_purpose": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usage Purpose"
+        },
+        "usage_mode": {
+          "$ref": "#/$defs/TechnologyUsageMode",
+          "default": "mentioned"
+        },
+        "evidence_segment_ids": {
+          "items": {
+            "pattern": "^seg_[a-f0-9]{16}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Evidence Segment Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "technology",
+        "evidence_segment_ids"
+      ],
+      "title": "TechnologyUsage",
+      "type": "object"
+    },
+    "TechnologyUsageMode": {
+      "enum": [
+        "mentioned",
+        "learned",
+        "used",
+        "configured",
+        "implemented_with",
+        "integrated",
+        "designed",
+        "optimized",
+        "operated",
+        "troubleshot",
+        "led"
+      ],
+      "title": "TechnologyUsageMode",
+      "type": "string"
     },
     "candidateSkill": {
       "type": "object",

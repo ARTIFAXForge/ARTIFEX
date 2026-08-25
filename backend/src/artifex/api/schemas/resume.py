@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.extraction.candidate_evidence import CandidateEvidenceProfile
 from artifex.models.resume import (
     ResumeParseStatus,
     ResumeSkillResolutionMethod,
@@ -75,6 +76,7 @@ class CandidateProfile(BaseModel):
     work_experience_years: float = Field(ge=0)
     work_experiences: list[dict[str, Any]]
     project_experiences: list[dict[str, Any]]
+    evidence_profile: CandidateEvidenceProfile | None = None
     skills: list[CandidateResumeSkill]
     overall_confidence: float = Field(ge=0, le=1)
     warnings: list[str]

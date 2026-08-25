@@ -24,7 +24,12 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260824_0065"]
+    assert script.get_heads() == ["20260825_0068"]
+    assert set(script.get_revision("20260825_0068").down_revision) == {
+        "20260824_0057",
+        "20260824_0066",
+    }
+    assert script.get_revision("20260824_0066").down_revision == "20260824_0065"
     assert script.get_revision("20260824_0065").down_revision == "20260824_0064"
     assert script.get_revision("20260824_0064").down_revision == "20260824_0063"
     assert script.get_revision("20260824_0062").down_revision == "20260824_0061"
@@ -137,11 +142,15 @@ def test_renumbered_source_discovery_migrations_reconcile_legacy_0060() -> None:
     ]
 
     assert role_upgrade.index("_ensure_role_capability_base_schema()") < (
-        role_upgrade.index('op.create_table(\n        "role_capability_supplement_runs"')
+        role_upgrade.index(
+            'op.create_table(\n        "role_capability_supplement_runs"'
+        )
     )
     assert "20260824_0059_refactor_role_capability_evolution.py" in role_supplement
     assert cohort_upgrade.index("_ensure_reconciled_predecessors()") < (
-        cohort_upgrade.index('op.add_column(\n        "role_capability_supplement_runs"')
+        cohort_upgrade.index(
+            'op.add_column(\n        "role_capability_supplement_runs"'
+        )
     )
     assert "20260824_0060_add_role_capability_web_supplement.py" in target_cohort
     for upgrade in (lifecycle_upgrade, review_upgrade):

@@ -315,6 +315,21 @@ class ResumeService:
                     "confidence": float(mapping.confidence),
                 }
             )
+        for row in rows:
+            canonical_skill_id = getattr(row, "canonical_skill_id", None)
+            if not isinstance(canonical_skill_id, str) or not canonical_skill_id:
+                continue
+            existing = mappings_by_skill.setdefault(row.resume_skill_id or "", [])
+            if any(item["skill_id"] == canonical_skill_id for item in existing):
+                continue
+            existing.insert(
+                0,
+                {
+                    "skill_id": canonical_skill_id,
+                    "mapping_type": "exact",
+                    "confidence": float(row.confidence),
+                },
+            )
         segment_text = {
             segment["segment_id"]: segment["text"]
             for segment in (run.cleaning_result or {}).get("segments", [])
