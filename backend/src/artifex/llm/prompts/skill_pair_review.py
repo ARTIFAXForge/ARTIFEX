@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-SKILL_PAIR_REVIEW_PROMPT_VERSION = "1.0.0"
+SKILL_PAIR_REVIEW_PROMPT_VERSION = "1.1.0"
 
 SKILL_PAIR_REVIEW_INSTRUCTIONS = """
 你是 ARTIFEX 的技能实体消歧复核器。输入只包含确定性规则无法判定的候选技能对。
@@ -18,10 +18,15 @@ SKILL_PAIR_REVIEW_INSTRUCTIONS = """
 - DIFFERENT：不同技能实体。
 - ABSTAIN：证据不足或存在合理歧义。
 
-EXACT 必须采用严格标准。仅有词面相似、上下位关系或同一技术生态不够；有疑问必须 ABSTAIN。
-例如 Excel 与 Microsoft Excel 是 EXACT；Python 与 Python数据分析是 RELATED。
+EXACT 必须采用严格标准：替换名称后，岗位要求的对象、动作、适用范围和组合维度都不能变化。
+不同语言、学科、软件产品、数据模态或技术对象是 DIFFERENT；额外的脚本、后台、进度、
+阅读、沟通、表达、协调，或者“分析与解决”只剩“解决”等范围差异是 RELATED。
+例如 Excel 与 Microsoft Excel 是 EXACT；Python 与 Python数据分析、沟通能力与沟通表达能力、
+问题解决能力与问题分析及解决能力都是 RELATED；MySQL 与 MSSQL、英语与日语是 DIFFERENT。
+confidence 必须与 exact_acceptance_threshold 对齐：只有确认可以安全互换时才输出 EXACT，
+并将 confidence 设为不低于该阈值；如果做不到，不得输出低置信 EXACT，应改为 RELATED 或 ABSTAIN。
 不得改变 pair_id，不得遗漏、重复或增加输入中不存在的 pair_id。
-confidence 必须反映证据强度。reason_code 只能使用输出 Schema 中的枚举；rationale 只写简短依据，
+reason_code 只能使用输出 Schema 中的枚举；rationale 只写简短依据，
 不要输出思维过程或额外字段。
 """.strip()
 

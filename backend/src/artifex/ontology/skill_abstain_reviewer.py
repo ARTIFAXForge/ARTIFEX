@@ -358,6 +358,9 @@ class SkillAbstainReviewer:
             "skill_id": profile.skill_id,
             "name": _truncate(profile.name, 200),
             "normalized_name": _truncate(profile.normalized_name, 200),
+            "aliases": [
+                _truncate(alias, 120) for alias in sorted(set(profile.aliases))[:4]
+            ],
             "category": _truncate(profile.category, 50),
             "status": profile.status,
             "support": profile.support,
@@ -374,9 +377,13 @@ class SkillAbstainReviewer:
             candidate = _fit_single_candidate(
                 original_candidate,
                 self._max_prompt_chars,
+                exact_threshold=self._exact_threshold,
             )
             proposed = [*current, candidate]
-            prompt = _render_batch(proposed)
+            prompt = _render_batch(
+                proposed,
+                exact_threshold=self._exact_threshold,
+            )
             if current and (
                 len(current) >= self._batch_size or len(prompt) > self._max_prompt_chars
             ):
@@ -401,7 +408,10 @@ class SkillAbstainReviewer:
                         result = await self._runtime.run(
                             output_type=_LLMSkillPairReviewBatch,
                             instructions=SKILL_PAIR_REVIEW_INSTRUCTIONS,
-                            prompt=_render_batch(candidates),
+                            prompt=_render_batch(
+                                candidates,
+                                exact_threshold=self._exact_threshold,
+                            ),
                             output_validator=partial(
                                 _validate_expected_pair_ids,
                                 expected_ids=expected_ids,
@@ -533,10 +543,15 @@ def _policy_fingerprint(
     return sha256(encoded).hexdigest()
 
 
-def _render_batch(candidates: Sequence[_ReviewCandidate]) -> str:
+def _render_batch(
+    candidates: Sequence[_ReviewCandidate],
+    *,
+    exact_threshold: float,
+) -> str:
     return render_skill_pair_review_prompt(
         {
-            "schema_version": "1.0",
+            "schema_version": "1.1",
+            "exact_acceptance_threshold": exact_threshold,
             "pairs": [candidate.payload for candidate in candidates],
         }
     )
@@ -577,13 +592,21 @@ def _truncate(value: str, limit: int) -> str:
 def _fit_single_candidate(
     candidate: _ReviewCandidate,
     max_prompt_chars: int,
+    *,
+    exact_threshold: float,
 ) -> _ReviewCandidate:
     """Drop lowest-ranked contexts until one pair fits the hard prompt cap."""
-    if len(_render_batch((candidate,))) <= max_prompt_chars:
+    if (
+        len(_render_batch((candidate,), exact_threshold=exact_threshold))
+        <= max_prompt_chars
+    ):
         return candidate
     payload = deepcopy(candidate.payload)
     fitted = replace(candidate, payload=payload)
-    while len(_render_batch((fitted,))) > max_prompt_chars:
+    while (
+        len(_render_batch((fitted,), exact_threshold=exact_threshold))
+        > max_prompt_chars
+    ):
         removed = False
         for side in ("right", "left"):
             profile_data = payload.get(side)
@@ -593,7 +616,10 @@ def _fit_single_candidate(
             if isinstance(contexts, list) and contexts:
                 contexts.pop()
                 removed = True
-                if len(_render_batch((fitted,))) <= max_prompt_chars:
+                if (
+                    len(_render_batch((fitted,), exact_threshold=exact_threshold))
+                    <= max_prompt_chars
+                ):
                     return fitted
         if not removed:
             raise ValueError(

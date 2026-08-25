@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import StrEnum
+from functools import lru_cache
 from hashlib import sha256
 import heapq
 import json
@@ -84,6 +85,7 @@ _ABILITY_TRAIT_SUFFIXES = (
     "学习",
     "沟通",
     "协作",
+    "交往",
     "分析",
     "解决",
     "表达",
@@ -119,6 +121,7 @@ _SAFE_ALIAS_RULES = {
     "vendor_exact",
     "component_set_exact",
     "parenthetical_alias",
+    "curated_semantic_alias",
 }
 _STRONG_CANDIDATE_RULES = _SAFE_ALIAS_RULES | {
     "vendor_ambiguous",
@@ -150,7 +153,160 @@ _LLM_REVIEWABLE_ABSTAIN_REASONS = frozenset(
         "plausible_but_not_equivalent",
     }
 )
-SKILL_PAIR_REVIEW_STRATEGY_VERSION = "1.0.0"
+_MIN_UNSTRUCTURED_REVIEW_LEXICAL_SCORE = 0.65
+_WRITING_ALIAS_CATEGORIES = frozenset({"language_communication"})
+_TECHNICAL_OPTIMIZATION_CATEGORIES = frozenset(
+    {
+        "data_ai",
+        "hardware_automation",
+        "infrastructure_network",
+        "software_development",
+    }
+)
+_TOOL_USAGE_ALIAS_CATEGORIES = frozenset(
+    {"data_ai", "digital_tools", "infrastructure_network", "software_development"}
+)
+_LANGUAGE_ENTITY_FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("chinese", ("中文", "汉语", "普通话", "国语")),
+    ("english", ("英语", "英文")),
+    ("japanese", ("日语", "日文")),
+    ("korean", ("韩语", "韩文")),
+    ("french", ("法语", "法文")),
+    ("german", ("德语", "德文")),
+    ("spanish", ("西班牙语", "西语")),
+    ("russian", ("俄语", "俄文")),
+    ("arabic", ("阿拉伯语", "阿语")),
+)
+_TEACHING_SUBJECT = re.compile(
+    r"^(数学|物理|化学|生物|语文|英语|历史|地理|政治)(教学|教育|教师|辅导)"
+)
+_ENGINEERING_DISCIPLINE = re.compile(
+    r"^(土木|岩土|结构|桥梁|建筑|电气|机械|化学|生物|材料|软件)工程$"
+)
+_MODALITY_ENTITY = re.compile(r"音频|视频|图像|文本|语音|视觉")
+_DISTINCT_CONCEPT_TERMS = (
+    "动力学",
+    "运动学",
+    "供应链",
+    "供应商",
+    "普通话",
+    "市场",
+    "电商",
+    "社群",
+    "社区",
+    "数学",
+    "数据",
+    "读写",
+    "阅读",
+    "图纸",
+    "系统",
+    "架构",
+    "模型",
+    "建模",
+    "软件",
+    "硬件",
+    "文件",
+    "操作",
+    "框架",
+    "构建",
+    "后台",
+    "脚本",
+    "驱动",
+    "制定",
+    "实施",
+    "监控",
+    "体考",
+    "注册",
+    "战略",
+    "策略",
+    "情报",
+    "洞察",
+    "文化",
+    "生态",
+    "沟通",
+    "协调",
+    "协作",
+    "设计",
+    "研发",
+    "开发",
+    "管理",
+)
+_ROLE_ENTITY_SUFFIXES = (
+    "工程师",
+    "产品经理",
+    "项目经理",
+    "经理",
+    "专员",
+    "主管",
+    "总监",
+    "实习生",
+)
+_SPECIALIZING_INSERTIONS = frozenset(
+    {
+        "agent",
+        "仓库",
+        "内核",
+        "功能",
+        "健康",
+        "动画",
+        "后台",
+        "商务",
+        "图像",
+        "大",
+        "开发",
+        "多模态",
+        "安全",
+        "应用",
+        "战略",
+        "策略",
+        "架构",
+        "模型",
+        "电商",
+        "算法",
+        "编程",
+        "录像",
+        "脚本",
+        "沟通",
+        "表达",
+        "论文",
+        "语言",
+        "语音",
+        "读写",
+        "进度",
+        "路线图",
+        "跨",
+        "阅读",
+        "需求",
+        "音频",
+        "驱动",
+    }
+)
+_SOFT_SKILL_DIMENSIONS = (
+    ("沟通", "communication"),
+    ("表达", "expression"),
+    ("协调", "coordination"),
+    ("协作", "collaboration"),
+    ("合作", "collaboration"),
+    ("协同", "collaboration"),
+    ("分析", "analysis"),
+    ("解决", "resolution"),
+)
+_COMPOSITE_ACTION_DIMENSIONS = (
+    ("分析", "analysis"),
+    ("优化", "optimization"),
+    ("调优", "optimization"),
+    ("解决", "resolution"),
+    ("处理", "processing"),
+    ("设计", "design"),
+    ("开发", "development"),
+    ("测试", "testing"),
+    ("发表", "publication"),
+    ("编辑", "editing"),
+    ("撰写", "writing"),
+    ("编写", "writing"),
+    ("写作", "writing"),
+)
+SKILL_PAIR_REVIEW_STRATEGY_VERSION = "1.1.0"
 
 
 class SkillRelation(StrEnum):
@@ -549,6 +705,12 @@ def is_llm_review_eligible(decision: PairDecision) -> bool:
         and decision.reason in _LLM_REVIEWABLE_ABSTAIN_REASONS
         and decision.features.category_score == 1.0
         and not decision.features.blockers
+        and (
+            decision.reason != "plausible_but_not_equivalent"
+            or decision.features.lexical_score
+            >= _MIN_UNSTRUCTURED_REVIEW_LEXICAL_SCORE
+            or bool(set(decision.features.rules) & _STRONG_CANDIDATE_RULES)
+        )
     )
 
 
@@ -685,6 +847,7 @@ def _evaluated_pair_count(
     )
 
 
+@lru_cache(maxsize=32768)
 def _compact_name(value: str) -> str:
     normalized = normalize_ontology_name(value)
     return "".join(
@@ -694,19 +857,20 @@ def _compact_name(value: str) -> str:
     )
 
 
-def _char_ngrams(value: str, size: int = 2) -> set[str]:
+@lru_cache(maxsize=32768)
+def _char_ngrams(value: str, size: int = 2) -> frozenset[str]:
     compact = _compact_name(value)
     if not compact:
-        return set()
+        return frozenset()
     if len(compact) <= size:
-        return {compact}
-    return {
+        return frozenset({compact})
+    return frozenset(
         compact[index : index + size]
         for index in range(len(compact) - size + 1)
-    }
+    )
 
 
-def _set_jaccard(left: set[str], right: set[str]) -> float:
+def _set_jaccard(left: AbstractSet[str], right: AbstractSet[str]) -> float:
     union = left | right
     return len(left & right) / len(union) if union else 0.0
 
@@ -722,15 +886,18 @@ def _counter_cosine(left: Counter[str], right: Counter[str]) -> float:
     return numerator / (left_norm * right_norm)
 
 
+@lru_cache(maxsize=32768)
 def _strip_vendor(value: str) -> str:
     return _compact_name(_VENDOR_PREFIX.sub("", normalize_ontology_name(value)))
 
 
+@lru_cache(maxsize=32768)
 def _strip_ability(value: str) -> str:
     compact = _compact_name(value)
     return compact[:-2] if compact.endswith("能力") and len(compact) > 2 else compact
 
 
+@lru_cache(maxsize=32768)
 def _strip_contextual_wrapper(value: str) -> str:
     """Return a narrow wrapper-free key that still requires JD context.
 
@@ -756,6 +923,7 @@ def _strip_contextual_wrapper(value: str) -> str:
     return compact
 
 
+@lru_cache(maxsize=32768)
 def _outer_parenthetical(value: str) -> str:
     return _compact_name(_PAREN_BLOCK.sub("", normalize_ontology_name(value)))
 
@@ -776,6 +944,7 @@ def _english_tokens(value: str) -> list[str]:
     return re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", normalized)
 
 
+@lru_cache(maxsize=32768)
 def _acronym(value: str) -> str:
     tokens = _english_tokens(value)
     if len(tokens) < 2:
@@ -854,6 +1023,7 @@ def _explicit_parenthetical_alias(left: str, right: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=32768)
 def _function_word_key(value: str) -> str:
     normalized = normalize_ontology_name(value)
     return _compact_name(
@@ -861,6 +1031,7 @@ def _function_word_key(value: str) -> str:
     )
 
 
+@lru_cache(maxsize=32768)
 def _conjunction_signature(value: str) -> tuple[str, ...]:
     normalized = normalize_ontology_name(value)
     if _COMPOSITE.search(normalized):
@@ -981,6 +1152,56 @@ def _profile_lexical_score(left: SkillProfile, right: SkillProfile) -> float:
     )
 
 
+@lru_cache(maxsize=32768)
+def _curated_semantic_alias_key(value: str, category: str) -> str:
+    """Normalize narrowly reviewed synonyms without removing skill scope."""
+    compact = _compact_name(value)
+    if category == "interpersonal":
+        if compact in {
+            "自驱力",
+            "自主驱动力",
+            "自我驱动力",
+            "自我驱动能力",
+            "自主驱动能力",
+        }:
+            return "自我驱动"
+        compact = compact.replace("合作", "协作").replace("协同", "协作")
+        if compact.startswith("团队") and compact.endswith("协作精神"):
+            compact = compact[:-2]
+        if compact.endswith("能力") and compact[:-2].endswith(
+            _ABILITY_TRAIT_SUFFIXES
+        ):
+            compact = compact[:-2]
+    if category in _WRITING_ALIAS_CATEGORIES:
+        compact = compact.replace("撰写", "写作").replace("编写", "写作")
+    if category in _TECHNICAL_OPTIMIZATION_CATEGORIES:
+        compact = compact.replace("调优", "优化")
+    if category in {"data_ai", "digital_tools"}:
+        if compact.startswith("aiagent"):
+            compact = compact[2:]
+        if re.fullmatch(r"agent(?:工具)?(?:使用|应用)(?:能力|经验)?", compact):
+            return "agent使用"
+        if compact in {"agent开发", "agent构建"}:
+            return "agent开发"
+    if category == "software_development" and compact in {
+        "开源贡献",
+        "开源项目贡献",
+    }:
+        return "开源贡献"
+    if category in _TOOL_USAGE_ALIAS_CATEGORIES and compact.endswith(
+        ("使用", "应用")
+    ):
+        compact = compact[:-2] + "使用"
+    if category == "sales_marketing":
+        if compact in {"市场调研", "市场研究"}:
+            return "市场研究"
+        if compact in {"达人营销", "红人营销"}:
+            return "达人营销"
+    if category == "design_creative":
+        compact = compact.replace("色彩光影", "光影色彩")
+    return compact
+
+
 def _candidate_keys(profile: SkillProfile) -> dict[str, str]:
     value = profile.name
     grams = sorted(_char_ngrams(value))
@@ -997,6 +1218,7 @@ def _candidate_keys(profile: SkillProfile) -> dict[str, str]:
         "reverse": compact[::-1],
         "vendor": _strip_vendor(value),
         "ability": _strip_ability(value),
+        "semantic_alias": _curated_semantic_alias_key(value, profile.category),
         "contextual_wrapper": _strip_contextual_wrapper(value),
         "outer": _outer_parenthetical(value),
         "parenthetical_inner": parenthetical_inner,
@@ -1017,6 +1239,7 @@ def _generate_candidates(
         return ()
     keys_by_id = {skill_id: _candidate_keys(profiles[skill_id]) for skill_id in ids}
     candidate_by_pair: dict[tuple[str, str], _Candidate] = {}
+    considered_pairs: set[tuple[str, str]] = set()
 
     def consider(left: str, right: str) -> None:
         if (
@@ -1026,16 +1249,27 @@ def _generate_candidates(
         ):
             return
         pair = tuple(sorted((left, right)))
-        if pair in candidate_by_pair:
+        if pair in considered_pairs:
             return
+        considered_pairs.add(pair)
         pair_left, pair_right = pair
+        left_profile = profiles[pair_left]
+        right_profile = profiles[pair_right]
         rules = _name_rules(
-            profiles[pair_left].name,
-            profiles[pair_right].name,
-            profiles[pair_left].aliases,
-            profiles[pair_right].aliases,
+            left_profile.name,
+            right_profile.name,
+            left_profile.aliases,
+            right_profile.aliases,
         )
-        lexical = _profile_lexical_score(profiles[pair_left], profiles[pair_right])
+        if (
+            left_profile.category == right_profile.category
+            and keys_by_id[pair_left]["semantic_alias"]
+            == keys_by_id[pair_right]["semantic_alias"]
+            and _compact_name(left_profile.name)
+            != _compact_name(right_profile.name)
+        ):
+            rules.add("curated_semantic_alias")
+        lexical = _profile_lexical_score(left_profile, right_profile)
         if rules or lexical >= policy.lexical_candidate_threshold:
             candidate_by_pair[pair] = _Candidate(
                 left_skill_id=pair_left,
@@ -1070,6 +1304,7 @@ def _generate_candidates(
             "compact",
             "vendor",
             "ability",
+            "semantic_alias",
             "contextual_wrapper",
             "outer",
             "parenthetical_inner",
@@ -1292,6 +1527,183 @@ def _numeric_modifier_conflict(left: str, right: str) -> bool:
     return left_numbers != right_numbers and bool(left_numbers or right_numbers)
 
 
+def _language_entity_conflict(left: str, right: str) -> bool:
+    def families(value: str) -> frozenset[str]:
+        normalized = normalize_ontology_name(value)
+        return frozenset(
+            family
+            for family, terms in _LANGUAGE_ENTITY_FAMILIES
+            if any(term in normalized for term in terms)
+        )
+
+    left_families = families(left)
+    right_families = families(right)
+    return bool(
+        left_families
+        and right_families
+        and left_families.isdisjoint(right_families)
+    )
+
+
+def _subject_entity_conflict(left: str, right: str) -> bool:
+    for expression in (_TEACHING_SUBJECT, _ENGINEERING_DISCIPLINE):
+        left_match = expression.match(_compact_name(left))
+        right_match = expression.match(_compact_name(right))
+        if (
+            left_match is not None
+            and right_match is not None
+            and left_match.group(1) != right_match.group(1)
+        ):
+            return True
+    return False
+
+
+def _modality_entity_conflict(left: str, right: str) -> bool:
+    left_compact = _compact_name(left)
+    right_compact = _compact_name(right)
+    left_match = _MODALITY_ENTITY.search(left_compact)
+    right_match = _MODALITY_ENTITY.search(right_compact)
+    if left_match is None or right_match is None:
+        return False
+    return bool(
+        left_match.group() != right_match.group()
+        and _MODALITY_ENTITY.sub("", left_compact, count=1)
+        == _MODALITY_ENTITY.sub("", right_compact, count=1)
+    )
+
+
+def _technical_entity_conflict(left: str, right: str) -> bool:
+    left_tokens = tuple(token.casefold() for token in _english_tokens(left))
+    right_tokens = tuple(token.casefold() for token in _english_tokens(right))
+    if len(left_tokens) != 1 or len(right_tokens) != 1:
+        return False
+    left_token, right_token = left_tokens[0], right_tokens[0]
+    if left_token == right_token or min(len(left_token), len(right_token)) < 3:
+        return False
+    left_scaffold = re.sub(
+        r"[a-z][a-z0-9+#.]*",
+        "",
+        _compact_name(left),
+        flags=re.IGNORECASE,
+    )
+    right_scaffold = re.sub(
+        r"[a-z][a-z0-9+#.]*",
+        "",
+        _compact_name(right),
+        flags=re.IGNORECASE,
+    )
+    return bool(
+        left_scaffold == right_scaffold
+        and (left_scaffold or max(len(left_token), len(right_token)) <= 6)
+    )
+
+
+def _role_entity_conflict(left: str, right: str) -> bool:
+    left_is_role = _compact_name(left).endswith(_ROLE_ENTITY_SUFFIXES)
+    right_is_role = _compact_name(right).endswith(_ROLE_ENTITY_SUFFIXES)
+    return left_is_role != right_is_role
+
+
+def _language_model_scope_conflict(left: str, right: str) -> bool:
+    left_compact = _compact_name(left)
+    right_compact = _compact_name(right)
+    left_is_language_model = "大语言模型" in left_compact
+    right_is_language_model = "大语言模型" in right_compact
+    if left_is_language_model == right_is_language_model:
+        return False
+    general_model = right_compact if left_is_language_model else left_compact
+    return "大模型" in general_model
+
+
+def _training_phase_conflict(left: str, right: str) -> bool:
+    def phase(value: str) -> str | None:
+        compact = _compact_name(value)
+        if "预训练" in compact or "pretraining" in compact:
+            return "pre"
+        if "后训练" in compact or "posttraining" in compact:
+            return "post"
+        return None
+
+    left_phase = phase(left)
+    right_phase = phase(right)
+    return bool(left_phase and right_phase and left_phase != right_phase)
+
+
+def _specializing_insertion(left: str, right: str) -> str | None:
+    left_compact = _compact_name(left)
+    right_compact = _compact_name(right)
+    if left_compact == right_compact or min(len(left_compact), len(right_compact)) < 3:
+        return None
+    differences = [
+        (tag, left_start, left_end, right_start, right_end)
+        for tag, left_start, left_end, right_start, right_end in SequenceMatcher(
+            None,
+            left_compact,
+            right_compact,
+        ).get_opcodes()
+        if tag != "equal"
+    ]
+    if len(differences) != 1 or differences[0][0] not in {"insert", "delete"}:
+        return None
+    tag, left_start, left_end, right_start, right_end = differences[0]
+    insertion = (
+        right_compact[right_start:right_end]
+        if tag == "insert"
+        else left_compact[left_start:left_end]
+    )
+    return insertion if insertion in _SPECIALIZING_INSERTIONS else None
+
+
+def _distinct_concept_scope(left: str, right: str) -> bool:
+    left_compact = _compact_name(left)
+    right_compact = _compact_name(right)
+    for left_term in _DISTINCT_CONCEPT_TERMS:
+        if left_term not in left_compact:
+            continue
+        left_scaffold = left_compact.replace(left_term, "", 1)
+        if len(left_scaffold) < 2:
+            continue
+        for right_term in _DISTINCT_CONCEPT_TERMS:
+            if right_term == left_term or right_term not in right_compact:
+                continue
+            if left_scaffold == right_compact.replace(right_term, "", 1):
+                return True
+    return False
+
+
+def _skill_component_conflict(
+    left: str,
+    right: str,
+    *,
+    category: str,
+) -> bool:
+    dimensions = (
+        _SOFT_SKILL_DIMENSIONS
+        if category == "interpersonal"
+        else _COMPOSITE_ACTION_DIMENSIONS
+    )
+    if category != "interpersonal" and not re.search(r"[与和及]", left + right):
+        return False
+    left_compact = _compact_name(left)
+    right_compact = _compact_name(right)
+    left_dimensions = {
+        dimension
+        for token, dimension in dimensions
+        if token in left_compact
+    }
+    right_dimensions = {
+        dimension
+        for token, dimension in dimensions
+        if token in right_compact
+    }
+    return bool(
+        left_dimensions
+        and right_dimensions
+        and left_dimensions != right_dimensions
+        and left_dimensions & right_dimensions
+    )
+
+
 def _ability_auto_merge_allowed(left: str, right: str) -> bool:
     base = left if not _compact_name(left).endswith("能力") else right
     compact = _compact_name(base)
@@ -1323,6 +1735,7 @@ def _build_features(
         ("vendor_exact", 0.99),
         ("parenthetical_alias", 0.98),
         ("component_set_exact", 0.97),
+        ("curated_semantic_alias", 0.97),
         ("conjunction_exact", 0.94),
         ("acronym_exact", 0.92),
         ("function_word_exact", 0.90),
@@ -1337,9 +1750,40 @@ def _build_features(
         blockers.append("semantic_punctuation_conflict")
     if _numeric_modifier_conflict(left.name, right.name):
         blockers.append("numeric_modifier_conflict")
+    if _language_entity_conflict(left.name, right.name):
+        blockers.append("language_entity_conflict")
+    if _subject_entity_conflict(left.name, right.name):
+        blockers.append("subject_entity_conflict")
+    if _modality_entity_conflict(left.name, right.name):
+        blockers.append("modality_entity_conflict")
+    if _role_entity_conflict(left.name, right.name):
+        blockers.append("role_entity_conflict")
+    if not rules & (_SAFE_ALIAS_RULES | {"acronym_exact"}) and (
+        _technical_entity_conflict(left.name, right.name)
+    ):
+        blockers.append("technical_entity_conflict")
     if left.skill_id in overflow_skill_ids or right.skill_id in overflow_skill_ids:
         blockers.append("overlarge_alias_component")
     blockers.extend(f"scope:{value}" for value in _residual_scope(left.name, right.name))
+    if _language_model_scope_conflict(left.name, right.name):
+        blockers.append("scope:language_model_specialization")
+    if _training_phase_conflict(left.name, right.name):
+        blockers.append("scope:distinct_training_phase")
+    if insertion := _specializing_insertion(left.name, right.name):
+        blockers.append(f"scope:specialization:{insertion}")
+    if left.category == right.category:
+        left_semantic = _curated_semantic_alias_key(left.name, left.category)
+        right_semantic = _curated_semantic_alias_key(right.name, right.category)
+        if insertion := _specializing_insertion(left_semantic, right_semantic):
+            blockers.append(f"scope:specialization:{insertion}")
+        if _distinct_concept_scope(left_semantic, right_semantic):
+            blockers.append("scope:distinct_skill_concept")
+    if left.category == right.category and _skill_component_conflict(
+        left.name,
+        right.name,
+        category=left.category,
+    ):
+        blockers.append("scope:distinct_skill_component")
     if bool(_COMPOSITE.search(normalize_ontology_name(left.name))) != bool(
         _COMPOSITE.search(normalize_ontology_name(right.name))
     ):
@@ -1408,6 +1852,18 @@ def _decide_pair(
             SkillRelation.DIFFERENT,
             0.999,
             "semantic_punctuation",
+        )
+    elif blockers & {
+        "language_entity_conflict",
+        "subject_entity_conflict",
+        "modality_entity_conflict",
+        "role_entity_conflict",
+        "technical_entity_conflict",
+    }:
+        relation, confidence, reason = (
+            SkillRelation.DIFFERENT,
+            0.99,
+            "distinct_skill_entity",
         )
     elif "numeric_modifier_conflict" in blockers:
         relation, confidence, reason = (

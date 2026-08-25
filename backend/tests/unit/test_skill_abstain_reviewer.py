@@ -73,6 +73,7 @@ def make_profile(
     name: str,
     *,
     observations: tuple[SkillObservation, ...] = (),
+    aliases: tuple[str, ...] = (),
 ) -> SkillProfile:
     return SkillProfile(
         skill_id=skill_id,
@@ -80,6 +81,7 @@ def make_profile(
         normalized_name=normalize_ontology_name(name),
         category="science_engineering",
         status="draft",
+        aliases=aliases,
         observations=observations,
     )
 
@@ -92,6 +94,7 @@ def make_decision(
     reason: str = "wording_variant_without_context",
     blockers: tuple[str, ...] = (),
     score: float = 0.82,
+    lexical_score: float = 0.88,
     category_score: float = 1.0,
 ) -> PairDecision:
     return PairDecision(
@@ -103,7 +106,7 @@ def make_decision(
         features=PairFeatures(
             left_skill_id=left_skill_id,
             right_skill_id=right_skill_id,
-            lexical_score=0.88,
+            lexical_score=lexical_score,
             category_score=category_score,
             field_score=0.5,
             title_score=0.5,
@@ -390,6 +393,65 @@ def test_reviewer_downgrades_low_confidence_exact_to_abstain() -> None:
     assert len(outcome.reviews) == 1
     assert outcome.reviews[0].reported_relation == SkillRelation.EXACT
     assert outcome.reviews[0].relation == SkillRelation.ABSTAIN
+
+
+def test_reviewer_exposes_exact_threshold_and_existing_aliases_to_model() -> None:
+    profiles = (
+        make_profile(
+            "skill_copywriting",
+            "文案写作",
+            aliases=("文案创作", "文案写稿"),
+        ),
+        make_profile("skill_copywriting_variant", "文案撰写"),
+    )
+    plan = make_plan(
+        profiles,
+        (make_decision("skill_copywriting", "skill_copywriting_variant"),),
+    )
+    model = CapturingRuntime(
+        custom_output_args={
+            "reviews": [llm_review("pair_0001", SkillRelation.EXACT, 0.96)]
+        }
+    )
+
+    outcome = asyncio.run(
+        SkillAbstainReviewer(
+            model,
+            make_settings(skill_resolution_llm_exact_threshold=0.96),
+        ).review(profiles, plan)
+    )
+
+    payload = json.loads(model.prompts[0].split("\n", maxsplit=1)[1])
+    assert payload["exact_acceptance_threshold"] == 0.96
+    assert payload["pairs"][0]["left"]["aliases"] == ["文案写稿", "文案创作"]
+    assert outcome.reviews[0].relation == SkillRelation.EXACT
+
+
+def test_reviewer_skips_weak_unstructured_similarity_without_llm() -> None:
+    profiles = (
+        make_profile("skill_cloud_security", "云安全"),
+        make_profile("skill_network_security", "网络安全"),
+    )
+    plan = make_plan(
+        profiles,
+        (
+            make_decision(
+                "skill_cloud_security",
+                "skill_network_security",
+                reason="plausible_but_not_equivalent",
+                lexical_score=0.60,
+            ),
+        ),
+    )
+    model = CapturingRuntime()
+
+    outcome = asyncio.run(
+        SkillAbstainReviewer(model, make_settings()).review(profiles, plan)
+    )
+
+    assert outcome.eligible_pair_count == 0
+    assert outcome.llm_calls == 0
+    assert model.request_count == 0
 
 
 def test_reviewer_downgrades_exact_with_non_equivalence_reason() -> None:
