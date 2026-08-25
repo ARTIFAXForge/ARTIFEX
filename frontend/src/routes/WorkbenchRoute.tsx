@@ -50,7 +50,7 @@ const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/
 const WorkspaceAdminPage = lazy(() => import('../features/workspace-admin/WorkspaceAdminPage').then((module) => ({ default: module.WorkspaceAdminPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
 const TaskWorkbenchPage = lazy(() => import('../features/task-workbench/TaskWorkbenchPage').then((module) => ({ default: module.TaskWorkbenchPage })))
-const WorkspaceOverviewPage = lazy(() => import('../features/workspace-overview/WorkspaceOverviewPage').then((module) => ({ default: module.WorkspaceOverviewPage })))
+const WorkspaceOverviewPage = lazy(() => import('../features/dashboard-panorama/DashboardPanoramaPage').then((module) => ({ default: module.DashboardPanoramaPage })))
 const NoWorkspacePage = lazy(() => import('./NoWorkspacePage'))
 
 type NavigationPanel = 'global' | 'recent'
