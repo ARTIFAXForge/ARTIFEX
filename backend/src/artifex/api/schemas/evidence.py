@@ -23,7 +23,7 @@ class EvidenceSearchRequest(StrictRequestModel):
     query: str = Field(min_length=1)
     top_k: int = Field(default=20, ge=1, le=100)
     version_id: str | None = None
-    retrieval_mode: str = Field(default="sparse", validation_alias=AliasChoices("retrieval_mode", "mode"), pattern="^(sparse|dense)$")
+    retrieval_mode: str = Field(default="hybrid", validation_alias=AliasChoices("retrieval_mode", "mode"), pattern="^(sparse|dense|hybrid)$")
 
 
 class EvidenceSource(BaseModel):
@@ -41,6 +41,8 @@ class EvidenceRetrievalMetadata(BaseModel):
     sparse_score: float | None = None
     dense_rank: int | None = None
     dense_score: float | None = None
+    rrf_score: float | None = None
+    policy: dict[str, object] | None = None
 
 
 class EvidenceSearchResult(BaseModel):
@@ -57,6 +59,7 @@ class EvidenceSearchResult(BaseModel):
     retrieval: EvidenceRetrievalMetadata | None = None
     created_at: datetime | None = None
     published_at: datetime | None = None
+    policy_score: float | None = None
 
 
 class EvidenceSearchData(BaseModel):
@@ -64,6 +67,8 @@ class EvidenceSearchData(BaseModel):
 
     query: str
     results: list[EvidenceSearchResult]
+    retrieval_mode: str | None = None
+    degraded_mode: str | None = None
 
 
 class EvidenceDetailData(EvidenceSearchResult):

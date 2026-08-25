@@ -4776,7 +4776,7 @@ components:
         query: {type: string, minLength: 1}
         top_k: {type: integer, minimum: 1, maximum: 100, default: 20}
         version_id: {type: [string, "null"]}
-        retrieval_mode: {type: string, enum: [sparse, dense], default: sparse}
+        retrieval_mode: {type: string, enum: [sparse, dense, hybrid], default: hybrid}
     EvidenceSource:
       type: object
       additionalProperties: false
@@ -4806,8 +4806,13 @@ components:
             sparse_score: {type: [number, "null"]}
             dense_rank: {type: [integer, "null"]}
             dense_score: {type: [number, "null"]}
+            rrf_score: {type: [number, "null"]}
+            policy:
+              type: [object, "null"]
+              additionalProperties: true
         created_at: {type: [string, "null"], format: date-time}
         published_at: {type: [string, "null"], format: date-time}
+        policy_score: {type: [number, "null"], minimum: 0, maximum: 1}
     EvidenceSearchResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -4818,6 +4823,8 @@ components:
               required: [query, results]
               properties:
                 query: {type: string}
+                retrieval_mode: {type: [string, "null"], enum: [sparse, dense, hybrid, null]}
+                degraded_mode: {type: [string, "null"], enum: [sparse_only, dense_only, policy_degraded, null]}
                 results:
                   type: array
                   items: {$ref: "#/components/schemas/EvidenceRetrievalResult"}

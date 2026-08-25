@@ -21,13 +21,25 @@ from artifex.models.extraction import Evidence
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceUnavailable
+from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever, HybridEvidenceUnavailable
+from artifex.rag.evidence_policy import EvidenceRetrievalPolicy
 
 router = APIRouter(prefix="/dev/evidence", tags=["dev-evidence"], route_class=AccessControlledRoute)
 
 retrieval_router = APIRouter(prefix="/evidence", tags=["evidence-retrieval"], route_class=AccessControlledRoute)
 
 
-def _retrieval_result(row: EvidenceRow, *, dense_score: float | None = None, dense_rank: int | None = None) -> EvidenceSearchResult:
+def _retrieval_result(
+    row: EvidenceRow,
+    *,
+    sparse_score: float | None = None,
+    sparse_rank: int | None = None,
+    dense_score: float | None = None,
+    dense_rank: int | None = None,
+    rrf_score: float | None = None,
+    policy_score: float | None = None,
+    policy_metadata: dict[str, object] | None = None,
+) -> EvidenceSearchResult:
     evidence = row.evidence
     confidence = row.relation.confidence if row.relation is not None else row.entity.confidence if row.entity is not None else row.version.quality_score
     return EvidenceSearchResult(
@@ -39,13 +51,17 @@ def _retrieval_result(row: EvidenceRow, *, dense_score: float | None = None, den
         content=evidence.evidence_text,
         confidence=float(confidence),
         source=EvidenceSource(source_id=row.source.source_id, source_type=row.source.source_type, url=evidence.source_url),
-        retrieval=(
-            EvidenceRetrievalMetadata(dense_score=dense_score, dense_rank=dense_rank)
-            if dense_score is not None and dense_rank is not None
-            else None
-        ),
+        retrieval=(EvidenceRetrievalMetadata(
+            sparse_score=sparse_score,
+            sparse_rank=sparse_rank,
+            dense_score=dense_score,
+            dense_rank=dense_rank,
+            rrf_score=rrf_score,
+            policy=policy_metadata,
+        ) if any(value is not None for value in (sparse_score, sparse_rank, dense_score, dense_rank, rrf_score)) else None),
         created_at=evidence.created_at,
         published_at=row.document.published_at,
+        policy_score=policy_score,
     )
 
 
@@ -60,10 +76,50 @@ async def search_dynamic_evidence(
     payload: EvidenceSearchRequest,
     repository: FromDishka[EvidenceRetrievalRepository],
     dense_retriever: FromDishka[DenseEvidenceRetriever],
+    hybrid_retriever: FromDishka[HybridEvidenceRetriever],
+    evidence_policy: FromDishka["EvidenceRetrievalPolicy"],
     workspace_header: str = Header(alias="X-Workspace-ID"),
 ) -> dict[str, object]:
     if workspace_header != payload.workspace_id:
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
+    if payload.retrieval_mode == "hybrid":
+        try:
+            hybrid = await hybrid_retriever.search(
+                workspace_id=payload.workspace_id,
+                query=payload.query,
+                top_k=payload.top_k,
+                version_id=payload.version_id,
+            )
+        except HybridEvidenceUnavailable as error:
+            return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("HYBRID_RETRIEVAL_UNAVAILABLE", str(error)))
+        try:
+            candidates = evidence_policy.apply(
+                hybrid.candidates,
+                workspace_id=payload.workspace_id,
+                top_k=payload.top_k,
+            )
+            policy_degraded = False
+        except Exception:
+            candidates = hybrid.candidates[:payload.top_k]
+            policy_degraded = True
+        data = EvidenceSearchData(
+            query=payload.query,
+            retrieval_mode="hybrid",
+            degraded_mode=hybrid.degraded_mode,
+            results=[_retrieval_result(
+                item.row,
+                sparse_rank=item.sparse_rank,
+                sparse_score=item.sparse_score,
+                dense_rank=item.dense_rank,
+                dense_score=item.dense_score,
+                rrf_score=item.rrf_score,
+                policy_score=item.policy_score,
+                policy_metadata=item.policy_metadata,
+            ) for item in candidates],
+        )
+        if policy_degraded:
+            data.degraded_mode = "policy_degraded" if data.degraded_mode is None else f"{data.degraded_mode},policy_degraded"
+        return api_success(data.model_dump(mode="json"))
     if payload.retrieval_mode == "dense":
         try:
             dense_rows = await dense_retriever.search(
@@ -76,13 +132,15 @@ async def search_dynamic_evidence(
             return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("DENSE_RETRIEVAL_UNAVAILABLE", str(error)))
         data = EvidenceSearchData(
             query=payload.query,
+            retrieval_mode="dense",
             results=[_retrieval_result(item.row, dense_score=item.dense_score, dense_rank=item.dense_rank) for item in dense_rows],
         )
         return api_success(data.model_dump(mode="json"))
     rows = await repository.search(workspace_id=payload.workspace_id, query=payload.query, top_k=payload.top_k, version_id=payload.version_id)
     data = EvidenceSearchData(
         query=payload.query,
-        results=[_retrieval_result(row) for row in rows],
+        retrieval_mode="sparse",
+        results=[_retrieval_result(row, sparse_rank=rank, sparse_score=row.sparse_score) for rank, row in enumerate(rows, start=1)],
     )
     return api_success(data.model_dump(mode="json"))
 
