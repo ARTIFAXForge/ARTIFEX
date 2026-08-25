@@ -160,6 +160,7 @@ from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrieva
 from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
 from artifex.rag.telemetry import RetrievalTelemetry
 from artifex.rag.graphrag.retriever import GraphRAGRetriever
+from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
 from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
 from artifex.rag.unified_retrieval import (
     EvidenceRetrieverAdapter,
@@ -307,7 +308,7 @@ class AppProvider(Provider):
     @provide(scope=Scope.APP)
     def provide_graph_rag_retriever(self, settings: Settings) -> GraphRAGRetriever:
         service = GraphRAGVisualizationService(settings.graphrag_storage_path)
-        return GraphRAGRetriever(service._workspace)
+        return GraphRAGRetriever(service._workspace, adapter=MicrosoftGraphRAGAdapter(settings=settings))
 
     @provide(scope=Scope.REQUEST)
     def provide_retrieval_orchestrator(

@@ -25,6 +25,7 @@ from artifex.rag.graphrag.exceptions import (
     GraphRAGQueryError,
 )
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
+from artifex.core.settings import Settings
 
 logger = logging.getLogger(__name__)
 GRAPH_RAG_VERSION = "3.1.1"
@@ -52,11 +53,17 @@ class MicrosoftGraphRAGAdapter:
         executable: str | None = None,
         show_progress: bool = True,
         progress_interval_seconds: float = 1.0,
+        settings: Settings | None = None,
     ) -> None:
         self._timeout = timeout_seconds
         self._executable = executable or shutil.which("graphrag")
+        if not self._executable:
+            sibling = Path(sys.executable).with_name("graphrag.exe")
+            if sibling.is_file():
+                self._executable = str(sibling)
         self._show_progress = show_progress
         self._progress_interval = progress_interval_seconds
+        self._settings = settings
 
     async def build(self, *, workspace: GraphRAGWorkspace) -> GraphRAGArtifacts:
         if not self._executable:
@@ -170,16 +177,31 @@ class MicrosoftGraphRAGAdapter:
             safe_id = f"{index:06d}_{document['id'].replace(':', '_')}"
             (workspace.vendor_input_dir / f"{safe_id}.txt").write_text(f"{document['title']}\n\n{document['text']}", encoding="utf-8")
 
-    @staticmethod
-    def _prepare_vendor_environment() -> None:
+    def _prepare_vendor_environment(self) -> None:
         """Bridge existing ARTIFEX config names without persisting secrets."""
-        required = ("ARTIFEX_LLM_MODEL", "ARTIFEX_LLM_API_KEY", "ARTIFEX_LLM_BASE_URL")
-        missing = [name for name in required if not os.getenv(name)]
+        settings = self._settings
+        values = {
+            "ARTIFEX_LLM_MODEL": os.getenv("ARTIFEX_LLM_MODEL") or (settings.llm_model if settings else None),
+            "ARTIFEX_LLM_API_KEY": os.getenv("ARTIFEX_LLM_API_KEY") or (settings.llm_api_key.get_secret_value() if settings else None),
+            "ARTIFEX_LLM_BASE_URL": os.getenv("ARTIFEX_LLM_BASE_URL") or (settings.llm_base_url if settings else None),
+        }
+        missing = [name for name, value in values.items() if not value]
         if missing:
             raise GraphRAGConfigurationError(f"GraphRAG 缺少 ARTIFEX LLM 配置: {', '.join(missing)}")
-        os.environ.setdefault("ARTIFEX_EMBEDDING_MODEL", "text-embedding-v4")
-        os.environ.setdefault("ARTIFEX_EMBEDDING_API_KEY", os.environ["ARTIFEX_LLM_API_KEY"])
-        os.environ.setdefault("ARTIFEX_EMBEDDING_BASE_URL", os.getenv("ARTIFEX_LLM_BASE_URL", ""))
+        for name, value in values.items():
+            os.environ.setdefault(name, value)
+        embedding_key = os.getenv("ARTIFEX_EMBEDDING_API_KEY") or (
+            settings.embedding_api_key.get_secret_value() if settings and settings.embedding_api_key else values["ARTIFEX_LLM_API_KEY"]
+        )
+        os.environ.setdefault("ARTIFEX_EMBEDDING_MODEL", os.getenv("ARTIFEX_EMBEDDING_MODEL") or (settings.embedding_model if settings else "text-embedding-v4"))
+        os.environ.setdefault("ARTIFEX_EMBEDDING_API_KEY", embedding_key)
+        os.environ.setdefault("ARTIFEX_EMBEDDING_BASE_URL", os.getenv("ARTIFEX_EMBEDDING_BASE_URL") or (settings.embedding_base_url if settings else values["ARTIFEX_LLM_BASE_URL"]))
+        # The workspace config uses a separate structured-output profile.  It
+        # is intentionally optional in Settings, so inherit the default LLM
+        # profile when the deployment does not define a dedicated one.
+        os.environ.setdefault("QWEN_STRUCTURED_MODEL", os.getenv("QWEN_STRUCTURED_MODEL") or values["ARTIFEX_LLM_MODEL"])
+        os.environ.setdefault("QWEN_STRUCTURED_API_KEY", os.getenv("QWEN_STRUCTURED_API_KEY") or values["ARTIFEX_LLM_API_KEY"])
+        os.environ.setdefault("QWEN_STRUCTURED_BASE_URL", os.getenv("QWEN_STRUCTURED_BASE_URL") or values["ARTIFEX_LLM_BASE_URL"])
 
 
 def validate_index_artifacts(output_dir: Path) -> GraphRAGArtifacts:

@@ -183,31 +183,6 @@ paths:
         "400":
           $ref: "#/components/responses/ValidationError"
 
-  /retrieval/query:
-    post:
-      tags: [retrieval]
-      operationId: unifiedRetrievalQuery
-      summary: Unified SQL, evidence and graph retrieval
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UnifiedRetrievalRequest"
-      responses:
-        "200":
-          description: Unified retrieval bundle
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "403":
-          description: Workspace mismatch or insufficient permission
-        "503":
-          description: All selected retrieval routes failed
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
   /agent/sessions/{session_id}/runs:
     post:
       tags: [agent]
@@ -4782,15 +4757,6 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
-    UnifiedRetrievalRequest:
-      type: object
-      additionalProperties: false
-      required: [workspace_id, query]
-      properties:
-        workspace_id: {type: string, minLength: 1}
-        query: {type: string, minLength: 1, maxLength: 4000}
-        top_k: {type: integer, minimum: 1, maximum: 100, default: 10}
-        version_id: {type: [string, "null"]}
     GraphRAGQueryRequest:
       type: object
       additionalProperties: false
