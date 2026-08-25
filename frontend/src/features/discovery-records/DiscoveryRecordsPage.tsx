@@ -218,6 +218,13 @@ function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
       <section className="discovery-run-row__diagnostics" aria-label="运行详情">
         <dl className="discovery-run-row__resource-metrics">
           <RunMetric label="运行耗时" value={formatDuration(record.duration_ms)} />
+          <RunMetric
+            label="Token 用量"
+            value={formatTokens(record)}
+            detail={record.token_usage_available
+              ? `输入 ${formatNumber(record.input_tokens)} · 输出 ${formatNumber(record.output_tokens)}`
+              : '当前运行没有可用的 Token 统计'}
+          />
         </dl>
         <dl className="discovery-run-row__run-metrics">
           <RunMetric label="已入库" value={record.imported_jobs} />
@@ -362,6 +369,14 @@ export function DiscoveryRecordsPage() {
               <option key={status} value={status}>{label}</option>
             ))}
           </select>
+        </label>
+
+        <label className="rw-control">
+          <span>数据源或执行说明</span>
+          <input
+            value={keywordInput}
+            onChange={(event) => setKeywordInput(event.target.value)}
+          />
         </label>
 
         <div className="rw-inline-actions">
