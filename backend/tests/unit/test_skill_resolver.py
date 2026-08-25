@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from artifex.ontology.skill import normalize_ontology_name
+import artifex.ontology.skill_resolver as skill_resolver_module
 from artifex.ontology.skill_resolver import (
     InvalidSkillPairReviewError,
     JointOpenWorldSkillResolver,
@@ -18,6 +19,7 @@ from artifex.ontology.skill_resolver import (
     SkillProfile,
     SkillRelation,
     _repair_clusters,
+    is_llm_review_eligible,
     skill_pair_review_fingerprint,
 )
 
@@ -96,6 +98,186 @@ def test_database_alias_creates_exact_candidate_and_merge() -> None:
     assert decision is not None
     assert decision.relation is SkillRelation.EXACT
     assert "alias_exact" in decision.features.rules
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "category"),
+    (
+        ("团队合作", "团队协作", "interpersonal"),
+        ("团队合作", "团队协作能力", "interpersonal"),
+        ("跨部门协作", "跨部门协同", "interpersonal"),
+        ("自驱力", "自我驱动能力", "interpersonal"),
+        ("文案写作", "文案撰写", "language_communication"),
+        ("技术文档编写", "技术文档写作", "language_communication"),
+        ("性能调优", "性能优化", "software_development"),
+        ("Elasticsearch应用", "Elasticsearch使用", "data_ai"),
+        ("Agent 开发", "Agent构建", "data_ai"),
+        ("AI Agent使用经验", "AI Agent工具应用", "digital_tools"),
+        ("AI agent 使用能力", "AI Agent工具使用", "digital_tools"),
+        ("开源贡献", "开源项目贡献", "software_development"),
+        ("市场调研", "市场研究", "sales_marketing"),
+        ("达人营销", "红人营销", "sales_marketing"),
+        ("色彩光影运用", "光影色彩运用", "design_creative"),
+    ),
+)
+def test_resolver_merges_reviewed_semantic_aliases_without_llm_or_context(
+    left: str,
+    right: str,
+    category: str,
+) -> None:
+    profiles = [
+        make_profile(left, skill_id="skill_left", category=category),
+        make_profile(right, skill_id="skill_right", category=category),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_left", "skill_right")
+
+    assert decision is not None
+    assert decision.relation == SkillRelation.EXACT
+    assert "curated_semantic_alias" in decision.features.rules
+    assert plan.clusters[0].member_skill_ids == {"skill_left", "skill_right"}
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "category", "blocker"),
+    (
+        (
+            "英语工作语言能力",
+            "日语工作语言能力",
+            "language_communication",
+            "language_entity_conflict",
+        ),
+        ("化学教学", "数学教学", "education_training", "subject_entity_conflict"),
+        ("土木工程", "岩土工程", "science_engineering", "subject_entity_conflict"),
+        ("MySQL", "MSSQL", "data_ai", "technical_entity_conflict"),
+        ("ITK", "VTK", "digital_tools", "technical_entity_conflict"),
+        (
+            "XPath数据解析",
+            "JSONPath数据解析",
+            "software_development",
+            "technical_entity_conflict",
+        ),
+        (
+            "音频数据处理",
+            "视频数据处理",
+            "data_ai",
+            "modality_entity_conflict",
+        ),
+        (
+            "项目经理",
+            "项目管理",
+            "management_leadership",
+            "role_entity_conflict",
+        ),
+    ),
+)
+def test_resolver_rejects_distinct_skill_entities_without_llm(
+    left: str,
+    right: str,
+    category: str,
+    blocker: str,
+) -> None:
+    profiles = [
+        make_profile(left, skill_id="skill_left", category=category),
+        make_profile(right, skill_id="skill_right", category=category),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_left", "skill_right")
+
+    assert decision is not None
+    assert decision.relation == SkillRelation.DIFFERENT
+    assert decision.reason == "distinct_skill_entity"
+    assert blocker in decision.features.blockers
+    assert not is_llm_review_eligible(decision)
+    assert plan.clusters == ()
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "category"),
+    (
+        ("沟通能力", "沟通表达能力", "interpersonal"),
+        ("沟通协作能力", "沟通协调能力", "interpersonal"),
+        ("问题解决能力", "问题分析与解决能力", "interpersonal"),
+        ("数据分析", "数据处理与分析", "data_ai"),
+        ("Python开发", "Python脚本开发", "software_development"),
+        ("软件工程能力", "软件工程开发能力", "software_development"),
+        ("产品战略规划", "产品策略规划", "management_leadership"),
+        ("产品战略规划", "产品规划", "management_leadership"),
+        ("产品策略规划", "产品规划", "management_leadership"),
+        ("高并发系统设计", "高并发系统研发", "software_development"),
+        ("社群运营", "社区运营", "sales_marketing"),
+        ("社区电商运营", "社区运营", "sales_marketing"),
+        ("市场洞察分析", "市场情报分析", "sales_marketing"),
+        ("B站社区文化理解", "B站社区生态理解", "domain_knowledge"),
+        ("演示表达能力", "演示能力", "language_communication"),
+        ("英语沟通能力", "英语能力", "language_communication"),
+        ("数据仓库建模", "数据建模", "data_ai"),
+        ("Agent框架", "Agent构建", "data_ai"),
+        (
+            "大模型Post-training训练",
+            "大语言模型Post-training",
+            "data_ai",
+        ),
+        (
+            "多模态大模型预训练",
+            "大模型后训练",
+            "data_ai",
+        ),
+        ("性能优化", "性能分析与优化", "software_development"),
+        ("计划制定能力", "计划监控能力", "management_leadership"),
+        ("项目管理", "项目进度管理", "management_leadership"),
+        ("数学建模", "数据建模", "quantitative_methods"),
+        ("文件系统知识", "操作系统知识", "infrastructure_network"),
+        ("电商数据分析", "市场数据分析", "data_ai"),
+        ("数据处理", "大数据处理", "data_ai"),
+    ),
+)
+def test_resolver_rejects_additional_scope_or_components_without_llm(
+    left: str,
+    right: str,
+    category: str,
+) -> None:
+    profiles = [
+        make_profile(left, skill_id="skill_left", category=category),
+        make_profile(right, skill_id="skill_right", category=category),
+    ]
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+    decision = decision_for(plan, "skill_left", "skill_right")
+
+    assert decision is not None
+    assert decision.relation == SkillRelation.RELATED
+    assert decision.reason == "scope_modifier"
+    assert any(blocker.startswith("scope:") for blocker in decision.features.blockers)
+    assert not is_llm_review_eligible(decision)
+    assert plan.clusters == ()
+
+
+def test_resolver_evaluates_each_name_pair_only_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profiles = [
+        make_profile(
+            f"Candidate skill {index:02d}",
+            skill_id=f"skill_{index:02d}",
+        )
+        for index in range(18)
+    ]
+    original = skill_resolver_module._name_rules
+    call_count = 0
+
+    def count_calls(*args: object, **kwargs: object) -> set[str]:
+        nonlocal call_count
+        call_count += 1
+        return original(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(skill_resolver_module, "_name_rules", count_calls)
+
+    plan = JointOpenWorldSkillResolver().resolve(profiles)
+
+    assert call_count <= plan.metrics.full_pair_count
 
 
 @pytest.mark.parametrize(
