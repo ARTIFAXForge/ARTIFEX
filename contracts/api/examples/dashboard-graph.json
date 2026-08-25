@@ -1,0 +1,28 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00Z",
+    "field": null,
+    "level": null,
+    "category": null,
+    "job_limit": 80,
+    "edge_limit": 400,
+    "truncated": false,
+    "nodes": [],
+    "edges": [],
+    "stats": {
+      "returned_job_count": 0,
+      "returned_field_count": 0,
+      "returned_skill_count": 0,
+      "returned_edge_count": 0,
+      "total_job_count": 0,
+      "total_skill_count": 0,
+      "total_edge_count": 0
+    }
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_contract_dashboard_graph_empty",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

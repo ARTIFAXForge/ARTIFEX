@@ -81,6 +81,36 @@ class GraphService:
                 raise
             return graph
 
+    async def get_dashboard_graph(
+        self,
+        *,
+        field: str | None = None,
+        level: str | None = None,
+        category: str | None = None,
+        job_limit: int = 80,
+        edge_limit: int = 400,
+    ) -> dict[str, Any]:
+        as_of = datetime.now(UTC)
+        async with self._neo4j_session_factory() as session:
+            repository = Neo4jGraphRepository(await session.begin_transaction())
+            graph = await repository.read_dashboard_graph(
+                workspace_id=self._workspace_id,
+                field=field,
+                level=level,
+                category=category,
+                job_limit=job_limit,
+                edge_limit=edge_limit,
+            )
+        return {
+            "as_of": as_of,
+            "field": field,
+            "level": level,
+            "category": category,
+            "job_limit": job_limit,
+            "edge_limit": edge_limit,
+            **graph,
+        }
+
     async def build_snapshot(
         self,
         *,
@@ -92,6 +122,7 @@ class GraphService:
 
         if rebuild:
             from artifex.graph.rebuild import GraphRebuilder
+
             rebuilder = GraphRebuilder(
                 self._postgres_session_factory,
                 self._neo4j_session_factory,
@@ -100,9 +131,7 @@ class GraphService:
             await rebuilder.rebuild(replace=True)
 
         async with self._neo4j_session_factory() as neo4j_session:
-            repository = Neo4jGraphRepository(
-                await neo4j_session.begin_transaction()
-            )
+            repository = Neo4jGraphRepository(await neo4j_session.begin_transaction())
             graph_data = await repository.read_full_graph(
                 workspace_id=self._workspace_id
             )

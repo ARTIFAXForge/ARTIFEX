@@ -1,0 +1,1366 @@
+"""PostgreSQL read repository for the Dashboard views.
+
+All statements are workspace-scoped by the request ``AsyncSession``. The
+repository never commits and deliberately selects no raw worker error message.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import and_, cast, exists, false, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from artifex.dashboard.schema import (
+    BASE_RUN_TYPES,
+    COMPREHENSIVE_SCORE_SCOPE,
+    CandidateFailureAttentionRow,
+    CleaningAggregateRow,
+    CrossSourceValidationRow,
+    DashboardAttentionKind,
+    DashboardTimeBucket,
+    ExtractionFailureAttentionRow,
+    EvaluationSummaryRow,
+    ImportAttentionRow,
+    QualityFindingSeverity,
+    QualityPopulationRow,
+    RecordAggregateRow,
+    RoleGrowthPopulationRow,
+    RunAggregateRow,
+    RunAttentionRow,
+    SourceAttentionRow,
+    SourceSnapshotRow,
+)
+from artifex.models.data_source import DataSource, DataSourceStatus
+from artifex.models.evaluation import EvaluationRun, EvaluationRunStatus
+from artifex.models.extraction import ExtractionRun, ExtractionStatus
+from artifex.models.import_task import (
+    CleanedJobPosting,
+    ImportItemStatus,
+    ImportReviewStatus,
+    ImportTask,
+    ImportTaskItem,
+    ImportTaskOrigin,
+)
+from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
+from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.raw_job_posting import RawJobPosting
+from artifex.models.skill import Skill
+from artifex.models.source_discovery import (
+    CandidateStatus,
+    CrawlProfile,
+    CrawlProfileStatus,
+    CrawlRun,
+    CrawlRunStatus,
+    DataSourceEndpoint,
+    EndpointStatus,
+    JobCandidate,
+    JobSourceBinding,
+)
+from artifex.models.enums import ReviewStatus
+
+
+CURATED_STATUSES = (
+    ReviewStatus.PUBLISHED.value,
+    ReviewStatus.APPROVED.value,
+)
+
+
+class DashboardRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def snapshot_as_of(self) -> datetime:
+        """Return the timestamp of the repository's repeatable-read transaction."""
+
+        value = await self._session.scalar(select(func.transaction_timestamp()))
+        if not isinstance(value, datetime):
+            raise RuntimeError("PostgreSQL 未返回 Dashboard 快照时间")
+        return value
+
+    def _source_exists_query(self, source_id: str) -> Any:
+        return select(DataSource.source_id).where(DataSource.source_id == source_id)
+
+    async def source_exists(self, source_id: str) -> bool:
+        result = await self._session.execute(self._source_exists_query(source_id))
+        return result.scalar_one_or_none() is not None
+
+    def _source_snapshot_query(self, *, source_id: str | None) -> Any:
+        active_profile = exists(
+            select(CrawlProfile.profile_id).where(
+                CrawlProfile.profile_id == DataSource.active_profile_id,
+                CrawlProfile.source_id == DataSource.source_id,
+                CrawlProfile.profile_status == CrawlProfileStatus.ACTIVE.value,
+            )
+        )
+        active_endpoint = exists(
+            select(DataSourceEndpoint.endpoint_id).where(
+                DataSourceEndpoint.source_id == DataSource.source_id,
+                DataSourceEndpoint.enabled.is_(True),
+                DataSourceEndpoint.endpoint_status == EndpointStatus.ACTIVE.value,
+            )
+        )
+        collection_ready = and_(
+            DataSource.crawl_enabled.is_(True),
+            DataSource.status.in_(
+                (DataSourceStatus.ACTIVE.value, DataSourceStatus.DEGRADED.value)
+            ),
+            DataSource.active_profile_id.is_not(None),
+            active_profile,
+            active_endpoint,
+        )
+        query = select(
+            func.count(DataSource.source_id).label("registered_count"),
+            func.count(DataSource.source_id)
+            .filter(DataSource.crawl_enabled.is_(True))
+            .label("crawl_enabled_count"),
+            func.count(DataSource.source_id)
+            .filter(collection_ready)
+            .label("collection_ready_count"),
+            func.max(DataSource.last_discovery_at).label("latest_discovery_at"),
+        )
+        if source_id is not None:
+            query = query.where(DataSource.source_id == source_id)
+        return query
+
+    async def source_snapshot(self, *, source_id: str | None) -> SourceSnapshotRow:
+        result = await self._session.execute(
+            self._source_snapshot_query(source_id=source_id)
+        )
+        row = result.one()
+        return SourceSnapshotRow(
+            registered_count=int(row.registered_count or 0),
+            crawl_enabled_count=int(row.crawl_enabled_count or 0),
+            collection_ready_count=int(row.collection_ready_count or 0),
+            latest_discovery_at=row.latest_discovery_at,
+        )
+
+    def _dynamics_run_query(
+        self,
+        *,
+        from_utc: datetime,
+        to_utc: datetime,
+        bucket: DashboardTimeBucket,
+        timezone_name: str,
+        source_id: str | None,
+        include_maintenance: bool,
+    ) -> Any:
+        local_timestamp = func.timezone(timezone_name, CrawlRun.created_at)
+        bucket_start = func.date_trunc(bucket.value, local_timestamp).label(
+            "bucket_start"
+        )
+        query = (
+            select(
+                bucket_start,
+                CrawlRun.status,
+                func.count(CrawlRun.run_id).label("run_count"),
+                func.coalesce(func.sum(CrawlRun.pages_fetched), 0).label(
+                    "pages_fetched"
+                ),
+                func.coalesce(func.sum(CrawlRun.items_discovered), 0).label(
+                    "items_discovered"
+                ),
+                func.coalesce(func.sum(CrawlRun.known_items), 0).label("known_items"),
+                func.coalesce(func.sum(CrawlRun.new_candidates), 0).label(
+                    "new_candidates"
+                ),
+                func.coalesce(func.sum(CrawlRun.new_jobs_created), 0).label(
+                    "new_jobs_created"
+                ),
+                func.coalesce(func.sum(CrawlRun.failed_items), 0).label("failed_items"),
+            )
+            .where(CrawlRun.created_at >= from_utc, CrawlRun.created_at < to_utc)
+            .group_by(bucket_start, CrawlRun.status)
+            .order_by(bucket_start, CrawlRun.status)
+        )
+        if source_id is not None:
+            query = query.where(CrawlRun.source_id == source_id)
+        if not include_maintenance:
+            query = query.where(CrawlRun.run_type.in_(BASE_RUN_TYPES))
+        return query
+
+    async def dynamics_run_rows(
+        self,
+        *,
+        from_utc: datetime,
+        to_utc: datetime,
+        bucket: DashboardTimeBucket,
+        timezone_name: str,
+        source_id: str | None,
+        include_maintenance: bool,
+    ) -> list[RunAggregateRow]:
+        result = await self._session.execute(
+            self._dynamics_run_query(
+                from_utc=from_utc,
+                to_utc=to_utc,
+                bucket=bucket,
+                timezone_name=timezone_name,
+                source_id=source_id,
+                include_maintenance=include_maintenance,
+            )
+        )
+        return [
+            RunAggregateRow(
+                bucket_start=row.bucket_start,
+                status=str(row.status),
+                run_count=int(row.run_count),
+                pages_fetched=int(row.pages_fetched),
+                items_discovered=int(row.items_discovered),
+                known_items=int(row.known_items),
+                new_candidates=int(row.new_candidates),
+                new_jobs_created=int(row.new_jobs_created),
+                failed_items=int(row.failed_items),
+            )
+            for row in result.all()
+        ]
+
+    def _dynamics_record_query(
+        self,
+        *,
+        from_utc: datetime,
+        to_utc: datetime,
+        bucket: DashboardTimeBucket,
+        timezone_name: str,
+        source_id: str | None,
+    ) -> Any:
+        local_timestamp = func.timezone(timezone_name, JobCandidate.first_discovered_at)
+        bucket_start = func.date_trunc(bucket.value, local_timestamp).label(
+            "bucket_start"
+        )
+        query = (
+            select(
+                bucket_start,
+                JobCandidate.candidate_status,
+                func.count(JobCandidate.candidate_id).label("record_count"),
+                func.count(JobSourceBinding.binding_id).label("linked_job_count"),
+            )
+            .outerjoin(
+                JobSourceBinding,
+                and_(
+                    JobSourceBinding.workspace_id == JobCandidate.workspace_id,
+                    JobSourceBinding.source_id == JobCandidate.source_id,
+                    JobSourceBinding.source_job_key == JobCandidate.source_job_key,
+                ),
+            )
+            .where(
+                JobCandidate.first_discovered_at >= from_utc,
+                JobCandidate.first_discovered_at < to_utc,
+            )
+            .group_by(bucket_start, JobCandidate.candidate_status)
+            .order_by(bucket_start, JobCandidate.candidate_status)
+        )
+        if source_id is not None:
+            query = query.where(JobCandidate.source_id == source_id)
+        return query
+
+    async def dynamics_record_rows(
+        self,
+        *,
+        from_utc: datetime,
+        to_utc: datetime,
+        bucket: DashboardTimeBucket,
+        timezone_name: str,
+        source_id: str | None,
+    ) -> list[RecordAggregateRow]:
+        result = await self._session.execute(
+            self._dynamics_record_query(
+                from_utc=from_utc,
+                to_utc=to_utc,
+                bucket=bucket,
+                timezone_name=timezone_name,
+                source_id=source_id,
+            )
+        )
+        return [
+            RecordAggregateRow(
+                bucket_start=row.bucket_start,
+                status=str(row.candidate_status),
+                record_count=int(row.record_count),
+                linked_job_count=int(row.linked_job_count),
+            )
+            for row in result.all()
+        ]
+
+    def _backlog_query(self, *, source_id: str | None) -> Any:
+        query = select(
+            JobCandidate.candidate_status,
+            func.count(JobCandidate.candidate_id).label("status_count"),
+        ).group_by(JobCandidate.candidate_status)
+        if source_id is not None:
+            query = query.where(JobCandidate.source_id == source_id)
+        return query
+
+    async def backlog_status_counts(self, *, source_id: str | None) -> dict[str, int]:
+        result = await self._session.execute(self._backlog_query(source_id=source_id))
+        return {str(status): int(count) for status, count in result.all()}
+
+    def _latest_version_id(self, job_ref: Any) -> Any:
+        candidate = aliased(JobVersion)
+        return (
+            select(candidate.job_version_id)
+            .where(
+                candidate.job_id == job_ref.job_id,
+                candidate.review_status.in_(CURATED_STATUSES),
+            )
+            .order_by(candidate.version.desc(), candidate.job_version_id.desc())
+            .limit(1)
+            .correlate(job_ref)
+            .scalar_subquery()
+        )
+
+    def _quality_population_query(
+        self,
+        *,
+        field: str | None,
+        level: str | None,
+        job_status: str | None,
+        rubric_version: str | None,
+        source_id: str | None,
+    ) -> Any:
+        evaluation_query = select(
+            JobQualityEvaluation.evaluation_id,
+            JobQualityEvaluation.job_version_id,
+            JobQualityEvaluation.rubric_version,
+            JobQualityEvaluation.score_policy_version,
+            JobQualityEvaluation.score_status,
+            JobQualityEvaluation.score_as_of,
+            JobQualityEvaluation.valid_until,
+            JobQualityEvaluation.data_record_score,
+            JobQualityEvaluation.content_quality_score,
+            JobQualityEvaluation.extraction_evidence_score,
+            JobQualityEvaluation.temporal_score,
+            JobQualityEvaluation.content_independence_score,
+            JobQualityEvaluation.jd_overall_score,
+            JobQualityEvaluation.evaluation_result,
+            JobQualityEvaluation.created_at.label("evaluation_created_at"),
+            func.row_number()
+            .over(
+                partition_by=JobQualityEvaluation.job_version_id,
+                order_by=(
+                    JobQualityEvaluation.score_as_of.desc().nulls_last(),
+                    JobQualityEvaluation.created_at.desc(),
+                    JobQualityEvaluation.evaluation_id.desc(),
+                ),
+            )
+            .label("evaluation_rank"),
+        ).where(JobQualityEvaluation.score_scope == COMPREHENSIVE_SCORE_SCOPE)
+        if rubric_version is not None:
+            evaluation_query = evaluation_query.where(
+                JobQualityEvaluation.rubric_version == rubric_version
+            )
+        latest_evaluation = evaluation_query.subquery("latest_dashboard_evaluation")
+        current_version = aliased(JobVersion)
+        conditions: list[Any] = [
+            Job.status.in_(CURATED_STATUSES),
+            current_version.review_status.in_(CURATED_STATUSES),
+            current_version.job_version_id == self._latest_version_id(Job),
+            exists(
+                select(JobVersionSkill.job_version_skill_id)
+                .join(
+                    Skill,
+                    and_(
+                        Skill.skill_id == JobVersionSkill.skill_id,
+                        Skill.workspace_id == JobVersionSkill.workspace_id,
+                    ),
+                )
+                .where(
+                    JobVersionSkill.job_version_id == current_version.job_version_id,
+                    Skill.status.in_(CURATED_STATUSES),
+                )
+            ),
+        ]
+        if field is not None:
+            conditions.append(Job.field == field)
+        if level is not None:
+            conditions.append(Job.level == level)
+        if job_status is not None:
+            conditions.append(Job.status == job_status)
+        if source_id is not None:
+            source_match = exists(
+                select(JobVersionSource.job_version_id)
+                .join(
+                    RawJobPosting,
+                    and_(
+                        RawJobPosting.raw_posting_id == JobVersionSource.raw_posting_id,
+                        RawJobPosting.workspace_id == JobVersionSource.workspace_id,
+                    ),
+                )
+                .where(
+                    JobVersionSource.job_version_id == current_version.job_version_id,
+                    RawJobPosting.source_id == source_id,
+                )
+            )
+            conditions.append(source_match)
+        return (
+            select(
+                Job.job_id,
+                current_version.job_version_id,
+                Job.status.label("job_status"),
+                Job.field,
+                Job.level,
+                latest_evaluation.c.evaluation_id,
+                latest_evaluation.c.rubric_version,
+                latest_evaluation.c.score_policy_version,
+                latest_evaluation.c.score_status,
+                latest_evaluation.c.score_as_of,
+                latest_evaluation.c.valid_until,
+                latest_evaluation.c.data_record_score,
+                latest_evaluation.c.content_quality_score,
+                latest_evaluation.c.extraction_evidence_score,
+                latest_evaluation.c.temporal_score,
+                latest_evaluation.c.content_independence_score,
+                latest_evaluation.c.jd_overall_score,
+                latest_evaluation.c.evaluation_result,
+                latest_evaluation.c.evaluation_created_at,
+            )
+            .join(current_version, current_version.job_id == Job.job_id)
+            .outerjoin(
+                latest_evaluation,
+                and_(
+                    latest_evaluation.c.job_version_id
+                    == current_version.job_version_id,
+                    latest_evaluation.c.evaluation_rank == 1,
+                ),
+            )
+            .where(*conditions)
+            .order_by(Job.job_id)
+        )
+
+    async def quality_population_rows(
+        self,
+        *,
+        field: str | None = None,
+        level: str | None = None,
+        job_status: str | None = None,
+        rubric_version: str | None = None,
+        source_id: str | None = None,
+    ) -> list[QualityPopulationRow]:
+        result = await self._session.execute(
+            self._quality_population_query(
+                field=field,
+                level=level,
+                job_status=job_status,
+                rubric_version=rubric_version,
+                source_id=source_id,
+            )
+        )
+        return self._quality_population_rows(result.all())
+
+    def _attention_quality_query(
+        self,
+        *,
+        field: str | None,
+        level: str | None,
+        source_id: str | None,
+        as_of: datetime,
+        kind: DashboardAttentionKind | None,
+        min_severity: QualityFindingSeverity,
+    ) -> Any:
+        population = (
+            self._quality_population_query(
+                field=field,
+                level=level,
+                job_status=None,
+                rubric_version=None,
+                source_id=source_id,
+            )
+            .order_by(None)
+            .subquery("dashboard_attention_quality_population")
+        )
+        evaluated = and_(
+            population.c.evaluation_id.is_not(None),
+            population.c.score_status.is_not(None),
+        )
+        current_evaluation = and_(
+            evaluated,
+            or_(
+                population.c.valid_until.is_(None),
+                population.c.valid_until > as_of,
+            ),
+        )
+        missing_evaluation = or_(
+            population.c.evaluation_id.is_(None),
+            population.c.score_status.is_(None),
+        )
+        expired_evaluation = and_(
+            evaluated,
+            population.c.valid_until.is_not(None),
+            population.c.valid_until <= as_of,
+        )
+        minor_evaluation = or_(
+            missing_evaluation,
+            and_(
+                current_evaluation,
+                population.c.score_status == "partial",
+            ),
+        )
+        major_evaluation = or_(
+            expired_evaluation,
+            and_(
+                current_evaluation,
+                population.c.score_status.not_in(("scored", "partial")),
+            ),
+        )
+        if min_severity in {
+            QualityFindingSeverity.INFO,
+            QualityFindingSeverity.MINOR,
+        }:
+            evaluation_attention = or_(minor_evaluation, major_evaluation)
+        elif min_severity is QualityFindingSeverity.MAJOR:
+            evaluation_attention = major_evaluation
+        else:
+            evaluation_attention = false()
+
+        finding_severities = (
+            ("critical",)
+            if min_severity is QualityFindingSeverity.CRITICAL
+            else ("major", "critical")
+        )
+        severity_predicate = " || ".join(
+            f'@.severity == "{severity}"' for severity in finding_severities
+        )
+        finding_path = f"$.findings[*] ? ({severity_predicate})"
+        finding_attention = and_(
+            current_evaluation,
+            population.c.score_status.in_(("scored", "partial")),
+            population.c.evaluation_result.op("@?")(
+                cast(literal(finding_path), JSONPATH)
+            ),
+        )
+
+        if kind is DashboardAttentionKind.QUALITY_EVALUATION:
+            attention_filter = evaluation_attention
+            evaluation_result = literal(None).label("evaluation_result")
+        elif kind is DashboardAttentionKind.QUALITY_FINDING:
+            attention_filter = finding_attention
+            evaluation_result = func.jsonb_build_object(
+                "findings", population.c.evaluation_result["findings"]
+            ).label("evaluation_result")
+        else:
+            attention_filter = or_(evaluation_attention, finding_attention)
+            evaluation_result = func.jsonb_build_object(
+                "findings", population.c.evaluation_result["findings"]
+            ).label("evaluation_result")
+
+        columns = [
+            column for column in population.c if column.key != "evaluation_result"
+        ]
+        return (
+            select(*columns, evaluation_result)
+            .where(attention_filter)
+            .order_by(population.c.job_id)
+        )
+
+    async def attention_quality_rows(
+        self,
+        *,
+        field: str | None,
+        level: str | None,
+        source_id: str | None,
+        as_of: datetime,
+        kind: DashboardAttentionKind | None,
+        min_severity: QualityFindingSeverity,
+    ) -> list[QualityPopulationRow]:
+        result = await self._session.execute(
+            self._attention_quality_query(
+                field=field,
+                level=level,
+                source_id=source_id,
+                as_of=as_of,
+                kind=kind,
+                min_severity=min_severity,
+            )
+        )
+        return self._quality_population_rows(result.all())
+
+    @staticmethod
+    def _quality_population_rows(rows: list[Any]) -> list[QualityPopulationRow]:
+        return [
+            QualityPopulationRow(
+                job_id=str(row.job_id),
+                job_version_id=str(row.job_version_id),
+                job_status=str(row.job_status),
+                field=str(row.field),
+                level=str(row.level),
+                evaluation_id=(
+                    str(row.evaluation_id) if row.evaluation_id is not None else None
+                ),
+                rubric_version=row.rubric_version,
+                score_policy_version=row.score_policy_version,
+                score_status=row.score_status,
+                score_as_of=row.score_as_of,
+                valid_until=row.valid_until,
+                data_record_score=_optional_float(row.data_record_score),
+                content_quality_score=_optional_float(row.content_quality_score),
+                extraction_evidence_score=_optional_float(
+                    row.extraction_evidence_score
+                ),
+                temporal_score=_optional_float(row.temporal_score),
+                content_independence_score=_optional_float(
+                    row.content_independence_score
+                ),
+                jd_overall_score=_optional_float(row.jd_overall_score),
+                evaluation_result=row.evaluation_result,
+                evaluation_created_at=row.evaluation_created_at,
+            )
+            for row in rows
+        ]
+
+    def _source_attention_query(self, *, source_id: str | None) -> Any:
+        query = select(
+            DataSource.source_id,
+            DataSource.status,
+            DataSource.updated_at.label("observed_at"),
+        ).where(
+            DataSource.status.in_(
+                (
+                    DataSourceStatus.DEGRADED.value,
+                    DataSourceStatus.AUTHORIZATION_REQUIRED.value,
+                    DataSourceStatus.UNSUPPORTED.value,
+                )
+            )
+        )
+        if source_id is not None:
+            query = query.where(DataSource.source_id == source_id)
+        return query
+
+    async def source_attention_rows(
+        self, *, source_id: str | None
+    ) -> list[SourceAttentionRow]:
+        result = await self._session.execute(
+            self._source_attention_query(source_id=source_id)
+        )
+        return [SourceAttentionRow(*row) for row in result.all()]
+
+    def _latest_failed_run_query(self, *, source_id: str | None) -> Any:
+        ranked_query = select(
+            CrawlRun.run_id,
+            CrawlRun.source_id,
+            CrawlRun.status,
+            CrawlRun.created_at.label("observed_at"),
+            func.row_number()
+            .over(
+                partition_by=CrawlRun.source_id,
+                order_by=(CrawlRun.created_at.desc(), CrawlRun.run_id.desc()),
+            )
+            .label("run_rank"),
+        ).where(CrawlRun.run_type.in_(BASE_RUN_TYPES))
+        if source_id is not None:
+            ranked_query = ranked_query.where(CrawlRun.source_id == source_id)
+        ranked = ranked_query.subquery("latest_dashboard_run")
+        return select(
+            ranked.c.run_id,
+            ranked.c.source_id,
+            ranked.c.status,
+            ranked.c.observed_at,
+        ).where(
+            ranked.c.run_rank == 1,
+            ranked.c.status == CrawlRunStatus.FAILED.value,
+        )
+
+    async def latest_failed_run_rows(
+        self, *, source_id: str | None
+    ) -> list[RunAttentionRow]:
+        result = await self._session.execute(
+            self._latest_failed_run_query(source_id=source_id)
+        )
+        return [RunAttentionRow(*row) for row in result.all()]
+
+    def _pending_import_query(self, *, source_id: str | None) -> Any:
+        pending_items = (
+            select(
+                ImportTaskItem.task_id,
+                func.count(ImportTaskItem.item_id).label("pending_item_count"),
+            )
+            .where(ImportTaskItem.status == ImportItemStatus.PENDING_REVIEW.value)
+            .group_by(ImportTaskItem.task_id)
+            .subquery("dashboard_pending_import_items")
+        )
+        query = (
+            select(
+                ImportTask.task_id,
+                ImportTask.source_id,
+                ImportTask.discovery_run_id,
+                ImportTask.review_status,
+                ImportTask.updated_at.label("observed_at"),
+                func.greatest(
+                    1, func.coalesce(pending_items.c.pending_item_count, 0)
+                ).label("affected_count"),
+            )
+            .outerjoin(pending_items, pending_items.c.task_id == ImportTask.task_id)
+            .where(
+                ImportTask.deleted_at.is_(None),
+                ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+                ImportTask.review_status == ImportReviewStatus.PENDING.value,
+            )
+        )
+        if source_id is not None:
+            query = query.where(ImportTask.source_id == source_id)
+        return query
+
+    async def pending_import_rows(
+        self, *, source_id: str | None
+    ) -> list[ImportAttentionRow]:
+        result = await self._session.execute(
+            self._pending_import_query(source_id=source_id)
+        )
+        return [
+            ImportAttentionRow(
+                task_id=str(row.task_id),
+                source_id=str(row.source_id),
+                run_id=row.discovery_run_id,
+                review_status=str(row.review_status),
+                observed_at=row.observed_at,
+                affected_count=int(row.affected_count),
+            )
+            for row in result.all()
+        ]
+
+    def _candidate_failure_query(self, *, source_id: str | None) -> Any:
+        normalized_error = func.coalesce(JobCandidate.last_error, "")
+        query = (
+            select(
+                JobCandidate.source_id,
+                JobCandidate.crawl_run_id,
+                func.min(JobCandidate.candidate_id).label(
+                    "representative_candidate_id"
+                ),
+                func.md5(normalized_error).label("error_fingerprint"),
+                func.max(JobCandidate.updated_at).label("observed_at"),
+                func.count(JobCandidate.candidate_id).label("affected_count"),
+            )
+            .where(
+                JobCandidate.candidate_status == CandidateStatus.PERMANENT_FAILED.value
+            )
+            .group_by(
+                JobCandidate.source_id,
+                JobCandidate.crawl_run_id,
+                normalized_error,
+            )
+        )
+        if source_id is not None:
+            query = query.where(JobCandidate.source_id == source_id)
+        return query
+
+    async def candidate_failure_rows(
+        self, *, source_id: str | None
+    ) -> list[CandidateFailureAttentionRow]:
+        result = await self._session.execute(
+            self._candidate_failure_query(source_id=source_id)
+        )
+        return [
+            CandidateFailureAttentionRow(
+                source_id=str(row.source_id),
+                run_id=str(row.crawl_run_id),
+                representative_candidate_id=str(row.representative_candidate_id),
+                error_fingerprint=str(row.error_fingerprint),
+                observed_at=row.observed_at,
+                affected_count=int(row.affected_count),
+            )
+            for row in result.all()
+        ]
+
+    def _latest_extraction_failure_query(
+        self,
+        *,
+        source_id: str | None,
+        field: str | None,
+        level: str | None,
+    ) -> Any:
+        ranked_query = (
+            select(
+                ExtractionRun.extraction_id,
+                RawJobPosting.source_id,
+                JobVersion.job_id,
+                Job.field.label("job_field"),
+                Job.level.label("job_level"),
+                ExtractionRun.status,
+                func.md5(func.coalesce(ExtractionRun.error_message, "")).label(
+                    "error_fingerprint"
+                ),
+                func.coalesce(
+                    ExtractionRun.finished_at, ExtractionRun.created_at
+                ).label("observed_at"),
+                func.row_number()
+                .over(
+                    partition_by=ExtractionRun.raw_posting_id,
+                    order_by=(
+                        ExtractionRun.created_at.desc(),
+                        ExtractionRun.extraction_id.desc(),
+                    ),
+                )
+                .label("extraction_rank"),
+            )
+            .join(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.raw_posting_id == ExtractionRun.raw_posting_id,
+                    RawJobPosting.workspace_id == ExtractionRun.workspace_id,
+                ),
+            )
+            .outerjoin(
+                JobVersion,
+                and_(
+                    JobVersion.job_version_id == ExtractionRun.job_version_id,
+                    JobVersion.workspace_id == ExtractionRun.workspace_id,
+                ),
+            )
+            .outerjoin(
+                Job,
+                and_(
+                    Job.job_id == JobVersion.job_id,
+                    Job.workspace_id == JobVersion.workspace_id,
+                ),
+            )
+            .where(ExtractionRun.deleted_at.is_(None))
+        )
+        if source_id is not None:
+            ranked_query = ranked_query.where(RawJobPosting.source_id == source_id)
+        ranked = ranked_query.subquery("latest_dashboard_extraction")
+        current_conditions = [
+            ranked.c.extraction_rank == 1,
+            ranked.c.status == ExtractionStatus.FAILED.value,
+        ]
+        if field is not None:
+            current_conditions.append(ranked.c.job_field == field)
+        if level is not None:
+            current_conditions.append(ranked.c.job_level == level)
+        current_failures = (
+            select(
+                ranked.c.source_id,
+                ranked.c.error_fingerprint,
+                ranked.c.observed_at,
+            )
+            .where(*current_conditions)
+            .subquery("current_dashboard_extraction_failure")
+        )
+        return (
+            select(
+                current_failures.c.source_id,
+                current_failures.c.error_fingerprint,
+                func.max(current_failures.c.observed_at).label("observed_at"),
+                func.count().label("affected_count"),
+            )
+            .group_by(
+                current_failures.c.source_id,
+                current_failures.c.error_fingerprint,
+            )
+            .order_by(
+                func.max(current_failures.c.observed_at).desc(),
+                current_failures.c.source_id.asc(),
+                current_failures.c.error_fingerprint.asc(),
+            )
+        )
+
+    async def latest_extraction_failure_rows(
+        self,
+        *,
+        source_id: str | None,
+        field: str | None,
+        level: str | None,
+    ) -> list[ExtractionFailureAttentionRow]:
+        result = await self._session.execute(
+            self._latest_extraction_failure_query(
+                source_id=source_id,
+                field=field,
+                level=level,
+            )
+        )
+        return [
+            ExtractionFailureAttentionRow(
+                source_id=str(row.source_id),
+                error_fingerprint=str(row.error_fingerprint),
+                observed_at=row.observed_at,
+                affected_count=int(row.affected_count),
+            )
+            for row in result.all()
+        ]
+
+    def _latest_evaluation_summary_query(self) -> Any:
+        ranked = (
+            select(
+                EvaluationRun.evaluation_type,
+                EvaluationRun.dataset_id,
+                EvaluationRun.run_id,
+                EvaluationRun.model_version,
+                EvaluationRun.metrics,
+                EvaluationRun.thresholds,
+                EvaluationRun.primary_metric,
+                EvaluationRun.metric_policy_version,
+                EvaluationRun.sample_count,
+                EvaluationRun.passed,
+                EvaluationRun.finished_at,
+                func.row_number()
+                .over(
+                    partition_by=EvaluationRun.evaluation_type,
+                    order_by=(
+                        EvaluationRun.finished_at.desc().nulls_last(),
+                        EvaluationRun.created_at.desc(),
+                        EvaluationRun.run_id.desc(),
+                    ),
+                )
+                .label("evaluation_rank"),
+            )
+            .where(
+                EvaluationRun.status == EvaluationRunStatus.SUCCEEDED.value,
+                EvaluationRun.evaluation_type.in_(
+                    ("jd_parsing", "resume_extraction", "matching")
+                ),
+            )
+            .subquery("latest_dashboard_evaluation")
+        )
+        return select(ranked).where(ranked.c.evaluation_rank == 1)
+
+    async def latest_evaluation_summary_rows(self) -> list[EvaluationSummaryRow]:
+        result = await self._session.execute(self._latest_evaluation_summary_query())
+        return [
+            EvaluationSummaryRow(
+                evaluation_type=str(row.evaluation_type),
+                dataset_id=str(row.dataset_id),
+                run_id=str(row.run_id),
+                model_version=str(row.model_version),
+                metrics={
+                    str(key): float(value)
+                    for key, value in dict(row.metrics or {}).items()
+                },
+                thresholds={
+                    str(key): float(value)
+                    for key, value in dict(row.thresholds or {}).items()
+                },
+                primary_metric=str(row.primary_metric),
+                metric_policy_version=str(row.metric_policy_version),
+                sample_count=int(row.sample_count),
+                passed=bool(row.passed),
+                finished_at=row.finished_at,
+            )
+            for row in result.all()
+            if row.finished_at is not None
+        ]
+
+    def _role_growth_base_query(
+        self,
+        *,
+        baseline_from: datetime,
+        current_to: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> Any:
+        mapped_version = aliased(JobVersion)
+        current_version = aliased(JobVersion)
+        canonical_posting_id = func.coalesce(
+            CleanedJobPosting.canonical_raw_posting_id,
+            RawJobPosting.raw_posting_id,
+        ).label("canonical_posting_id")
+        event_time = func.coalesce(
+            RawJobPosting.published_at,
+            RawJobPosting.collected_at,
+        ).label("event_time")
+        query = (
+            select(
+                Job.job_id,
+                current_version.job_name,
+                Job.field,
+                Job.level,
+                canonical_posting_id,
+                RawJobPosting.source_id,
+                RawJobPosting.company,
+                event_time,
+            )
+            .join(
+                mapped_version,
+                and_(
+                    mapped_version.job_id == Job.job_id,
+                    mapped_version.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                JobVersionSource,
+                and_(
+                    JobVersionSource.job_version_id == mapped_version.job_version_id,
+                    JobVersionSource.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.raw_posting_id == JobVersionSource.raw_posting_id,
+                    RawJobPosting.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                CleanedJobPosting,
+                and_(
+                    CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                    CleanedJobPosting.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                current_version,
+                and_(
+                    current_version.job_id == Job.job_id,
+                    current_version.workspace_id == Job.workspace_id,
+                    current_version.version == Job.current_version,
+                ),
+            )
+            .where(
+                Job.identity_type == "concept",
+                Job.status.in_(CURATED_STATUSES),
+                mapped_version.review_status.in_(CURATED_STATUSES),
+                current_version.review_status.in_(CURATED_STATUSES),
+                event_time >= baseline_from,
+                event_time < current_to,
+            )
+            .distinct()
+        )
+        if field is not None:
+            query = query.where(Job.field == field)
+        if level is not None:
+            query = query.where(Job.level == level)
+        return query.subquery("dashboard_role_growth_population")
+
+    def _role_growth_totals_query(
+        self,
+        *,
+        baseline_from: datetime,
+        current_from: datetime,
+        current_to: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> Any:
+        population = self._role_growth_base_query(
+            baseline_from=baseline_from,
+            current_to=current_to,
+            field=field,
+            level=level,
+        )
+        return select(
+            func.count(func.distinct(population.c.canonical_posting_id))
+            .filter(population.c.event_time < current_from)
+            .label("baseline_total"),
+            func.count(func.distinct(population.c.canonical_posting_id))
+            .filter(population.c.event_time >= current_from)
+            .label("current_total"),
+        )
+
+    async def role_growth_totals(
+        self,
+        *,
+        baseline_from: datetime,
+        current_from: datetime,
+        current_to: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> tuple[int, int]:
+        result = await self._session.execute(
+            self._role_growth_totals_query(
+                baseline_from=baseline_from,
+                current_from=current_from,
+                current_to=current_to,
+                field=field,
+                level=level,
+            )
+        )
+        row = result.one()
+        return int(row.baseline_total or 0), int(row.current_total or 0)
+
+    def _role_growth_population_query(
+        self,
+        *,
+        baseline_from: datetime,
+        current_from: datetime,
+        current_to: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> Any:
+        population = self._role_growth_base_query(
+            baseline_from=baseline_from,
+            current_to=current_to,
+            field=field,
+            level=level,
+        )
+        return (
+            select(
+                population.c.job_id,
+                population.c.job_name,
+                population.c.field,
+                population.c.level,
+                func.count(func.distinct(population.c.canonical_posting_id))
+                .filter(population.c.event_time < current_from)
+                .label("baseline_count"),
+                func.count(func.distinct(population.c.canonical_posting_id))
+                .filter(population.c.event_time >= current_from)
+                .label("current_count"),
+                func.count(func.distinct(population.c.source_id))
+                .filter(population.c.event_time >= current_from)
+                .label("support_source_count"),
+                func.count(func.distinct(population.c.company))
+                .filter(population.c.event_time >= current_from)
+                .label("support_company_count"),
+            )
+            .group_by(
+                population.c.job_id,
+                population.c.job_name,
+                population.c.field,
+                population.c.level,
+            )
+            .order_by(population.c.job_id)
+        )
+
+    async def role_growth_population_rows(
+        self,
+        *,
+        baseline_from: datetime,
+        current_from: datetime,
+        current_to: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> list[RoleGrowthPopulationRow]:
+        result = await self._session.execute(
+            self._role_growth_population_query(
+                baseline_from=baseline_from,
+                current_from=current_from,
+                current_to=current_to,
+                field=field,
+                level=level,
+            )
+        )
+        return [
+            RoleGrowthPopulationRow(
+                job_id=str(row.job_id),
+                job_name=str(row.job_name),
+                field=str(row.field),
+                level=str(row.level),
+                baseline_count=int(row.baseline_count or 0),
+                current_count=int(row.current_count or 0),
+                support_source_count=int(row.support_source_count or 0),
+                support_company_count=int(row.support_company_count or 0),
+            )
+            for row in result.all()
+        ]
+
+    def _latest_extraction_attempts(self) -> Any:
+        return (
+            select(
+                ExtractionRun.raw_posting_id,
+                ExtractionRun.extraction_id,
+                ExtractionRun.status,
+                ExtractionRun.parsed_result,
+                func.row_number()
+                .over(
+                    partition_by=ExtractionRun.raw_posting_id,
+                    order_by=(
+                        ExtractionRun.created_at.desc(),
+                        ExtractionRun.extraction_id.desc(),
+                    ),
+                )
+                .label("extraction_rank"),
+            )
+            .where(ExtractionRun.deleted_at.is_(None))
+            .subquery("latest_dashboard_validation_extraction")
+        )
+
+    def _cleaning_aggregate_query(
+        self,
+        *,
+        from_: datetime,
+        to: datetime,
+        source_id: str | None,
+    ) -> Any:
+        latest = self._latest_extraction_attempts()
+        removed_duplicates = func.coalesce(
+            CleanedJobPosting.cleaning_result["removed_duplicate_count"].as_integer(),
+            0,
+        )
+        retained_segments = func.coalesce(
+            func.json_array_length(CleanedJobPosting.cleaning_result["segments"]),
+            0,
+        )
+        query = (
+            select(
+                func.count(RawJobPosting.raw_posting_id).label("raw_record_count"),
+                func.count(CleanedJobPosting.cleaned_posting_id).label(
+                    "cleaned_record_count"
+                ),
+                func.count(CleanedJobPosting.cleaned_posting_id)
+                .filter(CleanedJobPosting.dedup_status == "duplicate_content")
+                .label("duplicate_record_count"),
+                func.coalesce(func.sum(removed_duplicates), 0).label(
+                    "removed_duplicate_segment_count"
+                ),
+                func.coalesce(func.sum(retained_segments), 0).label(
+                    "retained_segment_count"
+                ),
+                func.count(latest.c.extraction_id)
+                .filter(latest.c.extraction_rank == 1)
+                .label("extraction_attempt_count"),
+                func.count(latest.c.extraction_id)
+                .filter(
+                    latest.c.extraction_rank == 1,
+                    latest.c.status == ExtractionStatus.SUCCEEDED.value,
+                    latest.c.parsed_result.is_not(None),
+                )
+                .label("valid_extraction_count"),
+            )
+            .select_from(RawJobPosting)
+            .outerjoin(
+                CleanedJobPosting,
+                and_(
+                    CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                    CleanedJobPosting.workspace_id == RawJobPosting.workspace_id,
+                ),
+            )
+            .outerjoin(
+                latest,
+                and_(
+                    latest.c.raw_posting_id == RawJobPosting.raw_posting_id,
+                    latest.c.extraction_rank == 1,
+                ),
+            )
+            .where(
+                RawJobPosting.collected_at >= from_,
+                RawJobPosting.collected_at < to,
+            )
+        )
+        if source_id is not None:
+            query = query.where(RawJobPosting.source_id == source_id)
+        return query
+
+    async def cleaning_aggregate(
+        self,
+        *,
+        from_: datetime,
+        to: datetime,
+        source_id: str | None,
+    ) -> CleaningAggregateRow:
+        result = await self._session.execute(
+            self._cleaning_aggregate_query(from_=from_, to=to, source_id=source_id)
+        )
+        row = result.one()
+        return CleaningAggregateRow(
+            raw_record_count=int(row.raw_record_count or 0),
+            cleaned_record_count=int(row.cleaned_record_count or 0),
+            duplicate_record_count=int(row.duplicate_record_count or 0),
+            removed_duplicate_segment_count=int(
+                row.removed_duplicate_segment_count or 0
+            ),
+            retained_segment_count=int(row.retained_segment_count or 0),
+            extraction_attempt_count=int(row.extraction_attempt_count or 0),
+            valid_extraction_count=int(row.valid_extraction_count or 0),
+        )
+
+    def _cross_source_validation_query(
+        self,
+        *,
+        from_: datetime,
+        to: datetime,
+        source_id: str | None,
+    ) -> Any:
+        mapped_version = aliased(JobVersion)
+        latest = self._latest_extraction_attempts()
+        extracted_field = (
+            latest.c.parsed_result["field"].as_string().label("extracted_field")
+        )
+        population_query = (
+            select(
+                Job.job_id,
+                RawJobPosting.source_id,
+                extracted_field,
+            )
+            .join(
+                mapped_version,
+                and_(
+                    mapped_version.job_id == Job.job_id,
+                    mapped_version.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                JobVersionSource,
+                and_(
+                    JobVersionSource.job_version_id == mapped_version.job_version_id,
+                    JobVersionSource.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.raw_posting_id == JobVersionSource.raw_posting_id,
+                    RawJobPosting.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                CleanedJobPosting,
+                and_(
+                    CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
+                    CleanedJobPosting.workspace_id == Job.workspace_id,
+                ),
+            )
+            .outerjoin(
+                latest,
+                and_(
+                    latest.c.raw_posting_id == RawJobPosting.raw_posting_id,
+                    latest.c.extraction_rank == 1,
+                    latest.c.status == ExtractionStatus.SUCCEEDED.value,
+                ),
+            )
+            .where(
+                Job.identity_type == "concept",
+                Job.status.in_(CURATED_STATUSES),
+                mapped_version.review_status.in_(CURATED_STATUSES),
+                RawJobPosting.collected_at >= from_,
+                RawJobPosting.collected_at < to,
+            )
+            .distinct()
+        )
+        if source_id is not None:
+            population_query = population_query.where(
+                RawJobPosting.source_id == source_id
+            )
+        population = population_query.subquery("dashboard_cross_source_population")
+        return (
+            select(
+                population.c.job_id,
+                func.count(func.distinct(population.c.source_id)).label("source_count"),
+                func.count(func.distinct(population.c.source_id))
+                .filter(population.c.extracted_field.is_not(None))
+                .label("extracted_source_count"),
+                func.count(func.distinct(population.c.extracted_field)).label(
+                    "distinct_field_count"
+                ),
+            )
+            .group_by(population.c.job_id)
+            .order_by(population.c.job_id)
+        )
+
+    async def cross_source_validation_rows(
+        self,
+        *,
+        from_: datetime,
+        to: datetime,
+        source_id: str | None,
+    ) -> list[CrossSourceValidationRow]:
+        result = await self._session.execute(
+            self._cross_source_validation_query(
+                from_=from_,
+                to=to,
+                source_id=source_id,
+            )
+        )
+        return [
+            CrossSourceValidationRow(
+                job_id=str(row.job_id),
+                source_count=int(row.source_count or 0),
+                extracted_source_count=int(row.extracted_source_count or 0),
+                distinct_field_count=int(row.distinct_field_count or 0),
+            )
+            for row in result.all()
+        ]
+
+
+def _optional_float(value: object | None) -> float | None:
+    return None if value is None else float(value)
+
+
+__all__ = ["DashboardRepository"]

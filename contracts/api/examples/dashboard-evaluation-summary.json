@@ -1,0 +1,61 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00Z",
+    "items": [
+      {
+        "evaluation_type": "jd_parsing",
+        "status": "unavailable",
+        "primary_metric": "f1",
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "metrics": {},
+        "thresholds": {},
+        "sample_count": 0,
+        "dataset_id": null,
+        "run_id": null,
+        "model_version": null,
+        "metric_policy_version": null,
+        "evaluated_at": null
+      },
+      {
+        "evaluation_type": "resume_extraction",
+        "status": "unavailable",
+        "primary_metric": "f1",
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "metrics": {},
+        "thresholds": {},
+        "sample_count": 0,
+        "dataset_id": null,
+        "run_id": null,
+        "model_version": null,
+        "metric_policy_version": null,
+        "evaluated_at": null
+      },
+      {
+        "evaluation_type": "matching",
+        "status": "unavailable",
+        "primary_metric": "f1",
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "metrics": {},
+        "thresholds": {},
+        "sample_count": 0,
+        "dataset_id": null,
+        "run_id": null,
+        "model_version": null,
+        "metric_policy_version": null,
+        "evaluated_at": null
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_contract_dashboard_evaluation_empty",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

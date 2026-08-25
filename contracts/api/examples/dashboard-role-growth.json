@@ -1,0 +1,39 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00Z",
+    "baseline_window": {"from": "2026-08-11T00:00:00Z", "to": "2026-08-18T00:00:00Z"},
+    "current_window": {"from": "2026-08-18T00:00:00Z", "to": "2026-08-25T00:00:00Z"},
+    "baseline_total": 120,
+    "current_total": 150,
+    "minimum_window_sample": 30,
+    "items": [
+      {
+        "job_id": "job_backend_engineer",
+        "job_name": "后端开发工程师",
+        "field": "software_engineering",
+        "level": "mid",
+        "baseline_count": 30,
+        "current_count": 60,
+        "baseline_share": 0.25,
+        "current_share": 0.4,
+        "delta_pp": 0.15,
+        "growth_rate": 0.6,
+        "trend": "growing",
+        "change_p_value": 0.009921,
+        "change_significant": true,
+        "support_source_count": 4,
+        "support_company_count": 38
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_contract_dashboard_growth",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

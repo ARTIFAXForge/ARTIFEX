@@ -1,0 +1,92 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00Z",
+    "summary": {
+      "total": 3,
+      "by_kind": {
+        "source_health": 0,
+        "discovery_run_failure": 0,
+        "import_review": 1,
+        "candidate_failure": 1,
+        "extraction_failure": 0,
+        "quality_evaluation": 0,
+        "quality_finding": 1
+      },
+      "by_severity": {
+        "info": 0,
+        "minor": 1,
+        "major": 1,
+        "critical": 1
+      }
+    },
+    "items": [
+      {
+        "item_id": "attn_535bc62d8e78a3ec134e2522",
+        "kind": "quality_finding",
+        "rule_code": "QUALITY_CRITICAL_FINDING",
+        "policy_version": "dashboard-attention-v1",
+        "severity": "critical",
+        "resource_type": "job_quality_evaluation",
+        "resource_id": "jdeval_001",
+        "source_id": null,
+        "run_id": null,
+        "job_id": "job_ai_platform_engineer",
+        "evaluation_id": "jdeval_001",
+        "dimension": "B1_core_content_completeness",
+        "title": "岗位质量评估发现高优先级问题",
+        "summary": "质量评估在 B1_core_content_completeness 发现critical级问题。",
+        "remediation": "查看岗位质量原因页并按评估规则补齐可验证证据。",
+        "observed_at": "2026-08-24T11:00:00Z",
+        "affected_count": 1
+      },
+      {
+        "item_id": "attn_ceaa6576e4917f5c5a4bb0dc",
+        "kind": "candidate_failure",
+        "rule_code": "CANDIDATE_PERMANENTLY_FAILED",
+        "policy_version": "dashboard-attention-v1",
+        "severity": "major",
+        "resource_type": "discovery_run",
+        "resource_id": "run_discovery_20260824_001",
+        "source_id": "src_job_board_001",
+        "run_id": "run_discovery_20260824_001",
+        "job_id": null,
+        "evaluation_id": null,
+        "dimension": null,
+        "title": "候选岗位存在永久失败",
+        "summary": "同一采集运行中有候选岗位已达到永久失败状态。",
+        "remediation": "查看采集运行与候选记录，修复可重试的数据源配置。",
+        "observed_at": "2026-08-24T10:00:00Z",
+        "affected_count": 5
+      },
+      {
+        "item_id": "attn_d361f29069584ff3c730045c",
+        "kind": "import_review",
+        "rule_code": "DISCOVERY_IMPORT_REVIEW_PENDING",
+        "policy_version": "dashboard-attention-v1",
+        "severity": "minor",
+        "resource_type": "import_task",
+        "resource_id": "task_import_20260824_001",
+        "source_id": "src_job_board_001",
+        "run_id": "run_discovery_20260824_001",
+        "job_id": null,
+        "evaluation_id": null,
+        "dimension": null,
+        "title": "采集导入等待审核",
+        "summary": "采集候选已形成导入批次，尚未完成审核。",
+        "remediation": "进入导入审核页确认接受或拒绝的岗位。",
+        "observed_at": "2026-08-24T09:00:00Z",
+        "affected_count": 16
+      }
+    ],
+    "page": 1,
+    "page_size": 3,
+    "total": 3,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_dashboard_attention_001",
+    "timestamp": "2026-08-25T00:00:01Z"
+  }
+}
