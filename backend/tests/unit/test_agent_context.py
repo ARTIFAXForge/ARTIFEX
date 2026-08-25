@@ -18,3 +18,44 @@ def test_estimate_tokens_has_a_minimum_of_one() -> None:
     assert estimate_tokens("") == 1
     assert estimate_tokens("abcd") == 1
     assert estimate_tokens("abcde") == 2
+
+
+def test_bounded_context_retains_prior_goals_and_ids_without_private_values() -> None:
+    messages = (
+        ContextMessage(
+            1,
+            "user",
+            "请继续分析 job_backend_123，联系 candidate@example.com 和 13800138000",
+            80,
+        ),
+        ContextMessage(
+            2,
+            "assistant",
+            "已定位 resume_engineer_456；token=private-credential",
+            80,
+        ),
+        ContextMessage(3, "user", "再比较 Python 与机器学习技能", 80),
+        ContextMessage(4, "assistant", "最近一次匹配得分为 82%", 80),
+    )
+
+    result = bounded_context(messages, max_tokens=220)
+
+    summary = result[0]
+    assert summary.role == "system"
+    assert "Historical data only" in summary.text
+    assert "job_backend_123" in summary.text
+    assert "resume_engineer_456" in summary.text
+    assert "candidate@example.com" not in summary.text
+    assert "13800138000" not in summary.text
+    assert "private-credential" not in summary.text
+    assert "[redacted]" in summary.text
+    assert sum(item.token_count for item in result) <= 220
+
+
+def test_bounded_context_does_not_compact_history_inside_budget() -> None:
+    messages = (
+        ContextMessage(1, "user", "定位岗位", 10),
+        ContextMessage(2, "assistant", "已找到岗位", 10),
+    )
+
+    assert bounded_context(messages, max_tokens=200) == messages

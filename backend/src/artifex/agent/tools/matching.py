@@ -28,6 +28,10 @@ from artifex.agent.tools.spec import (
 from artifex.identity.permissions import Permission
 from artifex.matching.service import BoundMatchPreparation, MatchDetailResult
 from artifex.models.matching import MatchLevel
+from artifex.models.resume import ResumeParseStatus
+from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 
 
 _JOB_RESOURCE_DIGEST_DOMAIN = "artifex.matching.job-resource.v1"
@@ -64,6 +68,147 @@ BoundedReviewSkillNames = Annotated[
     tuple[BoundedSkillName, ...],
     Field(max_length=20),
 ]
+BoundedResumeFileName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+]
+BoundedResumeSearchQuery = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+]
+
+
+class SearchResumesToolInput(StrictContract):
+    """Resolve matching-ready resumes without exposing their contents."""
+
+    resume_id: BoundedResumeIdentifier | None = Field(
+        default=None,
+        description="已知简历 ID 时精确查询；只知道文件名时使用 name_query。",
+        examples=["resume_456"],
+    )
+    name_query: BoundedResumeSearchQuery | None = Field(
+        default=None,
+        description="简历文件名称或 ID 的模糊关键词，例如 张三、算法工程师。",
+        examples=["张三", "算法工程师"],
+    )
+    status: ResumeParseStatus | None = Field(
+        default=ResumeParseStatus.SUCCEEDED,
+        description=(
+            "简历解析状态，默认 succeeded，只返回能够参与人岗匹配的简历；"
+            "用户明确要求其他状态时才修改。"
+        ),
+    )
+    limit: int = Field(
+        default=10,
+        ge=1,
+        le=20,
+        description="最多返回的简历数量，默认 10，最大 20。",
+    )
+
+
+class ResumeSearchItem(StrictContract):
+    resume_id: BoundedResumeIdentifier
+    file_name: BoundedResumeFileName
+    parse_status: ResumeParseStatus
+    ready_for_matching: bool
+
+
+class SearchResumesToolOutput(StrictContract):
+    items: tuple[ResumeSearchItem, ...] = Field(max_length=20)
+    total: int = Field(ge=0)
+    has_more: bool
+
+
+class ResumeSearchHandler:
+    def __init__(self, session_factory: AsyncSessionFactory) -> None:
+        self._session_factory = session_factory
+
+    async def invoke(
+        self,
+        value: SearchResumesToolInput,
+        *,
+        context,
+    ) -> SearchResumesToolOutput:
+        async with self._session_factory() as session:
+            set_workspace_scope(session, context.workspace_id)
+            try:
+                repository = ResumeRepository(session)
+                rows, total = await repository.list(
+                    page=1,
+                    page_size=value.limit,
+                    resume_id=value.resume_id,
+                    keyword=value.name_query,
+                    status=value.status,
+                )
+                items = tuple(
+                    ResumeSearchItem(
+                        resume_id=row.resume_id,
+                        file_name=row.file_name,
+                        parse_status=row.parse_status,
+                        ready_for_matching=(
+                            row.parse_status == ResumeParseStatus.SUCCEEDED.value
+                        ),
+                    )
+                    for row in rows
+                )
+                await session.rollback()
+                return SearchResumesToolOutput(
+                    items=items,
+                    total=total,
+                    has_more=total > len(items),
+                )
+            except BaseException:
+                await session.rollback()
+                raise
+
+
+class _UnboundResumeSearchHandler:
+    async def invoke(self, value, *, context):  # pragma: no cover - safety tripwire
+        del value, context
+        raise RuntimeError(
+            "resumes.search@1 requires its server-owned database bindings"
+        )
+
+
+RESUME_SEARCH_TOOL = RegisteredTool(
+    spec=build_tool_spec(
+        name="resumes.search",
+        version="1",
+        description=(
+            "只读搜索当前 Workspace 的简历，支持文件名模糊查询和 ID 精确定位，"
+            "默认只返回已经解析成功、可以进行人岗匹配的简历。创建匹配但只知道简历文件名时，"
+            "先用本工具取得真实 resume_id。仅返回 ID、文件名和解析状态，"
+            "不暴露简历原文、联系方式、技能证据或文件地址。"
+        ),
+        input_model=SearchResumesToolInput,
+        output_model=SearchResumesToolOutput,
+        required_permissions=(Permission.DATA_MANAGE,),
+        allowed_modes=(SupervisionMode.ASK_ME,),
+        allowed_decision_sources=(),
+        risk_level=RiskLevel.R1,
+        impact_class="resume_catalog_read",
+        side_effect_kind=SideEffectKind.NONE,
+        idempotency=IdempotencyStrategy.NONE,
+        provider_idempotency_required=False,
+        reconciliation=ReconciliationStrategy.NONE,
+        concurrency=ToolConcurrency.PARALLEL_READ,
+        timeout_seconds=10,
+        max_calls_per_run=20,
+        redaction_policy=RedactionPolicy.SAFE_PROJECTION_V1,
+    ),
+    handler=_UnboundResumeSearchHandler(),
+    risk_classifier=DeclaredRiskClassifier(),
+)
+
+
+def bind_resume_search_tool(
+    session_factory: AsyncSessionFactory,
+) -> RegisteredTool[SearchResumesToolInput, SearchResumesToolOutput]:
+    return RegisteredTool(
+        spec=RESUME_SEARCH_TOOL.spec,
+        handler=ResumeSearchHandler(session_factory),
+        risk_classifier=DeclaredRiskClassifier(),
+    )
 
 
 class CreateMatchToolInput(StrictContract):
@@ -335,6 +480,12 @@ __all__ = [
     "MatchCreateReviewSummary",
     "MatchDimensionScores",
     "MatchingActionResources",
+    "RESUME_SEARCH_TOOL",
+    "ResumeSearchHandler",
+    "ResumeSearchItem",
+    "SearchResumesToolInput",
+    "SearchResumesToolOutput",
+    "bind_resume_search_tool",
     "matching_create_output",
     "matching_create_resource_bindings",
     "matching_create_safe_summary",

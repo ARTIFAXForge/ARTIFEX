@@ -29,6 +29,8 @@ from artifex.llm.model import (
 from artifex.llm.runtime import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
+    LLMToolCall,
+    LLMToolDefinition,
     LLMUsage,
     LLMUsageAccumulator,
     ModelRequestCapabilities,
@@ -54,6 +56,8 @@ __all__ = [
     "EmbeddingProvider",
     "OpenAIEmbeddingProvider",
     "LLMBackend",
+    "LLMToolCall",
+    "LLMToolDefinition",
     "LLMUsage",
     "LLMUsageAccumulator",
     "ModelRequestCapabilities",

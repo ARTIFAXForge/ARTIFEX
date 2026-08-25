@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from artifex.agent import action_runtime as action_runtime_module
+from artifex.agent.tools import data_sources as data_sources_module
 from artifex.agent.action_runtime import PostgresToolActionPort
 from artifex.agent.contracts import (
     AgentDecisionResume,
@@ -34,13 +35,89 @@ from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.data_sources import (
     CreateDataSourceToolInput,
     DATA_SOURCE_CREATE_TOOL,
+    DATA_SOURCE_SEARCH_TOOL,
+    DataSourceSearchHandler,
+    SearchDataSourcesToolInput,
 )
 from artifex.agent.tools.execution import invocation_signature
 from artifex.identity.permissions import Permission
 from artifex.models.agent_action import AgentActionStatus
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 _DIGEST = "a" * 64
+
+
+def test_data_source_search_freezes_read_only_workspace_contract() -> None:
+    contract = DATA_SOURCE_SEARCH_TOOL.spec.contract
+
+    assert (contract.name, contract.version) == ("data_sources.search", "1")
+    assert contract.risk_level is RiskLevel.R1
+    assert contract.side_effect_kind is SideEffectKind.NONE
+    assert contract.required_permissions == (Permission.DATA_READ,)
+    assert contract.allowed_decision_sources == ()
+    assert (
+        "模糊关键词"
+        in SearchDataSourcesToolInput.model_json_schema()["properties"]["name_query"][
+            "description"
+        ]
+    )
+
+
+def test_data_source_search_queries_scoped_metadata_without_exposing_urls(
+    monkeypatch,
+) -> None:
+    source = SimpleNamespace(
+        source_id="src_1",
+        name="校园招聘",
+        source_type="job_board",
+        trust_level="high",
+        status="active",
+        base_url="https://private.example/?token=secret",
+        description="internal secret",
+    )
+    repository = SimpleNamespace(list=AsyncMock(return_value=([source], 1)))
+
+    class Session:
+        info: dict[str, object]
+
+        def __init__(self) -> None:
+            self.info = {}
+            self.rollback_count = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def rollback(self) -> None:
+            self.rollback_count += 1
+
+    session = Session()
+    monkeypatch.setattr(
+        data_sources_module, "DataSourceRepository", lambda _: repository
+    )
+    result = asyncio.run(
+        DataSourceSearchHandler(lambda: session).invoke(
+            SearchDataSourcesToolInput(name_query="校园", limit=5),
+            context=_context(),
+        )
+    )
+
+    assert result.items[0].source_id == "src_1"
+    assert result.total == 1
+    assert result.has_more is False
+    assert "secret" not in result.model_dump_json()
+    assert "base_url" not in result.model_dump()
+    assert get_workspace_scope(session) == "workspace_1"
+    assert session.rollback_count == 1
+    repository.list.assert_awaited_once_with(
+        page=1,
+        page_size=5,
+        source_type=None,
+        keyword="校园",
+    )
 
 
 class CapturingActionPort:
@@ -93,7 +170,10 @@ class CapturingActionPort:
 def test_data_source_create_tool_freezes_exact_write_contract() -> None:
     contract = DATA_SOURCE_CREATE_TOOL.spec.contract
 
-    assert (DATA_SOURCE_CREATE_TOOL.spec.name, DATA_SOURCE_CREATE_TOOL.spec.version) == (
+    assert (
+        DATA_SOURCE_CREATE_TOOL.spec.name,
+        DATA_SOURCE_CREATE_TOOL.spec.version,
+    ) == (
         "data_sources.create",
         "1",
     )
@@ -193,9 +273,7 @@ def test_data_source_create_pipeline_resumes_only_the_bound_decision() -> None:
         outcome=DecisionOutcome.APPROVE,
     )
 
-    result = asyncio.run(
-        pipeline.resume_action(pending, decision, context=_context())
-    )
+    result = asyncio.run(pipeline.resume_action(pending, decision, context=_context()))
 
     assert result.status is ObservationStatus.SUCCEEDED
     assert result.output == {"source_id": "src_1"}

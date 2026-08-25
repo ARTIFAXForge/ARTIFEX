@@ -41,7 +41,11 @@ from artifex.agent.contracts import (
 )
 from artifex.agent.planner import AgentTurnPlanner, PlannerExecutionError
 from artifex.agent.permissions import AutomaticToolDecisionService
-from artifex.agent.progress import AgentProgressSink, NullAgentProgressSink
+from artifex.agent.progress import (
+    AgentProgressNarrator,
+    AgentProgressSink,
+    NullAgentProgressSink,
+)
 from artifex.agent.digest import tool_output_digest
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry, invocation_signature
 from artifex.agent.errors import ToolNotFoundError
@@ -104,6 +108,7 @@ class AgentQueryGraph:
         self._capabilities = capabilities
         self._authorization_port = authorization_port
         self._progress_sink = progress_sink or NullAgentProgressSink()
+        self._progress_narrator = AgentProgressNarrator()
         self._tool_decision_service = (
             tool_decision_service or AutomaticToolDecisionService()
         )
@@ -201,7 +206,9 @@ class AgentQueryGraph:
             "planner_prompt_version": None,
             "context_history": [
                 item.model_dump()
-                for item in bounded_context(context_history, max_tokens=CONTEXT_TOKEN_BUDGET)
+                for item in bounded_context(
+                    context_history, max_tokens=CONTEXT_TOKEN_BUDGET
+                )
             ],
         }
 
@@ -239,13 +246,17 @@ class AgentQueryGraph:
 
     async def _plan_node(self, state: AgentGraphState) -> AgentGraphState:
         request = AgentRunRequest.model_validate(state["request"])
+        observations = tuple(
+            ToolObservation.model_validate(item)
+            for item in state.get("observations", [])
+        )
         await self._emit_progress(
             event_type=AgentRunEventType.RUN_PROGRESS,
             phase="planning",
-            summary=(
-                "正在整理工具结果并规划下一步"
-                if state.get("observations")
-                else "正在分析你的请求"
+            summary=self._progress_narrator.planning(
+                user_message=request.user_message,
+                observations=observations,
+                resumed_input=bool(state.get("input_exchanges")),
             ),
             node="plan",
         )
@@ -262,10 +273,6 @@ class AgentQueryGraph:
         if exhausted is not None:
             return {**authorization_update, **_budget_terminal(exhausted.value)}
 
-        observations = tuple(
-            ToolObservation.model_validate(item)
-            for item in state.get("observations", [])
-        )
         input_exchanges = tuple(
             AgentInputExchange.model_validate(item)
             for item in state.get("input_exchanges", [])
@@ -344,7 +351,10 @@ class AgentQueryGraph:
             await self._emit_progress(
                 event_type=AgentRunEventType.RUN_PROGRESS,
                 phase="finalizing",
-                summary="正在整理最终结果",
+                summary=self._progress_narrator.finalizing(
+                    user_message=request.user_message,
+                    observations=observations,
+                ),
                 node="plan",
             )
             return {
@@ -374,7 +384,10 @@ class AgentQueryGraph:
             await self._emit_progress(
                 event_type=AgentRunEventType.RUN_PROGRESS,
                 phase="waiting",
-                summary="需要你补充信息后继续",
+                summary=self._progress_narrator.waiting_input(
+                    pending.questions,
+                    requested=True,
+                ),
                 node="wait_input",
             )
             return {
@@ -410,7 +423,10 @@ class AgentQueryGraph:
         await self._emit_progress(
             event_type=AgentRunEventType.RUN_PROGRESS,
             phase="waiting",
-            summary="等待你的补充信息",
+            summary=self._progress_narrator.waiting_input(
+                pending.questions,
+                requested=False,
+            ),
             node="wait_input",
         )
         raw_response = interrupt(pending.model_dump(mode="json"))
@@ -540,7 +556,7 @@ class AgentQueryGraph:
                 await self._emit_progress(
                     event_type=AgentRunEventType.RUN_TOOL_CALLED,
                     phase="tool",
-                    summary=f"正在调用工具 {registered.spec.name}@{registered.spec.version}",
+                    summary=self._progress_narrator.tool_call(call),
                     node="execute_tools",
                     call_id=call.call_id,
                     tool_name=registered.spec.name,
@@ -713,14 +729,6 @@ class AgentQueryGraph:
             ObservationStatus.WAITING_HUMAN: "waiting_human",
             ObservationStatus.WAITING_AI: "waiting_ai",
         }
-        summary_map = {
-            ObservationStatus.SUCCEEDED: "工具调用已完成",
-            ObservationStatus.FAILED: "工具调用失败",
-            ObservationStatus.DENIED: "工具调用被权限策略拒绝",
-            ObservationStatus.INVALID: "工具调用参数无效",
-            ObservationStatus.WAITING_HUMAN: "工具调用等待确认",
-            ObservationStatus.WAITING_AI: "工具调用等待决策",
-        }
         fields: dict[str, object] = {
             "call_id": observation.call_id,
             "tool_name": observation.tool_name,
@@ -744,11 +752,14 @@ class AgentQueryGraph:
             )
         await self._emit_progress(
             event_type=AgentRunEventType.RUN_TOOL_RESULT,
-            phase="waiting" if observation.status in {
+            phase="waiting"
+            if observation.status
+            in {
                 ObservationStatus.WAITING_HUMAN,
                 ObservationStatus.WAITING_AI,
-            } else "tool",
-            summary=summary_map[observation.status],
+            }
+            else "tool",
+            summary=self._progress_narrator.tool_result(observation),
             node=node,
             **fields,
         )

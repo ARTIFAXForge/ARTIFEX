@@ -95,8 +95,19 @@ class WebSearchResult(StrictContract):
 class WebSearchToolInput(StrictContract):
     """Agent search input; page fetching remains a service-only operation."""
 
-    query: BoundedQuery
-    max_results: int = Field(default=8, ge=1, le=10)
+    query: BoundedQuery = Field(
+        description=(
+            "需要从公开网页搜索的简短关键词；用于新闻、公开趋势和外部资料，"
+            "不要包含内部 ID、候选人隐私、凭据或简历原文。"
+        ),
+        examples=["AI Agent 招聘趋势", "机器学习工程师 技能要求"],
+    )
+    max_results: int = Field(
+        default=8,
+        ge=1,
+        le=10,
+        description="返回公开搜索结果的数量，默认 8，最多 10。",
+    )
 
 
 class WebSearchToolOutput(StrictContract):

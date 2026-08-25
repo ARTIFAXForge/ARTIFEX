@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -22,9 +24,13 @@ from artifex.agent.contracts import (
 )
 from artifex.agent.permissions import AutomaticToolDecisionService, ToolAdmissionService
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
+from artifex.agent.tools import matching as matching_tools_module
 from artifex.agent.tools.matching import (
     CreateMatchToolInput,
     MATCHING_CREATE_TOOL,
+    RESUME_SEARCH_TOOL,
+    ResumeSearchHandler,
+    SearchResumesToolInput,
     matching_create_output,
     matching_create_resource_bindings,
     matching_create_safe_summary,
@@ -38,10 +44,71 @@ from artifex.matching.service import (
     MissingSkillDetail,
 )
 from artifex.models.matching import MatchLevel
+from artifex.models.resume import ResumeParseStatus
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 _DIGEST = "a" * 64
 _NOW = datetime(2026, 8, 20, 10, 0, tzinfo=UTC)
+
+
+def test_resume_search_is_read_only_and_preserves_resume_access_policy() -> None:
+    contract = RESUME_SEARCH_TOOL.spec.contract
+
+    assert (contract.name, contract.version) == ("resumes.search", "1")
+    assert contract.risk_level is RiskLevel.R1
+    assert contract.side_effect_kind is SideEffectKind.NONE
+    assert contract.required_permissions == (Permission.DATA_MANAGE,)
+    assert contract.allowed_decision_sources == ()
+    assert SearchResumesToolInput().status is ResumeParseStatus.SUCCEEDED
+
+
+def test_resume_search_returns_only_scoped_matching_ready_metadata(monkeypatch) -> None:
+    row = SimpleNamespace(
+        resume_id="resume_1",
+        file_name="算法工程师.pdf",
+        parse_status="succeeded",
+        parsed_result={"phone": "13800138000"},
+    )
+    repository = SimpleNamespace(list=AsyncMock(return_value=([row], 1)))
+
+    class Session:
+        def __init__(self) -> None:
+            self.info = {}
+            self.rollback_count = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def rollback(self) -> None:
+            self.rollback_count += 1
+
+    session = Session()
+    monkeypatch.setattr(matching_tools_module, "ResumeRepository", lambda _: repository)
+    result = asyncio.run(
+        ResumeSearchHandler(lambda: session).invoke(
+            SearchResumesToolInput(name_query="算法", limit=3),
+            context=_context(),
+        )
+    )
+
+    assert result.items[0].resume_id == "resume_1"
+    assert result.items[0].ready_for_matching is True
+    assert result.total == 1
+    assert "13800138000" not in result.model_dump_json()
+    assert "parsed_result" not in result.model_dump()
+    assert get_workspace_scope(session) == "workspace_1"
+    assert session.rollback_count == 1
+    repository.list.assert_awaited_once_with(
+        page=1,
+        page_size=3,
+        resume_id=None,
+        keyword="算法",
+        status=ResumeParseStatus.SUCCEEDED,
+    )
 
 
 class _CapturingActionPort:

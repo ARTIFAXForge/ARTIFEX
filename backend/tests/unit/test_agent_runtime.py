@@ -14,6 +14,7 @@ from artifex.agent.contracts import (
     AgentInputQuestion,
     AgentInputRequest,
     BudgetState,
+    RiskLevel,
     SupervisionMode,
     TerminalReason,
 )
@@ -34,7 +35,9 @@ from artifex.agent.runtime import (
     PostgresCurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline
+from artifex.agent.tools.data_sources import DataSourceSearchHandler
 from artifex.agent.tools.jobs import HybridJobSearchHandler
+from artifex.agent.tools.matching import ResumeSearchHandler
 from artifex.agent.worker import (
     AgentRunCancellationRequestedError,
     AttemptOutcomeStatus,
@@ -56,6 +59,73 @@ from artifex.storage.postgres.agent import CheckpointHead, RunLeaseClaim
 
 
 NOW = datetime(2026, 8, 13, 8, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "expected_digest"),
+    [
+        (
+            "data_sources.create",
+            "27e21b886db26d069f395a2f6d67cbc8b354af36863affe6468625f1067a2f76",
+        ),
+        (
+            "emerging_jobs.analyze",
+            "19b662416a450f328dbe24bd86740d16b3c184c029ed4b42821034a7054adf8c",
+        ),
+        (
+            "graphs.generate_job",
+            "96caf8b12070eaa337cfc5d710695cd66b00d1318285b470451684cbd8c7cca5",
+        ),
+        (
+            "job_postings.import",
+            "4f0a3a35808fcf8cb15fa0715d9c008f7640d92c69d56794700f288035d27d83",
+        ),
+        (
+            "matching.create_match",
+            "c450ac21f11b5c87abb6ce54cdd0dd5a5f9893e4c57f30875ca9ee7e79ae5ce6",
+        ),
+    ],
+)
+def test_planner_catalog_explains_write_tools_without_invalidating_approved_actions(
+    tool_name: str,
+    expected_digest: str,
+) -> None:
+    tool = F1B_TOOL_REGISTRY.resolve(tool_name, "1")
+    catalog = F1B_TOOL_REGISTRY.visible_tools(
+        mode=SupervisionMode.ASK_ME,
+        permissions=tuple(Permission),
+        maximum_risk=RiskLevel.R2,
+    )
+    entry = next(item for item in catalog if item.name == tool_name)
+
+    assert tool.spec.digest == expected_digest
+    assert entry.description != tool.spec.contract.description
+    assert all(
+        property_schema.get("description")
+        for property_schema in entry.input_schema["properties"].values()
+    )
+    assert all(
+        not property_schema.get("description")
+        for property_schema in tool.spec.input_model.model_json_schema()[
+            "properties"
+        ].values()
+    )
+    if tool_name == "job_postings.import":
+        nested = entry.input_schema["$defs"]["JobPostingImportItemInput"]
+        assert "原始岗位描述" in nested["properties"]["raw_jd"]["description"]
+
+
+def test_read_discovery_tools_remain_scoped_to_existing_business_permissions() -> None:
+    catalog = F1B_TOOL_REGISTRY.visible_tools(
+        mode=SupervisionMode.ASK_ME,
+        permissions=(Permission.AGENT_RUN, Permission.DATA_READ),
+        maximum_risk=RiskLevel.R2,
+    )
+    names = {tool.name for tool in catalog}
+
+    assert "data_sources.search" in names
+    assert "resumes.search" not in names
+    assert "data_sources.create" not in names
 
 
 class _ExecuteResult:
@@ -535,15 +605,32 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     )
     assert graph_planner is planner
     assert registry is not F1B_TOOL_REGISTRY
-    assert len(registry) == 8
+    assert len(registry) == 25
     assert registry.resolve("data_sources.create", "1") is not None
+    assert isinstance(
+        registry.resolve("data_sources.search", "1").handler,
+        DataSourceSearchHandler,
+    )
     assert registry.resolve("job_postings.import", "1") is not None
     assert registry.resolve("graphs.generate_job", "1") is not None
     assert registry.resolve("emerging_jobs.analyze", "1") is not None
     assert registry.resolve("web.search", "1") is not None
-    assert (
-        registry.resolve("emerging_jobs.candidates", "1") is not None
-    )
+    assert registry.resolve("emerging_jobs.candidates", "1") is not None
+    assert registry.resolve("skills.search", "1") is not None
+    assert registry.resolve("fields.search", "1") is not None
+    assert registry.resolve("imports.status", "1") is not None
+    assert registry.resolve("source_discovery.runs", "1") is not None
+    assert registry.resolve("evaluations.get", "1") is not None
+    assert registry.resolve("matching.search", "1") is not None
+    assert registry.resolve("recommendations.get", "1") is not None
+    assert registry.resolve("learning_paths.get", "1") is not None
+    assert registry.resolve("resumes.profile", "1") is not None
+    assert registry.resolve("jobs.quality", "1") is not None
+    assert registry.resolve("jobs.status", "1") is not None
+    assert registry.resolve("jobs.evolution.get", "1") is not None
+    assert registry.resolve("ecosystem.trends", "1") is not None
+    assert registry.resolve("graphs.get_job", "1") is not None
+    assert registry.resolve("graphs.get_field", "1") is not None
     assert isinstance(
         registry.resolve("jobs.search", "1").handler,
         HybridJobSearchHandler,
@@ -551,6 +638,10 @@ def test_runner_closes_context_transaction_and_starts_exact_tool_graph(
     with pytest.raises(ToolNotFoundError):
         registry.resolve("jobs.get", "1")
     assert registry.resolve("matching.create_match", "1") is not None
+    assert isinstance(
+        registry.resolve("resumes.search", "1").handler,
+        ResumeSearchHandler,
+    )
     assert capabilities == F1B_RUNTIME_CAPABILITIES
     assert isinstance(authorization_port, PostgresCurrentAgentAuthorizationPort)
     assert isinstance(progress_sink, PostgresAgentProgressSink)

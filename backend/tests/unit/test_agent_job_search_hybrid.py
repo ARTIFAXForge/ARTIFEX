@@ -80,9 +80,16 @@ class _Repository:
 
 
 class _Handler(HybridJobSearchHandler):
-    def __init__(self, factory: _SessionFactory, *, graph_error: bool = False) -> None:
+    def __init__(
+        self,
+        factory: _SessionFactory,
+        *,
+        graph_error: bool = False,
+        graph_empty: bool = False,
+    ) -> None:
         super().__init__(factory, object())  # type: ignore[arg-type]
         self.graph_error = graph_error
+        self.graph_empty = graph_empty
 
     async def _resolve_filters(self, *_args: object, **_kwargs: object):
         return _resolved(), True
@@ -90,6 +97,8 @@ class _Handler(HybridJobSearchHandler):
     async def _search_graph(self, *_args: object, **_kwargs: object):
         if self.graph_error:
             raise OSError("neo4j unavailable")
+        if self.graph_empty:
+            return ()
         return (
             GraphJobSearchCandidate(
                 job_id="job_1",
@@ -140,6 +149,24 @@ def test_hybrid_search_falls_back_on_neo4j_driver_failure(
     output = asyncio.run(
         _Handler(factory, graph_error=True).invoke(
             SearchJobsToolInput(name_query="AI 工程"),
+            context=_context(),
+        )
+    )
+
+    assert output.query_backend == "postgres"
+    assert repository.search_candidate_pairs == [None]
+
+
+def test_hybrid_search_retries_fuzzy_names_when_graph_has_no_literal_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = _SessionFactory()
+    repository = _Repository(graph_complete=True)
+    _install_fakes(monkeypatch, repository)
+
+    output = asyncio.run(
+        _Handler(factory, graph_empty=True).invoke(
+            SearchJobsToolInput(name_query="人工智能算法"),
             context=_context(),
         )
     )

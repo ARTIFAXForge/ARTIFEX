@@ -10,7 +10,7 @@ from typing import Annotated, Literal, cast
 
 from neo4j import AsyncTransaction
 from neo4j.exceptions import DriverError, Neo4jError
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from artifex.agent.contracts import (
     IdempotencyStrategy,
@@ -95,19 +95,77 @@ class JobSkillRequirement(StrEnum):
 class SearchJobsToolInput(StrictContract):
     """All non-empty filters are combined with AND; list values use OR."""
 
-    job_ids: tuple[BoundedIdentifier, ...] = Field(default=(), max_length=20)
-    name_query: BoundedSearchName | None = None
-    field_codes: tuple[BoundedFieldCode, ...] = Field(default=(), max_length=10)
+    model_config = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {"required": [name]}
+                for name in (
+                    "job_ids",
+                    "name_query",
+                    "field_codes",
+                    "field_query",
+                    "skill_ids",
+                    "skill_names",
+                )
+            ]
+        }
+    )
+
+    job_ids: tuple[BoundedIdentifier, ...] = Field(
+        default=(),
+        max_length=20,
+        description="已知岗位 ID 时精确查询，例如 job_123；未知 ID 时不要填写。",
+    )
+    name_query: BoundedSearchName | None = Field(
+        default=None,
+        description=(
+            "岗位名称的模糊关键词，支持中文、英文、多关键词和近似拼写；"
+            "查询岗位时优先使用该字段，例如 人工智能算法、Java 开发、产品经理。"
+        ),
+        examples=["人工智能算法", "Java 开发", "产品经理"],
+    )
+    field_codes: tuple[BoundedFieldCode, ...] = Field(
+        default=(),
+        max_length=10,
+        description="已知职业领域编码时精确过滤；不知道编码时使用 field_query。",
+    )
     field_query: Annotated[
         str | None,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
-    ] = None
-    levels: tuple[JobLevel, ...] = Field(default=(), max_length=5)
-    skill_ids: tuple[BoundedIdentifier, ...] = Field(default=(), max_length=10)
-    skill_names: tuple[BoundedSkillName, ...] = Field(default=(), max_length=10)
-    skill_match: JobSkillMatchMode = JobSkillMatchMode.ALL
-    skill_requirement: JobSkillRequirement = JobSkillRequirement.REQUIRED
-    limit: int = Field(default=10, ge=1, le=20)
+    ] = Field(
+        default=None,
+        description="职业领域名称或编码的模糊关键词，例如 人工智能、软件开发。",
+    )
+    levels: tuple[JobLevel, ...] = Field(
+        default=(),
+        max_length=5,
+        description="用户明确要求岗位级别时才填写；不要猜测岗位级别。",
+    )
+    skill_ids: tuple[BoundedIdentifier, ...] = Field(
+        default=(),
+        max_length=10,
+        description="已知技能 ID 时精确过滤；不知道 ID 时使用 skill_names。",
+    )
+    skill_names: tuple[BoundedSkillName, ...] = Field(
+        default=(),
+        max_length=10,
+        description="用户明确要求的技能名称或已登记别名，例如 Python、机器学习。",
+        examples=[["Python", "机器学习"]],
+    )
+    skill_match: JobSkillMatchMode = Field(
+        default=JobSkillMatchMode.ALL,
+        description="多个技能的匹配方式：all 要求全部命中，any 命中任一即可。",
+    )
+    skill_requirement: JobSkillRequirement = Field(
+        default=JobSkillRequirement.REQUIRED,
+        description="技能来源：required 为必需技能，preferred 为优先技能，any 不区分。",
+    )
+    limit: int = Field(
+        default=10,
+        ge=1,
+        le=20,
+        description="返回岗位数量，默认 10，最多 20。",
+    )
 
     @model_validator(mode="after")
     def validate_search_shape(self) -> SearchJobsToolInput:
@@ -285,6 +343,11 @@ class HybridJobSearchHandler:
                     normalized_name=normalized_name,
                     workspace_id=context.workspace_id,
                 )
+                if not graph_candidates and normalized_name is not None:
+                    # Neo4j indexes literal name containment only. PostgreSQL
+                    # also owns token/trigram recall, so an empty graph result
+                    # cannot prove that a fuzzy name has no matching Job.
+                    graph_candidates = None
             except (
                 DriverError,
                 Neo4jError,

@@ -54,10 +54,16 @@ class DataSourceRepository:
         page: int,
         page_size: int,
         source_type: SourceType | None = None,
+        keyword: str | None = None,
     ) -> tuple[list[DataSource], int]:
         filters = []
         if source_type is not None:
             filters.append(DataSource.source_type == source_type.value)
+        if keyword is not None:
+            escaped = (
+                keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            filters.append(DataSource.name.ilike(f"%{escaped}%", escape="\\"))
 
         total = await self._session.scalar(
             select(func.count()).select_from(DataSource).where(*filters)

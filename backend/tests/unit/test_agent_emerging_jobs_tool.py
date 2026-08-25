@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.agent import action_runtime as action_runtime_module
 from artifex.agent.action_runtime import PostgresToolActionPort
@@ -28,6 +30,13 @@ from artifex.agent.contracts import (
 from artifex.agent.permissions import (
     AutomaticToolDecisionService,
     ToolAdmissionService,
+)
+from artifex.agent.security import (
+    AgentCapability,
+    SafetyDecision,
+    SafetyGateway,
+    ToolActionRequest,
+    default_manifests,
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
 from artifex.agent.tools.emerging_jobs import (
@@ -57,6 +66,7 @@ from artifex.discovery.schema import (
 from artifex.discovery.service_types import DiscoveryRunRecord
 from artifex.identity.permissions import Permission
 from artifex.models.agent_action import AgentActionStatus
+from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 
 
 _DIGEST = "a" * 64
@@ -156,6 +166,41 @@ def test_emerging_analyze_tool_freezes_exact_write_contract() -> None:
     assert len(EMERGING_ANALYZE_TOOL.spec.digest) == 64
 
 
+def test_emerging_analysis_security_manifest_requires_scope_and_approval() -> None:
+    manifests = default_manifests()
+    manifest = manifests["emerging_jobs.analyze"]
+    gateway = SafetyGateway(manifests=manifests)
+    action = ToolActionRequest(
+        action_id="action-emerging",
+        run_id="run-1",
+        workspace_id="workspace_1",
+        tool_name="emerging_jobs.analyze",
+        arguments={"novelty_threshold": 0.65},
+    )
+    capability = AgentCapability(
+        allowed_tools=frozenset({"emerging_jobs.analyze"}),
+        readable_resources=frozenset({"jobs", "knowledge"}),
+        writable_resources=frozenset(),
+        allowed_workspace_ids=frozenset({"workspace_1"}),
+        max_risk_level=RiskLevel.R2,
+    )
+
+    assert manifest.default_risk is RiskLevel.R2
+    assert manifest.persistent_side_effect is True
+    assert manifest.write_resources == frozenset({"emerging_jobs"})
+    assert manifest.approval_required is True
+
+    missing_scope = asyncio.run(gateway.evaluate_action(action, capability))
+    assert missing_scope.reason_code == "AGENT_RESOURCE_SCOPE_DENIED"
+
+    granted = capability.model_copy(
+        update={"writable_resources": frozenset({"emerging_jobs"})}
+    )
+    pending = asyncio.run(gateway.evaluate_action(action, granted))
+    assert pending.decision is SafetyDecision.ASK_USER
+    assert pending.reason_code == "AGENT_APPROVAL_REQUIRED"
+
+
 def test_emerging_analyze_input_is_bounded() -> None:
     assert EmergingAnalyzeToolInput().novelty_threshold is None
     assert EmergingAnalyzeToolInput(novelty_threshold=0.6).novelty_threshold == 0.6
@@ -235,7 +280,10 @@ def test_emerging_analyze_automatic_decision_requires_explicit_intent(
 def test_emerging_candidates_tool_freezes_read_only_contract() -> None:
     contract = EMERGING_CANDIDATES_TOOL.spec.contract
 
-    assert (EMERGING_CANDIDATES_TOOL.spec.name, EMERGING_CANDIDATES_TOOL.spec.version) == (
+    assert (
+        EMERGING_CANDIDATES_TOOL.spec.name,
+        EMERGING_CANDIDATES_TOOL.spec.version,
+    ) == (
         "emerging_jobs.candidates",
         "1",
     )
@@ -251,10 +299,48 @@ def test_emerging_candidates_tool_freezes_read_only_contract() -> None:
 def test_emerging_candidates_input_is_bounded() -> None:
     assert EmergingCandidatesToolInput().page == 1
     assert EmergingCandidatesToolInput(page_size=20).page_size == 20
+    assert EmergingCandidatesToolInput(name_query="AI Agent").name_query == "AI Agent"
     with pytest.raises(ValidationError):
         EmergingCandidatesToolInput(page=0)
     with pytest.raises(ValidationError):
         EmergingCandidatesToolInput(page_size=101)
+    with pytest.raises(ValidationError):
+        EmergingCandidatesToolInput(name_query=" ")
+    with pytest.raises(ValidationError):
+        EmergingCandidatesToolInput(name_query="x" * 101)
+
+
+def test_emerging_candidates_repository_fuzzy_search_is_bounded_and_escapes_input() -> (
+    None
+):
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = []
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    items, total = asyncio.run(
+        EmergingRoleDiscoveryRepository(session).list_candidates(
+            page=2,
+            page_size=5,
+            name_query="AI% Agent",
+        )
+    )
+
+    assert items == ()
+    assert total == 0
+    count = session.scalar.await_args.args[0]
+    page = session.scalars.await_args.args[0]
+    count_sql = str(count.compile(dialect=postgresql.dialect())).casefold()
+    page_compiled = page.compile(dialect=postgresql.dialect())
+    page_sql = str(page_compiled).casefold()
+    assert "emerging_role_candidates.name ilike" in count_sql
+    assert "emerging_role_candidates.field_hint ilike" in count_sql
+    assert "emerging_role_candidates.summary ilike" in count_sql
+    assert "order by case" in page_sql
+    assert "%AI\\%%" in {str(value) for value in page_compiled.params.values()}
+    assert page._offset_clause.value == 5
+    assert page._limit_clause.value == 5
 
 
 def test_emerging_candidates_executes_without_decision() -> None:

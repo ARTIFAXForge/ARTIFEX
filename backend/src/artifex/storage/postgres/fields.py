@@ -1,4 +1,4 @@
-from sqlalchemy import func, literal, select
+from sqlalchemy import func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -36,10 +36,19 @@ class OccupationFieldRepository:
         page: int,
         page_size: int,
         status: ReviewStatus | None,
+        keyword: str | None = None,
     ) -> tuple[list[OccupationField], int]:
         filters = []
         if status is not None:
             filters.append(OccupationField.status == status.value)
+        if keyword is not None:
+            pattern = f"%{keyword}%"
+            filters.append(
+                or_(
+                    OccupationField.code.ilike(pattern),
+                    OccupationField.display_name.ilike(pattern),
+                )
+            )
 
         total = await self._session.scalar(
             select(func.count()).select_from(OccupationField).where(*filters)

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -85,9 +85,7 @@ class EmergingRoleDiscoveryRepository:
                     ListingSkill(
                         skill_id=row.skill_id,
                         name=row.name,
-                        weight=float(
-                            row.weight if row.weight is not None else 1.0
-                        ),
+                        weight=float(row.weight if row.weight is not None else 1.0),
                         requirement_type=row.requirement_type,
                     )
                 )
@@ -193,7 +191,9 @@ class EmergingRoleDiscoveryRepository:
                 novelty_score=candidate.novelty,
                 coherence_score=candidate.coherence,
                 member_count=candidate.member_count,
-                growing_share=candidate.growing_share if candidate.growing_share is not None else 0.0,
+                growing_share=candidate.growing_share
+                if candidate.growing_share is not None
+                else 0.0,
                 dynamic_evaluated_skills=candidate.dynamic_evaluated_skills,
                 dynamic_sample_available=candidate.dynamic_sample_available,
                 status=candidate.status,
@@ -235,17 +235,60 @@ class EmergingRoleDiscoveryRepository:
         *,
         page: int,
         page_size: int,
+        name_query: str | None = None,
     ) -> tuple[tuple[CandidateRecord, ...], int]:
         filters = []
+        ordering = []
+        if name_query is not None:
+            query = " ".join(name_query.split())
+
+            def matches(term: str):
+                escaped = (
+                    term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                )
+                pattern = f"%{escaped}%"
+                return or_(
+                    EmergingRoleCandidate.name.ilike(pattern, escape="\\"),
+                    EmergingRoleCandidate.field_hint.ilike(pattern, escape="\\"),
+                    EmergingRoleCandidate.summary.ilike(pattern, escape="\\"),
+                )
+
+            terms = tuple(dict.fromkeys(query.split()))[:6]
+            predicate = matches(query)
+            if len(terms) > 1:
+                predicate = or_(predicate, and_(*(matches(term) for term in terms)))
+            filters.append(predicate)
+            escaped_query = (
+                query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            ordering.append(
+                case(
+                    (func.lower(EmergingRoleCandidate.name) == query.casefold(), 0),
+                    (
+                        EmergingRoleCandidate.name.ilike(
+                            f"{escaped_query}%",
+                            escape="\\",
+                        ),
+                        1,
+                    ),
+                    (
+                        EmergingRoleCandidate.name.ilike(
+                            f"%{escaped_query}%",
+                            escape="\\",
+                        ),
+                        2,
+                    ),
+                    else_=3,
+                )
+            )
         total = await self._session.scalar(
-            select(func.count())
-            .select_from(EmergingRoleCandidate)
-            .where(*filters)
+            select(func.count()).select_from(EmergingRoleCandidate).where(*filters)
         )
         result = await self._session.scalars(
             select(EmergingRoleCandidate)
             .where(*filters)
             .order_by(
+                *ordering,
                 EmergingRoleCandidate.novelty_score.desc(),
                 # 动态能力优先：有动态成长证据（需求随时间上升）的新兴角色排在同类
                 # 新颖度之前；动态退化/无样本时该列为 0，退化为按新颖度排序（无副作用）。
@@ -255,7 +298,9 @@ class EmergingRoleDiscoveryRepository:
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
-        records = tuple(_candidate_record(item, include_relations=False) for item in result.all())
+        records = tuple(
+            _candidate_record(item, include_relations=False) for item in result.all()
+        )
         return records, int(total or 0)
 
     async def get_candidate(

@@ -160,6 +160,28 @@ def test_resume_list_query_filters_active_rows_and_latest_status() -> None:
     assert "resume_parse_runs.status" in sql
 
 
+def test_resume_list_query_can_bind_exact_id_and_escape_wildcard_keywords() -> None:
+    query_result = MagicMock()
+    query_result.all.return_value = []
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    session.execute = AsyncMock(return_value=query_result)
+
+    asyncio.run(
+        ResumeRepository(session).list(
+            page=1,
+            page_size=5,
+            resume_id="resume_123",
+            keyword="candidate%_",
+            status=ResumeParseStatus.SUCCEEDED,
+        )
+    )
+
+    compiled = session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    assert "resumes.resume_id =" in str(compiled)
+    assert "%candidate\\%\\_%" in {str(value) for value in compiled.params.values()}
+
+
 def make_settings(**overrides: object) -> Settings:
     values = {
         "neo4j_user": "neo4j",

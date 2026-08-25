@@ -301,6 +301,14 @@ class EmergingCandidatesToolInput(StrictContract):
     """提供 ``candidate_id`` 时返回单个候选详情，否则分页查询候选列表。"""
 
     candidate_id: BoundedIdentifier | None = None
+    name_query: Annotated[
+        str | None,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    ] = Field(
+        default=None,
+        description="新兴岗位名称、职业方向或候选摘要中的模糊关键词。",
+        examples=["AI Agent", "机器人", "人工智能"],
+    )
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=10, ge=1, le=100)
 
@@ -413,6 +421,7 @@ class EmergingCandidatesHandler:
                 records, total = await repository.list_candidates(
                     page=value.page,
                     page_size=value.page_size,
+                    name_query=value.name_query,
                 )
                 items = tuple(_candidate_summary(record) for record in records)
                 await session.rollback()

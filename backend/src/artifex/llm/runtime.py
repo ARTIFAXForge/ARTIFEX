@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
@@ -109,6 +109,24 @@ class TextLLMResult:
     model_name: str
 
 
+@dataclass(frozen=True, slots=True)
+class LLMToolDefinition:
+    """One provider-neutral function exposed for a single model request."""
+
+    name: str
+    description: str
+    input_schema: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class LLMToolCall:
+    """Validated transport projection of a provider-native function call."""
+
+    call_id: str
+    name: str
+    arguments: dict[str, Any]
+
+
 class StructuredOutputRetry(ValueError):
     """Ask the model to repair an otherwise valid Pydantic output."""
 
@@ -149,6 +167,11 @@ class StructuredLLMRuntime(Protocol):
         retries: int = 0,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
+        tools: Sequence[LLMToolDefinition] = (),
+        tool_choice: Literal["auto", "required"] | None = None,
+        tool_call_adapter: (
+            Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
+        ) = None,
     ) -> StructuredLLMResult[TModel]: ...
 
     async def complete_text(
@@ -172,6 +195,9 @@ class _StructuredRequest(Generic[TModel]):
     retries: int
     model_settings: Mapping[str, Any]
     usage: LLMUsageAccumulator
+    tools: tuple[LLMToolDefinition, ...]
+    tool_choice: Literal["auto", "required"] | None
+    tool_call_adapter: Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +220,7 @@ class _GraphState(TypedDict, total=False):
     raw_response: dict[str, Any]
     output: BaseModel
     validation_error: str | None
+    native_tool_error: str | None
     actual_model_name: str
 
 
@@ -257,9 +284,19 @@ class OpenAICompatibleRuntime:
         retries: int = 0,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
+        tools: Sequence[LLMToolDefinition] = (),
+        tool_choice: Literal["auto", "required"] | None = None,
+        tool_call_adapter: (
+            Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
+        ) = None,
     ) -> StructuredLLMResult[TModel]:
         if retries < 0:
             raise ValueError("retries 不能小于 0")
+        configured_tools = tuple(tools)
+        if bool(configured_tools) != (tool_call_adapter is not None):
+            raise ValueError("原生 Tool 调用需要同时提供 Tool 目录和结果适配器")
+        if tool_choice is not None and not configured_tools:
+            raise ValueError("tool_choice 需要非空 Tool 目录")
         accumulator = usage or LLMUsageAccumulator()
         request = _StructuredRequest(
             output_type=output_type,
@@ -270,6 +307,9 @@ class OpenAICompatibleRuntime:
             retries=retries,
             model_settings=dict(model_settings or {}),
             usage=accumulator,
+            tools=configured_tools,
+            tool_choice=tool_choice,
+            tool_call_adapter=tool_call_adapter,
         )
         schema_text = _render_schema(output_type)
         system_prompt = (
@@ -355,16 +395,60 @@ class OpenAICompatibleRuntime:
         request = state["request"]
         attempt = state.get("attempt", 0) + 1
         request.usage.record_request()
+        request_options = self._request_options(
+            request.model_settings,
+            structured=True,
+            native_tools=bool(request.tools),
+        )
+        if request.tools:
+            request_options["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": deepcopy(dict(tool.input_schema)),
+                    },
+                }
+                for tool in request.tools
+            ]
+            request_options["tool_choice"] = request.tool_choice or "auto"
         completion = await self._client.chat.completions.create(
             model=self.model_name,
             messages=cast(Any, state["messages"]),
-            **self._request_options(request.model_settings, structured=True),
+            **request_options,
         )
         raw_completion = completion.model_dump(mode="json")
         request.usage.record_response(_raw_usage(raw_completion))
-        content = _message_content(completion.choices[0].message.content)
+        message = completion.choices[0].message
+        content = _message_content(message.content)
+        native_tool_error: str | None = None
+        if message.tool_calls:
+            if request.tool_call_adapter is None:
+                native_tool_error = "Provider 返回了本次请求未声明的原生 Tool 调用"
+            else:
+                try:
+                    native_calls = tuple(
+                        _native_tool_call(call.model_dump(mode="json"))
+                        for call in message.tool_calls
+                    )
+                    adapted = request.tool_call_adapter(native_calls)
+                    if not isinstance(adapted, Mapping):
+                        raise TypeError("原生 Tool 适配器必须返回 JSON 对象")
+                    content = json.dumps(
+                        adapted,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                except (StructuredOutputRetry, TypeError, ValueError) as error:
+                    native_tool_error = f"{type(error).__name__}: {error}"
+            if native_tool_error and not content:
+                content = json.dumps(
+                    {"invalid_tool_call": native_tool_error},
+                    ensure_ascii=False,
+                )
         assistant_message = _assistant_message(
-            completion.choices[0].message.model_dump(
+            message.model_dump(
                 mode="json",
                 exclude_none=True,
             ),
@@ -381,11 +465,14 @@ class OpenAICompatibleRuntime:
             ),
             "actual_model_name": str(completion.model),
             "validation_error": None,
+            "native_tool_error": native_tool_error,
         }
 
     def _validate_output_node(self, state: _GraphState) -> _GraphState:
         request = state["request"]
         try:
+            if state.get("native_tool_error"):
+                raise StructuredOutputRetry(state["native_tool_error"])
             output = request.output_type.model_validate_json(
                 _json_content(state["content"]),
                 context=request.validation_context,
@@ -432,6 +519,7 @@ class OpenAICompatibleRuntime:
         model_settings: Mapping[str, Any],
         *,
         structured: bool,
+        native_tools: bool = False,
     ) -> dict[str, Any]:
         settings = deepcopy(dict(model_settings))
         self._apply_request_capabilities(settings)
@@ -466,7 +554,7 @@ class OpenAICompatibleRuntime:
             extra_body.update(settings)
         if extra_body:
             options["extra_body"] = extra_body
-        if structured and self.output_strategy == "json_object":
+        if structured and not native_tools and self.output_strategy == "json_object":
             options["response_format"] = {"type": "json_object"}
         return options
 
@@ -549,6 +637,30 @@ def _json_content(content: str) -> str:
         if first_newline != -1:
             stripped = stripped[first_newline + 1 : -3].strip()
     return stripped
+
+
+def _native_tool_call(raw_call: Mapping[str, Any]) -> LLMToolCall:
+    function = raw_call.get("function")
+    if not isinstance(function, Mapping):
+        raise ValueError("原生 Tool 调用缺少 function 对象")
+    name = function.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("原生 Tool 调用缺少函数名称")
+    raw_arguments = function.get("arguments")
+    if isinstance(raw_arguments, str):
+        arguments = json.loads(raw_arguments)
+    elif isinstance(raw_arguments, Mapping):
+        arguments = dict(raw_arguments)
+    else:
+        raise ValueError("原生 Tool 参数必须是 JSON 对象")
+    if not isinstance(arguments, dict):
+        raise ValueError("原生 Tool 参数必须是 JSON 对象")
+    call_id = raw_call.get("id")
+    return LLMToolCall(
+        call_id=call_id.strip() if isinstance(call_id, str) else "",
+        name=name.strip(),
+        arguments=arguments,
+    )
 
 
 def _message_content(content: Any) -> str:

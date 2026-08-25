@@ -63,17 +63,71 @@ from artifex.agent.query import (
     CurrentAgentAuthorizationPort,
 )
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry
-from artifex.agent.security import AgentCapability, AsyncSqlAlchemyAuditSink, SafetyGateway, default_manifests
-from artifex.agent.tools.data_sources import DATA_SOURCE_CREATE_TOOL
+from artifex.agent.security import (
+    AgentCapability,
+    AsyncSqlAlchemyAuditSink,
+    SafetyGateway,
+    default_manifests,
+)
+from artifex.agent.security.manifests import validate_manifest_alignment
+from artifex.agent.tools.career import (
+    LEARNING_PATH_GET_TOOL,
+    MATCH_SEARCH_TOOL,
+    RECOMMENDATION_GET_TOOL,
+    RESUME_PROFILE_GET_TOOL,
+    bind_learning_path_get_tool,
+    bind_match_search_tool,
+    bind_recommendation_get_tool,
+    bind_resume_profile_get_tool,
+)
+from artifex.agent.tools.catalog import (
+    FIELD_SEARCH_TOOL,
+    SKILL_SEARCH_TOOL,
+    bind_field_search_tool,
+    bind_skill_search_tool,
+)
+from artifex.agent.tools.data_sources import (
+    DATA_SOURCE_CREATE_TOOL,
+    DATA_SOURCE_SEARCH_TOOL,
+    bind_data_source_search_tool,
+)
 from artifex.agent.tools.emerging_jobs import (
     EMERGING_ANALYZE_TOOL,
     EMERGING_CANDIDATES_TOOL,
     bind_emerging_candidates_tool,
 )
+from artifex.agent.tools.graph_reads import (
+    FIELD_GRAPH_GET_TOOL,
+    JOB_GRAPH_GET_TOOL,
+    bind_field_graph_get_tool,
+    bind_job_graph_get_tool,
+)
 from artifex.agent.tools.graphs import JOB_GRAPH_GENERATE_TOOL
+from artifex.agent.tools.intelligence import (
+    ECOSYSTEM_TRENDS_TOOL,
+    JOB_EVOLUTION_GET_TOOL,
+    JOB_QUALITY_GET_TOOL,
+    JOB_STATUS_GET_TOOL,
+    bind_ecosystem_trends_tool,
+    bind_job_evolution_get_tool,
+    bind_job_quality_get_tool,
+    bind_job_status_get_tool,
+)
 from artifex.agent.tools.job_postings import JOB_POSTINGS_IMPORT_TOOL
 from artifex.agent.tools.jobs import JOB_SEARCH_TOOL, bind_job_search_tool
-from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
+from artifex.agent.tools.matching import (
+    MATCHING_CREATE_TOOL,
+    RESUME_SEARCH_TOOL,
+    bind_resume_search_tool,
+)
+from artifex.agent.tools.operations import (
+    EVALUATION_GET_TOOL,
+    IMPORT_STATUS_TOOL,
+    SOURCE_DISCOVERY_RUNS_TOOL,
+    bind_evaluation_get_tool,
+    bind_import_status_tool,
+    bind_source_discovery_runs_tool,
+)
 from artifex.agent.tools.web_search import (
     WEB_SEARCH_TOOL,
     bind_web_search_tool,
@@ -119,17 +173,37 @@ F1B_RUNTIME_CAPABILITIES = AgentRuntimeCapabilities(
 )
 """Current runtime: ask_me plus formal Human decisions for R2 Tools."""
 
+_F1B_FROZEN_TOOLS = (
+    DATA_SOURCE_CREATE_TOOL,
+    DATA_SOURCE_SEARCH_TOOL,
+    FIELD_SEARCH_TOOL,
+    SKILL_SEARCH_TOOL,
+    JOB_SEARCH_TOOL,
+    JOB_QUALITY_GET_TOOL,
+    JOB_STATUS_GET_TOOL,
+    JOB_EVOLUTION_GET_TOOL,
+    JOB_GRAPH_GET_TOOL,
+    FIELD_GRAPH_GET_TOOL,
+    JOB_GRAPH_GENERATE_TOOL,
+    JOB_POSTINGS_IMPORT_TOOL,
+    IMPORT_STATUS_TOOL,
+    SOURCE_DISCOVERY_RUNS_TOOL,
+    MATCHING_CREATE_TOOL,
+    MATCH_SEARCH_TOOL,
+    RECOMMENDATION_GET_TOOL,
+    LEARNING_PATH_GET_TOOL,
+    RESUME_SEARCH_TOOL,
+    RESUME_PROFILE_GET_TOOL,
+    EMERGING_ANALYZE_TOOL,
+    EMERGING_CANDIDATES_TOOL,
+    ECOSYSTEM_TRENDS_TOOL,
+    EVALUATION_GET_TOOL,
+    WEB_SEARCH_TOOL,
+)
+validate_manifest_alignment(_F1B_FROZEN_TOOLS, default_manifests())
+
 F1B_TOOL_REGISTRY = ToolRegistry(
-    (
-        DATA_SOURCE_CREATE_TOOL,
-        JOB_SEARCH_TOOL,
-        JOB_GRAPH_GENERATE_TOOL,
-        JOB_POSTINGS_IMPORT_TOOL,
-        MATCHING_CREATE_TOOL,
-        EMERGING_ANALYZE_TOOL,
-        EMERGING_CANDIDATES_TOOL,
-        WEB_SEARCH_TOOL,
-    ),
+    _F1B_FROZEN_TOOLS,
     maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
 )
 """Frozen Tool contracts; production reads bind a server-owned handler below."""
@@ -231,21 +305,42 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         self._checkpoint_saver_factory = checkpoint_saver_factory
         self._planner = planner
         self._settings = settings
-        self._web_search_service = web_search_service or build_web_search_service(settings)
-        self._tool_registry = ToolRegistry(
-            (
-                DATA_SOURCE_CREATE_TOOL,
-                bind_job_search_tool(
-                    session_factory,
-                    neo4j_session_factory,
-                ),
-                JOB_GRAPH_GENERATE_TOOL,
-                JOB_POSTINGS_IMPORT_TOOL,
-                MATCHING_CREATE_TOOL,
-                EMERGING_ANALYZE_TOOL,
-                bind_emerging_candidates_tool(session_factory),
-                bind_web_search_tool(self._web_search_service),
+        self._web_search_service = web_search_service or build_web_search_service(
+            settings
+        )
+        bound_tools = (
+            DATA_SOURCE_CREATE_TOOL,
+            bind_data_source_search_tool(session_factory),
+            bind_field_search_tool(session_factory),
+            bind_skill_search_tool(session_factory),
+            bind_job_search_tool(
+                session_factory,
+                neo4j_session_factory,
             ),
+            bind_job_quality_get_tool(session_factory),
+            bind_job_status_get_tool(session_factory),
+            bind_job_evolution_get_tool(session_factory),
+            bind_job_graph_get_tool(session_factory),
+            bind_field_graph_get_tool(session_factory),
+            JOB_GRAPH_GENERATE_TOOL,
+            JOB_POSTINGS_IMPORT_TOOL,
+            bind_import_status_tool(session_factory),
+            bind_source_discovery_runs_tool(session_factory),
+            MATCHING_CREATE_TOOL,
+            bind_match_search_tool(session_factory),
+            bind_recommendation_get_tool(session_factory),
+            bind_learning_path_get_tool(session_factory),
+            bind_resume_search_tool(session_factory),
+            bind_resume_profile_get_tool(session_factory),
+            EMERGING_ANALYZE_TOOL,
+            bind_emerging_candidates_tool(session_factory),
+            bind_ecosystem_trends_tool(session_factory),
+            bind_evaluation_get_tool(session_factory),
+            bind_web_search_tool(self._web_search_service),
+        )
+        validate_manifest_alignment(bound_tools, default_manifests())
+        self._tool_registry = ToolRegistry(
+            bound_tools,
             maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
         )
 
@@ -257,7 +352,9 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         exceptions intentionally escape so the Worker can apply retry policy.
         """
 
-        request, authorization, context_history = await self._load_attempt_context(claim)
+        request, authorization, context_history = await self._load_attempt_context(
+            claim
+        )
         source_head = _authoritative_head(claim)
         fence = RunLeaseFence(
             workspace_id=claim.workspace_id,
@@ -366,13 +463,43 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     for entry in registry.visible_tools(
                         mode=request.mode,
                         permissions=authorization.permissions,
-                        maximum_risk=RiskLevel.R3,
+                        maximum_risk=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
                     )
                 ),
-                readable_resources=frozenset({"jobs", "emerging_jobs", "knowledge", "web"}),
-                writable_resources=frozenset({"matches", "job_graphs", "job_postings", "data_sources"}),
+                readable_resources=frozenset(
+                    {
+                        "data_sources",
+                        "ecosystem_trends",
+                        "emerging_jobs",
+                        "evaluations",
+                        "evolution",
+                        "fields",
+                        "imports",
+                        "job_graphs",
+                        "job_status",
+                        "jobs",
+                        "knowledge",
+                        "learning_paths",
+                        "matches",
+                        "quality",
+                        "recommendations",
+                        "resumes",
+                        "skills",
+                        "source_discovery",
+                        "web",
+                    }
+                ),
+                writable_resources=frozenset(
+                    {
+                        "data_sources",
+                        "emerging_jobs",
+                        "job_graphs",
+                        "job_postings",
+                        "matches",
+                    }
+                ),
                 allowed_workspace_ids=frozenset({authorization.workspace_id}),
-                max_risk_level=RiskLevel.R3,
+                max_risk_level=F1B_RUNTIME_CAPABILITIES.maximum_tool_risk,
             ),
         )
         graph = AgentQueryGraph(
@@ -705,7 +832,9 @@ def _context_message(message: AgentMessage) -> ContextMessage:
             AgentMessageRole.SYSTEM.value: "system",
         }[message.role]
     except KeyError as error:
-        raise AgentRuntimeContextError("Persisted Agent context role is invalid") from error
+        raise AgentRuntimeContextError(
+            "Persisted Agent context role is invalid"
+        ) from error
     return ContextMessage(
         sequence=message.sequence,
         role=role,

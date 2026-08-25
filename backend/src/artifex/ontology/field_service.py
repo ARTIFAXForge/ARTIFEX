@@ -112,12 +112,21 @@ class OccupationFieldService:
         page: int,
         page_size: int,
         status: ReviewStatus | None,
+        keyword: str | None = None,
     ) -> OccupationFieldPageResult:
-        fields, total = await self._repository.list(
-            page=page,
-            page_size=page_size,
-            status=status,
-        )
+        if keyword is None:
+            fields, total = await self._repository.list(
+                page=page,
+                page_size=page_size,
+                status=status,
+            )
+        else:
+            fields, total = await self._repository.list(
+                page=page,
+                page_size=page_size,
+                status=status,
+                keyword=keyword,
+            )
         return OccupationFieldPageResult(
             items=[self._result(field) for field in fields],
             page=page,

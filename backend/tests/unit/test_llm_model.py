@@ -17,6 +17,7 @@ from artifex.core.settings import LLMProfileSettings
 from artifex.llm import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
+    LLMToolDefinition,
     LLMUsageAccumulator,
     OpenAICompatibleRuntime,
     StructuredOutputError,
@@ -1117,6 +1118,143 @@ def test_ollama_enabled_thinking_request_contract(
     assert request_payload["reasoning_effort"] == "medium"
 
 
+def test_structured_runtime_sends_and_adapts_provider_native_tool_calls() -> None:
+    payloads: list[dict[str, Any]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return _native_tool_response(
+            model_name="example-model",
+            function_name="analysis__read__v1",
+            arguments='{"key":"job-1"}',
+        )
+
+    async def run_scenario() -> SampleOutput:
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(
+                api_key="secret-key",
+                base_url="https://llm.example.com/v1",
+                http_client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(handle_request)
+                ),
+            ),
+            model_name="example-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="json_object",
+        )
+        try:
+            result = await runtime.run(
+                output_type=SampleOutput,
+                instructions="Read the requested value.",
+                prompt="find job-1",
+                tools=(
+                    LLMToolDefinition(
+                        name="analysis__read__v1",
+                        description="Read one bounded analysis projection",
+                        input_schema={
+                            "type": "object",
+                            "properties": {"key": {"type": "string"}},
+                            "required": ["key"],
+                            "additionalProperties": False,
+                        },
+                    ),
+                ),
+                tool_choice="auto",
+                tool_call_adapter=lambda calls: {"value": calls[0].arguments["key"]},
+            )
+            assert result.usage.requests == 1
+            return result.output
+        finally:
+            await runtime.close()
+
+    assert asyncio.run(run_scenario()).value == "job-1"
+    assert payloads[0]["tool_choice"] == "auto"
+    assert payloads[0]["tools"][0]["function"]["name"] == "analysis__read__v1"
+    assert "response_format" not in payloads[0]
+
+
+def test_structured_runtime_repairs_invalid_native_tool_arguments() -> None:
+    payloads: list[dict[str, Any]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        if len(payloads) == 1:
+            return _native_tool_response(
+                model_name="example-model",
+                function_name="analysis__read__v1",
+                arguments="{invalid-json",
+            )
+        return _completion_response("example-model", {"value": "repaired"})
+
+    async def run_scenario() -> SampleOutput:
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(
+                api_key="secret-key",
+                base_url="https://llm.example.com/v1",
+                http_client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(handle_request)
+                ),
+            ),
+            model_name="example-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="prompted_json",
+        )
+        try:
+            result = await runtime.run(
+                output_type=SampleOutput,
+                instructions="Read the requested value.",
+                prompt="find job-1",
+                retries=1,
+                tools=(
+                    LLMToolDefinition(
+                        name="analysis__read__v1",
+                        description="Read one bounded analysis projection",
+                        input_schema={"type": "object"},
+                    ),
+                ),
+                tool_call_adapter=lambda calls: {"value": calls[0].arguments["key"]},
+            )
+            assert result.usage.requests == 2
+            return result.output
+        finally:
+            await runtime.close()
+
+    assert asyncio.run(run_scenario()).value == "repaired"
+    assert "JSONDecodeError" in payloads[1]["messages"][-1]["content"]
+    assert payloads[1]["messages"][-2]["content"]
+
+
+def test_structured_runtime_requires_adapter_for_native_tools() -> None:
+    async def run_scenario() -> None:
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(api_key="secret-key", base_url="https://llm.example.com/v1"),
+            model_name="example-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="prompted_json",
+        )
+        try:
+            with pytest.raises(ValueError, match="适配器"):
+                await runtime.run(
+                    output_type=SampleOutput,
+                    instructions="Read the requested value.",
+                    prompt="find job-1",
+                    tools=(
+                        LLMToolDefinition(
+                            name="analysis__read__v1",
+                            description="Read one bounded analysis projection",
+                            input_schema={"type": "object"},
+                        ),
+                    ),
+                )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+
+
 def test_langgraph_repairs_context_and_business_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1438,3 +1576,24 @@ def _completion_response(model_name: str, output: object) -> httpx.Response:
             },
         },
     )
+
+
+def _native_tool_response(
+    *,
+    model_name: str,
+    function_name: str,
+    arguments: str,
+) -> httpx.Response:
+    response = _completion_response(model_name, "")
+    body = json.loads(response.content)
+    choice = body["choices"][0]
+    choice["message"]["content"] = None
+    choice["message"]["tool_calls"] = [
+        {
+            "id": "call_provider_1",
+            "type": "function",
+            "function": {"name": function_name, "arguments": arguments},
+        }
+    ]
+    choice["finish_reason"] = "tool_calls"
+    return httpx.Response(200, json=body)
