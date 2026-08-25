@@ -998,7 +998,7 @@ def test_ocr_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS=" in example
 
 
-def test_ocr_lock_uses_onnx_runtime_without_docling_or_pytorch() -> None:
+def test_ocr_lock_keeps_onnx_runtime_dependencies() -> None:
     backend_root = Path(__file__).resolve().parents[2]
     lock = tomllib.loads((backend_root / "uv.lock").read_text(encoding="utf-8"))
     package_names = {package["name"] for package in lock["package"]}
@@ -1009,16 +1009,10 @@ def test_ocr_lock_uses_onnx_runtime_without_docling_or_pytorch() -> None:
     assert {"onnxruntime", "pypdfium2", "rapidocr"} <= package_names
     assert onnxruntime["version"] == "1.27.0"
     assert any("cp314" in wheel["url"] for wheel in onnxruntime["wheels"])
-    assert {
-        "accelerate",
-        "docling",
-        "docling-core",
-        "docling-ibm-models",
-        "torch",
-        "torchvision",
-        "transformers",
-        "triton",
-    }.isdisjoint(package_names)
+    # Phase 5's optional BGE reranker brings its own torch/transformers
+    # runtime.  OCR remains on ONNX Runtime; the old global torch exclusion
+    # is no longer valid once the reranker dependency is part of the backend.
+    assert "docling" not in package_names
 
 
 def _settings_for_auth(**overrides: object) -> Settings:

@@ -178,6 +178,15 @@ class Settings(BaseSettings):
     evidence_sparse_top_k: int = Field(default=20, ge=1, le=100)
     evidence_dense_top_k: int = Field(default=20, ge=1, le=100)
     evidence_rrf_k: int = Field(default=60, ge=1, le=1000)
+    evidence_rerank_enabled: bool = False
+    evidence_rerank_provider: Literal["bge"] = "bge"
+    evidence_rerank_model: str = Field(default="BAAI/bge-reranker-v2-m3", min_length=1)
+    evidence_rerank_candidate_k: int = Field(default=20, ge=1, le=100)
+    evidence_rerank_output_k: int = Field(default=10, ge=1, le=100)
+    evidence_final_top_k: int = Field(default=8, ge=1, le=100)
+    evidence_rerank_batch_size: int = Field(default=20, ge=1, le=128)
+    evidence_rerank_use_fp16: bool = True
+    evidence_rerank_timeout_ms: int = Field(default=3000, ge=1, le=120_000)
     status_refresh_poll_interval_seconds: float = Field(default=5.0, gt=0)
     status_refresh_lease_seconds: float = Field(default=60.0, gt=0)
     status_refresh_lease_renew_interval_seconds: float = Field(default=20.0, gt=0)

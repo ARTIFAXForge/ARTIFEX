@@ -157,6 +157,7 @@ from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalReposit
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever
 from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
 from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
+from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
@@ -238,6 +239,22 @@ class AppProvider(Provider):
             dense_top_k=settings.evidence_dense_top_k,
             rrf_k=settings.evidence_rrf_k,
         )
+
+    @provide(scope=Scope.APP)
+    def provide_bge_reranker_provider(self, settings: Settings) -> BGERerankerProvider:
+        return BGERerankerProvider(
+            model_name=settings.evidence_rerank_model,
+            batch_size=settings.evidence_rerank_batch_size,
+            use_fp16=settings.evidence_rerank_use_fp16,
+            timeout_ms=settings.evidence_rerank_timeout_ms,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evidence_reranker(
+        self,
+        provider: BGERerankerProvider,
+    ) -> EvidenceReranker:
+        return EvidenceReranker(provider)
 
     @provide(scope=Scope.APP)
     def provide_evidence_policy_settings(self) -> EvidencePolicySettings:

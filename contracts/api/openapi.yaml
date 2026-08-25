@@ -4817,7 +4817,12 @@ components:
             sparse_score: {type: [number, "null"]}
             dense_rank: {type: [integer, "null"]}
             dense_score: {type: [number, "null"]}
+            rrf_rank: {type: [integer, "null"]}
             rrf_score: {type: [number, "null"]}
+            rerank_raw_score: {type: [number, "null"]}
+            rerank_rank: {type: [integer, "null"]}
+            rerank_score: {type: [number, "null"], minimum: 0, maximum: 1}
+            final_rank: {type: [integer, "null"]}
             policy:
               type: [object, "null"]
               additionalProperties: true

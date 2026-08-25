@@ -41,7 +41,12 @@ class EvidenceRetrievalMetadata(BaseModel):
     sparse_score: float | None = None
     dense_rank: int | None = None
     dense_score: float | None = None
+    rrf_rank: int | None = None
     rrf_score: float | None = None
+    rerank_raw_score: float | None = None
+    rerank_rank: int | None = None
+    rerank_score: float | None = None
+    final_rank: int | None = None
     policy: dict[str, object] | None = None
 
 

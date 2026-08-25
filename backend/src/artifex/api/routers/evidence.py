@@ -23,6 +23,8 @@ from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalReposit
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceUnavailable
 from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever, HybridEvidenceUnavailable
 from artifex.rag.evidence_policy import EvidenceRetrievalPolicy
+from artifex.rag.reranker import EvidenceReranker
+from artifex.core.settings import Settings
 
 router = APIRouter(prefix="/dev/evidence", tags=["dev-evidence"], route_class=AccessControlledRoute)
 
@@ -36,7 +38,12 @@ def _retrieval_result(
     sparse_rank: int | None = None,
     dense_score: float | None = None,
     dense_rank: int | None = None,
+    rrf_rank: int | None = None,
     rrf_score: float | None = None,
+    rerank_raw_score: float | None = None,
+    rerank_rank: int | None = None,
+    rerank_score: float | None = None,
+    final_rank: int | None = None,
     policy_score: float | None = None,
     policy_metadata: dict[str, object] | None = None,
 ) -> EvidenceSearchResult:
@@ -56,9 +63,14 @@ def _retrieval_result(
             sparse_rank=sparse_rank,
             dense_score=dense_score,
             dense_rank=dense_rank,
+            rrf_rank=rrf_rank,
             rrf_score=rrf_score,
+            rerank_raw_score=rerank_raw_score,
+            rerank_rank=rerank_rank,
+            rerank_score=rerank_score,
+            final_rank=final_rank,
             policy=policy_metadata,
-        ) if any(value is not None for value in (sparse_score, sparse_rank, dense_score, dense_rank, rrf_score)) else None),
+        ) if any(value is not None for value in (sparse_score, sparse_rank, dense_score, dense_rank, rrf_rank, rrf_score, rerank_raw_score, rerank_rank, rerank_score, final_rank)) else None),
         created_at=evidence.created_at,
         published_at=row.document.published_at,
         policy_score=policy_score,
@@ -78,6 +90,8 @@ async def search_dynamic_evidence(
     dense_retriever: FromDishka[DenseEvidenceRetriever],
     hybrid_retriever: FromDishka[HybridEvidenceRetriever],
     evidence_policy: FromDishka["EvidenceRetrievalPolicy"],
+    evidence_reranker: FromDishka[EvidenceReranker],
+    settings: FromDishka[Settings],
     workspace_header: str = Header(alias="X-Workspace-ID"),
 ) -> dict[str, object]:
     if workspace_header != payload.workspace_id:
@@ -87,20 +101,37 @@ async def search_dynamic_evidence(
             hybrid = await hybrid_retriever.search(
                 workspace_id=payload.workspace_id,
                 query=payload.query,
-                top_k=payload.top_k,
+                top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
                 version_id=payload.version_id,
             )
         except HybridEvidenceUnavailable as error:
             return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("HYBRID_RETRIEVAL_UNAVAILABLE", str(error)))
+        candidates_for_policy = hybrid.candidates
+        rerank_degraded = False
+        rerank_failed = False
         try:
-            candidates = evidence_policy.apply(
+            hard_filtered = evidence_policy.filter_candidates(
                 hybrid.candidates,
                 workspace_id=payload.workspace_id,
-                top_k=payload.top_k,
+            )
+            candidates_for_policy = hard_filtered
+            if settings.evidence_rerank_enabled:
+                reranked = await evidence_reranker.rerank(
+                    query=payload.query,
+                    candidates=hard_filtered,
+                    top_k=min(settings.evidence_rerank_output_k, payload.top_k),
+                )
+                candidates_for_policy = reranked.candidates
+                rerank_degraded = reranked.degraded
+                rerank_failed = reranked.failed
+            candidates = evidence_policy.apply(
+                candidates_for_policy,
+                workspace_id=payload.workspace_id,
+                top_k=min(payload.top_k, settings.evidence_final_top_k) if settings.evidence_rerank_enabled else payload.top_k,
             )
             policy_degraded = False
         except Exception:
-            candidates = hybrid.candidates[:payload.top_k]
+            candidates = candidates_for_policy[:payload.top_k]
             policy_degraded = True
         data = EvidenceSearchData(
             query=payload.query,
@@ -112,13 +143,22 @@ async def search_dynamic_evidence(
                 sparse_score=item.sparse_score,
                 dense_rank=item.dense_rank,
                 dense_score=item.dense_score,
+                rrf_rank=item.rrf_rank,
                 rrf_score=item.rrf_score,
+                rerank_raw_score=item.rerank_raw_score,
+                rerank_rank=item.rerank_rank,
+                rerank_score=item.rerank_score,
+                final_rank=rank,
                 policy_score=item.policy_score,
                 policy_metadata=item.policy_metadata,
-            ) for item in candidates],
+            ) for rank, item in enumerate(candidates, start=1)],
         )
         if policy_degraded:
             data.degraded_mode = "policy_degraded" if data.degraded_mode is None else f"{data.degraded_mode},policy_degraded"
+        if rerank_degraded:
+            data.degraded_mode = "rerank_degraded" if data.degraded_mode is None else f"{data.degraded_mode},rerank_degraded"
+        if rerank_failed:
+            data.degraded_mode = "rerank_failed" if data.degraded_mode is None else f"{data.degraded_mode},rerank_failed"
         return api_success(data.model_dump(mode="json"))
     if payload.retrieval_mode == "dense":
         try:
