@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Any
 
 
@@ -36,6 +37,7 @@ class RetrievalTelemetry:
             "retrieval_mode": retrieval_mode,
             "requested_top_k": top_k,
             "query_length": len(query),
+            "query_hash": sha256(query.encode("utf-8")).hexdigest(),
         }
         if self.content_mode == "full":
             attrs["query"] = query

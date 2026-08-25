@@ -1,6 +1,7 @@
 from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Header, status
 from fastapi.responses import JSONResponse
+from time import perf_counter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -101,29 +102,37 @@ async def search_dynamic_evidence(
     if workspace_header != payload.workspace_id:
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
     if payload.retrieval_mode == "hybrid":
+        root_span = None
+        root_context = telemetry.root(
+            workspace_id=payload.workspace_id,
+            retrieval_mode=payload.retrieval_mode,
+            top_k=payload.top_k,
+            query=payload.query,
+        )
+        root_span = root_context.__enter__()
         try:
-            with telemetry.root(
+            hybrid = await hybrid_retriever.search(
                 workspace_id=payload.workspace_id,
-                retrieval_mode=payload.retrieval_mode,
-                top_k=payload.top_k,
                 query=payload.query,
-            ):
-                hybrid = await hybrid_retriever.search(
-                    workspace_id=payload.workspace_id,
-                    query=payload.query,
-                    top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
-                    version_id=payload.version_id,
-                )
+                top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
+                version_id=payload.version_id,
+            )
         except HybridEvidenceUnavailable as error:
+            root_context.__exit__(type(error), error, error.__traceback__)
             return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("HYBRID_RETRIEVAL_UNAVAILABLE", str(error)))
         candidates_for_policy = hybrid.candidates
         rerank_degraded = False
         rerank_failed = False
         try:
-            hard_filtered = evidence_policy.filter_candidates(
-                hybrid.candidates,
-                workspace_id=payload.workspace_id,
-            )
+            with telemetry.span("evidence.hard_filter", {"before_count": len(hybrid.candidates)}) as filter_span:
+                hard_filtered = evidence_policy.filter_candidates(
+                    hybrid.candidates,
+                    workspace_id=payload.workspace_id,
+                )
+                filter_span.set_attributes({
+                    "after_count": len(hard_filtered),
+                    "filtered_count": len(hybrid.candidates) - len(hard_filtered),
+                })
             candidates_for_policy = hard_filtered
             if settings.evidence_rerank_enabled:
                 reranked = await evidence_reranker.rerank(
@@ -143,11 +152,12 @@ async def search_dynamic_evidence(
         except Exception:
             candidates = candidates_for_policy[:payload.top_k]
             policy_degraded = True
-        data = EvidenceSearchData(
-            query=payload.query,
-            retrieval_mode="hybrid",
-            degraded_mode=hybrid.degraded_mode,
-            results=[_retrieval_result(
+        with telemetry.span("evidence.finalize", {"input_count": len(candidates)}) as finalize_span:
+            data = EvidenceSearchData(
+                query=payload.query,
+                retrieval_mode="hybrid",
+                degraded_mode=hybrid.degraded_mode,
+                results=[_retrieval_result(
                 item.row,
                 sparse_rank=item.sparse_rank,
                 sparse_score=item.sparse_score,
@@ -161,15 +171,27 @@ async def search_dynamic_evidence(
                 final_rank=rank,
                 policy_score=item.policy_score,
                 policy_metadata=item.policy_metadata,
-            ) for rank, item in enumerate(candidates, start=1)],
-        )
+                ) for rank, item in enumerate(candidates, start=1)],
+            )
+            finalize_span.set_attribute("final_result_count", len(data.results))
         if policy_degraded:
             data.degraded_mode = "policy_degraded" if data.degraded_mode is None else f"{data.degraded_mode},policy_degraded"
         if rerank_degraded:
             data.degraded_mode = "rerank_degraded" if data.degraded_mode is None else f"{data.degraded_mode},rerank_degraded"
         if rerank_failed:
             data.degraded_mode = "rerank_failed" if data.degraded_mode is None else f"{data.degraded_mode},rerank_failed"
-        return api_success(data.model_dump(mode="json"))
+        if root_span is not None:
+            root_span.set_attributes({
+                "final_result_count": len(data.results),
+                "sparse_degraded": data.degraded_mode == "sparse_only",
+                "dense_degraded": data.degraded_mode == "dense_only",
+                "rerank_degraded": rerank_degraded,
+                "policy_degraded": policy_degraded,
+            })
+        response_data = data.model_dump(mode="json")
+        response_data["trace_id"] = RetrievalTelemetry.trace_id(root_span) if root_span is not None else None
+        root_context.__exit__(None, None, None)
+        return api_success(response_data)
     if payload.retrieval_mode == "dense":
         try:
             dense_rows = await dense_retriever.search(
@@ -203,6 +225,7 @@ async def debug_evidence_search(
     evidence_policy: FromDishka["EvidenceRetrievalPolicy"],
     evidence_reranker: FromDishka[EvidenceReranker],
     settings: FromDishka[Settings],
+    telemetry: FromDishka[RetrievalTelemetry],
     workspace_header: str = Header(alias="X-Workspace-ID"),
 ) -> dict[str, object] | JSONResponse:
     """Return rank evolution for an explicitly enabled internal debug surface."""
@@ -210,23 +233,47 @@ async def debug_evidence_search(
         return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content=api_error("DEBUG_DISABLED", "Evidence debug API 未启用"))
     if workspace_header != payload.workspace_id:
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
+    started = perf_counter()
+    timings: dict[str, int] = {}
+    root_context = telemetry.root(
+        workspace_id=payload.workspace_id,
+        retrieval_mode=payload.retrieval_mode,
+        top_k=payload.top_k,
+        query=payload.query,
+    )
+    root_span = root_context.__enter__()
     try:
+        stage_started = perf_counter()
         hybrid = await hybrid_retriever.search(
             workspace_id=payload.workspace_id,
             query=payload.query,
             top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
             version_id=payload.version_id,
         )
-        hard_filtered = evidence_policy.filter_candidates(hybrid.candidates, workspace_id=payload.workspace_id)
+        timings["hybrid_ms"] = round((perf_counter() - stage_started) * 1000)
+        stage_started = perf_counter()
+        with telemetry.span("evidence.hard_filter", {"before_count": len(hybrid.candidates)}) as filter_span:
+            hard_filtered = evidence_policy.filter_candidates(hybrid.candidates, workspace_id=payload.workspace_id)
+            filter_span.set_attributes({
+                "after_count": len(hard_filtered),
+                "filtered_count": len(hybrid.candidates) - len(hard_filtered),
+            })
+        timings["hard_filter_ms"] = round((perf_counter() - stage_started) * 1000)
+        stage_started = perf_counter()
         reranked = await evidence_reranker.rerank(
             query=payload.query,
             candidates=hard_filtered,
             top_k=min(settings.evidence_rerank_output_k, payload.top_k),
         ) if settings.evidence_rerank_enabled else None
+        timings["rerank_ms"] = round((perf_counter() - stage_started) * 1000)
         policy_candidates = reranked.candidates if reranked is not None else hard_filtered
+        stage_started = perf_counter()
         final = evidence_policy.apply(policy_candidates, workspace_id=payload.workspace_id, top_k=payload.top_k)
+        timings["policy_ms"] = round((perf_counter() - stage_started) * 1000)
     except (HybridEvidenceUnavailable, ValueError) as error:
         return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("DEBUG_RETRIEVAL_UNAVAILABLE", str(error)))
+    finally:
+        root_context.__exit__(None, None, None)
 
     def stage(items: list, score_name: str) -> list[dict[str, object]]:
         ordered = sorted(
@@ -243,6 +290,8 @@ async def debug_evidence_search(
         "query": payload.query,
         "workspace_id": payload.workspace_id,
         "retrieval_mode": "hybrid",
+        "trace_id": RetrievalTelemetry.trace_id(root_span),
+        "timings": {**timings, "total_ms": round((perf_counter() - started) * 1000)},
         "degraded_mode": hybrid.degraded_mode,
         "stages": {
             "sparse": stage(hybrid.candidates, "sparse_score"),
