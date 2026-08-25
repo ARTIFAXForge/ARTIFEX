@@ -76,6 +76,9 @@ class DashboardRepository:
     async def snapshot_as_of(self) -> datetime:
         """Return the timestamp of the repository's repeatable-read transaction."""
 
+        await self._session.connection(
+            execution_options={"isolation_level": "REPEATABLE READ"}
+        )
         value = await self._session.scalar(select(func.transaction_timestamp()))
         if not isinstance(value, datetime):
             raise RuntimeError("PostgreSQL 未返回 Dashboard 快照时间")

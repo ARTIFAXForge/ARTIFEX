@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Hashable
 from datetime import datetime
+from typing import TypeVar
 
+from artifex.dashboard.cache import DashboardCache, DashboardCacheBlock
 from artifex.dashboard.schema import (
     AttentionPageView,
     CleaningValidationView,
@@ -11,6 +14,7 @@ from artifex.dashboard.schema import (
     DashboardSourceNotFoundError,
     DashboardTimeBucket,
     DynamicsView,
+    EvaluationSummaryRow,
     EvaluationSummaryView,
     QualityFindingSeverity,
     QualitySummaryView,
@@ -27,9 +31,20 @@ from artifex.dashboard.schema import (
 from artifex.storage.postgres.dashboard import DashboardRepository
 
 
+ValueT = TypeVar("ValueT")
+
+
 class DashboardService:
-    def __init__(self, repository: DashboardRepository) -> None:
+    def __init__(
+        self,
+        repository: DashboardRepository,
+        *,
+        cache: DashboardCache | None = None,
+        workspace_id: str | None = None,
+    ) -> None:
         self._repository = repository
+        self._cache = cache
+        self._workspace_id = workspace_id
 
     async def dynamics(
         self,
@@ -50,32 +65,63 @@ class DashboardService:
             source_id=source_id,
             include_maintenance=include_maintenance,
         )
-        now = as_of or await self._repository.snapshot_as_of()
-        await self._require_source(source_id)
-        snapshot = await self._repository.source_snapshot(source_id=source_id)
-        run_rows = await self._repository.dynamics_run_rows(
-            from_utc=prepared.view.from_,
-            to_utc=prepared.view.to,
-            bucket=bucket,
-            timezone_name=timezone_name,
-            source_id=source_id,
-            include_maintenance=include_maintenance,
+        window_key = (
+            prepared.view.from_,
+            prepared.view.to,
+            bucket.value,
+            timezone_name,
+            source_id,
         )
-        record_rows = await self._repository.dynamics_record_rows(
-            from_utc=prepared.view.from_,
-            to_utc=prepared.view.to,
-            bucket=bucket,
-            timezone_name=timezone_name,
-            source_id=source_id,
-        )
-        backlog = await self._repository.backlog_status_counts(source_id=source_id)
-        return build_dynamics_view(
-            as_of=now,
-            prepared=prepared,
-            source_snapshot=snapshot,
-            run_rows=run_rows,
-            record_rows=record_rows,
-            backlog_status_counts=backlog,
+
+        async def load() -> DynamicsView:
+            now = as_of or await self._repository.snapshot_as_of()
+            await self._require_source(source_id)
+            snapshot = await self._cached(
+                DashboardCacheBlock.DYNAMICS_SOURCE_SNAPSHOT,
+                (source_id,),
+                lambda: self._repository.source_snapshot(source_id=source_id),
+            )
+            run_rows = await self._cached(
+                DashboardCacheBlock.DYNAMICS_RUNS,
+                (*window_key, include_maintenance),
+                lambda: self._repository.dynamics_run_rows(
+                    from_utc=prepared.view.from_,
+                    to_utc=prepared.view.to,
+                    bucket=bucket,
+                    timezone_name=timezone_name,
+                    source_id=source_id,
+                    include_maintenance=include_maintenance,
+                ),
+            )
+            record_rows = await self._cached(
+                DashboardCacheBlock.DYNAMICS_RECORDS,
+                window_key,
+                lambda: self._repository.dynamics_record_rows(
+                    from_utc=prepared.view.from_,
+                    to_utc=prepared.view.to,
+                    bucket=bucket,
+                    timezone_name=timezone_name,
+                    source_id=source_id,
+                ),
+            )
+            backlog = await self._cached(
+                DashboardCacheBlock.DYNAMICS_BACKLOG,
+                (source_id,),
+                lambda: self._repository.backlog_status_counts(source_id=source_id),
+            )
+            return build_dynamics_view(
+                as_of=now,
+                prepared=prepared,
+                source_snapshot=snapshot,
+                run_rows=run_rows,
+                record_rows=record_rows,
+                backlog_status_counts=backlog,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.DYNAMICS,
+            (*window_key, include_maintenance, as_of),
+            load,
         )
 
     async def quality_summary(
@@ -87,18 +133,31 @@ class DashboardService:
         rubric_version: str | None = None,
         as_of: datetime | None = None,
     ) -> QualitySummaryView:
-        now = as_of or await self._repository.snapshot_as_of()
-        rows = await self._repository.quality_population_rows(
-            field=field,
-            level=level,
-            job_status=job_status,
-            rubric_version=rubric_version,
-            source_id=None,
-        )
-        return build_quality_summary(
-            rows=rows,
-            as_of=now,
-            requested_rubric_version=rubric_version,
+        key = (field, level, job_status, rubric_version)
+
+        async def load() -> QualitySummaryView:
+            now = as_of or await self._repository.snapshot_as_of()
+            rows = await self._cached(
+                DashboardCacheBlock.QUALITY_POPULATION,
+                key,
+                lambda: self._repository.quality_population_rows(
+                    field=field,
+                    level=level,
+                    job_status=job_status,
+                    rubric_version=rubric_version,
+                    source_id=None,
+                ),
+            )
+            return build_quality_summary(
+                rows=rows,
+                as_of=now,
+                requested_rubric_version=rubric_version,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.QUALITY,
+            (*key, as_of),
+            load,
         )
 
     async def attention_items(
@@ -113,75 +172,123 @@ class DashboardService:
         page_size: int = 20,
         as_of: datetime | None = None,
     ) -> AttentionPageView:
-        now = as_of or await self._repository.snapshot_as_of()
-        await self._require_source(source_id)
-        has_job_dimension_filter = field is not None or level is not None
+        kind_value = kind.value if kind is not None else None
 
-        def includes(target: DashboardAttentionKind) -> bool:
-            return kind is None or kind is target
+        async def load() -> AttentionPageView:
+            now = as_of or await self._repository.snapshot_as_of()
+            await self._require_source(source_id)
+            has_job_dimension_filter = field is not None or level is not None
 
-        # Source/run/import/candidate items do not have trustworthy job
-        # field/level ownership, so dimension-filtered requests exclude them at
-        # the query boundary instead of fetching and discarding them later.
-        source_rows = (
-            await self._repository.source_attention_rows(source_id=source_id)
-            if includes(DashboardAttentionKind.SOURCE_HEALTH)
-            and not has_job_dimension_filter
-            else []
-        )
-        run_rows = (
-            await self._repository.latest_failed_run_rows(source_id=source_id)
-            if includes(DashboardAttentionKind.DISCOVERY_RUN_FAILURE)
-            and not has_job_dimension_filter
-            else []
-        )
-        import_rows = (
-            await self._repository.pending_import_rows(source_id=source_id)
-            if includes(DashboardAttentionKind.IMPORT_REVIEW)
-            and not has_job_dimension_filter
-            else []
-        )
-        candidate_rows = (
-            await self._repository.candidate_failure_rows(source_id=source_id)
-            if includes(DashboardAttentionKind.CANDIDATE_FAILURE)
-            and not has_job_dimension_filter
-            else []
-        )
-        extraction_rows = (
-            await self._repository.latest_extraction_failure_rows(
-                source_id=source_id,
-                field=field,
-                level=level,
+            def includes(target: DashboardAttentionKind) -> bool:
+                return kind is None or kind is target
+
+            # Source/run/import/candidate items do not have trustworthy job
+            # field/level ownership, so filtered requests skip them entirely.
+            source_rows = (
+                await self._cached(
+                    DashboardCacheBlock.ATTENTION_SOURCES,
+                    (source_id,),
+                    lambda: self._repository.source_attention_rows(source_id=source_id),
+                )
+                if includes(DashboardAttentionKind.SOURCE_HEALTH)
+                and not has_job_dimension_filter
+                else []
             )
-            if includes(DashboardAttentionKind.EXTRACTION_FAILURE)
-            else []
-        )
-        quality_rows = (
-            await self._repository.attention_quality_rows(
-                field=field,
-                level=level,
-                source_id=source_id,
+            run_rows = (
+                await self._cached(
+                    DashboardCacheBlock.ATTENTION_RUNS,
+                    (source_id,),
+                    lambda: self._repository.latest_failed_run_rows(source_id=source_id),
+                )
+                if includes(DashboardAttentionKind.DISCOVERY_RUN_FAILURE)
+                and not has_job_dimension_filter
+                else []
+            )
+            import_rows = (
+                await self._cached(
+                    DashboardCacheBlock.ATTENTION_IMPORTS,
+                    (source_id,),
+                    lambda: self._repository.pending_import_rows(source_id=source_id),
+                )
+                if includes(DashboardAttentionKind.IMPORT_REVIEW)
+                and not has_job_dimension_filter
+                else []
+            )
+            candidate_rows = (
+                await self._cached(
+                    DashboardCacheBlock.ATTENTION_CANDIDATES,
+                    (source_id,),
+                    lambda: self._repository.candidate_failure_rows(source_id=source_id),
+                )
+                if includes(DashboardAttentionKind.CANDIDATE_FAILURE)
+                and not has_job_dimension_filter
+                else []
+            )
+            extraction_rows = (
+                await self._cached(
+                    DashboardCacheBlock.ATTENTION_EXTRACTIONS,
+                    (source_id, field, level),
+                    lambda: self._repository.latest_extraction_failure_rows(
+                        source_id=source_id,
+                        field=field,
+                        level=level,
+                    ),
+                )
+                if includes(DashboardAttentionKind.EXTRACTION_FAILURE)
+                else []
+            )
+            quality_rows = (
+                await self._cached(
+                    DashboardCacheBlock.ATTENTION_QUALITY,
+                    (
+                        source_id,
+                        field,
+                        level,
+                        kind_value,
+                        min_severity.value,
+                        as_of,
+                    ),
+                    lambda: self._repository.attention_quality_rows(
+                        field=field,
+                        level=level,
+                        source_id=source_id,
+                        as_of=now,
+                        kind=kind,
+                        min_severity=min_severity,
+                    ),
+                )
+                if includes(DashboardAttentionKind.QUALITY_EVALUATION)
+                or includes(DashboardAttentionKind.QUALITY_FINDING)
+                else []
+            )
+            return build_attention_page(
                 as_of=now,
+                source_rows=source_rows,
+                run_rows=run_rows,
+                import_rows=import_rows,
+                candidate_rows=candidate_rows,
+                extraction_rows=extraction_rows,
+                quality_rows=quality_rows,
+                source_id=source_id,
                 kind=kind,
                 min_severity=min_severity,
+                page=page,
+                page_size=page_size,
             )
-            if includes(DashboardAttentionKind.QUALITY_EVALUATION)
-            or includes(DashboardAttentionKind.QUALITY_FINDING)
-            else []
-        )
-        return build_attention_page(
-            as_of=now,
-            source_rows=source_rows,
-            run_rows=run_rows,
-            import_rows=import_rows,
-            candidate_rows=candidate_rows,
-            extraction_rows=extraction_rows,
-            quality_rows=quality_rows,
-            source_id=source_id,
-            kind=kind,
-            min_severity=min_severity,
-            page=page,
-            page_size=page_size,
+
+        return await self._cached(
+            DashboardCacheBlock.ATTENTION,
+            (
+                kind_value,
+                min_severity.value,
+                source_id,
+                field,
+                level,
+                page,
+                page_size,
+                as_of,
+            ),
+            load,
         )
 
     async def evaluation_summary(
@@ -189,9 +296,16 @@ class DashboardService:
         *,
         as_of: datetime | None = None,
     ) -> EvaluationSummaryView:
-        now = as_of or await self._repository.snapshot_as_of()
-        rows = await self._repository.latest_evaluation_summary_rows()
-        return build_evaluation_summary(rows=rows, as_of=now)
+        async def load() -> EvaluationSummaryView:
+            now = as_of or await self._repository.snapshot_as_of()
+            rows = await self._evaluation_rows()
+            return build_evaluation_summary(rows=rows, as_of=now)
+
+        return await self._cached(
+            DashboardCacheBlock.EVALUATION,
+            (as_of,),
+            load,
+        )
 
     async def role_growth(
         self,
@@ -208,30 +322,53 @@ class DashboardService:
             from_=from_,
             to=to,
         )
-        now = as_of or await self._repository.snapshot_as_of()
-        baseline_total, current_total = await self._repository.role_growth_totals(
-            baseline_from=baseline_window.from_,
-            current_from=current_window.from_,
-            current_to=current_window.to,
-            field=field,
-            level=level,
+        population_key = (
+            baseline_window.from_,
+            current_window.from_,
+            current_window.to,
+            field,
+            level,
         )
-        rows = await self._repository.role_growth_population_rows(
-            baseline_from=baseline_window.from_,
-            current_from=current_window.from_,
-            current_to=current_window.to,
-            field=field,
-            level=level,
-        )
-        return build_role_growth(
-            rows=rows,
-            as_of=now,
-            baseline_window=baseline_window,
-            current_window=current_window,
-            baseline_total=baseline_total,
-            current_total=current_total,
-            page=page,
-            page_size=page_size,
+
+        async def load() -> RoleGrowthView:
+            now = as_of or await self._repository.snapshot_as_of()
+            baseline_total, current_total = await self._cached(
+                DashboardCacheBlock.ROLE_GROWTH_TOTALS,
+                population_key,
+                lambda: self._repository.role_growth_totals(
+                    baseline_from=baseline_window.from_,
+                    current_from=current_window.from_,
+                    current_to=current_window.to,
+                    field=field,
+                    level=level,
+                ),
+            )
+            rows = await self._cached(
+                DashboardCacheBlock.ROLE_GROWTH_POPULATION,
+                population_key,
+                lambda: self._repository.role_growth_population_rows(
+                    baseline_from=baseline_window.from_,
+                    current_from=current_window.from_,
+                    current_to=current_window.to,
+                    field=field,
+                    level=level,
+                ),
+            )
+            return build_role_growth(
+                rows=rows,
+                as_of=now,
+                baseline_window=baseline_window,
+                current_window=current_window,
+                baseline_total=baseline_total,
+                current_total=current_total,
+                page=page,
+                page_size=page_size,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.ROLE_GROWTH,
+            (*population_key, page, page_size, as_of),
+            load,
         )
 
     async def cleaning_validation(
@@ -243,26 +380,65 @@ class DashboardService:
         as_of: datetime | None = None,
     ) -> CleaningValidationView:
         _, window = prepare_comparison_windows(from_=from_, to=to)
-        now = as_of or await self._repository.snapshot_as_of()
-        await self._require_source(source_id)
-        aggregate = await self._repository.cleaning_aggregate(
-            from_=window.from_,
-            to=window.to,
-            source_id=source_id,
+        window_key = (window.from_, window.to, source_id)
+
+        async def load() -> CleaningValidationView:
+            now = as_of or await self._repository.snapshot_as_of()
+            await self._require_source(source_id)
+            aggregate = await self._cached(
+                DashboardCacheBlock.CLEANING_AGGREGATE,
+                window_key,
+                lambda: self._repository.cleaning_aggregate(
+                    from_=window.from_,
+                    to=window.to,
+                    source_id=source_id,
+                ),
+            )
+            cross_source_rows = await self._cached(
+                DashboardCacheBlock.CLEANING_CROSS_SOURCE,
+                window_key,
+                lambda: self._repository.cross_source_validation_rows(
+                    from_=window.from_,
+                    to=window.to,
+                    source_id=source_id,
+                ),
+            )
+            evaluation_rows = await self._evaluation_rows()
+            return build_cleaning_validation(
+                aggregate=aggregate,
+                cross_source_rows=cross_source_rows,
+                evaluation_rows=evaluation_rows,
+                as_of=now,
+                window=window,
+                source_id=source_id,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.CLEANING,
+            (*window_key, as_of),
+            load,
         )
-        cross_source_rows = await self._repository.cross_source_validation_rows(
-            from_=window.from_,
-            to=window.to,
-            source_id=source_id,
+
+    async def _evaluation_rows(self) -> list[EvaluationSummaryRow]:
+        return await self._cached(
+            DashboardCacheBlock.EVALUATION_ROWS,
+            (),
+            self._repository.latest_evaluation_summary_rows,
         )
-        evaluation_rows = await self._repository.latest_evaluation_summary_rows()
-        return build_cleaning_validation(
-            aggregate=aggregate,
-            cross_source_rows=cross_source_rows,
-            evaluation_rows=evaluation_rows,
-            as_of=now,
-            window=window,
-            source_id=source_id,
+
+    async def _cached(
+        self,
+        block: DashboardCacheBlock,
+        parameters: tuple[Hashable, ...],
+        loader: Callable[[], Awaitable[ValueT]],
+    ) -> ValueT:
+        if self._cache is None or self._workspace_id is None:
+            return await loader()
+        return await self._cache.get_or_load(
+            workspace_id=self._workspace_id,
+            block=block,
+            parameters=parameters,
+            loader=loader,
         )
 
     async def _require_source(self, source_id: str | None) -> None:

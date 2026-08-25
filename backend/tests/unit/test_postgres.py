@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.dashboard.cache import DASHBOARD_CACHE_SESSION_KEY, DashboardCache
 from artifex.ioc.container import create_container
 from artifex.storage.postgres import (
     AsyncSessionFactory,
@@ -16,6 +17,7 @@ from artifex.storage.postgres import (
     create_postgres_url,
 )
 from artifex.storage.postgres import database as postgres_database
+from artifex.storage.postgres.workspace_scope import WORKSPACE_SESSION_KEY
 
 
 def postgres_settings() -> Settings:
@@ -111,6 +113,30 @@ def test_create_postgres_session_factory_has_safe_defaults() -> None:
         assert factory.class_ is AsyncSession
         assert factory.kw["bind"] is engine
         assert factory.kw["expire_on_commit"] is False
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_postgres_session_factory_shares_dashboard_cache_without_scope_leak() -> None:
+    engine = create_postgres_engine(postgres_settings())
+    cache = DashboardCache()
+
+    async def exercise() -> None:
+        factory = create_postgres_session_factory(
+            engine,
+            workspace_id="ws_team",
+            session_info={DASHBOARD_CACHE_SESSION_KEY: cache},
+        )
+        async with factory() as first, factory() as second:
+            assert first.info[DASHBOARD_CACHE_SESSION_KEY] is cache
+            assert second.info[DASHBOARD_CACHE_SESSION_KEY] is cache
+            assert first.info[WORKSPACE_SESSION_KEY] == "ws_team"
+            assert second.info[WORKSPACE_SESSION_KEY] == "ws_team"
+            first.info["request_only"] = True
+            assert "request_only" not in second.info
+
+    try:
+        asyncio.run(exercise())
     finally:
         asyncio.run(engine.dispose())
 

@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 from sqlalchemy import URL
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -49,11 +51,14 @@ def create_postgres_session_factory(
     engine: AsyncEngine,
     *,
     workspace_id: str | None = None,
+    session_info: Mapping[str, object] | None = None,
 ) -> AsyncSessionFactory:
-    info = {WORKSPACE_SESSION_KEY: workspace_id} if workspace_id else None
+    info = dict(session_info or {})
+    if workspace_id:
+        info[WORKSPACE_SESSION_KEY] = workspace_id
     return async_sessionmaker(
         bind=engine,
         class_=AsyncSession,
         expire_on_commit=False,
-        info=info,
+        info=info or None,
     )

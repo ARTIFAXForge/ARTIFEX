@@ -9,6 +9,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Hashable
+from typing import TypeVar
+
+from artifex.dashboard.cache import DashboardCache, DashboardCacheBlock
 from artifex.models.enums import SkillCategory, get_skill_category_display_name
 from artifex.panorama.schema import (
     OverviewView,
@@ -25,6 +29,7 @@ _CATEGORY_NAMES = {
     category.value: get_skill_category_display_name(category)
     for category in SkillCategory
 }
+ValueT = TypeVar("ValueT")
 
 
 def _distinct_job_counts(rows: list[ScanRow]) -> tuple[dict[str, int], dict[str, int]]:
@@ -41,8 +46,16 @@ def _distinct_job_counts(rows: list[ScanRow]) -> tuple[dict[str, int], dict[str,
 
 
 class PanoramaService:
-    def __init__(self, repository: PanoramaRepository) -> None:
+    def __init__(
+        self,
+        repository: PanoramaRepository,
+        *,
+        cache: DashboardCache | None = None,
+        workspace_id: str | None = None,
+    ) -> None:
         self._repository = repository
+        self._cache = cache
+        self._workspace_id = workspace_id
 
     async def overview(
         self,
@@ -52,16 +65,23 @@ class PanoramaService:
         category: str | None = None,
         top_n: int = 10,
     ) -> OverviewView:
-        rows = await self._repository.scan(field=field, level=level, category=category)
-        field_counts, level_counts = _distinct_job_counts(rows)
-        field_names = await self._repository.field_names()
-        return build_overview(
-            rows=rows,
-            field_counts=field_counts,
-            level_counts=level_counts,
-            field_names=field_names,
-            category_names=_CATEGORY_NAMES,
-            top_n=top_n,
+        async def load() -> OverviewView:
+            rows = await self._scan(field=field, level=level, category=category)
+            field_counts, level_counts = _distinct_job_counts(rows)
+            field_names = await self._field_names()
+            return build_overview(
+                rows=rows,
+                field_counts=field_counts,
+                level_counts=level_counts,
+                field_names=field_names,
+                category_names=_CATEGORY_NAMES,
+                top_n=top_n,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.PANORAMA_OVERVIEW,
+            (field, level, category, top_n),
+            load,
         )
 
     async def jobs(
@@ -73,13 +93,20 @@ class PanoramaService:
         page: int,
         page_size: int,
     ) -> PageView:
-        rows = await self._repository.scan(field=field, level=level, category=category)
-        field_names = await self._repository.field_names()
-        return build_job_items(
-            rows=rows,
-            field_names=field_names,
-            page=page,
-            page_size=page_size,
+        async def load() -> PageView:
+            rows = await self._scan(field=field, level=level, category=category)
+            field_names = await self._field_names()
+            return build_job_items(
+                rows=rows,
+                field_names=field_names,
+                page=page,
+                page_size=page_size,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.PANORAMA_JOBS,
+            (field, level, category, page, page_size),
+            load,
         )
 
     async def skills(
@@ -92,12 +119,58 @@ class PanoramaService:
         page: int,
         page_size: int,
     ) -> PageView:
-        rows = await self._repository.scan(field=field, level=level, category=category)
-        return build_skill_items(
-            rows=rows,
-            min_demand=min_demand,
-            page=page,
-            page_size=page_size,
+        async def load() -> PageView:
+            rows = await self._scan(field=field, level=level, category=category)
+            return build_skill_items(
+                rows=rows,
+                min_demand=min_demand,
+                page=page,
+                page_size=page_size,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.PANORAMA_SKILLS,
+            (field, level, category, min_demand, page, page_size),
+            load,
+        )
+
+    async def _scan(
+        self,
+        *,
+        field: str | None,
+        level: str | None,
+        category: str | None,
+    ) -> list[ScanRow]:
+        return await self._cached(
+            DashboardCacheBlock.PANORAMA_SCAN,
+            (field, level, category),
+            lambda: self._repository.scan(
+                field=field,
+                level=level,
+                category=category,
+            ),
+        )
+
+    async def _field_names(self) -> dict[str, str]:
+        return await self._cached(
+            DashboardCacheBlock.PANORAMA_FIELD_NAMES,
+            (),
+            self._repository.field_names,
+        )
+
+    async def _cached(
+        self,
+        block: DashboardCacheBlock,
+        parameters: tuple[Hashable, ...],
+        loader: Callable[[], Awaitable[ValueT]],
+    ) -> ValueT:
+        if self._cache is None or self._workspace_id is None:
+            return await loader()
+        return await self._cache.get_or_load(
+            workspace_id=self._workspace_id,
+            block=block,
+            parameters=parameters,
+            loader=loader,
         )
 
 

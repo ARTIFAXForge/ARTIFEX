@@ -60,6 +60,7 @@ const EM_DASH = '—'
 const WINDOW_CHOICES = [7, 30, 90] as const
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const WINDOW_ANCHOR_MS = 60 * 1000
 
 const GRAPH_JOB_LIMIT = 80
 const GRAPH_EDGE_LIMIT = 400
@@ -67,6 +68,12 @@ const ATTENTION_PAGE_SIZE = 6
 const GROWTH_PAGE_SIZE = 6
 const JOB_SAMPLE_SIZE = 8
 const TOP_SKILL_COUNT = 8
+
+function currentWindowAnchor(): number {
+  // Round forward so concurrent viewers share one cache key without excluding
+  // records committed during the current minute.
+  return Math.ceil(Date.now() / WINDOW_ANCHOR_MS) * WINDOW_ANCHOR_MS
+}
 
 const LEVEL_LABELS: Record<string, string> = {
   intern: '实习',
@@ -1012,7 +1019,7 @@ export function DashboardPanoramaPage({
   const idPrefix = useId()
   const [scope, setScope] = useState<PanoramaScopeFilters>({})
   const [windowDays, setWindowDays] = useState<number>(30)
-  const [windowAnchor, setWindowAnchor] = useState<number>(() => Date.now())
+  const [windowAnchor, setWindowAnchor] = useState<number>(currentWindowAnchor)
   const [refreshToken, setRefreshToken] = useState(0)
 
   // 半开区间 [from, to)，两端都是带时区的 ISO 8601。
@@ -1116,7 +1123,7 @@ export function DashboardPanoramaPage({
   const hasScopeFilter = Boolean(scope.field || scope.level || scope.category)
 
   function refreshAll() {
-    setWindowAnchor(Date.now())
+    setWindowAnchor(currentWindowAnchor())
     setRefreshToken((token) => token + 1)
   }
 
@@ -1321,7 +1328,7 @@ export function DashboardPanoramaPage({
                   aria-pressed={windowDays === days}
                   onClick={() => {
                     setWindowDays(days)
-                    setWindowAnchor(Date.now())
+                    setWindowAnchor(currentWindowAnchor())
                   }}
                 >
                   {days} 天

@@ -98,8 +98,9 @@ from artifex.llm import (
     create_llm_runtime,
     model_reasoning_profile,
 )
-from artifex.ingestion.data_source_service import DataSourceService
+from artifex.dashboard.cache import DASHBOARD_CACHE_SESSION_KEY, DashboardCache
 from artifex.dashboard.service import DashboardService
+from artifex.ingestion.data_source_service import DataSourceService
 from artifex.evaluation.service import EvaluationService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
@@ -202,6 +203,10 @@ class AppProvider(Provider):
         # The lifecycle owns this process-local source. It starts fail-closed;
         # configuration alone can never make the API accept durable Runs.
         return AgentRuntimeReadiness()
+
+    @provide(scope=Scope.APP)
+    def provide_dashboard_cache(self) -> DashboardCache:
+        return DashboardCache()
 
     @provide(scope=Scope.APP)
     async def provide_agent_checkpoint_resource(
@@ -489,8 +494,12 @@ class AppProvider(Provider):
     def provide_postgres_session_factory(
         self,
         engine: AsyncEngine,
+        dashboard_cache: DashboardCache,
     ) -> AsyncSessionFactory:
-        return create_postgres_session_factory(engine)
+        return create_postgres_session_factory(
+            engine,
+            session_info={DASHBOARD_CACHE_SESSION_KEY: dashboard_cache},
+        )
 
     @provide(scope=Scope.APP)
     def provide_websocket_authorizer(
@@ -745,15 +754,11 @@ class AppProvider(Provider):
             raise RuntimeError("Dashboard Repository 需要已授权的 Workspace 上下文")
 
         # Authentication uses the ordinary request transaction before the
-        # workspace is known. Dashboard aggregation gets a dedicated session
-        # from the same project factory so every component is read from one
-        # non-blocking PostgreSQL MVCC snapshot.
+        # workspace is known. Cache misses open one dedicated repeatable-read
+        # snapshot lazily; cache hits never lease a PostgreSQL connection.
         session = session_factory()
         set_workspace_scope(session, workspace_id)
         try:
-            await session.connection(
-                execution_options={"isolation_level": "REPEATABLE READ"}
-            )
             yield DashboardRepository(session)
         finally:
             await session.rollback()
@@ -904,8 +909,14 @@ class AppProvider(Provider):
     def provide_panorama_service(
         self,
         repository: PanoramaRepository,
+        dashboard_cache: DashboardCache,
+        request: Request,
     ) -> PanoramaService:
-        return PanoramaService(repository)
+        return PanoramaService(
+            repository,
+            cache=dashboard_cache,
+            workspace_id=request.state.workspace_context.workspace_id,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_data_source_service(
@@ -934,8 +945,14 @@ class AppProvider(Provider):
     def provide_dashboard_service(
         self,
         repository: DashboardRepository,
+        dashboard_cache: DashboardCache,
+        request: Request,
     ) -> DashboardService:
-        return DashboardService(repository)
+        return DashboardService(
+            repository,
+            cache=dashboard_cache,
+            workspace_id=request.state.workspace_context.workspace_id,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_evaluation_service(
@@ -1113,12 +1130,14 @@ class AppProvider(Provider):
         self,
         session_factory: AsyncSessionFactory,
         neo4j_session_factory: Neo4jSessionFactory,
+        dashboard_cache: DashboardCache,
         request: Request,
     ) -> GraphService:
         return GraphService(
             postgres_session_factory=session_factory,
             neo4j_session_factory=neo4j_session_factory,
             workspace_id=request.state.workspace_context.workspace_id,
+            dashboard_cache=dashboard_cache,
         )
 
     @provide(scope=Scope.APP)

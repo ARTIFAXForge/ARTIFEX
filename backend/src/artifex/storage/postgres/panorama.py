@@ -79,24 +79,40 @@ class PanoramaRepository:
         max_rows: int | None = None,
     ) -> list[ScanRow]:
         """扁平扫描：每个 (岗位, 技能点) 一条，用于聚合视图。"""
-        query = self._scan_query(field=field, level=level, category=category)
+        query = self._scan_query(
+            field=field,
+            level=level,
+            category=category,
+        ).with_only_columns(
+            Job.job_id.label("job_id"),
+            Job.normalized_name.label("job_name"),
+            Job.level.label("job_level"),
+            Job.field.label("job_field"),
+            Skill.skill_id.label("skill_id"),
+            Skill.name.label("skill_name"),
+            Skill.category.label("skill_category"),
+            JobVersionSkill.weight.label("skill_weight"),
+            JobVersionSkill.requirement_type.label("requirement_type"),
+        )
         query = query.order_by(Job.normalized_name, Skill.normalized_name)
         if max_rows is not None:
             query = query.limit(max_rows)
         result = await self._session.execute(query)
         rows: list[ScanRow] = []
-        for job, rel, skill in result.all():
+        for row in result.all():
             rows.append(
                 ScanRow(
-                    job_id=job.job_id,
-                    job_name=job.normalized_name,
-                    level=job.level,
-                    field=job.field,
-                    skill_id=skill.skill_id,
-                    skill_name=skill.name,
-                    category=skill.category,
-                    weight=float(rel.weight),
-                    is_required=(rel.requirement_type == RequirementType.REQUIRED.value),
+                    job_id=row.job_id,
+                    job_name=row.job_name,
+                    level=row.job_level,
+                    field=row.job_field,
+                    skill_id=row.skill_id,
+                    skill_name=row.skill_name,
+                    category=row.skill_category,
+                    weight=float(row.skill_weight),
+                    is_required=(
+                        row.requirement_type == RequirementType.REQUIRED.value
+                    ),
                 )
             )
         return rows

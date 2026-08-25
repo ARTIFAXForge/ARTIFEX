@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from artifex.dashboard.cache import DashboardCache, DashboardCacheBlock
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.neo4j.graph import (
@@ -52,10 +53,12 @@ class GraphService:
         postgres_session_factory: AsyncSessionFactory,
         neo4j_session_factory: Neo4jSessionFactory,
         workspace_id: str = DEFAULT_WORKSPACE_ID,
+        dashboard_cache: DashboardCache | None = None,
     ) -> None:
         self._postgres_session_factory = postgres_session_factory
         self._neo4j_session_factory = neo4j_session_factory
         self._workspace_id = workspace_id
+        self._dashboard_cache = dashboard_cache
 
     async def get_job_graph(self, job_id: str) -> dict[str, Any]:
         async with self._neo4j_session_factory() as session:
@@ -90,26 +93,36 @@ class GraphService:
         job_limit: int = 80,
         edge_limit: int = 400,
     ) -> dict[str, Any]:
-        as_of = datetime.now(UTC)
-        async with self._neo4j_session_factory() as session:
-            repository = Neo4jGraphRepository(await session.begin_transaction())
-            graph = await repository.read_dashboard_graph(
-                workspace_id=self._workspace_id,
-                field=field,
-                level=level,
-                category=category,
-                job_limit=job_limit,
-                edge_limit=edge_limit,
-            )
-        return {
-            "as_of": as_of,
-            "field": field,
-            "level": level,
-            "category": category,
-            "job_limit": job_limit,
-            "edge_limit": edge_limit,
-            **graph,
-        }
+        async def load() -> dict[str, Any]:
+            as_of = datetime.now(UTC)
+            async with self._neo4j_session_factory() as session:
+                repository = Neo4jGraphRepository(await session.begin_transaction())
+                graph = await repository.read_dashboard_graph(
+                    workspace_id=self._workspace_id,
+                    field=field,
+                    level=level,
+                    category=category,
+                    job_limit=job_limit,
+                    edge_limit=edge_limit,
+                )
+            return {
+                "as_of": as_of,
+                "field": field,
+                "level": level,
+                "category": category,
+                "job_limit": job_limit,
+                "edge_limit": edge_limit,
+                **graph,
+            }
+
+        if self._dashboard_cache is None:
+            return await load()
+        return await self._dashboard_cache.get_or_load(
+            workspace_id=self._workspace_id,
+            block=DashboardCacheBlock.GRAPH,
+            parameters=(field, level, category, job_limit, edge_limit),
+            loader=load,
+        )
 
     async def build_snapshot(
         self,
@@ -129,6 +142,11 @@ class GraphService:
                 workspace_id=self._workspace_id,
             )
             await rebuilder.rebuild(replace=True)
+            if self._dashboard_cache is not None:
+                self._dashboard_cache.invalidate(
+                    workspace_id=self._workspace_id,
+                    blocks=(DashboardCacheBlock.GRAPH,),
+                )
 
         async with self._neo4j_session_factory() as neo4j_session:
             repository = Neo4jGraphRepository(await neo4j_session.begin_transaction())

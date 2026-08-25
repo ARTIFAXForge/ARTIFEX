@@ -760,6 +760,26 @@ describe('筛选与刷新', () => {
     expect(mocked.getDashboardEvaluationSummary).toHaveBeenCalledTimes(2)
   })
 
+  test('同一分钟内重新进入页面复用稳定的统计窗口', async () => {
+    const firstTimestamp = Date.parse('2026-08-26T05:10:05.000Z')
+    const now = vi.spyOn(Date, 'now').mockReturnValue(firstTimestamp)
+    const firstPage = renderPage()
+
+    await screen.findByTestId('graph-canvas')
+    const firstWindow = mocked.getDashboardDynamics.mock.calls[0][0].window
+    firstPage.unmount()
+
+    now.mockReturnValue(firstTimestamp + 20_000)
+    renderPage()
+
+    await waitFor(() => {
+      expect(mocked.getDashboardDynamics).toHaveBeenCalledTimes(2)
+    })
+    const secondWindow = mocked.getDashboardDynamics.mock.calls[1][0].window
+    expect(secondWindow).toEqual(firstWindow)
+    expect(secondWindow.to).toBe('2026-08-26T05:11:00.000Z')
+  })
+
   test('切换时间窗会按新的半开区间重取窗口类面板', async () => {
     const user = userEvent.setup()
     renderPage()
