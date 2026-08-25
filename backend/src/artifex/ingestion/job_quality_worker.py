@@ -7,12 +7,13 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import os
+import re
 import socket
 from typing import Any, Mapping
 from uuid import uuid4
 
 from loguru import logger
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
@@ -45,6 +46,7 @@ from artifex.extraction.job_posting import ExtractedSkill, SupportedText
 from artifex.extraction.revisions import NORMALIZER_VERSION
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.data_source import DataSource
+from artifex.models.enums import ReviewStatus
 from artifex.models.extraction import (
     Evidence,
     ExtractionRevision,
@@ -52,9 +54,9 @@ from artifex.models.extraction import (
     ExtractionStatus,
 )
 from artifex.models.import_task import CleanedJobPosting
-from artifex.models.job import JobVersion, JobVersionSource
+from artifex.models.job import Job, JobVersion, JobVersionSource
 from artifex.models.job_quality import JobQualityEvaluation
-from artifex.models.outbox import OutboxEventType
+from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.job_comprehensive_quality import (
@@ -80,6 +82,25 @@ from artifex.storage.qdrant import (
 
 _DEFAULT_RETRY_BASE_SECONDS = 5.0
 _DEFAULT_RETRY_MAX_SECONDS = 300.0
+_FAILED_SCORING_RECOVERY_BATCH_SIZE = 100
+_TRANSIENT_PROVIDER_ERROR_MARKERS = (
+    "rate limit",
+    "ratelimiterror",
+    "429",
+    "限流",
+    "timeout",
+    "timed out",
+    "超时",
+    "apiconnectionerror",
+    "connection error",
+    "service unavailable",
+    "temporarily unavailable",
+)
+_RATE_LIMIT_RESET_PATTERN = re.compile(
+    r"(?:x[-_]?ratelimit[-_]?reset|rate[-_]?limit[-_]?reset)"
+    r"[\"']?\s*[:=]\s*[\"']?([0-9]{10,13})",
+    re.IGNORECASE,
+)
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
 
@@ -193,6 +214,16 @@ class JobQualityScoringWorker:
     async def run(self) -> None:
         logger.info("Job quality scoring worker started: worker_id={}", self._worker_id)
         try:
+            try:
+                recovered = await self._recover_failed_scoring_events()
+                if recovered:
+                    logger.info(
+                        "Recovered failed current job-version quality scoring events: "
+                        "count={}",
+                        recovered,
+                    )
+            except Exception:
+                logger.exception("Failed to recover job quality scoring events")
             while not self._stop_event.is_set():
                 try:
                     processed_event = await self.run_once()
@@ -211,6 +242,86 @@ class JobQualityScoringWorker:
 
     def stop(self) -> None:
         self._stop_event.set()
+
+    async def _recover_failed_scoring_events(self) -> int:
+        """Retry failed scores only for still-current, source-backed job versions."""
+
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            repository = self._outbox_repository_factory(session)
+            now = datetime.now(UTC)
+            event_job_version_id = OutboxEvent.payload["job_version_id"].as_string()
+            event_revision_id = OutboxEvent.payload["revision_id"].as_string()
+            has_source = (
+                select(JobVersionSource.raw_posting_id)
+                .where(
+                    JobVersionSource.workspace_id == OutboxEvent.workspace_id,
+                    JobVersionSource.job_version_id == JobVersion.job_version_id,
+                )
+                .exists()
+            )
+            already_scored = (
+                select(JobQualityEvaluation.evaluation_id)
+                .where(
+                    JobQualityEvaluation.workspace_id == OutboxEvent.workspace_id,
+                    JobQualityEvaluation.job_version_id == JobVersion.job_version_id,
+                )
+                .exists()
+            )
+            statement = (
+                select(OutboxEvent)
+                .join(
+                    JobVersion,
+                    (JobVersion.workspace_id == OutboxEvent.workspace_id)
+                    & (JobVersion.job_version_id == event_job_version_id)
+                    & (JobVersion.job_id == OutboxEvent.aggregate_id),
+                )
+                .join(
+                    Job,
+                    (Job.workspace_id == OutboxEvent.workspace_id)
+                    & (Job.job_id == JobVersion.job_id),
+                )
+                .where(
+                    OutboxEvent.event_type
+                    == OutboxEventType.JOB_QUALITY_SCORING_REQUESTED.value,
+                    OutboxEvent.status == OutboxStatus.FAILED.value,
+                    or_(
+                        OutboxEvent.last_error.is_(None),
+                        ~OutboxEvent.last_error.like(
+                            "NonRetryableJobQualityScoringError:%"
+                        ),
+                    ),
+                    Job.status == ReviewStatus.PUBLISHED.value,
+                    Job.current_version == JobVersion.version,
+                    Job.current_extraction_revision_id == event_revision_id,
+                    JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+                    has_source,
+                    ~already_scored,
+                )
+                .order_by(OutboxEvent.created_at, OutboxEvent.event_id)
+                .limit(_FAILED_SCORING_RECOVERY_BATCH_SIZE)
+                .with_for_update(of=OutboxEvent, skip_locked=True)
+            )
+            try:
+                events = tuple((await session.scalars(statement)).all())
+                if not events:
+                    await session.rollback()
+                    return 0
+                for event in events:
+                    provider_delay = _provider_reset_delay(
+                        event.last_error or "",
+                        now=now,
+                    )
+                    repository.requeue_failed(
+                        event,
+                        retry_delay=provider_delay or timedelta(0),
+                        now=now,
+                    )
+                await session.commit()
+                return len(events)
+            except BaseException:
+                await session.rollback()
+                raise
 
     async def run_once(self) -> bool:
         claim = await self._claim_next_event()
@@ -811,15 +922,24 @@ class JobQualityScoringWorker:
                 if isinstance(error, NonRetryableJobQualityScoringError):
                     repository.mark_failed(event, error=error)
                 else:
+                    now = datetime.now(UTC)
+                    transient = _is_transient_provider_error(error)
+                    retry_delay = capped_exponential_backoff(
+                        base_seconds=self._retry_base,
+                        maximum_seconds=self._retry_max,
+                        retry_count=min(event.retry_count, 16),
+                    )
+                    provider_delay = _provider_reset_delay(error, now=now)
+                    if provider_delay is not None:
+                        retry_delay = max(retry_delay, provider_delay)
                     repository.mark_retry_or_failed(
                         event,
                         error=error,
-                        max_retries=self._max_retries,
-                        retry_delay=capped_exponential_backoff(
-                            base_seconds=self._retry_base,
-                            maximum_seconds=self._retry_max,
-                            retry_count=event.retry_count,
+                        max_retries=(
+                            event.retry_count + 2 if transient else self._max_retries
                         ),
+                        retry_delay=retry_delay,
+                        now=now,
                     )
                 await session.commit()
             except BaseException:
@@ -869,6 +989,66 @@ class JobQualityScoringWorker:
     async def _shield_cleanup(cleanup: Any) -> None:
         with suppress(TimeoutError):
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+def _exception_chain(error: BaseException) -> tuple[BaseException, ...]:
+    chain: list[BaseException] = []
+    current: BaseException | None = error
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__ or current.__context__
+    return tuple(chain)
+
+
+def _is_transient_provider_error(error: BaseException) -> bool:
+    for cause in _exception_chain(error):
+        if isinstance(cause, (TimeoutError, ConnectionError)):
+            return True
+        if getattr(cause, "status_code", None) in {408, 429, 500, 502, 503, 504}:
+            return True
+        detail = f"{type(cause).__name__}: {cause}".lower()
+        if any(marker in detail for marker in _TRANSIENT_PROVIDER_ERROR_MARKERS):
+            return True
+    return False
+
+
+def _provider_reset_delay(
+    error: BaseException | str,
+    *,
+    now: datetime,
+) -> timedelta | None:
+    candidates = (error,) if isinstance(error, str) else _exception_chain(error)
+    for candidate in candidates:
+        response = getattr(candidate, "response", None)
+        headers = getattr(response, "headers", None)
+        if isinstance(headers, Mapping):
+            reset = headers.get("x-ratelimit-reset") or headers.get("X-RateLimit-Reset")
+            if reset is not None:
+                delay = _reset_timestamp_delay(str(reset), now=now)
+                if delay is not None:
+                    return delay
+        match = _RATE_LIMIT_RESET_PATTERN.search(str(candidate))
+        if match is None:
+            continue
+        delay = _reset_timestamp_delay(match.group(1), now=now)
+        if delay is not None:
+            return delay
+    return None
+
+
+def _reset_timestamp_delay(value: str, *, now: datetime) -> timedelta | None:
+    try:
+        timestamp = int(value)
+        if timestamp >= 1_000_000_000_000:
+            timestamp_seconds = timestamp / 1000
+        else:
+            timestamp_seconds = timestamp
+        resets_at = datetime.fromtimestamp(timestamp_seconds, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return resets_at - now if resets_at > now else None
 
 
 def _revision_extraction_outcome(

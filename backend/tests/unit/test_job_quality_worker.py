@@ -1,13 +1,20 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 import artifex.ingestion.job_quality_worker as job_quality_worker_module
+from artifex.evaluation import JobQualityEvaluationError
 from artifex.ingestion.job_quality_worker import (
     JobQualityScoringWorker,
+    NonRetryableJobQualityScoringError,
     _revision_extraction_outcome,
 )
+from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
+from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
 from artifex.storage.postgres.workspace_scope import SKIP_WORKSPACE_SCOPE
 
 
@@ -27,6 +34,95 @@ def _payload(*, skills: list[dict]) -> dict:
         "overall_confidence": 0.9,
         "warnings": [],
     }
+
+
+def _worker(
+    session: object,
+    *,
+    repository: object | None = None,
+    max_retries: int = 2,
+) -> JobQualityScoringWorker:
+    return JobQualityScoringWorker(
+        lambda: session,  # type: ignore[arg-type,return-value]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        SimpleNamespace(
+            import_worker_poll_interval_seconds=0.1,
+            extraction_lease_seconds=60.0,
+            extraction_lease_renew_interval_seconds=20.0,
+            llm_profile=lambda _scenario: SimpleNamespace(max_retries=max_retries),
+            job_quality_lexical_threshold=0.8,
+            llm_concurrency=1,
+        ),  # type: ignore[arg-type]
+        outbox_repository_factory=(
+            (lambda _session: repository)
+            if repository is not None
+            else OutboxRepository
+        ),  # type: ignore[arg-type]
+        worker_id="job-quality-test",
+    )
+
+
+def _session() -> MagicMock:
+    session = MagicMock()
+    session.info = {}
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.commit = AsyncMock()
+    session.rollback = AsyncMock()
+    return session
+
+
+def _scoring_event(
+    *,
+    status: OutboxStatus = OutboxStatus.PENDING,
+    retry_count: int = 2,
+    last_error: str | None = None,
+) -> OutboxEvent:
+    now = datetime.now(UTC)
+    return OutboxEvent(
+        event_id="evt_quality_001",
+        event_type=OutboxEventType.JOB_QUALITY_SCORING_REQUESTED.value,
+        aggregate_type="job",
+        aggregate_id="job_001",
+        payload={
+            "job_id": "job_001",
+            "job_version_id": "jobv_001",
+            "revision_id": "exrev_001",
+        },
+        workspace_id="ws_001",
+        status=status.value,
+        retry_count=retry_count,
+        attempt_count=3,
+        locked_by="job-quality-test" if status == OutboxStatus.PENDING else None,
+        locked_until=(
+            now + timedelta(minutes=1) if status == OutboxStatus.PENDING else None
+        ),
+        available_at=now,
+        created_at=now,
+        last_error=last_error,
+    )
+
+
+def _claim(event: OutboxEvent) -> OutboxEventClaim:
+    return OutboxEventClaim(
+        event_id=event.event_id,
+        event_type=event.event_type,
+        aggregate_type=event.aggregate_type,
+        aggregate_id=event.aggregate_id,
+        payload=dict(event.payload),
+        workspace_id=event.workspace_id,
+        retry_count=event.retry_count,
+        attempt_count=event.attempt_count,
+        reclaimed=False,
+    )
+
+
+def _failure_repository(event: OutboxEvent) -> MagicMock:
+    repository = MagicMock()
+    repository.lock_active_claim = AsyncMock(return_value=event)
+    repository.mark_failed.side_effect = OutboxRepository.mark_failed
+    repository.mark_retry_or_failed.side_effect = OutboxRepository.mark_retry_or_failed
+    return repository
 
 
 def test_claim_scans_outbox_with_explicit_cross_workspace_scope() -> None:
@@ -75,6 +171,132 @@ def test_claim_scans_outbox_with_explicit_cross_workspace_scope() -> None:
     assert asyncio.run(worker._claim_next_event()) is None
     assert session.commits == 0
     assert session.rollbacks == 1
+
+
+def test_rate_limited_scoring_stays_pending_until_provider_quota_resets() -> None:
+    session = _session()
+    event = _scoring_event(retry_count=2)
+    repository = _failure_repository(event)
+    worker = _worker(session, repository=repository)
+    resets_at = datetime.now(UTC) + timedelta(hours=2)
+    reset_milliseconds = int(resets_at.timestamp() * 1000)
+    error = JobQualityEvaluationError(
+        "LLM JD 文本评分失败：RateLimitError: Error code: 429 - "
+        f"{{'headers': {{'X-RateLimit-Reset': '{reset_milliseconds}'}}}}"
+    )
+
+    asyncio.run(worker._record_failure(_claim(event), error))
+
+    assert event.status == OutboxStatus.PENDING.value
+    assert event.retry_count == 3
+    assert abs((event.available_at - resets_at).total_seconds()) < 1
+    assert event.last_error is not None and "429" in event.last_error
+    assert event.locked_by is None
+    assert event.locked_until is None
+    session.commit.assert_awaited_once_with()
+
+
+def test_timeout_scoring_remains_pending_after_ordinary_retry_budget() -> None:
+    session = _session()
+    event = _scoring_event(retry_count=2)
+    repository = _failure_repository(event)
+    worker = _worker(session, repository=repository)
+    error = JobQualityEvaluationError("LLM JD 文本评分超时：完整调用超过 180 秒")
+    error.__cause__ = TimeoutError()
+
+    asyncio.run(worker._record_failure(_claim(event), error))
+
+    assert event.status == OutboxStatus.PENDING.value
+    assert event.retry_count == 3
+    assert event.available_at > datetime.now(UTC)
+    assert event.last_error is not None and "超时" in event.last_error
+
+
+def test_invalid_scoring_input_still_exhausts_the_bounded_retry_budget() -> None:
+    session = _session()
+    event = _scoring_event(retry_count=2)
+    repository = _failure_repository(event)
+    worker = _worker(session, repository=repository)
+    error = JobQualityEvaluationError("持久化的岗位清洗结果不符合评分输入契约")
+
+    asyncio.run(worker._record_failure(_claim(event), error))
+
+    assert event.status == OutboxStatus.FAILED.value
+    assert event.retry_count == 3
+
+
+def test_non_retryable_scoring_event_fails_without_provider_recovery() -> None:
+    session = _session()
+    event = _scoring_event(retry_count=0)
+    repository = _failure_repository(event)
+    worker = _worker(session, repository=repository)
+    error = NonRetryableJobQualityScoringError("评分事件引用的岗位版本不存在")
+
+    asyncio.run(worker._record_failure(_claim(event), error))
+
+    assert event.status == OutboxStatus.FAILED.value
+    assert event.retry_count == 0
+    repository.mark_retry_or_failed.assert_not_called()
+
+
+def test_failed_current_version_scoring_is_recovered_on_worker_startup() -> None:
+    session = _session()
+    resets_at = datetime.now(UTC) + timedelta(hours=1)
+    reset_milliseconds = int(resets_at.timestamp() * 1000)
+    event = _scoring_event(
+        status=OutboxStatus.FAILED,
+        retry_count=3,
+        last_error=(
+            "JobQualityEvaluationError: RateLimitError: 429 "
+            f"'X-RateLimit-Reset': '{reset_milliseconds}'"
+        ),
+    )
+    result = MagicMock()
+    result.all.return_value = [event]
+    session.scalars = AsyncMock(return_value=result)
+    repository = MagicMock()
+    repository.requeue_failed.side_effect = OutboxRepository.requeue_failed
+    worker = _worker(session, repository=repository)
+
+    recovered = asyncio.run(worker._recover_failed_scoring_events())
+
+    assert recovered == 1
+    assert session.info[SKIP_WORKSPACE_SCOPE] is True
+    assert event.status == OutboxStatus.PENDING.value
+    assert event.retry_count == 0
+    assert abs((event.available_at - resets_at).total_seconds()) < 1
+    assert event.last_error is not None and "RateLimitError" in event.last_error
+    session.commit.assert_awaited_once_with()
+    statement = session.scalars.await_args.args[0]
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "outbox_events.status = 'failed'" in compiled
+    assert "job.quality.scoring.requested" in compiled
+    assert "jobs.current_version = job_versions.version" in compiled
+    assert "jobs.current_extraction_revision_id" in compiled
+    assert "job_quality_evaluations" in compiled
+    assert "job_version_sources" in compiled
+    assert "FOR UPDATE OF outbox_events SKIP LOCKED" in compiled
+
+
+def test_worker_recovers_failed_scoring_before_processing_pending_events() -> None:
+    worker = _worker(_session())
+    worker._recover_failed_scoring_events = AsyncMock(return_value=1)
+
+    async def stop_after_first_iteration() -> bool:
+        worker.stop()
+        return False
+
+    worker.run_once = AsyncMock(side_effect=stop_after_first_iteration)
+
+    asyncio.run(worker.run())
+
+    worker._recover_failed_scoring_events.assert_awaited_once_with()
+    worker.run_once.assert_awaited_once_with()
 
 
 def test_explicitly_empty_skill_list_does_not_reuse_base_skills() -> None:

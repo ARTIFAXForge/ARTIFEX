@@ -450,6 +450,26 @@ class OutboxRepository:
         OutboxRepository._clear_lease(event)
 
     @staticmethod
+    def requeue_failed(
+        event: OutboxEvent,
+        *,
+        retry_delay: timedelta,
+        now: datetime | None = None,
+    ) -> None:
+        """Recover a failed event while retaining its previous error evidence."""
+
+        if event.status != OutboxStatus.FAILED.value:
+            raise ValueError("Only failed outbox events can be requeued")
+        if retry_delay < timedelta(0):
+            raise ValueError("Outbox recovery delay cannot be negative")
+        recovered_at = now or datetime.now(UTC)
+        event.status = OutboxStatus.PENDING.value
+        event.retry_count = 0
+        event.available_at = recovered_at + retry_delay
+        event.processed_at = None
+        OutboxRepository._clear_lease(event)
+
+    @staticmethod
     def mark_failed(
         event: OutboxEvent,
         *,

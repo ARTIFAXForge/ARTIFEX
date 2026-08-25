@@ -504,3 +504,33 @@ def test_repository_marks_success_and_exponential_retry_state() -> None:
     )
     assert event.status == "failed"
     assert event.retry_count == 3
+
+
+def test_repository_requeues_failed_event_without_erasing_failure_diagnostics() -> None:
+    recovered_at = datetime(2026, 7, 19, 12, tzinfo=UTC)
+    event = make_event(retry_count=3)
+    event.status = OutboxStatus.FAILED.value
+    event.last_error = "RateLimitError: quota exhausted"
+    event.attempt_count = 3
+
+    OutboxRepository.requeue_failed(
+        event,
+        retry_delay=timedelta(minutes=10),
+        now=recovered_at,
+    )
+
+    assert event.status == OutboxStatus.PENDING.value
+    assert event.retry_count == 0
+    assert event.attempt_count == 3
+    assert event.available_at == recovered_at + timedelta(minutes=10)
+    assert event.last_error == "RateLimitError: quota exhausted"
+    assert event.processed_at is None
+    assert event.locked_by is None
+    assert event.locked_until is None
+
+
+def test_repository_refuses_to_requeue_a_non_failed_event() -> None:
+    event = make_event()
+
+    with pytest.raises(ValueError, match="failed"):
+        OutboxRepository.requeue_failed(event, retry_delay=timedelta())
