@@ -18,6 +18,70 @@
           "skills": ["FastAPI", "Neo4j"]
         }
       ],
+      "evidence_profile": {
+        "schema_version": "1.0.0",
+        "builder_version": "candidate-evidence/1.0.0",
+        "episodes": [
+          {
+            "episode_id": "episode_0123456789abcdef01234567",
+            "episode_key": "project_0",
+            "episode_type": "project",
+            "title": "知识图谱问答系统",
+            "organization": null,
+            "role": "后端开发",
+            "start_date": null,
+            "end_date": null,
+            "background": "负责后端接口和图谱查询",
+            "candidate_role_summary": "独立实现后端接口并参与图谱查询模块",
+            "actions": ["实现", "开发", "参与"],
+            "objects": ["后端接口", "图谱查询模块"],
+            "technology_usage": [
+              {
+                "technology": "Python",
+                "usage_action": "开发",
+                "usage_object": "后端接口",
+                "usage_purpose": "交付问答系统接口",
+                "usage_mode": "implemented_with",
+                "evidence_segment_ids": ["seg_0123456789abcdef"]
+              },
+              {
+                "technology": "Neo4j",
+                "usage_action": "参与",
+                "usage_object": "图谱查询模块",
+                "usage_purpose": null,
+                "usage_mode": "used",
+                "evidence_segment_ids": ["seg_fedcba9876543210"]
+              }
+            ],
+            "contexts": ["知识图谱"],
+            "constraints": [],
+            "outcomes": [],
+            "scale_facts": [],
+            "ownership": "independent_contributor",
+            "verification_state": "document_supported",
+            "evidence_segment_ids": ["seg_0123456789abcdef", "seg_fedcba9876543210"],
+            "unknowns": ["实际生产规模未在原文中说明"]
+          }
+        ],
+        "capability_claims": [
+          {
+            "claim_id": "claim_0123456789abcdef01234567",
+            "episode_id": "episode_0123456789abcdef01234567",
+            "episode_key": "project_0",
+            "capability": "后端服务与接口交付",
+            "actions": ["实现", "开发"],
+            "objects": ["后端接口"],
+            "methods": ["Python", "FastAPI"],
+            "contexts": ["知识图谱问答"],
+            "outcomes": [],
+            "ownership": "independent_contributor",
+            "depth": 3,
+            "inference_state": "supported",
+            "evidence_segment_ids": ["seg_0123456789abcdef"]
+          }
+        ],
+        "warnings": []
+      },
       "skills": [
         {
           "resume_skill_id": "rskill_python_backend",

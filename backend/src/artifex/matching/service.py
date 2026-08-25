@@ -9,7 +9,20 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.extraction.candidate_evidence import (
+    CANDIDATE_EVIDENCE_BUILDER_VERSION,
+    CandidateEvidenceProfile,
+    build_candidate_evidence_profile,
+)
 from artifex.identity.types import WorkspaceContext
+from artifex.matching.evidence_engine import (
+    MATCHING_ALGORITHM_VERSION,
+    EvidenceMatchReport,
+    EvidenceMatchingEngine,
+    RequirementAssessment,
+    build_job_success_profile,
+    evidence_coverage,
+)
 from artifex.models.enums import RequirementType, ReviewStatus
 from artifex.models.job import JobVersionSkill
 from artifex.models.matching import (
@@ -20,9 +33,14 @@ from artifex.models.matching import (
     SkillMatchType,
 )
 from artifex.ontology.skill import normalize_ontology_name
+from artifex.models.matching_evidence import (
+    CandidateEvidenceBuildRun,
+    RequirementCategory,
+    RequirementNecessity,
+    RequirementVerdict,
+)
 from artifex.models.resume import (
     ResumeJobSkillMapping,
-    ResumeJobSkillMappingType,
     ResumeParseRun,
     ResumeParseStatus,
 )
@@ -33,24 +51,6 @@ from artifex.storage.postgres.matching import (
     MatchingRepository,
 )
 from artifex.storage.postgres.resumes import ResumeRepository
-
-
-MAPPING_TYPE_SCORES = {
-    ResumeJobSkillMappingType.EXACT.value: 1.0,
-    ResumeJobSkillMappingType.EQUIVALENT.value: 0.9,
-    ResumeJobSkillMappingType.NARROWER.value: 0.8,
-    ResumeJobSkillMappingType.BROADER.value: 0.6,
-    ResumeJobSkillMappingType.RELATED.value: 0.4,
-}
-
-DIMENSION_WEIGHTS = {
-    "required_skills": 0.45,
-    "preferred_skills": 0.25,
-    "project_experience": 0.15,
-    "domain_experience": 0.15,
-}
-
-MATCHING_ALGORITHM_VERSION = "e0.1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +94,10 @@ class MatchDetailResult:
     match_level: MatchLevel
     created_at: datetime
     updated_at: datetime
+    evidence_report: dict[str, Any] | None = None
+    interview_recommendation: str | None = None
+    eligibility_status: str | None = None
+    candidate_evidence_run_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +123,11 @@ class _CandidateMatchSnapshot:
     skill_map: dict[str, dict[str, Any]]
     skill_names: dict[str, str]
     content: dict[str, Any]
+    evidence_profile: CandidateEvidenceProfile = field(
+        default_factory=CandidateEvidenceProfile
+    )
+    source_segments: dict[str, str] = field(default_factory=dict)
+    evidence_run_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,11 +217,13 @@ class MatchingService:
         job_repository: JobRepository,
         resume_repository: ResumeRepository,
         session: AsyncSession,
+        evidence_engine: EvidenceMatchingEngine | None = None,
     ) -> None:
         self._matching_repository = matching_repository
         self._job_repository = job_repository
         self._resume_repository = resume_repository
         self._session = session
+        self._evidence_engine = evidence_engine or EvidenceMatchingEngine()
 
     async def create_match(self, command: CreateMatchCommand) -> MatchDetailResult:
         job_detail = await self._job_repository.get_by_id_with_version(
@@ -274,6 +285,14 @@ class MatchingService:
                 latest_run=latest_run,
             )
             self._apply_succeeded_result(match_record, result)
+            if result.evidence_report is not None:
+                report = EvidenceMatchReport.model_validate(result.evidence_report)
+                await self._matching_repository.persist_evidence_report(
+                    workspace_id=command.workspace.workspace_id,
+                    match_id=match_id,
+                    report=report,
+                    evidence_run_id=result.candidate_evidence_run_id,
+                )
             await self._matching_repository.flush()
             await self._session.refresh(match_record)
             return self._build_detail_result(match_record)
@@ -300,9 +319,7 @@ class MatchingService:
         """Resolve or reload the exact inputs used by an approved Agent Action."""
 
         exact_requested = job_version_id is not None or resume_parse_run_id is not None
-        if exact_requested and (
-            job_version_id is None or resume_parse_run_id is None
-        ):
+        if exact_requested and (job_version_id is None or resume_parse_run_id is None):
             raise ValueError("exact match preparation requires both resource versions")
 
         if job_version_id is None:
@@ -397,8 +414,7 @@ class MatchingService:
                 existing.target_job_id != preparation.target_job_id
                 or existing.resume_id != preparation.resume_id
                 or existing.job_version_id != preparation.job_version_id
-                or existing.resume_parse_run_id
-                != preparation.resume_parse_run_id
+                or existing.resume_parse_run_id != preparation.resume_parse_run_id
                 or existing.algorithm_version != preparation.algorithm_version
                 or existing.origin_tool_name != origin_tool_name
                 or existing.origin_tool_version != origin_tool_version
@@ -430,10 +446,22 @@ class MatchingService:
         )
         self._matching_repository.add_match_result(record)
         await self._matching_repository.flush()
+        if preparation.detail.evidence_report is not None:
+            report = EvidenceMatchReport.model_validate(
+                preparation.detail.evidence_report
+            )
+            await self._matching_repository.persist_evidence_report(
+                workspace_id=preparation.workspace_id,
+                match_id=match_id,
+                report=report,
+                evidence_run_id=preparation.detail.candidate_evidence_run_id,
+            )
         await self._session.refresh(record)
         return self._build_detail_result(record)
 
-    async def get_match_detail(self, query: GetMatchDetailQuery) -> MatchDetailResult | None:
+    async def get_match_detail(
+        self, query: GetMatchDetailQuery
+    ) -> MatchDetailResult | None:
         record = await self._matching_repository.get_match_by_id(
             query.match_id, workspace_id=query.workspace.workspace_id
         )
@@ -524,6 +552,10 @@ class MatchingService:
             match_level=match_level,
             created_at=record.created_at,
             updated_at=record.updated_at,
+            evidence_report=record.evidence_report,
+            interview_recommendation=record.interview_recommendation,
+            eligibility_status=record.eligibility_status,
+            candidate_evidence_run_id=record.candidate_evidence_run_id,
         )
 
     def _build_list_item(self, row: MatchListItemRow) -> MatchListItemResult:
@@ -560,13 +592,9 @@ class MatchingService:
             item.skill_id is None and item.skill_name is None
             for item in candidate_skills
         ):
-            raise InvalidCandidateSourceError(
-                "候选技能必须提供 skill_id 或 skill_name"
-            )
+            raise InvalidCandidateSourceError("候选技能必须提供 skill_id 或 skill_name")
         skill_ids = [
-            item.skill_id
-            for item in candidate_skills
-            if item.skill_id is not None
+            item.skill_id for item in candidate_skills if item.skill_id is not None
         ]
         names = [
             normalize_ontology_name(item.skill_name)
@@ -574,9 +602,7 @@ class MatchingService:
             if item.skill_id is None and item.skill_name is not None
         ]
         skills_by_id = (
-            await self._job_repository.get_skills_by_ids(
-                list(dict.fromkeys(skill_ids))
-            )
+            await self._job_repository.get_skills_by_ids(list(dict.fromkeys(skill_ids)))
             if skill_ids
             else []
         )
@@ -623,9 +649,7 @@ class MatchingService:
             else:
                 seen_skill_ids.add(item.skill_id)
         if duplicate_names:
-            raise DuplicateCandidateSkillError(
-                list(dict.fromkeys(duplicate_names))
-            )
+            raise DuplicateCandidateSkillError(list(dict.fromkeys(duplicate_names)))
         return resolved
 
     async def _calculate_match(
@@ -642,20 +666,21 @@ class MatchingService:
         candidate_snapshot: _CandidateMatchSnapshot | None = None,
     ) -> MatchDetailResult:
         version = job_detail.version
-
         required_job_skills = [
-            jvs for jvs in version.skills if jvs.requirement_type == RequirementType.REQUIRED.value
+            item
+            for item in version.skills
+            if item.requirement_type == RequirementType.REQUIRED.value
         ]
         preferred_job_skills = [
-            jvs for jvs in version.skills if jvs.requirement_type == RequirementType.PREFERRED.value
+            item
+            for item in version.skills
+            if item.requirement_type == RequirementType.PREFERRED.value
         ]
-
-        resume_skill_map: dict[str, dict] = {}
+        resume_skill_map: dict[str, dict[str, Any]] = {}
         resume_skill_names: dict[str, str] = {}
-
-        all_job_skill_ids = set(
-            jvs.skill_id for jvs in required_job_skills + preferred_job_skills
-        )
+        all_job_skill_ids = {
+            item.skill_id for item in [*required_job_skills, *preferred_job_skills]
+        }
 
         if resume_id is not None:
             if latest_run is None:
@@ -670,56 +695,88 @@ class MatchingService:
             resume_skill_map = candidate_snapshot.skill_map
             resume_skill_names = candidate_snapshot.skill_names
         else:
-            for cs in candidate_skills:
-                if cs.skill_id is not None:
-                    resume_skill_map[cs.skill_id] = {
-                        "resume_skill_id": cs.skill_id,
+            for item in candidate_skills:
+                if item.skill_id is not None:
+                    resume_skill_map[item.skill_id] = {
+                        "resume_skill_id": item.skill_id,
                         "mapping_type": SkillMatchType.EXACT.value,
                         "confidence": 1.0,
-                        "evidence": cs.evidence or cs.skill_name or "",
+                        "evidence": item.evidence or item.skill_name or "",
                     }
-                    resume_skill_names[cs.skill_id] = cs.skill_name or cs.skill_id
+                    resume_skill_names[item.skill_id] = item.skill_name or item.skill_id
+            candidate_snapshot = self._manual_candidate_snapshot(
+                match_id=match_id,
+                candidate_skills=candidate_skills,
+                skill_map=resume_skill_map,
+                skill_names=resume_skill_names,
+            )
+
+        if candidate_snapshot is None:
+            raise RuntimeError("candidate evidence snapshot was not initialized")
 
         extra_skill_ids = [
             skill_id
             for skill_id in resume_skill_map
-            if skill_id not in all_job_skill_ids
-            and skill_id not in resume_skill_names
+            if skill_id not in all_job_skill_ids and skill_id not in resume_skill_names
         ]
         if extra_skill_ids:
             extra_skills = await self._job_repository.get_skills_by_ids(extra_skill_ids)
             for skill in extra_skills:
                 resume_skill_names[skill.skill_id] = skill.name
 
+        job_profile = build_job_success_profile(job_detail)
+        report = await self._evidence_engine.evaluate(
+            job_profile=job_profile,
+            candidate_profile=candidate_snapshot.evidence_profile,
+            source_segments=candidate_snapshot.source_segments,
+            skill_map=resume_skill_map,
+        )
+        requirement_by_id = {
+            item.requirement_id: item for item in job_profile.requirements
+        }
+        assessments_by_skill = {
+            requirement_by_id[item.requirement_id].canonical_skill_id: item
+            for item in report.assessments
+            if requirement_by_id[item.requirement_id].canonical_skill_id is not None
+        }
         required_score, required_matched, required_missing = self._score_skill_group(
-            required_job_skills, resume_skill_map
+            required_job_skills, resume_skill_map, assessments_by_skill
         )
         preferred_score, preferred_matched, preferred_missing = self._score_skill_group(
-            preferred_job_skills, resume_skill_map
+            preferred_job_skills, resume_skill_map, assessments_by_skill
         )
-
-        project_score = required_score * 0.8 + preferred_score * 0.2
-        domain_score = required_score * 0.7 + preferred_score * 0.3
-
+        project_assessments = [
+            item
+            for item in report.assessments
+            if item.category
+            in {RequirementCategory.MISSION, RequirementCategory.RESPONSIBILITY}
+        ]
+        domain_assessments = [
+            item
+            for item in report.assessments
+            if item.category is RequirementCategory.SCENARIO
+        ]
         dimension_scores = {
             "required_skills": required_score,
             "preferred_skills": preferred_score,
-            "project_experience": project_score,
-            "domain_experience": domain_score,
+            "project_experience": evidence_coverage(project_assessments),
+            "domain_experience": evidence_coverage(domain_assessments),
         }
-
-        overall_score = sum(
-            dimension_scores[dim] * DIMENSION_WEIGHTS[dim]
-            for dim in DIMENSION_WEIGHTS
-        )
-        overall_score = max(0.0, min(1.0, overall_score))
-
-        matched_skills = required_matched + preferred_matched
-
-        missing_skills = required_missing + preferred_missing
-
+        core_assessments = [
+            item
+            for item in report.assessments
+            if item.necessity
+            in {
+                RequirementNecessity.HARD_GATE,
+                RequirementNecessity.CORE,
+                RequirementNecessity.REQUIRED,
+            }
+        ]
+        overall_score = evidence_coverage(core_assessments or report.assessments)
+        matched_skills = [*required_matched, *preferred_matched]
+        missing_skills = [*required_missing, *preferred_missing]
         advantage_skills: list[AdvantageSkillDetail] = []
-        for skill_id, skill_info in resume_skill_map.items():
+        for skill_id in resume_skill_map:
             if skill_id not in all_job_skill_ids:
                 skill_name = resume_skill_names.get(skill_id, skill_id)
                 advantage_skills.append(
@@ -730,9 +787,7 @@ class MatchingService:
                     )
                 )
 
-        match_level = self._get_match_level(overall_score)
         now = datetime.now(timezone.utc)
-
         return MatchDetailResult(
             match_id=match_id,
             target_job_id=target_job_id,
@@ -745,9 +800,13 @@ class MatchingService:
             advantage_skills=advantage_skills,
             status=MatchStatus.SUCCEEDED.value,
             error_message=None,
-            match_level=match_level,
+            match_level=self._get_match_level(overall_score),
             created_at=now,
             updated_at=now,
+            evidence_report=report.model_dump(mode="json"),
+            interview_recommendation=report.recommendation.value,
+            eligibility_status=report.eligibility.value,
+            candidate_evidence_run_id=candidate_snapshot.evidence_run_id,
         )
 
     async def _load_resume_candidate_snapshot(
@@ -759,10 +818,26 @@ class MatchingService:
         run_skills = await self._resume_repository.list_run_skills(
             parse_run.parse_run_id
         )
+        unresolved_names = [
+            normalize_ontology_name(item.extracted_name)
+            for item in run_skills
+            if not isinstance(getattr(item, "canonical_skill_id", None), str)
+        ]
+        canonical_by_name = (
+            await self._job_repository.get_skills_by_normalized_names(
+                list(dict.fromkeys(unresolved_names))
+            )
+            if unresolved_names
+            else {}
+        )
+        if not isinstance(canonical_by_name, dict):
+            canonical_by_name = {}
         resolved_skill_ids = [
             item.resume_skill_id
             for item in run_skills
             if item.resume_skill_id is not None
+            and not isinstance(getattr(item, "canonical_skill_id", None), str)
+            and normalize_ontology_name(item.extracted_name) not in canonical_by_name
         ]
         mappings = await self._resume_repository.list_mappings(
             list(dict.fromkeys(resolved_skill_ids))
@@ -774,18 +849,48 @@ class MatchingService:
             )
 
         skill_map: dict[str, dict[str, Any]] = {}
+        skill_names: dict[str, str] = {}
+        cleaning = parse_run.cleaning_result
+        cleaning = cleaning if isinstance(cleaning, dict) else {}
+        source_segments = {
+            item["segment_id"]: item["text"]
+            for item in cleaning.get("segments", [])
+            if isinstance(item, dict)
+            and isinstance(item.get("segment_id"), str)
+            and isinstance(item.get("text"), str)
+        }
         for run_skill in run_skills:
+            canonical_skill_id = getattr(run_skill, "canonical_skill_id", None)
+            canonical = canonical_by_name.get(
+                normalize_ontology_name(run_skill.extracted_name)
+            )
+            if not isinstance(canonical_skill_id, str) and canonical is not None:
+                canonical_skill_id = canonical.skill_id
+            evidence_text = "\n".join(
+                source_segments[segment_id]
+                for segment_id in (run_skill.evidence_segment_ids or [])
+                if segment_id in source_segments
+            )
+            if isinstance(canonical_skill_id, str):
+                skill_map[canonical_skill_id] = {
+                    "resume_skill_id": run_skill.resume_skill_id,
+                    "mapping_type": SkillMatchType.EXACT.value,
+                    "confidence": float(run_skill.confidence),
+                    "evidence": evidence_text or run_skill.extracted_name,
+                    "evidence_segment_ids": list(run_skill.evidence_segment_ids or []),
+                }
+                if canonical is not None:
+                    skill_names[canonical_skill_id] = canonical.name
+                continue
             if run_skill.resume_skill_id is None:
                 continue
-            for mapping in mapping_by_resume_skill.get(
-                run_skill.resume_skill_id,
-                [],
-            ):
+            for mapping in mapping_by_resume_skill.get(run_skill.resume_skill_id, []):
                 skill_map[mapping.job_skill_id] = {
                     "resume_skill_id": mapping.resume_skill_id,
                     "mapping_type": mapping.mapping_type,
                     "confidence": float(mapping.confidence),
-                    "evidence": run_skill.extracted_name,
+                    "evidence": evidence_text or run_skill.extracted_name,
+                    "evidence_segment_ids": list(run_skill.evidence_segment_ids or []),
                 }
 
         extra_skill_ids = sorted(set(skill_map).difference(all_job_skill_ids))
@@ -794,16 +899,49 @@ class MatchingService:
             if extra_skill_ids
             else []
         )
-        skill_names = {
-            item.skill_id: item.name
-            for item in extra_skills
-        }
+        skill_names.update({item.skill_id: item.name for item in extra_skills})
+        parsed = parse_run.parsed_result
+        parsed = parsed if isinstance(parsed, dict) else {}
+        raw_profile = parsed.get("evidence_profile")
+        if isinstance(raw_profile, dict):
+            evidence_profile = CandidateEvidenceProfile.model_validate(
+                raw_profile,
+                context={"evidence_segment_ids": set(source_segments)},
+            )
+        else:
+            evidence_profile = build_candidate_evidence_profile(
+                parse_run_id=parse_run.parse_run_id,
+                cleaning_result=cleaning,
+                work_experiences=_mapping_list(parsed.get("work_experiences")),
+                project_experiences=_mapping_list(parsed.get("project_experiences")),
+                skills=[
+                    {
+                        "name": item.extracted_name,
+                        "evidence_segment_ids": list(item.evidence_segment_ids or []),
+                    }
+                    for item in run_skills
+                ],
+            )
+        evidence_run = await self._resume_repository.get_candidate_evidence_run(
+            parse_run.parse_run_id,
+            builder_version=CANDIDATE_EVIDENCE_BUILDER_VERSION,
+        )
+        evidence_run_id = (
+            evidence_run.evidence_run_id
+            if isinstance(evidence_run, CandidateEvidenceBuildRun)
+            else None
+        )
         content = {
             "run_skills": [
                 {
                     "resume_run_skill_id": item.resume_run_skill_id,
                     "source_skill_index": item.source_skill_index,
                     "resume_skill_id": item.resume_skill_id,
+                    "canonical_skill_id": (
+                        item.canonical_skill_id
+                        if isinstance(getattr(item, "canonical_skill_id", None), str)
+                        else None
+                    ),
                     "extracted_name": item.extracted_name,
                     "resolution_status": item.resolution_status,
                 }
@@ -821,11 +959,74 @@ class MatchingService:
                 for item in mappings
             ],
             "extra_skill_names": dict(sorted(skill_names.items())),
+            "candidate_evidence_run_id": evidence_run_id,
+            "episode_ids": [item.episode_id for item in evidence_profile.episodes],
+            "claim_ids": [item.claim_id for item in evidence_profile.capability_claims],
         }
         return _CandidateMatchSnapshot(
             skill_map=skill_map,
             skill_names=skill_names,
             content=content,
+            evidence_profile=evidence_profile,
+            source_segments=source_segments,
+            evidence_run_id=evidence_run_id,
+        )
+
+    @staticmethod
+    def _manual_candidate_snapshot(
+        *,
+        match_id: str,
+        candidate_skills: list[CandidateSkillInput],
+        skill_map: dict[str, dict[str, Any]],
+        skill_names: dict[str, str],
+    ) -> _CandidateMatchSnapshot:
+        segments: list[dict[str, str]] = []
+        work: list[dict[str, Any]] = []
+        projects: list[dict[str, Any]] = []
+        extracted_skills: list[dict[str, Any]] = []
+        for index, item in enumerate(candidate_skills):
+            if not item.evidence or item.source not in {
+                CandidateSkillEvidenceSource.WORK_EXPERIENCE,
+                CandidateSkillEvidenceSource.PROJECT_EXPERIENCE,
+            }:
+                continue
+            segment_id = (
+                "seg_"
+                + sha256(
+                    (match_id + "\x1f" + str(index) + "\x1f" + item.evidence).encode(
+                        "utf-8"
+                    )
+                ).hexdigest()[:16]
+            )
+            segments.append({"segment_id": segment_id, "text": item.evidence})
+            experience = {
+                "title": item.skill_name or item.skill_id or "候选人提供的经历",
+                "description": item.evidence,
+                "evidence_segment_ids": [segment_id],
+            }
+            if item.source is CandidateSkillEvidenceSource.WORK_EXPERIENCE:
+                work.append(experience)
+            else:
+                projects.append(experience)
+            extracted_skills.append(
+                {
+                    "name": item.skill_name or item.skill_id,
+                    "evidence_segment_ids": [segment_id],
+                }
+            )
+        profile = build_candidate_evidence_profile(
+            parse_run_id=match_id,
+            cleaning_result={"segments": segments},
+            work_experiences=work,
+            project_experiences=projects,
+            skills=extracted_skills,
+        )
+        return _CandidateMatchSnapshot(
+            skill_map=skill_map,
+            skill_names=skill_names,
+            content={},
+            evidence_profile=profile,
+            source_segments={item["segment_id"]: item["text"] for item in segments},
         )
 
     @staticmethod
@@ -836,6 +1037,9 @@ class MatchingService:
             "job_version_id": version.job_version_id,
             "version": version.version,
             "job_name": version.job_name,
+            "definition": version.definition,
+            "responsibilities": [item.content for item in version.responsibilities],
+            "scenarios": [item.content for item in version.scenarios],
             "review_status": version.review_status,
             "skills": sorted(
                 (
@@ -894,56 +1098,98 @@ class MatchingService:
             }
             for item in result.advantage_skills
         ]
+        record.interview_recommendation = result.interview_recommendation
+        record.eligibility_status = result.eligibility_status
+        record.evidence_report = result.evidence_report
+        record.candidate_evidence_run_id = result.candidate_evidence_run_id
+        if result.evidence_report is not None:
+            report = EvidenceMatchReport.model_validate(result.evidence_report)
+            record.job_profile_run_id = report.job_profile.job_profile_run_id
+            record.project_experience = [
+                item.model_dump(mode="json")
+                for item in report.assessments
+                if item.category
+                in {RequirementCategory.MISSION, RequirementCategory.RESPONSIBILITY}
+                and item.episode_ids
+            ]
+            record.domain_experience = [
+                item.model_dump(mode="json")
+                for item in report.assessments
+                if item.category is RequirementCategory.SCENARIO and item.episode_ids
+            ]
 
     def _score_skill_group(
         self,
         job_skills: list[JobVersionSkill],
-        resume_skill_map: dict[str, dict],
+        resume_skill_map: dict[str, dict[str, Any]],
+        assessments_by_skill: dict[str, RequirementAssessment],
     ) -> tuple[float, list[MatchedSkillDetail], list[MissingSkillDetail]]:
         if not job_skills:
-            return 1.0, [], []
-
-        total_weight = sum(float(jvs.weight) for jvs in job_skills)
-        if total_weight == 0:
-            total_weight = len(job_skills)
-
-        weighted_score = 0.0
+            return 0.0, [], []
         matched: list[MatchedSkillDetail] = []
         missing: list[MissingSkillDetail] = []
-
-        for jvs in job_skills:
-            skill_name = jvs.skill.name if jvs.skill else jvs.skill_id
-            skill_info = resume_skill_map.get(jvs.skill_id)
-            evidence_ids = [e.evidence_id for e in jvs.evidences]
-
-            if skill_info is not None:
-                mapping_type = skill_info["mapping_type"]
-                mapping_score = MAPPING_TYPE_SCORES.get(mapping_type, 0.5)
-                skill_score = mapping_score * float(jvs.weight) * float(jvs.confidence)
-                weighted_score += skill_score
-
+        assessments: list[RequirementAssessment] = []
+        supported = {
+            RequirementVerdict.DIRECT,
+            RequirementVerdict.EQUIVALENT,
+            RequirementVerdict.TRANSFERABLE,
+        }
+        for item in job_skills:
+            skill_name = item.skill.name if item.skill else item.skill_id
+            skill_info = resume_skill_map.get(item.skill_id)
+            assessment = assessments_by_skill.get(item.skill_id)
+            if assessment is not None:
+                assessments.append(assessment)
+            if skill_info is not None or (
+                assessment is not None and assessment.verdict in supported
+            ):
+                verdict = assessment.verdict if assessment is not None else None
+                if verdict is RequirementVerdict.TRANSFERABLE:
+                    match_type = SkillMatchType.RELATED.value
+                elif verdict is RequirementVerdict.EQUIVALENT:
+                    match_type = SkillMatchType.EQUIVALENT.value
+                else:
+                    match_type = (
+                        skill_info.get("mapping_type", SkillMatchType.EXACT.value)
+                        if skill_info is not None
+                        else SkillMatchType.EXACT.value
+                    )
                 matched.append(
                     MatchedSkillDetail(
-                        skill_id=jvs.skill_id,
+                        skill_id=item.skill_id,
                         skill_name=skill_name,
-                        candidate_evidence=skill_info.get("evidence", ""),
-                        job_evidence_ids=evidence_ids,
-                        score=min(1.0, mapping_score * float(jvs.confidence)),
-                        match_type=mapping_type,
+                        candidate_evidence=(
+                            skill_info.get("evidence", "")
+                            if skill_info is not None
+                            else "；".join(assessment.proven_facts)
+                            if assessment is not None
+                            else ""
+                        ),
+                        job_evidence_ids=[
+                            evidence.evidence_id for evidence in item.evidences
+                        ],
+                        score=(
+                            assessment.confidence
+                            if assessment is not None
+                            and assessment.verdict in supported
+                            else 0.0
+                        ),
+                        match_type=match_type,
                     )
                 )
-            else:
+            if assessment is None or assessment.verdict not in supported:
                 missing.append(
                     MissingSkillDetail(
-                        skill_id=jvs.skill_id,
+                        skill_id=item.skill_id,
                         skill_name=skill_name,
-                        importance=float(jvs.weight),
-                        reason=f"目标岗位要求 {skill_name}，候选简历未体现相关经验",
+                        importance=float(item.weight),
+                        reason=(
+                            f"目标岗位要求 {skill_name}，当前材料缺少可核验的"
+                            "项目、实习或工作经历证据"
+                        ),
                     )
                 )
-
-        score = weighted_score / total_weight if total_weight > 0 else 0.0
-        return min(1.0, max(0.0, score)), matched, missing
+        return evidence_coverage(assessments), matched, missing
 
 
 __all__ = [
@@ -969,3 +1215,9 @@ __all__ = [
 def _agent_match_id(agent_action_id: str) -> str:
     digest = sha256(agent_action_id.encode("utf-8")).hexdigest()[:40]
     return f"match_agent_{digest}"
+
+
+def _mapping_list(value: object) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]

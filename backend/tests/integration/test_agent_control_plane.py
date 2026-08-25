@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 import os
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -44,7 +45,22 @@ from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.tools.execution import ToolCallPipeline
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.core.settings import Settings
+from artifex.cleaning.resume import ResumeCleaningResult
+from artifex.extraction.candidate_evidence import (
+    CANDIDATE_EVIDENCE_BUILDER_VERSION,
+    build_candidate_evidence_profile,
+)
+from artifex.extraction.resume import (
+    ResumeExtractedSkill,
+    ResumeExtractionOutcome,
+    ResumeExtractionResult,
+)
+from artifex.identity.permissions import WorkspaceRole
+from artifex.identity.types import WorkspaceContext
+from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.identity.permissions import Permission
+from artifex.matching.evidence_engine import MATCHING_ALGORITHM_VERSION
+from artifex.matching.service import CreateMatchCommand, MatchingService
 from artifex.models.agent import (
     AgentMessage,
     AgentRun,
@@ -83,9 +99,19 @@ from artifex.models.job import (
     JobScenario,
     JobSkillEvidence,
     JobVersion,
+    JobVersionSource,
     JobVersionSkill,
 )
 from artifex.models.matching import MatchResult
+from artifex.models.matching_evidence import (
+    CandidateCapabilityClaim,
+    CandidateEvidenceBuildRun,
+    CandidateExperienceEpisode,
+    JobMatchRequirement,
+    JobSuccessProfileBuildRun,
+    MatchRequirementAssessment,
+    EvidenceBuildStatus,
+)
 from artifex.models.occupation_field import OccupationField
 from artifex.models.outbox import OutboxEvent
 from artifex.models.raw_job_posting import RawJobPosting
@@ -98,6 +124,12 @@ from artifex.models.resume import (
     ResumeSkillReviewCandidate,
 )
 from artifex.models.skill import Skill, SkillAlias
+from artifex.models.source_discovery import (
+    CrawlProfile,
+    CrawlRun,
+    DataSourceEndpoint,
+    JobCandidate,
+)
 from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
@@ -109,6 +141,9 @@ from artifex.storage.postgres.agent import (
 )
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.matching import MatchingRepository
+from artifex.storage.postgres.resumes import ResumeParseClaim, ResumeRepository
 
 
 _RUN_POSTGRES_INTEGRATION = "ARTIFEX_RUN_POSTGRES_INTEGRATION"
@@ -126,7 +161,11 @@ _TEST_TABLES = (
     AgentActionDecision.__table__,
     AgentToolReceipt.__table__,
     DataSource.__table__,
+    DataSourceEndpoint.__table__,
+    CrawlProfile.__table__,
+    CrawlRun.__table__,
     ImportTask.__table__,
+    JobCandidate.__table__,
     RawJobPosting.__table__,
     CleanedJobPosting.__table__,
     ImportTaskItem.__table__,
@@ -138,6 +177,7 @@ _TEST_TABLES = (
     SkillAlias.__table__,
     Job.__table__,
     JobVersion.__table__,
+    JobVersionSource.__table__,
     JobResponsibility.__table__,
     JobScenario.__table__,
     JobVersionSkill.__table__,
@@ -148,7 +188,13 @@ _TEST_TABLES = (
     ResumeSkillReviewCandidate.__table__,
     ResumeRunSkill.__table__,
     ResumeJobSkillMapping.__table__,
+    CandidateEvidenceBuildRun.__table__,
+    CandidateExperienceEpisode.__table__,
+    CandidateCapabilityClaim.__table__,
+    JobSuccessProfileBuildRun.__table__,
+    JobMatchRequirement.__table__,
     MatchResult.__table__,
+    MatchRequirementAssessment.__table__,
     AgentMessage.__table__,
     AgentRunEvent.__table__,
     AgentRunControlReceipt.__table__,
@@ -1335,7 +1381,30 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
                 assert result.agent_action_id == pending.action_id
                 assert result.job_version_id == "jobv_agent_match_1"
                 assert result.resume_parse_run_id == "parse_agent_match_1"
-                assert result.algorithm_version == "e0.1"
+                assert result.algorithm_version == MATCHING_ALGORITHM_VERSION
+                assert result.interview_recommendation is not None
+                assert result.candidate_evidence_run_id == "cev_agent_match"
+                assert result.evidence_report is not None
+                assert result.evidence_report["evaluator"] == (
+                    "conservative_evidence_fallback"
+                )
+                assert (
+                    await observer.scalar(
+                        select(func.count()).select_from(JobSuccessProfileBuildRun)
+                    )
+                    == 1
+                )
+                assert await observer.scalar(
+                    select(func.count()).select_from(MatchRequirementAssessment)
+                ) == len(result.evidence_report["assessments"])
+                assert any(
+                    item["category"] == "responsibility"
+                    for item in result.evidence_report["assessments"]
+                )
+                assert any(
+                    item["category"] == "scenario"
+                    for item in result.evidence_report["assessments"]
+                )
                 assert result.origin_tool_name == "matching.create_match"
                 assert result.origin_tool_version == "1"
                 assert receipt.status == AgentToolReceiptStatus.SUCCEEDED.value
@@ -1355,6 +1424,197 @@ def test_approved_matching_action_binds_versions_and_writes_once_in_postgres() -
                 with pytest.raises(IntegrityError):
                     await observer.flush()
                 await observer.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_resume_worker_and_match_persist_evidence_chain_in_postgres() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            segment_id = "seg_fedcba9876543210"
+            project_text = "独立使用 Python 开发 AI 平台 API 服务，设计大模型推理编排"
+
+            async with factory() as setup:
+                await _set_search_path(setup, quoted_schema)
+                await _add_matching_resources(setup)
+                setup.add(
+                    ResumeParseRun(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        parse_run_id="parse_agent_match_2",
+                        resume_id="resume_agent_match",
+                        run_no=2,
+                        status="running",
+                        attempt_count=1,
+                        skill_review_mode="auto",
+                        model_name="integration-test",
+                        parser_version="1",
+                        prompt_version="3.0.0",
+                        schema_version="1.0.0",
+                        extractor_version="llm-resume-experience-evidence/3.0.0",
+                        extraction_fingerprint="e" * 64,
+                        locked_by="resume-evidence-worker",
+                        locked_until=datetime.now(UTC) + timedelta(minutes=1),
+                    )
+                )
+                await setup.commit()
+
+            @asynccontextmanager
+            async def worker_session() -> AsyncIterator[AsyncSession]:
+                async with factory() as session:
+                    await session.execute(
+                        text(f"SET SESSION search_path TO {quoted_schema}")
+                    )
+                    await session.commit()
+                    yield session
+
+            worker = object.__new__(ResumeWorker)
+            worker._worker_id = "resume-evidence-worker"
+            worker._session_factory = worker_session
+            worker._extractor = SimpleNamespace(
+                runtime_provider="integration",
+                endpoint_hostname="integration.invalid",
+                output_strategy="prompted_json",
+                runtime_version="integration-runtime/1",
+                graph_version="integration-graph/1",
+            )
+            cleaning = ResumeCleaningResult(
+                content_hash="d" * 64,
+                segments=[
+                    {
+                        "segment_id": segment_id,
+                        "text": project_text,
+                        "section": "project_experience",
+                        "position": 0,
+                    }
+                ],
+                warnings=[],
+            )
+            outcome = ResumeExtractionOutcome(
+                result=ResumeExtractionResult(
+                    schema_version="1.0.0",
+                    education=[],
+                    work_experience_years=1,
+                    work_experiences=[],
+                    project_experiences=[
+                        {
+                            "title": "AI 平台 API 项目",
+                            "description": project_text,
+                            "evidence_segment_ids": [segment_id],
+                        }
+                    ],
+                    skills=[
+                        ResumeExtractedSkill(
+                            resume_skill_id="resume_skill_agent_python",
+                            name="Python",
+                            category="software_development",
+                            confidence=0.95,
+                            evidence_segment_ids=[segment_id],
+                            resolution_status="resolved",
+                            resolution_method="exact_name",
+                        )
+                    ],
+                    overall_confidence=0.95,
+                    warnings=[],
+                ),
+                raw_response={},
+                input_tokens=12,
+                output_tokens=8,
+                latency_ms=25,
+            )
+            saved = await worker._save_success(
+                ResumeParseClaim(
+                    parse_run_id="parse_agent_match_2",
+                    resume_id="resume_agent_match",
+                    attempt_count=1,
+                    object_key="agent-tests/candidate.pdf",
+                    file_name="candidate.pdf",
+                    media_type="application/pdf",
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                ),
+                cleaning,
+                outcome,
+            )
+            assert saved is True
+
+            async with factory() as request:
+                await _set_search_path(request, quoted_schema)
+                service = MatchingService(
+                    MatchingRepository(request),
+                    JobRepository(request),
+                    ResumeRepository(request),
+                    request,
+                )
+                detail = await service.create_match(
+                    CreateMatchCommand(
+                        workspace=WorkspaceContext(
+                            workspace_id=DEFAULT_WORKSPACE_ID,
+                            organization_id=DEFAULT_ORGANIZATION_ID,
+                            role=WorkspaceRole.OWNER,
+                            reviewer_can_run_agent=True,
+                        ),
+                        target_job_id="job_agent_match",
+                        resume_id="resume_agent_match",
+                    )
+                )
+                await request.commit()
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                run = await observer.scalar(
+                    select(ResumeParseRun).where(
+                        ResumeParseRun.parse_run_id == "parse_agent_match_2"
+                    )
+                )
+                evidence_run = await observer.scalar(
+                    select(CandidateEvidenceBuildRun).where(
+                        CandidateEvidenceBuildRun.resume_parse_run_id
+                        == "parse_agent_match_2"
+                    )
+                )
+                skill = await observer.scalar(
+                    select(ResumeRunSkill).where(
+                        ResumeRunSkill.parse_run_id == "parse_agent_match_2"
+                    )
+                )
+                assert run is not None
+                assert evidence_run is not None
+                assert skill is not None
+                assert run.status == "succeeded"
+                assert skill.canonical_skill_id == "skill_agent_python"
+                assert evidence_run.profile is not None
+                assert len(evidence_run.profile["episodes"]) == 1
+                assert evidence_run.profile["capability_claims"]
+                assert (
+                    await observer.scalar(
+                        select(func.count())
+                        .select_from(CandidateExperienceEpisode)
+                        .where(
+                            CandidateExperienceEpisode.evidence_run_id
+                            == evidence_run.evidence_run_id
+                        )
+                    )
+                    == 1
+                )
+                assert detail.candidate_evidence_run_id == evidence_run.evidence_run_id
+                assert detail.interview_recommendation is not None
+                assert detail.evidence_report is not None
+                assert any(
+                    item["category"] == "skill" and item["verdict"] == "direct"
+                    for item in detail.evidence_report["assessments"]
+                )
+                assert await observer.scalar(
+                    select(func.count())
+                    .select_from(MatchRequirementAssessment)
+                    .where(
+                        MatchRequirementAssessment.match_id == detail.match_id,
+                        MatchRequirementAssessment.evidence_run_id
+                        == evidence_run.evidence_run_id,
+                    )
+                ) == len(detail.evidence_report["assessments"])
 
     asyncio.run(exercise())
 
@@ -1534,6 +1794,33 @@ async def _approved_tool_round_trip(
 
 
 async def _add_matching_resources(session: AsyncSession) -> None:
+    segment_id = "seg_1234567890abcdef"
+    project_text = (
+        "独立使用 Python 开发 AI 平台 API 服务，设计大模型推理编排并部署生产服务"
+    )
+    cleaning_result = {
+        "segments": [
+            {
+                "segment_id": segment_id,
+                "section": "project_experience",
+                "text": project_text,
+            }
+        ]
+    }
+    project_experiences = [
+        {
+            "title": "AI 平台交付项目",
+            "description": project_text,
+            "evidence_segment_ids": [segment_id],
+        }
+    ]
+    evidence_profile = build_candidate_evidence_profile(
+        parse_run_id="parse_agent_match_1",
+        cleaning_result=cleaning_result,
+        work_experiences=[],
+        project_experiences=project_experiences,
+        skills=[{"name": "Python", "evidence_segment_ids": [segment_id]}],
+    )
     session.add(
         OccupationField(
             workspace_id=DEFAULT_WORKSPACE_ID,
@@ -1549,7 +1836,7 @@ async def _add_matching_resources(session: AsyncSession) -> None:
                 workspace_id=DEFAULT_WORKSPACE_ID,
                 skill_id="skill_agent_python",
                 name="Python",
-                normalized_name="python_agent_match",
+                normalized_name="python",
                 category="software_development",
                 status="published",
             ),
@@ -1614,13 +1901,72 @@ async def _add_matching_resources(session: AsyncSession) -> None:
                 schema_version="1",
                 extractor_version="1",
                 extraction_fingerprint="c" * 64,
-                parsed_result={"candidate_name": "候选人"},
+                cleaning_result=cleaning_result,
+                parsed_result={
+                    "candidate_name": "候选人",
+                    "project_experiences": project_experiences,
+                    "work_experiences": [],
+                    "evidence_profile": evidence_profile.model_dump(mode="json"),
+                },
             ),
         ]
     )
     await session.flush()
+    evidence_run = CandidateEvidenceBuildRun(
+        workspace_id=DEFAULT_WORKSPACE_ID,
+        evidence_run_id="cev_agent_match",
+        resume_id="resume_agent_match",
+        resume_parse_run_id="parse_agent_match_1",
+        status=EvidenceBuildStatus.SUCCEEDED.value,
+        builder_version=CANDIDATE_EVIDENCE_BUILDER_VERSION,
+        profile=evidence_profile.model_dump(mode="json"),
+    )
+    session.add(evidence_run)
+    await session.flush()
+    for episode in evidence_profile.episodes:
+        session.add(
+            CandidateExperienceEpisode(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                episode_id=episode.episode_id,
+                evidence_run_id=evidence_run.evidence_run_id,
+                episode_type=episode.episode_type.value,
+                title=episode.title,
+                ownership=episode.ownership.value,
+                evidence_segment_ids=list(episode.evidence_segment_ids),
+                episode_data=episode.model_dump(mode="json"),
+            )
+        )
+    await session.flush()
+    for claim in evidence_profile.capability_claims:
+        session.add(
+            CandidateCapabilityClaim(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                claim_id=claim.claim_id,
+                evidence_run_id=evidence_run.evidence_run_id,
+                episode_id=claim.episode_id,
+                capability=claim.capability,
+                ownership=claim.ownership.value,
+                depth=claim.depth,
+                inference_state=claim.inference_state.value,
+                evidence_segment_ids=list(claim.evidence_segment_ids),
+                claim_data=claim.model_dump(mode="json"),
+            )
+        )
     session.add_all(
         [
+            JobResponsibility(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                responsibility_id="resp_agent_match_1",
+                job_version_id="jobv_agent_match_1",
+                content="使用 Python 开发 AI 平台 API 服务",
+                confidence=1,
+            ),
+            JobScenario(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                scenario_id="scenario_agent_match_1",
+                job_version_id="jobv_agent_match_1",
+                content="大模型推理编排应用场景",
+            ),
             JobVersionSkill(
                 workspace_id=DEFAULT_WORKSPACE_ID,
                 job_version_skill_id="jobvskill_agent_python",
@@ -1636,21 +1982,13 @@ async def _add_matching_resources(session: AsyncSession) -> None:
                 parse_run_id="parse_agent_match_1",
                 source_skill_index=0,
                 resume_skill_id="resume_skill_agent_python",
+                canonical_skill_id="skill_agent_python",
                 extracted_name="Python",
                 normalized_name="python",
                 confidence=1,
-                evidence_segment_ids=["segment_1"],
+                evidence_segment_ids=[segment_id],
                 resolution_status="resolved",
                 resolution_method="exact_name",
-            ),
-            ResumeJobSkillMapping(
-                workspace_id=DEFAULT_WORKSPACE_ID,
-                resume_skill_id="resume_skill_agent_python",
-                job_skill_id="skill_agent_python",
-                mapping_type="exact",
-                confidence=1,
-                mapping_source="integration_test",
-                is_active=True,
             ),
         ]
     )

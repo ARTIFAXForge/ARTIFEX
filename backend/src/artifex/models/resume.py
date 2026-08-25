@@ -429,6 +429,12 @@ class ResumeRunSkill(WorkspaceScoped, Base):
         Index("ix_resume_run_skills_run", "parse_run_id", "source_skill_index"),
         Index("ix_resume_run_skills_skill", "resume_skill_id", "parse_run_id"),
         Index(
+            "ix_resume_run_skills_canonical_skill",
+            "canonical_skill_id",
+            "parse_run_id",
+            postgresql_where=text("canonical_skill_id IS NOT NULL"),
+        ),
+        Index(
             "ix_resume_run_skills_review_candidate",
             "review_candidate_id",
             "created_at",
@@ -457,6 +463,9 @@ class ResumeRunSkill(WorkspaceScoped, Base):
     source_skill_index: Mapped[int] = mapped_column(Integer, nullable=False)
     resume_skill_id: Mapped[str | None] = mapped_column(
         ForeignKey("resume_skills.resume_skill_id", ondelete="RESTRICT")
+    )
+    canonical_skill_id: Mapped[str | None] = mapped_column(
+        ForeignKey("skills.skill_id", ondelete="RESTRICT")
     )
     review_candidate_id: Mapped[str | None] = mapped_column(
         ForeignKey("resume_skill_review_candidates.candidate_id", ondelete="RESTRICT")

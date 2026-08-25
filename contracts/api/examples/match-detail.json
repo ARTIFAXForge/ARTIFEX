@@ -5,13 +5,13 @@
     "target_job_id": "job_ai_application_engineer",
     "resume_id": "resume_001",
     "candidate_name": "张三",
-    "overall_score": 0.76,
+    "overall_score": 0.6666666666666666,
     "match_level": "good",
     "dimension_scores": {
-      "required_skills": 0.8,
-      "preferred_skills": 0.55,
-      "project_experience": 0.7,
-      "domain_experience": 0.6
+      "required_skills": 0.5,
+      "preferred_skills": 0,
+      "project_experience": 1,
+      "domain_experience": 0
     },
     "matched_skills": [
       {
@@ -28,7 +28,7 @@
         "skill_id": "skill_vector_database",
         "skill_name": "向量数据库",
         "importance": 0.8,
-        "reason": "目标岗位要求 RAG 应用开发，候选简历未体现相关经验"
+        "reason": "目标岗位要求向量数据库，当前材料缺少可核验的项目、实习或工作经历证据"
       }
     ],
     "advantage_skills": [
@@ -41,7 +41,124 @@
     "status": "succeeded",
     "error_message": null,
     "created_at": "2026-07-09T10:30:00+08:00",
-    "updated_at": "2026-07-09T10:30:00+08:00"
+    "updated_at": "2026-07-09T10:30:00+08:00",
+    "interview_recommendation": "conditional_review",
+    "eligibility_status": "pass",
+    "evidence_report": {
+      "algorithm_version": "evidence-grounded/2.0.0",
+      "prompt_version": "1.0.0",
+      "evaluator": "structured_llm",
+      "model_name": "example-structured-review-model",
+      "job_profile": {
+        "builder_version": "job-success-profile/1.0.0",
+        "job_profile_run_id": "jprofile_0123456789abcdef01234567",
+        "job_id": "job_ai_application_engineer",
+        "job_version_id": "jv_ai_application_engineer_v3",
+        "job_title": "AI 应用工程师",
+        "mission": "面向业务场景设计、开发和集成大模型应用",
+        "core_responsibilities": ["开发 Python 后端服务"],
+        "application_scenarios": [],
+        "requirements": [
+          {
+            "requirement_id": "requirement_000000000000000000000001",
+            "category": "responsibility",
+            "necessity": "core",
+            "priority": 1,
+            "statement": "开发 Python 后端服务",
+            "canonical_skill_id": null,
+            "canonical_skill_name": null,
+            "job_evidence_ids": [],
+            "mechanisms": ["服务交付与接口开发"]
+          },
+          {
+            "requirement_id": "requirement_000000000000000000000002",
+            "category": "skill",
+            "necessity": "required",
+            "priority": 2,
+            "statement": "必需能力：Python",
+            "canonical_skill_id": "skill_python",
+            "canonical_skill_name": "Python",
+            "job_evidence_ids": ["ev_001"],
+            "mechanisms": []
+          },
+          {
+            "requirement_id": "requirement_000000000000000000000003",
+            "category": "skill",
+            "necessity": "required",
+            "priority": 2,
+            "statement": "必需能力：向量数据库",
+            "canonical_skill_id": "skill_vector_database",
+            "canonical_skill_name": "向量数据库",
+            "job_evidence_ids": [],
+            "mechanisms": []
+          }
+        ]
+      },
+      "recommendation": "conditional_review",
+      "eligibility": "pass",
+      "assessments": [
+        {
+          "requirement_id": "requirement_000000000000000000000001",
+          "category": "responsibility",
+          "necessity": "core",
+          "statement": "开发 Python 后端服务",
+          "verdict": "direct",
+          "confidence": 0.89,
+          "evidence_segment_ids": ["seg_0123456789abcdef"],
+          "episode_ids": ["episode_0123456789abcdef01234567"],
+          "claim_ids": [],
+          "proven_facts": ["在项目中独立实现 Python 后端接口"],
+          "transfer_reason": null,
+          "unknowns": ["生产规模未在材料中明确说明"],
+          "missing_aspects": [],
+          "interview_questions": [],
+          "advocate_findings": ["存在具体接口开发动作"],
+          "skeptic_concerns": []
+        },
+        {
+          "requirement_id": "requirement_000000000000000000000002",
+          "category": "skill",
+          "necessity": "required",
+          "statement": "必需能力：Python",
+          "verdict": "direct",
+          "confidence": 0.9,
+          "evidence_segment_ids": ["seg_0123456789abcdef"],
+          "episode_ids": ["episode_0123456789abcdef01234567"],
+          "claim_ids": [],
+          "proven_facts": ["使用 Python 实现后端服务"],
+          "transfer_reason": null,
+          "unknowns": [],
+          "missing_aspects": [],
+          "interview_questions": [],
+          "advocate_findings": ["岗位技术与实际项目技术一致"],
+          "skeptic_concerns": []
+        },
+        {
+          "requirement_id": "requirement_000000000000000000000003",
+          "category": "skill",
+          "necessity": "required",
+          "statement": "必需能力：向量数据库",
+          "verdict": "no_evidence",
+          "confidence": 1,
+          "evidence_segment_ids": [],
+          "episode_ids": [],
+          "claim_ids": [],
+          "proven_facts": [],
+          "transfer_reason": null,
+          "unknowns": ["材料没有提供向量数据库实际使用经历"],
+          "missing_aspects": ["向量数据库开发或运维"],
+          "interview_questions": ["是否实际接入过向量数据库？请说明项目背景和个人责任。"],
+          "advocate_findings": [],
+          "skeptic_concerns": ["不能从一般 Python 经验推断向量数据库生产经验"]
+        }
+      ],
+      "strongest_episode_ids": ["episode_0123456789abcdef01234567"],
+      "critical_gaps": ["必需能力：向量数据库"],
+      "unknowns": ["生产规模未在材料中明确说明", "材料没有提供向量数据库实际使用经历"],
+      "interview_questions": ["是否实际接入过向量数据库？请说明项目背景和个人责任。"],
+      "decision_reasons": ["Python 后端交付具备真实经历证据，向量数据库能力需面试核实"],
+      "warnings": []
+    }
   },
   "error": null,
   "meta": {

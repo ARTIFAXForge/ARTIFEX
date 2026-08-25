@@ -4,6 +4,7 @@ import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime
 from decimal import Decimal
+from hashlib import sha256
 import os
 import socket
 from uuid import uuid4
@@ -13,6 +14,12 @@ from loguru import logger
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.async_wait import wait_for_event
 from artifex.core.settings import Settings
+from artifex.extraction.candidate_evidence import (
+    CANDIDATE_EVIDENCE_BUILDER_VERSION,
+    CapabilityClaimDraft,
+    ExperienceEpisodeDraft,
+    build_candidate_evidence_profile,
+)
 from artifex.extraction.resume import (
     ResumeExtractor,
     build_resume_extraction_fingerprint,
@@ -22,6 +29,13 @@ from artifex.models.resume import (
     ResumeParseStatus,
     ResumeRunSkill,
 )
+from artifex.models.matching_evidence import (
+    CandidateCapabilityClaim,
+    CandidateEvidenceBuildRun,
+    CandidateExperienceEpisode,
+    EvidenceBuildStatus,
+)
+from artifex.ontology.skill import normalize_ontology_name
 from artifex.ontology.resume_skill import (
     normalize_resume_skill_name,
     recall_resume_skill_candidates,
@@ -167,9 +181,21 @@ class ResumeWorker:
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return False
                 await repository.delete_run_skills(claim.parse_run_id)
+                normalized_names = [
+                    normalize_ontology_name(skill.name)
+                    for skill in outcome.result.skills
+                ]
+                canonical_skills = await repository.resolve_canonical_skills(
+                    list(dict.fromkeys(normalized_names))
+                )
+                if not isinstance(canonical_skills, dict):
+                    canonical_skills = {}
                 rows: list[ResumeRunSkill] = []
                 for index, skill in enumerate(outcome.result.skills):
                     normalized = normalize_resume_skill_name(skill.name)
+                    canonical_skill = canonical_skills.get(
+                        normalize_ontology_name(skill.name)
+                    )
                     resume_skill_id = skill.resume_skill_id
                     resolution_status = skill.resolution_status
                     resolution_method = skill.resolution_method
@@ -190,6 +216,11 @@ class ResumeWorker:
                             parse_run_id=claim.parse_run_id,
                             source_skill_index=index,
                             resume_skill_id=resume_skill_id,
+                            canonical_skill_id=(
+                                canonical_skill.skill_id
+                                if canonical_skill is not None
+                                else None
+                            ),
                             extracted_name=skill.name,
                             normalized_name=normalized,
                             extracted_category=skill.category,
@@ -217,6 +248,43 @@ class ResumeWorker:
                     extractor_version=run.extractor_version,
                 )
                 parsed_result = outcome.result.model_dump(mode="json")
+                extracted_profile = outcome.result.evidence_profile
+                episode_drafts = (
+                    [
+                        ExperienceEpisodeDraft.model_validate(
+                            episode.model_dump(mode="json", exclude={"episode_id"})
+                        )
+                        for episode in extracted_profile.episodes
+                    ]
+                    if extracted_profile is not None
+                    else None
+                )
+                claim_drafts = (
+                    [
+                        CapabilityClaimDraft.model_validate(
+                            claim.model_dump(
+                                mode="json", exclude={"claim_id", "episode_id"}
+                            )
+                        )
+                        for claim in extracted_profile.capability_claims
+                    ]
+                    if extracted_profile is not None
+                    else None
+                )
+                evidence_profile = build_candidate_evidence_profile(
+                    parse_run_id=claim.parse_run_id,
+                    cleaning_result=run.cleaning_result,
+                    work_experiences=outcome.result.work_experiences,
+                    project_experiences=outcome.result.project_experiences,
+                    skills=[
+                        item.model_dump(mode="json") for item in outcome.result.skills
+                    ],
+                    episode_drafts=episode_drafts,
+                    claim_drafts=claim_drafts,
+                )
+                parsed_result["evidence_profile"] = evidence_profile.model_dump(
+                    mode="json"
+                )
                 parsed_skills = parsed_result.get("skills")
                 if isinstance(parsed_skills, list):
                     for row, parsed_skill in zip(rows, parsed_skills, strict=True):
@@ -224,6 +292,7 @@ class ResumeWorker:
                             parsed_skill["resume_skill_id"] = row.resume_skill_id
                             parsed_skill["resolution_status"] = row.resolution_status
                             parsed_skill["resolution_method"] = row.resolution_method
+                            parsed_skill["canonical_skill_id"] = row.canonical_skill_id
                 run.parsed_result = parsed_result
                 run.overall_confidence = Decimal(str(outcome.result.overall_confidence))
                 run.warnings = list(
@@ -238,6 +307,62 @@ class ResumeWorker:
                 run.locked_until = None
                 run.error_code = None
                 run.error_message = None
+                evidence_run_id = (
+                    "cev_"
+                    + sha256(
+                        (
+                            claim.parse_run_id
+                            + "\x1f"
+                            + CANDIDATE_EVIDENCE_BUILDER_VERSION
+                        ).encode("utf-8")
+                    ).hexdigest()[:32]
+                )
+                evidence_run = CandidateEvidenceBuildRun(
+                    workspace_id=claim.workspace_id,
+                    evidence_run_id=evidence_run_id,
+                    resume_id=claim.resume_id,
+                    resume_parse_run_id=claim.parse_run_id,
+                    status=EvidenceBuildStatus.SUCCEEDED.value,
+                    builder_version=CANDIDATE_EVIDENCE_BUILDER_VERSION,
+                    model_name=run.model_name,
+                    prompt_version=run.prompt_version,
+                    profile=parsed_result["evidence_profile"],
+                    warnings=list(evidence_profile.warnings),
+                    finished_at=run.finished_at,
+                )
+                episode_rows = [
+                    CandidateExperienceEpisode(
+                        workspace_id=claim.workspace_id,
+                        episode_id=episode.episode_id,
+                        evidence_run_id=evidence_run_id,
+                        episode_type=episode.episode_type.value,
+                        title=episode.title,
+                        organization=episode.organization,
+                        role=episode.role,
+                        ownership=episode.ownership.value,
+                        evidence_segment_ids=list(episode.evidence_segment_ids),
+                        episode_data=episode.model_dump(mode="json"),
+                    )
+                    for episode in evidence_profile.episodes
+                ]
+                claim_rows = [
+                    CandidateCapabilityClaim(
+                        workspace_id=claim.workspace_id,
+                        claim_id=item.claim_id,
+                        evidence_run_id=evidence_run_id,
+                        episode_id=item.episode_id,
+                        capability=item.capability,
+                        ownership=item.ownership.value,
+                        depth=item.depth,
+                        inference_state=item.inference_state.value,
+                        evidence_segment_ids=list(item.evidence_segment_ids),
+                        claim_data=item.model_dump(mode="json"),
+                    )
+                    for item in evidence_profile.capability_claims
+                ]
+                await repository.add_candidate_evidence(
+                    evidence_run, episode_rows, claim_rows
+                )
                 await repository.flush()
                 return True
 
@@ -269,5 +394,6 @@ class ResumeWorker:
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()
+
 
 __all__ = ["ResumeWorker"]

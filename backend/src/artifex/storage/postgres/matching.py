@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal
+from hashlib import sha256
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,6 +18,15 @@ from artifex.models.matching import (
     MatchResult,
     Recommendation,
     RecommendationItem,
+)
+
+if TYPE_CHECKING:
+    from artifex.matching.evidence_engine import EvidenceMatchReport
+from artifex.models.matching_evidence import (
+    EvidenceBuildStatus,
+    JobMatchRequirement,
+    JobSuccessProfileBuildRun,
+    MatchRequirementAssessment,
 )
 
 
@@ -72,7 +85,77 @@ class MatchingRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
-    async def get_match_by_id(self, match_id: str, workspace_id: str | None = None) -> MatchResult | None:
+    async def persist_evidence_report(
+        self,
+        *,
+        workspace_id: str,
+        match_id: str,
+        report: EvidenceMatchReport,
+        evidence_run_id: str | None,
+    ) -> None:
+        profile = report.job_profile
+        profile_values = {
+            "workspace_id": workspace_id,
+            "job_profile_run_id": profile.job_profile_run_id,
+            "job_id": profile.job_id,
+            "job_version_id": profile.job_version_id,
+            "status": EvidenceBuildStatus.SUCCEEDED.value,
+            "builder_version": profile.builder_version,
+            "profile": profile.model_dump(mode="json"),
+            "finished_at": datetime.now(UTC),
+        }
+        await self._session.execute(
+            postgresql_insert(JobSuccessProfileBuildRun)
+            .values(**profile_values)
+            .on_conflict_do_nothing(
+                index_elements=[JobSuccessProfileBuildRun.job_profile_run_id]
+            )
+        )
+        for requirement in profile.requirements:
+            await self._session.execute(
+                postgresql_insert(JobMatchRequirement)
+                .values(
+                    workspace_id=workspace_id,
+                    requirement_id=requirement.requirement_id,
+                    job_profile_run_id=profile.job_profile_run_id,
+                    category=requirement.category.value,
+                    necessity=requirement.necessity.value,
+                    priority=requirement.priority,
+                    statement=requirement.statement,
+                    canonical_skill_id=requirement.canonical_skill_id,
+                    requirement_data=requirement.model_dump(mode="json"),
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[JobMatchRequirement.requirement_id]
+                )
+            )
+        for assessment in report.assessments:
+            assessment_id = (
+                "assessment_"
+                + sha256(
+                    (match_id + "\x1f" + assessment.requirement_id).encode("utf-8")
+                ).hexdigest()[:24]
+            )
+            await self._session.execute(
+                postgresql_insert(MatchRequirementAssessment)
+                .values(
+                    workspace_id=workspace_id,
+                    assessment_id=assessment_id,
+                    match_id=match_id,
+                    requirement_id=assessment.requirement_id,
+                    evidence_run_id=evidence_run_id,
+                    verdict=assessment.verdict.value,
+                    confidence=Decimal(str(assessment.confidence)),
+                    assessment_data=assessment.model_dump(mode="json"),
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[MatchRequirementAssessment.assessment_id]
+                )
+            )
+
+    async def get_match_by_id(
+        self, match_id: str, workspace_id: str | None = None
+    ) -> MatchResult | None:
         query = select(MatchResult).where(MatchResult.match_id == match_id)
         if workspace_id is not None:
             query = query.where(MatchResult.workspace_id == workspace_id)
@@ -121,7 +204,9 @@ class MatchingRepository:
         total = (await self._session.scalar(count_query)) or 0
 
         query = (
-            query.options(selectinload(MatchResult.target_job).selectinload(Job.versions))
+            query.options(
+                selectinload(MatchResult.target_job).selectinload(Job.versions)
+            )
             .order_by(MatchResult.created_at.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
@@ -140,9 +225,11 @@ class MatchingRepository:
     async def get_recommendation_by_id(
         self, recommendation_id: str, workspace_id: str | None = None
     ) -> RecommendationRow | None:
-        query = select(Recommendation).where(
-            Recommendation.recommendation_id == recommendation_id
-        ).options(selectinload(Recommendation.items))
+        query = (
+            select(Recommendation)
+            .where(Recommendation.recommendation_id == recommendation_id)
+            .options(selectinload(Recommendation.items))
+        )
         if workspace_id is not None:
             query = query.where(Recommendation.workspace_id == workspace_id)
         recommendation = await self._session.scalar(query)
@@ -158,9 +245,11 @@ class MatchingRepository:
     async def get_learning_path_by_id(
         self, learning_path_id: str, workspace_id: str | None = None
     ) -> LearningPathRow | None:
-        query = select(LearningPath).where(
-            LearningPath.learning_path_id == learning_path_id
-        ).options(selectinload(LearningPath.steps))
+        query = (
+            select(LearningPath)
+            .where(LearningPath.learning_path_id == learning_path_id)
+            .options(selectinload(LearningPath.steps))
+        )
         if workspace_id is not None:
             query = query.where(LearningPath.workspace_id == workspace_id)
         learning_path = await self._session.scalar(query)
@@ -175,6 +264,7 @@ class MatchingRepository:
             created_at=learning_path.created_at,
             steps=list(learning_path.steps),
         )
+
 
 __all__ = [
     "LearningPathRow",

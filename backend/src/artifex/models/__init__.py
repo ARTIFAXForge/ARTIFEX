@@ -94,6 +94,20 @@ from artifex.models.matching import (
     RecommendationPriority,
     SkillMatchType,
 )
+from artifex.models.matching_evidence import (
+    CandidateCapabilityClaim,
+    CandidateEvidenceBuildRun,
+    CandidateExperienceEpisode,
+    EligibilityVerdict,
+    EvidenceBuildStatus,
+    InterviewRecommendation,
+    JobMatchRequirement,
+    JobSuccessProfileBuildRun,
+    MatchRequirementAssessment,
+    RequirementCategory,
+    RequirementNecessity,
+    RequirementVerdict,
+)
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.skill import Skill, SkillAlias
 from artifex.models.skill_pair_review import SkillPairReviewRecord
@@ -246,6 +260,7 @@ __all__ = [
     "LearningPathStep",
     "LocalPasswordCredential",
     "MatchResult",
+    "MatchRequirementAssessment",
     "MatchStatus",
     "Organization",
     "OrganizationMembership",
@@ -298,6 +313,17 @@ __all__ = [
     "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
+    "CandidateCapabilityClaim",
+    "CandidateEvidenceBuildRun",
+    "CandidateExperienceEpisode",
+    "EligibilityVerdict",
+    "EvidenceBuildStatus",
+    "InterviewRecommendation",
+    "JobMatchRequirement",
+    "JobSuccessProfileBuildRun",
+    "RequirementCategory",
+    "RequirementNecessity",
+    "RequirementVerdict",
     "EntityEvidence",
     "ExtractionCache",
     "IngestionJob",

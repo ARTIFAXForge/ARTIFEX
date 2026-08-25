@@ -1967,14 +1967,6 @@ function buildGraphSnapshotContent() {
   }
 }
 
-const matchTypeScores = {
-  exact: 1,
-  equivalent: 0.9,
-  narrower: 0.8,
-  broader: 0.6,
-  related: 0.4,
-}
-
 const proficiencyConfidence = {
   unfamiliar: 0.2,
   none: 0.2,
@@ -2047,6 +2039,7 @@ function getCandidateSkills(payload, resumeRecord) {
         mapping_type: mapping.mapping_type ?? 'related',
         confidence: clampScore(mapping.confidence * skill.confidence),
         evidence: skill.evidence_text ?? '',
+        evidence_segment_ids: skill.evidence_segment_ids ?? [],
         source: resumeRecord.candidate_profile?.project_experiences?.length
           ? 'project_experience'
           : 'skills',
@@ -2060,6 +2053,7 @@ function getCandidateSkills(payload, resumeRecord) {
     mapping_type: 'exact',
     confidence: manualCandidateConfidence(skill),
     evidence: skill.evidence?.trim() ?? '',
+    evidence_segment_ids: [],
     source: skill.source ?? 'skills',
   }))
 }
@@ -2074,10 +2068,9 @@ function scoreMockMatch(job, candidateSkills) {
 
   function scoreGroup(jobSkills) {
     if (jobSkills.length === 0) {
-      return { score: 1, matched: [], missing: [] }
+      return { score: 0, matched: [], missing: [], supported: 0 }
     }
-    const totalWeight = jobSkills.reduce((total, skill) => total + Number(skill.weight || 0), 0) || jobSkills.length
-    let weighted = 0
+    let supported = 0
     const matched = []
     const missing = []
     for (const jobSkill of jobSkills) {
@@ -2088,14 +2081,15 @@ function scoreMockMatch(job, candidateSkills) {
           skill_id: jobSkill.skill_id,
           skill_name: jobSkill.skill_name,
           importance: clampScore(jobSkill.weight),
-          reason: `目标岗位要求 ${jobSkill.skill_name}，当前候选证据未体现相关经验`,
+          reason: `目标岗位要求 ${jobSkill.skill_name}，当前材料缺少可核验的项目、实习或工作经历证据`,
           job_evidence_ids: [...(jobSkill.evidence_ids ?? [])],
         })
         continue
       }
-      const mappingScore = matchTypeScores[candidate.mapping_type] ?? 0.5
-      const score = clampScore(mappingScore * candidate.confidence * Number(jobSkill.confidence ?? 1))
-      weighted += score * Number(jobSkill.weight || 1)
+      const hasDeliveryEvidence = Boolean(candidate.evidence)
+        && candidate.source !== 'skills'
+      const score = hasDeliveryEvidence ? clampScore(candidate.confidence) : 0
+      if (hasDeliveryEvidence) supported += 1
       matched.push({
         skill_id: jobSkill.skill_id,
         skill_name: jobSkill.skill_name,
@@ -2104,17 +2098,22 @@ function scoreMockMatch(job, candidateSkills) {
         score,
         match_type: candidate.mapping_type,
       })
-      if (score < 0.6) {
+      if (!hasDeliveryEvidence) {
         missing.push({
           skill_id: jobSkill.skill_id,
           skill_name: jobSkill.skill_name,
           importance: clampScore(jobSkill.weight),
-          reason: `已识别 ${jobSkill.skill_name}，但当前证据覆盖仅为 ${Math.round(score * 100)}%，尚不足以满足岗位要求`,
+          reason: `已识别 ${jobSkill.skill_name}，但当前材料缺少可核验的项目、实习或工作经历证据`,
           job_evidence_ids: [...(jobSkill.evidence_ids ?? [])],
         })
       }
     }
-    return { score: clampScore(weighted / totalWeight), matched, missing }
+    return {
+      score: clampScore(supported / jobSkills.length),
+      matched,
+      missing,
+      supported,
+    }
   }
 
   const required = scoreGroup(job.required_skills ?? [])
@@ -2123,37 +2122,115 @@ function scoreMockMatch(job, candidateSkills) {
     ...(job.required_skills ?? []).map((skill) => skill.skill_id),
     ...(job.preferred_skills ?? []).map((skill) => skill.skill_id),
   ])
-  const evidenceScore = (source) => {
-    const jobSkills = [...(job.required_skills ?? []), ...(job.preferred_skills ?? [])]
-    const denominator = jobSkills.reduce(
-      (total, skill) => total + Number(skill.weight || 0) * Number(skill.confidence ?? 1),
-      0,
-    )
-    if (denominator <= 0) return 0
-    const covered = jobSkills.reduce((total, jobSkill) => {
-      const candidate = candidateById.get(jobSkill.skill_id)
-        ?? candidateByName.get(jobSkill.skill_name.toLocaleLowerCase())
-      if (!candidate || candidate.source !== source || !candidate.evidence) return total
-      const effectiveness = (matchTypeScores[candidate.mapping_type] ?? 0.5) * candidate.confidence
-      return total
-        + Number(jobSkill.weight || 0)
-        * Number(jobSkill.confidence ?? 1)
-        * effectiveness
-    }, 0)
-    return clampScore(covered / denominator)
-  }
+  const actualDelivery = candidateSkills.filter((skill) =>
+    skill.evidence && skill.source !== 'skills',
+  )
+  const requirementId = (category, statement) => 'requirement_' + createHash('sha256')
+    .update(`${job.job_version_id ?? job.job_id}\u001f${category}\u001f${statement}`)
+    .digest('hex')
+    .slice(0, 24)
+  const requirementInputs = [
+    ...(job.definition ? [{ category: 'mission', necessity: 'core', statement: job.definition }] : []),
+    ...(job.core_responsibilities ?? []).map((statement) => ({ category: 'responsibility', necessity: 'core', statement })),
+    ...(job.application_scenarios ?? []).map((statement) => ({ category: 'scenario', necessity: 'required', statement })),
+    ...(job.required_skills ?? []).map((skill) => ({ category: 'skill', necessity: 'required', statement: `必需能力：${skill.skill_name}`, skill })),
+    ...(job.preferred_skills ?? []).map((skill) => ({ category: 'skill', necessity: 'preferred', statement: `优先能力：${skill.skill_name}`, skill })),
+  ]
+  const requirements = requirementInputs.map((item, index) => ({
+    requirement_id: requirementId(item.category, item.statement),
+    category: item.category,
+    necessity: item.necessity,
+    priority: Math.min(index + 1, 5),
+    statement: item.statement,
+    canonical_skill_id: item.skill?.skill_id ?? null,
+    canonical_skill_name: item.skill?.skill_name ?? null,
+    job_evidence_ids: item.skill?.evidence_ids ?? [],
+    mechanisms: [],
+  }))
+  const assessments = requirements.map((requirement) => {
+    const exact = requirement.canonical_skill_id
+      ? candidateById.get(requirement.canonical_skill_id)
+        ?? candidateByName.get(requirement.canonical_skill_name.toLocaleLowerCase())
+      : null
+    const selected = exact ?? actualDelivery.find((item) =>
+      requirement.statement.toLocaleLowerCase().includes(item.skill_name.toLocaleLowerCase()),
+    ) ?? (requirement.category === 'mission' ? actualDelivery[0] : null)
+    const hasDeliveryEvidence = Boolean(selected?.evidence && selected.source !== 'skills')
+    const episodeId = hasDeliveryEvidence
+      ? 'episode_' + createHash('sha256').update(selected.evidence).digest('hex').slice(0, 24)
+      : null
+    const segmentId = hasDeliveryEvidence
+      ? selected.evidence_segment_ids[0]
+        ?? 'seg_' + createHash('sha256').update(selected.evidence).digest('hex').slice(0, 16)
+      : null
+    const verdict = hasDeliveryEvidence ? 'direct' : selected ? 'mention_only' : 'no_evidence'
+    return {
+      requirement_id: requirement.requirement_id,
+      category: requirement.category,
+      necessity: requirement.necessity,
+      statement: requirement.statement,
+      verdict,
+      confidence: hasDeliveryEvidence ? clampScore(selected.confidence) : 1,
+      evidence_segment_ids: segmentId ? [segmentId] : [],
+      episode_ids: episodeId ? [episodeId] : [],
+      claim_ids: [],
+      proven_facts: hasDeliveryEvidence ? [selected.evidence] : selected ? [`技能列表提及 ${selected.skill_name}`] : [],
+      transfer_reason: null,
+      unknowns: hasDeliveryEvidence ? ['生产规模和个人责任范围需人工核实'] : ['缺少可追溯的项目、实习或工作经历证据'],
+      missing_aspects: hasDeliveryEvidence ? [] : [requirement.statement],
+      interview_questions: hasDeliveryEvidence ? [] : [`请举例说明你如何实际完成：${requirement.statement}`],
+      advocate_findings: hasDeliveryEvidence ? [selected.evidence] : [],
+      skeptic_concerns: hasDeliveryEvidence ? [] : ['仅提及或缺少材料不能证明实际交付'],
+    }
+  })
+  const coverage = (items) => items.length
+    ? items.filter((item) => ['direct', 'equivalent', 'transferable'].includes(item.verdict)).length / items.length
+    : 0
+  const coreAssessments = assessments.filter((item) => item.necessity !== 'preferred')
+  const projectAssessments = assessments.filter((item) => ['mission', 'responsibility'].includes(item.category))
+  const domainAssessments = assessments.filter((item) => item.category === 'scenario')
   const dimensionScores = {
     required_skills: required.score,
     preferred_skills: preferred.score,
-    project_experience: evidenceScore('project_experience'),
-    domain_experience: evidenceScore('work_experience'),
+    project_experience: coverage(projectAssessments),
+    domain_experience: coverage(domainAssessments),
   }
-  const overallScore = clampScore(
-    dimensionScores.required_skills * 0.45
-      + dimensionScores.preferred_skills * 0.25
-      + dimensionScores.project_experience * 0.15
-      + dimensionScores.domain_experience * 0.15,
-  )
+  const overallScore = clampScore(coverage(coreAssessments))
+  const recommendation = overallScore === 1
+    ? 'strong_interview_recommendation'
+    : overallScore > 0
+      ? 'conditional_review'
+      : 'insufficient_evidence'
+  const jobProfileRunId = 'jprofile_' + createHash('sha256')
+    .update(job.job_version_id ?? job.job_id)
+    .digest('hex')
+    .slice(0, 24)
+  const evidenceReport = {
+    algorithm_version: 'evidence-grounded/2.0.0',
+    prompt_version: null,
+    evaluator: 'preview_evidence_simulation',
+    model_name: null,
+    job_profile: {
+      builder_version: 'job-success-profile/1.0.0',
+      job_profile_run_id: jobProfileRunId,
+      job_id: job.job_id,
+      job_version_id: job.job_version_id ?? job.job_id,
+      job_title: job.job_name,
+      mission: job.definition ?? null,
+      core_responsibilities: job.core_responsibilities ?? [],
+      application_scenarios: job.application_scenarios ?? [],
+      requirements,
+    },
+    recommendation,
+    eligibility: 'pass',
+    assessments,
+    strongest_episode_ids: [...new Set(assessments.flatMap((item) => item.episode_ids))],
+    critical_gaps: coreAssessments.filter((item) => item.verdict !== 'direct').map((item) => item.statement),
+    unknowns: [...new Set(assessments.flatMap((item) => item.unknowns))],
+    interview_questions: [...new Set(assessments.flatMap((item) => item.interview_questions))],
+    decision_reasons: [overallScore > 0 ? '存在真实项目或工作经历证据，剩余要求需逐项核实' : '当前材料缺少可核验的核心职责交付证据'],
+    warnings: ['当前为本地预览模拟，不代表真实 AI 或生产数据库评审'],
+  }
   const advantageSkills = candidateSkills
     .filter((skill) => skill.skill_id && !allJobSkillIds.has(skill.skill_id))
     .map((skill) => ({
@@ -2168,6 +2245,8 @@ function scoreMockMatch(job, candidateSkills) {
     matchedSkills: [...required.matched, ...preferred.matched],
     missingSkills: [...required.missing, ...preferred.missing],
     advantageSkills,
+    evidenceReport,
+    recommendation,
   }
 }
 
@@ -2680,6 +2759,9 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         advantage_skills: scored.advantageSkills,
         status: 'succeeded',
         error_message: null,
+        evidence_report: scored.evidenceReport,
+        interview_recommendation: scored.recommendation,
+        eligibility_status: 'pass',
         recommendation_id: null,
         learning_path_id: null,
         created_at: timestamp,

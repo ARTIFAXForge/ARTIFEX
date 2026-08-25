@@ -151,12 +151,19 @@ class MatchResult(WorkspaceScoped, Base):
         String(20), nullable=False, default=MatchStatus.PENDING.value
     )
     overall_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
-    dimension_scores: Mapped[dict[str, float] | None] = mapped_column(JSONB, nullable=True)
+    dimension_scores: Mapped[dict[str, float] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     matched_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     missing_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     advantage_skills: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     project_experience: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     domain_experience: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
+    interview_recommendation: Mapped[str | None] = mapped_column(String(50))
+    eligibility_status: Mapped[str | None] = mapped_column(String(20))
+    evidence_report: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    candidate_evidence_run_id: Mapped[str | None] = mapped_column(String(64))
+    job_profile_run_id: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -184,7 +191,9 @@ class Recommendation(WorkspaceScoped, Base):
 
     recommendation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     match_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+        String(64),
+        ForeignKey("match_results.match_id", ondelete="CASCADE"),
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -220,7 +229,9 @@ class RecommendationItem(WorkspaceScoped, Base):
     recommendation_item_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     recommendation_id: Mapped[str] = mapped_column(String(64), nullable=False)
     match_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+        String(64),
+        ForeignKey("match_results.match_id", ondelete="CASCADE"),
+        nullable=False,
     )
     skill_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("skills.skill_id", ondelete="SET NULL"), nullable=True
@@ -229,7 +240,9 @@ class RecommendationItem(WorkspaceScoped, Base):
     priority: Mapped[str] = mapped_column(String(20), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    suggested_actions: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    suggested_actions: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
     score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
@@ -258,9 +271,13 @@ class LearningPath(WorkspaceScoped, Base):
 
     learning_path_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     match_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+        String(64),
+        ForeignKey("match_results.match_id", ondelete="CASCADE"),
+        nullable=False,
     )
-    requested_time_budget_weeks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_time_budget_weeks: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
     total_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
     weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -297,11 +314,15 @@ class LearningPathStep(WorkspaceScoped, Base):
     learning_path_step_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     learning_path_id: Mapped[str] = mapped_column(String(64), nullable=False)
     match_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("match_results.match_id", ondelete="CASCADE"), nullable=False
+        String(64),
+        ForeignKey("match_results.match_id", ondelete="CASCADE"),
+        nullable=False,
     )
     step_order: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
-    target_skills: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    target_skills: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
     estimated_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
     weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     deliverable: Mapped[str] = mapped_column(Text, nullable=False)

@@ -39,12 +39,59 @@ export type CandidateResumeSkill = {
   mapped_job_skills: ResumeJobSkillMapping[]
 }
 
+export type CandidateExperienceEpisode = {
+  episode_id: string
+  episode_key: string
+  episode_type:
+    | 'work'
+    | 'internship'
+    | 'project'
+    | 'research'
+    | 'competition'
+    | 'open_source'
+    | 'freelance'
+    | 'academic_course'
+  title: string
+  organization: string | null
+  role: string | null
+  ownership: string
+  actions: string[]
+  objects: string[]
+  contexts: string[]
+  unknowns: string[]
+  evidence_segment_ids: string[]
+  technology_usage: Array<{
+    technology: string
+    usage_mode: string
+    evidence_segment_ids: string[]
+  }>
+}
+
+export type CandidateCapabilityClaim = {
+  claim_id: string
+  episode_id: string
+  capability: string
+  ownership: string
+  depth: number
+  inference_state: string
+  evidence_segment_ids: string[]
+}
+
+export type CandidateEvidenceProfile = {
+  schema_version: string
+  builder_version: string
+  episodes: CandidateExperienceEpisode[]
+  capability_claims: CandidateCapabilityClaim[]
+  warnings: string[]
+}
+
 export type CandidateProfile = {
   schema_version: string
   education: Array<Record<string, unknown>>
   work_experience_years: number
   work_experiences: Array<Record<string, unknown>>
   project_experiences: Array<Record<string, unknown>>
+  evidence_profile?: CandidateEvidenceProfile | null
   skills: CandidateResumeSkill[]
   overall_confidence: number
   warnings: string[]
@@ -153,6 +200,85 @@ export type AdvantageSkill = {
   reason: string
 }
 
+export type RequirementVerdict =
+  | 'direct'
+  | 'equivalent'
+  | 'transferable'
+  | 'potential'
+  | 'mention_only'
+  | 'no_evidence'
+  | 'contradicted'
+
+export type InterviewRecommendation =
+  | 'strong_interview_recommendation'
+  | 'interview_recommendation'
+  | 'conditional_review'
+  | 'insufficient_evidence'
+  | 'not_recommended'
+  | 'ineligible'
+
+export type RequirementAssessment = {
+  requirement_id: string
+  category:
+    | 'mission'
+    | 'responsibility'
+    | 'scenario'
+    | 'capability'
+    | 'skill'
+    | 'eligibility'
+  necessity: 'hard_gate' | 'core' | 'required' | 'preferred' | 'informational'
+  statement: string
+  verdict: RequirementVerdict
+  confidence: number
+  evidence_segment_ids: string[]
+  episode_ids: string[]
+  claim_ids: string[]
+  proven_facts: string[]
+  transfer_reason: string | null
+  unknowns: string[]
+  missing_aspects: string[]
+  interview_questions: string[]
+  advocate_findings: string[]
+  skeptic_concerns: string[]
+}
+
+export type EvidenceMatchReport = {
+  algorithm_version: string
+  prompt_version: string | null
+  evaluator: string
+  model_name: string | null
+  job_profile: {
+    builder_version: string
+    job_profile_run_id: string
+    job_id: string
+    job_version_id: string
+    job_title: string
+    mission: string | null
+    core_responsibilities: string[]
+    application_scenarios: string[]
+    requirements: Array<{
+      requirement_id: string
+      category: RequirementAssessment['category']
+      necessity: RequirementAssessment['necessity']
+      priority: number
+      statement: string
+      canonical_skill_id: string | null
+      canonical_skill_name: string | null
+      job_evidence_ids: string[]
+      mechanisms: string[]
+    }>
+  }
+  recommendation: InterviewRecommendation
+  eligibility: 'pass' | 'fail' | 'unknown'
+  assessments: RequirementAssessment[]
+  strongest_episode_ids: string[]
+  critical_gaps: string[]
+  unknowns: string[]
+  interview_questions: string[]
+  decision_reasons: string[]
+  warnings: string[]
+}
+
 export type MatchDetail = {
   match_id: string
   target_job_id: string
@@ -168,6 +294,9 @@ export type MatchDetail = {
   error_message: string | null
   created_at: string
   updated_at: string
+  evidence_report?: EvidenceMatchReport | null
+  interview_recommendation?: InterviewRecommendation | null
+  eligibility_status?: 'pass' | 'fail' | 'unknown' | null
 }
 
 export type MatchListItem = {
