@@ -22,6 +22,7 @@ from artifex.models.matching import (
     SkillMatchType,
 )
 from artifex.models.matching_evidence import EligibilityVerdict, InterviewRecommendation
+from artifex.recommendation.planning_engine import GrowthDimension, LearningPhaseType
 
 
 class _StrictResponseModel(BaseModel):
@@ -159,6 +160,12 @@ class RecommendationItem(_StrictResponseModel):
     reason: str
     evidence_ids: list[str]
     suggested_actions: list[str]
+    dimension: GrowthDimension = GrowthDimension.TECHNICAL_FOUNDATION
+    current_state: str = ""
+    target_state: str = ""
+    success_criteria: list[str] = Field(default_factory=list)
+    estimated_hours: int | None = Field(default=None, ge=1, le=240)
+    related_requirement_ids: list[str] = Field(default_factory=list)
 
 
 class Recommendation(_StrictResponseModel):
@@ -169,6 +176,14 @@ class Recommendation(_StrictResponseModel):
     summary: str
     items: list[RecommendationItem]
     created_at: datetime
+    target_job_title: str | None = None
+    positioning_summary: str = ""
+    strengths: list[str] = Field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
+    interview_focus: list[str] = Field(default_factory=list)
+    generator: Literal["structured_llm", "evidence_fallback"] = "evidence_fallback"
+    model_name: str | None = None
+    generation_warning: str | None = None
 
 
 class RecommendationResponse(BaseModel):
@@ -192,6 +207,15 @@ class LearningPathStep(_StrictResponseModel):
     weekly_hours: int = Field(ge=1, le=60)
     deliverable: str
     resources: list[str]
+    phase_type: LearningPhaseType = LearningPhaseType.PRACTICE
+    objective: str = ""
+    learning_tasks: list[str] = Field(default_factory=list)
+    practice_tasks: list[str] = Field(default_factory=list)
+    checkpoints: list[str] = Field(default_factory=list)
+    evidence_to_collect: list[str] = Field(default_factory=list)
+    related_requirement_ids: list[str] = Field(default_factory=list)
+    start_week: int = Field(default=1, ge=1)
+    end_week: int = Field(default=1, ge=1)
 
 
 class LearningPath(_StrictResponseModel):
@@ -205,6 +229,15 @@ class LearningPath(_StrictResponseModel):
     expected_duration: str
     steps: list[LearningPathStep]
     created_at: datetime
+    target_job_title: str | None = None
+    summary: str = ""
+    starting_point: str = ""
+    target_outcome: str = ""
+    strengths_to_leverage: list[str] = Field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
+    generator: Literal["structured_llm", "evidence_fallback"] = "evidence_fallback"
+    model_name: str | None = None
+    generation_warning: str | None = None
 
 
 class LearningPathResponse(BaseModel):

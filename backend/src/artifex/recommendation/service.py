@@ -3,15 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
+from artifex.identity.types import WorkspaceContext
 from artifex.matching.service import (
     GetMatchDetailQuery,
+    MatchDetailResult,
     MatchNotFoundError,
     MatchingService,
-    MissingSkillDetail,
 )
-from artifex.identity.types import WorkspaceContext
 from artifex.models.matching import (
     LearningPath,
     LearningPathProgressEvent,
@@ -21,9 +22,16 @@ from artifex.models.matching import (
     MatchStatus,
     Recommendation,
     RecommendationItem,
-    RecommendationPriority,
 )
-from artifex.storage.postgres.matching import MatchingRepository
+from artifex.recommendation.planning_engine import (
+    CareerGrowthPlanningEngine,
+    LearningPhaseDraft,
+)
+from artifex.storage.postgres.matching import (
+    LearningPathRow,
+    MatchingRepository,
+    RecommendationRow,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +43,12 @@ class RecommendationItemResult:
     reason: str
     evidence_ids: list[str]
     suggested_actions: list[str]
+    dimension: str = "technical_foundation"
+    current_state: str = ""
+    target_state: str = ""
+    success_criteria: list[str] = field(default_factory=list)
+    estimated_hours: int | None = None
+    related_requirement_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +60,14 @@ class RecommendationResult:
     summary: str
     items: list[RecommendationItemResult]
     created_at: datetime
+    target_job_title: str | None = None
+    positioning_summary: str = ""
+    strengths: list[str] = field(default_factory=list)
+    risk_flags: list[str] = field(default_factory=list)
+    interview_focus: list[str] = field(default_factory=list)
+    generator: str = "evidence_fallback"
+    model_name: str | None = None
+    generation_warning: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +79,15 @@ class LearningPathStepResult:
     weekly_hours: int
     deliverable: str
     resources: list[str] = field(default_factory=list)
+    phase_type: str = "practice"
+    objective: str = ""
+    learning_tasks: list[str] = field(default_factory=list)
+    practice_tasks: list[str] = field(default_factory=list)
+    checkpoints: list[str] = field(default_factory=list)
+    evidence_to_collect: list[str] = field(default_factory=list)
+    related_requirement_ids: list[str] = field(default_factory=list)
+    start_week: int = 1
+    end_week: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +102,15 @@ class LearningPathResult:
     expected_duration: str
     steps: list[LearningPathStepResult]
     created_at: datetime
+    target_job_title: str | None = None
+    summary: str = ""
+    starting_point: str = ""
+    target_outcome: str = ""
+    strengths_to_leverage: list[str] = field(default_factory=list)
+    risk_flags: list[str] = field(default_factory=list)
+    generator: str = "evidence_fallback"
+    model_name: str | None = None
+    generation_warning: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +184,12 @@ class GetRecommendationQuery:
 
 
 @dataclass(frozen=True, slots=True)
+class GetLatestRecommendationQuery:
+    workspace: WorkspaceContext
+    match_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class GetLearningPathQuery:
     workspace: WorkspaceContext
     learning_path_id: str
@@ -165,6 +211,12 @@ class CreateLearningPathProgressEventCommand:
 class GetLearningPathProgressQuery:
     workspace: WorkspaceContext
     learning_path_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class GetLatestLearningPathQuery:
+    workspace: WorkspaceContext
+    match_id: str
 
 
 class TargetJobMismatchError(ValueError):
@@ -192,93 +244,150 @@ class AssessmentMatchInvalidError(ValueError):
     pass
 
 
+def _metadata_strings(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _target_job_title(match: MatchDetailResult) -> str | None:
+    report = match.evidence_report or {}
+    profile = report.get("job_profile")
+    if isinstance(profile, dict) and isinstance(profile.get("job_title"), str):
+        return profile["job_title"]
+    return None
+
+
 class RecommendationService:
     def __init__(
         self,
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
+        planning_engine: CareerGrowthPlanningEngine | None = None,
     ) -> None:
         self._matching_repository = matching_repository
         self._matching_service = matching_service
+        self._planning_engine = planning_engine or CareerGrowthPlanningEngine()
 
     async def create_recommendations(
         self, command: CreateRecommendationCommand
     ) -> RecommendationResult:
-        match_result = await self._matching_service.get_match_detail(
-            GetMatchDetailQuery(workspace=command.workspace, match_id=command.match_id)
+        match = await self._require_succeeded_match(command.workspace, command.match_id)
+        self._validate_target_job(command.target_job_id, match.target_job_id)
+        generated = await self._planning_engine.create_recommendation(
+            match, max_items=command.max_items
         )
-        if match_result is None or match_result.status != MatchStatus.SUCCEEDED.value:
-            raise MatchNotFoundError(command.match_id)
-        self._validate_target_job(command.target_job_id, match_result.target_job_id)
 
         recommendation_id = f"rec_{uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
+        skills = {
+            item.skill_name: item
+            for item in [*match.missing_skills, *match.matched_skills]
+        }
+        assessments = {
+            item["requirement_id"]: item
+            for item in (match.evidence_report or {}).get("assessments", [])
+            if isinstance(item, dict) and isinstance(item.get("requirement_id"), str)
+        }
         items: list[RecommendationItemResult] = []
         db_items: list[RecommendationItem] = []
 
-        missing_skills_sorted = sorted(
-            match_result.missing_skills,
-            key=lambda s: s.importance,
-            reverse=True,
-        )
-
-        max_items = min(command.max_items, len(missing_skills_sorted))
-        for idx, missing_skill in enumerate(missing_skills_sorted[:max_items]):
+        for index, draft in enumerate(generated.draft.items[: command.max_items]):
+            skill = skills.get(draft.skill_name) if draft.skill_name else None
             item_id = f"rec_item_{uuid4().hex[:10]}"
-            priority = self._get_priority(missing_skill.importance)
-            suggested_actions = self._generate_actions(missing_skill)
-
+            evidence_ids = list(
+                dict.fromkeys(
+                    evidence_id
+                    for requirement_id in draft.requirement_ids
+                    for evidence_id in assessments.get(requirement_id, {}).get(
+                        "evidence_segment_ids", []
+                    )
+                    if isinstance(evidence_id, str)
+                )
+            )
+            details: dict[str, Any] = {
+                "dimension": draft.dimension.value,
+                "current_state": draft.current_state,
+                "target_state": draft.target_state,
+                "success_criteria": list(draft.success_criteria),
+                "estimated_hours": draft.estimated_hours,
+                "related_requirement_ids": list(draft.requirement_ids),
+            }
             items.append(
                 RecommendationItemResult(
                     item_id=item_id,
-                    skill_id=missing_skill.skill_id,
-                    title=f"补齐{missing_skill.skill_name}能力",
-                    priority=priority,
-                    reason=missing_skill.reason,
-                    evidence_ids=[],
-                    suggested_actions=suggested_actions,
+                    skill_id=skill.skill_id if skill is not None else None,
+                    title=draft.title,
+                    priority=draft.priority,
+                    reason=draft.reason,
+                    evidence_ids=evidence_ids,
+                    suggested_actions=list(draft.suggested_actions),
+                    **details,
                 )
             )
-
+            importance = (
+                float(getattr(skill, "importance", 0.0))
+                if skill is not None
+                else {"high": 0.9, "medium": 0.6, "low": 0.3}[draft.priority]
+            )
             db_items.append(
                 RecommendationItem(
                     workspace_id=command.workspace.workspace_id,
                     recommendation_item_id=item_id,
                     recommendation_id=recommendation_id,
                     match_id=command.match_id,
-                    skill_id=missing_skill.skill_id,
-                    title=f"补齐{missing_skill.skill_name}能力",
-                    priority=priority,
-                    reason=missing_skill.reason,
-                    evidence_ids=[],
-                    suggested_actions=suggested_actions,
-                    score=Decimal(str(missing_skill.importance)),
-                    sort_order=idx,
+                    skill_id=skill.skill_id if skill is not None else None,
+                    title=draft.title,
+                    priority=draft.priority,
+                    reason=draft.reason,
+                    evidence_ids=evidence_ids,
+                    suggested_actions=list(draft.suggested_actions),
+                    planning_details=details,
+                    score=Decimal(str(importance)),
+                    sort_order=index,
                 )
             )
 
+        metadata: dict[str, Any] = {
+            "target_job_title": _target_job_title(match),
+            "summary": generated.draft.summary,
+            "positioning_summary": generated.draft.positioning_summary,
+            "strengths": list(generated.draft.strengths),
+            "risk_flags": list(generated.draft.risk_flags),
+            "interview_focus": list(generated.draft.interview_focus),
+            "generator": generated.generator,
+            "model_name": generated.model_name,
+            "prompt_version": generated.prompt_version,
+            "generation_warning": generated.warning,
+        }
         self._matching_repository.add_recommendation(
             Recommendation(
                 workspace_id=command.workspace.workspace_id,
                 recommendation_id=recommendation_id,
                 match_id=command.match_id,
+                planning_metadata=metadata,
                 created_at=now,
             )
         )
         self._matching_repository.add_recommendation_items(db_items)
         await self._matching_repository.flush()
 
-        high_count = sum(1 for i in items if i.priority == "high")
-        summary = f"根据匹配分析，您与岗位匹配度为{match_result.overall_score:.0%}，建议优先补齐{high_count}项核心技能。"
-
         return RecommendationResult(
             recommendation_id=recommendation_id,
             match_id=command.match_id,
-            target_job_id=match_result.target_job_id,
-            overall_score=match_result.overall_score,
-            summary=summary,
+            target_job_id=match.target_job_id,
+            overall_score=match.overall_score,
+            summary=generated.draft.summary,
             items=items,
             created_at=now,
+            target_job_title=_target_job_title(match),
+            positioning_summary=generated.draft.positioning_summary,
+            strengths=list(generated.draft.strengths),
+            risk_flags=list(generated.draft.risk_flags),
+            interview_focus=list(generated.draft.interview_focus),
+            generator=generated.generator,
+            model_name=generated.model_name,
+            generation_warning=generated.warning,
         )
 
     async def get_recommendation(
@@ -290,103 +399,168 @@ class RecommendationService:
         )
         if row is None:
             return None
+        return await self._restore_recommendation(query.workspace, row)
 
-        match_result = await self._matching_service.get_match_detail(
-            GetMatchDetailQuery(workspace=query.workspace, match_id=row.match_id)
+    async def get_latest_recommendation(
+        self, query: GetLatestRecommendationQuery
+    ) -> RecommendationResult | None:
+        row = await self._matching_repository.get_latest_recommendation_by_match(
+            query.match_id,
+            workspace_id=query.workspace.workspace_id,
         )
-        if match_result is None:
+        if row is None:
+            return None
+        return await self._restore_recommendation(query.workspace, row)
+
+    async def _restore_recommendation(
+        self, workspace: WorkspaceContext, row: RecommendationRow
+    ) -> RecommendationResult | None:
+        match = await self._matching_service.get_match_detail(
+            GetMatchDetailQuery(workspace=workspace, match_id=row.match_id)
+        )
+        if match is None:
             return None
 
-        items = [
-            RecommendationItemResult(
-                item_id=item.recommendation_item_id,
-                skill_id=item.skill_id,
-                title=item.title,
-                priority=item.priority,
-                reason=item.reason,
-                evidence_ids=list(item.evidence_ids or []),
-                suggested_actions=list(item.suggested_actions or []),
+        items = []
+        for item in row.items:
+            details = dict(getattr(item, "planning_details", None) or {})
+            items.append(
+                RecommendationItemResult(
+                    item_id=item.recommendation_item_id,
+                    skill_id=item.skill_id,
+                    title=item.title,
+                    priority=item.priority,
+                    reason=item.reason,
+                    evidence_ids=list(item.evidence_ids or []),
+                    suggested_actions=list(item.suggested_actions or []),
+                    dimension=str(details.get("dimension", "technical_foundation")),
+                    current_state=str(details.get("current_state", "")),
+                    target_state=str(details.get("target_state", "")),
+                    success_criteria=_metadata_strings(details.get("success_criteria")),
+                    estimated_hours=details.get("estimated_hours")
+                    if isinstance(details.get("estimated_hours"), int)
+                    else None,
+                    related_requirement_ids=_metadata_strings(
+                        details.get("related_requirement_ids")
+                    ),
+                )
             )
-            for item in row.items
-        ]
 
-        high_count = sum(1 for i in items if i.priority == "high")
-        summary = f"根据匹配分析，您与岗位匹配度为{match_result.overall_score:.0%}，建议优先补齐{high_count}项核心技能。"
-
+        metadata = dict(row.planning_metadata or {})
+        high_count = sum(1 for item in items if item.priority == "high")
+        summary = str(
+            metadata.get("summary")
+            or f"根据匹配分析，岗位证据覆盖为{match.overall_score:.0%}，"
+            f"建议优先处理{high_count}项核心风险。"
+        )
         return RecommendationResult(
             recommendation_id=row.recommendation_id,
             match_id=row.match_id,
-            target_job_id=match_result.target_job_id,
-            overall_score=match_result.overall_score,
+            target_job_id=match.target_job_id,
+            overall_score=match.overall_score,
             summary=summary,
             items=items,
             created_at=row.created_at,
+            target_job_title=str(metadata["target_job_title"])
+            if isinstance(metadata.get("target_job_title"), str)
+            else _target_job_title(match),
+            positioning_summary=str(metadata.get("positioning_summary", "")),
+            strengths=_metadata_strings(metadata.get("strengths")),
+            risk_flags=_metadata_strings(metadata.get("risk_flags")),
+            interview_focus=_metadata_strings(metadata.get("interview_focus")),
+            generator=str(metadata.get("generator", "evidence_fallback")),
+            model_name=metadata.get("model_name")
+            if isinstance(metadata.get("model_name"), str)
+            else None,
+            generation_warning=metadata.get("generation_warning")
+            if isinstance(metadata.get("generation_warning"), str)
+            else None,
         )
 
     async def create_learning_path(
         self, command: CreateLearningPathCommand
     ) -> LearningPathResult:
-        match_result = await self._matching_service.get_match_detail(
-            GetMatchDetailQuery(workspace=command.workspace, match_id=command.match_id)
+        match = await self._require_succeeded_match(command.workspace, command.match_id)
+        self._validate_target_job(command.target_job_id, match.target_job_id)
+        weekly_hours = command.weekly_hours or 10
+        generated = await self._planning_engine.create_learning_plan(
+            match,
+            time_budget_weeks=command.time_budget_weeks,
+            weekly_hours=weekly_hours,
         )
-        if match_result is None or match_result.status != MatchStatus.SUCCEEDED.value:
-            raise MatchNotFoundError(command.match_id)
-        self._validate_target_job(command.target_job_id, match_result.target_job_id)
 
+        phases = generated.draft.phases
+        phase_groups = [
+            (
+                phase.title,
+                list(phase.target_skills),
+                phase.suggested_weeks,
+                phase.deliverable,
+            )
+            for phase in phases
+        ]
+        if command.time_budget_weeks is not None:
+            phase_groups = self._fit_groups_to_budget(
+                phase_groups, command.time_budget_weeks
+            )
+        phases = phases[: len(phase_groups)]
         learning_path_id = f"path_{uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
         steps: list[LearningPathStepResult] = []
         db_steps: list[LearningPathStep] = []
+        start_week = 1
 
-        missing_skills_sorted = sorted(
-            match_result.missing_skills,
-            key=lambda s: s.importance,
-            reverse=True,
-        )
-
-        grouped_skills = self._group_skills_for_path(missing_skills_sorted)
-        weekly_hours = command.weekly_hours or 10
-        if command.time_budget_weeks is not None:
-            grouped_skills = self._fit_groups_to_budget(
-                grouped_skills,
-                command.time_budget_weeks,
-            )
-        total_weeks = sum(group[2] for group in grouped_skills)
-        total_hours = total_weeks * weekly_hours
-
-        for idx, (step_title, skill_names, weeks, deliverable) in enumerate(
-            grouped_skills
-        ):
-            step_order = idx + 1
-            resources = self._generate_resources(skill_names)
+        for index, (phase, group) in enumerate(zip(phases, phase_groups, strict=True)):
+            weeks = group[2]
+            details = self._phase_details(phase)
+            step_order = index + 1
+            end_week = start_week + weeks - 1
             steps.append(
                 LearningPathStepResult(
                     order=step_order,
-                    title=step_title,
-                    target_skills=skill_names,
+                    title=phase.title,
+                    target_skills=list(phase.target_skills),
                     estimated_weeks=weeks,
                     weekly_hours=weekly_hours,
-                    deliverable=deliverable,
-                    resources=resources,
+                    deliverable=phase.deliverable,
+                    resources=list(phase.resources),
+                    **details,
+                    start_week=start_week,
+                    end_week=end_week,
                 )
             )
-            step_id = f"step_{uuid4().hex[:10]}"
             db_steps.append(
                 LearningPathStep(
                     workspace_id=command.workspace.workspace_id,
-                    learning_path_step_id=step_id,
+                    learning_path_step_id=f"step_{uuid4().hex[:10]}",
                     learning_path_id=learning_path_id,
                     match_id=command.match_id,
                     step_order=step_order,
-                    title=step_title,
-                    target_skills=skill_names,
+                    title=phase.title,
+                    target_skills=list(phase.target_skills),
                     estimated_weeks=weeks,
                     weekly_hours=weekly_hours,
-                    deliverable=deliverable,
-                    resources=resources,
+                    deliverable=phase.deliverable,
+                    resources=list(phase.resources),
+                    planning_details=details,
                 )
             )
+            start_week = end_week + 1
 
+        total_weeks = sum(item.estimated_weeks for item in steps)
+        total_hours = total_weeks * weekly_hours
+        metadata: dict[str, Any] = {
+            "target_job_title": _target_job_title(match),
+            "summary": generated.draft.summary,
+            "starting_point": generated.draft.starting_point,
+            "target_outcome": generated.draft.target_outcome,
+            "strengths_to_leverage": list(generated.draft.strengths_to_leverage),
+            "risk_flags": list(generated.draft.risk_flags),
+            "generator": generated.generator,
+            "model_name": generated.model_name,
+            "prompt_version": generated.prompt_version,
+            "generation_warning": generated.warning,
+        }
         self._matching_repository.add_learning_path(
             LearningPath(
                 workspace_id=command.workspace.workspace_id,
@@ -395,6 +569,7 @@ class RecommendationService:
                 requested_time_budget_weeks=command.time_budget_weeks,
                 total_weeks=total_weeks,
                 weekly_hours=weekly_hours,
+                planning_metadata=metadata,
                 created_at=now,
             )
         )
@@ -404,7 +579,7 @@ class RecommendationService:
         return LearningPathResult(
             learning_path_id=learning_path_id,
             match_id=command.match_id,
-            target_job_id=match_result.target_job_id,
+            target_job_id=match.target_job_id,
             requested_time_budget_weeks=command.time_budget_weeks,
             weekly_hours=weekly_hours,
             total_weeks=total_weeks,
@@ -412,6 +587,15 @@ class RecommendationService:
             expected_duration=f"约{total_weeks}周（每周{weekly_hours}小时）",
             steps=steps,
             created_at=now,
+            target_job_title=_target_job_title(match),
+            summary=generated.draft.summary,
+            starting_point=generated.draft.starting_point,
+            target_outcome=generated.draft.target_outcome,
+            strengths_to_leverage=list(generated.draft.strengths_to_leverage),
+            risk_flags=list(generated.draft.risk_flags),
+            generator=generated.generator,
+            model_name=generated.model_name,
+            generation_warning=generated.warning,
         )
 
     async def get_learning_path(
@@ -423,41 +607,90 @@ class RecommendationService:
         )
         if row is None:
             return None
+        return await self._restore_learning_path(query.workspace, row)
 
-        match_result = await self._matching_service.get_match_detail(
-            GetMatchDetailQuery(workspace=query.workspace, match_id=row.match_id)
+    async def get_latest_learning_path(
+        self, query: GetLatestLearningPathQuery
+    ) -> LearningPathResult | None:
+        row = await self._matching_repository.get_latest_learning_path_by_match(
+            query.match_id,
+            workspace_id=query.workspace.workspace_id,
         )
-        if match_result is None:
+        if row is None:
+            return None
+        return await self._restore_learning_path(query.workspace, row)
+
+    async def _restore_learning_path(
+        self, workspace: WorkspaceContext, row: LearningPathRow
+    ) -> LearningPathResult | None:
+        match = await self._matching_service.get_match_detail(
+            GetMatchDetailQuery(workspace=workspace, match_id=row.match_id)
+        )
+        if match is None:
             return None
 
-        steps = [
-            LearningPathStepResult(
-                order=step.step_order,
-                title=step.title,
-                target_skills=list(step.target_skills or []),
-                estimated_weeks=step.estimated_weeks,
-                weekly_hours=step.weekly_hours,
-                deliverable=step.deliverable,
-                resources=list(step.resources or []),
+        steps: list[LearningPathStepResult] = []
+        start_week = 1
+        for step in row.steps:
+            details = dict(getattr(step, "planning_details", None) or {})
+            end_week = start_week + step.estimated_weeks - 1
+            steps.append(
+                LearningPathStepResult(
+                    order=step.step_order,
+                    title=step.title,
+                    target_skills=list(step.target_skills or []),
+                    estimated_weeks=step.estimated_weeks,
+                    weekly_hours=step.weekly_hours,
+                    deliverable=step.deliverable,
+                    resources=list(step.resources or []),
+                    phase_type=str(details.get("phase_type", "practice")),
+                    objective=str(details.get("objective", "")),
+                    learning_tasks=_metadata_strings(details.get("learning_tasks")),
+                    practice_tasks=_metadata_strings(details.get("practice_tasks")),
+                    checkpoints=_metadata_strings(details.get("checkpoints")),
+                    evidence_to_collect=_metadata_strings(
+                        details.get("evidence_to_collect")
+                    ),
+                    related_requirement_ids=_metadata_strings(
+                        details.get("related_requirement_ids")
+                    ),
+                    start_week=start_week,
+                    end_week=end_week,
+                )
             )
-            for step in row.steps
-        ]
+            start_week = end_week + 1
 
+        metadata = dict(row.planning_metadata or {})
         total_weeks = row.total_weeks
         weekly_hours = row.weekly_hours
-        total_hours = total_weeks * weekly_hours
-
         return LearningPathResult(
             learning_path_id=row.learning_path_id,
             match_id=row.match_id,
-            target_job_id=match_result.target_job_id,
+            target_job_id=match.target_job_id,
             requested_time_budget_weeks=row.requested_time_budget_weeks,
             weekly_hours=weekly_hours,
             total_weeks=total_weeks,
-            total_hours=total_hours,
+            total_hours=total_weeks * weekly_hours,
             expected_duration=f"约{total_weeks}周（每周{weekly_hours}小时）",
             steps=steps,
             created_at=row.created_at,
+            target_job_title=str(metadata["target_job_title"])
+            if isinstance(metadata.get("target_job_title"), str)
+            else _target_job_title(match),
+            summary=str(metadata.get("summary", "")),
+            starting_point=str(metadata.get("starting_point", "")),
+            target_outcome=str(metadata.get("target_outcome", "")),
+            strengths_to_leverage=_metadata_strings(
+                metadata.get("strengths_to_leverage")
+            ),
+            risk_flags=_metadata_strings(metadata.get("risk_flags")),
+            generator=str(metadata.get("generator", "evidence_fallback")),
+            model_name=metadata.get("model_name")
+            if isinstance(metadata.get("model_name"), str)
+            else None,
+            generation_warning=metadata.get("generation_warning")
+            if isinstance(metadata.get("generation_warning"), str)
+            else None,
         )
 
     async def create_learning_path_progress_event(
@@ -655,6 +888,28 @@ class RecommendationService:
             updated_at=updated_at,
         )
 
+    async def _require_succeeded_match(
+        self, workspace: WorkspaceContext, match_id: str
+    ) -> MatchDetailResult:
+        match = await self._matching_service.get_match_detail(
+            GetMatchDetailQuery(workspace=workspace, match_id=match_id)
+        )
+        if match is None or match.status != MatchStatus.SUCCEEDED.value:
+            raise MatchNotFoundError(match_id)
+        return match
+
+    @staticmethod
+    def _phase_details(phase: LearningPhaseDraft) -> dict[str, Any]:
+        return {
+            "phase_type": phase.phase_type.value,
+            "objective": phase.objective,
+            "learning_tasks": list(phase.learning_tasks),
+            "practice_tasks": list(phase.practice_tasks),
+            "checkpoints": list(phase.checkpoints),
+            "evidence_to_collect": list(phase.evidence_to_collect),
+            "related_requirement_ids": list(phase.requirement_ids),
+        }
+
     @staticmethod
     def _validate_target_job(
         requested_job_id: str | None,
@@ -662,31 +917,6 @@ class RecommendationService:
     ) -> None:
         if requested_job_id is not None and requested_job_id != actual_job_id:
             raise TargetJobMismatchError(requested_job_id, actual_job_id)
-
-    @staticmethod
-    def _get_priority(importance: float) -> str:
-        if importance >= 0.7:
-            return RecommendationPriority.HIGH.value
-        elif importance >= 0.4:
-            return RecommendationPriority.MEDIUM.value
-        else:
-            return RecommendationPriority.LOW.value
-
-    @staticmethod
-    def _generate_actions(skill: MissingSkillDetail) -> list[str]:
-        skill_name = skill.skill_name
-        return [
-            f"学习{skill_name}基础理论和核心概念",
-            f"完成一个{skill_name}相关的实践项目",
-            f"阅读{skill_name}官方文档和最佳实践",
-        ]
-
-    @staticmethod
-    def _generate_resources(skill_names: list[str]) -> list[str]:
-        return [f"{name}官方文档" for name in skill_names[:2]] + [
-            "在线课程平台",
-            "技术社区博客",
-        ]
 
     @staticmethod
     def _fit_groups_to_budget(
@@ -720,75 +950,14 @@ class RecommendationService:
             for index, (title, skills, _, deliverable) in enumerate(selected)
         ]
 
-    @staticmethod
-    def _group_skills_for_path(
-        missing_skills: list[MissingSkillDetail],
-    ) -> list[tuple[str, list[str], int, str]]:
-        if not missing_skills:
-            return [
-                (
-                    "巩固现有技能",
-                    ["项目实践"],
-                    2,
-                    "完成一个综合技能展示项目",
-                )
-            ]
-
-        groups: list[tuple[str, list[str], int, str]] = []
-        high_importance = [s for s in missing_skills if s.importance >= 0.7]
-        medium_importance = [s for s in missing_skills if 0.4 <= s.importance < 0.7]
-        low_importance = [s for s in missing_skills if s.importance < 0.4]
-
-        if high_importance:
-            skill_names = [s.skill_name for s in high_importance[:3]]
-            groups.append(
-                (
-                    f"掌握核心技能：{'、'.join(skill_names)}",
-                    skill_names,
-                    3,
-                    f"完成一个涉及{'、'.join(skill_names)}的综合Demo",
-                )
-            )
-
-        if medium_importance:
-            skill_names = [s.skill_name for s in medium_importance[:3]]
-            groups.append(
-                (
-                    f"提升重要技能：{'、'.join(skill_names)}",
-                    skill_names,
-                    2,
-                    f"在项目中应用{'、'.join(skill_names)}",
-                )
-            )
-
-        if low_importance:
-            skill_names = [s.skill_name for s in low_importance[:3]]
-            groups.append(
-                (
-                    f"拓展辅助技能：{'、'.join(skill_names)}",
-                    skill_names,
-                    2,
-                    f"了解{'、'.join(skill_names)}的基本使用",
-                )
-            )
-
-        groups.append(
-            (
-                "综合项目实战",
-                ["项目整合", "问题解决"],
-                3,
-                "完成一个符合目标岗位要求的完整项目",
-            )
-        )
-
-        return groups
-
 
 __all__ = [
     "AssessmentMatchInvalidError",
     "CreateLearningPathCommand",
     "CreateLearningPathProgressEventCommand",
     "CreateRecommendationCommand",
+    "GetLatestLearningPathQuery",
+    "GetLatestRecommendationQuery",
     "GetLearningPathQuery",
     "GetLearningPathProgressQuery",
     "GetRecommendationQuery",

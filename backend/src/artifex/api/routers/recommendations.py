@@ -31,6 +31,8 @@ from artifex.recommendation import (
     CreateLearningPathCommand,
     CreateLearningPathProgressEventCommand,
     CreateRecommendationCommand,
+    GetLatestLearningPathQuery,
+    GetLatestRecommendationQuery,
     GetLearningPathQuery,
     GetLearningPathProgressQuery,
     GetRecommendationQuery,
@@ -72,10 +74,24 @@ def _to_recommendation(result: RecommendationResult) -> Recommendation:
                 reason=item.reason,
                 evidence_ids=item.evidence_ids,
                 suggested_actions=item.suggested_actions,
+                dimension=item.dimension,
+                current_state=item.current_state,
+                target_state=item.target_state,
+                success_criteria=item.success_criteria,
+                estimated_hours=item.estimated_hours,
+                related_requirement_ids=item.related_requirement_ids,
             )
             for item in result.items
         ],
         created_at=result.created_at,
+        target_job_title=result.target_job_title,
+        positioning_summary=result.positioning_summary,
+        strengths=result.strengths,
+        risk_flags=result.risk_flags,
+        interview_focus=result.interview_focus,
+        generator=result.generator,
+        model_name=result.model_name,
+        generation_warning=result.generation_warning,
     )
 
 
@@ -98,10 +114,28 @@ def _to_learning_path(result: LearningPathResult) -> LearningPath:
                 weekly_hours=step.weekly_hours,
                 deliverable=step.deliverable,
                 resources=step.resources,
+                phase_type=step.phase_type,
+                objective=step.objective,
+                learning_tasks=step.learning_tasks,
+                practice_tasks=step.practice_tasks,
+                checkpoints=step.checkpoints,
+                evidence_to_collect=step.evidence_to_collect,
+                related_requirement_ids=step.related_requirement_ids,
+                start_week=step.start_week,
+                end_week=step.end_week,
             )
             for step in result.steps
         ],
         created_at=result.created_at,
+        target_job_title=result.target_job_title,
+        summary=result.summary,
+        starting_point=result.starting_point,
+        target_outcome=result.target_outcome,
+        strengths_to_leverage=result.strengths_to_leverage,
+        risk_flags=result.risk_flags,
+        generator=result.generator,
+        model_name=result.model_name,
+        generation_warning=result.generation_warning,
     )
 
 
@@ -236,6 +270,38 @@ async def get_recommendation(
     return api_success(_to_recommendation(result).model_dump(mode="json"))
 
 
+@router.get(
+    "/matches/{match_id}/recommendation",
+    operation_id="getLatestMatchRecommendation",
+    response_model=RecommendationResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "当前匹配尚未生成改进建议",
+        },
+    },
+)
+@require_workspace(Permission.ANALYSIS_RUN)
+async def get_latest_match_recommendation(
+    request: Request,
+    match_id: str,
+    service: FromDishka[RecommendationService],
+) -> Any:
+    result = await service.get_latest_recommendation(
+        GetLatestRecommendationQuery(
+            workspace=request.state.workspace_context,
+            match_id=match_id,
+        )
+    )
+    if result is None:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("RECOMMENDATION_NOT_FOUND", "当前匹配尚未生成改进建议"),
+        )
+    return api_success(_to_recommendation(result).model_dump(mode="json"))
+
+
 @router.post(
     "/learning-paths",
     operation_id="createLearningPath",
@@ -310,6 +376,38 @@ async def get_learning_path(
             content=api_error("LEARNING_PATH_NOT_FOUND", "学习路径不存在"),
         )
 
+    return api_success(_to_learning_path(result).model_dump(mode="json"))
+
+
+@router.get(
+    "/matches/{match_id}/learning-path",
+    operation_id="getLatestMatchLearningPath",
+    response_model=LearningPathResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "当前匹配尚未生成学习路径",
+        },
+    },
+)
+@require_workspace(Permission.ANALYSIS_RUN)
+async def get_latest_match_learning_path(
+    request: Request,
+    match_id: str,
+    service: FromDishka[RecommendationService],
+) -> Any:
+    result = await service.get_latest_learning_path(
+        GetLatestLearningPathQuery(
+            workspace=request.state.workspace_context,
+            match_id=match_id,
+        )
+    )
+    if result is None:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("LEARNING_PATH_NOT_FOUND", "当前匹配尚未生成学习路径"),
+        )
     return api_success(_to_learning_path(result).model_dump(mode="json"))
 
 
@@ -412,6 +510,8 @@ __all__ = [
     "create_recommendation",
     "get_learning_path",
     "get_learning_path_progress",
+    "get_latest_match_learning_path",
+    "get_latest_match_recommendation",
     "get_recommendation",
     "router",
 ]

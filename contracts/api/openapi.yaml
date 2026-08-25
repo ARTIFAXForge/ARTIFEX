@@ -3908,6 +3908,29 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /matches/{match_id}/recommendation:
+    get:
+      tags: [recommendations]
+      summary: 查询匹配记录最近一次生成的改进建议
+      operationId: getLatestMatchRecommendation
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 最近一次生成的改进建议
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /recommendations/{recommendation_id}:
     get:
       tags: [recommendations]
@@ -3983,6 +4006,29 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/learning-path.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /matches/{match_id}/learning-path:
+    get:
+      tags: [recommendations]
+      summary: 查询匹配记录最近一次生成的学习路径
+      operationId: getLatestMatchLearningPath
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 最近一次生成的学习路径
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningPathResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -10845,6 +10891,20 @@ components:
       type: string
       enum: [high, medium, low]
 
+    GrowthDimension:
+      type: string
+      enum:
+        - technical_foundation
+        - hands_on_delivery
+        - domain_context
+        - evidence_strength
+        - interview_readiness
+        - career_positioning
+
+    LearningPhaseType:
+      type: string
+      enum: [foundation, practice, integration, validation, presentation]
+
     DimensionScores:
       type: object
       additionalProperties: false
@@ -11250,6 +11310,24 @@ components:
           type: array
           items:
             type: string
+        dimension:
+          $ref: "#/components/schemas/GrowthDimension"
+        current_state:
+          type: string
+        target_state:
+          type: string
+        success_criteria:
+          type: array
+          items:
+            type: string
+        estimated_hours:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 240
+        related_requirement_ids:
+          type: array
+          items:
+            type: string
 
     Recommendation:
       type: object
@@ -11275,6 +11353,29 @@ components:
         created_at:
           type: string
           format: date-time
+        target_job_title:
+          type: [string, "null"]
+        positioning_summary:
+          type: string
+        strengths:
+          type: array
+          items:
+            type: string
+        risk_flags:
+          type: array
+          items:
+            type: string
+        interview_focus:
+          type: array
+          items:
+            type: string
+        generator:
+          type: string
+          enum: [structured_llm, evidence_fallback]
+        model_name:
+          type: [string, "null"]
+        generation_warning:
+          type: [string, "null"]
 
     LearningPathStep:
       type: object
@@ -11303,6 +11404,36 @@ components:
           type: array
           items:
             type: string
+        phase_type:
+          $ref: "#/components/schemas/LearningPhaseType"
+        objective:
+          type: string
+        learning_tasks:
+          type: array
+          items:
+            type: string
+        practice_tasks:
+          type: array
+          items:
+            type: string
+        checkpoints:
+          type: array
+          items:
+            type: string
+        evidence_to_collect:
+          type: array
+          items:
+            type: string
+        related_requirement_ids:
+          type: array
+          items:
+            type: string
+        start_week:
+          type: integer
+          minimum: 1
+        end_week:
+          type: integer
+          minimum: 1
 
     LearningPath:
       type: object
@@ -11338,6 +11469,29 @@ components:
         created_at:
           type: string
           format: date-time
+        target_job_title:
+          type: [string, "null"]
+        summary:
+          type: string
+        starting_point:
+          type: string
+        target_outcome:
+          type: string
+        strengths_to_leverage:
+          type: array
+          items:
+            type: string
+        risk_flags:
+          type: array
+          items:
+            type: string
+        generator:
+          type: string
+          enum: [structured_llm, evidence_fallback]
+        model_name:
+          type: [string, "null"]
+        generation_warning:
+          type: [string, "null"]
 
     LearningPathProgressEvent:
       type: object

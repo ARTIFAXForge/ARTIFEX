@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
-import { ApiRequestError } from '../../api/client.ts'
 import {
   archiveMatch,
   archiveResume,
   createMatch,
   getMatches,
+  getMatchLearningPath,
   getMatchRecommendation,
   getPublishedJobs,
   getResumes,
@@ -216,14 +216,24 @@ describe('candidate workflow API', () => {
     ])
   })
 
-  it('does not invent a recommendation history route when the id is unknown', async () => {
-    await assert.rejects(
-      getMatchRecommendation('match_without_local_artifact'),
-      (error: unknown) => {
-        assert.ok(error instanceof ApiRequestError)
-        assert.equal(error.code, 'RECOMMENDATION_ID_NOT_REMEMBERED')
-        return true
-      },
-    )
+  it('restores the latest development artifacts from workspace-scoped match routes', async () => {
+    const requests: string[] = []
+    globalThis.fetch = (async (input) => {
+      const url = String(input)
+      requests.push(url)
+      return responseEnvelope(
+        url.endsWith('/recommendation')
+          ? { recommendation_id: 'rec_latest', match_id: 'match/01' }
+          : { learning_path_id: 'path_latest', match_id: 'match/01' },
+      )
+    }) as typeof fetch
+
+    await getMatchRecommendation('match/01')
+    await getMatchLearningPath('match/01')
+
+    assert.deepEqual(requests, [
+      '/api/v1/matches/match%2F01/recommendation',
+      '/api/v1/matches/match%2F01/learning-path',
+    ])
   })
 })

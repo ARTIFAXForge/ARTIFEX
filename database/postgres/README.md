@@ -784,11 +784,14 @@ Workspace 隔离，并由 `(workspace_id, archived_at, created_at)` 索引支持
 | `recommendation_id` | `varchar(64)` PK | 建议版本 ID，例如 `rec_*` |
 | `workspace_id` | `text` FK | Workspace 隔离边界 |
 | `match_id` | `varchar(64)` FK | 来源匹配记录 |
+| `planning_metadata` | `jsonb` | 发展定位、真实优势、关键风险、面试重点及模型生成信息 |
 | `created_at` | `timestamptz` | 聚合创建时间 |
 
 `recommendation_items` 通过 `(workspace_id, recommendation_id)` 外键关联父记录，
 父记录删除时级联删除子项。查询建议必须先按 Workspace 定位父记录，再加载按
 `sort_order` 排序的子项；不能通过“是否至少有一条子项”判断建议是否存在。
+子项 `planning_details` 保存建议维度、当前状态、目标状态、验收标准、预计投入
+和关联岗位要求。历史记录以空 JSON 对象兼容，不得虚构不存在的经历证据。
 
 ### `learning_paths` 与 `learning_path_steps`
 
@@ -800,12 +803,19 @@ Workspace 隔离，并由 `(workspace_id, archived_at, created_at)` 索引支持
 | `requested_time_budget_weeks` | `integer` | 调用方指定的周数预算，可空 |
 | `total_weeks` | `integer` | 创建响应采用的总周数 |
 | `weekly_hours` | `integer` | 创建响应采用的每周工时 |
+| `planning_metadata` | `jsonb` | 路线摘要、当前起点、预期成果、可复用经历及模型信息 |
 | `created_at` | `timestamptz` | 聚合创建时间 |
 
 `learning_path_steps` 通过 `(workspace_id, learning_path_id)` 外键关联父记录。
 读取学习路径时，`total_hours` 和 `expected_duration` 必须由父记录持久化的
 `total_weeks` 与 `weekly_hours` 计算，不能再次累加步骤默认值覆盖调用方预算。
 `requested_time_budget_weeks`、`total_weeks` 和 `weekly_hours` 均要求为正数。
+步骤 `planning_details` 保存阶段类型、学习任务、动手实践、验收检查项、应保留的
+证据及关联岗位要求；周范围由持久化步骤顺序和周数计算，不能重新生成。
+
+`20260825_0071` 为两类聚合根及子项增加非空 JSONB 规划字段，默认值为 `{}`，
+支持已存在记录无损升级和回滚。按匹配读取最近一版发展规划时，仍必须同时校验
+Workspace 与来源匹配记录，不能依赖浏览器本地缓存或暴露其他 Workspace 数据。
 
 以上父表和历史子项回填由 migration `20260819_0041` 完成。目标岗位若与匹配记录
 中的 `target_job_id` 不一致，生成建议或学习路径必须返回 409

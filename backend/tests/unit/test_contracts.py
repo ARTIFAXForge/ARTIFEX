@@ -178,9 +178,21 @@ def test_static_openapi_covers_runtime_matching_operations_and_responses() -> No
             "200",
             "RecommendationResponse",
         ),
+        (
+            "/matches/{match_id}/recommendation",
+            "get",
+            "200",
+            "RecommendationResponse",
+        ),
         ("/learning-paths", "post", "201", "LearningPathResponse"),
         (
             "/learning-paths/{learning_path_id}",
+            "get",
+            "200",
+            "LearningPathResponse",
+        ),
+        (
+            "/matches/{match_id}/learning-path",
             "get",
             "200",
             "LearningPathResponse",

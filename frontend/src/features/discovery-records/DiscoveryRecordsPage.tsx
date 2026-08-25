@@ -113,6 +113,11 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat('zh-CN').format(value)
 }
 
+function formatTokens(record: DiscoveryRunRecord): string {
+  if (!record.token_usage_available) return '未记录'
+  return `${formatNumber(record.total_tokens)} tokens`
+}
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     return `${error.message}（${error.code}）`

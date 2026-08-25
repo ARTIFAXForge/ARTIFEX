@@ -337,6 +337,23 @@ export type MatchPage = {
 
 export type RecommendationPriority = 'high' | 'medium' | 'low'
 
+export type GrowthDimension =
+  | 'technical_foundation'
+  | 'hands_on_delivery'
+  | 'domain_context'
+  | 'evidence_strength'
+  | 'interview_readiness'
+  | 'career_positioning'
+
+export type LearningPhaseType =
+  | 'foundation'
+  | 'practice'
+  | 'integration'
+  | 'validation'
+  | 'presentation'
+
+export type GrowthGenerator = 'structured_llm' | 'evidence_fallback'
+
 export type RecommendationItem = {
   item_id: string
   skill_id: string | null
@@ -345,6 +362,12 @@ export type RecommendationItem = {
   reason: string
   evidence_ids: string[]
   suggested_actions: string[]
+  dimension: GrowthDimension
+  current_state: string
+  target_state: string
+  success_criteria: string[]
+  estimated_hours: number | null
+  related_requirement_ids: string[]
 }
 
 export type Recommendation = {
@@ -355,6 +378,14 @@ export type Recommendation = {
   summary: string
   items: RecommendationItem[]
   created_at: string
+  target_job_title: string | null
+  positioning_summary: string
+  strengths: string[]
+  risk_flags: string[]
+  interview_focus: string[]
+  generator: GrowthGenerator
+  model_name: string | null
+  generation_warning: string | null
 }
 
 export type LearningPathStep = {
@@ -365,6 +396,15 @@ export type LearningPathStep = {
   weekly_hours: number
   deliverable: string
   resources: string[]
+  phase_type: LearningPhaseType
+  objective: string
+  learning_tasks: string[]
+  practice_tasks: string[]
+  checkpoints: string[]
+  evidence_to_collect: string[]
+  related_requirement_ids: string[]
+  start_week: number
+  end_week: number
 }
 
 export type LearningPath = {
@@ -378,6 +418,15 @@ export type LearningPath = {
   expected_duration: string
   steps: LearningPathStep[]
   created_at: string
+  target_job_title: string | null
+  summary: string
+  starting_point: string
+  target_outcome: string
+  strengths_to_leverage: string[]
+  risk_flags: string[]
+  generator: GrowthGenerator
+  model_name: string | null
+  generation_warning: string | null
 }
 
 export type CreateMatchInput = {

@@ -66,8 +66,10 @@ import type {
   CreateLearningPathInput,
   CreateRecommendationInput,
   EvidenceMatchReport,
+  GrowthDimension,
   InterviewRecommendation,
   LearningPath,
+  LearningPhaseType,
   MatchDetail,
   MatchListItem,
   MatchStatus,
@@ -914,14 +916,16 @@ function MatchingWorkspace({
     content = <ArtifactCanvas view={activeView} match={match} knownArtifactId={activeView === 'recommendations' ? initialRecommendationId : initialLearningPathId} canAnalyze={canAnalyze} onViewChange={changeView} onOpenArtifact={onOpenArtifact} />
   }
 
-  return <section className="match-workspace" aria-label="人岗匹配工作台">
+  const focusedDevelopment = activeView !== 'diagnosis' && Boolean(match && initialMatchId)
+
+  return <section className={`match-workspace${focusedDevelopment ? ' match-workspace--development' : ''}`} aria-label="人岗匹配工作台">
     <div className="match-workspace__content">
-      <header className="match-page-header">
+      {!focusedDevelopment ? <header className="match-page-header">
         <div><h1>人岗匹配</h1><p>从真实经历判断岗位胜任力，明确优势、风险和下一步面试问题。</p></div>
         <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={15} />新建匹配</Button>
-      </header>
+      </header> : null}
 
-      <section className="match-history" aria-label="匹配记录">
+      {!focusedDevelopment ? <section className="match-history" aria-label="匹配记录">
         <div className="match-history__heading">
           <div className="match-history__title"><h2>{archiveView ? '已归档记录' : '最近分析'}</h2><span>{total === null ? '正在读取' : `${total} 条`}</span></div>
           <div className="match-history__actions">
@@ -945,7 +949,7 @@ function MatchingWorkspace({
           </div>
           <RecordPager page={page} hasNext={hasNext} onChange={setPage} />
         </> : null}
-      </section>
+      </section> : null}
 
       {mutationError ? <Notice tone="danger">记录操作失败：{errorText(mutationError)}</Notice> : null}
       <section className="match-report" aria-live="polite">{content}</section>
@@ -1186,9 +1190,10 @@ function ArtifactCanvas({ view, match, knownArtifactId, canAnalyze, onViewChange
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [maxItems, setMaxItems] = useState(5)
-  const [weeks, setWeeks] = useState(12)
-  const [hours, setHours] = useState(6)
+  const [weeks, setWeeks] = useState(8)
+  const [hours, setHours] = useState(10)
   const artifact = artifactState?.view === view ? artifactState.value : null
+  const jobTitle = match.evidence_report?.job_profile.job_title ?? '目标岗位'
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1197,7 +1202,7 @@ function ArtifactCanvas({ view, match, knownArtifactId, canAnalyze, onViewChange
       setError(null)
       setLoading(true)
       const request: Promise<Recommendation | LearningPath> = view === 'recommendations' ? knownArtifactId ? getRecommendation(knownArtifactId, controller.signal) : getMatchRecommendation(match.match_id, controller.signal) : knownArtifactId ? getLearningPath(knownArtifactId, controller.signal) : getMatchLearningPath(match.match_id, controller.signal)
-      void request.then((value) => setArtifactState({ view, value })).catch((nextError) => { if (isAbortError(nextError)) return; if (nextError instanceof ApiRequestError && ['RECOMMENDATION_ID_NOT_REMEMBERED', 'LEARNING_PATH_ID_NOT_REMEMBERED'].includes(nextError.code)) return; setError(nextError) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+      void request.then((value) => setArtifactState({ view, value })).catch((nextError) => { if (isAbortError(nextError)) return; if (nextError instanceof ApiRequestError && ['RECOMMENDATION_NOT_FOUND', 'LEARNING_PATH_NOT_FOUND'].includes(nextError.code)) return; setError(nextError) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     }, 0)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [knownArtifactId, match.match_id, view])
@@ -1211,15 +1216,44 @@ function ArtifactCanvas({ view, match, knownArtifactId, canAnalyze, onViewChange
     } catch (nextError) { setError(nextError) } finally { setGenerating(false) }
   }
 
-  return <div className="cw-detail-canvas"><header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={match.status} /><code>{match.match_id}</code></div><h1>{view === 'recommendations' ? '改进建议' : '学习路径'}</h1><p>基于当前匹配缺口创建独立、可读取的服务端产物。</p></div></header><WorkspaceTabs value={view} onChange={onViewChange} />{error ? <Notice tone="danger">{errorText(error)}</Notice> : null}{loading ? <LoadingLine label="读取已知产物" /> : null}{!loading && !artifact ? <section className="cw-artifact-create"><span className="cw-artifact-create__icon"><Sparkles size={20} /></span><div><span className="cw-eyebrow">尚未生成</span><h2>{view === 'recommendations' ? '生成针对差距技能的行动建议' : '生成分阶段学习路径'}</h2><p>接口没有按匹配列出历史产物的能力；当前浏览器只会读取它自己记住的最新编号。</p></div><div className="cw-artifact-fields">{view === 'recommendations' ? <label className="cw-field"><span>建议条数</span><input type="number" min={1} max={20} value={maxItems} onChange={(event) => setMaxItems(Number(event.target.value))} /></label> : <><label className="cw-field"><span>时间预算（周）</span><input type="number" min={1} max={104} value={weeks} onChange={(event) => setWeeks(Number(event.target.value))} /></label><label className="cw-field"><span>每周投入（小时）</span><input type="number" min={1} max={80} value={hours} onChange={(event) => setHours(Number(event.target.value))} /></label></>}</div><Button variant="primary" disabled={!canAnalyze || generating} onClick={() => void generate()}>{generating ? <><LoaderCircle className="cw-spin" size={14} />请求处理中</> : <><Sparkles size={14} />生成{view === 'recommendations' ? '建议' : '路径'}</>}</Button><Notice>生成接口是一次同步 HTTP 请求。界面只显示客户端等待状态，不虚构服务端步骤或取消按钮。</Notice></section> : null}{artifact && view === 'recommendations' ? <RecommendationResult recommendation={artifact as Recommendation} /> : null}{artifact && view === 'learning-path' ? <LearningPathResult path={artifact as LearningPath} /> : null}</div>
+  const controls = <div className="growth-generation__controls">{view === 'recommendations' ? <label className="cw-field"><span>建议数量</span><input type="number" min={1} max={20} value={maxItems} onChange={(event) => setMaxItems(Math.min(20, Math.max(1, Number(event.target.value) || 1)))} /></label> : <><label className="cw-field"><span>学习周期</span><div className="growth-input-unit"><input type="number" min={1} max={52} value={weeks} onChange={(event) => setWeeks(Math.min(52, Math.max(1, Number(event.target.value) || 1)))} /><span>周</span></div></label><label className="cw-field"><span>每周投入</span><div className="growth-input-unit"><input type="number" min={1} max={60} value={hours} onChange={(event) => setHours(Math.min(60, Math.max(1, Number(event.target.value) || 1)))} /><span>小时</span></div></label></>}</div>
+
+  return <div className="cw-detail-canvas growth-workspace"><header className="growth-page-header"><div><h1>{view === 'recommendations' ? '改进建议' : '学习路径'}</h1><p>{jobTitle}</p></div>{artifact ? <Button variant="quiet" disabled={!canAnalyze || generating} onClick={() => void generate()}>{generating ? <><LoaderCircle className="cw-spin" size={14} />生成中</> : <><RefreshCw size={14} />重新生成</>}</Button> : null}</header><WorkspaceTabs value={view} onChange={onViewChange} />{error ? <Notice tone="danger">{errorText(error)}</Notice> : null}{loading ? <LoadingLine label="正在读取规划" /> : null}{generating ? <div className="growth-generation-status" role="status"><LoaderCircle size={17} className="cw-spin" /><strong>正在分析岗位要求和已有经历</strong></div> : null}{!loading && !artifact ? <section className="growth-empty"><div className="growth-empty__mark"><Sparkles size={22} /></div><h2>{view === 'recommendations' ? '生成岗位改进建议' : '生成分阶段学习计划'}</h2><p>{view === 'recommendations' ? '根据岗位缺口和已有经历给出具体行动与验收标准。' : '按投入时间安排学习、实践、交付和验收。'}</p>{controls}<Button variant="primary" disabled={!canAnalyze || generating} onClick={() => void generate()}>{generating ? <><LoaderCircle className="cw-spin" size={14} />正在生成</> : <><Sparkles size={14} />生成{view === 'recommendations' ? '改进建议' : '学习路径'}</>}</Button></section> : null}{artifact && view === 'learning-path' ? <details className="growth-budget-adjust"><summary>调整周期</summary>{controls}</details> : null}{artifact && view === 'recommendations' ? <RecommendationResult recommendation={artifact as Recommendation} /> : null}{artifact && view === 'learning-path' ? <LearningPathResult path={artifact as LearningPath} /> : null}</div>
+}
+
+const growthDimensionLabels: Record<GrowthDimension, string> = {
+  technical_foundation: '核心技术',
+  hands_on_delivery: '项目交付',
+  domain_context: '业务场景',
+  evidence_strength: '经历证据',
+  interview_readiness: '面试准备',
+  career_positioning: '岗位定位',
+}
+
+const learningPhaseLabels: Record<LearningPhaseType, string> = {
+  foundation: '建立基础',
+  practice: '动手实践',
+  integration: '项目整合',
+  validation: '验证复盘',
+  presentation: '成果表达',
+}
+
+function GenerationBadge({ generator }: { generator: Recommendation['generator'] }) {
+  return <span className={`growth-generator${generator === 'structured_llm' ? ' is-ai' : ''}`}><Sparkles size={13} />{generator === 'structured_llm' ? 'AI 岗位规划' : '证据分析'}</span>
+}
+
+function GrowthInsight({ title, values, tone = 'neutral' }: { title: string; values: string[]; tone?: 'neutral' | 'strength' | 'risk' }) {
+  if (!values.length) return null
+  return <section className={`growth-insight growth-insight--${tone}`}><h3>{title}</h3><ul>{values.map((value) => <li key={value}>{value}</li>)}</ul></section>
 }
 
 function RecommendationResult({ recommendation }: { recommendation: Recommendation }) {
-  return <section className="cw-artifact-result"><div className="cw-section-title"><div><span>服务端产物</span><h2>{recommendation.summary || '改进建议'}</h2></div><code>{recommendation.recommendation_id}</code></div><div className="cw-recommendation-list">{recommendation.items.map((item, index) => <article key={item.item_id}><span>{String(index + 1).padStart(2, '0')}</span><div><div className="cw-artifact-item-title"><h3>{item.title}</h3><small>{item.priority}</small></div><p>{item.reason}</p>{item.suggested_actions.length ? <ul>{item.suggested_actions.map((action) => <li key={action}>{action}</li>)}</ul> : null}<small>证据编号：{item.evidence_ids.length ? item.evidence_ids.join('、') : '未返回'}</small></div></article>)}</div></section>
+  const highPriorityCount = recommendation.items.filter((item) => item.priority === 'high').length
+  return <section className="growth-result" aria-label="岗位改进建议"><section className="growth-overview"><div className="growth-overview__heading"><h2>岗位定位</h2><GenerationBadge generator={recommendation.generator} /></div><p className="growth-overview__summary">{recommendation.positioning_summary || recommendation.summary || '围绕岗位关键差距安排下一步。'}</p><div className="growth-overview__metrics"><div><span>岗位证据覆盖</span><strong>{formatPercent(recommendation.overall_score)}</strong></div><div><span>优先处理</span><strong>{highPriorityCount} 项</strong></div><div><span>行动建议</span><strong>{recommendation.items.length} 项</strong></div></div></section>{recommendation.generation_warning ? <Notice tone="warning">{recommendation.generation_warning}</Notice> : null}<div className="growth-insight-grid"><GrowthInsight tone="strength" title="已有经历" values={recommendation.strengths ?? []} /><GrowthInsight tone="risk" title="关键风险" values={recommendation.risk_flags ?? []} /></div><section className="growth-action-section"><div className="growth-section-heading"><h2>行动清单</h2></div><div className="growth-action-list">{recommendation.items.map((item, index) => <article key={item.item_id} className={`growth-action-card growth-action-card--${item.priority}`}><div className="growth-action-card__heading"><div><span className="growth-action-index">{String(index + 1).padStart(2, '0')}</span><span className="growth-dimension">{growthDimensionLabels[item.dimension] ?? '岗位能力'}</span></div><div><span className={`growth-priority growth-priority--${item.priority}`}>{item.priority === 'high' ? '优先处理' : item.priority === 'medium' ? '值得跟进' : '后续完善'}</span>{item.estimated_hours ? <span className="growth-effort"><Clock3 size={13} />约 {item.estimated_hours} 小时</span> : null}</div></div><h3>{item.title}</h3>{item.current_state || item.target_state ? <div className="growth-state-transition"><div><span>当前情况</span><p>{item.current_state || '现有材料尚未证明'}</p></div><ArrowRight size={16} /><div><span>目标状态</span><p>{item.target_state || '完成岗位相关验证'}</p></div></div> : null}<div className="growth-action-content"><div><h4>具体行动</h4><ol>{item.suggested_actions.map((action) => <li key={action}>{action}</li>)}</ol></div>{item.success_criteria?.length ? <div><h4>验收标准</h4><ul className="growth-check-list">{item.success_criteria.map((criterion) => <li key={criterion}><Check size={14} />{criterion}</li>)}</ul></div> : null}</div>{item.evidence_ids.length || item.related_requirement_ids?.length ? <details className="growth-evidence-details"><summary>关联依据</summary>{item.evidence_ids.length ? <p>经历片段：{item.evidence_ids.join('、')}</p> : null}{item.related_requirement_ids?.length ? <p>岗位要求：{item.related_requirement_ids.join('、')}</p> : null}</details> : null}</article>)}</div></section>{recommendation.interview_focus?.length ? <section className="growth-interview-focus"><h2>面试追问</h2><ol>{recommendation.interview_focus.map((question) => <li key={question}>{question}</li>)}</ol></section> : null}</section>
 }
 
 function LearningPathResult({ path }: { path: LearningPath }) {
-  return <section className="cw-artifact-result"><div className="cw-section-title"><div><span>服务端产物</span><h2>{path.expected_duration}</h2></div><code>{path.learning_path_id}</code></div><div className="cw-path-summary"><div><span>总周期</span><strong>{path.total_weeks} 周</strong></div><div><span>总投入</span><strong>{path.total_hours} 小时</strong></div><div><span>每周</span><strong>{path.weekly_hours} 小时</strong></div></div><ol className="cw-path-list">{path.steps.map((step) => <li key={`${step.order}-${step.title}`}><span>{String(step.order).padStart(2, '0')}</span><div><div className="cw-artifact-item-title"><h3>{step.title}</h3><small>{step.estimated_weeks} 周</small></div><p>交付物：{step.deliverable}</p><small>目标技能：{step.target_skills.join('、') || '未返回'}</small>{step.resources.length ? <ul>{step.resources.map((resource) => <li key={resource}>{resource}</li>)}</ul> : null}</div></li>)}</ol></section>
+  return <section className="growth-result" aria-label="分阶段学习路径"><section className="growth-overview growth-overview--path"><div className="growth-overview__heading"><h2>{path.total_weeks} 周学习计划</h2><GenerationBadge generator={path.generator} /></div>{path.target_outcome ? <p className="growth-overview__summary">{path.target_outcome}</p> : null}<div className="growth-overview__metrics"><div><span>学习周期</span><strong>{path.total_weeks} 周</strong></div><div><span>每周投入</span><strong>{path.weekly_hours} 小时</strong></div><div><span>预计总投入</span><strong>{path.total_hours} 小时</strong></div><div><span>学习阶段</span><strong>{path.steps.length} 段</strong></div></div></section>{path.generation_warning ? <Notice tone="warning">{path.generation_warning}</Notice> : null}{path.starting_point ? <section className="growth-starting-point"><span className="growth-eyebrow">已有基础</span><p>{path.starting_point}</p></section> : null}<section className="growth-roadmap"><div className="growth-section-heading"><h2>阶段安排</h2></div><ol className="growth-roadmap__list">{path.steps.map((step) => <li key={`${step.order}-${step.title}`} className="growth-phase"><div className="growth-phase__timeline"><span className="growth-phase__number">{String(step.order).padStart(2, '0')}</span><span className="growth-phase__line" /></div><article className="growth-phase__card"><div className="growth-phase__heading"><span className="growth-dimension">{learningPhaseLabels[step.phase_type] ?? '阶段实践'}</span><span className="growth-phase__weeks">{step.start_week === step.end_week ? `第 ${step.start_week} 周` : `第 ${step.start_week}—${step.end_week} 周`}</span></div><h3>{step.title}</h3>{step.objective ? <p className="growth-phase__objective">{step.objective}</p> : null}{step.target_skills.length ? <div className="growth-skill-tags">{step.target_skills.map((skill) => <span key={skill}>{skill}</span>)}</div> : null}<div className="growth-phase__tasks">{step.learning_tasks?.length ? <div><h4>学习重点</h4><ul>{step.learning_tasks.map((task) => <li key={task}>{task}</li>)}</ul></div> : null}{step.practice_tasks?.length ? <div><h4>实践任务</h4><ul>{step.practice_tasks.map((task) => <li key={task}>{task}</li>)}</ul></div> : null}</div><div className="growth-deliverable"><span>阶段交付物</span><strong>{step.deliverable}</strong></div>{step.checkpoints?.length ? <div className="growth-phase__checks"><h4>验收标准</h4><ul className="growth-check-list">{step.checkpoints.map((checkpoint) => <li key={checkpoint}><Check size={14} />{checkpoint}</li>)}</ul></div> : null}{step.evidence_to_collect?.length ? <p className="growth-phase__evidence"><FileSearch size={14} />留存证据：{step.evidence_to_collect.join('；')}</p> : null}{step.resources.length ? <details className="growth-evidence-details"><summary>参考资料</summary><ul>{step.resources.map((resource) => <li key={resource}>{resource}</li>)}</ul></details> : null}</article></li>)}</ol></section><div className="growth-insight-grid"><GrowthInsight tone="strength" title="可用优势" values={path.strengths_to_leverage ?? []} /><GrowthInsight tone="risk" title="关键风险" values={path.risk_flags ?? []} /></div></section>
 }
 
 export function CandidateWorkflowPage({

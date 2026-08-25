@@ -9,6 +9,15 @@
     "total_weeks": 5,
     "total_hours": 50,
     "expected_duration": "约5周（每周10小时）",
+    "target_job_title": "AI 应用工程师",
+    "summary": "从现有 Python 服务经验出发，逐步完成语义检索和 RAG 岗位作品。",
+    "starting_point": "已经在知识检索项目中交付 Python 服务。",
+    "target_outcome": "完成可演示、可测试的企业知识库问答最小闭环。",
+    "strengths_to_leverage": ["已有 Python 接口开发经历"],
+    "risk_flags": ["尚未证明真实生产环境的向量检索经验"],
+    "generator": "structured_llm",
+    "model_name": "stealth/ox-alpha",
+    "generation_warning": null,
     "steps": [
       {
         "order": 1,
@@ -17,7 +26,16 @@
         "estimated_weeks": 2,
         "weekly_hours": 10,
         "deliverable": "完成一个岗位 JD 语义检索 Demo",
-        "resources": ["向量数据库官方文档", "语义检索官方文档"]
+        "resources": ["Qdrant 或 pgvector 的索引与检索参考资料"],
+        "phase_type": "foundation",
+        "objective": "实现最小可运行的向量索引和语义检索流程。",
+        "learning_tasks": ["比较向量索引、相似度计算与过滤条件"],
+        "practice_tasks": ["构建 JD 样本索引并执行语义召回"],
+        "checkpoints": ["能够解释一条召回结果及其相似度来源"],
+        "evidence_to_collect": ["运行代码、索引配置和召回样例"],
+        "related_requirement_ids": ["requirement_0123456789abcdef01234567"],
+        "start_week": 1,
+        "end_week": 2
       },
       {
         "order": 2,
@@ -26,7 +44,16 @@
         "estimated_weeks": 3,
         "weekly_hours": 10,
         "deliverable": "完成一个企业知识库问答 Demo",
-        "resources": ["RAG 官方文档", "Prompt Engineering 官方文档"]
+        "resources": ["企业知识库问答需求和 RAG 评估样例"],
+        "phase_type": "integration",
+        "objective": "将语义检索接入可验证的知识库问答流程。",
+        "learning_tasks": ["梳理检索、重排与答案引用边界"],
+        "practice_tasks": ["完成问答接口并构造错误召回复盘案例"],
+        "checkpoints": ["答案能回溯到检索证据，并说明失败情形"],
+        "evidence_to_collect": ["项目仓库、测试报告和演示录屏"],
+        "related_requirement_ids": [],
+        "start_week": 3,
+        "end_week": 5
       }
     ],
     "created_at": "2026-07-09T10:30:00+08:00"

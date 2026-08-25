@@ -1,7 +1,7 @@
-import { ApiRequestError, apiRequest } from '../../api/client.ts'
+import { apiRequest } from '../../api/client.ts'
 import { getJob, getJobs } from '../jobs/api.ts'
 import type { JobDetail, JobPage } from '../jobs/api.ts'
-import { getRememberedArtifact, rememberArtifact } from './artifactStore.ts'
+import { rememberArtifact } from './artifactStore.ts'
 import type {
   CreateLearningPathInput,
   CreateMatchInput,
@@ -217,15 +217,12 @@ export async function getMatchRecommendation(
   matchId: string,
   signal?: AbortSignal,
 ): Promise<Recommendation> {
-  const artifactId = getRememberedArtifact(matchId, 'recommendations')
-  if (!artifactId) {
-    throw new ApiRequestError(
-      404,
-      'RECOMMENDATION_ID_NOT_REMEMBERED',
-      '当前浏览器没有记录该匹配的建议编号；请重新生成建议。',
-    )
-  }
-  return getRecommendation(artifactId, signal)
+  const result = await apiRequest<Recommendation>(
+    `/matches/${encodeURIComponent(matchId)}/recommendation`,
+    { signal },
+  )
+  rememberArtifact(matchId, 'recommendations', result.recommendation_id)
+  return result
 }
 
 export async function createLearningPath(
@@ -255,13 +252,10 @@ export async function getMatchLearningPath(
   matchId: string,
   signal?: AbortSignal,
 ): Promise<LearningPath> {
-  const artifactId = getRememberedArtifact(matchId, 'learning-path')
-  if (!artifactId) {
-    throw new ApiRequestError(
-      404,
-      'LEARNING_PATH_ID_NOT_REMEMBERED',
-      '当前浏览器没有记录该匹配的学习路径编号；请重新生成路径。',
-    )
-  }
-  return getLearningPath(artifactId, signal)
+  const result = await apiRequest<LearningPath>(
+    `/matches/${encodeURIComponent(matchId)}/learning-path`,
+    { signal },
+  )
+  rememberArtifact(matchId, 'learning-path', result.learning_path_id)
+  return result
 }

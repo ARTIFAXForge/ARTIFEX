@@ -224,6 +224,9 @@ class Recommendation(WorkspaceScoped, Base):
         ForeignKey("match_results.match_id", ondelete="CASCADE"),
         nullable=False,
     )
+    planning_metadata: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -272,6 +275,9 @@ class RecommendationItem(WorkspaceScoped, Base):
     suggested_actions: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list
     )
+    planning_details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
@@ -309,6 +315,9 @@ class LearningPath(WorkspaceScoped, Base):
     )
     total_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
     weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    planning_metadata: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -356,6 +365,9 @@ class LearningPathStep(WorkspaceScoped, Base):
     weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     deliverable: Mapped[str] = mapped_column(Text, nullable=False)
     resources: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    planning_details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
