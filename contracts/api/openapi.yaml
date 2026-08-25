@@ -9233,6 +9233,87 @@ components:
           items:
             $ref: "#/components/schemas/EcosystemJobEvidenceExcerpt"
 
+    EcosystemTrendScoreBreakdownData:
+      type: object
+      required:
+        - volume_score
+        - velocity_score
+        - acceleration_score
+        - source_diversity_score
+        - engagement_score
+        - novelty_score
+        - persistence_score
+        - source_quality_score
+        - total_score
+      properties:
+        volume_score: {type: number, minimum: 0, maximum: 1}
+        velocity_score: {type: number, minimum: 0, maximum: 1}
+        acceleration_score: {type: number, minimum: 0, maximum: 1}
+        source_diversity_score: {type: number, minimum: 0, maximum: 1}
+        engagement_score: {type: number, minimum: 0, maximum: 1}
+        novelty_score: {type: number, minimum: 0, maximum: 1}
+        persistence_score: {type: number, minimum: 0, maximum: 1}
+        source_quality_score: {type: number, minimum: 0, maximum: 1}
+        total_score: {type: number, minimum: 0, maximum: 1}
+
+    EcosystemEvidenceEntityData:
+      type: object
+      required: [name, entity_type, confidence]
+      properties:
+        name: {type: string}
+        entity_type: {type: string}
+        confidence: {type: number, minimum: 0, maximum: 1}
+
+    EcosystemEvidenceSemanticData:
+      type: object
+      required:
+        - evidence_id
+        - entities
+        - concepts
+        - ecosystems
+        - categories
+        - use_cases
+        - embedding_model
+        - resolution_state
+        - novelty_hint
+        - quality_score
+        - source_quality_score
+        - matched_topic_ids
+        - strong_singleton
+        - reason_codes
+      properties:
+        evidence_id: {type: string}
+        entities:
+          type: array
+          items:
+            $ref: "#/components/schemas/EcosystemEvidenceEntityData"
+        concepts:
+          type: array
+          items: {type: string}
+        ecosystems:
+          type: array
+          items: {type: string}
+        categories:
+          type: array
+          items: {type: string}
+        use_cases:
+          type: array
+          items: {type: string}
+        embedding_model: {type: string}
+        resolution_state:
+          type: string
+          enum: [existing_topic, ambiguous, novel_candidate, noise]
+        novelty_hint: {type: number, minimum: 0, maximum: 1}
+        quality_score: {type: number, minimum: 0, maximum: 1}
+        source_quality_score: {type: number, minimum: 0, maximum: 1}
+        matched_topic_ids:
+          type: array
+          items: {type: string}
+        strong_singleton: {type: boolean}
+        reason_codes:
+          type: array
+          items: {type: string}
+
     EcosystemTopicData:
       type: object
       required:
@@ -9267,7 +9348,7 @@ components:
         capability_name: {type: string}
         lifecycle_state:
           type: string
-          enum: [emerging, rising, established, declining, obsolete]
+          enum: [discovered, emerging, rising, established, stable, declining, dormant, obsolete]
         weekly_score: {type: number, minimum: 0, maximum: 1}
         monthly_score: {type: number, minimum: 0, maximum: 1}
         quarterly_score: {type: number, minimum: 0, maximum: 1}
@@ -9299,6 +9380,31 @@ components:
           type: array
           items: {type: string}
         robust_cross_source: {type: boolean}
+        canonical_name: {type: string, default: ""}
+        description: {type: string, default: ""}
+        topic_type: {type: string, default: technology}
+        parent_topic_id: {type: [string, "null"]}
+        aliases:
+          type: array
+          items: {type: string}
+        ecosystems:
+          type: array
+          items: {type: string}
+        categories:
+          type: array
+          items: {type: string}
+        concepts:
+          type: array
+          items: {type: string}
+        use_cases:
+          type: array
+          items: {type: string}
+        discovery_method: {type: string, default: seed}
+        created_by: {type: string, default: seed}
+        score_breakdown:
+          oneOf:
+            - $ref: "#/components/schemas/EcosystemTrendScoreBreakdownData"
+            - type: "null"
         job_relevance:
           oneOf:
             - $ref: "#/components/schemas/EcosystemJobRelevanceData"
@@ -9343,12 +9449,17 @@ components:
             additionalProperties: true
         evidence_count: {type: integer, minimum: 0}
         matched_evidence_count: {type: integer, minimum: 0}
+        novel_evidence_count: {type: integer, minimum: 0, default: 0}
+        ambiguous_evidence_count: {type: integer, minimum: 0, default: 0}
+        noise_evidence_count: {type: integer, minimum: 0, default: 0}
+        discovered_topic_count: {type: integer, minimum: 0, default: 0}
         topic_count: {type: integer, minimum: 0}
         fetch_request_count: {type: integer, minimum: 0}
         web_request_count: {type: integer, minimum: 0}
         cache_hit_count: {type: integer, minimum: 0}
         llm_request_count: {type: integer, minimum: 0}
         llm_tokens: {type: integer, minimum: 0}
+        topic_modeling_error: {type: [string, "null"], default: null}
         duration_ms: {type: integer, minimum: 0}
         stage_timings_ms:
           type: object
@@ -9407,6 +9518,10 @@ components:
         language: {type: [string, "null"]}
         source_weight: {type: number, exclusiveMinimum: 0, maximum: 1}
         content_digest: {type: string}
+        semantic_analysis:
+          oneOf:
+            - $ref: "#/components/schemas/EcosystemEvidenceSemanticData"
+            - type: "null"
 
     EcosystemTrendLatestResponse:
       type: object

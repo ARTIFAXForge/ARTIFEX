@@ -45,9 +45,7 @@ def _profile() -> LLMProfileSettings:
 
 
 def _signal(topic_id: str) -> TrendTopicSignal:
-    definition = next(
-        item for item in TOPIC_DEFINITIONS if item.topic_id == topic_id
-    )
+    definition = next(item for item in TOPIC_DEFINITIONS if item.topic_id == topic_id)
     return TrendTopicSignal(
         topic_id=topic_id,
         topic_name=definition.topic_name,
@@ -257,7 +255,9 @@ def test_optimizer_fails_closed_on_provider_error() -> None:
         )
 
 
-def test_embedded_control_jobs_never_inherit_rag_agents_or_edge_model_deployment() -> None:
+def test_embedded_control_jobs_never_inherit_rag_agents_or_edge_model_deployment() -> (
+    None
+):
     matches = match_job_trends(
         role_name="嵌入式软件工程师",
         role_field="software_development",
@@ -346,9 +346,7 @@ def test_java_ai_jobs_receive_role_specific_integration_capabilities() -> None:
         ),
     )
 
-    capabilities = {
-        item.signal.topic_id: item.capability_name for item in matches
-    }
+    capabilities = {item.signal.topic_id: item.capability_name for item in matches}
     assert capabilities == {
         "modern_observability": "服务可观测性",
         "agent_interoperability": "Agent 工具与服务集成",
@@ -356,6 +354,84 @@ def test_java_ai_jobs_receive_role_specific_integration_capabilities() -> None:
         "llm_inference_infrastructure": "LLM 服务集成",
     }
     assert "edge_ai" not in capabilities
+
+
+def test_backend_role_label_does_not_create_observability_responsibility() -> None:
+    matches = match_job_trends(
+        role_name="Java开发工程师",
+        role_field="software_development",
+        payload=_payload(
+            definition="负责跨境电商 ERP 订单、库存和财务模块开发。",
+            skills=("Java", "JVM", "Spring", "MyBatis"),
+            responsibilities=("设计订单与库存领域模型。",),
+            scenarios=("跨境电商 ERP 订单履约。",),
+        ),
+        signals=(
+            _signal("modern_observability"),
+            _signal("retrieval_augmented_systems"),
+        ),
+    )
+
+    assert matches == ()
+
+
+def test_dynamic_child_requires_its_own_identity_in_current_job_context() -> None:
+    parent = next(
+        item
+        for item in TOPIC_DEFINITIONS
+        if item.topic_id == "frontend_application_architecture"
+    )
+    child = replace(
+        parent,
+        topic_id="topic_deepseek_harness",
+        topic_name="DeepSeek Harness",
+        aliases=("DeepSeek", "DeepSeek Harness", "HTML"),
+        parent_topic_id=parent.topic_id,
+        topic_type="tooling",
+        created_by="llm_topic_modeler",
+    )
+    signal = replace(
+        _signal(parent.topic_id),
+        topic_id=child.topic_id,
+        topic_name=child.topic_name,
+        aliases=child.aliases,
+        parent_topic_id=parent.topic_id,
+        topic_type=child.topic_type,
+    )
+
+    matches = match_job_trends(
+        role_name="前端开发工程师",
+        role_field="software_development",
+        payload=_payload(
+            definition="负责银行 Web 前端和页面交互开发。",
+            skills=("React", "Vue", "HTML5", "JavaScript"),
+            responsibilities=("实现银行业务页面和前端组件。",),
+            scenarios=("银行 Web 系统。",),
+        ),
+        signals=(_signal(parent.topic_id), signal),
+        definitions=(*TOPIC_DEFINITIONS, child),
+    )
+
+    assert [item.signal.topic_id for item in matches] == [parent.topic_id]
+
+
+def test_agent_engineer_receives_direct_agent_system_capability() -> None:
+    matches = match_job_trends(
+        role_name="AI Agent 研发工程师(视频创作方向)",
+        role_field="artificial_intelligence",
+        payload=_payload(
+            definition="负责大模型 Agent、工具编排和自动化视频生产流程。",
+            skills=("Agent 系统架构设计", "Python", "多模态内容生成"),
+            responsibilities=("设计可恢复的 Agent 工具调用工作流。",),
+            scenarios=("自动化视频创作 Agent 工作流。",),
+        ),
+        signals=(_signal("agent_interoperability"),),
+    )
+
+    assert len(matches) == 1
+    assert matches[0].role_family == "ai_engineer"
+    assert matches[0].capability_name == "Agent 系统工程"
+    assert matches[0].role_relation == "DIRECT"
 
 
 @pytest.mark.parametrize(
@@ -419,7 +495,9 @@ def test_unrelated_roles_do_not_inherit_global_ai_hype(
     assert {item.signal.topic_id for item in matches} == expected_topic_ids
 
 
-def test_optimizer_passes_role_bridge_and_original_evidence_to_real_model_prompt() -> None:
+def test_optimizer_passes_role_bridge_and_original_evidence_to_real_model_prompt() -> (
+    None
+):
     payload = _snapshot().payload
     matches = match_job_trends(
         role_name="Java开发工程师",
@@ -453,7 +531,9 @@ def test_optimizer_passes_role_bridge_and_original_evidence_to_real_model_prompt
     output["skills"] = [
         {
             **skill,
-            "name": "业务系统集成" if skill["name"] == "检索增强生成（RAG）" else skill["name"],
+            "name": "业务系统集成"
+            if skill["name"] == "检索增强生成（RAG）"
+            else skill["name"],
         }
         for skill in output["skills"]
     ]
@@ -549,25 +629,31 @@ def test_job_snapshot_joins_original_trend_evidence_and_current_jd_spans(
             "confidence": 0.9,
             "evidence_ids": ["ev_definition"],
         },
-        "responsibilities": [{
-            "text": "实现具备鉴权和审计能力的 Agent 工具调用。",
-            "confidence": 0.9,
-            "evidence_ids": ["ev_responsibility"],
-        }],
-        "application_scenarios": [{
-            "text": "企业智能体调用内部业务服务。",
-            "confidence": 0.9,
-            "evidence_ids": [],
-        }],
-        "skills": [{
-            "skill_id": "skill_agent",
-            "name": "Agent 工具与服务集成",
-            "required": True,
-            "weight": 0.8,
-            "confidence": 0.9,
-            "evidence_ids": ["ev_skill"],
-            "category": "software_development",
-        }],
+        "responsibilities": [
+            {
+                "text": "实现具备鉴权和审计能力的 Agent 工具调用。",
+                "confidence": 0.9,
+                "evidence_ids": ["ev_responsibility"],
+            }
+        ],
+        "application_scenarios": [
+            {
+                "text": "企业智能体调用内部业务服务。",
+                "confidence": 0.9,
+                "evidence_ids": [],
+            }
+        ],
+        "skills": [
+            {
+                "skill_id": "skill_agent",
+                "name": "Agent 工具与服务集成",
+                "required": True,
+                "weight": 0.8,
+                "confidence": 0.9,
+                "evidence_ids": ["ev_skill"],
+                "category": "software_development",
+            }
+        ],
         "overall_confidence": 0.9,
         "warnings": [],
     }
@@ -648,9 +734,10 @@ def test_job_snapshot_joins_original_trend_evidence_and_current_jd_spans(
             "capability_id": "cap_agent_tool_integration",
             "capability_name": "Agent 工具与服务集成",
         }
-        assert snapshot.ecosystem_signals[0]["ecosystem_evidence"][0][
-            "raw_text"
-        ] == ecosystem_evidence.raw_text
+        assert (
+            snapshot.ecosystem_signals[0]["ecosystem_evidence"][0]["raw_text"]
+            == ecosystem_evidence.raw_text
+        )
     else:
         assert snapshot.relevant_trends == ()
         assert snapshot.ecosystem_signals == ()

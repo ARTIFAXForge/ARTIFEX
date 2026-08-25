@@ -158,12 +158,32 @@ export type JobOptimizationResult = {
   human_review_required?: false
 }
 
+export type EcosystemTrendScoreBreakdown = {
+  volume_score: number
+  velocity_score: number
+  acceleration_score: number
+  source_diversity_score: number
+  engagement_score: number
+  novelty_score: number
+  persistence_score: number
+  source_quality_score: number
+  total_score: number
+}
+
 export type EcosystemTrendTopic = {
   topic_id: string
   topic_name: string
   capability_id: string
   capability_name: string
-  lifecycle_state: 'emerging' | 'rising' | 'established' | 'declining' | 'obsolete'
+  lifecycle_state:
+    | 'discovered'
+    | 'emerging'
+    | 'rising'
+    | 'established'
+    | 'stable'
+    | 'declining'
+    | 'dormant'
+    | 'obsolete'
   weekly_score: number
   monthly_score: number
   quarterly_score: number
@@ -183,6 +203,18 @@ export type EcosystemTrendTopic = {
   last_seen_at: string
   reason_codes: string[]
   robust_cross_source: boolean
+  canonical_name: string
+  description: string
+  topic_type: string
+  parent_topic_id: string | null
+  aliases: string[]
+  ecosystems: string[]
+  categories: string[]
+  concepts: string[]
+  use_cases: string[]
+  discovery_method: string
+  created_by: string
+  score_breakdown: EcosystemTrendScoreBreakdown | null
   job_relevance?: {
     role_family: string
     capability_id: string
@@ -217,12 +249,17 @@ export type EcosystemTrendSnapshot = {
   source_results: Array<Record<string, unknown>>
   evidence_count: number
   matched_evidence_count: number
+  novel_evidence_count: number
+  ambiguous_evidence_count: number
+  noise_evidence_count: number
+  discovered_topic_count: number
   topic_count: number
   fetch_request_count: number
   web_request_count: number
   cache_hit_count: number
   llm_request_count: number
   llm_tokens: number
+  topic_modeling_error: string | null
   duration_ms: number
   stage_timings_ms: Record<string, number>
   started_at: string

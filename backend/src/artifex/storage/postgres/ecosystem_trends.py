@@ -2,34 +2,49 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Any, Iterable
+import unicodedata
 import zlib
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.evolution.ecosystem_discovery import (
+    SEMANTIC_SCHEMA_VERSION,
+    TopicDiscoveryReport,
+    discover_topics,
+)
 from artifex.evolution.ecosystem_schema import (
+    EvidenceEntity,
+    EvidenceSemanticAnalysis,
     EcosystemEvidence,
     SourceCollectionResult,
+    TrendScoreBreakdown,
     TrendTopicSignal,
 )
 from artifex.evolution.ecosystem_sources import SourceHttpResponse
+from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS, TopicDefinition
 from artifex.models.ecosystem_trend import (
     EcosystemSemanticCache,
     EcosystemSourceResponseCache,
     EcosystemTrendEvidence,
+    EcosystemTrendEvidenceSemantic,
+    EcosystemTrendNoveltyCandidate,
     EcosystemTrendScanEvidence,
     EcosystemTrendScanRun,
+    EcosystemTrendTopic,
+    EcosystemTrendTopicAlias,
     EcosystemTrendTopicEvidence,
     EcosystemTrendTopicSnapshot,
 )
 from artifex.models.extraction import Evidence
 
 
-TAXONOMY_VERSION = "ecosystem-topics/1.1"
+TAXONOMY_VERSION = "ecosystem-topics/open-world-2.0"
 SOURCE_POLICY_VERSION = "ecosystem-sources/1.2"
 
 
@@ -69,6 +84,149 @@ class EcosystemTrendRepository:
             )
         ).all()
         return tuple(_signal_from_payload(dict(row.signal_payload)) for row in rows)
+
+    async def load_topic_definitions(self) -> tuple[TopicDefinition, ...]:
+        """Rehydrate the durable registry while preserving seeded role guards."""
+
+        rows = (
+            await self._session.scalars(
+                select(EcosystemTrendTopic).order_by(
+                    EcosystemTrendTopic.created_at,
+                    EcosystemTrendTopic.topic_id,
+                )
+            )
+        ).all()
+        if not rows:
+            return TOPIC_DEFINITIONS
+        aliases = (
+            await self._session.scalars(
+                select(EcosystemTrendTopicAlias).order_by(
+                    EcosystemTrendTopicAlias.topic_id,
+                    EcosystemTrendTopicAlias.alias,
+                )
+            )
+        ).all()
+        aliases_by_topic: dict[str, list[str]] = {}
+        for alias in aliases:
+            aliases_by_topic.setdefault(alias.topic_id, []).append(alias.alias)
+        seeds = {item.topic_id: item for item in TOPIC_DEFINITIONS}
+        resolved: dict[str, TopicDefinition] = {}
+        domains = {row.topic_id for row in rows if row.topic_type == "domain"}
+        remaining = [row for row in rows if row.topic_type != "domain"]
+        while remaining:
+            ready = [
+                row
+                for row in remaining
+                if row.parent_topic_id is None
+                or row.parent_topic_id in domains
+                or row.parent_topic_id in resolved
+                or row.parent_topic_id in seeds
+            ]
+            if not ready:
+                raise ValueError(
+                    "ecosystem topic registry contains an unresolved parent"
+                )
+            for row in ready:
+                remaining.remove(row)
+                seed = seeds.get(row.topic_id)
+                parent = resolved.get(row.parent_topic_id or "") or seeds.get(
+                    row.parent_topic_id or ""
+                )
+                base = seed or TopicDefinition(
+                    topic_id=row.topic_id,
+                    topic_name=row.display_name,
+                    capability_id=(
+                        parent.capability_id
+                        if parent is not None
+                        else f"cap_{row.topic_id}"
+                    ),
+                    capability_name=(
+                        parent.capability_name
+                        if parent is not None
+                        else row.display_name
+                    ),
+                    aliases=(),
+                    impacts=parent.impacts if parent is not None else (),
+                )
+                resolved[row.topic_id] = replace(
+                    base,
+                    topic_name=row.display_name,
+                    canonical_name=row.canonical_name,
+                    aliases=tuple(
+                        dict.fromkeys(
+                            (*base.aliases, *aliases_by_topic.get(row.topic_id, ()))
+                        )
+                    ),
+                    description=row.description,
+                    topic_type=row.topic_type,
+                    parent_topic_id=row.parent_topic_id,
+                    ecosystems=tuple(row.ecosystems),
+                    categories=tuple(row.categories),
+                    concepts=tuple(row.concepts),
+                    use_cases=tuple(row.use_cases),
+                    embedding=tuple(float(value) for value in row.embedding),
+                    discovery_method=row.discovery_method,
+                    created_by=row.created_by,
+                    discovery_confidence=float(row.confidence),
+                )
+        return tuple(
+            sorted(
+                (
+                    *resolved.values(),
+                    *(
+                        item
+                        for item in TOPIC_DEFINITIONS
+                        if item.topic_id not in resolved
+                    ),
+                ),
+                key=lambda item: item.topic_id,
+            )
+        )
+
+    async def load_pending_novelty_evidence(
+        self,
+        *,
+        now: datetime,
+        limit: int = 2_000,
+        max_age_days: int = 90,
+    ) -> tuple[EcosystemEvidence, ...]:
+        """Recall still-unresolved evidence across independent scan windows."""
+
+        if limit < 1 or max_age_days < 1:
+            raise ValueError("novelty recall bounds must be positive")
+        latest = select(
+            EcosystemTrendNoveltyCandidate.evidence_id.label("evidence_id"),
+            EcosystemTrendNoveltyCandidate.status.label("status"),
+            func.row_number()
+            .over(
+                partition_by=EcosystemTrendNoveltyCandidate.evidence_id,
+                order_by=(
+                    EcosystemTrendNoveltyCandidate.created_at.desc(),
+                    EcosystemTrendNoveltyCandidate.candidate_id.desc(),
+                ),
+            )
+            .label("recency_rank"),
+        ).subquery()
+        rows = (
+            await self._session.scalars(
+                select(EcosystemTrendEvidence)
+                .join(
+                    latest, latest.c.evidence_id == EcosystemTrendEvidence.evidence_id
+                )
+                .where(
+                    latest.c.recency_rank == 1,
+                    latest.c.status.in_(("pending", "ambiguous")),
+                    EcosystemTrendEvidence.last_seen_at
+                    >= now - timedelta(days=max_age_days),
+                )
+                .order_by(
+                    EcosystemTrendEvidence.last_seen_at.desc(),
+                    EcosystemTrendEvidence.evidence_id,
+                )
+                .limit(limit)
+            )
+        ).all()
+        return tuple(_evidence_from_row(row) for row in rows)
 
     async def claim_scheduled_scan(
         self,
@@ -132,6 +290,37 @@ class EcosystemTrendRepository:
         row = await self._session.get(EcosystemTrendEvidence, evidence_id)
         return _evidence_from_row(row) if row is not None else None
 
+    async def get_evidence_semantic(
+        self, evidence_id: str
+    ) -> EvidenceSemanticAnalysis | None:
+        row = await self._session.get(EcosystemTrendEvidenceSemantic, evidence_id)
+        if row is None:
+            return None
+        return EvidenceSemanticAnalysis(
+            evidence_id=row.evidence_id,
+            entities=tuple(
+                EvidenceEntity(
+                    name=str(item["name"]),
+                    entity_type=str(item["entity_type"]),
+                    confidence=float(item["confidence"]),
+                )
+                for item in row.entities
+            ),
+            concepts=tuple(row.concepts),
+            ecosystems=tuple(row.ecosystems),
+            categories=tuple(row.categories),
+            use_cases=tuple(row.use_cases),
+            embedding=tuple(float(value) for value in row.embedding),
+            embedding_model=row.embedding_model,
+            resolution_state=row.resolution_state,  # type: ignore[arg-type]
+            novelty_hint=float(row.novelty_hint),
+            quality_score=float(row.quality_score),
+            source_quality_score=float(row.source_quality_score),
+            matched_topic_ids=tuple(row.matched_topic_ids),
+            strong_singleton=row.strong_singleton,
+            reason_codes=tuple(row.reason_codes),
+        )
+
     async def get_evidence_batch(
         self,
         evidence_ids: Iterable[str],
@@ -186,6 +375,7 @@ class EcosystemTrendRepository:
         evidence: Iterable[EcosystemEvidence],
         signals: Iterable[TrendTopicSignal],
         duration_ms: int,
+        discovery: TopicDiscoveryReport | None = None,
         stage_timings_ms: dict[str, int] | None = None,
         llm_request_count: int = 0,
         llm_tokens: int = 0,
@@ -195,11 +385,16 @@ class EcosystemTrendRepository:
         result_values = tuple(results)
         evidence_values = tuple(evidence)
         signal_values = tuple(signals)
+        discovery_values = discovery or discover_topics(
+            evidence_values,
+            now=finished_at,
+            previous_signals=signal_values,
+        )
         previous = await self.latest_scan_run()
         incomplete_count = sum(item.status != "succeeded" for item in result_values)
         if not evidence_values:
             status = "failed"
-        elif incomplete_count:
+        elif incomplete_count or error_code is not None:
             status = "partial"
         else:
             status = "succeeded"
@@ -221,10 +416,34 @@ class EcosystemTrendRepository:
         run.status = status
         run.source_results = [item.to_dict() for item in result_values]
         run.evidence_count = len(evidence_values)
+        current_evidence_ids = {item.evidence_id for item in evidence_values}
         run.matched_evidence_count = len(
-            {value for signal in signal_values for value in signal.evidence_ids}
+            {
+                value
+                for signal in signal_values
+                for value in signal.evidence_ids
+                if value in current_evidence_ids
+            }
         )
         run.topic_count = len(signal_values)
+        run.novel_evidence_count = sum(
+            item.status in {"pending", "promoted", "ambiguous"}
+            for item in discovery_values.novelty_candidates
+            if item.evidence_id in current_evidence_ids
+        )
+        run.ambiguous_evidence_count = sum(
+            item.resolution_state == "ambiguous"
+            for item in discovery_values.analyses
+            if item.evidence_id in current_evidence_ids
+        )
+        run.noise_evidence_count = sum(
+            item.resolution_state == "noise"
+            for item in discovery_values.analyses
+            if item.evidence_id in current_evidence_ids
+        )
+        run.discovered_topic_count = sum(
+            item.created_by != "seed" for item in signal_values
+        )
         fetch_request_count = sum(item.request_count for item in result_values)
         cache_hit_count = sum(item.cache_hit_count for item in result_values)
         run.fetch_request_count = fetch_request_count
@@ -265,6 +484,17 @@ class EcosystemTrendRepository:
                 .on_conflict_do_nothing()
             )
 
+        await self._save_topic_registry(
+            definitions=discovery_values.registry_definitions,
+            signals=signal_values,
+            observed_at=finished_at,
+        )
+        await self._save_evidence_semantics(discovery_values)
+        await self._save_novelty_candidates(
+            scan_run_id=scan_run_id,
+            discovery=discovery_values,
+        )
+
         snapshot_ids = {
             signal.topic_id: _stable_id("eco_topic", scan_run_id, signal.topic_id)
             for signal in signal_values
@@ -301,6 +531,173 @@ class EcosystemTrendRepository:
                 )
         await self._session.flush()
         return run
+
+    async def _save_topic_registry(
+        self,
+        *,
+        definitions: Iterable[TopicDefinition],
+        signals: Iterable[TrendTopicSignal],
+        observed_at: datetime,
+    ) -> None:
+        signals_by_id = {item.topic_id: item for item in signals}
+        aliases: list[dict[str, Any]] = []
+        for definition in definitions:
+            signal = signals_by_id.get(definition.topic_id)
+            insert = postgres_insert(EcosystemTrendTopic).values(
+                topic_id=definition.topic_id,
+                canonical_name=definition.canonical_name or definition.topic_name,
+                normalized_name=_normalize_alias(
+                    definition.canonical_name or definition.topic_name
+                ),
+                display_name=definition.topic_name,
+                description=definition.description,
+                topic_type=definition.topic_type,
+                parent_topic_id=definition.parent_topic_id,
+                embedding=list(definition.embedding),
+                ecosystems=list(definition.ecosystems),
+                categories=list(definition.categories),
+                concepts=list(definition.concepts),
+                use_cases=list(definition.use_cases),
+                lifecycle_state=(
+                    signal.lifecycle_state if signal is not None else "stable"
+                ),
+                confidence=(
+                    signal.confidence
+                    if signal is not None
+                    else definition.discovery_confidence
+                ),
+                created_by=definition.created_by,
+                discovery_method=definition.discovery_method,
+                first_seen_at=(
+                    signal.first_seen_at if signal is not None else observed_at
+                ),
+                last_seen_at=(
+                    signal.last_seen_at if signal is not None else observed_at
+                ),
+            )
+            await self._session.execute(
+                insert.on_conflict_do_update(
+                    index_elements=[EcosystemTrendTopic.topic_id],
+                    set_={
+                        "canonical_name": insert.excluded.canonical_name,
+                        "normalized_name": insert.excluded.normalized_name,
+                        "display_name": insert.excluded.display_name,
+                        "description": insert.excluded.description,
+                        "topic_type": insert.excluded.topic_type,
+                        "parent_topic_id": insert.excluded.parent_topic_id,
+                        "embedding": insert.excluded.embedding,
+                        "ecosystems": insert.excluded.ecosystems,
+                        "categories": insert.excluded.categories,
+                        "concepts": insert.excluded.concepts,
+                        "use_cases": insert.excluded.use_cases,
+                        "lifecycle_state": insert.excluded.lifecycle_state,
+                        "confidence": insert.excluded.confidence,
+                        "first_seen_at": func.least(
+                            EcosystemTrendTopic.first_seen_at,
+                            insert.excluded.first_seen_at,
+                        ),
+                        "last_seen_at": func.greatest(
+                            EcosystemTrendTopic.last_seen_at,
+                            insert.excluded.last_seen_at,
+                        ),
+                        "updated_at": func.now(),
+                    },
+                )
+            )
+            for alias in dict.fromkeys(
+                (definition.topic_name, definition.canonical_name, *definition.aliases)
+            ):
+                if not alias:
+                    continue
+                normalized = _normalize_alias(alias)
+                aliases.append(
+                    {
+                        "alias_id": _stable_id(
+                            "eco_alias", definition.topic_id, normalized
+                        ),
+                        "topic_id": definition.topic_id,
+                        "alias": alias,
+                        "normalized_alias": normalized,
+                        "alias_type": (
+                            "seed" if definition.created_by == "seed" else "learned"
+                        ),
+                        "source": definition.created_by,
+                        "confidence": definition.discovery_confidence,
+                    }
+                )
+        if aliases:
+            unique_aliases = {
+                (item["topic_id"], item["normalized_alias"]): item for item in aliases
+            }
+            await self._session.execute(
+                postgres_insert(EcosystemTrendTopicAlias)
+                .values(list(unique_aliases.values()))
+                .on_conflict_do_nothing(
+                    constraint="uq_ecosystem_topic_aliases_topic_alias"
+                )
+            )
+
+    async def _save_evidence_semantics(self, discovery: TopicDiscoveryReport) -> None:
+        if not discovery.analyses:
+            return
+        values = [
+            {
+                "evidence_id": item.evidence_id,
+                "schema_version": SEMANTIC_SCHEMA_VERSION,
+                "entities": [entity.to_dict() for entity in item.entities],
+                "concepts": list(item.concepts),
+                "ecosystems": list(item.ecosystems),
+                "categories": list(item.categories),
+                "use_cases": list(item.use_cases),
+                "embedding": list(item.embedding),
+                "embedding_model": item.embedding_model,
+                "resolution_state": item.resolution_state,
+                "novelty_hint": item.novelty_hint,
+                "quality_score": item.quality_score,
+                "source_quality_score": item.source_quality_score,
+                "matched_topic_ids": list(item.matched_topic_ids),
+                "strong_singleton": item.strong_singleton,
+                "reason_codes": list(item.reason_codes),
+            }
+            for item in discovery.analyses
+        ]
+        insert = postgres_insert(EcosystemTrendEvidenceSemantic).values(values)
+        await self._session.execute(
+            insert.on_conflict_do_update(
+                index_elements=[EcosystemTrendEvidenceSemantic.evidence_id],
+                set_={
+                    key: getattr(insert.excluded, key)
+                    for key in values[0]
+                    if key != "evidence_id"
+                },
+            )
+        )
+
+    async def _save_novelty_candidates(
+        self, *, scan_run_id: str, discovery: TopicDiscoveryReport
+    ) -> None:
+        if not discovery.novelty_candidates:
+            return
+        await self._session.execute(
+            postgres_insert(EcosystemTrendNoveltyCandidate)
+            .values(
+                [
+                    {
+                        "candidate_id": item.candidate_id,
+                        "scan_run_id": scan_run_id,
+                        "evidence_id": item.evidence_id,
+                        "cluster_id": item.cluster_id,
+                        "status": item.status,
+                        "proposed_topic_id": item.proposed_topic_id,
+                        "confidence": item.confidence,
+                        "discovery_method": item.discovery_method,
+                        "reason_codes": list(item.reason_codes),
+                    }
+                    for item in discovery.novelty_candidates
+                ]
+            )
+            .on_conflict_do_nothing(constraint="uq_ecosystem_novelty_scan_evidence")
+        )
 
     async def get_cached_response(
         self,
@@ -510,6 +907,28 @@ def _signal_from_payload(value: dict[str, Any]) -> TrendTopicSignal:
         first_seen_at=datetime.fromisoformat(str(value["first_seen_at"])),
         last_seen_at=datetime.fromisoformat(str(value["last_seen_at"])),
         reason_codes=tuple(str(item) for item in value.get("reason_codes", ())),
+        canonical_name=str(value.get("canonical_name", value["topic_name"])),
+        description=str(value.get("description", "")),
+        topic_type=str(value.get("topic_type", "technology")),
+        parent_topic_id=(
+            str(value["parent_topic_id"])
+            if value.get("parent_topic_id") is not None
+            else None
+        ),
+        aliases=tuple(str(item) for item in value.get("aliases", ())),
+        ecosystems=tuple(str(item) for item in value.get("ecosystems", ())),
+        categories=tuple(str(item) for item in value.get("categories", ())),
+        concepts=tuple(str(item) for item in value.get("concepts", ())),
+        use_cases=tuple(str(item) for item in value.get("use_cases", ())),
+        discovery_method=value.get("discovery_method", "seed"),  # type: ignore[arg-type]
+        created_by=str(value.get("created_by", "seed")),
+        score_breakdown=TrendScoreBreakdown(
+            **{
+                key: float(item)
+                for key, item in dict(value.get("score_breakdown", {})).items()
+                if key in TrendScoreBreakdown.__dataclass_fields__
+            }
+        ),
     )
 
 
@@ -532,6 +951,10 @@ def _evidence_from_row(row: EcosystemTrendEvidence) -> EcosystemEvidence:
         language=row.language,
         source_weight=float(row.source_weight),
     )
+
+
+def _normalize_alias(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
 __all__ = [

@@ -208,7 +208,9 @@ def _requirement_level(
         return _LEVEL_BY_RANK[max(0, _LEVEL_RANK[previous_level] - 1)]
     if impact.lifecycle_state == "emerging":
         return previous_level if previous is not None else "optional"
-    if impact.lifecycle_state == "established" and impact.jd_confirmation_score >= 0.60:
+    if impact.lifecycle_state in {"established", "stable"} and (
+        impact.jd_confirmation_score >= 0.60
+    ):
         proposed: RequirementLevel = "common"
     else:
         proposed = "optional"

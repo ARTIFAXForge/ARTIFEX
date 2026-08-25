@@ -379,6 +379,12 @@
   margin: var(--space-3) 0 0;
 }
 
+.app-shell--workbench .jobs-page__trend-discovery {
+  margin: var(--space-3) 0 0;
+  color: var(--n-500);
+  font-size: var(--text-2xs);
+}
+
 .app-shell--workbench .jobs-page__trend-topics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -416,12 +422,17 @@
   overflow-wrap: anywhere;
 }
 
+.app-shell--workbench .jobs-page__trend-topic-state,
 .app-shell--workbench .jobs-page__trend-topic-relation {
   flex: 0 0 auto;
   margin-inline-start: auto;
   color: var(--n-500);
   font-size: var(--text-2xs);
   white-space: nowrap;
+}
+
+.app-shell--workbench .jobs-page__trend-topic-state + .jobs-page__trend-topic-relation {
+  margin-inline-start: 0;
 }
 
 .app-shell--workbench .jobs-page__trend-footer {

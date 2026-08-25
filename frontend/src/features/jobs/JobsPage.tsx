@@ -204,6 +204,17 @@ const ecosystemCapabilityLabels: Record<string, string> = {
   cap_vector_retrieval_integration: '向量检索服务集成',
 }
 
+const ecosystemLifecycleLabels: Record<EcosystemTrendTopic['lifecycle_state'], string> = {
+  discovered: '已发现',
+  emerging: '萌芽',
+  rising: '上升',
+  established: '成熟',
+  stable: '稳定',
+  declining: '回落',
+  dormant: '休眠',
+  obsolete: '退出',
+}
+
 const ecosystemRelationLabels: Record<
   NonNullable<EcosystemTrendTopic['job_relevance']>['role_relation'],
   string
@@ -356,6 +367,34 @@ function formatEcosystemCapability(topic: EcosystemTrendTopic): string {
     .replace(/[A-Za-z][A-Za-z\d.+#/-]*/g, '')
     .replace(/\s+/g, ' ')
     .trim() || '前沿技术能力'
+}
+
+function formatEcosystemTrendDetails(
+  topic: EcosystemTrendTopic,
+  topics: EcosystemTrendTopic[],
+): string {
+  const details = [`阶段：${ecosystemLifecycleLabels[topic.lifecycle_state]}`]
+  const parent = topics.find((candidate) => candidate.topic_id === topic.parent_topic_id)
+
+  if (parent) {
+    details.push(`上级：${parent.canonical_name || parent.topic_name}`)
+  } else if (topic.parent_topic_id && topic.ecosystems.length > 0) {
+    details.push(`技术生态：${topic.ecosystems.join('、')}`)
+  }
+  if (topic.concepts.length > 0) {
+    details.push(`关联概念：${topic.concepts.slice(0, 3).join('、')}`)
+  }
+  if (topic.use_cases.length > 0) {
+    details.push(`使用场景：${topic.use_cases.slice(0, 2).join('、')}`)
+  }
+  if (topic.score_breakdown) {
+    details.push(`趋势评分：${percent(topic.score_breakdown.total_score)}`)
+  }
+  if (topic.job_relevance?.usage_scenario) {
+    details.push(`岗位关联：${topic.job_relevance.usage_scenario}`)
+  }
+
+  return details.join(' · ')
 }
 
 function revisionEvidenceCount(payload: ExtractionPayload): number {
@@ -1622,6 +1661,24 @@ export function JobsPage({
 
                         {ecosystemTrendState.status === 'success' && (
                           <>
+                            {ecosystemTrendState.data.topic_modeling_error && (
+                              <p className="jobs-page__trend-note" role="status">
+                                主题归纳暂不可用，未审核的新线索已经保留。
+                              </p>
+                            )}
+                            {(ecosystemTrendState.data.novel_evidence_count > 0 ||
+                              ecosystemTrendState.data.ambiguous_evidence_count > 0 ||
+                              ecosystemTrendState.data.discovered_topic_count > 0 ||
+                              ecosystemTrendState.data.noise_evidence_count > 0) && (
+                              <p className="jobs-page__trend-discovery" aria-label="开放世界发现概况">
+                                新线索 {ecosystemTrendState.data.novel_evidence_count}
+                                {' · '}待归类 {ecosystemTrendState.data.ambiguous_evidence_count}
+                                {' · '}新主题 {ecosystemTrendState.data.discovered_topic_count}
+                                {ecosystemTrendState.data.noise_evidence_count > 0 && (
+                                  <> · 噪声 {ecosystemTrendState.data.noise_evidence_count}</>
+                                )}
+                              </p>
+                            )}
                             {ecosystemTrendState.data.topics.length > 0 ? (
                               <>
                                 <div className="jobs-page__trend-topics" role="list" aria-label="技术热点">
@@ -1638,10 +1695,13 @@ export function JobsPage({
                                           key={topic.topic_id}
                                           className={`jobs-page__trend-topic${relation === 'DIRECT' ? ' is-direct' : ''}`}
                                           role="listitem"
-                                          title={topic.job_relevance?.usage_scenario}
+                                          title={formatEcosystemTrendDetails(topic, ecosystemTrendState.data.topics)}
                                         >
                                           <span className="jobs-page__trend-topic-indicator" aria-hidden="true" />
                                           <span className="jobs-page__trend-topic-name">{capabilityName}</span>
+                                          <span className="jobs-page__trend-topic-state">
+                                            {ecosystemLifecycleLabels[topic.lifecycle_state]}
+                                          </span>
                                           {relation && (
                                             <span className="jobs-page__trend-topic-relation">
                                               {ecosystemRelationLabels[relation]}

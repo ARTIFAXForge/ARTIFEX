@@ -107,18 +107,23 @@ const ecosystemSnapshot: EcosystemTrendSnapshot = {
   scan_run_id: 'ecosystem_scan_01',
   status: 'succeeded',
   previous_scan_run_id: null,
-  taxonomy_version: 'ecosystem-topic-taxonomy/1.0',
+  taxonomy_version: 'ecosystem-topics/open-world-2.0',
   source_policy_version: 'ecosystem-source-policy/1.0',
   requested_sources: ['juejin', 'csdn', 'cnblogs', 'v2ex', 'homebrew'],
   source_results: [],
   evidence_count: 32,
   matched_evidence_count: 18,
+  novel_evidence_count: 0,
+  ambiguous_evidence_count: 0,
+  noise_evidence_count: 0,
+  discovered_topic_count: 0,
   topic_count: 1,
   fetch_request_count: 9,
   web_request_count: 9,
   cache_hit_count: 2,
   llm_request_count: 1,
   llm_tokens: 320,
+  topic_modeling_error: null,
   duration_ms: 5120,
   stage_timings_ms: { fetch: 4300, review: 820 },
   started_at: '2026-08-25T07:59:00Z',
@@ -148,6 +153,28 @@ const ecosystemSnapshot: EcosystemTrendSnapshot = {
     last_seen_at: '2026-08-25T08:00:00Z',
     reason_codes: ['weekly_growth'],
     robust_cross_source: true,
+    canonical_name: '智能体工作流编排',
+    description: '面向真实业务的智能体工作流编排。',
+    topic_type: 'technology',
+    parent_topic_id: null,
+    aliases: ['LangGraph'],
+    ecosystems: ['Python'],
+    categories: ['agent_orchestration'],
+    concepts: ['工作流编排'],
+    use_cases: ['企业知识库'],
+    discovery_method: 'seed',
+    created_by: 'seed',
+    score_breakdown: {
+      volume_score: 0.81,
+      velocity_score: 0.77,
+      acceleration_score: 0.63,
+      source_diversity_score: 0.86,
+      engagement_score: 0.72,
+      novelty_score: 0.41,
+      persistence_score: 0.68,
+      source_quality_score: 0.91,
+      total_score: 0.79,
+    },
   }],
 }
 
@@ -550,11 +577,11 @@ describe('JobsPage detail actions', () => {
 
     const topicList = await within(detailDialog).findByRole('list', { name: '技术热点' })
     expect(within(topicList).getAllByRole('listitem').map((topicItem) => topicItem.textContent)).toEqual([
-      '智能辅助软件开发',
-      '智能体系统工程',
-      '大模型推理服务',
-      '平台工程与自动化交付',
-      '可观测平台',
+      '智能辅助软件开发上升',
+      '智能体系统工程上升',
+      '大模型推理服务上升',
+      '平台工程与自动化交付上升',
+      '可观测平台上升',
     ])
     expect(topicList.textContent).not.toMatch(/[A-Za-z]/)
     expect(within(topicList).queryByRole('button')).toBeNull()
@@ -620,13 +647,94 @@ describe('JobsPage detail actions', () => {
 
     const topicList = await within(detailDialog).findByRole('list', { name: '技术热点' })
     expect(within(topicList).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      '服务可观测性核心',
-      '智能体工具与服务集成协同',
+      '服务可观测性上升核心',
+      '智能体工具与服务集成上升协同',
     ])
     expect(within(detailDialog).getByText('2 项匹配')).toBeVisible()
     expect(topicList.textContent).not.toMatch(/[A-Za-z]/)
     expect(within(topicList).queryByRole('button')).toBeNull()
     expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+  })
+
+  it('exposes dynamic topic lineage, lifecycle, grounded concepts, and discovery counts', async () => {
+    const user = userEvent.setup()
+    const parent = {
+      ...ecosystemSnapshot.topics[0],
+      lifecycle_state: 'stable' as const,
+    }
+    mockedGetLatestEcosystemTrends.mockResolvedValueOnce({
+      ...ecosystemSnapshot,
+      novel_evidence_count: 7,
+      ambiguous_evidence_count: 3,
+      noise_evidence_count: 1,
+      discovered_topic_count: 1,
+      topic_count: 2,
+      topics: [parent, {
+        ...parent,
+        topic_id: 'topic_foolm',
+        topic_name: 'FooLM Model Serving',
+        canonical_name: 'FooLM',
+        capability_id: 'cap_llm_service_integration',
+        capability_name: '大模型服务集成',
+        lifecycle_state: 'discovered',
+        parent_topic_id: parent.topic_id,
+        concepts: ['模型推理', '服务集成'],
+        use_cases: ['企业知识库'],
+        discovery_method: 'strong_singleton',
+        created_by: 'llm_topic_modeler',
+      }],
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    const discoverySummary = await within(detailDialog).findByLabelText('开放世界发现概况')
+    expect(discoverySummary).toHaveTextContent('新线索 7 · 待归类 3 · 新主题 1 · 噪声 1')
+    expect(within(detailDialog).getByText('稳定')).toBeVisible()
+    expect(within(detailDialog).getByText('已发现')).toBeVisible()
+
+    const topicList = within(detailDialog).getByRole('list', { name: '技术热点' })
+    const discoveredTopic = within(topicList).getByText('大模型服务集成').closest('[role="listitem"]')
+    expect(discoveredTopic).toHaveAttribute('title', expect.stringContaining('上级：智能体工作流编排'))
+    expect(discoveredTopic).toHaveAttribute('title', expect.stringContaining('关联概念：模型推理、服务集成'))
+    expect(discoveredTopic).toHaveAttribute('title', expect.stringContaining('使用场景：企业知识库'))
+    expect(discoveredTopic).toHaveAttribute('title', expect.stringContaining('趋势评分：79%'))
+    expect(topicList.textContent).not.toMatch(/[A-Za-z]/)
+  })
+
+  it('shows model degradation without losing cached trend or pending-evidence context', async () => {
+    const user = userEvent.setup()
+    mockedGetLatestEcosystemTrends.mockResolvedValueOnce({
+      ...ecosystemSnapshot,
+      status: 'partial',
+      novel_evidence_count: 12,
+      topic_modeling_error: 'TimeoutError: provider timeout',
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    expect(await within(detailDialog).findByRole('status')).toHaveTextContent(
+      '主题归纳暂不可用，未审核的新线索已经保留。',
+    )
+    expect(within(detailDialog).getByLabelText('开放世界发现概况')).toHaveTextContent('新线索 12')
+    expect(within(detailDialog).getByRole('list', { name: '技术热点' })).toBeVisible()
   })
 
   it('preserves the current job when the real LLM is unavailable and never downgrades automatically', async () => {

@@ -25,6 +25,7 @@ from artifex.cleaning import (
 from artifex.discovery.service import EmergingRoleService
 from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
+from artifex.evolution.ecosystem_topic_modeler import EcosystemTopicModeler
 from artifex.evolution.ecosystem_worker import EcosystemTrendScanWorker
 from artifex.evolution.job_optimizer import JobOptimizationService, JobOptimizer
 from artifex.evolution.service import JobEvolutionService
@@ -362,6 +363,22 @@ class AppProvider(Provider):
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> EcosystemImpactReviewer:
         return EcosystemImpactReviewer(
+            llm_runtime,
+            settings.llm_profile("evolution_context"),
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_ecosystem_topic_modeler(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> EcosystemTopicModeler:
+        return EcosystemTopicModeler(
             llm_runtime,
             settings.llm_profile("evolution_context"),
             llm_capacity_limiter,
@@ -1243,8 +1260,16 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
         web_search: WebSearchService,
         settings: Settings,
+        embedding_provider: OpenAIEmbeddingProvider,
+        topic_modeler: EcosystemTopicModeler,
     ) -> EcosystemTrendScanWorker:
-        return EcosystemTrendScanWorker(session_factory, web_search, settings)
+        return EcosystemTrendScanWorker(
+            session_factory,
+            web_search,
+            settings,
+            embedding_provider=embedding_provider,
+            topic_modeler=topic_modeler,
+        )
 
     @provide(scope=Scope.APP)
     def provide_resume_worker(

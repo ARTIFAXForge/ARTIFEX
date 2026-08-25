@@ -36,6 +36,7 @@ database/postgres/
 | 抽取层 | LLM 运行记录、原文证据和完整快照 | `extraction_runs`、`evidences`、`extraction_revisions` |
 | 业务层 | 审核后的岗位和技能 | `jobs`、`job_versions`、`skills` |
 | 关系层 | 岗位、技能、来源和证据关系 | `job_version_sources`、`job_version_skills`、`job_skill_evidences` |
+| 全局生态趋势层 | 公开技术证据、开放世界主题与跨轮次新颖候选 | `ecosystem_trend_evidence`、`ecosystem_trend_topics`、`ecosystem_trend_evidence_semantics`、`ecosystem_trend_novelty_candidates` |
 | 支撑层 | 审计、幂等与可靠同步 | `audit_logs`、`outbox_events`、`extraction_revision_idempotency`、`graph_projection_states` |
 
 ## 账号与 Workspace 隔离
@@ -930,6 +931,20 @@ aggregate 仍可由多个进程并行。若进程死在 Neo4j 提交后、Postgr
 导出返回带 Neo4j `element_id` 端点的 `SnapshotExportData`。它们是外部 HTTP 契约，
 不等同于 `contracts/data/graph.schema.json` 定义的标准化交换图格式，二者不得再共用
 同一组 API 示例或在不做显式转换时互相替代。
+
+## 全局开放世界技术趋势
+
+公开互联网技术证据按安装实例全局采集，不属于某个 Workspace；Workspace 只拥有后续岗位画像、能力建议和发布结果。数据库不允许使用“没有命中已知主题”作为丢弃证据的依据。
+
+`ecosystem_trend_scan_runs` 记录扫描来源、状态、各阶段耗时、网络请求、缓存命中、LLM 请求/token，以及 `evidence_count`、`matched_evidence_count`、`novel_evidence_count`、`ambiguous_evidence_count`、`noise_evidence_count`、`discovered_topic_count`。`ecosystem_trend_evidence` 保留完整来源证据；`ecosystem_trend_scan_evidence` 记录每次扫描实际新收集的记录，跨轮次重新调用的旧候选不重复算作新抓取。
+
+`ecosystem_trend_topics` 是稳定、可增量扩展的主题注册表，包含规范名称、显示名称、类型、`parent_topic_id`、Embedding、生态、概念、场景、生命周期、置信度和发现来源。`parent_topic_id` 引用同一表，因此领域根主题、种子技术方向和动态实体可以构成 `domain → technology → entity` 层级。`ecosystem_trend_topic_aliases` 独立保存种子或学习别名，并按 `(topic_id, normalized_alias)` 去重。
+
+`ecosystem_trend_evidence_semantics` 为每条 Evidence 保存实体、概念、生态、使用场景、Embedding 和 `existing_topic` / `ambiguous` / `novel_candidate` / `noise` 归类。`ecosystem_trend_novelty_candidates` 关联扫描与证据，保存 `pending` / `promoted` / `noise` / `ambiguous` 状态、聚类 ID 和提议主题；同一证据跨轮次保留状态变化记录，用于审计 `pending → promoted` 的完整过程。
+
+`ecosystem_trend_topic_snapshots.topic_id` 引用稳定注册表；`ecosystem_trend_topic_evidence` 保存每个快照所依据的全部新旧证据。新版生命周期支持 `discovered`、`emerging`、`rising`、`established`、`stable`、`declining`、`dormant` 及兼容旧历史的 `obsolete`。原始向量保存在 PostgreSQL，不直接通过证据详情 API 回传。
+
+Migration `20260825_0072` 会先把旧快照回填为注册表主题，再添加外键、新增表和扫描计数。完整架构与岗位影响边界见 `docs/architecture/open-world-technology-trend-discovery.md`。
 
 ## 索引建议
 

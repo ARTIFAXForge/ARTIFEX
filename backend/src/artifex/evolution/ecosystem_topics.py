@@ -21,10 +21,13 @@ from artifex.evolution.ecosystem_schema import (
 
 
 _LIFECYCLE_RANK: dict[TrendLifecycleState, int] = {
+    "discovered": 0,
     "emerging": 1,
     "rising": 2,
     "established": 3,
+    "stable": 3,
     "declining": 4,
+    "dormant": 5,
     "obsolete": 5,
 }
 
@@ -56,6 +59,18 @@ class TopicDefinition:
     replaces_capability_ids: tuple[str, ...] = ()
     merges_capability_ids: tuple[str, ...] = ()
     splits_capability_ids: tuple[str, ...] = ()
+    canonical_name: str = ""
+    description: str = ""
+    topic_type: str = "technology"
+    parent_topic_id: str | None = None
+    ecosystems: tuple[str, ...] = ()
+    categories: tuple[str, ...] = ()
+    concepts: tuple[str, ...] = ()
+    use_cases: tuple[str, ...] = ()
+    embedding: tuple[float, ...] = ()
+    discovery_method: str = "seed"
+    created_by: str = "seed"
+    discovery_confidence: float = 1.0
 
     def impact_for(self, role_family: str) -> RoleImpactRule | None:
         return next(
@@ -179,6 +194,8 @@ TOPIC_DEFINITIONS: tuple[TopicDefinition, ...] = (
             "autogen",
             "crewai",
             "agent orchestration",
+            "agent 编排",
+            "agent 系统",
             "智能体编排",
         ),
         context_terms=("agent", "llm", "model", "智能体", "大模型"),
@@ -200,6 +217,7 @@ TOPIC_DEFINITIONS: tuple[TopicDefinition, ...] = (
                 "将业务 API 暴露为受控工具并接入 Agent 编排",
                 "实现鉴权、幂等、审计和失败恢复的 Agent 工具接口",
                 0.83,
+                requires_jd_confirmation=True,
             ),
             _impact(
                 "frontend",
@@ -454,8 +472,9 @@ TOPIC_DEFINITIONS: tuple[TopicDefinition, ...] = (
         ),
         context_terms=("rust", "cargo", "tokio", "axum"),
         # Every crates.io record says "Rust crate" and many mention Cargo.
-        # Only packages whose identity names a registered Rust topic alias are
-        # independent evidence for this capability trend.
+        # A generic ecosystem tag must not pass the alias fast path; the
+        # evidence-first resolver can still retain unfamiliar packages and
+        # attach semantically grounded package evidence to this parent.
         primary_alias_source_types=("crates",),
         impacts=(
             _impact(
@@ -623,6 +642,7 @@ _ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "ai_engineer",
         re.compile(
             r"ai\s*engineer|(?:ai|llm)\s*(?:应用|研发|开发|算法|工程师)"
+            r"|agent\s*(?:研发|开发|工程师|engineer)"
             r"|人工智能|机器学习|算法工程|大模型",
             re.I,
         ),
@@ -715,10 +735,11 @@ def lifecycle_at_least(
     value: TrendLifecycleState,
     minimum: TrendLifecycleState,
 ) -> bool:
-    if minimum in {"declining", "obsolete"}:
+    if minimum in {"declining", "dormant", "obsolete"}:
         return value == minimum
     return _LIFECYCLE_RANK[value] >= _LIFECYCLE_RANK[minimum] and value not in {
         "declining",
+        "dormant",
         "obsolete",
     }
 
@@ -733,7 +754,7 @@ def select_change_type(
     replacements = tuple(
         sorted(previous_capability_ids & set(definition.replaces_capability_ids))
     )
-    if replacements and lifecycle_state in {"rising", "established"}:
+    if replacements and lifecycle_state in {"rising", "established", "stable"}:
         return "REPLACE", replacements
     merge_sources = tuple(
         sorted(previous_capability_ids & set(definition.merges_capability_ids))
@@ -745,7 +766,7 @@ def select_change_type(
     )
     if split_sources:
         return "SPLIT", split_sources
-    if lifecycle_state == "obsolete":
+    if lifecycle_state in {"dormant", "obsolete"}:
         return "REMOVE", (capability_id,)
     if lifecycle_state == "declining":
         return "DOWNGRADE", (capability_id,)

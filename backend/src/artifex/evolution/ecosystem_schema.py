@@ -49,11 +49,27 @@ EcosystemSourceRole = Literal[
 ]
 TrendWindow = Literal["daily", "weekly", "monthly", "quarterly", "snapshot"]
 TrendLifecycleState = Literal[
+    "discovered",
     "emerging",
     "rising",
     "established",
+    "stable",
     "declining",
+    "dormant",
     "obsolete",
+]
+EvidenceResolutionState = Literal[
+    "existing_topic",
+    "ambiguous",
+    "novel_candidate",
+    "noise",
+]
+TopicDiscoveryMethod = Literal[
+    "seed",
+    "semantic_match",
+    "novelty_cluster",
+    "strong_singleton",
+    "llm_induction",
 ]
 RoleRelation = Literal[
     "DIRECT",
@@ -209,6 +225,106 @@ class EcosystemEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class EvidenceEntity:
+    """An entity grounded in source metadata or the evidence text."""
+
+    name: str
+    entity_type: str
+    confidence: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "entity_type": self.entity_type,
+            "confidence": round(self.confidence, 6),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceSemanticAnalysis:
+    """A complete, auditable understanding record for one raw evidence item."""
+
+    evidence_id: str
+    entities: tuple[EvidenceEntity, ...]
+    concepts: tuple[str, ...]
+    ecosystems: tuple[str, ...]
+    categories: tuple[str, ...]
+    use_cases: tuple[str, ...]
+    embedding: tuple[float, ...]
+    embedding_model: str
+    resolution_state: EvidenceResolutionState
+    novelty_hint: float
+    quality_score: float
+    source_quality_score: float
+    matched_topic_ids: tuple[str, ...] = ()
+    strong_singleton: bool = False
+    reason_codes: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "evidence_id": self.evidence_id,
+            "entities": [item.to_dict() for item in self.entities],
+            "concepts": list(self.concepts),
+            "ecosystems": list(self.ecosystems),
+            "categories": list(self.categories),
+            "use_cases": list(self.use_cases),
+            "embedding": [round(value, 8) for value in self.embedding],
+            "embedding_model": self.embedding_model,
+            "resolution_state": self.resolution_state,
+            "novelty_hint": round(self.novelty_hint, 6),
+            "quality_score": round(self.quality_score, 6),
+            "source_quality_score": round(self.source_quality_score, 6),
+            "matched_topic_ids": list(self.matched_topic_ids),
+            "strong_singleton": self.strong_singleton,
+            "reason_codes": list(self.reason_codes),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class NoveltyCandidate:
+    """An unmatched evidence record retained until discovery resolves it."""
+
+    candidate_id: str
+    evidence_id: str
+    cluster_id: str | None
+    status: Literal["pending", "promoted", "noise", "ambiguous"]
+    proposed_topic_id: str | None
+    confidence: float
+    discovery_method: TopicDiscoveryMethod | None
+    reason_codes: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "candidate_id": self.candidate_id,
+            "evidence_id": self.evidence_id,
+            "cluster_id": self.cluster_id,
+            "status": self.status,
+            "proposed_topic_id": self.proposed_topic_id,
+            "confidence": round(self.confidence, 6),
+            "discovery_method": self.discovery_method,
+            "reason_codes": list(self.reason_codes),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class TrendScoreBreakdown:
+    """Interpretable time-series features; raw volume cannot win alone."""
+
+    volume_score: float = 0.0
+    velocity_score: float = 0.0
+    acceleration_score: float = 0.0
+    source_diversity_score: float = 0.0
+    engagement_score: float = 0.0
+    novelty_score: float = 0.0
+    persistence_score: float = 0.0
+    source_quality_score: float = 0.0
+    total_score: float = 0.0
+
+    def to_dict(self) -> dict[str, float]:
+        return {key: round(float(value), 6) for key, value in asdict(self).items()}
+
+
+@dataclass(frozen=True, slots=True)
 class TrendTopicSignal:
     """Versionable topic snapshot consumed by role retrieval and evaluation."""
 
@@ -235,6 +351,18 @@ class TrendTopicSignal:
     first_seen_at: datetime
     last_seen_at: datetime
     reason_codes: tuple[str, ...] = ()
+    canonical_name: str = ""
+    description: str = ""
+    topic_type: str = "technology"
+    parent_topic_id: str | None = None
+    aliases: tuple[str, ...] = ()
+    ecosystems: tuple[str, ...] = ()
+    categories: tuple[str, ...] = ()
+    concepts: tuple[str, ...] = ()
+    use_cases: tuple[str, ...] = ()
+    discovery_method: TopicDiscoveryMethod = "seed"
+    created_by: str = "seed"
+    score_breakdown: TrendScoreBreakdown = field(default_factory=TrendScoreBreakdown)
 
     @property
     def robust_cross_source(self) -> bool:
@@ -263,8 +391,15 @@ class TrendTopicSignal:
             "source_roles",
             "entities",
             "reason_codes",
+            "aliases",
+            "ecosystems",
+            "categories",
+            "concepts",
+            "use_cases",
         ):
             value[key] = list(value[key])
+        value["canonical_name"] = self.canonical_name or self.topic_name
+        value["score_breakdown"] = self.score_breakdown.to_dict()
         value["robust_cross_source"] = self.robust_cross_source
         return value
 
@@ -378,14 +513,20 @@ def _digest(value: object) -> str:
 
 __all__ = [
     "CapabilityChangeType",
+    "EvidenceEntity",
+    "EvidenceResolutionState",
+    "EvidenceSemanticAnalysis",
     "EcosystemEvent",
     "EcosystemEvidence",
     "EcosystemSourceRole",
     "EcosystemSourceType",
+    "NoveltyCandidate",
     "RoleCapabilityImpact",
     "RoleRelation",
     "SourceCollectionResult",
+    "TopicDiscoveryMethod",
     "TrendLifecycleState",
+    "TrendScoreBreakdown",
     "TrendTopicSignal",
     "TrendWindow",
     "canonicalize_evidence_url",

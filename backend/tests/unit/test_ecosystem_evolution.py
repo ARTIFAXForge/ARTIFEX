@@ -185,6 +185,49 @@ def test_jd_counts_are_soft_confirmation_not_a_candidate_veto() -> None:
     assert with_small_jd.confidence > without_jd.confidence
 
 
+def test_known_current_role_skills_block_unrelated_ecosystem_publication() -> None:
+    signal = build_trend_signals(_inference_evidence(), now=NOW)[0]
+    unrelated_skills = tuple(
+        SimpleNamespace(
+            item_id=f"skill_{name}",
+            name=name,
+            current=WindowStats(prevalence=1.0),
+        )
+        for name in ("Java", "Spring", "MyBatis")
+    )
+
+    impact = assess_role_impacts(
+        (signal,),
+        role_name="运维研发工程师",
+        jd_items=unrelated_skills,
+    )[0]
+
+    assert impact.capability_name == "AI 工作负载部署与运维"
+    assert impact.jd_confirmation_score == 0
+    assert not impact.publishable
+    assert "current_role_evidence_missing" in impact.reason_codes
+
+
+def test_generic_llm_application_skill_does_not_imply_inference_operations() -> None:
+    signal = build_trend_signals(_inference_evidence(), now=NOW)[0]
+    application_skill = SimpleNamespace(
+        item_id="skill_llm_application",
+        name="大模型应用开发",
+        current=WindowStats(prevalence=1.0),
+    )
+
+    impact = assess_role_impacts(
+        (signal,),
+        role_name="AI Agent 研发工程师",
+        jd_items=(application_skill,),
+    )[0]
+
+    assert impact.capability_name == "LLM 推理优化"
+    assert impact.jd_confirmation_score == 0
+    assert not impact.publishable
+    assert "current_role_evidence_missing" in impact.reason_codes
+
+
 def test_inference_trend_does_not_pollute_frontend_or_add_model_training() -> None:
     signal = build_trend_signals(_inference_evidence(), now=NOW)[0]
 
@@ -203,6 +246,13 @@ def test_chinese_data_development_and_model_infra_roles_are_classified() -> None
     assert (
         resolve_role_family("大模型Infra工程师", "artificial_intelligence") == "mlops"
     )
+    assert (
+        resolve_role_family(
+            "AI Agent 研发工程师(视频创作方向)", "artificial_intelligence"
+        )
+        == "ai_engineer"
+    )
+    assert resolve_role_family("AI Agent Engineer") == "ai_engineer"
 
 
 def test_chinese_ai_coding_skill_confirms_established_ecosystem_trend() -> None:
@@ -273,6 +323,14 @@ def test_chinese_ai_coding_skill_confirms_established_ecosystem_trend() -> None:
     assert impact.jd_posting_count == 1
     assert impact.jd_confirmation_score >= 0.50
     assert impact.publishable
+
+    stable_impact = assess_role_impacts(
+        (replace(signal, lifecycle_state="stable"),),
+        role_name="后端开发工程师",
+        jd_items=(jd_item,),
+    )[0]
+    assert stable_impact.lifecycle_state == "stable"
+    assert stable_impact.publishable
     assert impact.jd_evidence_ids == ("jd_evidence_1",)
 
 
@@ -308,6 +366,22 @@ def test_agent_protocol_trend_has_no_devops_model_rnd_side_effect() -> None:
     assert assess_role_impacts((signal,), role_name="DevOps Engineer") == ()
     backend = assess_role_impacts((signal,), role_name="Backend Engineer")
     assert backend[0].capability_name == "Agent 工具与服务集成"
+    assert not backend[0].publishable
+    assert "jd_confirmation_low" in backend[0].reason_codes
+
+    actual_agent_skill = SimpleNamespace(
+        item_id="skill_agent_orchestration",
+        name="Agent 编排与执行",
+        current=WindowStats(prevalence=0.60, posting_support_count=1),
+    )
+    relevant_backend = assess_role_impacts(
+        (signal,),
+        role_name="Backend Engineer",
+        jd_items=(actual_agent_skill,),
+    )
+
+    assert relevant_backend[0].jd_confirmation_score >= 0.35
+    assert relevant_backend[0].publishable
 
 
 def test_one_short_lived_frontend_library_does_not_create_a_topic() -> None:
@@ -555,6 +629,12 @@ def test_change_model_supports_replace_merge_split_and_decline() -> None:
         definition=definition,
     ) == ("REPLACE", ("cap_old",))
     assert select_change_type(
+        lifecycle_state="stable",
+        capability_id="cap_new",
+        previous_capability_ids=frozenset({"cap_old"}),
+        definition=definition,
+    ) == ("REPLACE", ("cap_old",))
+    assert select_change_type(
         lifecycle_state="established",
         capability_id="cap_new",
         previous_capability_ids=frozenset({"cap_a", "cap_b"}),
@@ -711,6 +791,40 @@ def test_two_jds_are_not_blocked_by_count_company_or_source_gates() -> None:
     assert candidate.jd_confirmation is not None
     assert candidate.jd_confirmation["role"] == "lagging_confirmation_signal"
     assert len(hybrid.profile_hash) == 64
+
+
+def test_stable_trend_with_strong_jd_confirmation_remains_a_common_capability() -> None:
+    jd_analysis = _small_jd_analysis("MLOps Engineer")
+    signal = replace(
+        build_trend_signals(_inference_evidence(), now=NOW)[0],
+        lifecycle_state="stable",
+    )
+    jd_confirmation = SimpleNamespace(
+        item_id="skill_vllm",
+        name="vLLM",
+        current=WindowStats(
+            prevalence=0.70,
+            posting_support_count=8,
+            company_support_count=5,
+            source_support_count=2,
+        ),
+        evidence_ids=("confirmed_jd_evidence",),
+        source_posting_ids=("confirmed_posting",),
+    )
+
+    hybrid = combine_ecosystem_with_jd_analysis(
+        jd_analysis,
+        topic_signals=(signal,),
+        jd_confirmation_items=(jd_confirmation,),
+    )
+    capability = next(
+        item for item in hybrid.items if item.item_id == "cap_model_serving_operations"
+    )
+
+    assert capability.trend_state == "stable"
+    assert capability.requirement_level == "common"
+    assert capability.publishable
+    assert "confirmed_jd_evidence" in capability.evidence_ids
 
 
 def test_irrelevant_ecosystem_topic_does_not_create_role_candidate() -> None:
