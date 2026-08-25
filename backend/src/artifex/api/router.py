@@ -17,6 +17,7 @@ from artifex.api.routers.evidence import debug_router as evidence_debug_router
 from artifex.api.routers.evidence import retrieval_router as evidence_retrieval_router
 from artifex.api.routers.evidence import router as evidence_router
 from artifex.api.routers.extraction_runs import router as extraction_runs_router
+from artifex.api.routers.retrieval import router as retrieval_router
 from artifex.api.routers.fields import router as fields_router
 from artifex.api.routers.graphs import router as graphs_router
 from artifex.api.routers.graphrag_visualization import router as graphrag_visualization_router
@@ -50,6 +51,7 @@ api_router.include_router(panorama_router)
 api_router.include_router(extractions_router)
 api_router.include_router(evidence_router)
 api_router.include_router(extraction_runs_router)
+api_router.include_router(retrieval_router)
 api_router.include_router(evidence_retrieval_router)
 api_router.include_router(evidence_debug_router)
 api_router.include_router(fields_router)

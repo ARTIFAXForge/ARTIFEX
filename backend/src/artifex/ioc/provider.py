@@ -159,6 +159,16 @@ from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
 from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
 from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
 from artifex.rag.telemetry import RetrievalTelemetry
+from artifex.rag.graphrag.retriever import GraphRAGRetriever
+from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
+from artifex.rag.unified_retrieval import (
+    EvidenceRetrieverAdapter,
+    GraphRetrieverAdapter,
+    RetrievalOrchestrator,
+    RuleQueryRouter,
+    SQLRetriever,
+    RetrieverType,
+)
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
@@ -289,6 +299,38 @@ class AppProvider(Provider):
         telemetry: RetrievalTelemetry,
     ) -> EvidenceReranker:
         return EvidenceReranker(provider, telemetry=telemetry)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_sql_retriever(self, session: AsyncSession) -> SQLRetriever:
+        return SQLRetriever(session)
+
+    @provide(scope=Scope.APP)
+    def provide_graph_rag_retriever(self, settings: Settings) -> GraphRAGRetriever:
+        service = GraphRAGVisualizationService(settings.graphrag_storage_path)
+        return GraphRAGRetriever(service._workspace)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_retrieval_orchestrator(
+        self,
+        sql_retriever: SQLRetriever,
+        hybrid_retriever: HybridEvidenceRetriever,
+        evidence_policy: EvidenceRetrievalPolicy,
+        evidence_reranker: EvidenceReranker,
+        graph_rag_retriever: GraphRAGRetriever,
+        settings: Settings,
+        telemetry: RetrievalTelemetry,
+    ) -> RetrievalOrchestrator:
+        return RetrievalOrchestrator(
+            {
+                RetrieverType.SQL: sql_retriever,
+                RetrieverType.EVIDENCE: EvidenceRetrieverAdapter(
+                    hybrid_retriever, evidence_policy, evidence_reranker, settings
+                ),
+                RetrieverType.GRAPH: GraphRetrieverAdapter(graph_rag_retriever),
+            },
+            router=RuleQueryRouter(),
+            telemetry=telemetry,
+        )
 
     @provide(scope=Scope.APP)
     def provide_evidence_policy_settings(self) -> EvidencePolicySettings:

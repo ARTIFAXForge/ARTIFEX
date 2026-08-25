@@ -49,3 +49,56 @@ ARTIFEX_EVIDENCE_DEBUG_API_ENABLED=false
 - Hybrid 10/10 条均返回 `rerank_degraded,rerank_failed`，因此本次不能宣称真实 BGE Reranker 已验收通过；当前配置 `ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS=3000`，服务端实际模型加载/推理超过该预算或发生 provider failure，需要单独处理后重跑。
 - `POST /api/v1/internal/evidence/debug/search` 在默认开关关闭时返回 HTTP 404 / `DEBUG_DISABLED`，符合默认关闭要求；正常 Debug rank evolution 尚未验收，因为当前 `.env` 未开启该内部接口。
 - 结论：基础真实检索链路 PASS；Phase 6 全量 PASS 暂不通过，阻断项为 Reranker 真实运行态和 Debug API 开启后的正向验收。
+
+## 实施补强与最新验收（2026-08-25）
+
+在上一轮提交的 Phase 6 基础上补齐了以下闭环能力：
+
+- Root trace 默认增加 `query_hash`，默认不写入完整 Query；只有 `full` 内容模式才写入 Query。
+- Hybrid HTTP 响应增加 `trace_id`；增加 `evidence.finalize` span 和最终结果数量属性。
+- Debug API 增加 `trace_id` 和 `timings`，返回 `hybrid_ms`、`hard_filter_ms`、`rerank_ms`、`policy_ms`、`total_ms`。
+- 新增 Telemetry 隐私、指标、Debug API 默认关闭、rank evolution 和 timings 单元测试。
+- 修复评测测试文件与现有 Evidence Retrieval 测试的同名收集冲突。
+
+代码级验证：
+
+```text
+Evidence RAG focused tests：18 passed
+Telemetry privacy tests：PASS
+Evaluator tests：PASS
+Debug API disabled test：PASS
+Debug API rank evolution/timings test：PASS
+Frontend build：PASS
+Frontend lint：PASS
+git diff --check：PASS
+```
+
+真实运行态验证：
+
+- `GET /api/v1/internal/evidence/debug/search` 在 8000 默认配置下返回 HTTP 404，证明 Debug API 默认关闭。
+- 8000 当前 `/api/v1/health/dependencies` 返回 `unhealthy`，PostgreSQL、Neo4j、Qdrant 正常，LLM 的 resume profile 返回 `RateLimitError`。
+- 使用 8002、`EVIDENCE_DEBUG_API_ENABLED=true`、Reranker OFF 的隔离服务尝试验证正向 Debug API，但启动健康检查因同一外部依赖状态失败，未进入真实 Debug 请求。
+- 因此本轮不能宣称 Debug API 真实数据正向 E2E、Phoenix OTLP E2E、Phoenix Down E2E 或完整 Phase 6 PASS。
+
+当前结论：
+
+```text
+Phase 6 code implementation：PASS
+Phase 6 focused verification：PASS
+Debug API default-off：PASS
+Debug API live positive E2E：BLOCKED（外部 LLM health/rate-limit）
+Phoenix OTLP E2E：NOT RUN
+Phoenix failure isolation E2E：NOT RUN
+GraphRAG regression：NOT RUN
+Phase 6 overall：PARTIAL / NOT PASS YET
+```
+
+剩余工作必须在 LLM health 恢复、可用的真实依赖环境以及 Phoenix/OTLP collector 可访问后继续：开启 Debug API 做真实 rank evolution，完成 Phoenix root/span 验收、Phoenix down 隔离验证、三组实验对比和 GraphRAG 回归。
+
+补充门禁记录：
+
+- Backend Phase 6 focused tests：18 passed；相关新增源码 Ruff 检查通过。
+- Frontend `npm run build`：PASS。
+- Frontend `npm run lint`：PASS。
+- Frontend `npm test`：115 tests passed，但 1 个既有 `MatchingPage.test.tsx` suite 因缺少其引用的 `src/features/matching/api.ts` 失败；该文件不属于 Phase 6 改动范围。
+- 全量 backend Ruff 仍有仓库既有的 4 个非 RAG 问题，位于 `agent/contracts.py` 和 `tools/benchmark_*`，未在本阶段扩大范围修复。
