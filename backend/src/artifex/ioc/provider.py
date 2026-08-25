@@ -24,6 +24,9 @@ from artifex.cleaning import (
 )
 from artifex.discovery.service import EmergingRoleService
 from artifex.evolution.context_classifier import EvolutionContextClassifier
+from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
+from artifex.evolution.ecosystem_worker import EcosystemTrendScanWorker
+from artifex.evolution.job_optimizer import JobOptimizationService, JobOptimizer
 from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.panorama.service import PanoramaService
@@ -144,6 +147,7 @@ from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.dashboard import DashboardRepository
 from artifex.storage.postgres.evaluation import EvaluationRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
+from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.panorama import PanoramaRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
@@ -341,6 +345,38 @@ class AppProvider(Provider):
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> EvolutionContextClassifier:
         return EvolutionContextClassifier(
+            llm_runtime,
+            settings.llm_profile("evolution_context"),
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_ecosystem_impact_reviewer(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> EcosystemImpactReviewer:
+        return EcosystemImpactReviewer(
+            llm_runtime,
+            settings.llm_profile("evolution_context"),
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_job_optimizer(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> JobOptimizer:
+        return JobOptimizer(
             llm_runtime,
             settings.llm_profile("evolution_context"),
             llm_capacity_limiter,
@@ -754,13 +790,45 @@ class AppProvider(Provider):
         return RoleCapabilityRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_ecosystem_trend_repository(
+        self,
+        session: AsyncSession,
+    ) -> EcosystemTrendRepository:
+        return EcosystemTrendRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_job_evolution_service(
         self,
         repository: RoleCapabilityRepository,
+        ecosystem_repository: EcosystemTrendRepository,
+        ecosystem_reviewer: EcosystemImpactReviewer,
         session: AsyncSession,
         settings: Settings,
     ) -> JobEvolutionService:
-        return JobEvolutionService(repository, session, settings)
+        return JobEvolutionService(
+            repository,
+            session,
+            settings,
+            ecosystem_repository=ecosystem_repository,
+            ecosystem_reviewer=ecosystem_reviewer,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_job_optimization_service(
+        self,
+        session: AsyncSession,
+        jobs: JobRepository,
+        ecosystem: EcosystemTrendRepository,
+        revisions: ExtractionRevisionService,
+        optimizer: JobOptimizer,
+    ) -> JobOptimizationService:
+        return JobOptimizationService(
+            session=session,
+            jobs=jobs,
+            ecosystem=ecosystem,
+            revisions=revisions,
+            optimizer=optimizer,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_panorama_repository(
@@ -1144,13 +1212,24 @@ class AppProvider(Provider):
         web_search: WebSearchService,
         cleaner: JobPostingCleaner,
         settings: Settings,
+        ecosystem_reviewer: EcosystemImpactReviewer,
     ) -> RoleCapabilitySupplementWorker:
         return RoleCapabilitySupplementWorker(
             session_factory,
             web_search,
             cleaner,
             settings,
+            ecosystem_reviewer=ecosystem_reviewer,
         )
+
+    @provide(scope=Scope.APP)
+    def provide_ecosystem_trend_scan_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        web_search: WebSearchService,
+        settings: Settings,
+    ) -> EcosystemTrendScanWorker:
+        return EcosystemTrendScanWorker(session_factory, web_search, settings)
 
     @provide(scope=Scope.APP)
     def provide_resume_worker(

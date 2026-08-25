@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 import ipaddress
+import json
 import re
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -12,9 +13,7 @@ from urllib.parse import urlsplit
 from artifex.cleaning.job_posting import JobCleaningResult
 
 
-_JSON_OBJECT_PATH_RE = re.compile(
-    r"^\$\.[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$"
-)
+_JSON_OBJECT_PATH_RE = re.compile(r"^\$\.[A-Za-z0-9_:-]+(?:\.[A-Za-z0-9_:-]+)*$")
 
 
 class WebSearchError(RuntimeError):
@@ -105,6 +104,10 @@ class WebFetchRequest:
     """Options for one uncached, source-observable page request."""
 
     url: str
+    method: Literal["GET", "POST"] = "GET"
+    body: dict[str, object] | None = None
+    body_encoding: Literal["json", "form"] = "json"
+    referer: str | None = None
     etag: str | None = None
     last_modified: str | None = None
     allow_cross_origin_redirects: bool = False
@@ -117,6 +120,37 @@ class WebFetchRequest:
     )
 
     def __post_init__(self) -> None:
+        if self.method not in {"GET", "POST"}:
+            raise ValueError("web fetch method must be GET or POST")
+        if self.method == "GET" and self.body is not None:
+            raise ValueError("GET requests must not include a request body")
+        if self.body is not None:
+            try:
+                encoded_body = json.dumps(
+                    self.body,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            except (TypeError, ValueError) as error:
+                raise ValueError("web fetch body must be JSON-serializable") from error
+            if len(encoded_body) > 32_768:
+                raise ValueError("web fetch body exceeds the bounded request size")
+        if self.referer is not None:
+            target = urlsplit(self.url)
+            referer = urlsplit(self.referer)
+            if (
+                self.method != "POST"
+                or referer.scheme not in {"http", "https"}
+                or (target.scheme, target.hostname, target.port)
+                != (referer.scheme, referer.hostname, referer.port)
+                or referer.username is not None
+                or referer.password is not None
+                or referer.query
+                or referer.fragment
+            ):
+                raise ValueError(
+                    "referer must be a same-origin public page without query"
+                )
         if self.max_redirects is not None and self.max_redirects < 0:
             raise ValueError("max_redirects must not be negative")
         if self.max_response_bytes is not None and self.max_response_bytes < 1:
@@ -133,12 +167,17 @@ class WebFetchRequest:
 
 @dataclass(frozen=True, slots=True)
 class BrowserJsonPageRewrite:
-    """Rewrite one page-number field in a public page's JSON POST request."""
+    """Rewrite bounded pagination fields in a public GET or JSON POST request."""
 
     request_path: str
     request_query: tuple[tuple[str, str], ...]
-    body_page_path: str
+    body_page_path: str | None
     page_number: int
+    request_method: Literal["GET", "POST"] = "POST"
+    query_page_param: str | None = None
+    query_page_size_param: str | None = None
+    body_page_size_path: str | None = None
+    page_size: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -149,14 +188,38 @@ class BrowserJsonPageRewrite:
         ):
             raise ValueError("request_path must be an absolute path without query")
         if len(self.request_query) > 20 or any(
-            not key.strip()
-            or len(key) > 100
-            or len(value) > 500
+            not key.strip() or len(key) > 100 or len(value) > 500
             for key, value in self.request_query
         ):
             raise ValueError("request_query contains an invalid key or value")
-        if _JSON_OBJECT_PATH_RE.fullmatch(self.body_page_path) is None:
+        if self.request_method not in {"GET", "POST"}:
+            raise ValueError("request_method must be GET or POST")
+        if self.body_page_path is not None and (
+            _JSON_OBJECT_PATH_RE.fullmatch(self.body_page_path) is None
+        ):
             raise ValueError("body_page_path must be a simple JSON object path")
+        if self.body_page_size_path is not None and (
+            _JSON_OBJECT_PATH_RE.fullmatch(self.body_page_size_path) is None
+        ):
+            raise ValueError("body_page_size_path must be a simple JSON object path")
+        if self.request_method == "GET" and (
+            self.body_page_path is not None or self.body_page_size_path is not None
+        ):
+            raise ValueError("GET request rewrites cannot modify a request body")
+        if any(
+            value is not None and re.fullmatch(r"[A-Za-z0-9_:-]+", value) is None
+            for value in (self.query_page_param, self.query_page_size_param)
+        ):
+            raise ValueError("pagination query parameters must be simple identifiers")
+        if self.body_page_path is None and self.query_page_param is None:
+            raise ValueError("page rewrite must target a request body or query")
+        if self.page_size is not None and not 1 <= self.page_size <= 500:
+            raise ValueError("page_size must be between 1 and 500")
+        if (
+            self.body_page_size_path is not None
+            or self.query_page_size_param is not None
+        ) and self.page_size is None:
+            raise ValueError("page-size rewrites require page_size")
         if self.page_number < 0:
             raise ValueError("page_number must not be negative")
 

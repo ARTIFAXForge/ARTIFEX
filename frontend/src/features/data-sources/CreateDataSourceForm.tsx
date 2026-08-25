@@ -311,7 +311,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
           <h3 id="data-source-form-heading">
             {editing ? '编辑数据源' : '新增数据源'}
           </h3>
-          <p>人工导入始终可用；这里的采集开关只控制自动岗位发现。</p>
+          <p>此开关只控制自动岗位发现。</p>
         </div>
       </header>
 
@@ -407,7 +407,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             />
             <span>
               启用自动岗位发现
-              <small>关闭后仍可进入人工导入，不会删除已有入口。</small>
+              <small>关闭不会删除已有岗位入口。</small>
             </span>
           </label>
 
@@ -538,7 +538,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                       />
                     </div>
                     <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-scope`}>Scope JSON</label>
+                      <label htmlFor={`${prefix}-scope`}>范围规则（JSON）</label>
                       <textarea
                         id={`${prefix}-scope`}
                         rows={3}

@@ -102,7 +102,7 @@ export function SourceImportsRoute({
         />
         <ResourceEmpty
           title="未找到该数据源"
-          description={`${sourceId} 不在当前数据源目录中，可能已被移除或地址已经失效。`}
+          description="该数据源可能已被移除，或访问地址已经失效。"
           action={<button className="rw-button rw-button--primary" type="button" onClick={onBack}>返回数据源目录</button>}
         />
       </section>

@@ -28,7 +28,6 @@ from psycopg.rows import dict_row
 from artifex.core.settings import Settings
 from artifex.evolution.pipeline import (
     ANALYSIS_VERSION,
-    DEFAULT_MIN_WINDOW_POSTINGS,
     diff_skill_profile,
 )
 from artifex.evolution.schema import JobSkillTimeline, SkillShare
@@ -451,7 +450,7 @@ def _skill_names(
     return sorted(profile[skill_id]["name"] for skill_id in skill_ids)
 
 
-def _guarded_change_count(
+def _count_free_change_count(
     pair: dict[str, Any],
     before: dict[str, dict[str, Any]],
     after: dict[str, dict[str, Any]],
@@ -568,7 +567,7 @@ def _evaluate_pair(
                 "total": len(after_ids),
             },
         },
-        "guarded_detector_change_count": _guarded_change_count(
+        "count_free_detector_change_count": _count_free_change_count(
             pair,
             before,
             after,
@@ -660,8 +659,8 @@ def _aggregate_examples(examples: list[dict[str, Any]]) -> dict[str, Any]:
             after_evidence / after_total if after_total else 1.0,
             4,
         ),
-        "guarded_detector_change_count": sum(
-            item["guarded_detector_change_count"] for item in examples
+        "count_free_detector_change_count": sum(
+            item["count_free_detector_change_count"] for item in examples
         ),
     }
 
@@ -707,9 +706,7 @@ def evaluate(
             skills,
             planned_aliases,
         )
-        planned_examples = [
-            _evaluate_pair(pair, planned_by_version) for pair in pairs
-        ]
+        planned_examples = [_evaluate_pair(pair, planned_by_version) for pair in pairs]
         planned_corpus_examples = [
             _evaluate_pair(pair, planned_by_version) for pair in corpus_pairs
         ]
@@ -756,7 +753,6 @@ def evaluate(
         },
         "detector": {
             "analysis_version": ANALYSIS_VERSION,
-            "minimum_window_postings": DEFAULT_MIN_WINDOW_POSTINGS,
         },
         "aggregate": _aggregate_examples(examples),
         "corpus_aggregate": _aggregate_examples(corpus_examples),
@@ -848,7 +844,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"| 技能集合完全一致 | {aggregate['exact_skill_set_agreement_count']} / 10 |",
         f"| 岗位名 / 领域 / 层级漂移 | {aggregate['job_name_drift_count']} / {aggregate['field_drift_count']} / {aggregate['level_drift_count']} |",
         f"| 技能证据覆盖率（前 / 后） | {aggregate['before_evidence_coverage']:.2%} / {aggregate['after_evidence_coverage']:.2%} |",
-        f"| guarded-1.1 实际更新建议 | {aggregate['guarded_detector_change_count']} |",
+        f"| count-free-1.3 实际更新建议 | {aggregate['count_free_detector_change_count']} |",
         f"| 库内原始 / 唯一内容 JD | {snapshot['raw_postings']} / {snapshot['unique_content_hashes']} |",
         f"| 缺失 published_at | {snapshot['missing_published_at']} / {snapshot['raw_postings']} |",
         f"| 每岗位版本来源数（最小 / 最大） | {snapshot['minimum_sources_per_version']} / {snapshot['maximum_sources_per_version']} |",
@@ -870,7 +866,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"{resolution_fixed['after']['mean_skill_jaccard']:.2%} / "
                 f"{resolution_fixed['after']['median_skill_jaccard']:.2%}，但只改善 "
                 f"{sum(bool(item['aligned_aliases']) for item in resolution['examples'])}/10 "
-                "个岗位，因此当前效果仍不足以取消门禁或直接用于市场更新。"
+                "个岗位，因此当前效果仍不足以直接用于市场更新。"
             ),
         ]
         lines.extend(
@@ -896,8 +892,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         [
             "",
             (
-                f"`guarded-1.1` 对每侧仅 1 条 JD 的样本全部拦截（最低要求 "
-                f"{report['detector']['minimum_window_postings']} 条/窗口），因此没有把这些抽取漂移写成真实岗位更新。"
+                "`count-free-1.3` 不再按 JD 条数拒绝；每侧仅 1 条时，两比例统计与 "
+                "BH-FDR 仍未形成足够变化证据，因此没有把这些抽取漂移写成真实岗位更新。"
             ),
             "",
             "## 10 个岗位的前后区别",
@@ -963,10 +959,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         for index, item in enumerate(resolution["examples"], start=1):
             before = item["before"]
             after = item["after"]
-            aligned = "；".join(
-                f"{value['before']} / {value['after']} → {value['canonical']}"
-                for value in item["aligned_aliases"]
-            ) or "无"
+            aligned = (
+                "；".join(
+                    f"{value['before']} / {value['after']} → {value['canonical']}"
+                    for value in item["aligned_aliases"]
+                )
+                or "无"
+            )
             lines.append(
                 f"| {index} | {item['title']} | "
                 f"{before['jaccard']:.2%} → {after['jaccard']:.2%} | "
@@ -976,8 +975,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.extend(["", "### 本轮拟合并簇", ""])
         for cluster in resolution["plan"]["clusters"]:
             lines.append(
-                f"- {cluster['target_name']} ← "
-                f"{', '.join(cluster['source_names'])}"
+                f"- {cluster['target_name']} ← {', '.join(cluster['source_names'])}"
             )
         lines.append("")
     lines.extend(
@@ -988,7 +986,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             "2. 已落地：演化统计按 `content_hash` 去重，不再让重复导入扩大样本和显著性。",
             "3. 已落地：比较窗口锁定 extraction model / prompt / schema / normalizer，并对 cohort 覆盖不足显式拒绝。",
             "4. 已落地：审核 merge/alias 加保守包装词归一；`PMP`/`PMP认证`、`5Why`/`5Why分析` 已对齐。OpenFuse 新增高语境包装词候选，但只读计划未写库；复合技能和一对多候选仍不做模糊强并。",
-            "5. 已落地：30 条/窗口、10 个百分点最小效应、BH-FDR、证据覆盖、发布日期覆盖和来源构成门禁。",
+            "5. 已落地：删除 JD/企业/来源计数门禁；保留 10 个百分点最小效应、BH-FDR、证据覆盖、发布日期覆盖和来源构成校验。",
             "6. 剩余：构建人工标注的真实跨期 Gold，校准地区、企业、来源、季节性和岗位分类偏差。",
             "",
             "## 边界",
@@ -1028,7 +1026,7 @@ def main() -> int:
         f"examples={report['selection']['example_count']} "
         f"mean_jaccard={aggregate['mean_skill_jaccard']:.4f} "
         f"median_jaccard={aggregate['median_skill_jaccard']:.4f} "
-        f"guarded_changes={aggregate['guarded_detector_change_count']}"
+        f"count_free_changes={aggregate['count_free_detector_change_count']}"
     )
     print(f"json={args.json_output}")
     print(f"markdown={args.markdown_output}")

@@ -14,6 +14,8 @@ from artifex.core.settings import Settings
 from artifex.extraction import JobPostingExtractor, ResumeExtractor
 from artifex.evaluation import JobQualityEvaluator
 from artifex.evolution.context_classifier import EvolutionContextClassifier
+from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
+from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
@@ -247,6 +249,8 @@ def test_container_provides_workers_and_extractor(
         ResumeExtractor,
         ResumeCleaningService,
         ResumeSkillService,
+        EcosystemImpactReviewer,
+        RoleCapabilitySupplementWorker,
     ]:
         container = create_container()
         try:
@@ -265,6 +269,8 @@ def test_container_provides_workers_and_extractor(
                     await container.get(ResumeExtractor),
                     await container.get(ResumeCleaningService),
                     await request_container.get(ResumeSkillService),
+                    await container.get(EcosystemImpactReviewer),
+                    await container.get(RoleCapabilitySupplementWorker),
                 )
         finally:
             await container.close()
@@ -283,6 +289,8 @@ def test_container_provides_workers_and_extractor(
         resume_extractor,
         resume_cleaner,
         resume_skill_service,
+        ecosystem_reviewer,
+        supplement_worker,
     ) = asyncio.run(resolve_components())
 
     assert isinstance(import_worker, ImportWorker)
@@ -303,3 +311,6 @@ def test_container_provides_workers_and_extractor(
     assert isinstance(resume_extractor, ResumeExtractor)
     assert isinstance(resume_cleaner, ResumeCleaningService)
     assert isinstance(resume_skill_service, ResumeSkillService)
+    assert isinstance(ecosystem_reviewer, EcosystemImpactReviewer)
+    assert isinstance(supplement_worker, RoleCapabilitySupplementWorker)
+    assert supplement_worker._ecosystem_reviewer is ecosystem_reviewer

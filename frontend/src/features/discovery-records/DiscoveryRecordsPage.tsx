@@ -113,11 +113,6 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat('zh-CN').format(value)
 }
 
-function formatTokens(record: DiscoveryRunRecord): string {
-  if (!record.token_usage_available) return '0 tokens'
-  return `${formatNumber(record.total_tokens)} tokens`
-}
-
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     return `${error.message}（${error.code}）`
@@ -325,7 +320,7 @@ export function DiscoveryRecordsPage() {
         icon={Radar}
         headingId="discovery-records-heading"
         eyebrow="标准与治理"
-        title="发现岗位记录"
+        title="岗位发现运行"
         actions={(
           <button className="rw-button rw-button--quiet" type="button" onClick={reload}>
             <RefreshCw size={15} aria-hidden="true" />刷新
@@ -334,10 +329,6 @@ export function DiscoveryRecordsPage() {
       />
 
       <form className="rw-commandbar discovery-records-commandbar" role="search" onSubmit={applyFilters}>
-        <div className="rw-commandbar__lead">
-          <strong>发现岗位索引</strong>
-        </div>
-
         <label className="rw-control">
           <span>数据源名称</span>
           <select

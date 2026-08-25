@@ -196,7 +196,6 @@ export function ExtractionRunsPage({
       <form className="rw-commandbar" role="search" onSubmit={applyFilters}>
         <div className="rw-commandbar__lead">
           <strong>运行索引</strong>
-          <small>仅展示可读业务信息；岗位编号用于区分同名岗位。</small>
         </div>
 
         <label className="rw-control rw-control--wide">

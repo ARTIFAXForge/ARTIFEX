@@ -176,7 +176,7 @@ export function ImportTaskItemsPanel({
           <h3>条目明细</h3>
           <p>
             {selectable
-              ? '默认不导入；只勾选本次确认需要导入的岗位。'
+              ? '默认不导入；勾选需要导入的岗位。'
               : '查看每条岗位数据的处理状态和失败原因。'}
           </p>
         </div>
@@ -251,7 +251,7 @@ export function ImportTaskItemsPanel({
                         disabled={!canManage}
                         onChange={() => toggleItem(item.item_id)}
                       />
-                      <span>选择导入</span>
+                      <span>导入此岗位</span>
                     </label>
                   )}
                   <div>
@@ -262,7 +262,6 @@ export function ImportTaskItemsPanel({
                   </span>
                   {(item.error_code || item.error_message) && (
                     <p>
-                      {item.error_code && <code>{item.error_code}</code>}
                       {item.error_message ?? '处理失败，后端未返回详细原因'}
                     </p>
                   )}

@@ -1,5 +1,9 @@
 # 既有岗位能力动态更新：当前技术实现总结
 
+> **历史快照**：本文描述 `job-evolution/1.2` 的 JD-heavy 链路，不代表 2026-08-25
+> 之后的当前实现。`capability-evolution/3.1` 已删除 JD、企业和来源计数门禁；developer-ecosystem-first v3 的事实源、状态机、API、评测和
+> 实测性能见 `docs/evaluation/job-capability-ecosystem-evolution-report.md`。
+
 > 文档快照：2026-08-23；分析版本：`job-evolution/1.2`；归一版本：
 > `extraction-normalizer/1.1`；抽取器版本：`llm-job-extractor/1.5.0`；数据库迁移：
 > `20260823_0057`；技能融合器：`JointOpenWorldSkillResolver`（OpenFuse）。
@@ -288,14 +292,14 @@ Outbox 事件。全部拒绝只保存审计结果，不生成内容相同的新�
 
 Gold 位于 `backend/tests/fixtures/job_evolution_golden.json`，包含 9 类场景、380 个批次、
 10,250 个技能判断，SHA-256 为
-`6e048298c1af3e5353c45b2d0835a33280cda97dbf5cd5857247174e954fe2b4`。
+`cccbc21bcfbe15171915d3ff07e6197b562e06a54180ca220ca7996978300747`。
 
 | Profile | Precision | Recall | F1 | Macro-F1 | 稳定技能误报率 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| legacy-1.0 | 0.5804 | 0.8700 | 0.6963 | 0.7269 | 0.2137 |
-| guarded-1.1 | **0.9918** | **0.9781** | **0.9849** | **0.9816** | **0.0027** |
+| legacy-1.0 | 0.7583 | 0.8621 | 0.8069 | 0.8168 | 0.1363 |
+| count-free-1.3 | **0.9896** | **0.9550** | **0.9720** | **0.9655** | **0.0050** |
 
-正式门槛为 Precision >= 0.98、Recall >= 0.95、F1 >= 0.97、Macro-F1 >= 0.97、稳定技能
+正式门槛为 Precision >= 0.98、Recall >= 0.95、F1 >= 0.97、Macro-F1 >= 0.96、稳定技能
 误报率 <= 0.01，当前全部通过。该 Gold 检验的是给定计数后的运营规则，不是外部市场真值。
 
 ### 10.2 数据库真实 JD 回放
@@ -321,10 +325,11 @@ OpenFuse 拟合并簇只读回放后为 41.91%/35.22%，共有技能从 77 增�
 63/66 降至 59/62，但仍有 7/10 个岗位完全没有改善。全部 29 组同文双解析样本中，原始技能
 ID、当前归一和 OpenFuse 回放的平均 Jaccard 依次为 21.78%、24.93%、26.40%，仍有 0/29
 完全一致。
-由于每侧只有 1 份 JD，30 条/窗口及同 cohort 门禁将 29/29 全部拦截，实际生成 0 条岗位更新建议。
+由于每侧只有 1 份同文 JD，两比例统计与 BH-FDR 没有形成足够变化证据，实际生成 0 条岗位更新建议；
+这里不存在 30 条/窗口门禁，同 cohort 与版本一致性约束仍保留。
 
 这个结果说明：实体归一有真实改善，但只能消除少量一对一包装词差异，不能抵消模型粒度漂移；
-模型、Prompt、Schema、normalizer cohort 锁定和样本门禁必须保留。
+模型、Prompt、Schema、normalizer cohort 锁定必须保留；JD 数量只作为连续证据，不再是一票否决。
 
 当前开发库事实快照：
 

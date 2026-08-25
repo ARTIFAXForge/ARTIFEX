@@ -1,0 +1,656 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from artifex.core.settings import LLMProfileSettings
+from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
+from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS, resolve_role_family
+from artifex.evolution.errors import (
+    JobOptimizationLLMUnavailableError,
+    JobOptimizationNoRelevantTrendsError,
+)
+from artifex.evolution.job_optimizer import (
+    JobOptimizer,
+    JobOptimizationService,
+    _automatic_optimization_direction,
+    _JobSnapshot,
+    match_job_trends,
+)
+from tests.fakes import FakeStructuredLLMRuntime
+
+
+NOW = datetime(2026, 8, 25, tzinfo=UTC)
+
+
+def _profile() -> LLMProfileSettings:
+    return LLMProfileSettings(
+        profile_id="test",
+        provider_id="test",
+        catalog_model_id="test-model",
+        name="test-model",
+        base_url="https://llm.example/v1",
+        api_key="secret",
+        model="test-model",
+        timeout_seconds=5,
+        max_retries=0,
+        temperature=0,
+        max_output_tokens=8192,
+    )
+
+
+def _signal(topic_id: str) -> TrendTopicSignal:
+    definition = next(
+        item for item in TOPIC_DEFINITIONS if item.topic_id == topic_id
+    )
+    return TrendTopicSignal(
+        topic_id=topic_id,
+        topic_name=definition.topic_name,
+        capability_id=definition.capability_id,
+        capability_name=definition.capability_name,
+        lifecycle_state="rising",
+        weekly_score=0.81,
+        monthly_score=0.75,
+        quarterly_score=0.69,
+        momentum=0.17,
+        confidence=0.84,
+        independent_event_count=3,
+        source_count=3,
+        source_role_count=2,
+        practice_source_count=1,
+        entity_count=3,
+        evidence_ids=(f"eco_ev_{topic_id}",),
+        event_ids=(f"eco_event_{topic_id}",),
+        source_types=("juejin", "csdn", "homebrew"),
+        source_roles=("practitioner_adoption", "community_discussion"),
+        entities=("project_a", "project_b", "project_c"),
+        first_seen_at=NOW,
+        last_seen_at=NOW,
+        reason_codes=("multi_window_cross_source_growth",),
+    )
+
+
+def _payload(
+    *,
+    definition: str,
+    skills: tuple[str, ...],
+    responsibilities: tuple[str, ...] = (),
+    scenarios: tuple[str, ...] = (),
+) -> dict[str, object]:
+    return {
+        "definition": {"text": definition},
+        "skills": [{"name": item} for item in skills],
+        "responsibilities": [{"text": item} for item in responsibilities],
+        "application_scenarios": [{"text": item} for item in scenarios],
+    }
+
+
+def _snapshot() -> _JobSnapshot:
+    return _JobSnapshot(
+        job_id="job_java",
+        job_name="Java开发工程师",
+        job_version_id="jobv_1",
+        version=1,
+        field="software_development",
+        level="intermediate",
+        payload={
+            "definition": {"text": "负责 Java 服务开发"},
+            "responsibilities": [{"text": "实现业务服务"}],
+            "application_scenarios": [],
+            "skills": [
+                {
+                    "skill_id": "skill_java",
+                    "name": "Java",
+                    "category": "software_development",
+                    "required": True,
+                    "weight": 0.9,
+                    "confidence": 0.9,
+                },
+                {
+                    "skill_id": "skill_tomcat",
+                    "name": "Tomcat应用服务器",
+                    "category": "infrastructure_network",
+                    "required": True,
+                    "weight": 0.5,
+                    "confidence": 0.8,
+                },
+            ],
+        },
+        revision_id="extrrev_1",
+        revision_no=1,
+        source_revision_id=None,
+        source_content_digest=None,
+        ecosystem_signals=(
+            {
+                "topic_id": "agent_interoperability",
+                "capability_name": "Agent 系统工程",
+            },
+        ),
+    )
+
+
+def _valid_output() -> dict[str, object]:
+    return {
+        "definition": "设计并交付可集成大模型与 Agent 的 Java 服务。",
+        "responsibilities": [
+            "设计 Java 服务与模型调用边界。",
+            "实现可恢复的 Agent 工具调用链路。",
+            "验证模型输出质量、延迟与安全边界。",
+        ],
+        "application_scenarios": [
+            "企业知识库问答与检索增强服务。",
+            "业务流程中的 Agent 工具编排。",
+        ],
+        "skills": [
+            {
+                "name": "Java",
+                "category": "software_development",
+                "requirement_type": "required",
+                "weight": 0.95,
+                "confidence": 0.98,
+                "action": "retain",
+                "reason": "核心实现语言",
+            },
+            {
+                "name": "Spring AI",
+                "category": "software_development",
+                "requirement_type": "required",
+                "weight": 0.85,
+                "confidence": 0.9,
+                "action": "add",
+                "reason": "Java 原生模型集成框架",
+            },
+            {
+                "name": "Agent 工具调用与编排",
+                "category": "data_ai",
+                "requirement_type": "required",
+                "weight": 0.85,
+                "confidence": 0.9,
+                "action": "add",
+                "reason": "承担 Agent 服务职责",
+            },
+            {
+                "name": "检索增强生成（RAG）",
+                "category": "data_ai",
+                "requirement_type": "preferred",
+                "weight": 0.7,
+                "confidence": 0.88,
+                "action": "add",
+                "reason": "支撑企业知识场景",
+            },
+            {
+                "name": "LLM 应用评测与可观测性",
+                "category": "quality_safety",
+                "requirement_type": "preferred",
+                "weight": 0.7,
+                "confidence": 0.86,
+                "action": "add",
+                "reason": "验证生产质量",
+            },
+        ],
+        "removed_skills": [
+            {
+                "name": "Tomcat应用服务器",
+                "reason": "岗位不再把特定 Servlet 容器作为独立核心能力",
+            }
+        ],
+        "overall_confidence": 0.91,
+        "change_summary": "从传统 Java Web 开发升级为 Java AI 应用与 Agent 工程岗位。",
+    }
+
+
+def test_optimizer_requires_complete_llm_skill_decisions() -> None:
+    runtime = FakeStructuredLLMRuntime(_valid_output())
+    optimizer = JobOptimizer(runtime, _profile())
+
+    result = asyncio.run(
+        optimizer.propose(
+            direction="面向 AI 时代加入 Java Agent 与相关框架能力",
+            snapshot=_snapshot(),
+        )
+    )
+
+    assert result.model_name == "test-model"
+    assert {item.name for item in result.proposal.skills} >= {
+        "Java",
+        "Spring AI",
+        "Agent 工具调用与编排",
+    }
+    assert [item.name for item in result.proposal.removed_skills] == [
+        "Tomcat应用服务器"
+    ]
+    assert runtime.calls[0]["model_settings"]["max_tokens"] == 4096
+    assert "面向 AI 时代" in runtime.calls[0]["prompt"]
+    assert "agent_interoperability" in runtime.calls[0]["prompt"]
+
+
+def test_optimizer_fails_closed_when_llm_omits_a_current_skill() -> None:
+    output = _valid_output()
+    output["removed_skills"] = []
+    runtime = FakeStructuredLLMRuntime(output)
+    optimizer = JobOptimizer(runtime, _profile())
+
+    with pytest.raises(JobOptimizationLLMUnavailableError, match="未发布任何变更"):
+        asyncio.run(
+            optimizer.propose(
+                direction="升级岗位",
+                snapshot=_snapshot(),
+            )
+        )
+
+
+def test_optimizer_fails_closed_on_provider_error() -> None:
+    runtime = FakeStructuredLLMRuntime(RuntimeError("provider down"))
+    optimizer = JobOptimizer(runtime, _profile())
+
+    with pytest.raises(JobOptimizationLLMUnavailableError, match="未发布任何变更"):
+        asyncio.run(
+            optimizer.propose(
+                direction="升级岗位",
+                snapshot=_snapshot(),
+            )
+        )
+
+
+def test_embedded_control_jobs_never_inherit_rag_agents_or_edge_model_deployment() -> None:
+    matches = match_job_trends(
+        role_name="嵌入式软件工程师",
+        role_field="software_development",
+        payload=_payload(
+            definition="负责汽车 ECU 控制器和 AUTOSAR 嵌入式软件开发。",
+            skills=("C/C++", "CAN 总线", "AUTOSAR", "AI辅助软件开发"),
+            responsibilities=("开发汽车控制器固件并验证 CAN/LIN 通信。",),
+            scenarios=("新能源汽车车身电子控制系统。",),
+        ),
+        signals=tuple(
+            _signal(topic_id)
+            for topic_id in (
+                "retrieval_augmented_systems",
+                "agent_interoperability",
+                "llm_inference_infrastructure",
+                "edge_ai",
+                "rust_systems_engineering",
+                "ai_coding_workflows",
+                "platform_engineering",
+            )
+        ),
+    )
+
+    assert [(item.signal.topic_id, item.role_relation) for item in matches] == [
+        ("ai_coding_workflows", "TOOL")
+    ]
+    assert matches[0].matched_skills == ("AI辅助软件开发",)
+
+
+def test_embedded_edge_ai_job_receives_only_existing_domain_specific_trends() -> None:
+    matches = match_job_trends(
+        role_name="嵌入式 AI 算法工程师",
+        role_field="software_development",
+        payload=_payload(
+            definition="在 NPU 芯片上实现端侧模型部署和嵌入式系统优化。",
+            skills=("C++", "端侧模型量化", "嵌入式软件开发"),
+            responsibilities=("验证目标设备的模型推理时延、功耗和稳定性。",),
+            scenarios=("工业摄像头端侧视觉识别。",),
+        ),
+        signals=tuple(
+            _signal(topic_id)
+            for topic_id in (
+                "edge_ai",
+                "retrieval_augmented_systems",
+                "agent_interoperability",
+                "llm_inference_infrastructure",
+            )
+        ),
+    )
+
+    assert resolve_role_family("嵌入式 AI 算法工程师") == "embedded"
+    assert [item.signal.topic_id for item in matches] == ["edge_ai"]
+    assert matches[0].capability_name == "边缘 AI 部署"
+    assert matches[0].matched_skills == ("端侧模型量化", "嵌入式软件开发")
+
+
+def test_java_ai_jobs_receive_role_specific_integration_capabilities() -> None:
+    matches = match_job_trends(
+        role_name="Java开发工程师",
+        role_field="software_development",
+        payload=_payload(
+            definition="负责 Spring AI、Agent 工具调用和 RAG 企业知识服务。",
+            skills=(
+                "Java",
+                "Spring AI",
+                "Agent 工具与服务集成",
+                "向量检索服务集成",
+                "LLM 服务集成",
+                "服务可观测性",
+            ),
+            responsibilities=(
+                "实现 Agent 工具调用、向量检索和模型推理服务集成。",
+                "建设业务服务的日志、追踪和可观测性。",
+            ),
+            scenarios=("面向企业文档的 RAG 知识库问答。",),
+        ),
+        signals=tuple(
+            _signal(topic_id)
+            for topic_id in (
+                "retrieval_augmented_systems",
+                "agent_interoperability",
+                "llm_inference_infrastructure",
+                "modern_observability",
+                "edge_ai",
+            )
+        ),
+    )
+
+    capabilities = {
+        item.signal.topic_id: item.capability_name for item in matches
+    }
+    assert capabilities == {
+        "modern_observability": "服务可观测性",
+        "agent_interoperability": "Agent 工具与服务集成",
+        "retrieval_augmented_systems": "向量检索服务集成",
+        "llm_inference_infrastructure": "LLM 服务集成",
+    }
+    assert "edge_ai" not in capabilities
+
+
+@pytest.mark.parametrize(
+    ("role_name", "definition", "skills", "expected_topic_ids"),
+    (
+        (
+            "Shopify电商前端开发工程师",
+            "实现电商页面、组件交互和商品购物体验。",
+            ("React", "JavaScript", "Shopify"),
+            {"frontend_application_architecture"},
+        ),
+        (
+            "运维研发工程师",
+            "负责交付流水线、服务监控和故障恢复。",
+            ("Kubernetes", "CI/CD", "Prometheus"),
+            {"platform_engineering", "modern_observability"},
+        ),
+        (
+            "资深搜索算法工程师",
+            "负责广告排序、向量召回和大模型语义检索技术应用。",
+            ("机器学习", "排序算法", "搜索推荐", "向量召回", "AI大模型应用"),
+            set(),
+        ),
+        (
+            "产品经理",
+            "规划产品路线和跨团队交付。",
+            ("需求分析", "用户研究"),
+            set(),
+        ),
+    ),
+)
+def test_unrelated_roles_do_not_inherit_global_ai_hype(
+    role_name: str,
+    definition: str,
+    skills: tuple[str, ...],
+    expected_topic_ids: set[str],
+) -> None:
+    matches = match_job_trends(
+        role_name=role_name,
+        role_field="software_development",
+        payload=_payload(
+            definition=definition,
+            skills=skills,
+            responsibilities=(definition,),
+            scenarios=(definition,),
+        ),
+        signals=tuple(
+            _signal(topic_id)
+            for topic_id in (
+                "retrieval_augmented_systems",
+                "agent_interoperability",
+                "llm_inference_infrastructure",
+                "frontend_application_architecture",
+                "platform_engineering",
+                "modern_observability",
+                "ai_coding_workflows",
+            )
+        ),
+    )
+
+    assert {item.signal.topic_id for item in matches} == expected_topic_ids
+
+
+def test_optimizer_passes_role_bridge_and_original_evidence_to_real_model_prompt() -> None:
+    payload = _snapshot().payload
+    matches = match_job_trends(
+        role_name="Java开发工程师",
+        role_field="software_development",
+        payload={
+            **payload,
+            "definition": {"text": "负责 Java Agent 工具调用和模型服务开发"},
+            "responsibilities": [{"text": "实现 Agent 工具调用与服务集成"}],
+        },
+        signals=(_signal("agent_interoperability"),),
+    )
+    evidence = {
+        "evidence_id": "eco_ev_agent_interoperability",
+        "source_type": "juejin",
+        "source_role": "practitioner_adoption",
+        "title": "Java 智能体生产工具接入实践",
+        "raw_text": "基于业务 API 构建带鉴权和审计的智能体工具调用链路。",
+        "url": "https://juejin.cn/post/job-agent",
+        "published_at": NOW.isoformat(),
+    }
+    reviewed = replace(matches[0], evidence=(evidence,))
+    snapshot = replace(
+        _snapshot(),
+        job_evidence=(
+            {"evidence_id": "ev_job_java", "text": "负责 Java 业务服务和工具接口开发"},
+        ),
+        ecosystem_signals=(reviewed.optimization_payload(),),
+        relevant_trends=(reviewed,),
+    )
+    output = _valid_output()
+    output["skills"] = [
+        {
+            **skill,
+            "name": "业务系统集成" if skill["name"] == "检索增强生成（RAG）" else skill["name"],
+        }
+        for skill in output["skills"]
+    ]
+    runtime = FakeStructuredLLMRuntime(output)
+    optimizer = JobOptimizer(runtime, _profile())
+
+    asyncio.run(
+        optimizer.propose(
+            direction=_automatic_optimization_direction(snapshot),
+            snapshot=snapshot,
+        )
+    )
+
+    prompt = runtime.calls[0]["prompt"]
+    assert "Java 智能体生产工具接入实践" in prompt
+    assert "带鉴权和审计的智能体工具调用链路" in prompt
+    assert "负责 Java 业务服务和工具接口开发" in prompt
+    assert "Agent 工具与服务集成" in prompt
+    assert "role_relation" in prompt
+    assert "usage_scenario" in prompt
+
+
+def test_optimizer_rejects_rag_when_only_embedded_coding_trend_is_relevant() -> None:
+    coding = match_job_trends(
+        role_name="嵌入式软件工程师",
+        role_field="software_development",
+        payload=_payload(
+            definition="负责汽车 ECU 嵌入式软件开发。",
+            skills=("C/C++", "AI辅助软件开发"),
+            responsibilities=("使用 AI辅助开发工具验证控制器固件。",),
+        ),
+        signals=(_signal("ai_coding_workflows"),),
+    )
+    snapshot = replace(_snapshot(), relevant_trends=coding)
+    output = _valid_output()
+    output["skills"] = [
+        {
+            **skill,
+            "name": (
+                "固件质量验证"
+                if skill["name"] == "Spring AI"
+                else "控制器通信测试"
+                if skill["name"] == "Agent 工具调用与编排"
+                else skill["name"]
+            ),
+        }
+        for skill in output["skills"]
+    ]
+    runtime = FakeStructuredLLMRuntime(output)
+    optimizer = JobOptimizer(runtime, _profile())
+
+    with pytest.raises(JobOptimizationLLMUnavailableError, match="未发布任何变更"):
+        asyncio.run(
+            optimizer.propose(
+                direction=_automatic_optimization_direction(snapshot),
+                snapshot=snapshot,
+            )
+        )
+
+
+def test_automatic_optimization_rejects_jobs_without_verified_relevant_trends() -> None:
+    with pytest.raises(JobOptimizationNoRelevantTrendsError, match="未发布任何变更"):
+        _automatic_optimization_direction(_snapshot())
+
+
+@pytest.mark.parametrize("original_evidence_available", (True, False))
+def test_job_snapshot_joins_original_trend_evidence_and_current_jd_spans(
+    original_evidence_available: bool,
+) -> None:
+    ecosystem_evidence = EcosystemEvidence(
+        source_type="juejin",
+        source_role="practitioner_adoption",
+        source_item_id="spring-ai-agent-tool-integration",
+        url="https://juejin.cn/post/spring-ai-agent-tool-integration",
+        title="Java 智能体工具接入生产实践",
+        raw_text="通过业务 API 构建带鉴权、幂等和审计的智能体工具接入。",
+        published_at=NOW,
+        collected_at=NOW,
+        time_window="weekly",
+        rank=1,
+        canonical_entity="spring-ai-agent-tool-integration",
+    )
+    signal = replace(
+        _signal("agent_interoperability"),
+        evidence_ids=(ecosystem_evidence.evidence_id,),
+    )
+    payload = {
+        "title": "Java开发工程师",
+        "field": "software_development",
+        "level": "intermediate",
+        "definition": {
+            "text": "负责 Java 智能体工具接入和业务服务开发。",
+            "confidence": 0.9,
+            "evidence_ids": ["ev_definition"],
+        },
+        "responsibilities": [{
+            "text": "实现具备鉴权和审计能力的 Agent 工具调用。",
+            "confidence": 0.9,
+            "evidence_ids": ["ev_responsibility"],
+        }],
+        "application_scenarios": [{
+            "text": "企业智能体调用内部业务服务。",
+            "confidence": 0.9,
+            "evidence_ids": [],
+        }],
+        "skills": [{
+            "skill_id": "skill_agent",
+            "name": "Agent 工具与服务集成",
+            "required": True,
+            "weight": 0.8,
+            "confidence": 0.9,
+            "evidence_ids": ["ev_skill"],
+            "category": "software_development",
+        }],
+        "overall_confidence": 0.9,
+        "warnings": [],
+    }
+    jobs = MagicMock()
+    jobs.get_by_id_with_version = AsyncMock(
+        return_value=SimpleNamespace(
+            job=SimpleNamespace(field="software_development", level="intermediate"),
+            version=SimpleNamespace(
+                job_name="Java开发工程师",
+                job_version_id="jobv_java_1",
+                version=1,
+                definition=payload["definition"]["text"],
+                confidence=0.9,
+            ),
+        )
+    )
+    jobs.get_version_skills = AsyncMock(
+        return_value=[
+            SimpleNamespace(
+                skill_id="skill_agent",
+                skill_name="Agent 工具与服务集成",
+                requirement_type="required",
+                weight=0.8,
+                confidence=0.9,
+                evidence_ids=["ev_skill"],
+                category="software_development",
+            )
+        ]
+    )
+    jobs.get_responsibilities = AsyncMock(
+        return_value=[payload["responsibilities"][0]["text"]]
+    )
+    jobs.get_scenarios = AsyncMock(
+        return_value=[payload["application_scenarios"][0]["text"]]
+    )
+    revisions = MagicMock()
+    revisions.get_current = AsyncMock(
+        return_value=SimpleNamespace(
+            revision_id="revision_java_1",
+            revision_no=1,
+            source_revision_id=None,
+            source_content_digest=None,
+            payload=payload,
+        )
+    )
+    ecosystem = MagicMock()
+    ecosystem.load_latest_signals = AsyncMock(return_value=(signal,))
+    ecosystem.get_evidence_batch = AsyncMock(
+        return_value=(ecosystem_evidence,) if original_evidence_available else ()
+    )
+    ecosystem.get_job_evidence_batch = AsyncMock(
+        return_value={
+            "ev_definition": "JD 原文：建设 Java 智能体工具服务。",
+            "ev_responsibility": "JD 原文：工具调用必须具备鉴权和审计。",
+            "ev_skill": "JD 原文：熟悉 Agent 工具与服务集成。",
+        }
+    )
+    service = JobOptimizationService(
+        session=MagicMock(),
+        jobs=jobs,
+        ecosystem=ecosystem,
+        revisions=revisions,
+        optimizer=MagicMock(),
+    )
+
+    snapshot = asyncio.run(service._snapshot("job_java"))
+
+    ecosystem.get_evidence_batch.assert_awaited_once_with(
+        (ecosystem_evidence.evidence_id,)
+    )
+    ecosystem.get_job_evidence_batch.assert_awaited_once_with(
+        ("ev_definition", "ev_responsibility", "ev_skill")
+    )
+    assert len(snapshot.job_evidence) == 3
+    if original_evidence_available:
+        assert len(snapshot.relevant_trends) == 1
+        assert snapshot.ecosystem_signals[0]["role_capability"] == {
+            "capability_id": "cap_agent_tool_integration",
+            "capability_name": "Agent 工具与服务集成",
+        }
+        assert snapshot.ecosystem_signals[0]["ecosystem_evidence"][0][
+            "raw_text"
+        ] == ecosystem_evidence.raw_text
+    else:
+        assert snapshot.relevant_trends == ()
+        assert snapshot.ecosystem_signals == ()

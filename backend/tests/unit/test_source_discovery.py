@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 import json
@@ -22,19 +23,26 @@ from artifex.ingestion.source_discovery.locator import (
     _replace_page_number,
 )
 from artifex.ingestion.source_discovery.parser import (
+    CrawlParseError,
     CrawlExecutor,
     _parse_datetime,
     initial_page_state,
 )
-from artifex.ingestion.source_discovery.profiles import EndpointProfile
+from artifex.ingestion.source_discovery.profiles import (
+    EndpointProfile,
+    JsonRequestProfile,
+)
 from artifex.ingestion.source_discovery.profiler import (
     SourceProfileError,
     SourceProfiler,
+    _adapt_replayed_pagination,
+    _best_captured_job_response,
     _effective_profile_fetch_mode,
     _html_profile_has_import_path,
     _infer_html_endpoint_profile,
     _infer_json_endpoint_profile,
     _job_json_score,
+    _pagination_capacity_variants,
     _remove_volatile_query,
     _sanitize_sample,
     _profile_matches_sample,
@@ -62,6 +70,7 @@ from artifex.storage.postgres.source_discovery import (
 from artifex.websearch import (
     InvalidWebUrlError,
     ObservedJsonResponse,
+    WebFetchError,
     WebFetchResponse,
 )
 
@@ -371,6 +380,22 @@ def test_dynamic_api_shape_scoring_and_cache_buster_removal() -> None:
         21,
         tzinfo=UTC,
     )
+    assert _parse_datetime("1784804755") == datetime.fromtimestamp(
+        1784804755,
+        tz=UTC,
+    )
+    assert _parse_datetime("1784804755000") == datetime.fromtimestamp(
+        1784804755,
+        tz=UTC,
+    )
+    assert _parse_datetime("0001-01-01T00:00:00") is None
+    assert _parse_datetime("0001-01-01") is None
+    assert _parse_datetime("发布于 2026-08-25") == datetime(
+        2026,
+        8,
+        25,
+        tzinfo=UTC,
+    )
 
 
 def test_generic_json_shape_inference_and_news_rejection() -> None:
@@ -470,6 +495,1141 @@ def test_generic_json_shape_inference_and_news_rejection() -> None:
     assert _job_json_score(news) < 9
     assert _job_json_score(nested_departments) < 9
     assert _job_json_score(location_filters) < 9
+
+
+def test_json_profile_combines_recruiting_duties_requirements_and_locations() -> None:
+    payload = json.dumps(
+        {
+            "Data": [
+                {
+                    "Id": f"portal-{index}",
+                    "JobAdId": 1000 + index,
+                    "JobAdName": f"AI Engineer (J{index})",
+                    "PostDate": "2026-08-20T09:00:00",
+                    "EndTime": "2027-08-20T09:00:00",
+                    "LocNames": ["北京", {"name": "合肥"}],
+                    "Duty": "负责大模型训练、推理和产品落地。" * 4,
+                    "Require": "熟悉 Python、机器学习和分布式系统。" * 4,
+                }
+                for index in (1, 2)
+            ]
+        },
+        ensure_ascii=False,
+    ).encode()
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_jobad",
+        entry_url="https://careers.example.com/api/Jobad/GetJobAdPageList",
+        content=payload,
+        allowed_domains=("example.com",),
+        fetch_mode="http",
+    )
+
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.fields.external_id_path == "$.JobAdId"
+    assert profile.json_api.fields.title_path == "$.JobAdName"
+    assert profile.json_api.fields.date_posted_path == "$.PostDate"
+    assert profile.json_api.fields.location_path == "$.LocNames"
+    assert profile.json_api.fields.description_path == "$.Duty"
+    assert profile.json_api.fields.description_paths == ["$.Require"]
+
+    page = asyncio.run(
+        CrawlExecutor(
+            _FakeWebSearch(crawl_body=payload, content_type="application/json")
+        ).fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+    assert page.items[0].external_job_id == "1001"
+    assert page.items[0].location == "北京、合肥"
+    assert page.items[0].date_posted == datetime(2026, 8, 20, 9, tzinfo=UTC)
+    assert page.items[0].description is not None
+    assert "负责大模型训练" in page.items[0].description
+    assert "熟悉 Python" in page.items[0].description
+
+
+def test_json_profile_prefers_populated_case_variant_and_business_duties() -> None:
+    payload = json.dumps(
+        {
+            "result": [
+                {
+                    "jobId": 3000 + index,
+                    "jobname": f"硬件工程师 {index}",
+                    "jobName": None,
+                    "jobAddress": "中国/杭州",
+                    "workPlace": None,
+                    "releaseDate": "2026-05-29T17:50:01.000+0800",
+                    "lastUpdateDate": "2026-05-29T17:49:59.000+0800",
+                    "mainBusiness": "负责算力集群硬件系统方案设计和工程交付。" * 4,
+                    "jobRequire": "掌握电子技术、硬件设计及跨团队协作能力。" * 4,
+                }
+                for index in (1, 2)
+            ]
+        },
+        ensure_ascii=False,
+    ).encode()
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_case_variants",
+        entry_url="https://careers.example.com/api/openings",
+        content=payload,
+        allowed_domains=("example.com",),
+        fetch_mode="http",
+    )
+
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.fields.title_path == "$.jobname"
+    assert profile.json_api.fields.location_path == "$.jobAddress"
+    assert profile.json_api.fields.date_posted_path == "$.releaseDate"
+    assert profile.json_api.fields.description_path == "$.mainBusiness"
+    assert profile.json_api.fields.description_paths == ["$.jobRequire"]
+
+
+def test_offset_pagination_rewrites_browser_query_and_body_until_total() -> None:
+    listing_url = "https://jobs.example.com/experienced/position"
+    api_url = (
+        "https://jobs.example.com/api/search/job/posts?offset=0&limit=10&portal_type=2"
+    )
+
+    def response_body(offset: int, count: int) -> bytes:
+        return json.dumps(
+            {
+                "data": {
+                    "count": 5,
+                    "job_post_list": [
+                        {
+                            "job_id": f"JOB-{number}",
+                            "title": f"Engineer {number}",
+                            "location": "Shanghai",
+                            "description": "Build reliable distributed systems. " * 5,
+                        }
+                        for number in range(offset, offset + count)
+                    ],
+                }
+            }
+        ).encode()
+
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_offset",
+        entry_url=listing_url,
+        resource_url=api_url,
+        content=response_body(0, 3),
+        allowed_domains=("example.com",),
+        fetch_mode="browser",
+        browser_response_url=api_url,
+        browser_response_method="POST",
+        browser_request_json={"offset": 0, "limit": 10, "portal_type": 2},
+    )
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.pagination.type == "offset"
+    assert profile.pagination.offset_param == "offset"
+    assert profile.pagination.offset_body_path == "$.offset"
+    assert profile.pagination.page_size_param == "limit"
+    assert profile.pagination.page_size_body_path == "$.limit"
+    assert profile.pagination.page_size == 200
+    assert profile.pagination.total_items_path == "$.data.count"
+    assert profile.json_api.browser_response_query == {"portal_type": "2"}
+    assert [
+        variant.pagination.page_size
+        for variant in _pagination_capacity_variants(
+            profile,
+            observed_page_size=10,
+            adaptive=True,
+        )
+    ] == [200, 100, 50, 20, 10]
+
+    class _OffsetBrowserWebSearch(_FakeWebSearch):
+        def __init__(self) -> None:
+            super().__init__()
+            self.rewrites = []
+
+        async def crawl_page(self, request, **_kwargs):
+            self.crawl_calls.append(request.url)
+            rewrite = request.browser_json_page_rewrite
+            assert rewrite is not None
+            self.rewrites.append(rewrite)
+            offset = rewrite.page_number
+            count = 3 if offset == 0 else 2
+            observed_url = (
+                "https://jobs.example.com/api/search/job/posts?"
+                f"offset={offset}&limit={rewrite.page_size}&portal_type=2"
+            )
+            observed = ObservedJsonResponse(
+                url=observed_url,
+                request_method="POST",
+                status_code=200,
+                content_type="application/json",
+                content=response_body(offset, count),
+                content_digest=f"sha256:offset-{offset}",
+                request_json={"offset": offset, "limit": rewrite.page_size},
+            )
+            return replace(
+                _response(request.url, body=b"<main>Jobs</main>"),
+                observed_json_responses=(observed,),
+            )
+
+    search = _OffsetBrowserWebSearch()
+    executor = CrawlExecutor(search)
+    first = asyncio.run(
+        executor.fetch(
+            profile, initial_page_state(profile), allowed_domains=("example.com",)
+        )
+    )
+    assert first.total_items == 5
+    assert first.next_state is not None
+    assert first.next_state.offset == 3
+    assert first.next_state.page_no == 2
+    second = asyncio.run(
+        executor.fetch(profile, first.next_state, allowed_domains=("example.com",))
+    )
+    assert [item.external_job_id for item in first.items + second.items] == [
+        "JOB-0",
+        "JOB-1",
+        "JOB-2",
+        "JOB-3",
+        "JOB-4",
+    ]
+    assert second.next_state is None
+    assert [rewrite.page_number for rewrite in search.rewrites] == [0, 3]
+    assert all(rewrite.query_page_param == "offset" for rewrite in search.rewrites)
+    assert all(rewrite.body_page_path == "$.offset" for rewrite in search.rewrites)
+
+
+def test_browser_json_capture_retries_once_when_initial_navigation_misses_api() -> None:
+    listing_url = "https://jobs.example.com/openings"
+    api_url = "https://jobs.example.com/api/positions?offset=0&limit=10"
+    payload = json.dumps(
+        {
+            "data": {
+                "total": 2,
+                "positions": [
+                    {
+                        "jobId": f"JOB-{number}",
+                        "title": f"Engineer {number}",
+                        "description": "Build reliable distributed systems. " * 5,
+                    }
+                    for number in (1, 2)
+                ],
+            }
+        }
+    ).encode()
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_browser_retry",
+        entry_url=listing_url,
+        resource_url=api_url,
+        content=payload,
+        allowed_domains=("example.com",),
+        fetch_mode="browser",
+        browser_response_url=api_url,
+        browser_response_method="GET",
+    )
+    assert profile is not None
+
+    class _DelayedCaptureWebSearch(_FakeWebSearch):
+        async def crawl_page(self, request, **_kwargs):
+            self.crawl_calls.append(request.url)
+            if len(self.crawl_calls) == 1:
+                return _response(request.url, body=b"<main>Jobs</main>")
+            rewrite = request.browser_json_page_rewrite
+            assert rewrite is not None
+            observed = ObservedJsonResponse(
+                url=(
+                    "https://jobs.example.com/api/positions?"
+                    f"offset=0&limit={rewrite.page_size}"
+                ),
+                request_method="GET",
+                status_code=200,
+                content_type="application/json",
+                content=payload,
+                content_digest="sha256:captured-on-retry",
+            )
+            return replace(
+                _response(request.url, body=b"<main>Jobs</main>"),
+                observed_json_responses=(observed,),
+            )
+
+    search = _DelayedCaptureWebSearch()
+    page = asyncio.run(
+        CrawlExecutor(search).fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+
+    assert len(search.crawl_calls) == 2
+    assert [item.external_job_id for item in page.items] == ["JOB-1", "JOB-2"]
+
+
+def test_page_number_uses_reported_capacity_when_has_next_is_incorrect() -> None:
+    api_url = "https://jobs.example.com/api/positions?pageNum=1&pageSize=10"
+
+    def response_body(page_no: int) -> bytes:
+        start = (page_no - 1) * 10
+        records = [
+            {
+                "jobId": f"JOB-{number}",
+                "jobName": f"Engineer {number}",
+                "description": "Build reliable distributed systems. " * 5,
+            }
+            for number in range(start, min(start + 10, 25))
+        ]
+        return json.dumps(
+            {
+                "result": {
+                    "total": 25,
+                    "pages": 3,
+                    "pageSize": 10,
+                    "hasNextPage": False,
+                    "list": records,
+                }
+            }
+        ).encode()
+
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_capped_capacity",
+        entry_url=api_url,
+        content=response_body(1),
+        allowed_domains=("example.com",),
+        fetch_mode="http",
+    )
+    assert profile is not None
+    assert profile.pagination.page_size == 200
+    assert profile.pagination.response_page_size_path == "$.result.pageSize"
+    assert profile.pagination.has_next_path == "$.result.hasNextPage"
+
+    class _CappedPageWebSearch(_FakeWebSearch):
+        async def fetch_page(self, request, **kwargs):
+            if request.url.endswith("/robots.txt"):
+                return await super().fetch_page(request, **kwargs)
+            page_no = int(dict(parse_qsl(urlsplit(request.url).query))["pageNum"])
+            return _response(
+                request.url,
+                body=response_body(page_no),
+                content_type="application/json",
+            )
+
+    async def fetch_pages() -> tuple[list[int], object]:
+        executor = CrawlExecutor(_CappedPageWebSearch())
+        state = initial_page_state(profile)
+        counts = []
+        first = None
+        while state is not None:
+            page = await executor.fetch(
+                profile,
+                state,
+                allowed_domains=("example.com",),
+            )
+            if first is None:
+                first = page
+            counts.append(len(page.items))
+            state = page.next_state
+        assert first is not None
+        return counts, first
+
+    counts, first = asyncio.run(fetch_pages())
+    assert counts == [10, 10, 5]
+    assert first.response_page_size == 10
+    adapted = _adapt_replayed_pagination(
+        profile,
+        replace(first, total_items=1399),
+        adaptive=True,
+    )
+    assert adapted.pagination.page_size == 10
+    assert adapted.incremental.maximum_pages == 140
+
+
+def test_page_number_stops_at_total_when_total_pages_metadata_is_stale() -> None:
+    api_url = "https://jobs.example.com/api/positions"
+
+    def response_body(page_no: int) -> bytes:
+        start = (page_no - 1) * 200
+        records = [
+            {
+                "jobId": f"JOB-{number}",
+                "jobName": f"Engineer {number}",
+                "description": "Build reliable distributed systems. " * 5,
+            }
+            for number in range(start, min(start + 200, 491))
+        ]
+        return json.dumps(
+            {
+                "data": {
+                    "total": 491,
+                    "pages": 6 if page_no == 3 else 50,
+                    "size": len(records) if page_no == 3 else 10,
+                    "list": records,
+                }
+            }
+        ).encode()
+
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_stale_total_pages",
+        entry_url=api_url,
+        content=response_body(1),
+        allowed_domains=("example.com",),
+        fetch_mode="http",
+        browser_request_json={"pageNum": 1, "pageSize": 10},
+        http_request=JsonRequestProfile.model_validate(
+            {
+                "method": "POST",
+                "body": {"pageNum": 1, "pageSize": 10},
+            }
+        ),
+        optimize_request_page_size=True,
+    )
+    assert profile is not None
+    assert profile.pagination.page_size == 200
+    assert profile.pagination.response_page_size_path == "$.data.size"
+
+    class _StaleMetadataWebSearch(_FakeWebSearch):
+        async def fetch_page(self, request, **kwargs):
+            if request.url.endswith("/robots.txt"):
+                return await super().fetch_page(request, **kwargs)
+            page_no = int((request.body or {})["pageNum"])
+            return _response(
+                request.url,
+                body=response_body(page_no),
+                content_type="application/json",
+            )
+
+    async def fetch_pages() -> list[int]:
+        executor = CrawlExecutor(_StaleMetadataWebSearch())
+        state = initial_page_state(profile)
+        counts = []
+        while state is not None:
+            page = await executor.fetch(
+                profile,
+                state,
+                allowed_domains=("example.com",),
+            )
+            counts.append(len(page.items))
+            state = page.next_state
+        return counts
+
+    assert asyncio.run(fetch_pages()) == [200, 200, 91]
+
+
+def test_json_inference_supports_snake_case_description_and_max_results() -> None:
+    payload = json.dumps(
+        {
+            "data": [
+                {
+                    "job_id": f"JOB-{number}",
+                    "job_title": f"Engineer {number}",
+                    "job_desc": "Build reliable distributed systems. " * 5,
+                }
+                for number in (1, 2)
+            ],
+            "meta": {"page": 1, "total": 566, "page_count": 57},
+        }
+    ).encode()
+
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_snake_case",
+        entry_url="https://jobs.example.com/jobs",
+        resource_url="https://jobs.example.com/api/portal/page",
+        content=payload,
+        allowed_domains=("example.com",),
+        fetch_mode="browser",
+        browser_response_url="https://jobs.example.com/api/portal/page",
+        browser_response_method="POST",
+        browser_request_json={"page": 1, "max_results": 10},
+    )
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.fields.description_path == "$.job_desc"
+    assert profile.pagination.page_body_path == "$.page"
+    assert profile.pagination.page_size_body_path == "$.max_results"
+    assert profile.pagination.page_size == 200
+
+
+def test_json_inference_derives_detail_template_from_rendered_job_links() -> None:
+    payload = json.dumps(
+        {
+            "data": {
+                "total": 1058,
+                "items": [
+                    {"id": None, "jdId": 65141, "jobName": "Platform Engineer"},
+                    {"id": None, "jdId": 65933, "jobName": "Product Manager"},
+                ],
+            }
+        }
+    ).encode()
+    listing = (
+        '<a href="/social/p/65141">Platform Engineer</a>'
+        '<a href="/social/p/65933">Product Manager</a>'
+        '<a href="https://outside.example/social/p/65141">Unsafe link</a>'
+    ).encode()
+
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_rendered_details",
+        entry_url="https://jobs.example.com/social",
+        resource_url="https://jobs.example.com/api/front/list?page=1&size=16",
+        content=payload,
+        allowed_domains=("example.com",),
+        fetch_mode="browser",
+        browser_response_url="https://jobs.example.com/api/front/list?page=1&size=16",
+        browser_response_method="GET",
+        listing_url="https://jobs.example.com/social",
+        listing_content=listing,
+    )
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.fields.external_id_path == "$.jdId"
+    assert profile.detail.url_template == (
+        "https://jobs.example.com/social/p/{external_id}"
+    )
+
+
+def test_browser_replay_prefers_largest_matching_job_collection() -> None:
+    listing_url = "https://jobs.example.com/openings"
+    api_url = "https://jobs.example.com/api/position/search"
+
+    def captured(total: int, label: str) -> ObservedJsonResponse:
+        payload = {
+            "data": {
+                "count": total,
+                "positionList": [
+                    {
+                        "jobId": f"{label}-{number}",
+                        "jobName": f"Platform Engineer {number}",
+                        "description": "Build reliable distributed systems. " * 5,
+                    }
+                    for number in (1, 2)
+                ],
+            }
+        }
+        return ObservedJsonResponse(
+            url=api_url,
+            request_method="POST",
+            status_code=200,
+            content_type="application/json",
+            content=json.dumps(payload).encode(),
+            content_digest=f"sha256:{label}",
+            request_json={"pageNum": 1, "pageSize": 10},
+        )
+
+    narrow = captured(113, "filtered")
+    broad = captured(936, "all")
+    selected = _best_captured_job_response((broad, narrow))
+    assert selected is not None
+    assert selected[1] is broad
+
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_matching_collection",
+        entry_url=listing_url,
+        resource_url=api_url,
+        content=narrow.content,
+        allowed_domains=("example.com",),
+        fetch_mode="browser",
+        browser_response_url=api_url,
+        browser_response_method="POST",
+        browser_request_json=narrow.request_json,
+    )
+    assert profile is not None
+
+    class _CompetingResponseWebSearch(_FakeWebSearch):
+        async def crawl_page(self, request, **_kwargs):
+            return replace(
+                _response(request.url, body=b"<main>Jobs</main>"),
+                observed_json_responses=(broad, narrow),
+            )
+
+    page = asyncio.run(
+        CrawlExecutor(_CompetingResponseWebSearch()).fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+    assert page.total_items == 936
+    assert [item.external_job_id for item in page.items] == ["all-1", "all-2"]
+
+
+def test_form_post_pagination_preserves_explicit_safe_page_capacity() -> None:
+    body = {
+        "data": {
+            "pageNum": 1,
+            "pageSize": 20,
+            "pages": 2,
+            "total": "21",
+            "list": [
+                {
+                    "jobId": f"JOB-{index}",
+                    "name": f"Engineer {index}",
+                    "workContent": "Build reliable platforms and own delivery. " * 4,
+                }
+                for index in range(20)
+            ],
+        }
+    }
+    request = JsonRequestProfile.model_validate(
+        {
+            "method": "POST",
+            "encoding": "form",
+            "referer": "https://jobs.example.com/openings",
+            "body": {"recruitType": "GRADUATE", "curPage": 1, "pageSize": 20},
+        }
+    )
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_form",
+        entry_url="https://jobs.example.com/api/getPostList",
+        content=json.dumps(body).encode(),
+        allowed_domains=("example.com",),
+        fetch_mode="http",
+        browser_request_json=request.body,
+        http_request=request,
+    )
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.request.method == "POST"
+    assert profile.json_api.request.encoding == "form"
+    assert profile.json_api.fields.description_path == "$.workContent"
+    assert profile.pagination.page_body_path == "$.curPage"
+    assert profile.pagination.page_size_body_path == "$.pageSize"
+    assert profile.pagination.page_size == 20
+    assert profile.pagination.total_items_path == "$.data.total"
+    assert profile.pagination.total_pages_path == "$.data.pages"
+    assert (
+        len(
+            _pagination_capacity_variants(
+                profile,
+                observed_page_size=20,
+                adaptive=False,
+            )
+        )
+        == 1
+    )
+
+    class _FormWebSearch(_FakeWebSearch):
+        def __init__(self) -> None:
+            super().__init__()
+            self.requests = []
+
+        async def fetch_page(self, request, **kwargs):
+            if request.url.endswith("/robots.txt"):
+                return await super().fetch_page(request, **kwargs)
+            self.requests.append(request)
+            page_no = int((request.body or {})["curPage"])
+            payload = deepcopy(body)
+            payload["data"]["pageNum"] = page_no
+            if page_no == 2:
+                payload["data"]["list"] = [payload["data"]["list"][-1]]
+            return _response(
+                request.url,
+                body=json.dumps(payload).encode(),
+                content_type="application/json",
+            )
+
+    search = _FormWebSearch()
+    executor = CrawlExecutor(search)
+    first = asyncio.run(
+        executor.fetch(
+            profile, initial_page_state(profile), allowed_domains=("example.com",)
+        )
+    )
+    assert first.total_items == 21
+    assert first.next_state is not None
+    second = asyncio.run(
+        executor.fetch(profile, first.next_state, allowed_domains=("example.com",))
+    )
+    assert second.next_state is None
+    assert [request.body["curPage"] for request in search.requests if request.body] == [
+        1,
+        2,
+    ]
+    assert all(
+        request.referer == "https://jobs.example.com/openings"
+        for request in search.requests
+    )
+
+
+def test_configured_public_post_rejects_credentials() -> None:
+    endpoint = EndpointRecord(
+        endpoint_id="endpoint_secret",
+        source_id="src_secret",
+        name="Jobs",
+        url="https://jobs.example.com/api/search",
+        endpoint_type="api",
+        fetch_mode="http",
+        scope_json={
+            "request": {
+                "method": "POST",
+                "body": {"pageNum": 1, "accessToken": "must-not-persist"},
+            }
+        },
+        priority=100,
+        enabled=True,
+        endpoint_status="pending",
+    )
+    profiler = object.__new__(SourceProfiler)
+
+    with pytest.raises(SourceProfileError, match="凭据或敏感字段"):
+        asyncio.run(
+            profiler._profile_endpoint(endpoint, allowed_domains=("example.com",))
+        )
+
+
+def test_source_profiler_promotes_credential_free_post_to_fast_http() -> None:
+    listing_url = "https://jobs.example.com/positions"
+    api_url = "https://jobs.example.com/api/official/job/getJobList"
+
+    def response_body(page_no: int, page_size: int) -> bytes:
+        start = (page_no - 1) * page_size
+        return json.dumps(
+            {
+                "data": {
+                    "page": {
+                        "totalCount": 225,
+                        "totalPage": (225 + page_size - 1) // page_size,
+                    },
+                    "jobList": [
+                        {
+                            "jobId": f"JOB-{index}",
+                            "jobName": f"Engineer {index}",
+                            "description": "Build reliable distributed systems. " * 5,
+                        }
+                        for index in range(start, min(start + page_size, 225))
+                    ],
+                }
+            }
+        ).encode()
+
+    class _PublicPostWebSearch(_FakeWebSearch):
+        def __init__(self) -> None:
+            super().__init__()
+            self.post_sizes: list[int] = []
+
+        async def fetch_page(self, request, **kwargs):
+            if request.url.endswith("/robots.txt"):
+                return await super().fetch_page(request, **kwargs)
+            if request.url == listing_url:
+                return _response(listing_url, body=b"<main>JavaScript jobs</main>")
+            assert request.url == api_url
+            assert request.method == "POST"
+            assert request.referer == listing_url
+            body = request.body or {}
+            page = body["page"]
+            assert isinstance(page, dict)
+            page_no = int(page["pageNo"])
+            page_size = int(page["pageSize"])
+            self.post_sizes.append(page_size)
+            return _response(
+                request.url,
+                body=response_body(page_no, page_size),
+                content_type="application/json",
+            )
+
+        async def crawl_page(self, request, **_kwargs):
+            self.crawl_calls.append(request.url)
+            observed = ObservedJsonResponse(
+                url=api_url,
+                request_method="POST",
+                status_code=200,
+                content_type="application/json",
+                content=response_body(1, 10),
+                content_digest="sha256:public-post",
+                request_json={"page": {"pageNo": 1, "pageSize": 10}, "filters": []},
+            )
+            return replace(
+                _response(request.url, body=b"<main>Rendered jobs</main>"),
+                observed_json_responses=(observed,),
+            )
+
+    class _UnavailableRuntime:
+        model_name = "not-needed"
+
+        async def run(self, **_kwargs):
+            raise AssertionError("verified public JSON does not require an LLM")
+
+    web_search = _PublicPostWebSearch()
+    profiler = object.__new__(SourceProfiler)
+    profiler._runtime = _UnavailableRuntime()
+    profiler._web_search = web_search
+    profiler._executor = CrawlExecutor(web_search)
+    profiler._retries = 0
+    profiler._generation_timeout_seconds = 1
+    profiler._model_settings = {"max_tokens": 100}
+    endpoint = EndpointRecord(
+        endpoint_id="endpoint_public_post",
+        source_id="src_public_post",
+        name="Jobs",
+        url=listing_url,
+        endpoint_type="auto",
+        fetch_mode="auto",
+        scope_json={},
+        priority=100,
+        enabled=True,
+        endpoint_status="pending",
+    )
+
+    profile, _, report = asyncio.run(
+        profiler._profile_endpoint(endpoint, allowed_domains=("example.com",))
+    )
+    assert profile.fetch_mode == "http"
+    assert profile.entry_url == api_url
+    assert profile.json_api is not None
+    assert profile.json_api.request.method == "POST"
+    assert profile.pagination.page_body_path == "$.page.pageNo"
+    assert profile.pagination.page_size_body_path == "$.page.pageSize"
+    assert profile.pagination.page_size == 200
+    assert report["api_probe"]["selection_mode"] == "credential_free_http_post"
+    assert report["generator"] == "deterministic_public_json"
+    assert report["pagination"]["observed_page_size"] == 10
+    assert report["pagination"]["attempted_page_sizes"] == [200]
+
+    first = asyncio.run(
+        profiler._executor.fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+    assert len(first.items) == 200
+    assert first.next_state is not None
+    second = asyncio.run(
+        profiler._executor.fetch(
+            profile,
+            first.next_state,
+            allowed_domains=("example.com",),
+        )
+    )
+    assert len(second.items) == 25
+    assert second.next_state is None
+    assert web_search.crawl_calls == [listing_url]
+    assert web_search.post_sizes == [10, 200, 200, 200]
+
+
+def test_browser_json_selection_prefers_real_jobs_over_position_filters() -> None:
+    category_payload = json.dumps(
+        {
+            "data": {
+                "families": [
+                    {
+                        "id": index,
+                        "title": f"Job family {index}",
+                        "jobRequirement": None,
+                        "coverUrl": f"/assets/{index}.png",
+                        "fileUrl": "",
+                    }
+                    for index in (1, 2, 3)
+                ]
+            }
+        }
+    ).encode()
+    jobs_payload = json.dumps(
+        {
+            "data": {
+                "positionList": [
+                    {
+                        "id": index,
+                        "postId": f"POST-{index}",
+                        "positionTitle": f"AI Engineer {index}",
+                        "positionUrl": None,
+                        "workCities": ["深圳", "北京"],
+                    }
+                    for index in (1, 2, 3)
+                ]
+            }
+        },
+        ensure_ascii=False,
+    ).encode()
+    categories = ObservedJsonResponse(
+        url="https://careers.example.com/api/position/getPositionFamily",
+        request_method="GET",
+        status_code=200,
+        content_type="application/json",
+        content=category_payload,
+        content_digest="sha256:categories",
+    )
+    jobs = ObservedJsonResponse(
+        url="https://careers.example.com/api/position/searchPosition",
+        request_method="POST",
+        status_code=200,
+        content_type="application/json",
+        content=jobs_payload,
+        content_digest="sha256:jobs",
+        request_json={"pageIndex": 1, "pageSize": 10},
+    )
+
+    selected = _best_captured_job_response((categories, jobs))
+
+    assert selected is not None
+    assert selected[1] is jobs
+    source_response = replace(
+        _response(
+            "https://careers.example.com/post.html?query=p_1",
+            body=b"<main>Campus positions</main>",
+        ),
+        observed_json_endpoints=(categories.url,),
+        observed_json_responses=(categories, jobs),
+    )
+
+    class _CategoryWebSearch(_FakeWebSearch):
+        async def fetch_page(self, request, **kwargs):
+            if request.url == categories.url:
+                return _response(
+                    request.url,
+                    body=category_payload,
+                    content_type="application/json",
+                )
+            return await super().fetch_page(request, **kwargs)
+
+    web_search = _CategoryWebSearch()
+    profiler = object.__new__(SourceProfiler)
+    profiler._web_search = web_search
+    profiler._executor = CrawlExecutor(web_search)
+    endpoint = EndpointRecord(
+        endpoint_id="endpoint_campus",
+        source_id="src_campus",
+        name="Campus",
+        url="https://careers.example.com/post.html?query=p_1",
+        endpoint_type="auto",
+        fetch_mode="auto",
+        scope_json={},
+        priority=100,
+        enabled=True,
+        endpoint_status="pending",
+    )
+    response, report, browser_url, browser_response = asyncio.run(
+        profiler._select_profile_response(
+            source_response,
+            endpoint=endpoint,
+            allowed_domains=("example.com",),
+        )
+    )
+    assert response.final_url == jobs.url
+    assert report["selection_mode"] == "browser_response"
+    assert browser_url == jobs.url
+    assert browser_response is jobs
+    profile = _infer_json_endpoint_profile(
+        endpoint_id="endpoint_campus",
+        entry_url="https://careers.example.com/post.html?query=p_1",
+        content=jobs_payload,
+        allowed_domains=("example.com",),
+        fetch_mode="browser",
+        resource_url=jobs.url,
+        browser_response_url=jobs.url,
+        browser_response_method=jobs.request_method,
+        browser_request_json=jobs.request_json,
+    )
+    assert profile is not None
+    assert profile.json_api is not None
+    assert profile.json_api.fields.external_id_path == "$.postId"
+    assert profile.json_api.fields.location_path == "$.workCities"
+    assert profile.detail.fetch_mode == "browser"
+    assert profile.detail.url_template == (
+        "https://careers.example.com/post_detail.html?postid={external_id}"
+    )
+
+
+def test_browser_json_selection_rejects_described_job_function_taxonomy() -> None:
+    categories = ObservedJsonResponse(
+        url="https://careers.example.com/api/recruit/school/job/function",
+        request_method="GET",
+        status_code=200,
+        content_type="application/json",
+        content=json.dumps(
+            {
+                "data": {
+                    "list": [
+                        {
+                            "id": index,
+                            "title": f"Career function {index}",
+                            "description": "This family covers several departments.",
+                        }
+                        for index in range(3)
+                    ]
+                }
+            }
+        ).encode(),
+        content_digest="sha256:described-functions",
+    )
+    jobs = ObservedJsonResponse(
+        url="https://careers.example.com/api/recruit/school/job-page",
+        request_method="GET",
+        status_code=200,
+        content_type="application/json",
+        content=json.dumps(
+            {
+                "data": {
+                    "total": 1025,
+                    "items": [
+                        {
+                            "id": 10000 + index,
+                            "jobCode": f"JOB-{index}",
+                            "title": f"Software Engineer {index}",
+                            "location": "Shanghai",
+                        }
+                        for index in range(10)
+                    ],
+                }
+            }
+        ).encode(),
+        content_digest="sha256:real-jobs",
+    )
+
+    selected = _best_captured_job_response((categories, jobs))
+
+    assert selected is not None
+    assert selected[1] is jobs
+
+
+def test_source_profiler_preserves_retryable_endpoint_failure_details() -> None:
+    endpoint = EndpointRecord(
+        endpoint_id="endpoint_retryable",
+        source_id="src_retryable",
+        name="Jobs",
+        url="https://careers.example.com/jobs",
+        endpoint_type="auto",
+        fetch_mode="auto",
+        scope_json={},
+        priority=100,
+        enabled=True,
+        endpoint_status="pending",
+    )
+    profiler = object.__new__(SourceProfiler)
+    profiler._profile_endpoint = AsyncMock(  # type: ignore[method-assign]
+        side_effect=SourceProfileError(
+            "SOURCE_TEMPORARILY_UNAVAILABLE",
+            "招聘入口抓取失败：FETCH_TIMEOUT",
+            retryable=True,
+        )
+    )
+
+    async def exercise() -> None:
+        with pytest.raises(SourceProfileError) as caught:
+            await profiler.generate(
+                SimpleNamespace(
+                    endpoints=(endpoint,),
+                    allowed_domains=("example.com",),
+                )
+            )
+        assert caught.value.source_status == "degraded"
+        assert caught.value.retryable is True
+        assert caught.value.endpoint_reports == (
+            {
+                "endpoint_id": "endpoint_retryable",
+                "status": "failed",
+                "error_code": "SOURCE_TEMPORARILY_UNAVAILABLE",
+                "message": "招聘入口抓取失败：FETCH_TIMEOUT",
+                "retryable": True,
+            },
+        )
+
+    asyncio.run(exercise())
+
+
+def test_source_profiler_distinguishes_temporary_robots_fetch_failure() -> None:
+    class _UnavailableRobotsExecutor:
+        async def ensure_robots_allowed(self, _url, **_kwargs) -> None:
+            try:
+                raise WebFetchError(
+                    "robots timed out",
+                    code="FETCH_TIMEOUT",
+                    retryable=True,
+                )
+            except WebFetchError as error:
+                raise CrawlParseError("robots.txt 暂时无法访问") from error
+
+    profiler = object.__new__(SourceProfiler)
+    profiler._executor = _UnavailableRobotsExecutor()
+    endpoint = EndpointRecord(
+        endpoint_id="endpoint_robots",
+        source_id="src_robots",
+        name="Jobs",
+        url="https://careers.example.com/jobs",
+        endpoint_type="auto",
+        fetch_mode="auto",
+        scope_json={},
+        priority=100,
+        enabled=True,
+        endpoint_status="pending",
+    )
+
+    async def exercise() -> None:
+        with pytest.raises(SourceProfileError) as caught:
+            await profiler._profile_endpoint(
+                endpoint,
+                allowed_domains=("example.com",),
+            )
+        assert caught.value.code == "ROBOTS_CHECK_FAILED"
+        assert caught.value.retryable is True
+
+    asyncio.run(exercise())
+
+
+def test_failed_probe_persists_bounded_endpoint_diagnostics() -> None:
+    now = datetime(2026, 8, 25, tzinfo=UTC)
+    run = SimpleNamespace(
+        status="running",
+        finished_at=None,
+        error_summary=None,
+        stats_json={"existing": "progress"},
+        failed_items=0,
+        locked_by="worker-test",
+        locked_until=now,
+    )
+    source = SimpleNamespace(
+        status=DataSourceStatus.PENDING_PROBE.value,
+        consecutive_failures=0,
+        health_score=1,
+        last_probe_at=None,
+    )
+    repository = SourceDiscoveryRepository(MagicMock())
+    repository._lock_active_run_claim = AsyncMock(  # type: ignore[method-assign]
+        return_value=run
+    )
+    repository.get_source = AsyncMock(  # type: ignore[method-assign]
+        return_value=source
+    )
+    error = SourceProfileError(
+        "SOURCE_PROFILE_REPLAY_FAILED",
+        "所有招聘入口均未通过 Profile 回放",
+        retryable=True,
+        endpoint_reports=(
+            {
+                "endpoint_id": "endpoint_diagnostic",
+                "status": "failed",
+                "error_code": "SOURCE_TEMPORARILY_UNAVAILABLE",
+                "message": "temporarily unavailable",
+                "retryable": True,
+                "ignored_secret": "must-not-persist",
+            },
+        ),
+    )
+
+    succeeded = asyncio.run(
+        repository.fail_run(
+            SimpleNamespace(
+                source_id="src_diagnostic",
+                run_type=CrawlRunType.PROBE.value,
+            ),
+            now=now,
+            error=error,
+        )
+    )
+
+    assert succeeded is True
+    assert source.status == DataSourceStatus.DEGRADED.value
+    assert run.stats_json == {
+        "existing": "progress",
+        "error_code": "SOURCE_PROFILE_REPLAY_FAILED",
+        "retryable": True,
+        "endpoints": [
+            {
+                "endpoint_id": "endpoint_diagnostic",
+                "status": "failed",
+                "error_code": "SOURCE_TEMPORARILY_UNAVAILABLE",
+                "message": "temporarily unavailable",
+                "retryable": True,
+            }
+        ],
+    }
 
 
 @pytest.mark.parametrize(
@@ -685,6 +1845,136 @@ def test_deterministic_html_profile_fallbacks(
     assert expected_selector_fragment in profile.html.item_selector
     assert profile.html.fields.external_id is not None
     assert profile.html.fields.external_id.attribute == expected_identity
+
+
+def test_html_profile_uses_query_job_identity_and_excludes_navigation() -> None:
+    html = b"""
+      <a href="/personal/job/?code=115">AI careers</a>
+      <a href="/personal/job/?code=117">Computing careers</a>
+      <a href="/personal/job/detail.html?id=10101&type=social">
+        <h3 class="job-title">Platform Engineer</h3>
+        <span class="job-location">Shanghai</span>
+        <div class="JobDescription">Build distributed platforms and own delivery.</div>
+      </a>
+      <a href="/personal/job/detail.html?id=10102&type=social">
+        <h3 class="job-title">Product Designer</h3>
+        <span class="job-location">Beijing</span>
+        <div class="JobDescription">Design useful products for internal teams.</div>
+      </a>
+      <a href="/personal/job/detail.html?type=social&id=10103">
+        <h3 class="job-title">Security Engineer</h3>
+        <span class="job-location">Shenzhen</span>
+        <div class="JobDescription">Harden public platforms and improve safety.</div>
+      </a>
+    """
+    profile = _infer_html_endpoint_profile(
+        endpoint_id="endpoint_query_identity",
+        entry_url="https://careers.example.com/personal/society/list.html",
+        content=html,
+        fetch_mode="http",
+    )
+
+    assert profile is not None
+    assert profile.html is not None
+    assert profile.html.fields.external_id is not None
+    assert profile.html.fields.external_id.regex == r"(?:[?&])id=([^&#]+)"
+    assert profile.html.fields.title is not None
+    assert profile.html.fields.title.selector == '[class*="job-title" i]'
+
+    page = asyncio.run(
+        CrawlExecutor(_FakeWebSearch(crawl_body=html)).fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+
+    assert [item.external_job_id for item in page.items] == ["10101", "10102", "10103"]
+    assert [item.title for item in page.items] == [
+        "Platform Engineer",
+        "Product Designer",
+        "Security Engineer",
+    ]
+
+
+def test_html_anchor_profile_selects_title_without_inline_job_description() -> None:
+    html = b"""
+      <a href="/jobs/11111111-1111-1111-1111-111111111111">
+        <span class="JobTitle">Platform Engineer</span>
+        <div class="JobDescription">Build reliable systems across several teams.</div>
+      </a>
+      <a href="/jobs/22222222-2222-2222-2222-222222222222">
+        <span class="JobTitle">Product Designer</span>
+        <div class="JobDescription">Design useful products across several teams.</div>
+      </a>
+    """
+    profile = _infer_html_endpoint_profile(
+        endpoint_id="endpoint_anchor_titles",
+        entry_url="https://careers.example.com/openings",
+        content=html,
+        fetch_mode="http",
+    )
+
+    assert profile is not None
+    assert profile.html is not None
+    assert profile.html.fields.title is not None
+    assert profile.html.fields.title.selector == '[class*="JobTitle"]'
+    assert profile.html.fields.description is not None
+
+    page = asyncio.run(
+        CrawlExecutor(_FakeWebSearch(crawl_body=html)).fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+
+    assert [item.title for item in page.items] == [
+        "Platform Engineer",
+        "Product Designer",
+    ]
+
+
+def test_html_anchor_profile_extracts_full_description_and_prefixed_publish_date() -> (
+    None
+):
+    html = """
+      <a href="/jobs/11111111-1111-1111-1111-111111111111">
+        <span class="title-hashed">Platform Engineer</span>
+        <span class="published-at-hashed">发布于 2026-08-25</span>
+        <div class="short-description-hashed">Short public summary.</div>
+        <div class="job-description-hashed">Full public responsibilities and requirements.</div>
+      </a>
+      <a href="/jobs/22222222-2222-2222-2222-222222222222">
+        <span class="title-hashed">Product Designer</span>
+        <span class="published-at-hashed">发布于 2026-08-24</span>
+        <div class="short-description-hashed">Another short public summary.</div>
+        <div class="job-description-hashed">Full public design ownership and requirements.</div>
+      </a>
+    """.encode()
+    profile = _infer_html_endpoint_profile(
+        endpoint_id="endpoint_anchor_metadata",
+        entry_url="https://careers.example.com/openings",
+        content=html,
+        fetch_mode="http",
+    )
+
+    assert profile is not None
+    assert profile.html is not None
+    assert profile.html.fields.description is not None
+    assert profile.html.fields.description.selector == '[class*="job-description" i]'
+    assert profile.html.fields.date_posted is not None
+
+    page = asyncio.run(
+        CrawlExecutor(_FakeWebSearch(crawl_body=html)).fetch(
+            profile,
+            initial_page_state(profile),
+            allowed_domains=("example.com",),
+        )
+    )
+
+    assert page.items[0].description == "Full public responsibilities and requirements."
+    assert page.items[0].date_posted == datetime(2026, 8, 25, tzinfo=UTC)
 
 
 def _semantic_class_job_html() -> bytes:
@@ -931,6 +2221,73 @@ def test_generic_html_profile_infers_safe_pagination() -> None:
     assert page_number_profile.pagination.type == "page_number"
     assert page_number_profile.pagination.page_param == "pageIndex"
     assert page_number_profile.pagination.page_size_param == "pageSize"
+
+
+def test_html_profile_replays_hash_router_button_pagination_until_last_page() -> None:
+    def body(page_number: int) -> bytes:
+        return f"""
+          <a href="#/job/{page_number}0001">
+            <span class="title">Platform Engineer {page_number}</span>
+            <div class="job-description">Own engineering delivery.</div>
+          </a>
+          <a href="#/job/{page_number}0002">
+            <span class="title">Product Designer {page_number}</span>
+            <div class="job-description">Own product delivery.</div>
+          </a>
+          <div class="Pagination-container">
+            <button class="Pagination-backward" disabled></button>
+            <button class="Pagination-active">1</button>
+            <button>2</button>
+            <button>3</button>
+            <button class="Pagination-forward"></button>
+          </div>
+        """.encode()
+
+    profile = _infer_html_endpoint_profile(
+        endpoint_id="endpoint_button_pagination",
+        entry_url="https://careers.example.com/social#/",
+        content=body(1),
+        fetch_mode="browser",
+    )
+
+    assert profile is not None
+    assert profile.pagination.type == "page_number"
+    assert profile.pagination.page_param == "page"
+    assert profile.pagination.page_size_param == "pageSize"
+    assert profile.pagination.page_size == 200
+    assert profile.pagination.total_pages == 3
+    first_state = initial_page_state(profile)
+    assert first_state.url == (
+        "https://careers.example.com/social#/?page=1&pageSize=200"
+    )
+
+    class _HashRouterSearch(_FakeWebSearch):
+        async def crawl_page(self, request, **_kwargs):
+            self.crawl_calls.append(request.url)
+            fragment = urlsplit(request.url).fragment
+            page_number = int(dict(parse_qsl(fragment.partition("?")[2]))["page"])
+            return _response(request.url, body=body(page_number))
+
+    async def replay() -> tuple[list[str], int]:
+        search = _HashRouterSearch()
+        executor = CrawlExecutor(search)
+        state = first_state
+        identifiers = []
+        while state is not None:
+            page = await executor.fetch(
+                profile, state, allowed_domains=("example.com",)
+            )
+            if state.page_no == 1:
+                adapted = _adapt_replayed_pagination(profile, page, adaptive=True)
+                assert adapted.pagination.page_size == 2
+                assert adapted.pagination.total_pages == 3
+            identifiers.extend(item.external_job_id for item in page.items)
+            state = page.next_state
+        return identifiers, len(search.crawl_calls)
+
+    identifiers, pages = asyncio.run(replay())
+    assert identifiers == ["10001", "10002", "20001", "20002", "30001", "30002"]
+    assert pages == 3
 
 
 def test_generic_schema_org_job_posting_profile() -> None:
@@ -1376,13 +2733,13 @@ def test_browser_json_profile_replays_signed_hash_spa_without_credentials() -> N
         "/recruit/e/api/v1/open/positions/simple"
     )
     assert profile.json_api.browser_response_query == {
-        "pageSize": "10",
         "positionNatureCode": "C001",
         "recruitProject": "social",
         "workLocationCode": "domestic",
     }
     assert profile.pagination.type == "page_number"
     assert profile.pagination.page_param == "pageNum"
+    assert profile.pagination.page_size == 200
     assert report["generator"] == "deterministic_browser_json"
     assert report["llm_skipped_reason"] == "browser_json_response"
     assert report["api_probe"]["selection_mode"] == "browser_response"

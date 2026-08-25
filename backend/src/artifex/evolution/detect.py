@@ -74,7 +74,7 @@ def _classify(
     - strengthened：早期不属于缺席、近期达到 presence_share，且 z >= z_critical。
     - weakened：早期达到 presence_share、近期未消失，且 z <= -z_critical。
     - 所有类型还必须达到 ``min_share_change`` 的最小绝对占比变化。
-    - 否则 None（稳定或样本不足）。
+    - 否则 None（稳定或统计证据不足）。
     """
     count_early = early_share.posting_count
     total_early = early_share.window_total

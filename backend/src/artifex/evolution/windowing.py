@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from artifex.evolution.pipeline import DEFAULT_MIN_WINDOW_POSTINGS
 from artifex.evolution.service_types import (
     CohortCount,
     EvolutionReadiness,
@@ -242,10 +241,6 @@ def evaluate_readiness(
         reasons.append("no_common_extraction_cohort")
     elif selected_cohort.normalizer_version is None:
         reasons.append("unversioned_normalizer")
-    if baseline.selected_posting_count < DEFAULT_MIN_WINDOW_POSTINGS:
-        reasons.append("baseline_sample_too_small")
-    if current.selected_posting_count < DEFAULT_MIN_WINDOW_POSTINGS:
-        reasons.append("current_sample_too_small")
     if (
         baseline.deduplicated_posting_count > 0
         and baseline.selected_cohort_coverage < MIN_COHORT_COVERAGE

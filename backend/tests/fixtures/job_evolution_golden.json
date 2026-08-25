@@ -6,8 +6,7 @@
     "presence_share": 0.15,
     "emergence_share": 0.05,
     "minimum_absolute_share_change": 0.1,
-    "minimum_window_postings": 30,
-    "small_sample_policy": "任一窗口少于 30 条时不报告变化",
+    "sample_count_policy": "窗口条数不作为硬门禁；由效应量、显著性和 FDR 决定是否报告",
     "stable_includes": "低占比波动、超大样本下业务微小变化和统计噪声"
   },
   "scenarios": [
@@ -109,9 +108,9 @@
       ]
     },
     {
-      "scenario_id": "minimum_eligible_window",
+      "scenario_id": "thirty_posting_power",
       "category": "power_boundary",
-      "description": "每窗恰好 30 条的最低可用样本，衡量边界功效、类型混淆与误报",
+      "description": "每窗 30 条时的统计功效、类型混淆与误报；30 不是准入门槛",
       "early_total": 30,
       "recent_total": 30,
       "replicates": 100,
@@ -124,17 +123,17 @@
       ]
     },
     {
-      "scenario_id": "small_sample_guard",
-      "category": "insufficient_evidence",
-      "description": "潜在占比变化很大但每窗仅 20 条，Gold 要求等待更多证据而不是报告",
+      "scenario_id": "small_sample_no_count_gate",
+      "category": "small_sample_statistical_evidence",
+      "description": "每窗仅 20 条但效应很大；不按数量拒绝，仍由效应量、显著性和 FDR 判断",
       "early_total": 20,
       "recent_total": 20,
       "replicates": 100,
       "skills": [
-        {"key": "small_added", "label": "stable", "early_probability": 0.0, "recent_probability": 0.35, "copies": 2},
-        {"key": "small_removed", "label": "stable", "early_probability": 0.35, "recent_probability": 0.0, "copies": 2},
-        {"key": "small_rise", "label": "stable", "early_probability": 0.2, "recent_probability": 0.7, "copies": 2},
-        {"key": "small_fall", "label": "stable", "early_probability": 0.7, "recent_probability": 0.2, "copies": 2},
+        {"key": "small_added", "label": "added", "early_probability": 0.0, "recent_probability": 0.35, "copies": 2},
+        {"key": "small_removed", "label": "removed", "early_probability": 0.35, "recent_probability": 0.0, "copies": 2},
+        {"key": "small_rise", "label": "strengthened", "early_probability": 0.2, "recent_probability": 0.7, "copies": 2},
+        {"key": "small_fall", "label": "weakened", "early_probability": 0.7, "recent_probability": 0.2, "copies": 2},
         {"key": "small_stable", "label": "stable", "early_probability": 0.3, "recent_probability": 0.3, "copies": 2}
       ]
     }

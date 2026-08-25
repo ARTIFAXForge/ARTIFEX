@@ -351,7 +351,8 @@ class RoleCapabilityCandidate(WorkspaceScoped, Base):
             name="ck_role_capability_candidates_requirement_level",
         ),
         CheckConstraint(
-            "trend_state IN ('emerging', 'stable', 'declining')",
+            "trend_state IN ('emerging', 'rising', 'established', 'stable', "
+            "'declining', 'obsolete')",
             name="ck_role_capability_candidates_trend_state",
         ),
         CheckConstraint(
@@ -775,7 +776,8 @@ class RoleCapabilityProfileItem(WorkspaceScoped, Base):
             name="ck_role_capability_profile_items_requirement_level",
         ),
         CheckConstraint(
-            "trend_state IN ('emerging', 'stable', 'declining')",
+            "trend_state IN ('emerging', 'rising', 'established', 'stable', "
+            "'declining', 'obsolete')",
             name="ck_role_capability_profile_items_trend_state",
         ),
         CheckConstraint(

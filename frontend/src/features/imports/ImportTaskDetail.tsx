@@ -305,11 +305,11 @@ export function ImportTaskDetail({
       <article className="import-task-detail-dialog__panel">
         <header className="import-task-detail-dialog__header">
           <div>
-            <p>导入任务详情</p>
+            <p>导入详情</p>
             <h2 id="import-task-detail-heading">
               {state.status === 'success' && state.data.origin === 'discovery'
                 ? '岗位发现导入批次'
-                : '岗位 JD 导入'}
+                : '岗位导入'}
             </h2>
           </div>
           <button type="button" onClick={closeDialog}>关闭</button>
@@ -365,7 +365,6 @@ export function ImportTaskDetail({
         {state.status === 'success' && (() => {
           const task = state.data
           const progressPercent = getProgressPercent(task.progress)
-          const hasResult = task.result && Object.keys(task.result).length > 0
           const isDiscoveryTask = task.origin === 'discovery'
           const isAwaitingReview =
             isDiscoveryTask && task.review_status === 'pending'
@@ -381,16 +380,16 @@ export function ImportTaskDetail({
           const confirmation =
             pendingAction === 'approve-selection'
               ? {
-                  title: `确认导入已选的 ${selectedItemIds.size} 条岗位？`,
+                  title: `确认导入 ${selectedItemIds.size} 条岗位？`,
                   description:
-                    '只有勾选的岗位会抓取详情并进入导入，其余岗位会明确标记为未选择。',
-                  submitLabel: '确认导入已选岗位',
+                    '仅勾选的岗位会进入导入流程，其余岗位不导入。',
+                  submitLabel: '确定提交',
                 }
               : pendingAction === 'reject-batch'
                 ? {
                     title: '确认放弃整个发现批次？',
                     description:
-                      '本批次所有候选都会标记为人工未选择，不会进入导入流程。',
+                      '本批次候选不会进入导入流程。',
                     submitLabel: '确认放弃整批',
                   }
                 : pendingAction === 'rerun'
@@ -420,7 +419,6 @@ export function ImportTaskDetail({
               <progress value={progressPercent} max={100}>{progressPercent}%</progress>
 
               <dl className="import-task-detail-dialog__metadata">
-                <div><dt>任务类型</dt><dd>{isDiscoveryTask ? '岗位发现导入批次' : '岗位 JD 导入'}</dd></div>
                 {isDiscoveryTask ? (
                   <div><dt>人工确认</dt><dd>{discoveryReviewStatusLabels[task.review_status]}</dd></div>
                 ) : (
@@ -435,12 +433,12 @@ export function ImportTaskDetail({
                   <div>
                     <h3>人工决定导入范围</h3>
                     <p>
-                      这批发现岗位默认一条也不会导入。请在条目明细中勾选需要的岗位，再确认导入；也可以放弃整批。
+                      默认不导入。勾选岗位后确认导入，也可以放弃整批。
                     </p>
                   </div>
                   {canManage ? (
                     <div className="import-task-detail-dialog__review-actions">
-                      <span>已选择 {selectedItemIds.size} 条</span>
+                      <span>已勾选 {selectedItemIds.size} 条</span>
                       <button
                         type="button"
                         disabled={
@@ -452,7 +450,7 @@ export function ImportTaskDetail({
                           setPendingAction('approve-selection')
                         }}
                       >
-                        导入已选岗位
+                        确认导入
                       </button>
                       <button
                         type="button"
@@ -578,15 +576,12 @@ export function ImportTaskDetail({
                 onSelectedItemIdsChange={setSelectedItemIds}
               />
 
-              <div className="import-task-detail-dialog__message">
-                <h3>任务说明</h3>
-                <p>{task.message ?? '任务暂时没有补充说明'}</p>
-              </div>
-
-              <div className="import-task-detail-dialog__result">
-                <h3>任务结果</h3>
-                {hasResult ? <pre>{JSON.stringify(task.result, null, 2)}</pre> : <p>当前任务尚未返回结构化结果。</p>}
-              </div>
+              {task.message && (
+                <div className="import-task-detail-dialog__message">
+                  <h3>任务说明</h3>
+                  <p>{task.message}</p>
+                </div>
+              )}
             </div>
           )
         })()}

@@ -32,6 +32,8 @@ tags:
     description: 新岗位发现
   - name: evolution
     description: 既有岗位能力动态演化
+  - name: ecosystem-trends
+    description: 全局开发者生态趋势、原始证据与扫描审计
   - name: skills
     description: 技能词典和同义归一
   - name: graphs
@@ -2872,6 +2874,109 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /ecosystem-trends/latest:
+    get:
+      tags: [ecosystem-trends]
+      summary: 查询最近一次全局开发者生态趋势快照
+      operationId: getLatestEcosystemTrends
+      parameters:
+        - name: job_id
+          in: query
+          required: false
+          description: 指定后仅返回与该岗位职责、技能和应用场景相关的趋势及其原始证据
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 最近一次成功或部分成功的趋势扫描、性能指标与主题快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EcosystemTrendLatestResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /ecosystem-trends/evidence/{evidence_id}:
+    get:
+      tags: [ecosystem-trends]
+      summary: 按证据 ID 查询保留的开发者生态原文与来源元数据
+      operationId: getEcosystemTrendEvidence
+      parameters:
+        - name: evidence_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 可追溯的原始生态证据
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EcosystemTrendEvidenceResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/evolution/optimize:
+    post:
+      tags: [evolution]
+      summary: 使用 LLM 优化既有岗位并直接发布新版本
+      description: |
+        服务端自动筛选与真实岗位画像、岗位证据、原始生态证据、角色关系和使用场景相关的
+        趋势，并生成优化目标，再由配置的真实 LLM 返回完整岗位定义、职责、应用场景和
+        技能集合；不接受人工填写优化方向，也不接受人工选择技术热点。
+        LLM 必须逐项决定每个旧技能的保留或删除；结果通过抽取修订链原子生成并直接发布新的
+        JobVersion，不进入人工审批。LLM 不可用或输出不合格时返回 503 且不写入任何版本。
+      operationId: optimizeAndPublishJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OptimizeJobRequest"
+      responses:
+        "200":
+          description: LLM 审核完成，岗位新版本已直接发布；相同内容时返回 unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobOptimizationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: LLM 不可用或未生成通过完整性约束的岗位版本；没有自动降级和写入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /jobs/{job_id}/evolution/analyze:
     post:
       tags: [evolution]
@@ -2902,6 +3007,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "503":
+          description: 岗位能力演化所需的 LLM 语义审核暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /jobs/{job_id}/evolution/latest:
     get:
@@ -8822,6 +8933,379 @@ components:
           maximum: 1
           description: 已抽取 Skill 进入画像统计的最低证据置信度；不会重新执行 Skill 抽取
 
+    OptimizeJobRequest:
+      type: object
+      additionalProperties: false
+      properties: {}
+      description: 服务端自动识别岗位相关趋势并审核，不接受人工方向或热点选择
+
+    JobOptimizationSkillData:
+      type: object
+      required:
+        - skill_id
+        - name
+        - category
+        - requirement_type
+        - weight
+        - confidence
+        - action
+        - reason
+      properties:
+        skill_id: {type: string}
+        name: {type: string}
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        requirement_type:
+          type: string
+          enum: [required, preferred]
+        weight: {type: number, minimum: 0, maximum: 1}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        action:
+          type: string
+          enum: [retain, add]
+        reason: {type: string}
+
+    JobOptimizationRemovalData:
+      type: object
+      required: [skill_id, name, reason]
+      properties:
+        skill_id: {type: string}
+        name: {type: string}
+        reason: {type: string}
+
+    JobOptimizationData:
+      type: object
+      required:
+        - job_id
+        - job_name
+        - changed
+        - status
+        - previous_job_version_id
+        - previous_version
+        - job_version_id
+        - version
+        - extraction_revision_id
+        - extraction_revision_no
+        - direction
+        - definition
+        - responsibilities
+        - application_scenarios
+        - skills
+        - removed_skills
+        - change_summary
+        - model_name
+        - prompt_version
+        - llm_requests
+        - input_tokens
+        - output_tokens
+        - latency_ms
+      properties:
+        job_id: {type: string}
+        job_name: {type: string}
+        changed: {type: boolean}
+        status:
+          type: string
+          enum: [published, unchanged]
+        previous_job_version_id: {type: string}
+        previous_version: {type: integer, minimum: 1}
+        job_version_id: {type: string}
+        version: {type: integer, minimum: 1}
+        extraction_revision_id: {type: [string, "null"]}
+        extraction_revision_no: {type: [integer, "null"]}
+        direction:
+          type: string
+          description: 服务端基于自动匹配的趋势、岗位画像和真实证据生成的审计目标
+        definition: {type: string}
+        responsibilities:
+          type: array
+          items: {type: string}
+        application_scenarios:
+          type: array
+          items: {type: string}
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobOptimizationSkillData"
+        removed_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobOptimizationRemovalData"
+        change_summary: {type: string}
+        model_name: {type: string}
+        prompt_version: {type: string}
+        llm_requests: {type: integer, minimum: 1}
+        input_tokens: {type: integer, minimum: 0}
+        output_tokens: {type: integer, minimum: 0}
+        latency_ms: {type: number, minimum: 0}
+        human_review_required:
+          type: boolean
+          const: false
+          default: false
+
+    JobOptimizationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JobOptimizationData"
+
+    EcosystemJobEvidenceExcerpt:
+      type: object
+      required:
+        - evidence_id
+        - source_type
+        - source_role
+        - title
+        - raw_text
+        - url
+        - published_at
+      properties:
+        evidence_id: {type: string}
+        source_type: {type: string}
+        source_role: {type: string}
+        title: {type: string}
+        raw_text: {type: string}
+        url: {type: string}
+        published_at: {type: [string, "null"], format: date-time}
+
+    EcosystemJobRelevanceData:
+      type: object
+      required:
+        - role_family
+        - capability_id
+        - capability_name
+        - role_relation
+        - usage_scenario
+        - responsibility
+        - relevance_score
+        - matched_skills
+        - matched_responsibilities
+        - matched_scenarios
+        - matches_definition
+        - evidence
+      properties:
+        role_family: {type: string}
+        capability_id: {type: string}
+        capability_name: {type: string}
+        role_relation:
+          type: string
+          enum: [DIRECT, ADJACENT, INFRASTRUCTURE, TOOL, DOMAIN_DEPENDENCY]
+        usage_scenario: {type: string}
+        responsibility: {type: string}
+        relevance_score: {type: number, minimum: 0, maximum: 1}
+        matched_skills:
+          type: array
+          items: {type: string}
+        matched_responsibilities:
+          type: array
+          items: {type: string}
+        matched_scenarios:
+          type: array
+          items: {type: string}
+        matches_definition: {type: boolean}
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/EcosystemJobEvidenceExcerpt"
+
+    EcosystemTopicData:
+      type: object
+      required:
+        - topic_id
+        - topic_name
+        - capability_id
+        - capability_name
+        - lifecycle_state
+        - weekly_score
+        - monthly_score
+        - quarterly_score
+        - momentum
+        - confidence
+        - independent_event_count
+        - source_count
+        - source_role_count
+        - practice_source_count
+        - entity_count
+        - evidence_ids
+        - event_ids
+        - source_types
+        - source_roles
+        - entities
+        - first_seen_at
+        - last_seen_at
+        - reason_codes
+        - robust_cross_source
+      properties:
+        topic_id: {type: string}
+        topic_name: {type: string}
+        capability_id: {type: string}
+        capability_name: {type: string}
+        lifecycle_state:
+          type: string
+          enum: [emerging, rising, established, declining, obsolete]
+        weekly_score: {type: number, minimum: 0, maximum: 1}
+        monthly_score: {type: number, minimum: 0, maximum: 1}
+        quarterly_score: {type: number, minimum: 0, maximum: 1}
+        momentum: {type: number, minimum: -1, maximum: 1}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        independent_event_count: {type: integer, minimum: 0}
+        source_count: {type: integer, minimum: 0}
+        source_role_count: {type: integer, minimum: 0}
+        practice_source_count: {type: integer, minimum: 0}
+        entity_count: {type: integer, minimum: 0}
+        evidence_ids:
+          type: array
+          items: {type: string}
+        event_ids:
+          type: array
+          items: {type: string}
+        source_types:
+          type: array
+          items: {type: string}
+        source_roles:
+          type: array
+          items: {type: string}
+        entities:
+          type: array
+          items: {type: string}
+        first_seen_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        reason_codes:
+          type: array
+          items: {type: string}
+        robust_cross_source: {type: boolean}
+        job_relevance:
+          oneOf:
+            - $ref: "#/components/schemas/EcosystemJobRelevanceData"
+            - type: "null"
+
+    EcosystemTrendLatestData:
+      type: object
+      required:
+        - scan_run_id
+        - status
+        - previous_scan_run_id
+        - taxonomy_version
+        - source_policy_version
+        - requested_sources
+        - source_results
+        - evidence_count
+        - matched_evidence_count
+        - topic_count
+        - fetch_request_count
+        - web_request_count
+        - cache_hit_count
+        - llm_request_count
+        - llm_tokens
+        - duration_ms
+        - stage_timings_ms
+        - started_at
+        - finished_at
+        - topics
+      properties:
+        scan_run_id: {type: string}
+        status: {type: string, enum: [succeeded, partial]}
+        previous_scan_run_id: {type: [string, "null"]}
+        taxonomy_version: {type: string}
+        source_policy_version: {type: string}
+        requested_sources:
+          type: array
+          items: {type: string}
+        source_results:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        evidence_count: {type: integer, minimum: 0}
+        matched_evidence_count: {type: integer, minimum: 0}
+        topic_count: {type: integer, minimum: 0}
+        fetch_request_count: {type: integer, minimum: 0}
+        web_request_count: {type: integer, minimum: 0}
+        cache_hit_count: {type: integer, minimum: 0}
+        llm_request_count: {type: integer, minimum: 0}
+        llm_tokens: {type: integer, minimum: 0}
+        duration_ms: {type: integer, minimum: 0}
+        stage_timings_ms:
+          type: object
+          additionalProperties:
+            type: integer
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        topics:
+          type: array
+          items:
+            $ref: "#/components/schemas/EcosystemTopicData"
+
+    EcosystemTrendEvidenceData:
+      type: object
+      required:
+        - evidence_id
+        - source_type
+        - source_role
+        - source_item_id
+        - url
+        - canonical_url
+        - title
+        - raw_text
+        - published_at
+        - collected_at
+        - time_window
+        - rank
+        - metrics
+        - canonical_entity
+        - entity_type
+        - tags
+        - language
+        - source_weight
+        - content_digest
+      properties:
+        evidence_id: {type: string}
+        source_type: {type: string}
+        source_role: {type: string}
+        source_item_id: {type: string}
+        url: {type: string, format: uri}
+        canonical_url: {type: string, format: uri}
+        title: {type: string}
+        raw_text: {type: string}
+        published_at: {type: [string, "null"], format: date-time}
+        collected_at: {type: string, format: date-time}
+        time_window: {type: string}
+        rank: {type: [integer, "null"]}
+        metrics:
+          type: object
+          additionalProperties: true
+        canonical_entity: {type: [string, "null"]}
+        entity_type: {type: [string, "null"]}
+        tags:
+          type: array
+          items: {type: string}
+        language: {type: [string, "null"]}
+        source_weight: {type: number, exclusiveMinimum: 0, maximum: 1}
+        content_digest: {type: string}
+
+    EcosystemTrendLatestResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success: {type: boolean, const: true}
+        data:
+          $ref: "#/components/schemas/EcosystemTrendLatestData"
+        error: {type: "null"}
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
+    EcosystemTrendEvidenceResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success: {type: boolean, const: true}
+        data:
+          $ref: "#/components/schemas/EcosystemTrendEvidenceData"
+        error: {type: "null"}
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+
     ExtractionCohort:
       type: object
       additionalProperties: false
@@ -9043,7 +9527,7 @@ components:
           enum: [core, common, optional, excluded]
         trend_state:
           type: string
-          enum: [emerging, stable, declining]
+          enum: [emerging, rising, established, stable, declining, obsolete]
         scope:
           type: string
           enum: [exact_role, child_specialization, context_only, parent_generalized]
@@ -9225,7 +9709,7 @@ components:
           enum: [core, common, optional]
         trend_state:
           type: string
-          enum: [emerging, stable, declining]
+          enum: [emerging, rising, established, stable, declining, obsolete]
         scope:
           type: string
           enum: [exact_role, parent_generalized]

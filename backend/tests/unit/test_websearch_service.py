@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
@@ -27,8 +28,10 @@ from artifex.websearch import (
 )
 from artifex.websearch.crawl4ai_adapter import (
     Crawl4AIPageCrawler,
+    _BrowserPaginationReplay,
     _bounded_browser_document_content,
     _browser_document_content,
+    _browser_pagination_session_id,
     _wait_condition,
 )
 
@@ -165,6 +168,52 @@ def test_fetch_page_requires_explicit_json_content_kind() -> None:
         await service.close()
 
     asyncio.run(run())
+
+
+def test_fetch_page_supports_safe_form_post_and_same_origin_referer() -> None:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "POST"
+        assert request.headers["referer"] == "https://example.com/jobs"
+        assert request.headers["content-type"].startswith(
+            "application/x-www-form-urlencoded"
+        )
+        assert parse_qs(request.content.decode()) == {
+            "curPage": ["2"],
+            "pageSize": ["20"],
+        }
+        assert "cookie" not in request.headers
+        assert "authorization" not in request.headers
+        return httpx2.Response(
+            200,
+            headers={"content-type": "application/json"},
+            content=b'{"jobs":[{"jobId":"J-21"}]}',
+            request=request,
+        )
+
+    async def run() -> None:
+        service = _service(handler)
+        response = await service.fetch_page(
+            WebFetchRequest(
+                url="https://example.com/api/jobs",
+                method="POST",
+                body={"curPage": 2, "pageSize": 20},
+                body_encoding="form",
+                referer="https://example.com/jobs",
+                accepted_content_kinds=frozenset({"json"}),
+            ),
+            allowed_domains=("example.com",),
+        )
+        assert response.status_code == 200
+        await service.close()
+
+    asyncio.run(run())
+    with pytest.raises(ValueError, match="same-origin"):
+        WebFetchRequest(
+            url="https://example.com/api/jobs",
+            method="POST",
+            body={"curPage": 2},
+            referer="https://other.example/jobs",
+        )
 
 
 def test_search_supports_domain_filters_and_rejects_conflicting_filters() -> None:
@@ -519,9 +568,7 @@ def test_crawl4ai_rewrites_only_matching_json_post_page_number() -> None:
         await crawler._install_request_guard(page, context=context, config=config)
         matching = _Route(
             _Request(
-                url=(
-                    "https://jobs.example.com/api/positions?recruitType=campus"
-                ),
+                url=("https://jobs.example.com/api/positions?recruitType=campus"),
                 payload={
                     "pageNum": 1,
                     "pageSize": 10,
@@ -546,6 +593,297 @@ def test_crawl4ai_rewrites_only_matching_json_post_page_number() -> None:
         await context.handler(unrelated)
         assert unrelated.aborted is False
         assert unrelated.post_data is None
+        await crawler._remove_request_guard()
+
+    asyncio.run(run())
+
+
+def test_crawl4ai_captures_large_job_pages_without_exceeding_total_budget() -> None:
+    class _Context:
+        async def route(self, _pattern, _handler) -> None:
+            return None
+
+        async def unroute(self, _pattern, _handler) -> None:
+            return None
+
+    class _Page:
+        def __init__(self) -> None:
+            self.listeners = {}
+
+        async def add_init_script(self, _script) -> None:
+            return None
+
+        def on(self, event, handler) -> None:
+            self.listeners[event] = handler
+
+        def remove_listener(self, event, handler) -> None:
+            assert self.listeners[event] is handler
+            self.listeners.pop(event)
+
+    def response(url: str, body: bytes):
+        async def read_body() -> bytes:
+            return body
+
+        return SimpleNamespace(
+            url=url,
+            status=200,
+            headers={"content-type": "application/json"},
+            request=SimpleNamespace(method="GET", post_data=None),
+            body=read_body,
+        )
+
+    crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=1,
+        default_max_response_bytes=2 * 1024 * 1024,
+    )
+    page = _Page()
+    config = SimpleNamespace(
+        shared_data={
+            "allowed_domains": ("jobs.example.com",),
+            "blocked_domains": (),
+            "allowed_ports": (80, 443),
+            "capture_json_responses": True,
+            "max_json_capture_bytes": 2 * 1024 * 1024,
+        }
+    )
+    accepted = b'{"jobs":"' + b"x" * (900 * 1024) + b'"}'
+    oversized = b'{"jobs":"' + b"x" * (3 * 1024 * 1024) + b'"}'
+
+    async def run() -> None:
+        await crawler._install_request_guard(page, context=_Context(), config=config)
+        observer = page.listeners["response"]
+        observer(response("https://jobs.example.com/api/large", accepted))
+        observer(response("https://jobs.example.com/api/too-large", oversized))
+        _, captured = await crawler._remove_request_guard()
+        assert len(captured) == 1
+        assert captured[0].url == "https://jobs.example.com/api/large"
+        assert captured[0].content == accepted
+
+    asyncio.run(run())
+
+
+def test_browser_pagination_sessions_are_scoped_to_target_and_domain_policy() -> None:
+    first_page = BrowserJsonPageRewrite(
+        request_path="/api/jobs",
+        request_query=(("portal", "social"),),
+        body_page_path="$.offset",
+        page_number=0,
+    )
+    next_page = BrowserJsonPageRewrite(
+        request_path="/api/jobs",
+        request_query=(("portal", "social"),),
+        body_page_path="$.offset",
+        page_number=200,
+    )
+
+    def session_id(
+        rewrite: BrowserJsonPageRewrite,
+        *,
+        allowed: tuple[str, ...] = ("jobs.example.com",),
+        blocked: tuple[str, ...] = (),
+        listing: str = "https://jobs.example.com/openings",
+    ) -> str:
+        return _browser_pagination_session_id(
+            listing,
+            rewrite,
+            allowed_domains=allowed,
+            blocked_domains=blocked,
+            allowed_ports=frozenset({80, 443}),
+        )
+
+    assert session_id(first_page) == session_id(next_page)
+    assert session_id(first_page) != session_id(
+        first_page,
+        allowed=("example.com",),
+    )
+    assert session_id(first_page) != session_id(
+        first_page,
+        blocked=("blocked.example.com",),
+    )
+    assert session_id(first_page) != session_id(
+        first_page,
+        listing="https://jobs.example.com/campus",
+    )
+
+
+def test_browser_pagination_replay_restores_validated_public_filter_template() -> None:
+    class _Context:
+        async def route(self, _pattern, handler) -> None:
+            self.handler = handler
+
+        async def unroute(self, _pattern, _handler) -> None:
+            return None
+
+    class _Page:
+        async def add_init_script(self, _script) -> None:
+            return None
+
+    class _Request:
+        resource_type = "fetch"
+        method = "POST"
+
+        def __init__(self, *, portal: str = "social") -> None:
+            self.url = (
+                "https://jobs.example.com/api/jobs?categories=engineering"
+                f"&portal={portal}&offset=10&limit=10"
+            )
+            self.post_data = json.dumps(
+                {"offset": 10, "limit": 10, "categories": ["engineering"]}
+            )
+
+        def is_navigation_request(self) -> bool:
+            return False
+
+    class _Route:
+        def __init__(self, request: _Request) -> None:
+            self.request = request
+            self.options: dict[str, str] = {}
+
+        async def abort(self) -> None:
+            raise AssertionError("a safe same-domain request must not be aborted")
+
+        async def continue_(self, **options: str) -> None:
+            self.options = options
+
+    crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=1,
+        default_max_response_bytes=1024,
+    )
+    crawler._validate_public_destination = AsyncMock()
+    context = _Context()
+    config = SimpleNamespace(
+        shared_data={
+            "allowed_domains": ("jobs.example.com",),
+            "blocked_domains": (),
+            "allowed_ports": (80, 443),
+            "browser_json_page_rewrite": BrowserJsonPageRewrite(
+                request_path="/api/jobs",
+                request_query=(("categories", ""), ("portal", "social")),
+                body_page_path="$.offset",
+                body_page_size_path="$.limit",
+                page_number=200,
+                query_page_param="offset",
+                query_page_size_param="limit",
+                page_size=200,
+            ),
+            "browser_json_replay": _BrowserPaginationReplay(
+                request_template={"offset": 0, "limit": 10, "categories": []},
+            ),
+        }
+    )
+
+    async def run() -> None:
+        await crawler._install_request_guard(_Page(), context=context, config=config)
+        compatible = _Route(_Request())
+        await context.handler(compatible)
+        assert parse_qs(
+            urlsplit(compatible.options["url"]).query,
+            keep_blank_values=True,
+        ) == {
+            "categories": [""],
+            "portal": ["social"],
+            "offset": ["200"],
+            "limit": ["200"],
+        }
+        assert json.loads(compatible.options["post_data"]) == {
+            "offset": 200,
+            "limit": 200,
+            "categories": [],
+        }
+
+        other_portal = _Route(_Request(portal="campus"))
+        await context.handler(other_portal)
+        assert other_portal.options == {}
+        await crawler._remove_request_guard()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_crawl4ai_rewrites_query_and_nested_pagination(method: str) -> None:
+    class _Context:
+        async def route(self, _pattern, handler) -> None:
+            self.handler = handler
+
+        async def unroute(self, _pattern, _handler) -> None:
+            return None
+
+    class _Page:
+        async def add_init_script(self, _script) -> None:
+            return None
+
+    class _Request:
+        resource_type = "fetch"
+
+        def __init__(self) -> None:
+            self.url = (
+                "https://jobs.example.com/api/positions?offset=0&limit=10&portal_type=2"
+            )
+            self.method = method
+            self.post_data = (
+                json.dumps({"pagination": {"offset": 0, "limit": 10}})
+                if method == "POST"
+                else None
+            )
+
+        def is_navigation_request(self) -> bool:
+            return False
+
+    class _Route:
+        def __init__(self) -> None:
+            self.request = _Request()
+            self.aborted = False
+            self.options: dict[str, str] = {}
+
+        async def abort(self) -> None:
+            self.aborted = True
+
+        async def continue_(self, **options: str) -> None:
+            self.options = options
+
+    crawler = Crawl4AIPageCrawler(
+        default_timeout_seconds=1,
+        default_max_response_bytes=1024,
+    )
+    crawler._validate_public_destination = AsyncMock()
+    context = _Context()
+    config = SimpleNamespace(
+        shared_data={
+            "allowed_domains": ("jobs.example.com",),
+            "blocked_domains": (),
+            "allowed_ports": (80, 443),
+            "browser_json_page_rewrite": BrowserJsonPageRewrite(
+                request_path="/api/positions",
+                request_query=(("portal_type", "2"),),
+                request_method=method,
+                body_page_path="$.pagination.offset" if method == "POST" else None,
+                page_number=100,
+                query_page_param="offset",
+                query_page_size_param="limit",
+                body_page_size_path=(
+                    "$.pagination.limit" if method == "POST" else None
+                ),
+                page_size=100,
+            ),
+        }
+    )
+
+    async def run() -> None:
+        await crawler._install_request_guard(_Page(), context=context, config=config)
+        route = _Route()
+        await context.handler(route)
+        assert route.aborted is False
+        assert parse_qs(urlsplit(route.options["url"]).query) == {
+            "offset": ["100"],
+            "limit": ["100"],
+            "portal_type": ["2"],
+        }
+        if method == "POST":
+            assert json.loads(route.options["post_data"]) == {
+                "pagination": {"offset": 100, "limit": 100}
+            }
+        else:
+            assert "post_data" not in route.options
         await crawler._remove_request_guard()
 
     asyncio.run(run())

@@ -312,6 +312,7 @@ class MatchingRepository:
             )
             for row in rows
         ]
+
 __all__ = [
     "LearningPathRow",
     "LearningPathProgressEventRow",

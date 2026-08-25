@@ -8,7 +8,7 @@
     "exact_skill_set_agreement_count": 0,
     "example_count": 10,
     "field_drift_count": 1,
-    "guarded_detector_change_count": 0,
+    "count_free_detector_change_count": 0,
     "job_name_drift_count": 6,
     "level_drift_count": 2,
     "mean_skill_jaccard": 0.3957,
@@ -25,7 +25,7 @@
     "exact_skill_set_agreement_count": 0,
     "example_count": 29,
     "field_drift_count": 3,
-    "guarded_detector_change_count": 0,
+    "count_free_detector_change_count": 0,
     "job_name_drift_count": 12,
     "level_drift_count": 5,
     "mean_skill_jaccard": 0.2493,
@@ -49,8 +49,7 @@
     "unique_content_hashes": 91
   },
   "detector": {
-    "analysis_version": "job-evolution/1.2",
-    "minimum_window_postings": 30
+    "analysis_version": "job-evolution/1.3"
   },
   "evaluation_kind": "identical-content extraction stability replay",
   "examples": [
@@ -71,7 +70,7 @@
         "after": "artificial_intelligence",
         "before": "artificial_intelligence"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "ai coding agent 技术研究与应用实习生",
         "before": "ai coding agent 技术研究与应用实习生"
@@ -152,7 +151,7 @@
         "after": "hardware_electronics",
         "before": "hardware_electronics"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "pcb layout主任工程师 (pcb layout staff engineer)",
         "before": "pcb layout 主任工程师"
@@ -232,7 +231,7 @@
         "after": "quality_management",
         "before": "quality_management"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "供应商质量开发工程师(sqd engineer)",
         "before": "供应商质量开发工程师"
@@ -305,7 +304,7 @@
         "after": "content_operations",
         "before": "content_operations"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "内容运营实习生(组织人事部文化组)",
         "before": "内容运营实习生"
@@ -383,7 +382,7 @@
         "after": "product_management",
         "before": "product_management"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "商业产品经理",
         "before": "商业产品经理"
@@ -451,7 +450,7 @@
         "after": "mechanical_electrical_engineering",
         "before": "manufacturing_production"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "厂务机械经理 (fo mech manager)",
         "before": "厂务机械经理"
@@ -528,7 +527,7 @@
         "after": "procurement_supply_chain",
         "before": "procurement_supply_chain"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "后道原材料采购经理",
         "before": "后道原材料采购经理"
@@ -602,7 +601,7 @@
         "after": "data_analytics",
         "before": "data_analytics"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "商业分析实习生",
         "before": "商业分析"
@@ -666,7 +665,7 @@
         "after": "design_creative",
         "before": "design_creative"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "技术美术",
         "before": "技术美术"
@@ -747,7 +746,7 @@
         "after": "project_management",
         "before": "project_management"
       },
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name": {
         "after": "项目管理专员(工厂建设)",
         "before": "项目管理专员 (工厂建设)"
@@ -833,7 +832,7 @@
       "exact_skill_set_agreement_count": 0,
       "example_count": 29,
       "field_drift_count": 3,
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name_drift_count": 12,
       "level_drift_count": 5,
       "mean_skill_jaccard": 0.2493,
@@ -850,7 +849,7 @@
       "exact_skill_set_agreement_count": 0,
       "example_count": 29,
       "field_drift_count": 3,
-      "guarded_detector_change_count": 0,
+      "count_free_detector_change_count": 0,
       "job_name_drift_count": 12,
       "level_drift_count": 5,
       "mean_skill_jaccard": 0.2178,
@@ -870,7 +869,7 @@
           "exact_skill_set_agreement_count": 0,
           "example_count": 15,
           "field_drift_count": 2,
-          "guarded_detector_change_count": 0,
+          "count_free_detector_change_count": 0,
           "job_name_drift_count": 6,
           "level_drift_count": 3,
           "mean_skill_jaccard": 0.2213,
@@ -887,7 +886,7 @@
           "exact_skill_set_agreement_count": 0,
           "example_count": 15,
           "field_drift_count": 2,
-          "guarded_detector_change_count": 0,
+          "count_free_detector_change_count": 0,
           "job_name_drift_count": 6,
           "level_drift_count": 3,
           "mean_skill_jaccard": 0.1837,
@@ -907,7 +906,7 @@
           "exact_skill_set_agreement_count": 0,
           "example_count": 14,
           "field_drift_count": 1,
-          "guarded_detector_change_count": 0,
+          "count_free_detector_change_count": 0,
           "job_name_drift_count": 6,
           "level_drift_count": 2,
           "mean_skill_jaccard": 0.2794,
@@ -924,7 +923,7 @@
           "exact_skill_set_agreement_count": 0,
           "example_count": 14,
           "field_drift_count": 1,
-          "guarded_detector_change_count": 0,
+          "count_free_detector_change_count": 0,
           "job_name_drift_count": 6,
           "level_drift_count": 2,
           "mean_skill_jaccard": 0.2542,
@@ -1209,7 +1208,7 @@
         "exact_skill_set_agreement_count": 0,
         "example_count": 29,
         "field_drift_count": 3,
-        "guarded_detector_change_count": 0,
+        "count_free_detector_change_count": 0,
         "job_name_drift_count": 12,
         "level_drift_count": 5,
         "mean_skill_jaccard": 0.264,
@@ -1226,7 +1225,7 @@
         "exact_skill_set_agreement_count": 0,
         "example_count": 29,
         "field_drift_count": 3,
-        "guarded_detector_change_count": 0,
+        "count_free_detector_change_count": 0,
         "job_name_drift_count": 12,
         "level_drift_count": 5,
         "mean_skill_jaccard": 0.2493,
@@ -2034,7 +2033,7 @@
         "exact_skill_set_agreement_count": 0,
         "example_count": 10,
         "field_drift_count": 1,
-        "guarded_detector_change_count": 0,
+        "count_free_detector_change_count": 0,
         "job_name_drift_count": 6,
         "level_drift_count": 2,
         "mean_skill_jaccard": 0.4191,
@@ -2051,7 +2050,7 @@
         "exact_skill_set_agreement_count": 0,
         "example_count": 10,
         "field_drift_count": 1,
-        "guarded_detector_change_count": 0,
+        "count_free_detector_change_count": 0,
         "job_name_drift_count": 6,
         "level_drift_count": 2,
         "mean_skill_jaccard": 0.3957,

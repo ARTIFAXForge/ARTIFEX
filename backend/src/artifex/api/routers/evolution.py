@@ -6,8 +6,11 @@ JobVersion and therefore cannot contaminate raw Skill extraction.
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from typing import Annotated
+
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Header, status
 from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
@@ -28,6 +31,9 @@ from artifex.api.schemas.evolution import (
     EvolutionData,
     EvolutionEventData,
     EvolutionResponse,
+    JobOptimizationData,
+    JobOptimizationResponse,
+    OptimizeJobRequest,
     TaskAcceptedData,
     TaskAcceptedResponse,
     TimeWindow,
@@ -37,7 +43,12 @@ from artifex.evolution.errors import (
     JobEvolutionJobNotFoundError,
     JobEvolutionNotReadyError,
     JobEvolutionRunNotFoundError,
+    JobEvolutionSemanticReviewUnavailableError,
+    JobOptimizationLLMUnavailableError,
+    JobOptimizationNoRelevantTrendsError,
+    JobOptimizationNotFoundError,
 )
+from artifex.evolution.job_optimizer import JobOptimizationService
 from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.service_types import (
     CapabilityProfileRecord,
@@ -45,6 +56,13 @@ from artifex.evolution.service_types import (
     CapabilitySupplementRecord,
 )
 from artifex.identity.permissions import Permission
+from artifex.core.middleware import request_id_var
+from artifex.ontology.extraction_revision import (
+    ExtractionRevisionConflictError,
+    ExtractionRevisionIdempotencyConflictError,
+    ExtractionSourceChangedError,
+    ExtractionValidationError,
+)
 
 
 router = APIRouter(
@@ -56,6 +74,69 @@ router = APIRouter(
 
 def _task_response(task_id: str, task_status: str) -> dict[str, object]:
     data = TaskAcceptedData(task_id=task_id, status=task_status)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/optimize",
+    operation_id="optimizeAndPublishJob",
+    response_model=JobOptimizationResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.CATALOG_EDIT)
+async def optimize_job(
+    job_id: str,
+    body: OptimizeJobRequest,
+    service: FromDishka[JobOptimizationService],
+    idempotency_key: Annotated[
+        str,
+        Header(alias="Idempotency-Key", min_length=1, max_length=200),
+    ],
+) -> dict[str, object] | JSONResponse:
+    """Use the configured LLM and directly publish one immutable JobVersion."""
+
+    try:
+        result = await service.optimize_and_publish(
+            job_id=job_id,
+            idempotency_key=idempotency_key,
+            request_id=request_id_var.get() or None,
+        )
+    except JobOptimizationNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+    except JobOptimizationLLMUnavailableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=api_error("JOB_OPTIMIZATION_LLM_UNAVAILABLE", str(error)),
+        )
+    except (
+        ExtractionRevisionConflictError,
+        ExtractionRevisionIdempotencyConflictError,
+        ExtractionSourceChangedError,
+    ) as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("JOB_OPTIMIZATION_CONFLICT", str(error)),
+        )
+    except (ExtractionValidationError, JobOptimizationNoRelevantTrendsError) as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("JOB_OPTIMIZATION_INVALID", str(error)),
+        )
+    data = JobOptimizationData.model_validate(
+        {
+            **asdict(result),
+            "status": "published" if result.changed else "unchanged",
+            "human_review_required": False,
+        }
+    )
     return api_success(data.model_dump(mode="json"))
 
 
@@ -174,6 +255,7 @@ def _supplement_data(
         status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
         status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
         status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
     },
 )
 @require_workspace(Permission.CATALOG_EDIT)
@@ -208,6 +290,11 @@ async def analyze_job_evolution(
                 "岗位演化数据尚未达到分析条件",
                 [{"readiness": error.readiness.to_dict()}],
             ),
+        )
+    except JobEvolutionSemanticReviewUnavailableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=api_error("EVOLUTION_SEMANTIC_REVIEW_UNAVAILABLE", str(error)),
         )
     if task is None:
         return JSONResponse(

@@ -21,8 +21,24 @@ class JobEvolutionNotReadyError(RuntimeError):
         self.readiness = readiness
 
 
+class JobEvolutionSemanticReviewUnavailableError(RuntimeError):
+    """LLM 语义审核不可用，禁止保存未经审核的演化结果。"""
+
+
 class JobEvolutionApprovalConflictError(RuntimeError):
     """审批状态、变化集合或幂等请求发生冲突。"""
+
+
+class JobOptimizationNotFoundError(LookupError):
+    """要优化的既有岗位不存在。"""
+
+
+class JobOptimizationLLMUnavailableError(RuntimeError):
+    """LLM 未生成合格完整版本；调用方不得自动降级发布。"""
+
+
+class JobOptimizationNoRelevantTrendsError(ValueError):
+    """当前岗位没有能由真实证据支持的相关技术趋势。"""
 
 
 __all__ = [
@@ -30,4 +46,8 @@ __all__ = [
     "JobEvolutionJobNotFoundError",
     "JobEvolutionNotReadyError",
     "JobEvolutionRunNotFoundError",
+    "JobEvolutionSemanticReviewUnavailableError",
+    "JobOptimizationLLMUnavailableError",
+    "JobOptimizationNoRelevantTrendsError",
+    "JobOptimizationNotFoundError",
 ]

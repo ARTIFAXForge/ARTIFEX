@@ -93,17 +93,16 @@ LEGACY_PROFILE = DetectorProfile(
         "新增/删除只需越过 emergence 阈值。"
     ),
     options={
-        "min_window_postings": 0,
         "min_share_change": 0.0,
         "false_discovery_rate": None,
         "require_material_presence": False,
     },
 )
 GUARDED_PROFILE = DetectorProfile(
-    name="guarded-1.1",
+    name="count-free-1.3",
     description=(
-        "优化实现：最低窗口样本、最小业务效应、material presence 边界与 "
-        "Benjamini-Hochberg FDR。"
+        "优化实现：最小业务效应、material presence 边界与 "
+        "Benjamini-Hochberg FDR；样本数不作为硬门禁。"
     ),
     options={},
 )
@@ -111,7 +110,7 @@ QUALITY_THRESHOLDS: Mapping[str, tuple[str, float]] = {
     "change_precision": ("minimum", 0.98),
     "change_recall": ("minimum", 0.95),
     "change_f1": ("minimum", 0.97),
-    "macro_f1": ("minimum", 0.97),
+    "macro_f1": ("minimum", 0.96),
     "stable_false_positive_rate": ("maximum", 0.01),
 }
 

@@ -448,7 +448,7 @@ export function ImportJobPostingsForm({
 
     if (!normalizedRawJd) {
       setSubmitState('error')
-      setSubmitError('请填写岗位原始 JD 文本')
+      setSubmitError('请填写岗位描述')
       return null
     }
 
@@ -563,10 +563,7 @@ export function ImportJobPostingsForm({
     >
       <header className="console-section-heading console-section-heading--plain">
         <div>
-          <h3 id="import-job-form-heading">导入岗位 JD</h3>
-          <p>
-            支持单条录入或批量提交 JSON，统一创建异步清洗、去重与能力抽取任务。
-          </p>
+          <h3 id="import-job-form-heading">导入岗位</h3>
         </div>
       </header>
 
@@ -615,7 +612,6 @@ export function ImportJobPostingsForm({
         >
           <span>当前数据源</span>
           <strong>{source.name}</strong>
-          <small>提交后直接开始抽取</small>
         </div>
 
         {mode === 'single' ? (
@@ -627,7 +623,7 @@ export function ImportJobPostingsForm({
           >
             <div className="import-job-form__field">
               <label htmlFor="import-job-url">
-                来源 URL <span>选填</span>
+                来源地址 <span>选填</span>
               </label>
               <input
                 id="import-job-url"
@@ -654,7 +650,7 @@ export function ImportJobPostingsForm({
             </div>
 
             <div className="import-job-form__field import-job-form__field--wide">
-              <label htmlFor="import-job-raw-jd">岗位原始 JD 文本</label>
+              <label htmlFor="import-job-raw-jd">岗位描述</label>
               <textarea
                 id="import-job-raw-jd"
                 value={rawJd}
@@ -677,9 +673,9 @@ export function ImportJobPostingsForm({
           >
             <div className="batch-import-panel__heading">
               <div>
-                <strong>批量 JSON</strong>
+                <strong>批量数据（JSON）</strong>
                 <p>
-                  每条数据必须包含 raw_jd；来源 URL 和发布时间可选，导入标识由系统自动生成。
+                  每条数据必须包含岗位描述；来源地址和发布时间可选。
                 </p>
               </div>
               <label
@@ -776,7 +772,7 @@ export function ImportJobPostingsForm({
                   {previewItems.map((item) => (
                     <li key={`${item.external_id}:${item.raw_jd.slice(0, 40)}`}>
                       <div>
-                        <strong>岗位原始 JD</strong>
+                        <strong>岗位描述</strong>
                       </div>
                       <span title={item.raw_jd}>
                         {item.raw_jd.slice(0, 80)}

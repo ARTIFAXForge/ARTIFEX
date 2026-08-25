@@ -6,10 +6,12 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
 import re
+from time import monotonic
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -21,7 +23,14 @@ from crawl4ai import (
     ProxyConfig,
 )
 from bs4 import BeautifulSoup, Comment, Tag
-from playwright.async_api import BrowserContext, Page, Request, Response, Route
+from playwright.async_api import (
+    BrowserContext,
+    Error as PlaywrightError,
+    Page,
+    Request,
+    Response,
+    Route,
+)
 
 from artifex.websearch.models import (
     BrowserJsonPageRewrite,
@@ -40,12 +49,41 @@ from artifex.websearch.security import (
 _USER_AGENT = "ARTIFEX-WebSearch/1.0"
 _BLOCKED_RESOURCE_TYPES = frozenset({"image", "media", "font"})
 _MAX_OBSERVED_JSON_RESPONSES = 20
-_MAX_OBSERVED_JSON_RESPONSE_BYTES = 512 * 1024
+_MAX_OBSERVED_JSON_RESPONSE_BYTES = 2 * 1024 * 1024
 _MAX_OBSERVED_JSON_REQUEST_BYTES = 64 * 1024
+_MAX_BROWSER_PAGINATION_SESSIONS = 8
+_BROWSER_PAGINATION_SESSION_TTL_SECONDS = 300
+_NEXT_PAGINATION_CONTROL = (
+    '[aria-label="下一页"], [aria-label="Next" i], '
+    '[aria-label="Next page" i], [title="下一页"], '
+    '[title="Next" i], [title="Next page" i], [rel="next"], '
+    '[class*="pagination-next"]:not([class*="jump"]), '
+    '[class*="pagination__next"], [class*="pager-next"], '
+    '[class*="pager__next"]'
+)
 _SENSITIVE_QUERY_KEY_RE = re.compile(
     r"cookie|authorization|token|secret|password|api[_-]?key|signature|credential|session",
     re.IGNORECASE,
 )
+
+
+@dataclass(slots=True)
+class _BrowserPaginationSession:
+    session_id: str
+    page: Page
+    context: BrowserContext
+    request_template: dict[str, object] | None
+    last_page_number: int
+    updated_at: float
+
+
+@dataclass(frozen=True, slots=True)
+class _BrowserPaginationReplay:
+    request_template: dict[str, object] | None
+
+
+class _BrowserPaginationReplayUnavailable(RuntimeError):
+    """The original page has no safe reusable next-page interaction."""
 
 
 class Crawl4AIPageCrawler:
@@ -93,6 +131,7 @@ class Crawl4AIPageCrawler:
         ) = None
         self._active_observed_json_endpoints: list[str] | None = None
         self._active_observed_json_responses: list[ObservedJsonResponse] | None = None
+        self._pagination_sessions: dict[str, _BrowserPaginationSession] = {}
         self._closed = False
 
     async def fetch(
@@ -125,8 +164,21 @@ class Crawl4AIPageCrawler:
             allowed_ports=request.allowed_ports,
         )
         crawler = await self._ensure_started()
+        page_rewrite = request.browser_json_page_rewrite
+        session_id = (
+            _browser_pagination_session_id(
+                requested_url,
+                page_rewrite,
+                allowed_domains=allowed_domains,
+                blocked_domains=blocked_domains,
+                allowed_ports=request.allowed_ports,
+            )
+            if page_rewrite is not None and request.capture_json_responses
+            else None
+        )
         config = CrawlerRunConfig(
             cache_mode=CacheMode.BYPASS,
+            session_id=session_id,
             shared_data={
                 "allowed_domains": allowed_domains,
                 "blocked_domains": blocked_domains,
@@ -166,13 +218,63 @@ class Crawl4AIPageCrawler:
         try:
             async with asyncio.timeout(timeout_seconds):
                 async with self._crawl_lock:
+                    existing = (
+                        self._pagination_sessions.get(session_id)
+                        if session_id is not None
+                        else None
+                    )
+                    if existing is not None and page_rewrite is not None:
+                        if (
+                            page_rewrite.page_number > existing.last_page_number
+                            and monotonic() - existing.updated_at
+                            < _BROWSER_PAGINATION_SESSION_TTL_SECONDS
+                            and not existing.page.is_closed()
+                        ):
+                            try:
+                                replay = await self._replay_pagination_session(
+                                    existing,
+                                    requested_url=requested_url,
+                                    config=config,
+                                    rewrite=page_rewrite,
+                                    timeout_seconds=timeout_seconds,
+                                    allowed_domains=allowed_domains,
+                                    blocked_domains=blocked_domains,
+                                    allowed_ports=request.allowed_ports,
+                                )
+                            except _BrowserPaginationReplayUnavailable:
+                                await self._discard_pagination_session(
+                                    crawler,
+                                    existing,
+                                )
+                            else:
+                                return replay
+                        else:
+                            await self._discard_pagination_session(crawler, existing)
                     try:
                         result = await crawler.arun(url=requested_url, config=config)
                     finally:
+                        session_page = (
+                            _crawler_session_page(crawler, session_id)
+                            if session_id is not None
+                            else None
+                        )
+                        if session_page is not None:
+                            await session_page.route(
+                                "**/*",
+                                _abort_suspended_pagination_request,
+                            )
                         (
                             observed_json_endpoints,
                             observed_json_responses,
                         ) = await self._remove_request_guard()
+                    if session_id is not None and page_rewrite is not None:
+                        await self._remember_pagination_session(
+                            crawler,
+                            session_id=session_id,
+                            page_rewrite=page_rewrite,
+                            responses=observed_json_responses,
+                            result_succeeded=bool(result.success),
+                        )
         except TimeoutError as error:
             raise WebFetchError(
                 "Crawl4AI crawl exceeded its total timeout",
@@ -267,10 +369,149 @@ class Crawl4AIPageCrawler:
             observed_json_responses=observed_json_responses,
         )
 
+    async def _remember_pagination_session(
+        self,
+        crawler: AsyncWebCrawler,
+        *,
+        session_id: str,
+        page_rewrite: BrowserJsonPageRewrite,
+        responses: tuple[ObservedJsonResponse, ...],
+        result_succeeded: bool,
+    ) -> None:
+        page = _crawler_session_page(crawler, session_id)
+        if page is None:
+            return
+        matches = tuple(
+            response
+            for response in responses
+            if _observed_response_matches_rewrite(response, page_rewrite)
+        )
+        response = max(matches, key=lambda item: len(item.content), default=None)
+        if (
+            not result_succeeded
+            or response is None
+            or (page_rewrite.request_method == "POST" and response.request_json is None)
+        ):
+            await crawler.crawler_strategy.browser_manager.kill_session(session_id)
+            return
+        self._pagination_sessions[session_id] = _BrowserPaginationSession(
+            session_id=session_id,
+            page=page,
+            context=page.context,
+            request_template=(
+                deepcopy(response.request_json)
+                if response.request_json is not None
+                else None
+            ),
+            last_page_number=page_rewrite.page_number,
+            updated_at=monotonic(),
+        )
+        while len(self._pagination_sessions) > _MAX_BROWSER_PAGINATION_SESSIONS:
+            oldest = min(
+                self._pagination_sessions.values(),
+                key=lambda item: item.updated_at,
+            )
+            await self._discard_pagination_session(crawler, oldest)
+
+    async def _discard_pagination_session(
+        self,
+        crawler: AsyncWebCrawler,
+        session: _BrowserPaginationSession,
+    ) -> None:
+        self._pagination_sessions.pop(session.session_id, None)
+        await crawler.crawler_strategy.browser_manager.kill_session(session.session_id)
+
+    async def _replay_pagination_session(
+        self,
+        session: _BrowserPaginationSession,
+        *,
+        requested_url: str,
+        config: CrawlerRunConfig,
+        rewrite: BrowserJsonPageRewrite,
+        timeout_seconds: float,
+        allowed_domains: tuple[str, ...],
+        blocked_domains: tuple[str, ...],
+        allowed_ports: frozenset[int],
+    ) -> WebFetchResponse:
+        page = session.page
+        config.shared_data["browser_json_replay"] = _BrowserPaginationReplay(
+            request_template=session.request_template,
+        )
+        observed_json_endpoints: tuple[str, ...] = ()
+        observed_json_responses: tuple[ObservedJsonResponse, ...] = ()
+        await self._install_request_guard(page, context=session.context, config=config)
+        try:
+            await page.unroute("**/*", _abort_suspended_pagination_request)
+            control = page.locator(_NEXT_PAGINATION_CONTROL).first
+            if await control.count() == 0:
+                raise _BrowserPaginationReplayUnavailable(
+                    "the public listing has no reusable next-page control"
+                )
+            try:
+                async with page.expect_response(
+                    lambda response: _playwright_response_matches_rewrite(
+                        response,
+                        rewrite,
+                    ),
+                    timeout=max(1, int(timeout_seconds * 1000)),
+                ) as pending:
+                    await control.click(timeout=min(3500, int(timeout_seconds * 1000)))
+                response = await pending.value
+                await response.body()
+            except PlaywrightError as error:
+                raise _BrowserPaginationReplayUnavailable(
+                    "the public listing cannot replay its native pagination control"
+                ) from error
+        finally:
+            try:
+                await page.route("**/*", _abort_suspended_pagination_request)
+            finally:
+                (
+                    observed_json_endpoints,
+                    observed_json_responses,
+                ) = await self._remove_request_guard()
+
+        matches = tuple(
+            response
+            for response in observed_json_responses
+            if _observed_response_matches_rewrite(response, rewrite)
+        )
+        if not matches:
+            raise _BrowserPaginationReplayUnavailable(
+                "the public listing did not return its expected next-page response"
+            )
+        final_url = normalize_http_url(page.url, preserve_fragment=True)
+        _enforce_domain_policy(
+            final_url,
+            allowed=allowed_domains,
+            blocked=blocked_domains,
+        )
+        await self._validate_public_destination(final_url, allowed_ports=allowed_ports)
+        session.last_page_number = rewrite.page_number
+        session.updated_at = monotonic()
+        content = b'<html><body data-artifex="captured-json-only"></body></html>'
+        return WebFetchResponse(
+            requested_url=requested_url,
+            final_url=final_url,
+            fetched_at=datetime.now(UTC),
+            status_code=200,
+            content_type="text/html",
+            headers={"content-type": "text/html"},
+            content=content,
+            content_digest=f"sha256:{sha256(content).hexdigest()}",
+            etag=None,
+            last_modified=None,
+            redirect_chain=((requested_url,) if final_url != requested_url else ()),
+            outcome="success",
+            observed_json_endpoints=observed_json_endpoints,
+            observed_json_responses=matches,
+        )
+
     async def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        self._pagination_sessions.clear()
         async with self._start_lock:
             crawler = self._crawler
             self._crawler = None
@@ -343,6 +584,9 @@ class Crawl4AIPageCrawler:
         page_rewrite = shared.get("browser_json_page_rewrite")
         if not isinstance(page_rewrite, BrowserJsonPageRewrite):
             page_rewrite = None
+        page_replay = shared.get("browser_json_replay")
+        if not isinstance(page_replay, _BrowserPaginationReplay):
+            page_replay = None
 
         async def guard(route: Route) -> None:
             browser_request = route.request
@@ -364,25 +608,60 @@ class Crawl4AIPageCrawler:
             except Exception:
                 await route.abort()
                 return
-            if page_rewrite is not None and _matches_page_rewrite(
-                browser_request,
-                candidate,
-                page_rewrite,
-            ):
-                try:
-                    post_data_raw = browser_request.post_data
-                    if post_data_raw is None or len(
-                        post_data_raw.encode("utf-8")
-                    ) > _MAX_OBSERVED_JSON_REQUEST_BYTES:
-                        raise ValueError("matching browser request body is unavailable")
-                    post_data = _rewrite_json_page_number(
-                        json.loads(post_data_raw),
+            if page_rewrite is not None and (
+                _matches_page_rewrite(
+                    browser_request,
+                    candidate,
+                    page_rewrite,
+                )
+                or (
+                    page_replay is not None
+                    and _matches_replay_with_expanded_empty_filters(
+                        browser_request,
+                        candidate,
                         page_rewrite,
                     )
+                )
+            ):
+                try:
+                    options: dict[str, str] = {}
+                    if (
+                        page_rewrite.query_page_param is not None
+                        or page_rewrite.query_page_size_param is not None
+                        or page_replay is not None
+                    ):
+                        options["url"] = _rewrite_pagination_query(
+                            candidate,
+                            page_rewrite,
+                            restore_static_query=page_replay is not None,
+                        )
+                    if (
+                        page_rewrite.body_page_path is not None
+                        or page_rewrite.body_page_size_path is not None
+                    ):
+                        post_data_raw = browser_request.post_data
+                        if (
+                            post_data_raw is None
+                            or len(post_data_raw.encode("utf-8"))
+                            > _MAX_OBSERVED_JSON_REQUEST_BYTES
+                        ):
+                            raise ValueError(
+                                "matching browser request body is unavailable"
+                            )
+                        payload = (
+                            page_replay.request_template
+                            if page_replay is not None
+                            and page_replay.request_template is not None
+                            else json.loads(post_data_raw)
+                        )
+                        options["post_data"] = _rewrite_json_page_number(
+                            payload,
+                            page_rewrite,
+                        )
                 except (json.JSONDecodeError, TypeError, ValueError):
                     await route.abort()
                     return
-                await route.continue_(post_data=post_data)
+                await route.continue_(**options)
                 return
             await route.continue_()
 
@@ -545,18 +824,137 @@ class Crawl4AIPageCrawler:
         )
 
 
+def _browser_pagination_session_id(
+    requested_url: str,
+    rewrite: BrowserJsonPageRewrite,
+    *,
+    allowed_domains: tuple[str, ...],
+    blocked_domains: tuple[str, ...],
+    allowed_ports: frozenset[int],
+) -> str:
+    policy = json.dumps(
+        {
+            "requested_url": requested_url,
+            "request_path": rewrite.request_path,
+            "request_query": rewrite.request_query,
+            "request_method": rewrite.request_method,
+            "allowed_domains": allowed_domains,
+            "blocked_domains": blocked_domains,
+            "allowed_ports": sorted(allowed_ports),
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return f"artifex-pagination-{sha256(policy.encode()).hexdigest()}"
+
+
+def _crawler_session_page(
+    crawler: AsyncWebCrawler,
+    session_id: str,
+) -> Page | None:
+    active = crawler.crawler_strategy.browser_manager.sessions.get(session_id)
+    return active[1] if active is not None else None
+
+
+async def _abort_suspended_pagination_request(route: Route) -> None:
+    await route.abort()
+
+
+def _observed_response_matches_rewrite(
+    response: ObservedJsonResponse,
+    rewrite: BrowserJsonPageRewrite,
+) -> bool:
+    if response.request_method != rewrite.request_method:
+        return False
+    parsed = urlsplit(response.url)
+    if parsed.path != rewrite.request_path:
+        return False
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    if any(query.get(key) != value for key, value in rewrite.request_query):
+        return False
+    if rewrite.query_page_param is not None and query.get(
+        rewrite.query_page_param
+    ) != str(rewrite.page_number):
+        return False
+    return True
+
+
+def _playwright_response_matches_rewrite(
+    response: Response,
+    rewrite: BrowserJsonPageRewrite,
+) -> bool:
+    try:
+        url = normalize_http_url(response.url)
+        if not _matches_page_rewrite(response.request, url, rewrite):
+            return False
+        query = dict(parse_qsl(urlsplit(url).query, keep_blank_values=True))
+        if rewrite.query_page_param is not None and query.get(
+            rewrite.query_page_param
+        ) != str(rewrite.page_number):
+            return False
+        if rewrite.body_page_path is not None:
+            payload = _bounded_request_json(response.request)
+            if payload is None:
+                return False
+            current: object = payload
+            for token in rewrite.body_page_path.removeprefix("$.").split("."):
+                if not isinstance(current, dict):
+                    return False
+                current = current.get(token)
+            if str(current) != str(rewrite.page_number):
+                return False
+    except (TypeError, ValueError):
+        return False
+    return 200 <= response.status < 300
+
+
 def _matches_page_rewrite(
     request: Request,
     url: str,
     rewrite: BrowserJsonPageRewrite,
 ) -> bool:
-    if request.method.upper() != "POST":
+    if request.method.upper() != rewrite.request_method:
         return False
     parsed = urlsplit(url)
     if parsed.path != rewrite.request_path:
         return False
     query = dict(parse_qsl(parsed.query, keep_blank_values=True))
     return all(query.get(key) == value for key, value in rewrite.request_query)
+
+
+def _matches_replay_with_expanded_empty_filters(
+    request: Request,
+    url: str,
+    rewrite: BrowserJsonPageRewrite,
+) -> bool:
+    if request.method.upper() != rewrite.request_method:
+        return False
+    parsed = urlsplit(url)
+    if parsed.path != rewrite.request_path:
+        return False
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    return all(
+        key in query and (query[key] == value or not value)
+        for key, value in rewrite.request_query
+    )
+
+
+def _rewrite_pagination_query(
+    url: str,
+    rewrite: BrowserJsonPageRewrite,
+    *,
+    restore_static_query: bool = False,
+) -> str:
+    parsed = urlsplit(url)
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    if restore_static_query:
+        query.update(rewrite.request_query)
+    if rewrite.query_page_param is not None:
+        query[rewrite.query_page_param] = str(rewrite.page_number)
+    if rewrite.query_page_size_param is not None and rewrite.page_size is not None:
+        query[rewrite.query_page_size_param] = str(rewrite.page_size)
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
 
 
 def _rewrite_json_page_number(
@@ -566,17 +964,24 @@ def _rewrite_json_page_number(
     if not isinstance(payload, dict):
         raise ValueError("matching browser request has no JSON object body")
     updated = deepcopy(payload)
-    current: dict[str, object] = updated
-    tokens = rewrite.body_page_path.removeprefix("$.").split(".")
-    for token in tokens[:-1]:
-        nested = current.get(token)
-        if not isinstance(nested, dict):
-            raise ValueError("body_page_path does not resolve to an object")
-        current = nested
-    leaf = tokens[-1]
-    if leaf not in current:
-        raise ValueError("body_page_path is missing from the request")
-    current[leaf] = rewrite.page_number
+    assignments = (
+        (rewrite.body_page_path, rewrite.page_number),
+        (rewrite.body_page_size_path, rewrite.page_size),
+    )
+    for path, value in assignments:
+        if path is None or value is None:
+            continue
+        current: dict[str, object] = updated
+        tokens = path.removeprefix("$.").split(".")
+        for token in tokens[:-1]:
+            nested = current.get(token)
+            if not isinstance(nested, dict):
+                raise ValueError("pagination body path does not resolve to an object")
+            current = nested
+        leaf = tokens[-1]
+        if leaf not in current:
+            raise ValueError("pagination body path is missing from the request")
+        current[leaf] = value
     return json.dumps(updated, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -606,19 +1011,14 @@ def _sanitize_request_json_value(value: object, *, depth: int = 0) -> object:
         return value
     if isinstance(value, list):
         sanitized_items = [
-            _sanitize_request_json_value(item, depth=depth + 1)
-            for item in value[:100]
+            _sanitize_request_json_value(item, depth=depth + 1) for item in value[:100]
         ]
         return [item for item in sanitized_items if item is not _DROP_JSON_VALUE]
     if isinstance(value, dict):
         sanitized: dict[str, object] = {}
         for raw_key, item in list(value.items())[:100]:
             key = str(raw_key)
-            if (
-                not key
-                or len(key) > 100
-                or _is_sensitive_query_key(key)
-            ):
+            if not key or len(key) > 100 or _is_sensitive_query_key(key):
                 continue
             clean_item = _sanitize_request_json_value(item, depth=depth + 1)
             if clean_item is not _DROP_JSON_VALUE:

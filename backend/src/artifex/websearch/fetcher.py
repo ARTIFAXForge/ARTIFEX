@@ -223,6 +223,8 @@ class WebPageFetcher:
     ) -> WebFetchResponse:
         requested_url = normalize_http_url(request.url)
         current_url = requested_url
+        current_method = request.method
+        current_body = request.body
         redirect_chain: list[str] = []
         headers = {
             "Accept": _accept_header(request.accepted_content_kinds),
@@ -268,6 +270,10 @@ class WebPageFetcher:
                     async with gate.reserve():
                         response = await self._request_once(
                             current_url,
+                            method=current_method,
+                            body=current_body,
+                            body_encoding=request.body_encoding,
+                            referer=request.referer,
                             headers=headers,
                             redirect_chain=tuple(redirect_chain),
                             max_response_bytes=max_response_bytes,
@@ -324,6 +330,13 @@ class WebPageFetcher:
                     if _origin(current_url) != _origin(redirected_url):
                         headers.pop("If-None-Match", None)
                         headers.pop("If-Modified-Since", None)
+                    if current_method == "POST" and response.status_code in {
+                        301,
+                        302,
+                        303,
+                    }:
+                        current_method = "GET"
+                        current_body = None
                     current_url = redirected_url
         except TimeoutError as error:
             raise WebFetchError(
@@ -348,19 +361,30 @@ class WebPageFetcher:
         self,
         url: str,
         *,
+        method: str,
+        body: dict[str, object] | None,
+        body_encoding: str,
+        referer: str | None,
         headers: dict[str, str],
         redirect_chain: tuple[str, ...],
         max_response_bytes: int,
         accepted_content_kinds: frozenset[str],
     ) -> WebFetchResponse:
-        outbound = self._client.build_request(
-            "GET",
-            url,
-            headers=headers,
-            timeout=self._timeout,
-        )
+        request_options: dict[str, object] = {
+            "headers": headers,
+            "timeout": self._timeout,
+        }
+        if method == "POST" and body is not None:
+            request_options["json" if body_encoding == "json" else "data"] = body
+        outbound = self._client.build_request(method, url, **request_options)
         for header in _FORBIDDEN_REQUEST_HEADERS:
             outbound.headers.pop(header, None)
+        if (
+            referer is not None
+            and method == "POST"
+            and _origin(url) == _origin(referer)
+        ):
+            outbound.headers["Referer"] = referer
         response = await self._client.send(
             outbound,
             stream=True,

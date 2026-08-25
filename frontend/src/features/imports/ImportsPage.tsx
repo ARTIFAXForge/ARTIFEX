@@ -459,9 +459,9 @@ export function ImportsPage({
       <ResourcePageHeader
         icon={Workflow}
         headingId="imports-heading"
-        eyebrow={source ? 'Source pipeline' : 'Run operations'}
+        eyebrow={source ? '数据源导入' : '数据管理'}
         title={source ? source.name : '导入运行'}
-        context={source ? <>数据源 · {source.status === 'active' ? '启用' : '停用'}</> : undefined}
+        context={source ? (source.status === 'active' ? '启用' : '停用') : undefined}
         actions={
           source ? (
             <>
@@ -475,7 +475,7 @@ export function ImportsPage({
                 </button>
               )}
               <button className="rw-button" type="button" onClick={onBackToDataSources}>
-                <ArrowLeft size={15} aria-hidden="true" />返回来源
+                <ArrowLeft size={15} aria-hidden="true" />返回数据源
               </button>
             </>
           ) : canManage ? (
@@ -503,10 +503,6 @@ export function ImportsPage({
       )}
 
       <form className="rw-commandbar" onSubmit={handleFilterSubmit}>
-        <div className="rw-commandbar__lead">
-          <strong>运行视图</strong>
-          {source && <span>限定为 {source.name}</span>}
-        </div>
         <label className="rw-control" htmlFor="import-task-status-filter">
           <span>运行状态</span>
           <select
@@ -597,7 +593,7 @@ export function ImportsPage({
               tone="notice"
               title={`${pendingReviewCount} 个岗位发现批次等待人工确认`}
             >
-              发现结果默认不会导入。打开批次后勾选需要的岗位，或明确放弃整批。
+              默认不导入。勾选岗位后确认导入，或放弃整批。
             </ResourceFeedback>
           )}
           {hasActiveTasks && (
@@ -646,10 +642,11 @@ export function ImportsPage({
                 return (
                   <article className="rw-run-card" key={task.task_id}>
                     <div className="rw-run-card__identity">
-                      <strong>
-                        {isDiscoveryTask ? '岗位发现导入批次' : '岗位 JD 导入'}
-                      </strong>
-                      <small>{resolvedSourceName} · {formatDateTime(task.updated_at)}</small>
+                      <strong>{resolvedSourceName}</strong>
+                      <small>
+                        {isDiscoveryTask ? '岗位发现导入批次' : '岗位导入'}
+                        {' · '}{formatDateTime(task.updated_at)}
+                      </small>
                       {task.message && <small>{task.message}</small>}
                     </div>
                     <div className="rw-run-card__state">
@@ -670,10 +667,10 @@ export function ImportsPage({
                       )}
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
-                      <div><dt>{isDiscoveryTask ? '已选' : '接收'}</dt><dd>{task.accepted_count}</dd></div>
+                      {!isDiscoveryTask && <div><dt>接收</dt><dd>{task.accepted_count}</dd></div>}
                       <div><dt>待处理</dt><dd>{task.pending_count}</dd></div>
                       <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
-                      <div><dt>{isDiscoveryTask ? '未选' : '拒绝'}</dt><dd>{task.rejected_count}</dd></div>
+                      {!isDiscoveryTask && <div><dt>拒绝</dt><dd>{task.rejected_count}</dd></div>}
                       <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
                     </dl>
                     <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
@@ -706,9 +703,9 @@ export function ImportsPage({
 
       {source && isComposerOpen && (
         <ResourceDrawer
-          eyebrow="New import"
-          title="创建 JD 导入"
-          description={`来源已锁定为 ${source.name}，提交后将直接开始抽取。`}
+          eyebrow="新建导入"
+          title="创建岗位导入"
+          description={`数据源已锁定为 ${source.name}。`}
           onClose={() => setIsComposerOpen(false)}
           className="rw-drawer--import"
         >
@@ -722,9 +719,9 @@ export function ImportsPage({
 
       {!source && isClearConfirmOpen && (
         <ResourceDrawer
-          eyebrow="Confirm action"
+          eyebrow="确认操作"
           title="清空运行记录"
-          description="确认后，本页将不再展示当前工作区的导入运行历史。"
+          description="确认后将清空当前工作区的导入运行历史。"
           onClose={() => {
             if (!isClearing) setIsClearConfirmOpen(false)
           }}

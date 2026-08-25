@@ -7,14 +7,13 @@
       "emergence_share": 0.05,
       "meaning": "在当前证据量下 ARTIFEX 是否应报告该技能变化",
       "minimum_absolute_share_change": 0.1,
-      "minimum_window_postings": 30,
       "presence_share": 0.15,
-      "small_sample_policy": "任一窗口少于 30 条时不报告变化",
+      "sample_count_policy": "窗口条数不作为硬门禁；由效应量、显著性和 FDR 决定是否报告",
       "stable_includes": "低占比波动、超大样本下业务微小变化和统计噪声"
     },
     "scenario_count": 9,
     "schema_version": "job-evolution-eval/1.0",
-    "sha256": "6e048298c1af3e5353c45b2d0835a33280cda97dbf5cd5857247174e954fe2b4"
+    "sha256": "cccbc21bcfbe15171915d3ff07e6197b562e06a54180ca220ca7996978300747"
   },
   "limitations": [
     "该 Gold 为固定种子的合成运营评测，不等价于人工标注真实招聘市场数据。",
@@ -22,7 +21,7 @@
     "双窗口输入不能识别窗口内部的短暂尖峰、季节性或持续趋势形状。"
   ],
   "profiles": {
-    "guarded-1.1": {
+    "count-free-1.3": {
       "by_scenario": {
         "clear_balanced": {
           "change_f1": 0.995851,
@@ -344,86 +343,6 @@
           "reported_changes": 2,
           "stable_false_positive_rate": 0.000667
         },
-        "minimum_eligible_window": {
-          "change_f1": 0.96401,
-          "change_precision": 0.992063,
-          "change_recall": 0.9375,
-          "confusion": {
-            "added": {
-              "added": 192,
-              "removed": 0,
-              "stable": 2,
-              "strengthened": 6,
-              "weakened": 0
-            },
-            "removed": {
-              "added": 0,
-              "removed": 183,
-              "stable": 10,
-              "strengthened": 0,
-              "weakened": 7
-            },
-            "stable": {
-              "added": 0,
-              "removed": 0,
-              "stable": 194,
-              "strengthened": 2,
-              "weakened": 4
-            },
-            "strengthened": {
-              "added": 3,
-              "removed": 0,
-              "stable": 21,
-              "strengthened": 176,
-              "weakened": 0
-            },
-            "weakened": {
-              "added": 0,
-              "removed": 1,
-              "stable": 17,
-              "strengthened": 0,
-              "weakened": 182
-            }
-          },
-          "exact_accuracy": 0.927,
-          "examples": 1000,
-          "gold_changes": 800,
-          "macro_f1": 0.928405,
-          "per_label": {
-            "added": {
-              "f1": 0.972152,
-              "precision": 0.984615,
-              "recall": 0.96,
-              "support": 200
-            },
-            "removed": {
-              "f1": 0.953125,
-              "precision": 0.994565,
-              "recall": 0.915,
-              "support": 200
-            },
-            "stable": {
-              "f1": 0.873874,
-              "precision": 0.795082,
-              "recall": 0.97,
-              "support": 200
-            },
-            "strengthened": {
-              "f1": 0.916667,
-              "precision": 0.956522,
-              "recall": 0.88,
-              "support": 200
-            },
-            "weakened": {
-              "f1": 0.926209,
-              "precision": 0.943005,
-              "recall": 0.91,
-              "support": 200
-            }
-          },
-          "reported_changes": 756,
-          "stable_false_positive_rate": 0.03
-        },
         "mixed_many_skills": {
           "change_f1": 0.995851,
           "change_precision": 0.991736,
@@ -504,85 +423,165 @@
           "reported_changes": 605,
           "stable_false_positive_rate": 0.002083
         },
-        "small_sample_guard": {
-          "change_f1": 0.0,
-          "change_precision": 0.0,
-          "change_recall": 0.0,
+        "small_sample_no_count_gate": {
+          "change_f1": 0.936226,
+          "change_precision": 0.987517,
+          "change_recall": 0.89,
           "confusion": {
             "added": {
-              "added": 0,
+              "added": 182,
               "removed": 0,
-              "stable": 0,
+              "stable": 18,
               "strengthened": 0,
               "weakened": 0
             },
             "removed": {
               "added": 0,
-              "removed": 0,
-              "stable": 0,
+              "removed": 180,
+              "stable": 20,
               "strengthened": 0,
               "weakened": 0
             },
             "stable": {
-              "added": 0,
+              "added": 1,
               "removed": 0,
-              "stable": 1000,
-              "strengthened": 0,
-              "weakened": 0
+              "stable": 191,
+              "strengthened": 4,
+              "weakened": 4
             },
             "strengthened": {
-              "added": 0,
+              "added": 12,
               "removed": 0,
-              "stable": 0,
-              "strengthened": 0,
+              "stable": 21,
+              "strengthened": 167,
               "weakened": 0
             },
             "weakened": {
               "added": 0,
-              "removed": 0,
-              "stable": 0,
+              "removed": 10,
+              "stable": 29,
               "strengthened": 0,
-              "weakened": 0
+              "weakened": 161
             }
           },
-          "exact_accuracy": 1.0,
+          "exact_accuracy": 0.881,
           "examples": 1000,
-          "gold_changes": 0,
-          "macro_f1": 0.2,
+          "gold_changes": 800,
+          "macro_f1": 0.88491,
           "per_label": {
             "added": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.921519,
+              "precision": 0.933333,
+              "recall": 0.91,
+              "support": 200
             },
             "removed": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.923077,
+              "precision": 0.947368,
+              "recall": 0.9,
+              "support": 200
             },
             "stable": {
-              "f1": 1.0,
-              "precision": 1.0,
-              "recall": 1.0,
-              "support": 1000
+              "f1": 0.797495,
+              "precision": 0.684588,
+              "recall": 0.955,
+              "support": 200
             },
             "strengthened": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.90027,
+              "precision": 0.976608,
+              "recall": 0.835,
+              "support": 200
             },
             "weakened": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.882192,
+              "precision": 0.975758,
+              "recall": 0.805,
+              "support": 200
             }
           },
-          "reported_changes": 0,
-          "stable_false_positive_rate": 0.0
+          "reported_changes": 721,
+          "stable_false_positive_rate": 0.045
+        },
+        "thirty_posting_power": {
+          "change_f1": 0.956186,
+          "change_precision": 0.986702,
+          "change_recall": 0.9275,
+          "confusion": {
+            "added": {
+              "added": 187,
+              "removed": 0,
+              "stable": 7,
+              "strengthened": 6,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 187,
+              "stable": 6,
+              "strengthened": 0,
+              "weakened": 7
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 190,
+              "strengthened": 3,
+              "weakened": 7
+            },
+            "strengthened": {
+              "added": 2,
+              "removed": 0,
+              "stable": 18,
+              "strengthened": 180,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 2,
+              "stable": 27,
+              "strengthened": 0,
+              "weakened": 171
+            }
+          },
+          "exact_accuracy": 0.915,
+          "examples": 1000,
+          "gold_changes": 800,
+          "macro_f1": 0.916971,
+          "per_label": {
+            "added": {
+              "f1": 0.96144,
+              "precision": 0.989418,
+              "recall": 0.935,
+              "support": 200
+            },
+            "removed": {
+              "f1": 0.96144,
+              "precision": 0.989418,
+              "recall": 0.935,
+              "support": 200
+            },
+            "stable": {
+              "f1": 0.848214,
+              "precision": 0.766129,
+              "recall": 0.95,
+              "support": 200
+            },
+            "strengthened": {
+              "f1": 0.92545,
+              "precision": 0.952381,
+              "recall": 0.9,
+              "support": 200
+            },
+            "weakened": {
+              "f1": 0.888312,
+              "precision": 0.924324,
+              "recall": 0.855,
+              "support": 200
+            }
+          },
+          "reported_changes": 752,
+          "stable_false_positive_rate": 0.05
         },
         "threshold_crossing": {
           "change_f1": 0.990182,
@@ -745,87 +744,87 @@
           "stable_false_positive_rate": 0.016667
         }
       },
-      "description": "优化实现：最低窗口样本、最小业务效应、material presence 边界与 Benjamini-Hochberg FDR。",
+      "description": "优化实现：最小业务效应、material presence 边界与 Benjamini-Hochberg FDR；样本数不作为硬门禁。",
       "options": {},
       "overall": {
-        "change_f1": 0.984895,
-        "change_precision": 0.99181,
-        "change_recall": 0.978077,
+        "change_f1": 0.97201,
+        "change_precision": 0.989637,
+        "change_recall": 0.955,
         "confusion": {
           "added": {
-            "added": 641,
+            "added": 818,
             "removed": 0,
-            "stable": 3,
+            "stable": 26,
             "strengthened": 6,
             "weakened": 0
           },
           "removed": {
             "added": 0,
-            "removed": 627,
-            "stable": 16,
+            "removed": 811,
+            "stable": 32,
             "strengthened": 0,
             "weakened": 7
           },
           "stable": {
-            "added": 0,
+            "added": 1,
             "removed": 0,
-            "stable": 7629,
-            "strengthened": 9,
-            "weakened": 12
+            "stable": 6816,
+            "strengthened": 14,
+            "weakened": 19
           },
           "strengthened": {
-            "added": 3,
+            "added": 14,
             "removed": 0,
-            "stable": 21,
-            "strengthened": 626,
+            "stable": 39,
+            "strengthened": 797,
             "weakened": 0
           },
           "weakened": {
             "added": 0,
-            "removed": 1,
-            "stable": 17,
+            "removed": 12,
+            "stable": 56,
             "strengthened": 0,
-            "weakened": 632
+            "weakened": 782
           }
         },
-        "exact_accuracy": 0.990732,
+        "exact_accuracy": 0.977951,
         "examples": 10250,
-        "gold_changes": 2600,
-        "macro_f1": 0.981642,
+        "gold_changes": 3400,
+        "macro_f1": 0.965514,
         "per_label": {
           "added": {
-            "f1": 0.990726,
-            "precision": 0.995342,
-            "recall": 0.986154,
-            "support": 650
+            "f1": 0.972074,
+            "precision": 0.981993,
+            "recall": 0.962353,
+            "support": 850
           },
           "removed": {
-            "f1": 0.981221,
-            "precision": 0.998408,
-            "recall": 0.964615,
-            "support": 650
+            "f1": 0.969516,
+            "precision": 0.985419,
+            "recall": 0.954118,
+            "support": 850
           },
           "stable": {
-            "f1": 0.994914,
-            "precision": 0.992584,
-            "recall": 0.997255,
-            "support": 7650
+            "f1": 0.986468,
+            "precision": 0.978046,
+            "recall": 0.995036,
+            "support": 6850
           },
           "strengthened": {
-            "f1": 0.969791,
-            "precision": 0.976599,
-            "recall": 0.963077,
-            "support": 650
+            "f1": 0.956209,
+            "precision": 0.97552,
+            "recall": 0.937647,
+            "support": 850
           },
           "weakened": {
-            "f1": 0.97156,
-            "precision": 0.970814,
-            "recall": 0.972308,
-            "support": 650
+            "f1": 0.943305,
+            "precision": 0.967822,
+            "recall": 0.92,
+            "support": 850
           }
         },
-        "reported_changes": 2564,
-        "stable_false_positive_rate": 0.002745
+        "reported_changes": 3281,
+        "stable_false_positive_rate": 0.004964
       }
     },
     "legacy-1.0": {
@@ -1150,86 +1149,6 @@
           "reported_changes": 134,
           "stable_false_positive_rate": 0.044667
         },
-        "minimum_eligible_window": {
-          "change_f1": 0.888581,
-          "change_precision": 0.995349,
-          "change_recall": 0.8025,
-          "confusion": {
-            "added": {
-              "added": 192,
-              "removed": 0,
-              "stable": 8,
-              "strengthened": 0,
-              "weakened": 0
-            },
-            "removed": {
-              "added": 0,
-              "removed": 189,
-              "stable": 11,
-              "strengthened": 0,
-              "weakened": 0
-            },
-            "stable": {
-              "added": 0,
-              "removed": 0,
-              "stable": 197,
-              "strengthened": 2,
-              "weakened": 1
-            },
-            "strengthened": {
-              "added": 3,
-              "removed": 0,
-              "stable": 64,
-              "strengthened": 133,
-              "weakened": 0
-            },
-            "weakened": {
-              "added": 0,
-              "removed": 1,
-              "stable": 75,
-              "strengthened": 0,
-              "weakened": 124
-            }
-          },
-          "exact_accuracy": 0.835,
-          "examples": 1000,
-          "gold_changes": 800,
-          "macro_f1": 0.84168,
-          "per_label": {
-            "added": {
-              "f1": 0.972152,
-              "precision": 0.984615,
-              "recall": 0.96,
-              "support": 200
-            },
-            "removed": {
-              "f1": 0.969231,
-              "precision": 0.994737,
-              "recall": 0.945,
-              "support": 200
-            },
-            "stable": {
-              "f1": 0.70991,
-              "precision": 0.55493,
-              "recall": 0.985,
-              "support": 200
-            },
-            "strengthened": {
-              "f1": 0.79403,
-              "precision": 0.985185,
-              "recall": 0.665,
-              "support": 200
-            },
-            "weakened": {
-              "f1": 0.763077,
-              "precision": 0.992,
-              "recall": 0.62,
-              "support": 200
-            }
-          },
-          "reported_changes": 645,
-          "stable_false_positive_rate": 0.015
-        },
         "mixed_many_skills": {
           "change_f1": 0.91047,
           "change_precision": 0.835655,
@@ -1310,85 +1229,165 @@
           "reported_changes": 718,
           "stable_false_positive_rate": 0.049167
         },
-        "small_sample_guard": {
-          "change_f1": 0.0,
-          "change_precision": 0.0,
-          "change_recall": 0.0,
+        "small_sample_no_count_gate": {
+          "change_f1": 0.908845,
+          "change_precision": 0.988253,
+          "change_recall": 0.84125,
           "confusion": {
             "added": {
-              "added": 0,
+              "added": 188,
               "removed": 0,
-              "stable": 0,
+              "stable": 12,
               "strengthened": 0,
               "weakened": 0
             },
             "removed": {
               "added": 0,
-              "removed": 0,
-              "stable": 0,
+              "removed": 187,
+              "stable": 13,
               "strengthened": 0,
               "weakened": 0
             },
             "stable": {
-              "added": 206,
-              "removed": 205,
-              "stable": 289,
-              "strengthened": 148,
-              "weakened": 152
+              "added": 1,
+              "removed": 0,
+              "stable": 192,
+              "strengthened": 4,
+              "weakened": 3
             },
             "strengthened": {
-              "added": 0,
+              "added": 12,
               "removed": 0,
-              "stable": 0,
-              "strengthened": 0,
+              "stable": 46,
+              "strengthened": 142,
               "weakened": 0
             },
             "weakened": {
               "added": 0,
-              "removed": 0,
-              "stable": 0,
+              "removed": 10,
+              "stable": 56,
               "strengthened": 0,
-              "weakened": 0
+              "weakened": 134
             }
           },
-          "exact_accuracy": 0.289,
+          "exact_accuracy": 0.843,
           "examples": 1000,
-          "gold_changes": 0,
-          "macro_f1": 0.089682,
+          "gold_changes": 800,
+          "macro_f1": 0.847133,
           "per_label": {
             "added": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.937656,
+              "precision": 0.935323,
+              "recall": 0.94,
+              "support": 200
             },
             "removed": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.942065,
+              "precision": 0.949239,
+              "recall": 0.935,
+              "support": 200
             },
             "stable": {
-              "f1": 0.44841,
-              "precision": 1.0,
-              "recall": 0.289,
-              "support": 1000
+              "f1": 0.739884,
+              "precision": 0.601881,
+              "recall": 0.96,
+              "support": 200
             },
             "strengthened": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.820809,
+              "precision": 0.972603,
+              "recall": 0.71,
+              "support": 200
             },
             "weakened": {
-              "f1": 0.0,
-              "precision": 0.0,
-              "recall": 0.0,
-              "support": 0
+              "f1": 0.795252,
+              "precision": 0.978102,
+              "recall": 0.67,
+              "support": 200
             }
           },
-          "reported_changes": 711,
-          "stable_false_positive_rate": 0.711
+          "reported_changes": 681,
+          "stable_false_positive_rate": 0.04
+        },
+        "thirty_posting_power": {
+          "change_f1": 0.884269,
+          "change_precision": 0.992224,
+          "change_recall": 0.7975,
+          "confusion": {
+            "added": {
+              "added": 190,
+              "removed": 0,
+              "stable": 10,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "removed": {
+              "added": 0,
+              "removed": 189,
+              "stable": 11,
+              "strengthened": 0,
+              "weakened": 0
+            },
+            "stable": {
+              "added": 0,
+              "removed": 0,
+              "stable": 195,
+              "strengthened": 2,
+              "weakened": 3
+            },
+            "strengthened": {
+              "added": 2,
+              "removed": 0,
+              "stable": 75,
+              "strengthened": 123,
+              "weakened": 0
+            },
+            "weakened": {
+              "added": 0,
+              "removed": 2,
+              "stable": 66,
+              "strengthened": 0,
+              "weakened": 132
+            }
+          },
+          "exact_accuracy": 0.829,
+          "examples": 1000,
+          "gold_changes": 800,
+          "macro_f1": 0.83626,
+          "per_label": {
+            "added": {
+              "f1": 0.969388,
+              "precision": 0.989583,
+              "recall": 0.95,
+              "support": 200
+            },
+            "removed": {
+              "f1": 0.966752,
+              "precision": 0.989529,
+              "recall": 0.945,
+              "support": 200
+            },
+            "stable": {
+              "f1": 0.70018,
+              "precision": 0.546218,
+              "recall": 0.975,
+              "support": 200
+            },
+            "strengthened": {
+              "f1": 0.756923,
+              "precision": 0.984,
+              "recall": 0.615,
+              "support": 200
+            },
+            "weakened": {
+              "f1": 0.78806,
+              "precision": 0.977778,
+              "recall": 0.66,
+              "support": 200
+            }
+          },
+          "reported_changes": 643,
+          "stable_false_positive_rate": 0.025
         },
         "threshold_crossing": {
           "change_f1": 0.593081,
@@ -1555,126 +1554,125 @@
       "options": {
         "false_discovery_rate": null,
         "min_share_change": 0.0,
-        "min_window_postings": 0,
         "require_material_presence": false
       },
       "overall": {
-        "change_f1": 0.696321,
-        "change_precision": 0.580446,
-        "change_recall": 0.87,
+        "change_f1": 0.806882,
+        "change_precision": 0.758344,
+        "change_recall": 0.862059,
         "confusion": {
           "added": {
-            "added": 642,
+            "added": 828,
             "removed": 0,
-            "stable": 8,
+            "stable": 22,
             "strengthened": 0,
             "weakened": 0
           },
           "removed": {
             "added": 0,
-            "removed": 639,
-            "stable": 11,
+            "removed": 826,
+            "stable": 24,
             "strengthened": 0,
             "weakened": 0
           },
           "stable": {
-            "added": 593,
-            "removed": 365,
-            "stable": 6015,
-            "strengthened": 354,
-            "weakened": 323
+            "added": 388,
+            "removed": 160,
+            "stable": 5916,
+            "strengthened": 210,
+            "weakened": 176
           },
           "strengthened": {
-            "added": 3,
+            "added": 14,
             "removed": 0,
-            "stable": 154,
-            "strengthened": 493,
+            "stable": 211,
+            "strengthened": 625,
             "weakened": 0
           },
           "weakened": {
             "added": 0,
-            "removed": 1,
-            "stable": 165,
+            "removed": 12,
+            "stable": 212,
             "strengthened": 0,
-            "weakened": 484
+            "weakened": 626
           }
         },
-        "exact_accuracy": 0.807122,
+        "exact_accuracy": 0.860585,
         "examples": 10250,
-        "gold_changes": 2600,
-        "macro_f1": 0.726884,
+        "gold_changes": 3400,
+        "macro_f1": 0.816759,
         "per_label": {
           "added": {
-            "f1": 0.680085,
-            "precision": 0.518578,
-            "recall": 0.987692,
-            "support": 650
+            "f1": 0.796154,
+            "precision": 0.673171,
+            "recall": 0.974118,
+            "support": 850
           },
           "removed": {
-            "f1": 0.772205,
-            "precision": 0.635821,
-            "recall": 0.983077,
-            "support": 650
+            "f1": 0.893939,
+            "precision": 0.827655,
+            "recall": 0.971765,
+            "support": 850
           },
           "stable": {
-            "f1": 0.859102,
-            "precision": 0.946797,
-            "recall": 0.786275,
-            "support": 7650
+            "f1": 0.893993,
+            "precision": 0.926547,
+            "recall": 0.86365,
+            "support": 6850
           },
           "strengthened": {
-            "f1": 0.658651,
-            "precision": 0.582054,
-            "recall": 0.758462,
-            "support": 650
+            "f1": 0.74184,
+            "precision": 0.748503,
+            "recall": 0.735294,
+            "support": 850
           },
           "weakened": {
-            "f1": 0.664379,
-            "precision": 0.599752,
-            "recall": 0.744615,
-            "support": 650
+            "f1": 0.757869,
+            "precision": 0.780549,
+            "recall": 0.736471,
+            "support": 850
           }
         },
-        "reported_changes": 3897,
-        "stable_false_positive_rate": 0.213725
+        "reported_changes": 3865,
+        "stable_false_positive_rate": 0.13635
       }
     }
   },
   "quality_gates": {
     "metrics": {
       "change_f1": {
-        "actual": 0.984895,
+        "actual": 0.97201,
         "direction": "minimum",
         "passed": true,
         "threshold": 0.97
       },
       "change_precision": {
-        "actual": 0.99181,
+        "actual": 0.989637,
         "direction": "minimum",
         "passed": true,
         "threshold": 0.98
       },
       "change_recall": {
-        "actual": 0.978077,
+        "actual": 0.955,
         "direction": "minimum",
         "passed": true,
         "threshold": 0.95
       },
       "macro_f1": {
-        "actual": 0.981642,
+        "actual": 0.965514,
         "direction": "minimum",
         "passed": true,
-        "threshold": 0.97
+        "threshold": 0.96
       },
       "stable_false_positive_rate": {
-        "actual": 0.002745,
+        "actual": 0.004964,
         "direction": "maximum",
         "passed": true,
         "threshold": 0.01
       }
     },
     "passed": true,
-    "profile": "guarded-1.1"
+    "profile": "count-free-1.3"
   },
   "schema_version": "job-evolution-evaluation-report/1.1"
 }

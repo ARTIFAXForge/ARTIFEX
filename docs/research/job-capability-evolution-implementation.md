@@ -1,5 +1,11 @@
 # 既有岗位能力演化 v2 · 实现与验收说明
 
+> **历史基线说明（2026-08-25）**：本文保留 JD-heavy v2 的实现边界与旧验收证据。
+> 当前代码已在其上实现 developer-ecosystem-first v3；最新架构、真实 12 源考察、
+> Old vs New、时间回放、坏案例和性能结果见
+> `docs/evaluation/job-capability-ecosystem-evolution-report.md`。本文中的 30/5/2
+> readiness 仅代表历史方案；`capability-evolution/3.1` 已删除 JD、企业和来源计数门禁。
+
 > 状态：2026-08-24 已在独立 worktree 实现确定性主链、同 cohort 库内回放和叶子岗 WebSearch 补齐链路。
 > 真实老岗位的历史窗与当前窗已补到同一抽取 cohort；当前仍不宣称达到效果层生产标准，因为
 > 两窗有效样本、企业数和来源数仍未达到画像发布门槛。指定模型曾出现共享上游 429，持久化重试已验证可恢复。

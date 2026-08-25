@@ -151,7 +151,7 @@ export function parseJobPostingsBatch(
   if (rows.length === 0) {
     return {
       items: [],
-      issues: ['批量内容至少需要包含一条岗位 JD'],
+      issues: ['批量内容至少需要包含一条岗位描述'],
     }
   }
 

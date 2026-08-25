@@ -70,7 +70,11 @@
       "model": "kimi/kimi-k3"
     },
     "resume-extraction": {
-      "model": "kimi/kimi-k2.7-code#thinking"
+      "model": "kimi/kimi-k2.7-code#thinking",
+      "settings": {
+        "timeoutSeconds": 180,
+        "maxRetries": 2
+      }
     },
     "skill-pair-review": {
       "model": "kimi/kimi-k2.7-code#thinking"

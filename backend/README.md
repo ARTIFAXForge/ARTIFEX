@@ -1195,12 +1195,30 @@ uv run uvicorn artifex.main:app --reload
 创建数据源时可同时提交 `allowed_domains`、`endpoints`、抓取周期和是否启用采集。
 实现不按招聘网站域名编写适配器：每个入口先由 `WebSearchService` 调用 Crawl4AI
 获取渲染后的 HTML，并在白名单域名内观察公开 JSON 响应。GET API 可做无凭据探测；
-页面自身发起的 JSON POST 只在内存中保留经过脱敏的请求体，用于识别页码字段，回放时
-也只改写该字段，不持久化 Cookie 或会话。随后根据 Schema.org、重复稳定身份、详情链接
-和通用 JSON 字段结构生成声明式 Crawl Profile。
+页面自身发起的 GET/JSON POST 先经过脱敏，用于识别分页字段；需要浏览器签名或会话
+的接口只在内存中改写 URL 和嵌套请求体，不持久化 Cookie 或会话。若同一个 POST
+经过无 Cookie、无凭据的安全 HTTP 回放仍能获取完整岗位正文，则自动切换到 HTTP，
+只保存通过敏感字段检查的公开筛选和分页参数，避免每翻一页重新加载浏览器。随后根据
+Schema.org、重复稳定身份、详情链接和通用 JSON 字段结构生成声明式 Crawl Profile。
 Agent LLM 也可生成相同 Schema 的 Profile；若模型超时或输出不合规，通用结构推断会
 回退接管。无论来源为何，Profile 必须先通过列表回放、身份唯一性、可导入正文或详情页
 回放验证才会激活。
+
+分页推断不依赖公司名称或域名，统一覆盖 `page`、`pageNum`、`pageIndex`、`curPage`
+等页码，`offset`/`start`/`skip` 游标偏移，以及 URL 查询和请求体中的
+`pageSize`/`limit`/`max_results`，包括 `{"page":{"pageNo":1,"pageSize":10}}`
+这类嵌套结构。
+自动发现的接口优先用每页 200 条回放；如果站点不接受，依次回退到 100、50、20 和站点
+原始页大小，并只持久化真实回放成功的容量。明确配置的请求容量保持不变。
+无法脱离浏览器的站点复用短生命周期、按来源及域名策略隔离的页面，点击站点原生的
+下一页控件并恢复经过验证的公开筛选条件；两次请求之间禁止该页面继续发起网络请求，
+缺少安全翻页控件时自动回退到完整页面加载。单个捕获响应和一轮响应总量均限制在 2MB，
+因此包含完整岗位描述的大分页不会被旧的 512KB 阈值误判为不可采集。
+响应中的 `total`/`count`、`totalPages`/`pages`、`hasNext` 和服务端实际返回的每页
+容量会自动推断。真实总量优先于互相矛盾的 `hasNext=false` 或过期总页数；首次响应
+确定有效容量后会跨页保持，避免最后一页记录较少时误判分页进度。offset 按真实返回
+记录数递增，跨页岗位身份去重，并拒绝重复页或重复游标。单个 endpoint 默认最多
+100 页；站点总量要求更多页面时会自动扩展，最多 500 页。
 
 Profile 不允许保存 Cookie、Token、签名查询参数、任意 JavaScript 或跨白名单地址；
 动态 API 中观察到的凭据会在离开 Crawl4AI 适配层前删除。站点要求登录、验证码或私有
@@ -1248,6 +1266,35 @@ POST /api/v1/job-source-bindings/{binding_id}/resolve-locator
 }
 ```
 
+部分服务端渲染页面只提供 `<button>` 翻页，不会在首次打开时暴露列表接口。这种
+情况可将已验证的公开 API 声明在 endpoint 的 `scope.request` 中：支持有界 JSON/form
+POST，只允许同源、没有查询参数的公开页面 Referer，并拒绝凭据、Cookie、Token、
+签名和任意请求头。以下示例的每页 20 条是网站明确接受的容量，不会被自动升级：
+
+```json
+{
+  "url": "https://talent.baidu.com/httservice/getPostListNew",
+  "endpoint_type": "api",
+  "fetch_mode": "http",
+  "scope": {
+    "request": {
+      "method": "POST",
+      "encoding": "form",
+      "referer": "https://talent.baidu.com/jobs/list",
+      "body": {
+        "recruitType": "GRADUATE",
+        "workPlace": [],
+        "pageSize": 20,
+        "keyWord": "",
+        "postType": [],
+        "curPage": 1,
+        "projectType": ""
+      }
+    }
+  }
+}
+```
+
 若要为来源 Profile 生成单独选用模型，请在 `llm.json` 增加一个 profile，并让
 `ARTIFEX_LLM_SOURCE_PROFILE_PROFILE` 选择它。密钥只放 git-ignored 的 LLM JSON 或生产
 secret mount，绝不要写入 DataSource、业务 Profile 或源码：
@@ -1271,21 +1318,50 @@ secret mount，绝不要写入 DataSource、业务 Profile 或源码：
 uv run python tools/evaluate_source_discovery_live.py --allow-fake-ip-proxy
 ```
 
-加上 `--profile` 会关闭 LLM、强制走通用确定性推断，并验证列表回放、详情正文和前三条
-岗位元数据；这用于证明规则不是靠某次模型猜测才能工作。例如：
+加上 `--profile` 会关闭 LLM、强制走通用确定性推断，并验证列表回放、真实分页、
+详情正文和前三条岗位元数据；这用于证明规则不是靠某次模型猜测才能工作。默认实测
+三页，可通过 `--pages` 调整到 1-500 页；结果分别输出站点真实总量、每页容量、
+实际页数、每页耗时、跨页唯一岗位数和是否已扫描完全部岗位。例如：
 
 ```bash
 uv run python tools/evaluate_source_discovery_live.py \
-  --profile --site tencent-search --allow-fake-ip-proxy
+  --profile --pages 3 --site tencent-search --allow-fake-ip-proxy
 ```
+
+验证器还内置 vivo、OPPO、小红书、哔哩哔哩、滴滴、快手等多个官方招聘入口，以及
+Greenhouse、Workable、Ashby 等通用招聘平台。可以一次检查多家公司，并且使用与
+真实数据源一致的 `auto` 抓取模式：静态页面优先使用 HTTP，动态页面再升级到浏览器
+并捕获站点自身的 GET/POST 招聘响应。
+
+```bash
+uv run python tools/evaluate_source_discovery_live.py \
+  --profile --pages 100 \
+  --site vivo-social \
+  --site oppo-social \
+  --site xiaohongshu-social \
+  --site bilibili-social \
+  --site didi-social \
+  --allow-fake-ip-proxy
+```
+
+通用 Profile 会按正文完整性、真实职位集合语义和接口字段质量选择招聘响应，避免
+把职位分类、城市筛选、封面图片等接口误识别成岗位列表；同时识别 `Duty`、`Require`、
+`jobDuty`、`job_desc`、`jobRequirement`、`mainBusiness` 等职责与要求字段，合并
+多段正文、展开多城市数组、优先选择实际有值的大小写变体，并解析秒或毫秒时间戳。
+列表接口没有正文时，还会把真实岗位编号和渲染页面中的同域详情链接交叉匹配，推断
+可复用的详情 URL 模板。只有模板通过域名白名单、敏感参数检查、真实页面回放及岗位
+身份验证，才能作为无正文列表的导入路径。
+临时抓取/robots 失败标记为 `degraded`，完整的入口错误代码与可重试状态保留在
+失败运行的 `stats.endpoints`，不会将短暂故障直接误判为永久 `unsupported`。
 
 `CrawlRun.status=succeeded` 表示来源列表扫描已经结束；只有响应中的
 `candidate_processing_complete=true` 才表示该运行关联的新候选已经由现有
 ImportWorker 完成首次导入，或进入不可重试的失败终态。`new_jobs_created` 只统计
 真实落库并建立 `job_source_binding` 的岗位，不把 queued 当作完成。
 
-所有列表页、详情页和定位验证都走 `WebSearchService.crawl_page()` 包装的
-Crawl4AI。robots.txt 读取及既有状态刷新继续使用安全 HTTP fetcher。两条路径都执行
+浏览器动态列表页、详情页和定位验证走 `WebSearchService.crawl_page()` 包装的
+Crawl4AI；已验证公开 GET/POST 列表接口、robots.txt 读取及既有状态刷新使用安全 HTTP
+fetcher。两条路径都执行
 域名白名单、DNS/IP、端口、重定向、响应大小和超时校验；默认拒绝内网与 Fake-IP，
 不绕过登录、验证码、robots.txt 或访问控制。后台处理需要启用
 `ARTIFEX_EMBEDDED_WORKERS_ENABLED=true`。

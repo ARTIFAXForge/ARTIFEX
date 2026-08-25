@@ -21,11 +21,10 @@ from artifex.evolution.schema import (
 )
 
 
-ANALYSIS_VERSION = "job-evolution/1.2"
+ANALYSIS_VERSION = "job-evolution/1.3"
 DEFAULT_PRESENCE_SHARE = 0.15  # 某窗口内占比 >= 此值 => 该窗口"显著出现"
 DEFAULT_EMERGENCE_SHARE = 0.05  # 占比 <= 此值 => 该窗口"几乎不存在/刚涌现"
 DEFAULT_Z_CRITICAL = 1.96  # 双尾 95% 显著性（Kleinberg/OECD 增长显著性的统计门槛）
-DEFAULT_MIN_WINDOW_POSTINGS = 30  # 正态近似与运营判断的最低窗口样本量
 DEFAULT_MIN_SHARE_CHANGE = 0.10  # 过滤大样本下统计显著但业务微小的占比变化
 DEFAULT_FALSE_DISCOVERY_RATE = 0.05  # 同一岗位多技能检验的 BH-FDR 上限
 
@@ -57,7 +56,6 @@ def diff_skill_profile(
     presence_share: float = DEFAULT_PRESENCE_SHARE,
     emergence_share: float = DEFAULT_EMERGENCE_SHARE,
     z_critical: float = DEFAULT_Z_CRITICAL,
-    min_window_postings: int = DEFAULT_MIN_WINDOW_POSTINGS,
     min_share_change: float = DEFAULT_MIN_SHARE_CHANGE,
     false_discovery_rate: float | None = DEFAULT_FALSE_DISCOVERY_RATE,
     require_material_presence: bool = True,
@@ -68,10 +66,6 @@ def diff_skill_profile(
 
     changes: list[SkillChange] = []
     p_values: dict[str, float] = {}
-    has_enough_samples = (
-        timeline.early_total_posting_count >= min_window_postings
-        and timeline.recent_total_posting_count >= min_window_postings
-    )
     for skill_id in sorted(union_skill_ids):
         early_share = early_map.get(skill_id) or SkillShare(
             skill_id=skill_id,
@@ -101,20 +95,9 @@ def diff_skill_profile(
             min_share_change=min_share_change,
             require_material_presence=require_material_presence,
         )
-        if not has_enough_samples and change.change_type is not None:
-            change = replace(
-                change,
-                change_type=None,
-                note=(
-                    "窗口样本不足，未报告变化："
-                    f"基准 {timeline.early_total_posting_count} 条，"
-                    f"近期 {timeline.recent_total_posting_count} 条，"
-                    f"最低要求 {min_window_postings} 条。"
-                ),
-            )
         changes.append(change)
 
-    if false_discovery_rate is not None and has_enough_samples:
+    if false_discovery_rate is not None:
         accepted = benjamini_hochberg_rejections(
             p_values,
             false_discovery_rate=false_discovery_rate,
@@ -151,7 +134,6 @@ __all__ = [
     "DEFAULT_EMERGENCE_SHARE",
     "DEFAULT_FALSE_DISCOVERY_RATE",
     "DEFAULT_MIN_SHARE_CHANGE",
-    "DEFAULT_MIN_WINDOW_POSTINGS",
     "DEFAULT_PRESENCE_SHARE",
     "DEFAULT_Z_CRITICAL",
     "benjamini_hochberg_rejections",

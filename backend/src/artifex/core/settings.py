@@ -146,6 +146,7 @@ class Settings(BaseSettings):
     llm_agent_eval_judge_profile: str = Field(min_length=1)
     llm_offline_skill_evaluation_profile: str = Field(min_length=1)
     llm_offline_training_relabel_profile: str = Field(min_length=1)
+    llm_trust_env_proxy: bool = True
     llm_health_cache_ttl_seconds: float = Field(default=300.0, gt=0)
     llm_health_error_cache_ttl_seconds: float = Field(default=30.0, gt=0)
     extraction_task_concurrency: int = Field(
@@ -229,6 +230,28 @@ class Settings(BaseSettings):
         default=300, ge=100, le=5000
     )
     role_capability_supplement_title_match_min: float = Field(default=0.55, ge=0, le=1)
+    ecosystem_trend_scanner_enabled: bool = False
+    ecosystem_trend_scan_interval_hours: float = Field(
+        default=24.0,
+        ge=0.25,
+        le=168.0,
+    )
+    ecosystem_trend_scan_sources: str = "juejin,csdn,cnblogs,v2ex,homebrew"
+    ecosystem_trend_homebrew_api_base_url: str = (
+        "https://mirrors.tuna.tsinghua.edu.cn/homebrew-bottles/api"
+    )
+    ecosystem_trend_homebrew_fallback_api_base_urls: str = (
+        "https://mirrors.nju.edu.cn/homebrew-bottles/api,"
+        "https://mirrors.aliyun.com/homebrew/homebrew-bottles/api,"
+        "https://mirrors.cloud.tencent.com/homebrew-bottles/api"
+    )
+    ecosystem_trend_scan_max_items_per_request: int = Field(
+        default=50,
+        ge=1,
+        le=100,
+    )
+    ecosystem_trend_scan_source_concurrency: int = Field(default=4, ge=1, le=12)
+    ecosystem_trend_semantic_review_enabled: bool = True
     skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
     skill_resolution_event_batch_size: int = Field(
         default=1000,
@@ -442,6 +465,53 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("ecosystem_trend_scan_sources", mode="before")
+    @classmethod
+    def normalize_ecosystem_trend_sources(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        sources = tuple(
+            dict.fromkeys(
+                item.strip().casefold() for item in value.split(",") if item.strip()
+            )
+        )
+        if not sources:
+            raise ValueError("ecosystem_trend_scan_sources 不得为空")
+        return ",".join(sources)
+
+    @field_validator("ecosystem_trend_homebrew_api_base_url", mode="before")
+    @classmethod
+    def normalize_homebrew_api_base_url(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        normalized = value.strip().rstrip("/")
+        parsed = urlsplit(normalized)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                "ecosystem_trend_homebrew_api_base_url 必须是无账号、查询参数和片段的 HTTPS URL"
+            )
+        return normalized
+
+    @field_validator("ecosystem_trend_homebrew_fallback_api_base_urls", mode="before")
+    @classmethod
+    def normalize_homebrew_fallback_api_base_urls(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return ",".join(
+            dict.fromkeys(
+                str(cls.normalize_homebrew_api_base_url(item))
+                for item in value.split(",")
+                if item.strip()
+            )
+        )
 
     @model_validator(mode="after")
     def validate_runtime_limits(self) -> "Settings":

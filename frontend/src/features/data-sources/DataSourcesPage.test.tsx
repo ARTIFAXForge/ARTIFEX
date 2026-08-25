@@ -260,6 +260,7 @@ describe('DataSourcesPage discovery controls', () => {
 
     await screen.findByText('腾讯招聘')
     await user.click(screen.getByRole('button', { name: '归档' }))
+    expect(screen.queryByText(source.source_id)).not.toBeInTheDocument()
     expect(
       screen.getByText(/归档会一并归档该数据源的独占岗位/),
     ).toBeVisible()

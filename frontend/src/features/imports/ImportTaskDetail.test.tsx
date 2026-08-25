@@ -181,7 +181,7 @@ describe('ImportTaskDetail discovery review', () => {
 
     expect(await screen.findByText('提交后直接抽取')).toBeVisible()
     expect(screen.queryByRole('heading', { name: '人工决定导入范围' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '导入已选岗位' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认导入' })).not.toBeInTheDocument()
   })
 
   it('imports only explicitly selected items after confirmation', async () => {
@@ -201,26 +201,24 @@ describe('ImportTaskDetail discovery review', () => {
       await screen.findByRole('heading', { name: '人工决定导入范围' }),
     ).toBeVisible()
     expect(screen.getAllByText('待人工确认')).toHaveLength(2)
-    expect(screen.getByText(/默认一条也不会导入/)).toBeVisible()
+    expect(screen.getByText(/默认不导入。勾选岗位后确认导入/)).toBeVisible()
     expect(screen.queryByText(task.task_id)).not.toBeInTheDocument()
     expect(screen.queryByText(task.discovery_run_id as string)).not.toBeInTheDocument()
     expect(screen.queryByText('source:external:1')).not.toBeInTheDocument()
-    const importButton = screen.getByRole('button', {
-      name: '导入已选岗位',
-    })
+    const importButton = screen.getByRole('button', { name: '确认导入' })
     expect(importButton).toBeDisabled()
 
     const checkboxes = await screen.findAllByRole('checkbox', {
-      name: '选择导入',
+      name: '导入此岗位',
     })
     await user.click(checkboxes[1])
     expect(importButton).toBeEnabled()
-    expect(screen.getByText('已选择 1 条')).toBeVisible()
+    expect(screen.getByText('已勾选 1 条')).toBeVisible()
 
     await user.click(importButton)
-    expect(screen.getByText('确认导入已选的 1 条岗位？')).toBeVisible()
+    expect(screen.getByText('确认导入 1 条岗位？')).toBeVisible()
     await user.click(
-      screen.getByRole('button', { name: '确认导入已选岗位' }),
+      screen.getByRole('button', { name: '确定提交' }),
     )
 
     await waitFor(() => {
@@ -269,17 +267,17 @@ describe('ImportTaskDetail discovery review', () => {
     )
 
     const firstPageCheckboxes = await screen.findAllByRole('checkbox', {
-      name: '选择导入',
+      name: '导入此岗位',
     })
     await user.click(firstPageCheckboxes[0])
     await user.click(screen.getByRole('button', { name: '下一页' }))
     expect(await screen.findByText('平台架构师')).toBeVisible()
-    await user.click(screen.getByRole('checkbox', { name: '选择导入' }))
-    expect(screen.getByText('已选择 2 条')).toBeVisible()
+    await user.click(screen.getByRole('checkbox', { name: '导入此岗位' }))
+    expect(screen.getByText('已勾选 2 条')).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: '导入已选岗位' }))
+    await user.click(screen.getByRole('button', { name: '确认导入' }))
     await user.click(
-      screen.getByRole('button', { name: '确认导入已选岗位' }),
+      screen.getByRole('button', { name: '确定提交' }),
     )
 
     await waitFor(() => {
