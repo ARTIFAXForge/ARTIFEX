@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
 } from 'lucide-react'
 import {
@@ -29,9 +30,11 @@ import { getSkills, type SkillItem } from '../skills/api'
 import {
   archiveJob,
   createJob,
+  generateEmergingJob,
   getJob,
   getJobs,
   getLatestEcosystemTrends,
+  getLatestGenerationTrends,
   optimizeJob,
   unarchiveJob,
   updateJob,
@@ -641,6 +644,14 @@ export function JobsPage({
   )
   const [isCreating, setIsCreating] = useState(false)
   const [isCreatingBusy, setIsCreatingBusy] = useState(false)
+  const [isGenerationOpen, setIsGenerationOpen] = useState(false)
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [generationDirection, setGenerationDirection] = useState('')
+  const [generationField, setGenerationField] = useState('')
+  const [generationLevel, setGenerationLevel] = useState<JobLevel | ''>('')
+  const [allowGenerationWebSearch, setAllowGenerationWebSearch] = useState(true)
+  const [generationError, setGenerationError] = useState<string | null>(null)
+  const [generationTrendState, setGenerationTrendState] = useState<EcosystemTrendState>({ status: 'idle' })
   const [isEditingJob, setIsEditingJob] = useState(false)
   const [isSavingJob, setIsSavingJob] = useState(false)
   const [jobEditorState, setJobEditorState] = useState<JobEditorState | null>(null)
@@ -670,6 +681,12 @@ export function JobsPage({
   const revisionControllerRef = useRef<AbortController | null>(null)
   const optimizationControllerRef = useRef<AbortController | null>(null)
   const ecosystemTrendControllerRef = useRef<AbortController | null>(null)
+  const generationControllerRef = useRef<AbortController | null>(null)
+  const generationTrendControllerRef = useRef<AbortController | null>(null)
+  const generationRequestRef = useRef<{
+    requestKey: string
+    idempotencyKey: string
+  } | null>(null)
   const optimizationRequestRef = useRef<{
     requestKey: string
     idempotencyKey: string
@@ -829,6 +846,14 @@ export function JobsPage({
     return () => ecosystemTrendControllerRef.current?.abort()
   }, [])
 
+  useEffect(() => {
+    return () => generationControllerRef.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    return () => generationTrendControllerRef.current?.abort()
+  }, [])
+
   function reload() {
     setListState({ status: 'loading' })
     setRequestVersion((version) => version + 1)
@@ -926,6 +951,105 @@ export function JobsPage({
     setIsCreating(false)
     setIsCreatingBusy(false)
     setMutationError(null)
+  }
+
+  function openJobGeneration() {
+    if (!canEdit || isGenerating) return
+    setIsGenerationOpen(true)
+    setGenerationError(null)
+    if (generationTrendState.status !== 'idle') return
+    const controller = new AbortController()
+    generationTrendControllerRef.current = controller
+    setGenerationTrendState({ status: 'loading' })
+    void getLatestGenerationTrends(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setGenerationTrendState({ status: 'success', data })
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiRequestError && error.status === 404) {
+          setGenerationTrendState({
+            status: 'empty',
+            message: '暂无已缓存热点，仍可根据真实岗位和技能生成。',
+          })
+          return
+        }
+        setGenerationTrendState({
+          status: 'error',
+          message: `热点读取失败：${getJobErrorMessage(error)}`,
+        })
+      })
+      .finally(() => {
+        if (generationTrendControllerRef.current === controller) {
+          generationTrendControllerRef.current = null
+        }
+      })
+  }
+
+  function closeGenerationDialog() {
+    if (isGenerating) return
+    setIsGenerationOpen(false)
+    setGenerationError(null)
+  }
+
+  async function handleJobGeneration() {
+    const direction = generationDirection.trim()
+    if (!canEdit || isGenerating || direction.length < 8) return
+    const controller = new AbortController()
+    const requestKey = JSON.stringify({
+      direction,
+      field: generationField || null,
+      level: generationLevel || null,
+      allow_web_search: allowGenerationWebSearch,
+    })
+    const previousRequest = generationRequestRef.current
+    const idempotencyKey = previousRequest?.requestKey === requestKey
+      ? previousRequest.idempotencyKey
+      : createIdempotencyKey()
+    generationRequestRef.current = { requestKey, idempotencyKey }
+    generationControllerRef.current = controller
+    setIsGenerating(true)
+    setGenerationError(null)
+
+    try {
+      const result = await generateEmergingJob(
+        {
+          direction,
+          field: generationField || null,
+          level: generationLevel || null,
+          allow_web_search: allowGenerationWebSearch,
+        },
+        { idempotencyKey, signal: controller.signal },
+      )
+      if (controller.signal.aborted) return
+      generationRequestRef.current = null
+      setIsGenerationOpen(false)
+      setGenerationDirection('')
+      setFeedback(
+        `岗位 ${result.job_name}（${result.job_number}）已通过 ${result.model_name} 生成并直接发布；`
+        + `已归入“${result.source_name}”数据源；`
+        + `参考 ${result.reference_jobs.length} 个真实岗位、${result.matched_topics.length} 个相关热点，`
+        + `使用 ${result.input_tokens + result.output_tokens} tokens`,
+      )
+      setPage(1)
+      setStatusFilter('published')
+      selectJob(result.job_id)
+      reload()
+    } catch (error: unknown) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiRequestError && error.status === 409) {
+          generationRequestRef.current = null
+        }
+        setGenerationError(getJobErrorMessage(error))
+      }
+    } finally {
+      if (generationControllerRef.current === controller) {
+        generationControllerRef.current = null
+        setIsGenerating(false)
+      }
+    }
   }
 
   async function handleCreate(draft: JobFormDraft) {
@@ -1325,16 +1449,25 @@ export function JobsPage({
         title="岗位库"
         actions={
           canEdit ? (
-            <button
-              type="button"
-              className="rw-button rw-button--primary"
-              onClick={() => {
-                setMutationError(null)
-                setIsCreating(true)
-              }}
-            >
-              <Plus size={16} aria-hidden="true" />新建岗位
-            </button>
+            <div className="jobs-page__header-actions">
+              <button
+                type="button"
+                className="rw-button"
+                onClick={openJobGeneration}
+              >
+                <Sparkles size={16} aria-hidden="true" />AI 生成岗位
+              </button>
+              <button
+                type="button"
+                className="rw-button rw-button--primary"
+                onClick={() => {
+                  setMutationError(null)
+                  setIsCreating(true)
+                }}
+              >
+                <Plus size={16} aria-hidden="true" />新建岗位
+              </button>
+            </div>
           ) : undefined
         }
       />
@@ -1498,6 +1631,111 @@ export function JobsPage({
           onPrevious={() => { setListState({ status: 'loading' }); setPage((value) => Math.max(1, value - 1)) }}
           onNext={() => { setListState({ status: 'loading' }); setPage((value) => value + 1) }}
         />
+      )}
+
+      {isGenerationOpen && (
+        <JobDialog
+          className="jobs-page__generation-dialog"
+          labelledBy="generate-job-heading"
+          onClose={closeGenerationDialog}
+        >
+          <header>
+            <div><small>自然语言生成</small><h3 id="generate-job-heading">生成并发布新岗位</h3></div>
+            <button
+              type="button"
+              aria-label="关闭"
+              disabled={isGenerating}
+              onClick={closeGenerationDialog}
+            >×</button>
+          </header>
+          <form
+            className="jobs-page__generation-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleJobGeneration()
+            }}
+          >
+            <p className="jobs-page__generation-note">
+              根据已发布岗位、真实技能和相关热点生成完整岗位，成功后直接发布到岗位库，
+              并统一归入“AI 新岗位发现”数据源；首次使用会自动创建。
+            </p>
+            <label>
+              <span>岗位方向</span>
+              <textarea
+                value={generationDirection}
+                onChange={(event) => setGenerationDirection(event.target.value)}
+                placeholder="例如：面向企业知识库问答、RAG 检索与多智能体编排的 AI 应用工程岗位"
+                disabled={isGenerating}
+                minLength={8}
+                maxLength={1000}
+                required
+                rows={5}
+              />
+            </label>
+            <div className="jobs-page__generation-options">
+              <label>
+                <span>所属领域</span>
+                <select
+                  value={generationField}
+                  onChange={(event) => setGenerationField(event.target.value)}
+                  disabled={isGenerating}
+                >
+                  <option value="">根据参考岗位自动选择</option>
+                  {publishedFields.map((field) => (
+                    <option key={field.code} value={field.code}>{field.display_name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>岗位层级</span>
+                <select
+                  value={generationLevel}
+                  onChange={(event) => setGenerationLevel(event.target.value as JobLevel | '')}
+                  disabled={isGenerating}
+                >
+                  <option value="">根据描述自动判断</option>
+                  {levels.map((level) => (
+                    <option key={level} value={level}>{levelLabels[level]}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <section className="jobs-page__generation-hotspots" aria-label="已缓存技术热点">
+              <strong>已缓存技术热点</strong>
+              {generationTrendState.status === 'loading' && <p>正在读取现有热点……</p>}
+              {generationTrendState.status === 'success' && (
+                generationTrendState.data.topics.length > 0
+                  ? <p>{generationTrendState.data.topics.slice(0, 6).map((topic) => topic.capability_name).join(' · ')}</p>
+                  : <p>暂无相关热点，生成时仍会核验岗位和技能证据。</p>
+              )}
+              {(generationTrendState.status === 'empty' || generationTrendState.status === 'error') && (
+                <p>{generationTrendState.message}</p>
+              )}
+            </section>
+            <label className="jobs-page__generation-web-option">
+              <input
+                type="checkbox"
+                checked={allowGenerationWebSearch}
+                onChange={(event) => setAllowGenerationWebSearch(event.target.checked)}
+                disabled={isGenerating}
+              />
+              <span>相关热点不足时补充公开网页摘要；摘要不会作为正式岗位证据。</span>
+            </label>
+            {generationError && (
+              <ResourceFeedback tone="error" title="岗位未生成">{generationError}</ResourceFeedback>
+            )}
+            <footer>
+              <button className="rw-button" type="button" disabled={isGenerating} onClick={closeGenerationDialog}>取消</button>
+              <button
+                className="rw-button rw-button--primary"
+                type="submit"
+                disabled={isGenerating || generationDirection.trim().length < 8}
+              >
+                {isGenerating ? '正在核验证据并生成……' : '生成并直接发布'}
+              </button>
+            </footer>
+          </form>
+        </JobDialog>
       )}
 
       {isCreating && (

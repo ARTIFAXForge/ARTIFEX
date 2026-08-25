@@ -2749,6 +2749,66 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /emerging-jobs/generate:
+    post:
+      tags: [emerging-jobs]
+      summary: 根据自然语言方向生成岗位并直接发布
+      description: |
+        以用户描述的岗位方向为目标，限定在当前 Workspace 已发布参考岗位、真实技能关系、
+        已缓存的开放世界技术热点和原始热点证据内生成完整岗位。只有相关热点不足时才会
+        按请求选项读取最多三条公开搜索摘要；摘要不构成岗位证据、招聘真实性或市场需求。
+        真实 LLM 输出必须通过技能 ID/名称、来源岗位版本和热点主题引用校验；通过后原子
+        创建已发布 Job、初始 JobVersion、AI 抽取修订及现有审计/图谱投影/Outbox 事件。
+        首次成功生成时自动创建工作区专用的“AI 新岗位发现”数据源，并在同一事务内
+        建立岗位来源绑定；后续生成持续复用该数据源。该来源不是外部招聘网站或原始 JD。
+        相同 Idempotency-Key 和请求体重放原始岗位，不再次调用模型；证据不足或 LLM
+        输出不合法时不创建任何岗位。
+      operationId: generateAndPublishEmergingRole
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 180
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmergingRoleGenerateRequest"
+      responses:
+        "201":
+          description: 岗位已直接发布，或相同请求幂等重放已有发布结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergingRoleGenerateResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: 参考岗位证据不足、来源版本变化、岗位名称重复或幂等键冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: LLM 不可用或输出未通过真实技能与来源校验；没有降级发布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /emerging-jobs/analyze:
     post:
       tags: [emerging-jobs]
@@ -4591,6 +4651,214 @@ components:
           items:
             type: object
             additionalProperties: true
+
+    EmergingRoleGenerateRequest:
+      type: object
+      additionalProperties: false
+      required: [direction]
+      properties:
+        direction:
+          type: string
+          minLength: 8
+          maxLength: 1000
+        field:
+          anyOf:
+            - $ref: "#/components/schemas/Field"
+            - type: "null"
+          default: null
+        level:
+          anyOf:
+            - $ref: "#/components/schemas/JobLevel"
+            - type: "null"
+          default: null
+        allow_web_search:
+          type: boolean
+          default: true
+
+    GeneratedJobSkill:
+      type: object
+      required: [skill_id, name, category, requirement_type, weight, confidence,
+        evidence_ids, source_job_version_ids, source_topic_ids, reason]
+      properties:
+        skill_id:
+          type: string
+        name:
+          type: string
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        requirement_type:
+          type: string
+          enum: [required, preferred]
+        weight:
+          type: number
+          minimum: 0
+          maximum: 1
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        evidence_ids:
+          type: array
+          items:
+            type: string
+        source_job_version_ids:
+          type: array
+          items:
+            type: string
+        source_topic_ids:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+
+    GeneratedJobReference:
+      type: object
+      required: [job_id, job_version_id, name, field]
+      properties:
+        job_id:
+          type: string
+        job_version_id:
+          type: string
+        name:
+          type: string
+        field:
+          $ref: "#/components/schemas/Field"
+
+    GeneratedJobTopic:
+      type: object
+      required: [topic_id, topic_name, capability_name, robust_cross_source, evidence_count]
+      properties:
+        topic_id:
+          type: string
+        topic_name:
+          type: string
+        capability_name:
+          type: string
+        robust_cross_source:
+          type: boolean
+        evidence_count:
+          type: integer
+          minimum: 1
+
+    GeneratedJobWebSource:
+      type: object
+      required: [title, url, snippet, source]
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        snippet:
+          type: string
+        source:
+          type: string
+
+    EmergingRoleGenerateData:
+      type: object
+      required: [job_id, job_number, job_name, field, level, status, source_id, source_name, job_version_id,
+        version, extraction_revision_id, extraction_revision_no, definition,
+        responsibilities, application_scenarios, skills, direction, generation_summary,
+        reference_jobs, matched_topics, web_sources, discovery_candidate_count,
+        model_name, prompt_version, llm_requests, input_tokens, output_tokens, latency_ms]
+      properties:
+        job_id:
+          type: string
+        job_number:
+          type: string
+        job_name:
+          type: string
+        field:
+          $ref: "#/components/schemas/Field"
+        level:
+          $ref: "#/components/schemas/JobLevel"
+        status:
+          type: string
+          const: published
+        source_id:
+          type: string
+        source_name:
+          type: string
+        job_version_id:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        extraction_revision_id:
+          type: string
+        extraction_revision_no:
+          type: integer
+          minimum: 1
+        definition:
+          type: string
+        responsibilities:
+          type: array
+          items:
+            type: string
+        application_scenarios:
+          type: array
+          items:
+            type: string
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/GeneratedJobSkill"
+        direction:
+          type: string
+        generation_summary:
+          type: string
+        reference_jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/GeneratedJobReference"
+        matched_topics:
+          type: array
+          items:
+            $ref: "#/components/schemas/GeneratedJobTopic"
+        web_sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/GeneratedJobWebSource"
+        discovery_candidate_count:
+          type: integer
+          minimum: 0
+        model_name:
+          type: string
+        prompt_version:
+          type: string
+        llm_requests:
+          type: integer
+          minimum: 0
+        input_tokens:
+          type: integer
+          minimum: 0
+        output_tokens:
+          type: integer
+          minimum: 0
+        latency_ms:
+          type: number
+          minimum: 0
+        estimated_cost_cny:
+          type: [number, "null"]
+          minimum: 0
+          default: null
+        idempotent_replay:
+          type: boolean
+          default: false
+
+    EmergingRoleGenerateResponse:
+      type: object
+      required: [success, data, error, meta]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          $ref: "#/components/schemas/EmergingRoleGenerateData"
+        error:
+          type: "null"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
 
     EmergingRoleAnalyzeRequest:
       type: object

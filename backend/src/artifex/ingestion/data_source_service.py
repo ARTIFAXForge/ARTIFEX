@@ -210,6 +210,8 @@ class DataSourceService:
     async def create_in_transaction(
         self,
         command: CreateDataSourceCommand,
+        *,
+        source_id: str | None = None,
     ) -> DataSourceResult:
         """Create without owning rollback so a caller can compose one transaction."""
 
@@ -222,7 +224,7 @@ class DataSourceService:
         if crawl_enabled and not enabled_endpoint_ids:
             raise ValueError("启用采集时必须至少配置一个已启用的 endpoint")
         item = DataSource(
-            source_id=f"src_{uuid4().hex}",
+            source_id=source_id or f"src_{uuid4().hex}",
             name=command.name,
             source_type=command.source_type.value,
             base_url=command.base_url,
@@ -285,6 +287,38 @@ class DataSourceService:
             endpoints=endpoint_results,
             probe_run_id=probe_run_id,
         )
+
+    async def ensure_available_in_transaction(
+        self,
+        command: CreateDataSourceCommand,
+        *,
+        source_id: str,
+    ) -> DataSourceResult:
+        """Reuse a reserved source, creating or unarchiving it when necessary.
+
+        The caller owns the surrounding transaction and must serialize concurrent
+        creation attempts for the reserved identity.
+        """
+
+        source = await self._repository.get_by_id(source_id, for_update=True)
+        if source is not None and (
+            source.name != command.name
+            or source.source_type != command.source_type.value
+        ):
+            raise DataSourceAlreadyExistsError(
+                f"保留数据源标识 {source_id!r} 已被其他数据源占用"
+            )
+        if source is None:
+            source = await self._repository.get_by_name_and_type(
+                name=command.name,
+                source_type=command.source_type,
+                for_update=True,
+            )
+        if source is None:
+            return await self.create_in_transaction(command, source_id=source_id)
+        if source.status == DataSourceStatus.ARCHIVED.value:
+            await self.unarchive(source.source_id)
+        return self._result(source)
 
     @staticmethod
     def _validated_domains(command: CreateDataSourceCommand) -> tuple[str, ...]:

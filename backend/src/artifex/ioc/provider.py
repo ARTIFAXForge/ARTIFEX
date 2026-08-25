@@ -22,6 +22,10 @@ from artifex.cleaning import (
     RapidOcrDocumentConverter,
     RoutedDocumentConverter,
 )
+from artifex.discovery.job_generator import (
+    DirectedJobGenerationService,
+    DirectedJobGenerator,
+)
 from artifex.discovery.service import EmergingRoleService
 from artifex.evolution.context_classifier import EvolutionContextClassifier
 from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
@@ -395,6 +399,22 @@ class AppProvider(Provider):
         llm_capacity_limiter: LLMCapacityLimiter,
     ) -> JobOptimizer:
         return JobOptimizer(
+            llm_runtime,
+            settings.llm_profile("evolution_context"),
+            llm_capacity_limiter,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_directed_job_generator(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_EVOLUTION_CONTEXT_COMPONENT),
+        ],
+        settings: Settings,
+        llm_capacity_limiter: LLMCapacityLimiter,
+    ) -> DirectedJobGenerator:
+        return DirectedJobGenerator(
             llm_runtime,
             settings.llm_profile("evolution_context"),
             llm_capacity_limiter,
@@ -846,6 +866,31 @@ class AppProvider(Provider):
             ecosystem=ecosystem,
             revisions=revisions,
             optimizer=optimizer,
+        )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_directed_job_generation_service(
+        self,
+        session: AsyncSession,
+        discovery: EmergingRoleDiscoveryRepository,
+        jobs: JobRepository,
+        job_service: JobService,
+        data_source_service: DataSourceService,
+        ecosystem: EcosystemTrendRepository,
+        revisions: ExtractionRevisionService,
+        generator: DirectedJobGenerator,
+        web_search: WebSearchService,
+    ) -> DirectedJobGenerationService:
+        return DirectedJobGenerationService(
+            session=session,
+            discovery=discovery,
+            jobs=jobs,
+            job_service=job_service,
+            data_source_service=data_source_service,
+            ecosystem=ecosystem,
+            revisions=revisions,
+            generator=generator,
+            web_search=web_search,
         )
 
     @provide(scope=Scope.REQUEST)

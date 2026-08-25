@@ -16,6 +16,9 @@ from artifex.discovery.dynamic import SkillTrend
 from artifex.discovery.service_types import (
     CandidateRecord,
     DiscoveryRunRecord,
+    GenerationReferenceJob,
+    GenerationReferenceSkill,
+    GenerationReplayRecord,
     MemberRecord,
     SkillRecord,
 )
@@ -26,6 +29,7 @@ from artifex.models.emerging_role import (
     EmergingRoleSkill,
 )
 from artifex.models.enums import ReviewStatus
+from artifex.models.extraction import ExtractionRevision, ExtractionRevisionIdempotency
 from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
@@ -40,34 +44,39 @@ class EmergingRoleDiscoveryRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_listings(self) -> tuple[JobListing, ...]:
+    async def list_listings(
+        self,
+        *,
+        current_only: bool = False,
+    ) -> tuple[JobListing, ...]:
         """读取参与发现的岗位概念技能画像（工作区作用域由会话自动施加）。"""
-        rows = (
-            await self._session.execute(
-                select(
-                    Job.job_id,
-                    Job.normalized_name,
-                    Job.field,
-                    JobVersion.job_version_id,
-                    Skill.skill_id,
-                    Skill.name,
-                    JobVersionSkill.requirement_type,
-                    JobVersionSkill.weight,
-                )
-                .select_from(JobVersion)
-                .join(Job, Job.job_id == JobVersion.job_id)
-                .outerjoin(
-                    JobVersionSkill,
-                    JobVersionSkill.job_version_id == JobVersion.job_version_id,
-                )
-                .outerjoin(Skill, Skill.skill_id == JobVersionSkill.skill_id)
-                .where(
-                    Job.status.in_(CURATED_JOB_STATUSES),
-                    JobVersion.review_status.in_(CURATED_JOB_STATUSES),
-                )
-                .order_by(Job.job_id, JobVersion.job_version_id, Skill.skill_id)
+        statement = (
+            select(
+                Job.job_id,
+                Job.normalized_name,
+                Job.field,
+                JobVersion.job_version_id,
+                Skill.skill_id,
+                Skill.name,
+                JobVersionSkill.requirement_type,
+                JobVersionSkill.weight,
             )
-        ).all()
+            .select_from(JobVersion)
+            .join(Job, Job.job_id == JobVersion.job_id)
+            .outerjoin(
+                JobVersionSkill,
+                JobVersionSkill.job_version_id == JobVersion.job_version_id,
+            )
+            .outerjoin(Skill, Skill.skill_id == JobVersionSkill.skill_id)
+            .where(
+                Job.status.in_(CURATED_JOB_STATUSES),
+                JobVersion.review_status.in_(CURATED_JOB_STATUSES),
+            )
+            .order_by(Job.job_id, JobVersion.job_version_id, Skill.skill_id)
+        )
+        if current_only:
+            statement = statement.where(JobVersion.version == Job.published_version)
+        rows = (await self._session.execute(statement)).all()
 
         grouped: dict[str, list[list[object]]] = {}
         for row in rows:
@@ -99,6 +108,100 @@ class EmergingRoleDiscoveryRepository:
                 )
             )
         return tuple(listings)
+
+    async def list_generation_references(
+        self,
+        job_version_ids: tuple[str, ...],
+    ) -> tuple[GenerationReferenceJob, ...]:
+        """Load only current published heads and their evidence in bounded batches."""
+
+        ordered_ids = tuple(dict.fromkeys(job_version_ids))[:12]
+        if not ordered_ids:
+            return ()
+        rows = (
+            await self._session.execute(
+                select(Job, JobVersion)
+                .join(Job, Job.job_id == JobVersion.job_id)
+                .where(
+                    Job.status.in_(CURATED_JOB_STATUSES),
+                    JobVersion.review_status.in_(CURATED_JOB_STATUSES),
+                    JobVersion.version == Job.published_version,
+                    JobVersion.job_version_id.in_(ordered_ids),
+                )
+                .options(
+                    selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
+                    selectinload(JobVersion.skills).selectinload(
+                        JobVersionSkill.evidences
+                    ),
+                    selectinload(JobVersion.responsibilities),
+                    selectinload(JobVersion.scenarios),
+                )
+            )
+        ).all()
+        by_id: dict[str, GenerationReferenceJob] = {}
+        for job, version in rows:
+            active_skills = tuple(
+                GenerationReferenceSkill(
+                    skill_id=relation.skill_id,
+                    name=relation.skill.name,
+                    category=relation.skill.category,
+                    requirement_type=relation.requirement_type,
+                    weight=float(relation.weight),
+                    confidence=float(relation.confidence),
+                    evidence_ids=tuple(item.evidence_id for item in relation.evidences),
+                )
+                for relation in version.skills
+                if relation.skill.status in CURATED_JOB_STATUSES
+                and relation.skill.merged_into_skill_id is None
+            )
+            by_id[version.job_version_id] = GenerationReferenceJob(
+                job_id=job.job_id,
+                job_version_id=version.job_version_id,
+                name=version.job_name,
+                field=job.field,
+                level=job.level,
+                definition=version.definition,
+                responsibilities=tuple(
+                    item.content for item in version.responsibilities
+                ),
+                application_scenarios=tuple(item.content for item in version.scenarios),
+                skills=active_skills,
+            )
+        return tuple(by_id[item] for item in ordered_ids if item in by_id)
+
+    async def find_generation_replay(
+        self,
+        idempotency_key: str,
+    ) -> GenerationReplayRecord | None:
+        """Locate a prefixed generation key across jobs in the same Workspace."""
+
+        row = (
+            await self._session.execute(
+                select(ExtractionRevisionIdempotency, ExtractionRevision, Job)
+                .join(
+                    ExtractionRevision,
+                    ExtractionRevision.revision_id
+                    == ExtractionRevisionIdempotency.revision_id,
+                )
+                .join(Job, Job.job_id == ExtractionRevisionIdempotency.job_id)
+                .where(ExtractionRevisionIdempotency.idempotency_key == idempotency_key)
+                .limit(1)
+            )
+        ).first()
+        if row is None:
+            return None
+        request, revision, job = row
+        job_version_id = request.response.get("job_version_id")
+        if not isinstance(job_version_id, str) or not job_version_id:
+            return None
+        return GenerationReplayRecord(
+            job_id=job.job_id,
+            job_number=job.job_number,
+            job_version_id=job_version_id,
+            revision_id=revision.revision_id,
+            revision_no=revision.revision_no,
+            payload=dict(revision.payload),
+        )
 
     async def list_skill_demand_trends(
         self,

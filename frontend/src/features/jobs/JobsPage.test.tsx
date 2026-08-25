@@ -8,13 +8,20 @@ import { getSkills } from '../skills/api'
 import {
   archiveJob,
   createJob,
+  generateEmergingJob,
   getJob,
   getJobs,
   getLatestEcosystemTrends,
+  getLatestGenerationTrends,
   optimizeJob,
   updateJob,
 } from './api'
-import type { EcosystemTrendSnapshot, JobDetail, JobOptimizationResult } from './api'
+import type {
+  EcosystemTrendSnapshot,
+  GeneratedJobResult,
+  JobDetail,
+  JobOptimizationResult,
+} from './api'
 import {
   getCurrentExtraction,
   getCurrentExtractionEvidence,
@@ -40,9 +47,11 @@ vi.mock('./api', async (importOriginal) => {
     ...original,
     archiveJob: vi.fn(),
     createJob: vi.fn(),
+    generateEmergingJob: vi.fn(),
     getJob: vi.fn(),
     getJobs: vi.fn(),
     getLatestEcosystemTrends: vi.fn(),
+    getLatestGenerationTrends: vi.fn(),
     optimizeJob: vi.fn(),
     updateJob: vi.fn(),
   }
@@ -227,12 +236,69 @@ const optimizationResult: JobOptimizationResult = {
   human_review_required: false,
 }
 
+const generationResult: GeneratedJobResult = {
+  job_id: 'job_generated_knowledge_agent',
+  job_number: 'JOB-20260826-0001',
+  job_name: '企业知识智能体工程师',
+  field: 'artificial_intelligence',
+  level: 'senior',
+  status: 'published',
+  source_id: 'src_ai_job_discovery_test',
+  source_name: 'AI 新岗位发现',
+  job_version_id: 'job_version_generated',
+  version: 1,
+  extraction_revision_id: 'revision_generated',
+  extraction_revision_no: 1,
+  definition: '构建有权限边界的企业知识智能体。',
+  responsibilities: ['设计知识检索和智能体流程。'],
+  application_scenarios: ['企业知识库问答。'],
+  skills: [{
+    skill_id: 'skill_python',
+    name: 'Python',
+    category: 'software_development',
+    requirement_type: 'required',
+    weight: 0.9,
+    confidence: 0.95,
+    evidence_ids: ['ev_001'],
+    source_job_version_ids: ['job_version_03'],
+    source_topic_ids: [],
+    reason: '真实参考岗位要求。',
+  }],
+  direction: '生成企业知识库检索与智能体编排岗位',
+  generation_summary: '复用真实岗位、技能和热点生成。',
+  reference_jobs: [{
+    job_id: jobDetail.job_id,
+    job_version_id: jobDetail.job_version_id,
+    name: jobDetail.job_name,
+    field: jobDetail.field,
+  }],
+  matched_topics: [{
+    topic_id: 'topic_langgraph',
+    topic_name: 'LangGraph Agent 编排',
+    capability_name: '智能体工作流编排',
+    robust_cross_source: true,
+    evidence_count: 2,
+  }],
+  web_sources: [],
+  discovery_candidate_count: 0,
+  model_name: 'qwen3.8-27b',
+  prompt_version: 'directed-job-generation/1.0.0',
+  llm_requests: 1,
+  input_tokens: 1200,
+  output_tokens: 800,
+  latency_ms: 950,
+  estimated_cost_cny: 0.01,
+  idempotent_replay: false,
+}
+
 const mockedGetOccupationFields = vi.mocked(getOccupationFields)
 const mockedArchiveJob = vi.mocked(archiveJob)
 const mockedCreateJob = vi.mocked(createJob)
+const mockedGenerateEmergingJob = vi.mocked(generateEmergingJob)
 const mockedGetJob = vi.mocked(getJob)
 const mockedGetJobs = vi.mocked(getJobs)
 const mockedGetLatestEcosystemTrends = vi.mocked(getLatestEcosystemTrends)
+const mockedGetLatestGenerationTrends = vi.mocked(getLatestGenerationTrends)
 const mockedOptimizeJob = vi.mocked(optimizeJob)
 const mockedGetSkills = vi.mocked(getSkills)
 const mockedUpdateJob = vi.mocked(updateJob)
@@ -360,6 +426,8 @@ beforeEach(() => {
   })
   mockedGetJob.mockResolvedValue(jobDetail)
   mockedGetLatestEcosystemTrends.mockResolvedValue(ecosystemSnapshot)
+  mockedGetLatestGenerationTrends.mockResolvedValue(ecosystemSnapshot)
+  mockedGenerateEmergingJob.mockResolvedValue(generationResult)
   mockedOptimizeJob.mockResolvedValue(optimizationResult)
   mockedArchiveJob.mockResolvedValue({
     resource_type: 'job',
@@ -424,6 +492,92 @@ beforeEach(() => {
 })
 
 describe('JobsPage detail actions', () => {
+  it('generates and directly publishes a natural-language role using cached global hotspots', async () => {
+    const user = userEvent.setup()
+    const onJobSelected = vi.fn()
+    render(<JobsPage onJobSelected={onJobSelected} onJobClosed={vi.fn()} />)
+
+    const generationButton = await screen.findByRole('button', { name: 'AI 生成岗位' })
+    const headerActions = generationButton.parentElement
+    expect(headerActions).not.toBeNull()
+    const createButton = within(headerActions as HTMLElement).getByRole(
+      'button',
+      { name: '新建岗位' },
+    )
+    expect(
+      generationButton.compareDocumentPosition(createButton)
+      & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    await user.click(generationButton)
+    const dialog = await screen.findByRole('dialog', { name: '生成并发布新岗位' })
+    expect(await within(dialog).findByText('智能体工作流编排')).toBeVisible()
+    expect(mockedGetLatestGenerationTrends).toHaveBeenCalledWith(expect.any(AbortSignal))
+    expect(mockedGetLatestEcosystemTrends).not.toHaveBeenCalled()
+
+    await user.type(
+      within(dialog).getByRole('textbox', { name: '岗位方向' }),
+      '生成企业知识库检索与智能体编排岗位',
+    )
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: '所属领域' }),
+      'artificial_intelligence',
+    )
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: '岗位层级' }),
+      'senior',
+    )
+    await user.click(within(dialog).getByRole('button', { name: '生成并直接发布' }))
+
+    await waitFor(() => expect(mockedGenerateEmergingJob).toHaveBeenCalledTimes(1))
+    expect(mockedGenerateEmergingJob).toHaveBeenCalledWith({
+      direction: '生成企业知识库检索与智能体编排岗位',
+      field: 'artificial_intelligence',
+      level: 'senior',
+      allow_web_search: true,
+    }, {
+      idempotencyKey: expect.any(String),
+      signal: expect.any(AbortSignal),
+    })
+    expect(onJobSelected).toHaveBeenCalledWith(generationResult.job_id)
+    expect(await screen.findByText(/企业知识智能体工程师.*直接发布/)).toBeVisible()
+    expect(screen.getByText(/已归入“AI 新岗位发现”数据源/)).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: '生成并发布新岗位' })).toBeNull()
+  })
+
+  it('keeps the generation dialog open and preserves idempotency when the model is unavailable', async () => {
+    const user = userEvent.setup()
+    mockedGenerateEmergingJob.mockRejectedValue(new ApiRequestError(
+      503,
+      'JOB_GENERATION_LLM_UNAVAILABLE',
+      '真实 LLM 暂时不可用；未创建岗位',
+    ))
+    render(<JobsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'AI 生成岗位' }))
+    const dialog = await screen.findByRole('dialog', { name: '生成并发布新岗位' })
+    await user.type(
+      within(dialog).getByRole('textbox', { name: '岗位方向' }),
+      '生成企业知识库检索与智能体编排岗位',
+    )
+    await user.click(within(dialog).getByRole('button', { name: '生成并直接发布' }))
+
+    expect(await within(dialog).findByText(/真实 LLM 暂时不可用/)).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: '生成并直接发布' }))
+    await waitFor(() => expect(mockedGenerateEmergingJob).toHaveBeenCalledTimes(2))
+    expect(mockedGenerateEmergingJob.mock.calls[1]?.[1].idempotencyKey).toBe(
+      mockedGenerateEmergingJob.mock.calls[0]?.[1].idempotencyKey,
+    )
+    expect(dialog).toBeVisible()
+  })
+
+  it('does not expose directed generation to read-only catalog users', async () => {
+    render(<JobsPage canEdit={false} />)
+
+    await screen.findByRole('heading', { name: '岗位库' })
+    expect(screen.queryByRole('button', { name: 'AI 生成岗位' })).toBeNull()
+    expect(mockedGetLatestGenerationTrends).not.toHaveBeenCalled()
+  })
+
   it('limits the status filter to all, published, and archived', async () => {
     render(<JobsPage onJobSelected={vi.fn()} onJobClosed={vi.fn()} />)
 
