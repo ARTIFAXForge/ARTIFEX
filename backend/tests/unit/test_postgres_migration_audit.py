@@ -1,8 +1,21 @@
-from tools.audit_postgres_migration_state import classify_migration_state
+from tools.audit_postgres_migration_state import (
+    REQUIRED_HEAD_TABLES,
+    classify_migration_state,
+)
 
 
 KNOWN = {"rev_1", "rev_2"}
 REQUIRED = {"parent", "child"}
+
+
+def test_required_head_tables_include_dashboard_support_persistence() -> None:
+    assert {
+        "evaluation_datasets",
+        "evaluation_cases",
+        "evaluation_runs",
+        "evaluation_failures",
+        "learning_path_progress_events",
+    } <= REQUIRED_HEAD_TABLES
 
 
 def test_migration_audit_accepts_exact_head_and_schema() -> None:

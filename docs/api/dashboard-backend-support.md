@@ -2,7 +2,7 @@
 
 > 核对日期：2026-08-25（Asia/Shanghai）
 > API Base：`/api/v1`
-> 数据库迁移：`20260825_0067`（必须先在目标环境按发布流程执行；本文不代表迁移已应用）
+> 数据库迁移：`20260825_0069`（必须先在目标环境按发布流程执行；本文不代表迁移已应用）
 
 ## 1. 可直接供 Dashboard 使用的接口
 
@@ -116,7 +116,7 @@ definition_version/source_run_id`。分母为 0 时必须是 `unavailable + null
 
 ## 7. 部署与前端使用约束
 
-- 先按发布流程升级 PostgreSQL 到 Alembic `20260825_0067`；未升级时评测和进度接口会因缺表失败。
+- 先按发布流程升级 PostgreSQL 到 Alembic `20260825_0069`；未升级时评测和进度接口会因缺表失败。
 - Neo4j Dashboard 图谱依赖现有投影数据，不需要新 Neo4j Schema 迁移。
 - 静态 OpenAPI 与当前 FastAPI 运行时均为 115 条 path、133 个 HTTP operation。
 - 所有空数据和缺少评测都通过空数组、零计数或 `unavailable` 表达；前端不得回退到 Mock 数字。

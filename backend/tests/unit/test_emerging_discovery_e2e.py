@@ -201,8 +201,7 @@ def test_expected_migration_head_is_defined() -> None:
     heads = tool.expected_migration_heads()
     assert isinstance(heads, frozenset)
     assert heads, "Alembic 必须至少有一个 migration head"
-    # 证据匹配迁移同时汇合动态能力信号与抽取历史两条既有迁移线。
-    assert heads == frozenset({"20260825_0068"})
+    assert heads == frozenset({"20260825_0069"})
 
 
 def test_assert_existing_database_ready_accepts_head() -> None:

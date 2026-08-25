@@ -24,7 +24,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260825_0068"]
+    assert script.get_heads() == ["20260825_0069"]
+    assert script.get_revision("20260825_0069").down_revision == "20260825_0068"
     assert set(script.get_revision("20260825_0068").down_revision) == {
         "20260824_0057",
         "20260824_0066",
@@ -83,6 +84,35 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_dashboard_support_migration_is_append_only_and_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260825_0069_add_dashboard_evaluation_progress.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    for table_name in (
+        "evaluation_datasets",
+        "evaluation_cases",
+        "evaluation_runs",
+        "evaluation_failures",
+        "learning_path_progress_events",
+    ):
+        assert f'"{table_name}"' in upgrade
+        assert f'op.drop_table("{table_name}")' in downgrade
+
+    assert '"uq_match_results_workspace_match"' in upgrade
+    assert '"uq_match_results_workspace_match"' in downgrade
+    assert "op.alter_column" not in upgrade
+    assert "op.drop_column" not in upgrade
 
 
 def test_role_capability_supplement_tables_keep_workspace_integrity() -> None:

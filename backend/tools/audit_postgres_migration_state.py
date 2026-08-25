@@ -39,6 +39,10 @@ ALEMBIC_CONFIG = BACKEND_ROOT / "alembic.ini"
 REQUIRED_HEAD_TABLES = frozenset(
     {
         "emerging_role_discovery_runs",
+        "evaluation_cases",
+        "evaluation_datasets",
+        "evaluation_failures",
+        "evaluation_runs",
         "job_content_corpus_members",
         "job_content_corpus_snapshots",
         "job_content_relations",
@@ -56,6 +60,7 @@ REQUIRED_HEAD_TABLES = frozenset(
         "job_status_observations",
         "job_status_refresh_states",
         "learning_path_steps",
+        "learning_path_progress_events",
         "learning_paths",
         "recommendation_items",
         "recommendations",
