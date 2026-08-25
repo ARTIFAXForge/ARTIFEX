@@ -118,6 +118,7 @@ def test_llm_claim_without_matching_evidence_is_rejected():
 class MemoryRepository:
     def __init__(self):
         self.documents = {}
+        self.sources = {}
         self.versions = {}
         self.entities = {}
         self.relations = []
@@ -127,6 +128,9 @@ class MemoryRepository:
         self, *, workspace_id, canonical_url, for_update=False
     ):
         return self.documents.get(canonical_url)
+
+    async def get_source(self, *, workspace_id, source_id):
+        return self.sources.get(source_id)
 
     async def get_current_version(self, *, workspace_id, document_id, for_update=False):
         rows = [v for v in self.versions.get(document_id, []) if v.status == "active"]
@@ -150,6 +154,9 @@ class MemoryRepository:
 
     def add_document(self, value):
         self.documents[value.canonical_url] = value
+
+    def add_source(self, value):
+        self.sources[value.source_id] = value
 
     def add_version(self, value):
         self.versions.setdefault(value.document_id, []).append(value)
@@ -211,6 +218,10 @@ def test_postgres_adapter_reuses_entities_and_closes_previous_version():
     assert first.version.valid_to is not None
     assert first.relation.valid_to is not None
     assert len(repository.entities) == 2
+    source_id = next(iter(repository.sources))
+    assert source_id.startswith("src_rag_")
+    assert repository.sources[source_id].status == "active"
+    assert repository.documents[next(iter(repository.documents))].source_id == source_id
     assert len([r for r in repository.relations if r.valid_to is None]) == 1
     assert len(repository.evidence) == 6
     assert len(outbox.events) == 2

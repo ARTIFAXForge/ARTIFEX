@@ -1,0 +1,287 @@
+"""Qdrant dense projection and retrieval for authoritative knowledge evidence."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from time import perf_counter
+from typing import Any
+from uuid import NAMESPACE_URL, uuid5
+
+from qdrant_client.http import models as qdrant_models
+from sqlalchemy import select
+
+from artifex.llm import EmbeddingProvider
+from artifex.models.knowledge_store import (
+    EntityEvidence,
+    KnowledgeDocument,
+    KnowledgeEntity,
+    KnowledgeRelation,
+    KnowledgeSource,
+    KnowledgeVersion,
+)
+from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
+from artifex.storage.postgres.database import AsyncSessionFactory
+from artifex.storage.qdrant.database import QdrantClientManager
+
+
+COLLECTION_NAME = "artifex_evidence"
+EMBEDDING_VERSION = "phase2-qdrant-v1"
+
+
+class DenseEvidenceUnavailable(RuntimeError):
+    """Raised when the derived Qdrant index cannot serve dense retrieval."""
+
+
+@dataclass(frozen=True, slots=True)
+class DenseEvidenceRow:
+    row: EvidenceRow
+    dense_score: float
+    dense_rank: int
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceProjectionReport:
+    workspace_id: str
+    eligible_evidence: int
+    embedded: int
+    upserted: int
+    skipped: int
+    failed: int
+    duration_ms: int
+    embedding_model: str
+    embedding_dimension: int
+    errors: tuple[str, ...] = ()
+    collection: str = COLLECTION_NAME
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceVectorConsistencyReport:
+    workspace_id: str
+    eligible_evidence: int
+    qdrant_points: int
+    missing: tuple[str, ...]
+    orphan: tuple[str, ...]
+    stale: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ProjectionInput:
+    evidence_id: str
+    version_id: str
+    content_hash: str
+    search_text: str
+
+
+class EvidenceQdrantIndexManager:
+    def __init__(self, manager: QdrantClientManager, *, dimension: int) -> None:
+        if dimension < 1:
+            raise ValueError("embedding dimension must be positive")
+        self.client = manager.client
+        self.dimension = dimension
+
+    async def ensure_collection(self, *, recreate: bool = False) -> None:
+        exists = await self.client.collection_exists(COLLECTION_NAME)
+        if recreate and exists:
+            await self.client.delete_collection(COLLECTION_NAME)
+            exists = False
+        if not exists:
+            await self.client.create_collection(
+                collection_name=COLLECTION_NAME,
+                vectors_config=qdrant_models.VectorParams(size=self.dimension, distance=qdrant_models.Distance.COSINE),
+                on_disk_payload=True,
+            )
+        info = await self.client.get_collection(COLLECTION_NAME)
+        config = info.config.params.vectors
+        size = getattr(config, "size", None)
+        distance = getattr(config, "distance", None)
+        if size != self.dimension or distance != qdrant_models.Distance.COSINE:
+            raise DenseEvidenceUnavailable(
+                f"Qdrant collection dimension/distance mismatch: expected {self.dimension}/COSINE, got {size}/{distance}"
+            )
+        for field in ("workspace_id", "version_id", "status", "embedding_model"):
+            try:
+                await self.client.create_payload_index(
+                    collection_name=COLLECTION_NAME,
+                    field_name=field,
+                    field_schema=qdrant_models.PayloadSchemaType.KEYWORD,
+                    wait=True,
+                )
+            except Exception:
+                # Index creation is idempotent; an existing index is valid.
+                pass
+
+
+class EvidenceVectorProjectionBuilder:
+    """Project eligible PostgreSQL evidence without holding its DB session over embedding calls."""
+
+    def __init__(self, session_factory: AsyncSessionFactory, manager: QdrantClientManager, provider: EmbeddingProvider, *, model: str, dimension: int, batch_size: int = 64) -> None:
+        self._session_factory = session_factory
+        self._manager = EvidenceQdrantIndexManager(manager, dimension=dimension)
+        self._client = manager.client
+        self._provider = provider
+        self._model = model
+        self._dimension = dimension
+        self._batch_size = batch_size
+
+    async def project_workspace(self, *, workspace_id: str, version_id: str | None = None, recreate: bool = False, dry_run: bool = False) -> EvidenceProjectionReport:
+        started = perf_counter()
+        rows = await self._load_eligible(workspace_id=workspace_id, version_id=version_id)
+        await self._manager.ensure_collection(recreate=recreate) if not dry_run else None
+        existing: dict[str, Any] = {}
+        if not dry_run:
+            for offset in range(0, len(rows), self._batch_size):
+                points = await self._client.retrieve(
+                    collection_name=COLLECTION_NAME,
+                    ids=[_point_id(row.evidence_id) for row in rows[offset : offset + self._batch_size]],
+                    with_payload=True,
+                    with_vectors=False,
+                )
+                existing.update({str(point.payload.get("evidence_id")): point.payload for point in points if point.payload})
+        skipped = sum(1 for row in rows if _is_current(existing.get(row.evidence_id), row, self._model))
+        pending = [row for row in rows if not _is_current(existing.get(row.evidence_id), row, self._model)]
+        embedded = 0
+        upserted = 0
+        failed = 0
+        errors: list[str] = []
+        for offset in range(0, len(pending), self._batch_size):
+            batch = pending[offset : offset + self._batch_size]
+            try:
+                vectors = await self._provider.embed([row.search_text for row in batch])
+                if len(vectors) != len(batch) or any(len(vector) != self._dimension for vector in vectors):
+                    raise DenseEvidenceUnavailable("embedding dimension or batch size mismatch")
+                embedded += len(batch)
+                if not dry_run:
+                    await self._client.upsert(
+                        collection_name=COLLECTION_NAME,
+                        points=[
+                            qdrant_models.PointStruct(
+                                id=_point_id(row.evidence_id),
+                                vector=vector,
+                                payload={
+                                    "workspace_id": workspace_id,
+                                    "evidence_id": row.evidence_id,
+                                    "version_id": row.version_id,
+                                    "content_hash": row.content_hash,
+                                    "embedding_model": self._model,
+                                    "embedding_dimension": self._dimension,
+                                    "embedding_version": EMBEDDING_VERSION,
+                                    "status": "active",
+                                },
+                            )
+                            for row, vector in zip(batch, vectors, strict=True)
+                        ],
+                        wait=True,
+                    )
+                    upserted += len(batch)
+            except Exception as error:
+                failed += len(batch)
+                errors.append(f"{type(error).__name__}: {error}")
+        return EvidenceProjectionReport(workspace_id, len(rows), embedded, upserted, skipped, failed, round((perf_counter() - started) * 1000), self._model, self._dimension, tuple(errors))
+
+    async def _load_eligible(self, *, workspace_id: str, version_id: str | None) -> list[_ProjectionInput]:
+        async with self._session_factory() as session:
+            statement = (
+                select(EntityEvidence, KnowledgeVersion, KnowledgeDocument, KnowledgeSource, KnowledgeEntity, KnowledgeRelation)
+                .join(KnowledgeVersion, KnowledgeVersion.version_id == EntityEvidence.version_id)
+                .join(KnowledgeDocument, KnowledgeDocument.document_id == KnowledgeVersion.document_id)
+                .join(KnowledgeSource, KnowledgeSource.source_id == KnowledgeDocument.source_id)
+                .outerjoin(KnowledgeEntity, KnowledgeEntity.entity_id == EntityEvidence.entity_id)
+                .outerjoin(KnowledgeRelation, KnowledgeRelation.relation_id == EntityEvidence.relation_id)
+                .where(
+                    EntityEvidence.workspace_id == workspace_id,
+                    KnowledgeVersion.workspace_id == workspace_id,
+                    KnowledgeDocument.workspace_id == workspace_id,
+                    KnowledgeSource.workspace_id == workspace_id,
+                    KnowledgeVersion.status == "active",
+                    KnowledgeDocument.status == "active",
+                    KnowledgeSource.status == "active",
+                )
+            )
+            if version_id is not None:
+                statement = statement.where(EntityEvidence.version_id == version_id)
+            result = await session.execute(statement)
+            inputs: list[_ProjectionInput] = []
+            for evidence, version, document, source, entity, relation in result.all():
+                subject = entity.canonical_name if entity else relation.relation_type if relation else ""
+                search_text = f"{subject}\n{document.title}\n{evidence.evidence_text}".strip()
+                inputs.append(_ProjectionInput(evidence.evidence_id, version.version_id, evidence.content_hash, search_text))
+            return inputs
+
+
+class DenseEvidenceRetriever:
+    def __init__(self, repository: EvidenceRetrievalRepository, manager: QdrantClientManager, provider: EmbeddingProvider, *, model: str, dimension: int) -> None:
+        self._repository = repository
+        self._client = manager.client
+        self._provider = provider
+        self._model = model
+        self._dimension = dimension
+
+    async def search(self, *, workspace_id: str, query: str, top_k: int, version_id: str | None = None) -> list[DenseEvidenceRow]:
+        started = perf_counter()
+        try:
+            vectors = await self._provider.embed([query])
+            if len(vectors) != 1 or len(vectors[0]) != self._dimension:
+                raise DenseEvidenceUnavailable("embedding dimension mismatch")
+            must = [
+                _match("workspace_id", workspace_id),
+                _match("status", "active"),
+                _match("embedding_model", self._model),
+            ]
+            if version_id is not None:
+                must.append(_match("version_id", version_id))
+            response = await self._client.query_points(
+                collection_name=COLLECTION_NAME,
+                query=vectors[0],
+                query_filter=qdrant_models.Filter(must=must),
+                limit=top_k,
+                with_payload=True,
+                with_vectors=False,
+            )
+            candidates = [(str(point.payload.get("evidence_id")), float(point.score)) for point in response.points if point.payload and point.payload.get("evidence_id")]
+            hydrated = await self._repository.get_many(workspace_id=workspace_id, evidence_ids=[evidence_id for evidence_id, _ in candidates])
+            return [DenseEvidenceRow(hydrated[evidence_id], score, rank) for rank, (evidence_id, score) in enumerate(candidates, start=1) if evidence_id in hydrated]
+        except DenseEvidenceUnavailable:
+            raise
+        except Exception as error:
+            raise DenseEvidenceUnavailable(f"Qdrant dense retrieval unavailable after {round((perf_counter() - started) * 1000)}ms") from error
+
+
+async def validate_evidence_vector_index(session_factory: AsyncSessionFactory, manager: QdrantClientManager, *, workspace_id: str, model: str, version_id: str | None = None) -> EvidenceVectorConsistencyReport:
+    builder = EvidenceVectorProjectionBuilder(session_factory, manager, _NoopEmbeddingProvider(), model=model, dimension=1)
+    eligible = await builder._load_eligible(workspace_id=workspace_id, version_id=version_id)
+    expected = {row.evidence_id: row for row in eligible}
+    points, offset = [], None
+    while True:
+        batch, offset = await manager.client.scroll(collection_name=COLLECTION_NAME, scroll_filter=_match_filter("workspace_id", workspace_id), limit=256, offset=offset, with_payload=True, with_vectors=False)
+        points.extend(batch)
+        if offset is None:
+            break
+    actual = {str(point.payload.get("evidence_id")): point.payload for point in points if point.payload and point.payload.get("evidence_id")}
+    missing = tuple(sorted(set(expected) - set(actual)))
+    orphan = tuple(sorted(set(actual) - set(expected)))
+    stale = tuple(sorted(evidence_id for evidence_id in set(expected) & set(actual) if not _is_current(actual[evidence_id], expected[evidence_id], model)))
+    return EvidenceVectorConsistencyReport(workspace_id, len(expected), len(actual), missing, orphan, stale)
+
+
+class _NoopEmbeddingProvider:
+    async def embed(self, texts: Any) -> list[list[float]]:
+        return [[0.0] for _ in texts]
+
+
+def _point_id(evidence_id: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"artifex-evidence:{evidence_id}"))
+
+
+def _is_current(payload: dict[str, Any] | None, row: _ProjectionInput, model: str) -> bool:
+    return bool(payload and payload.get("evidence_id") == row.evidence_id and payload.get("content_hash") == row.content_hash and payload.get("version_id") == row.version_id and payload.get("embedding_model") == model and payload.get("embedding_version") == EMBEDDING_VERSION and payload.get("status") == "active")
+
+
+def _match(key: str, value: str) -> qdrant_models.FieldCondition:
+    return qdrant_models.FieldCondition(key=key, match=qdrant_models.MatchValue(value=value))
+
+
+def _match_filter(key: str, value: str) -> qdrant_models.Filter:
+    return qdrant_models.Filter(must=[_match(key, value)])
+
+
+__all__ = ["COLLECTION_NAME", "DenseEvidenceRetriever", "DenseEvidenceRow", "DenseEvidenceUnavailable", "EvidenceProjectionReport", "EvidenceQdrantIndexManager", "EvidenceVectorConsistencyReport", "EvidenceVectorProjectionBuilder", "EMBEDDING_VERSION", "validate_evidence_vector_index"]

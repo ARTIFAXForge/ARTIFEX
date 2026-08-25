@@ -12,6 +12,7 @@ from datetime import datetime
 from hashlib import sha256
 from time import perf_counter
 from typing import Any, Mapping
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -29,6 +30,8 @@ from artifex.models.knowledge_store import (
     KnowledgeEntity,
     KnowledgeEntityStatus,
     KnowledgeRelation,
+    KnowledgeSource,
+    KnowledgeSourceStatus,
     KnowledgeVersion,
 )
 from artifex.rag.contracts import (
@@ -237,12 +240,17 @@ class PostgresVersionedKnowledgeStore:
         stable_key = "|".join(
             (candidate.subject, candidate.predicate, candidate.object)
         )
+        source = await self._ensure_knowledge_source(
+            workspace_id=workspace_id,
+            evidence=selected,
+        )
         knowledge_document = await self._get_or_create_knowledge_document(
             workspace_id=workspace_id,
             stable_key=stable_key,
             evidence=selected,
             candidate=candidate,
             now=now,
+            source_id=source.source_id,
         )
         previous_version = await self._repository.get_current_version(
             workspace_id=workspace_id,
@@ -347,6 +355,60 @@ class PostgresVersionedKnowledgeStore:
             outbox_event_id=f"evt_knowledge_projection_{version.version_id}",
         )
 
+    async def _ensure_knowledge_source(
+        self,
+        *,
+        workspace_id: str,
+        evidence: tuple[EvidenceSpan, ...],
+    ) -> KnowledgeSource:
+        """Ensure the internal RAG source exists before its document is written.
+
+        A persisted dynamic-knowledge document uses a workspace-stable RAG
+        source identity because one accepted claim may be corroborated by
+        several fetched URLs.  The individual URL remains on every
+        ``EntityEvidence`` row; this catalog row is the stable source owner
+        required by the document/version foreign-key chain.
+        """
+
+        source_id = self._rag_source_id(workspace_id)
+        source = await self._repository.get_source(
+            workspace_id=workspace_id,
+            source_id=source_id,
+        )
+        domains = sorted(
+            {
+                urlsplit(item.source_url).hostname
+                for item in evidence
+                if urlsplit(item.source_url).hostname
+            }
+        )
+        trust_score = max((item.trust_score for item in evidence), default=0.0)
+        source_type = (
+            evidence[0].source_type.value if evidence else "unknown"
+        )
+        if source is None:
+            source = KnowledgeSource(
+                workspace_id=workspace_id,
+                source_id=source_id,
+                name="ARTIFEX Dynamic Knowledge RAG",
+                domains=domains,
+                source_type=source_type,
+                trust_score=trust_score,
+                knowledge_domains=["dynamic_knowledge"],
+                status=KnowledgeSourceStatus.ACTIVE.value,
+            )
+            self._repository.add_source(source)
+        else:
+            source.domains = sorted(set(source.domains or ()) | set(domains))
+            source.trust_score = max(float(source.trust_score), trust_score)
+            source.status = KnowledgeSourceStatus.ACTIVE.value
+        await self._repository.flush()
+        return source
+
+    @staticmethod
+    def _rag_source_id(workspace_id: str) -> str:
+        return f"src_rag_{sha256(workspace_id.encode()).hexdigest()[:32]}"
+
     async def _get_or_create_knowledge_document(
         self,
         *,
@@ -355,6 +417,7 @@ class PostgresVersionedKnowledgeStore:
         evidence: tuple[EvidenceSpan, ...],
         candidate: KnowledgeCandidate,
         now: datetime,
+        source_id: str,
     ) -> KnowledgeDocument:
         canonical_url = "rag://knowledge/" + sha256(stable_key.encode()).hexdigest()
         content = "\n".join(item.text for item in evidence)
@@ -365,7 +428,7 @@ class PostgresVersionedKnowledgeStore:
             document = KnowledgeDocument(
                 workspace_id=workspace_id,
                 document_id=f"kdoc_{uuid4().hex}",
-                source_id="dynamic-rag",
+                source_id=source_id,
                 url=canonical_url,
                 canonical_url=canonical_url,
                 title=stable_key,
@@ -383,6 +446,7 @@ class PostgresVersionedKnowledgeStore:
             )
             self._repository.add_document(document)
         else:
+            document.source_id = source_id
             document.content_hash = sha256(content.encode()).hexdigest()
             document.fetched_at = now
             document.metadata_json = {

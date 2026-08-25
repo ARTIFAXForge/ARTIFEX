@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from artifex.api.schemas.common import StrictRequestModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class GraphEvidenceData(BaseModel):
@@ -17,13 +18,12 @@ class GraphEvidenceData(BaseModel):
     created_at: datetime | None = None
 
 
-class EvidenceSearchRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class EvidenceSearchRequest(StrictRequestModel):
     workspace_id: str = Field(min_length=1)
     query: str = Field(min_length=1)
     top_k: int = Field(default=20, ge=1, le=100)
     version_id: str | None = None
+    retrieval_mode: str = Field(default="sparse", validation_alias=AliasChoices("retrieval_mode", "mode"), pattern="^(sparse|dense)$")
 
 
 class EvidenceSource(BaseModel):
@@ -39,6 +39,8 @@ class EvidenceRetrievalMetadata(BaseModel):
 
     sparse_rank: int | None = None
     sparse_score: float | None = None
+    dense_rank: int | None = None
+    dense_score: float | None = None
 
 
 class EvidenceSearchResult(BaseModel):

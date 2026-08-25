@@ -154,6 +154,7 @@ from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.dashboard import DashboardRepository
 from artifex.storage.postgres.evaluation import EvaluationRepository
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
+from artifex.storage.qdrant.evidence import DenseEvidenceRetriever
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
@@ -204,6 +205,22 @@ class AppProvider(Provider):
         self, session: AsyncSession
     ) -> EvidenceRetrievalRepository:
         return EvidenceRetrievalRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_dense_evidence_retriever(
+        self,
+        session: AsyncSession,
+        embedding_provider: OpenAIEmbeddingProvider,
+        qdrant_manager: QdrantClientManager,
+        settings: Settings,
+    ) -> DenseEvidenceRetriever:
+        return DenseEvidenceRetriever(
+            EvidenceRetrievalRepository(session),
+            qdrant_manager,
+            embedding_provider,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+        )
 
     @provide(scope=Scope.APP)
     def provide_agent_runtime_readiness(self) -> AgentRuntimeReadiness:

@@ -189,7 +189,12 @@ class EntityEvidence(WorkspaceScoped, Base):
     )
     search_vector: Mapped[str] = mapped_column(
         TSVECTOR,
-        Computed("to_tsvector('simple', search_text)", persisted=True),
+        # PostgreSQL generated columns cannot reference another generated
+        # column, so this expression intentionally mirrors ``search_text``.
+        Computed(
+            "to_tsvector('simple', coalesce(evidence_text, '') || ' ' || coalesce(source_url, ''))",
+            persisted=True,
+        ),
         nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

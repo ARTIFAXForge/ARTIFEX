@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_success
 from artifex.api.schemas.graphrag_visualization import GraphRAGQueryRequest
+from artifex.api.schemas.data_source import ErrorResponse
 from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.rag.graphrag.exceptions import GraphRAGError
@@ -49,7 +50,11 @@ async def get_graphrag_relationship(workspace_id: str, relationship_id: str, set
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
-@router.get("/{workspace_id}/entities/{entity_id}/provenance", operation_id="getGraphRAGEntityProvenance")
+@router.get(
+    "/{workspace_id}/entities/{entity_id}/provenance",
+    operation_id="getGraphRAGEntityProvenance",
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
 @require_workspace(Permission.CATALOG_READ, path=True)
 async def get_graphrag_entity_provenance(workspace_id: str, entity_id: str, settings: FromDishka[Settings]):
     try:
@@ -58,7 +63,11 @@ async def get_graphrag_entity_provenance(workspace_id: str, entity_id: str, sett
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
-@router.get("/{workspace_id}/relationships/{relationship_id}/provenance", operation_id="getGraphRAGRelationshipProvenance")
+@router.get(
+    "/{workspace_id}/relationships/{relationship_id}/provenance",
+    operation_id="getGraphRAGRelationshipProvenance",
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
 @require_workspace(Permission.CATALOG_READ, path=True)
 async def get_graphrag_relationship_provenance(workspace_id: str, relationship_id: str, settings: FromDishka[Settings]):
     try:
