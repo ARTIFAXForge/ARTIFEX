@@ -184,14 +184,14 @@ async def list_source_discovery_runs(
         default=None,
         description=(
             "按 CrawlRun.created_at 过滤的包含下界；与 created_to 共同组成 "
-            "[from, to)；RFC 3339 时间必须包含时区偏移。"
+            "[from, to)； RFC 3339 时间必须包含时区偏移。"
         ),
     ),
     created_to: datetime | None = Query(
         default=None,
         description=(
             "按 CrawlRun.created_at 过滤的不包含上界；必须晚于 created_from；"
-            "RFC 3339 时间必须包含时区偏移。"
+            " RFC 3339 时间必须包含时区偏移。"
         ),
     ),
 ) -> Any:

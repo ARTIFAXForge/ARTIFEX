@@ -1,7 +1,7 @@
 # Dashboard 正式开发：接口与文件白名单
 
 > 状态：当前唯一有效清单；已纳入 2026-08-25 新增的评测、增长、清洗验证和图谱接口。
-> 基线：提交 b614e0e36af7890f2d435d4247360b165f7c9069，加当前工作区尚未提交的 Dashboard API 实现。
+> 基线：从 `origin/main` 提交 `2c87037` 集成的 Dashboard API 实现。
 > 核对日期：2026-08-25（Asia/Shanghai）。
 > 目标页面：现有 /app 对应的 WorkspaceOverviewPage，在“岗位动态监测”区域补充真实只读 Dashboard。
 > 写入边界：本清单只授权前端与本文档变更；backend、database 和正式 API 契约保持只读。
@@ -225,7 +225,7 @@ GET /api/v1/panorama/skills 保留为技能详情或后续下钻接口。当前�
 - frontend/src/features/discovery-records/api.ts
 - contracts/api/examples/discovery-run-list.json
 - contracts/api/examples/discovery-record-list.json
-- contracts/api/openapi.yaml 中 /discovery-runs、/discovery-runs/{run_id}、/discovery-records、CrawlRunSummary、CrawlRunPage、DiscoveryRecord、DiscoveryRecordPage
+- contracts/api/openapi.yaml 中 /discovery-runs、/discovery-runs/{run_id}、/discovery-records、DiscoveryRunRecordRead、DiscoveryRunRecordPage、DiscoveryRecord、DiscoveryRecordPage
 
 只有正式契约与真实响应不一致时，才允许只读以下后端运行事实：
 
