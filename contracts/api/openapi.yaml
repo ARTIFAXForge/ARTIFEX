@@ -3727,6 +3727,13 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/MatchStatus"
+        - name: archived
+          in: query
+          required: false
+          description: 默认查询当前记录；true 时只查询已归档记录
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: 人岗匹配诊断分页结果
@@ -3771,6 +3778,29 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "502":
+          description: 模型返回无效结构化结果，失败记录已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: 模型服务暂时限流，失败记录已保存
+          headers:
+            Retry-After:
+              description: 建议等待后重新创建匹配的秒数
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: 模型分析超时，失败记录已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /matches/{match_id}:
     get:
@@ -3791,6 +3821,54 @@ paths:
                   externalValue: ./examples/match-detail.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /matches/{match_id}/archive:
+    post:
+      tags: [matching]
+      summary: 归档已完成或失败的人岗匹配记录
+      operationId: archiveMatch
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 匹配记录已归档，原始诊断和证据继续保留
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 进行中的匹配不能归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /matches/{match_id}/unarchive:
+    post:
+      tags: [matching]
+      summary: 恢复已归档的人岗匹配记录
+      operationId: unarchiveMatch
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 匹配记录已恢复，诊断结果保持不变
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnarchiveResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3829,6 +3907,29 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /matches/{match_id}/recommendation:
+    get:
+      tags: [recommendations]
+      summary: 查询匹配记录最近一次生成的改进建议
+      operationId: getLatestMatchRecommendation
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 最近一次生成的改进建议
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecommendationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /recommendations/{recommendation_id}:
     get:
@@ -3905,6 +4006,29 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/learning-path.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /matches/{match_id}/learning-path:
+    get:
+      tags: [recommendations]
+      summary: 查询匹配记录最近一次生成的学习路径
+      operationId: getLatestMatchLearningPath
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 最近一次生成的学习路径
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LearningPathResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -6282,7 +6406,7 @@ components:
       properties:
         resource_type:
           type: string
-          enum: [job, skill, occupation_field, resume, resume_skill]
+          enum: [job, skill, occupation_field, resume, resume_skill, match]
         resource_id:
           type: string
         status:
@@ -6303,7 +6427,7 @@ components:
       properties:
         resource_type:
           type: string
-          enum: [job, skill, occupation_field, resume, resume_skill]
+          enum: [job, skill, occupation_field, resume, resume_skill, match]
         resource_id:
           type: string
         status:
@@ -10767,6 +10891,20 @@ components:
       type: string
       enum: [high, medium, low]
 
+    GrowthDimension:
+      type: string
+      enum:
+        - technical_foundation
+        - hands_on_delivery
+        - domain_context
+        - evidence_strength
+        - interview_readiness
+        - career_positioning
+
+    LearningPhaseType:
+      type: string
+      enum: [foundation, practice, integration, validation, presentation]
+
     DimensionScores:
       type: object
       additionalProperties: false
@@ -11088,6 +11226,9 @@ components:
         updated_at:
           type: string
           format: date-time
+        archived_at:
+          type: [string, "null"]
+          format: date-time
         evidence_report:
           anyOf:
             - $ref: "#/components/schemas/EvidenceMatchReport"
@@ -11136,6 +11277,15 @@ components:
         created_at:
           type: string
           format: date-time
+        archived_at:
+          type: [string, "null"]
+          format: date-time
+        error_message:
+          type: [string, "null"]
+        interview_recommendation:
+          anyOf:
+            - $ref: "#/components/schemas/InterviewRecommendation"
+            - type: "null"
 
     RecommendationItem:
       type: object
@@ -11157,6 +11307,24 @@ components:
           items:
             type: string
         suggested_actions:
+          type: array
+          items:
+            type: string
+        dimension:
+          $ref: "#/components/schemas/GrowthDimension"
+        current_state:
+          type: string
+        target_state:
+          type: string
+        success_criteria:
+          type: array
+          items:
+            type: string
+        estimated_hours:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 240
+        related_requirement_ids:
           type: array
           items:
             type: string
@@ -11185,6 +11353,29 @@ components:
         created_at:
           type: string
           format: date-time
+        target_job_title:
+          type: [string, "null"]
+        positioning_summary:
+          type: string
+        strengths:
+          type: array
+          items:
+            type: string
+        risk_flags:
+          type: array
+          items:
+            type: string
+        interview_focus:
+          type: array
+          items:
+            type: string
+        generator:
+          type: string
+          enum: [structured_llm, evidence_fallback]
+        model_name:
+          type: [string, "null"]
+        generation_warning:
+          type: [string, "null"]
 
     LearningPathStep:
       type: object
@@ -11213,6 +11404,36 @@ components:
           type: array
           items:
             type: string
+        phase_type:
+          $ref: "#/components/schemas/LearningPhaseType"
+        objective:
+          type: string
+        learning_tasks:
+          type: array
+          items:
+            type: string
+        practice_tasks:
+          type: array
+          items:
+            type: string
+        checkpoints:
+          type: array
+          items:
+            type: string
+        evidence_to_collect:
+          type: array
+          items:
+            type: string
+        related_requirement_ids:
+          type: array
+          items:
+            type: string
+        start_week:
+          type: integer
+          minimum: 1
+        end_week:
+          type: integer
+          minimum: 1
 
     LearningPath:
       type: object
@@ -11248,6 +11469,29 @@ components:
         created_at:
           type: string
           format: date-time
+        target_job_title:
+          type: [string, "null"]
+        summary:
+          type: string
+        starting_point:
+          type: string
+        target_outcome:
+          type: string
+        strengths_to_leverage:
+          type: array
+          items:
+            type: string
+        risk_flags:
+          type: array
+          items:
+            type: string
+        generator:
+          type: string
+          enum: [structured_llm, evidence_fallback]
+        model_name:
+          type: [string, "null"]
+        generation_warning:
+          type: [string, "null"]
 
     LearningPathProgressEvent:
       type: object

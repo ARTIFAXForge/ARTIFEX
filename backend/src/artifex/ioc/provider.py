@@ -124,6 +124,7 @@ from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
 from artifex.ontology.skill_service import SkillService
 from artifex.recommendation import RecommendationService
+from artifex.recommendation.planning_engine import CareerGrowthPlanningEngine
 from artifex.storage.neo4j import (
     Neo4jSessionFactory,
     create_neo4j_driver,
@@ -998,8 +999,11 @@ class AppProvider(Provider):
         self,
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
+        planning_engine: CareerGrowthPlanningEngine,
     ) -> RecommendationService:
-        return RecommendationService(matching_repository, matching_service)
+        return RecommendationService(
+            matching_repository, matching_service, planning_engine
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_skill_service(
@@ -1098,6 +1102,17 @@ class AppProvider(Provider):
         settings: Settings,
     ) -> EvidenceMatchingEngine:
         return EvidenceMatchingEngine(llm_runtime, settings)
+
+    @provide(scope=Scope.APP)
+    def provide_career_growth_planning_engine(
+        self,
+        llm_runtime: Annotated[
+            StructuredLLMRuntime,
+            FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
+        ],
+        settings: Settings,
+    ) -> CareerGrowthPlanningEngine:
+        return CareerGrowthPlanningEngine(llm_runtime, settings)
 
     @provide(scope=Scope.APP)
     def provide_llm_capacity_limiter(

@@ -39,6 +39,7 @@ import { ApiRequestError } from '../../api/client.ts'
 import type { DevelopmentPlanView } from '../../components/navigation/workspaceLocation.ts'
 import type { JobDetail, JobSummary } from '../jobs/api.ts'
 import {
+  archiveMatch,
   archiveResume,
   createLearningPath,
   createMatch,
@@ -55,6 +56,7 @@ import {
   getResume,
   getResumes,
   parseResume,
+  unarchiveMatch,
   unarchiveResume,
 } from './api.ts'
 import type {
@@ -64,10 +66,11 @@ import type {
   CreateLearningPathInput,
   CreateRecommendationInput,
   EvidenceMatchReport,
+  GrowthDimension,
   InterviewRecommendation,
   LearningPath,
+  LearningPhaseType,
   MatchDetail,
-  MatchLevel,
   MatchListItem,
   MatchStatus,
   Recommendation,
@@ -147,21 +150,6 @@ const statusLabels: Record<ResumeParseStatus | MatchStatus, string> = {
   cancelled: '已取消',
 }
 
-const matchLevelLabels: Record<MatchLevel, string> = {
-  excellent: '优秀',
-  good: '良好',
-  fair: '一般',
-  poor: '较弱',
-}
-
-const matchTypeLabels: Record<string, string> = {
-  exact: '精确匹配',
-  equivalent: '等价匹配',
-  narrower: '候选能力更聚焦',
-  broader: '候选能力更宽泛',
-  related: '相关能力',
-}
-
 function formatDate(value: string | null | undefined): string {
   if (!value) return '暂无时间'
   const date = new Date(value)
@@ -177,7 +165,7 @@ function formatDate(value: string | null | undefined): string {
 
 function formatScore(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '暂无'
-  return value.toFixed(2)
+  return `${Math.round(value * 100)}%`
 }
 
 function formatPercent(value: number | null | undefined): string {
@@ -727,7 +715,7 @@ function ResumeDetailCanvas({
       <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} /><code>{detail.resume_id}</code>{disposition !== 'unknown' ? <span>{disposition === 'archived' ? '已归档' : '活跃'}</span> : null}</div><h1>{detail.file_name}</h1><p>解析结果仅展示服务端返回的结构与证据。</p></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="secondary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? '归档中' : '归档'}</Button><Button variant="primary" disabled={!canAnalyze || detail.parse_status !== 'succeeded'} onClick={onStartMatch}>开始匹配<ArrowRight size={14} /></Button></div></header>
       {error ? <Notice tone="danger">{errorText(error)}</Notice> : null}
       {confirmDelete ? <Notice tone="danger" action={<div className="cw-inline-actions"><button type="button" onClick={onCancelDelete}>取消</button><button type="button" onClick={onDelete} disabled={mutation === 'delete'}>{mutation === 'delete' ? '删除中' : '确认删除'}</button></div>}>删除后这条解析记录无法从当前界面恢复。确认删除“{detail.file_name}”？</Notice> : null}
-      <section className="cw-metric-row" aria-label="解析摘要"><div><span>技能</span><strong>{skills.length}</strong><small>服务端提取</small></div><div><span>工作年限</span><strong>{profile ? profile.work_experience_years.toFixed(1) : '暂无'}</strong><small>年</small></div><div><span>项目</span><strong>{profile?.project_experiences.length ?? '暂无'}</strong><small>条经历</small></div><div><span>整体置信度</span><strong>{formatScore(profile?.overall_confidence)}</strong><small>{formatPercent(profile?.overall_confidence)}</small></div><div><span>警告</span><strong>{warnings.length}</strong><small>需关注</small></div></section>
+      <section className="cw-metric-row" aria-label="解析摘要"><div><span>技能</span><strong>{skills.length}</strong><small>服务端提取</small></div><div><span>工作年限</span><strong>{profile ? profile.work_experience_years.toFixed(1) : '暂无'}</strong><small>年</small></div><div><span>项目</span><strong>{profile?.project_experiences.length ?? '暂无'}</strong><small>条经历</small></div><div><span>整体置信度</span><strong>{formatScore(profile?.overall_confidence)}</strong><small>结构化提取</small></div><div><span>警告</span><strong>{warnings.length}</strong><small>需关注</small></div></section>
       <section className="cw-process-band">
         <div className="cw-section-title"><div><span>处理状态</span><h2>解析管线</h2></div><small>接口未返回步骤事件与耗时</small></div>
         <div className="cw-stages"><div className="is-complete"><span><Check size={13} /></span><strong>上传受理</strong><small>已获得解析编号</small></div><div className={stageState === 'pending' ? 'is-pending' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-complete'}><span>{stageState === 'pending' ? '2' : stageState === 'failed' || stageState === 'cancelled' ? '!' : <Check size={13} />}</span><strong>结构提取</strong><small>未返回独立耗时</small></div><div className={stageState === 'succeeded' ? 'is-complete' : stageState === 'running' ? 'is-current' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-pending'}><span>{stageState === 'succeeded' ? <Check size={13} /> : '3'}</span><strong>技能解析</strong><small>{stageState === 'running' ? '服务端处理中' : '未返回独立耗时'}</small></div></div>
@@ -764,25 +752,6 @@ function ResumeInspector({ detail, selectedSkill, tab, disposition, mutation, ca
   )
 }
 
-type MatchSkillRow = {
-  key: string
-  name: string
-  kind: 'matched' | 'missing' | 'advantage'
-  conclusion: string
-  candidateEvidence: string
-  jobEvidenceIds: string[]
-  score: number | null
-  importance: number | null
-}
-
-function buildMatchSkillRows(match: MatchDetail): MatchSkillRow[] {
-  return [
-    ...match.matched_skills.map((skill) => ({ key: `matched-${skill.skill_id}`, name: skill.skill_name, kind: 'matched' as const, conclusion: matchTypeLabels[skill.match_type] ?? skill.match_type, candidateEvidence: skill.candidate_evidence || '接口未返回候选证据文本。', jobEvidenceIds: skill.job_evidence_ids, score: skill.score, importance: null })),
-    ...match.missing_skills.map((skill) => ({ key: `missing-${skill.skill_id}`, name: skill.skill_name, kind: 'missing' as const, conclusion: skill.reason || '岗位要求中存在差距。', candidateEvidence: '当前匹配结果没有返回候选侧命中证据。', jobEvidenceIds: skill.job_evidence_ids, score: null, importance: skill.importance })),
-    ...match.advantage_skills.map((skill) => ({ key: `advantage-${skill.skill_id}`, name: skill.skill_name, kind: 'advantage' as const, conclusion: skill.reason || '候选人具备额外优势。', candidateEvidence: skill.reason || '接口仅返回优势结论，没有独立证据文本。', jobEvidenceIds: [], score: null, importance: null })),
-  ]
-}
-
 function MatchingWorkspace({
   initialMatchId, initialNewAnalysis, initialResumeId, initialRecommendationId, initialLearningPathId, initialDevelopmentView, canManageResumes, canAnalyze, onMatchSelected, onMatchClosed, onOpenResume, onOpenArtifact, onStartMatching, onViewChange,
 }: {
@@ -801,14 +770,15 @@ function MatchingWorkspace({
   onStartMatching?: () => void
   onViewChange?: (view: DevelopmentPlanView) => void
 }) {
-  const [mobilePane, setMobilePane] = useState<MobilePane>('work')
   const [items, setItems] = useState<MatchListItem[]>([])
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState<number | null>(null)
+  const [total, setTotal] = useState<number | null>(canAnalyze ? null : 0)
   const [hasNext, setHasNext] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatus | ''>('')
-  const [listLoading, setListLoading] = useState(true)
+  const [archiveView, setArchiveView] = useState(false)
+  const [historyExpanded, setHistoryExpanded] = useState(!initialMatchId)
+  const [listLoading, setListLoading] = useState(canAnalyze)
   const [listError, setListError] = useState<unknown>(null)
   const [listVersion, setListVersion] = useState(0)
   const [match, setMatch] = useState<MatchDetail | null>(null)
@@ -817,19 +787,34 @@ function MatchingWorkspace({
   const [detailLoading, setDetailLoading] = useState(Boolean(initialMatchId))
   const [detailError, setDetailError] = useState<unknown>(null)
   const [detailVersion, setDetailVersion] = useState(0)
-  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
-  const [inspectorTab, setInspectorTab] = useState<'evidence' | 'outcome' | 'input'>('evidence')
+  const [mutationId, setMutationId] = useState<string | null>(null)
+  const [mutationError, setMutationError] = useState<unknown>(null)
   const autoSelectedRef = useRef(false)
 
   useEffect(() => {
+    if (!canAnalyze) return
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setListLoading(true)
       setListError(null)
-      void getMatches({ page, pageSize: 30, status: statusFilter || undefined, signal: controller.signal }).then((result) => { setItems(result.items); setTotal(result.total); setHasNext(result.has_next) }).catch((error) => { if (!isAbortError(error)) setListError(error) }).finally(() => { if (!controller.signal.aborted) setListLoading(false) })
+      void getMatches({
+        page,
+        pageSize: 20,
+        status: statusFilter || undefined,
+        archived: archiveView,
+        signal: controller.signal,
+      }).then((result) => {
+        setItems(result.items)
+        setTotal(result.total)
+        setHasNext(result.has_next)
+      }).catch((error) => {
+        if (!isAbortError(error)) setListError(error)
+      }).finally(() => {
+        if (!controller.signal.aborted) setListLoading(false)
+      })
     }, 0)
     return () => { window.clearTimeout(timer); controller.abort() }
-  }, [listVersion, page, statusFilter])
+  }, [archiveView, canAnalyze, listVersion, page, statusFilter])
 
   const visibleItems = useMemo(() => {
     const term = keyword.trim().toLowerCase()
@@ -838,11 +823,14 @@ function MatchingWorkspace({
   }, [items, keyword])
 
   useEffect(() => {
-    if (!autoSelectedRef.current && !initialMatchId && !initialNewAnalysis && !listLoading && visibleItems.length) { autoSelectedRef.current = true; onMatchSelected(visibleItems[0].match_id) }
-  }, [initialMatchId, initialNewAnalysis, listLoading, onMatchSelected, visibleItems])
+    if (!autoSelectedRef.current && !archiveView && !initialMatchId && !initialNewAnalysis && !listLoading && visibleItems.length) {
+      autoSelectedRef.current = true
+      onMatchSelected(visibleItems[0].match_id)
+    }
+  }, [archiveView, initialMatchId, initialNewAnalysis, listLoading, onMatchSelected, visibleItems])
 
   useEffect(() => {
-    if (!initialMatchId) {
+    if (!canAnalyze || !initialMatchId) {
       const timer = window.setTimeout(() => {
         setMatch(null)
         setJob(null)
@@ -870,49 +858,153 @@ function MatchingWorkspace({
     }
     void load()
     return () => { cancelled = true; controller.abort(); if (pollTimer) window.clearTimeout(pollTimer) }
-  }, [canManageResumes, detailVersion, initialMatchId])
-
-  const rows = useMemo(() => match ? buildMatchSkillRows(match) : [], [match])
-  const selectedRow = rows.find((row) => row.key === selectedRowKey) ?? rows[0] ?? null
+  }, [canAnalyze, canManageResumes, detailVersion, initialMatchId])
 
   const activeView: MatchWorkspaceView = initialRecommendationId || initialDevelopmentView === 'recommendations' ? 'recommendations' : initialLearningPathId || initialDevelopmentView === 'learning-path' ? 'learning-path' : 'diagnosis'
-  const startNew = useCallback(() => { setMobilePane('work'); if (onStartMatching) onStartMatching(); else onMatchClosed() }, [onMatchClosed, onStartMatching])
-  function changeView(next: MatchWorkspaceView) { if (!initialMatchId) return; setMobilePane('work'); if (next === 'diagnosis') onMatchSelected(initialMatchId); else onViewChange?.(next) }
+  const startNew = useCallback(() => {
+    if (onStartMatching) onStartMatching()
+    else onMatchClosed()
+  }, [onMatchClosed, onStartMatching])
 
-  const records = <><RailHeader eyebrow="分析记录" title="人岗匹配" count={total} action={<button type="button" className="cw-rail-add" onClick={startNew} disabled={!canAnalyze}><Plus size={15} />新建</button>} /><div className="cw-rail-filters"><label className="cw-search-field"><Search size={14} /><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="岗位、候选人或编号" aria-label="搜索匹配记录" /></label><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as MatchStatus | ''); setPage(1) }} aria-label="筛选匹配状态"><option value="">全部状态</option><option value="pending">排队中</option><option value="running">处理中</option><option value="succeeded">已完成</option><option value="failed">失败</option></select></div>{listError ? <Notice tone="warning" action={<button type="button" onClick={() => setListVersion((value) => value + 1)}>重试</button>}>列表读取失败：{errorText(listError)}</Notice> : null}<div className="cw-record-list" aria-busy={listLoading || undefined}>{visibleItems.map((item) => <button type="button" key={item.match_id} className={`cw-record cw-record--match${initialMatchId === item.match_id && !initialNewAnalysis ? ' is-selected' : ''}`} onClick={() => { setMobilePane('work'); onMatchSelected(item.match_id) }}><span className="cw-record__topline"><span className="cw-score-tag">{formatScore(item.overall_score)}</span><StatusBadge status={item.status} /></span><strong>{item.target_job_title ?? item.target_job_id}</strong><span className="cw-record__meta">{item.candidate_name ?? item.resume_id ?? '手动技能'} · {matchLevelLabels[item.match_level]}</span><code>{shortId(item.match_id)}</code></button>)}{listLoading && !items.length ? <LoadingLine label="读取匹配记录" /> : null}{!listLoading && !visibleItems.length && !listError ? <p className="cw-rail-empty">还没有符合条件的匹配记录。</p> : null}</div><RecordPager page={page} hasNext={hasNext} onChange={setPage} /></>
+  function changeView(next: MatchWorkspaceView) {
+    if (!initialMatchId) return
+    if (next === 'diagnosis') onMatchSelected(initialMatchId)
+    else onViewChange?.(next)
+  }
 
-  let canvas: ReactNode
-  if (initialNewAnalysis) canvas = <NewMatchCanvas initialResumeId={initialResumeId} canManageResumes={canManageResumes} canAnalyze={canAnalyze} onCancel={onMatchClosed} onCreated={(matchId) => { setListVersion((value) => value + 1); onMatchSelected(matchId) }} />
-  else if (detailError && !match) canvas = <div className="cw-canvas-state"><EmptyPanel icon={<CircleAlert size={19} />} title="无法打开匹配记录" description={errorText(detailError)} action={<Button onClick={() => setDetailVersion((value) => value + 1)}>重新读取</Button>} /></div>
-  else if (detailLoading && !match) canvas = <div className="cw-canvas-state"><LoadingLine label="读取匹配结论" /></div>
-  else if (!match || !initialMatchId) canvas = <div className="cw-canvas-state"><EmptyPanel icon={<BriefcaseBusiness size={19} />} title="选择一条匹配记录" description="从左侧打开已有记录，或创建一次新的候选人与岗位分析。" action={<Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={14} />新建匹配</Button>} /></div>
-  else if (activeView === 'diagnosis') canvas = <MatchDiagnosisCanvas match={match} job={job} resume={resume} rows={rows} selectedRowKey={selectedRow?.key ?? null} error={detailError} canAnalyze={canAnalyze} onRefresh={() => setDetailVersion((value) => value + 1)} onNew={startNew} onViewChange={changeView} onSelectRow={(rowKey) => { setSelectedRowKey(rowKey); setInspectorTab('evidence'); setMobilePane('inspector') }} />
-  else canvas = <ArtifactCanvas view={activeView} match={match} knownArtifactId={activeView === 'recommendations' ? initialRecommendationId : initialLearningPathId} canAnalyze={canAnalyze} onViewChange={changeView} onOpenArtifact={onOpenArtifact} />
+  async function changeArchiveState(item: MatchListItem | MatchDetail) {
+    setMutationId(item.match_id)
+    setMutationError(null)
+    try {
+      if (item.archived_at || archiveView) await unarchiveMatch(item.match_id)
+      else await archiveMatch(item.match_id)
+      if (initialMatchId === item.match_id) onMatchClosed()
+      setPage(1)
+      setListVersion((value) => value + 1)
+    } catch (error) {
+      setMutationError(error)
+    } finally {
+      setMutationId(null)
+    }
+  }
 
-  return <CandidateWorkspaceFrame records={records} mobilePane={mobilePane} onMobilePaneChange={setMobilePane} inspector={initialNewAnalysis ? <ContractInspector /> : <MatchInspector match={match} job={job} resume={resume} row={selectedRow} tab={inspectorTab} onTabChange={setInspectorTab} onOpenResume={onOpenResume} />} status={<><span><span className="cw-live-dot" />真实 API · /matches</span><span>{match && activeMatchStatuses.has(match.status) ? '每 1.6 秒刷新当前状态' : '结论为服务端只读快照'}</span></>}>{canvas}</CandidateWorkspaceFrame>
+  let content: ReactNode
+  if (!canAnalyze) {
+    content = <EmptyPanel icon={<CircleAlert size={19} />} title="没有人岗匹配权限" description="当前角色没有 analysis.run 权限，无法读取或创建匹配记录。" />
+  } else if (initialNewAnalysis) {
+    content = <NewMatchCanvas initialResumeId={initialResumeId} canManageResumes={canManageResumes} canAnalyze={canAnalyze} onCancel={onMatchClosed} onCreated={(matchId) => { setListVersion((value) => value + 1); onMatchSelected(matchId) }} />
+  } else if (detailError && !match) {
+    content = <EmptyPanel icon={<CircleAlert size={19} />} title="无法读取匹配报告" description={errorText(detailError)} action={<Button onClick={() => setDetailVersion((value) => value + 1)}>重新读取</Button>} />
+  } else if (detailLoading && !match) {
+    content = <LoadingLine label="正在整理候选人与岗位的证据报告" />
+  } else if (!match || !initialMatchId) {
+    content = <EmptyPanel icon={<BriefcaseBusiness size={19} />} title={archiveView ? '选择一条已归档记录' : '还没有打开匹配报告'} description={archiveView ? '归档记录保留原始结论，可以随时恢复。' : '选择上方已有分析，或使用真实简历和已发布岗位创建一次匹配。'} action={archiveView ? undefined : <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={14} />创建人岗匹配</Button>} />
+  } else if (activeView === 'diagnosis') {
+    content = <MatchDiagnosisCanvas
+      match={match}
+      job={job}
+      resume={resume}
+      error={detailError}
+      canAnalyze={canAnalyze}
+      archivePending={mutationId === match.match_id}
+      onRefresh={() => setDetailVersion((value) => value + 1)}
+      onArchive={() => void changeArchiveState(match)}
+      onOpenResume={onOpenResume}
+      onViewChange={changeView}
+    />
+  } else {
+    content = <ArtifactCanvas view={activeView} match={match} knownArtifactId={activeView === 'recommendations' ? initialRecommendationId : initialLearningPathId} canAnalyze={canAnalyze} onViewChange={changeView} onOpenArtifact={onOpenArtifact} />
+  }
+
+  const focusedDevelopment = activeView !== 'diagnosis' && Boolean(match && initialMatchId)
+
+  return <section className={`match-workspace${focusedDevelopment ? ' match-workspace--development' : ''}`} aria-label="人岗匹配工作台">
+    <div className="match-workspace__content">
+      {!focusedDevelopment ? <header className="match-page-header">
+        <div><h1>人岗匹配</h1><p>从真实经历判断岗位胜任力，明确优势、风险和下一步面试问题。</p></div>
+        <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={15} />新建匹配</Button>
+      </header> : null}
+
+      {!focusedDevelopment ? <section className="match-history" aria-label="匹配记录">
+        <div className="match-history__heading">
+          <div className="match-history__title"><h2>{archiveView ? '已归档记录' : '最近分析'}</h2><span>{total === null ? '正在读取' : `${total} 条`}</span></div>
+          <div className="match-history__actions">
+            <button type="button" className={`match-inline-action${archiveView ? ' is-active' : ''}`} onClick={() => { setArchiveView((current) => !current); setHistoryExpanded(true); setPage(1) }}><Archive size={14} />{archiveView ? '返回当前记录' : '归档箱'}</button>
+            <button type="button" className="match-inline-action" aria-expanded={historyExpanded} onClick={() => setHistoryExpanded((current) => !current)}>{historyExpanded ? '收起记录' : '查看记录'}</button>
+          </div>
+        </div>
+        {historyExpanded ? <>
+          <div className="match-history__filters"><label className="match-search"><Search size={15} aria-hidden="true" /><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索岗位或候选人" aria-label="搜索匹配记录" /></label><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as MatchStatus | ''); setPage(1) }} aria-label="筛选匹配状态"><option value="">全部状态</option><option value="succeeded">已完成</option><option value="failed">失败</option><option value="running">处理中</option><option value="pending">排队中</option></select></div>
+          {listError ? <Notice tone="warning" action={<button type="button" onClick={() => setListVersion((value) => value + 1)}>重试</button>}>匹配记录暂时无法读取：{errorText(listError)}</Notice> : null}
+          <div className="match-history__list" role="list" aria-busy={listLoading || undefined}>
+            {visibleItems.map((item) => <article key={item.match_id} role="listitem" className={`match-history-row${initialMatchId === item.match_id && !initialNewAnalysis ? ' is-selected' : ''}`}>
+              <button type="button" className="match-history-row__open" onClick={() => { setHistoryExpanded(false); onMatchSelected(item.match_id) }}>
+                <span className="match-history-row__identity"><strong>{item.target_job_title ?? '岗位名称暂未返回'}</strong><small>{item.candidate_name ?? '已解析候选材料'} · {formatDate(item.created_at)}</small></span>
+                <span className="match-history-row__outcome">{item.status === 'succeeded' ? <strong>{formatPercent(item.overall_score)}</strong> : null}<StatusBadge status={item.status} /></span>
+              </button>
+              <button type="button" className="match-history-row__archive" disabled={!canAnalyze || mutationId !== null || activeMatchStatuses.has(item.status)} aria-label={`${archiveView ? '恢复' : '归档'}${item.target_job_title ?? item.match_id}`} title={archiveView ? '恢复记录' : '归档记录'} onClick={() => void changeArchiveState(item)}>{archiveView ? <RotateCcw size={15} /> : <Archive size={15} />}</button>
+            </article>)}
+            {listLoading && !items.length ? <LoadingLine label="读取匹配记录" /> : null}
+            {!listLoading && !visibleItems.length && !listError ? <p className="match-history__empty">{archiveView ? '目前没有已归档的匹配记录。' : '还没有符合条件的匹配记录。'}</p> : null}
+          </div>
+          <RecordPager page={page} hasNext={hasNext} onChange={setPage} />
+        </> : null}
+      </section> : null}
+
+      {mutationError ? <Notice tone="danger">记录操作失败：{errorText(mutationError)}</Notice> : null}
+      <section className="match-report" aria-live="polite">{content}</section>
+    </div>
+  </section>
 }
 
 function WorkspaceTabs({ value, onChange }: { value: MatchWorkspaceView; onChange: (value: MatchWorkspaceView) => void }) {
   return <SegmentedTabs value={value} onChange={onChange} label="匹配结果视图" items={[{ value: 'diagnosis', label: '诊断' }, { value: 'recommendations', label: '改进建议' }, { value: 'learning-path', label: '学习路径' }]} />
 }
 
-function MatchDiagnosisCanvas({ match, job, resume, rows, selectedRowKey, error, canAnalyze, onRefresh, onNew, onViewChange, onSelectRow }: {
+function MatchDiagnosisCanvas({ match, job, resume, error, canAnalyze, archivePending, onRefresh, onArchive, onOpenResume, onViewChange }: {
   match: MatchDetail
   job: JobDetail | null
   resume: ResumeDetail | null
-  rows: MatchSkillRow[]
-  selectedRowKey: string | null
   error: unknown
   canAnalyze: boolean
+  archivePending: boolean
   onRefresh: () => void
-  onNew: () => void
+  onArchive: () => void
+  onOpenResume?: (resumeId: string) => void
   onViewChange: (value: MatchWorkspaceView) => void
-  onSelectRow: (key: string) => void
 }) {
-  return <div className="cw-detail-canvas"><header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={match.status} /><code>{match.match_id}</code></div><h1>{job?.job_name ?? match.target_job_id}</h1><p>{resume?.file_name ?? match.candidate_name ?? '手动候选技能'} <span aria-hidden="true">→</span> {job?.job_number ?? match.target_job_id}</p></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="primary" disabled={!canAnalyze} onClick={onNew}><Plus size={14} />新建匹配</Button></div></header><WorkspaceTabs value="diagnosis" onChange={onViewChange} />{error ? <Notice tone="warning">部分关联详情读取失败：{errorText(error)}</Notice> : null}
-    <section className="cw-match-summary"><div className="cw-score-hero"><span>综合匹配</span><strong>{formatScore(match.overall_score)}</strong><small>{matchLevelLabels[match.match_level]}</small><div><span style={{ width: `${Math.max(0, Math.min(100, match.overall_score * 100))}%` }} /></div></div><div className="cw-dimensions">{Object.entries(match.dimension_scores).map(([key, value]) => <div key={key}><span>{dimensionLabel(key)}</span><strong>{formatScore(value)}</strong><div><span style={{ width: `${Math.max(0, Math.min(100, value * 100))}%` }} /></div></div>)}</div></section>
-    {match.evidence_report ? <EvidenceReviewSection report={match.evidence_report} /> : null}
-    <section className="cw-data-section cw-data-section--match"><div className="cw-section-title"><div><span>统一技能视图</span><h2>候选能力与岗位要求</h2></div><div className="cw-legend"><span className="is-match">匹配 {match.matched_skills.length}</span><span className="is-gap">差距 {match.missing_skills.length}</span><span>优势 {match.advantage_skills.length}</span></div></div>{rows.length ? <div className="cw-table-wrap"><table className="cw-data-table cw-match-skill-table"><thead><tr><th>技能</th><th>结论</th><th>候选证据</th><th>岗位证据</th><th>得分</th></tr></thead><tbody>{rows.map((row) => <tr key={row.key} className={`${selectedRowKey === row.key ? 'is-selected ' : ''}is-${row.kind}`} onClick={() => onSelectRow(row.key)}><td><button type="button" onClick={() => onSelectRow(row.key)}><span className={`cw-kind-mark cw-kind-mark--${row.kind}`} /> <strong>{row.name}</strong></button></td><td>{row.conclusion}</td><td><span className="cw-clamp">{row.candidateEvidence}</span></td><td>{row.jobEvidenceIds.length ? `${row.jobEvidenceIds.length} 条编号` : '未返回'}</td><td><strong>{row.score === null ? '暂无' : formatScore(row.score)}</strong></td></tr>)}</tbody></table></div> : <EmptyPanel title="没有技能对照结果" description="服务端返回了匹配记录，但没有返回匹配、差距或优势技能。" />}</section>
+  const report = match.evidence_report
+  const successful = match.status === 'succeeded'
+  const recommendation = report?.recommendation ?? match.interview_recommendation
+  const supported = report?.assessments.filter((item) => ['direct', 'equivalent', 'transferable'].includes(item.verdict)) ?? []
+  const core = report?.assessments.filter((item) => item.category !== 'skill' && ['hard_gate', 'core', 'required'].includes(item.necessity)) ?? []
+  const supportedCore = core.filter((item) => ['direct', 'equivalent', 'transferable'].includes(item.verdict))
+  const episodes = resume?.candidate_profile?.evidence_profile?.episodes ?? []
+
+  return <div className="match-diagnosis">
+    <header className="match-report-heading">
+      <div className="match-report-heading__identity"><StatusBadge status={match.status} /><h2>{job?.job_name ?? report?.job_profile.job_title ?? '岗位匹配报告'}</h2><p>{resume?.file_name ?? match.candidate_name ?? '手动候选材料'}<span aria-hidden="true"> · </span>{formatDate(match.created_at)}</p></div>
+      <div className="match-report-heading__actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="quiet" disabled={!canAnalyze || archivePending || activeMatchStatuses.has(match.status)} onClick={onArchive}>{match.archived_at ? <RotateCcw size={14} /> : <Archive size={14} />}{archivePending ? '处理中' : match.archived_at ? '恢复' : '归档'}</Button></div>
+    </header>
+
+    {error ? <Notice tone="warning">关联材料暂时无法完整读取：{errorText(error)}</Notice> : null}
+    {match.status === 'failed' ? <section className="match-failure" role="alert"><CircleAlert size={18} /><div><h3>这次匹配没有生成有效结论</h3><p>{match.error_message?.trim() || '服务端未记录具体失败原因。请检查模型调用日志后重新创建匹配。'}</p><small>失败记录不会显示成 0% 匹配，也不代表候选人不符合岗位。</small></div></section> : null}
+    {activeMatchStatuses.has(match.status) ? <Notice>正在等待真实模型分析结果，当前页面每 1.6 秒刷新一次。</Notice> : null}
+
+    {successful ? <>
+      <section className={`match-decision match-decision--${recommendation ?? 'pending'}`} aria-label="匹配结论">
+        <div className="match-decision__copy"><span>面试判断</span><h3>{recommendation ? recommendationLabel(recommendation) : '等待服务端给出判断'}</h3><p>{report?.decision_reasons[0] ?? '请结合实际经历、岗位职责和待核实信息进行判断。'}</p></div>
+        <div className="match-decision__score"><strong>{formatPercent(match.overall_score)}</strong><span>岗位综合证据覆盖</span></div>
+      </section>
+
+      <div className="match-fact-strip" aria-label="匹配摘要"><div><span>核心职责</span><strong>{supportedCore.length} / {core.length}</strong><small>有真实经历支撑</small></div><div><span>可核验经历</span><strong>{episodes.length}</strong><small>项目、科研或工作</small></div><div><span>已验证能力</span><strong>{supported.length}</strong><small>直接、等价或可迁移</small></div><div><span>待核实事项</span><strong>{report?.critical_gaps.length ?? match.missing_skills.length}</strong><small>不能直接当成不会</small></div></div>
+
+      {report?.job_profile.mission ? <p className="match-role-mission"><strong>岗位使命</strong>{report.job_profile.mission}</p> : null}
+      <WorkspaceTabs value="diagnosis" onChange={onViewChange} />
+      {report ? <EvidenceReviewSection report={report} match={match} resume={resume} onOpenResume={onOpenResume} /> : <Notice tone="warning">这条历史记录没有结构化经历证据报告，建议重新创建匹配。</Notice>}
+
+      <details className="match-run-details"><summary>查看分析依据与运行信息</summary><dl><div><dt>模型</dt><dd>{report?.model_name ?? '未返回'}</dd></div><div><dt>算法</dt><dd>{report?.algorithm_version ?? '未返回'}</dd></div><div><dt>记录编号</dt><dd><code>{match.match_id}</code></dd></div><div><dt>分析时间</dt><dd>{formatDate(match.created_at)}</dd></div></dl></details>
+    </> : null}
   </div>
 }
 
@@ -941,7 +1033,12 @@ function assessmentVerdictLabel(value: RequirementAssessment['verdict']): string
   return labels[value]
 }
 
-function EvidenceReviewSection({ report }: { report: EvidenceMatchReport }) {
+function EvidenceReviewSection({ report, match, resume, onOpenResume }: {
+  report: EvidenceMatchReport
+  match: MatchDetail
+  resume: ResumeDetail | null
+  onOpenResume?: (resumeId: string) => void
+}) {
   const categoryLabels: Record<RequirementAssessment['category'], string> = {
     mission: '岗位定义',
     responsibility: '核心职责',
@@ -950,52 +1047,40 @@ function EvidenceReviewSection({ report }: { report: EvidenceMatchReport }) {
     skill: '技术能力',
     eligibility: '硬性要求',
   }
+  const supportedVerdicts = new Set(['direct', 'equivalent', 'transferable'])
+  const keyEvidence = report.assessments.filter((item) =>
+    item.category !== 'skill' && supportedVerdicts.has(item.verdict),
+  ).slice(0, 6)
+  const unsupportedCore = report.assessments.filter((item) =>
+    ['hard_gate', 'core', 'required'].includes(item.necessity) && !supportedVerdicts.has(item.verdict),
+  )
+  const strongestIds = new Set(report.strongest_episode_ids)
+  const episodes = (resume?.candidate_profile?.evidence_profile?.episodes ?? [])
+    .filter((episode) => strongestIds.has(episode.episode_id))
+    .slice(0, 3)
+  const coreGaps = Array.from(new Set([
+    ...report.critical_gaps,
+    ...unsupportedCore.map((item) => item.statement),
+  ])).slice(0, 7)
+  const prioritizedMissingSkills = [...match.missing_skills].sort(
+    (left, right) => right.importance - left.importance,
+  )
 
-  return <section className="cw-data-section cw-data-section--match">
-    <div className="cw-section-title">
-      <div><span>真实经历证据评审</span><h2>{recommendationLabel(report.recommendation)}</h2></div>
-      <div className="cw-legend"><span>{report.assessments.length} 项岗位要求</span><span>{report.eligibility === 'unknown' ? '硬性条件待核实' : report.eligibility === 'fail' ? '硬性条件明确不符合' : '未发现硬性条件冲突'}</span></div>
-    </div>
-    {report.decision_reasons.length ? <Notice>{report.decision_reasons.join('；')}</Notice> : null}
-    {report.job_profile.mission ? <p><strong>岗位定义：</strong>{report.job_profile.mission}</p> : null}
-    <div className="cw-table-wrap"><table className="cw-data-table cw-match-skill-table"><thead><tr><th>要求维度</th><th>岗位要求</th><th>证据裁决</th><th>真实经历与迁移依据</th><th>待核实内容</th></tr></thead><tbody>
-      {report.assessments.map((assessment) => <tr key={assessment.requirement_id} className={['direct', 'equivalent', 'transferable'].includes(assessment.verdict) ? 'is-match' : 'is-gap'}>
-        <td><strong>{categoryLabels[assessment.category]}</strong></td>
-        <td>{assessment.statement}</td>
-        <td>{assessmentVerdictLabel(assessment.verdict)}</td>
-        <td>{assessment.proven_facts.length ? assessment.proven_facts.join('；') : '当前材料未提供可核验经历'}{assessment.transfer_reason ? <small> {assessment.transfer_reason}</small> : null}{assessment.evidence_segment_ids.length ? <div className="cw-id-list">{assessment.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div> : null}</td>
-        <td>{assessment.unknowns.length ? assessment.unknowns.join('；') : assessment.missing_aspects.length ? assessment.missing_aspects.join('；') : '未发现明确缺口'}</td>
-      </tr>)}
-    </tbody></table></div>
-    {report.interview_questions.length ? <div><h3>建议面试追问</h3><ol>{report.interview_questions.map((question) => <li key={question}>{question}</li>)}</ol></div> : null}
+  return <>
+    <section className="match-section" aria-label="关键职责与真实证据"><div className="match-section__heading"><div><h3>为什么值得关注</h3><p>优先核对候选人真正完成过的工作，而不是重复技能关键词。</p></div><span>{keyEvidence.length} 项职责证据</span></div>
+      {keyEvidence.length ? <div className="match-evidence-list">{keyEvidence.map((assessment) => <article key={assessment.requirement_id} className="match-evidence-item"><div className="match-evidence-item__heading"><span>{categoryLabels[assessment.category]}</span><span className={`match-verdict match-verdict--${assessment.verdict}`}>{assessmentVerdictLabel(assessment.verdict)}</span><span>{formatPercent(assessment.confidence)}</span></div><h4>{assessment.statement}</h4>{assessment.proven_facts.length ? <ul>{assessment.proven_facts.slice(0, 3).map((fact) => <li key={fact}>{fact}</li>)}</ul> : null}{assessment.transfer_reason ? <p className="match-transfer"><Sparkles size={14} />{assessment.transfer_reason}</p> : null}{assessment.unknowns.length ? <p className="match-evidence-note">仍需确认：{assessment.unknowns[0]}</p> : null}</article>)}</div> : <Notice tone="warning">现有材料还没有提供可直接验证的核心职责交付经历。</Notice>}
+    </section>
+
+    {episodes.length ? <section className="match-section" aria-label="候选人相关经历"><div className="match-section__heading"><div><h3>最相关的候选人经历</h3><p>{resume?.candidate_profile?.work_experience_years ? `${resume.candidate_profile.work_experience_years} 年正式工作经历` : '简历未提供正式工作经历；以下结论来自真实项目或科研。'}</p></div>{resume && onOpenResume ? <button type="button" className="match-inline-action" onClick={() => onOpenResume(resume.resume_id)}><FileText size={14} />打开简历</button> : null}</div><div className="match-episode-list">{episodes.map((episode) => <article key={episode.episode_id}><h4>{episode.title}</h4><p>{episode.actions.slice(0, 3).join('；') || '原始材料没有明确记录个人交付动作。'}</p>{episode.technology_usage.length ? <div className="match-skill-chips">{episode.technology_usage.map((technology) => <span key={`${episode.episode_id}-${technology.technology}`}>{technology.technology}</span>)}</div> : null}</article>)}</div></section> : null}
+
+    <section className="match-section match-capability-section" aria-label="能力覆盖"><div className="match-section__heading"><div><h3>能力覆盖与未验证项</h3><p>直接使用、等价经验和可迁移能力分别计分，缺少材料保持待核实。</p></div><span>{formatPercent(match.dimension_scores.required_skills)} 必备能力覆盖</span></div><div className="match-capability-groups"><div><h4><Check size={15} />已有经历支持</h4>{match.matched_skills.length ? <div className="match-skill-chips match-skill-chips--verified">{match.matched_skills.map((skill) => <span key={skill.skill_id} title={skill.candidate_evidence}>{skill.skill_name}<small>{skill.match_type === 'related' ? '可迁移 · ' : skill.match_type === 'equivalent' ? '等价 · ' : ''}{formatPercent(skill.score)}</small></span>)}</div> : <p>当前没有可核验的岗位技能经历。</p>}</div><div><h4><CircleAlert size={15} />优先核实的岗位能力</h4>{prioritizedMissingSkills.length ? <div className="match-skill-chips match-skill-chips--unknown">{prioritizedMissingSkills.slice(0, 8).map((skill) => <span key={skill.skill_id}>{skill.skill_name}</span>)}</div> : <p>没有发现尚待核实的必要技能。</p>}</div></div></section>
+
+    <div className="match-review-grid"><section className="match-section" aria-label="关键风险"><div className="match-section__heading"><div><h3>面试前需要确认</h3><p>{report.eligibility === 'unknown' ? '硬性条件待核实，不代表候选人不符合。' : report.eligibility === 'fail' ? '存在已证实的硬性条件冲突。' : '没有发现已证实的硬性条件冲突。'}</p></div></div>{coreGaps.length ? <ul className="match-risk-list">{coreGaps.map((gap) => <li key={gap}>{gap.replace(/^必需能力：/, '')}</li>)}</ul> : <p className="match-section__empty">现有核心要求均有真实经历支持。</p>}</section>
+      <section className="match-section" aria-label="面试追问"><div className="match-section__heading"><div><h3>建议这样追问</h3><p>问题直接围绕职责边界、迁移条件和缺失证据。</p></div></div>{report.interview_questions.length ? <ol className="match-question-list">{report.interview_questions.slice(0, 6).map((question) => <li key={question}>{question}</li>)}</ol> : <p className="match-section__empty">当前没有额外的定向追问。</p>}</section></div>
+
     {report.warnings.map((warning) => <Notice key={warning} tone="warning">{warning}</Notice>)}
-  </section>
-}
-
-function dimensionLabel(key: string): string {
-  const labels: Record<string, string> = { required_skills: '必备技能', preferred_skills: '加分技能', project_experience: '项目经历', domain_experience: '领域经历' }
-  return labels[key] ?? key
-}
-
-function MatchInspector({ match, job, resume, row, tab, onTabChange, onOpenResume }: {
-  match: MatchDetail | null
-  job: JobDetail | null
-  resume: ResumeDetail | null
-  row: MatchSkillRow | null
-  tab: 'evidence' | 'outcome' | 'input'
-  onTabChange: (tab: 'evidence' | 'outcome' | 'input') => void
-  onOpenResume?: (resumeId: string) => void
-}) {
-  if (!match) return <><InspectorHeader eyebrow="检查器" title="证据链" /><EmptyPanel title="没有选中记录" description="打开一条匹配记录后，这里显示结论证据。" /></>
-  return <><InspectorHeader eyebrow={shortId(match.match_id)} title={row?.name ?? '匹配结果'} /><SegmentedTabs value={tab} onChange={onTabChange} label="匹配检查器" items={[{ value: 'evidence', label: '证据链' }, { value: 'outcome', label: '成果' }, { value: 'input', label: '输入' }]} /><div className="cw-inspector-scroll">
-    {tab === 'evidence' ? row ? <ol className="cw-evidence-chain"><li><span>01</span><div><strong>结论</strong><p>{row.conclusion}</p></div></li><li><span>02</span><div><strong>候选证据</strong><p>{row.candidateEvidence}</p></div></li><li><span>03</span><div><strong>岗位证据</strong>{row.jobEvidenceIds.length ? <div className="cw-id-list">{row.jobEvidenceIds.map((id) => <code key={id}>{id}</code>)}</div> : <p>当前运行时没有返回岗位证据编号。</p>}</div></li><li><span>04</span><div><strong>来源运行</strong><p>匹配详情接口没有返回算法运行编号或版本。</p></div></li><li><span>05</span><div><strong>置信度与审核</strong><p>{row.score === null ? '这类结论没有独立得分。' : `技能得分 ${formatScore(row.score)}。`} 接口没有返回人工审核状态。</p></div></li></ol> : <EmptyPanel title="没有技能结论" description="当前匹配没有可检查的技能行。" /> : null}
-    {tab === 'outcome' ? <><dl className="cw-inspector-facts">{match.interview_recommendation ? <div><dt>面试建议</dt><dd>{recommendationLabel(match.interview_recommendation)}</dd></div> : null}<div><dt>核心证据覆盖</dt><dd>{formatScore(match.overall_score)}</dd></div><div><dt>等级</dt><dd>{matchLevelLabels[match.match_level]}</dd></div><div><dt>命中技能</dt><dd>{match.matched_skills.length}</dd></div><div><dt>待核实技能</dt><dd>{match.missing_skills.length}</dd></div><div><dt>优势技能</dt><dd>{match.advantage_skills.length}</dd></div></dl>{match.error_message ? <Notice tone="danger">{match.error_message}</Notice> : null}<Notice>缺少证据表示需要核实，不等同于候选人不会或不符合条件。</Notice></> : null}
-    {tab === 'input' ? <><dl className="cw-inspector-facts"><div><dt>岗位</dt><dd>{job?.job_name ?? match.target_job_id}</dd></div><div><dt>岗位版本</dt><dd>{job ? `v${job.version}` : '未读取'}</dd></div><div><dt>候选来源</dt><dd>{match.resume_id ? '解析简历' : '手动技能'}</dd></div><div><dt>候选人</dt><dd>{match.candidate_name ?? '未提供'}</dd></div><div><dt>创建时间</dt><dd>{formatDate(match.created_at)}</dd></div></dl>{match.resume_id ? <Button variant="quiet" disabled={!onOpenResume} onClick={() => onOpenResume?.(match.resume_id as string)}><FileText size={14} />{resume?.file_name ?? '打开候选材料'}</Button> : null}</> : null}
-  </div></>
-}
-
-function ContractInspector() {
-  return <><InspectorHeader eyebrow="新建匹配" title="请求边界" /><div className="cw-inspector-scroll"><ol className="cw-evidence-chain"><li><span>01</span><div><strong>候选来源</strong><p>选择一份解析完成的简历，或提交手动技能列表。</p></div></li><li><span>02</span><div><strong>目标岗位</strong><p>只允许选择真实接口返回的 published 岗位。</p></div></li><li><span>03</span><div><strong>匹配计算</strong><p>创建请求由服务端同步返回匹配结果，不模拟后台进度。</p></div></li><li><span>04</span><div><strong>后续产物</strong><p>改进建议与学习路径需要在匹配完成后单独创建。</p></div></li></ol><Notice>当前接口没有取消匹配、重跑原记录或审核结论的能力。</Notice></div></>
+    <details className="match-all-assessments"><summary>查看全部 {report.assessments.length} 项要求及证据编号</summary><div className="match-assessment-list">{report.assessments.map((assessment) => <article key={assessment.requirement_id}><div><span>{categoryLabels[assessment.category]}</span><span className={`match-verdict match-verdict--${assessment.verdict}`}>{assessmentVerdictLabel(assessment.verdict)}</span><span>{formatPercent(assessment.confidence)}</span></div><h4>{assessment.statement}</h4><p>{assessment.proven_facts.join('；') || assessment.unknowns.join('；') || '材料没有提供可核验的经历证据。'}</p>{assessment.transfer_reason ? <p>{assessment.transfer_reason}</p> : null}{assessment.evidence_segment_ids.length ? <details><summary>查看 {assessment.evidence_segment_ids.length} 条来源编号</summary><div className="cw-id-list">{assessment.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div></details> : null}</article>)}</div></details>
+  </>
 }
 
 function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCancel, onCreated }: {
@@ -1019,6 +1104,7 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
   const [manualSkills, setManualSkills] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const searchedJobs = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1032,6 +1118,28 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
     }, 0)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [canManageResumes, initialResumeId])
+
+  useEffect(() => {
+    const term = jobKeyword.trim()
+    if (!term && !searchedJobs.current) return
+    searchedJobs.current = true
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      setJobLoading(true)
+      void getPublishedJobs(controller.signal, term)
+        .then((result) => setJobs(result.items))
+        .catch((nextError) => {
+          if (!isAbortError(nextError)) setError(nextError)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setJobLoading(false)
+        })
+    }, 260)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [jobKeyword])
 
   const visibleJobs = useMemo(() => { const term = jobKeyword.trim().toLowerCase(); if (!term) return jobs; return jobs.filter((item) => [item.job_name, item.job_number, item.job_id].some((value) => value.toLowerCase().includes(term))) }, [jobKeyword, jobs])
   const selectedResume = resumes.find((item) => item.resume_id === selectedResumeId)
@@ -1048,7 +1156,16 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
     try {
       const result = await createMatch({ target_job_id: selectedJob.job_id, ...(source === 'resume' ? { resume_id: selectedResumeId } : { candidate_name: candidateName.trim() || null, candidate_skills: skillNames.map<CandidateSkillInput>((skill_name) => ({ skill_name, source: 'skills' })) }) })
       onCreated(result.match_id)
-    } catch (nextError) { setError(nextError) } finally { setCreating(false) }
+    } catch (nextError) {
+      if (nextError instanceof ApiRequestError && nextError.code.startsWith('MATCH_MODEL_')) {
+        const failedMatchId = nextError.details.find((detail) => detail.field === 'match_id')?.reason
+        if (failedMatchId) {
+          onCreated(failedMatchId)
+          return
+        }
+      }
+      setError(nextError)
+    } finally { setCreating(false) }
   }
 
   return <form className="cw-new-match" onSubmit={handleSubmit}><header className="cw-canvas-header"><div><span className="cw-eyebrow">新建分析</span><h1>创建人岗匹配</h1><p>绑定一个候选来源和一个已发布岗位，生成新的只读结论。</p></div><Button variant="quiet" onClick={onCancel}><ArrowLeft size={14} />返回</Button></header>{error ? <Notice tone="danger">{errorText(error)}</Notice> : null}{loading ? <LoadingLine label="读取候选材料与已发布岗位" /> : null}<div className="cw-new-match__grid">
@@ -1073,9 +1190,10 @@ function ArtifactCanvas({ view, match, knownArtifactId, canAnalyze, onViewChange
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [maxItems, setMaxItems] = useState(5)
-  const [weeks, setWeeks] = useState(12)
-  const [hours, setHours] = useState(6)
+  const [weeks, setWeeks] = useState(8)
+  const [hours, setHours] = useState(10)
   const artifact = artifactState?.view === view ? artifactState.value : null
+  const jobTitle = match.evidence_report?.job_profile.job_title ?? '目标岗位'
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1084,7 +1202,7 @@ function ArtifactCanvas({ view, match, knownArtifactId, canAnalyze, onViewChange
       setError(null)
       setLoading(true)
       const request: Promise<Recommendation | LearningPath> = view === 'recommendations' ? knownArtifactId ? getRecommendation(knownArtifactId, controller.signal) : getMatchRecommendation(match.match_id, controller.signal) : knownArtifactId ? getLearningPath(knownArtifactId, controller.signal) : getMatchLearningPath(match.match_id, controller.signal)
-      void request.then((value) => setArtifactState({ view, value })).catch((nextError) => { if (isAbortError(nextError)) return; if (nextError instanceof ApiRequestError && ['RECOMMENDATION_ID_NOT_REMEMBERED', 'LEARNING_PATH_ID_NOT_REMEMBERED'].includes(nextError.code)) return; setError(nextError) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+      void request.then((value) => setArtifactState({ view, value })).catch((nextError) => { if (isAbortError(nextError)) return; if (nextError instanceof ApiRequestError && ['RECOMMENDATION_NOT_FOUND', 'LEARNING_PATH_NOT_FOUND'].includes(nextError.code)) return; setError(nextError) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     }, 0)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [knownArtifactId, match.match_id, view])
@@ -1098,15 +1216,44 @@ function ArtifactCanvas({ view, match, knownArtifactId, canAnalyze, onViewChange
     } catch (nextError) { setError(nextError) } finally { setGenerating(false) }
   }
 
-  return <div className="cw-detail-canvas"><header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={match.status} /><code>{match.match_id}</code></div><h1>{view === 'recommendations' ? '改进建议' : '学习路径'}</h1><p>基于当前匹配缺口创建独立、可读取的服务端产物。</p></div></header><WorkspaceTabs value={view} onChange={onViewChange} />{error ? <Notice tone="danger">{errorText(error)}</Notice> : null}{loading ? <LoadingLine label="读取已知产物" /> : null}{!loading && !artifact ? <section className="cw-artifact-create"><span className="cw-artifact-create__icon"><Sparkles size={20} /></span><div><span className="cw-eyebrow">尚未生成</span><h2>{view === 'recommendations' ? '生成针对差距技能的行动建议' : '生成分阶段学习路径'}</h2><p>接口没有按匹配列出历史产物的能力；当前浏览器只会读取它自己记住的最新编号。</p></div><div className="cw-artifact-fields">{view === 'recommendations' ? <label className="cw-field"><span>建议条数</span><input type="number" min={1} max={20} value={maxItems} onChange={(event) => setMaxItems(Number(event.target.value))} /></label> : <><label className="cw-field"><span>时间预算（周）</span><input type="number" min={1} max={104} value={weeks} onChange={(event) => setWeeks(Number(event.target.value))} /></label><label className="cw-field"><span>每周投入（小时）</span><input type="number" min={1} max={80} value={hours} onChange={(event) => setHours(Number(event.target.value))} /></label></>}</div><Button variant="primary" disabled={!canAnalyze || generating} onClick={() => void generate()}>{generating ? <><LoaderCircle className="cw-spin" size={14} />请求处理中</> : <><Sparkles size={14} />生成{view === 'recommendations' ? '建议' : '路径'}</>}</Button><Notice>生成接口是一次同步 HTTP 请求。界面只显示客户端等待状态，不虚构服务端步骤或取消按钮。</Notice></section> : null}{artifact && view === 'recommendations' ? <RecommendationResult recommendation={artifact as Recommendation} /> : null}{artifact && view === 'learning-path' ? <LearningPathResult path={artifact as LearningPath} /> : null}</div>
+  const controls = <div className="growth-generation__controls">{view === 'recommendations' ? <label className="cw-field"><span>建议数量</span><input type="number" min={1} max={20} value={maxItems} onChange={(event) => setMaxItems(Math.min(20, Math.max(1, Number(event.target.value) || 1)))} /></label> : <><label className="cw-field"><span>学习周期</span><div className="growth-input-unit"><input type="number" min={1} max={52} value={weeks} onChange={(event) => setWeeks(Math.min(52, Math.max(1, Number(event.target.value) || 1)))} /><span>周</span></div></label><label className="cw-field"><span>每周投入</span><div className="growth-input-unit"><input type="number" min={1} max={60} value={hours} onChange={(event) => setHours(Math.min(60, Math.max(1, Number(event.target.value) || 1)))} /><span>小时</span></div></label></>}</div>
+
+  return <div className="cw-detail-canvas growth-workspace"><header className="growth-page-header"><div><h1>{view === 'recommendations' ? '改进建议' : '学习路径'}</h1><p>{jobTitle}</p></div>{artifact ? <Button variant="quiet" disabled={!canAnalyze || generating} onClick={() => void generate()}>{generating ? <><LoaderCircle className="cw-spin" size={14} />生成中</> : <><RefreshCw size={14} />重新生成</>}</Button> : null}</header><WorkspaceTabs value={view} onChange={onViewChange} />{error ? <Notice tone="danger">{errorText(error)}</Notice> : null}{loading ? <LoadingLine label="正在读取规划" /> : null}{generating ? <div className="growth-generation-status" role="status"><LoaderCircle size={17} className="cw-spin" /><strong>正在分析岗位要求和已有经历</strong></div> : null}{!loading && !artifact ? <section className="growth-empty"><div className="growth-empty__mark"><Sparkles size={22} /></div><h2>{view === 'recommendations' ? '生成岗位改进建议' : '生成分阶段学习计划'}</h2><p>{view === 'recommendations' ? '根据岗位缺口和已有经历给出具体行动与验收标准。' : '按投入时间安排学习、实践、交付和验收。'}</p>{controls}<Button variant="primary" disabled={!canAnalyze || generating} onClick={() => void generate()}>{generating ? <><LoaderCircle className="cw-spin" size={14} />正在生成</> : <><Sparkles size={14} />生成{view === 'recommendations' ? '改进建议' : '学习路径'}</>}</Button></section> : null}{artifact && view === 'learning-path' ? <details className="growth-budget-adjust"><summary>调整周期</summary>{controls}</details> : null}{artifact && view === 'recommendations' ? <RecommendationResult recommendation={artifact as Recommendation} /> : null}{artifact && view === 'learning-path' ? <LearningPathResult path={artifact as LearningPath} /> : null}</div>
+}
+
+const growthDimensionLabels: Record<GrowthDimension, string> = {
+  technical_foundation: '核心技术',
+  hands_on_delivery: '项目交付',
+  domain_context: '业务场景',
+  evidence_strength: '经历证据',
+  interview_readiness: '面试准备',
+  career_positioning: '岗位定位',
+}
+
+const learningPhaseLabels: Record<LearningPhaseType, string> = {
+  foundation: '建立基础',
+  practice: '动手实践',
+  integration: '项目整合',
+  validation: '验证复盘',
+  presentation: '成果表达',
+}
+
+function GenerationBadge({ generator }: { generator: Recommendation['generator'] }) {
+  return <span className={`growth-generator${generator === 'structured_llm' ? ' is-ai' : ''}`}><Sparkles size={13} />{generator === 'structured_llm' ? 'AI 岗位规划' : '证据分析'}</span>
+}
+
+function GrowthInsight({ title, values, tone = 'neutral' }: { title: string; values: string[]; tone?: 'neutral' | 'strength' | 'risk' }) {
+  if (!values.length) return null
+  return <section className={`growth-insight growth-insight--${tone}`}><h3>{title}</h3><ul>{values.map((value) => <li key={value}>{value}</li>)}</ul></section>
 }
 
 function RecommendationResult({ recommendation }: { recommendation: Recommendation }) {
-  return <section className="cw-artifact-result"><div className="cw-section-title"><div><span>服务端产物</span><h2>{recommendation.summary || '改进建议'}</h2></div><code>{recommendation.recommendation_id}</code></div><div className="cw-recommendation-list">{recommendation.items.map((item, index) => <article key={item.item_id}><span>{String(index + 1).padStart(2, '0')}</span><div><div className="cw-artifact-item-title"><h3>{item.title}</h3><small>{item.priority}</small></div><p>{item.reason}</p>{item.suggested_actions.length ? <ul>{item.suggested_actions.map((action) => <li key={action}>{action}</li>)}</ul> : null}<small>证据编号：{item.evidence_ids.length ? item.evidence_ids.join('、') : '未返回'}</small></div></article>)}</div></section>
+  const highPriorityCount = recommendation.items.filter((item) => item.priority === 'high').length
+  return <section className="growth-result" aria-label="岗位改进建议"><section className="growth-overview"><div className="growth-overview__heading"><h2>岗位定位</h2><GenerationBadge generator={recommendation.generator} /></div><p className="growth-overview__summary">{recommendation.positioning_summary || recommendation.summary || '围绕岗位关键差距安排下一步。'}</p><div className="growth-overview__metrics"><div><span>岗位证据覆盖</span><strong>{formatPercent(recommendation.overall_score)}</strong></div><div><span>优先处理</span><strong>{highPriorityCount} 项</strong></div><div><span>行动建议</span><strong>{recommendation.items.length} 项</strong></div></div></section>{recommendation.generation_warning ? <Notice tone="warning">{recommendation.generation_warning}</Notice> : null}<div className="growth-insight-grid"><GrowthInsight tone="strength" title="已有经历" values={recommendation.strengths ?? []} /><GrowthInsight tone="risk" title="关键风险" values={recommendation.risk_flags ?? []} /></div><section className="growth-action-section"><div className="growth-section-heading"><h2>行动清单</h2></div><div className="growth-action-list">{recommendation.items.map((item, index) => <article key={item.item_id} className={`growth-action-card growth-action-card--${item.priority}`}><div className="growth-action-card__heading"><div><span className="growth-action-index">{String(index + 1).padStart(2, '0')}</span><span className="growth-dimension">{growthDimensionLabels[item.dimension] ?? '岗位能力'}</span></div><div><span className={`growth-priority growth-priority--${item.priority}`}>{item.priority === 'high' ? '优先处理' : item.priority === 'medium' ? '值得跟进' : '后续完善'}</span>{item.estimated_hours ? <span className="growth-effort"><Clock3 size={13} />约 {item.estimated_hours} 小时</span> : null}</div></div><h3>{item.title}</h3>{item.current_state || item.target_state ? <div className="growth-state-transition"><div><span>当前情况</span><p>{item.current_state || '现有材料尚未证明'}</p></div><ArrowRight size={16} /><div><span>目标状态</span><p>{item.target_state || '完成岗位相关验证'}</p></div></div> : null}<div className="growth-action-content"><div><h4>具体行动</h4><ol>{item.suggested_actions.map((action) => <li key={action}>{action}</li>)}</ol></div>{item.success_criteria?.length ? <div><h4>验收标准</h4><ul className="growth-check-list">{item.success_criteria.map((criterion) => <li key={criterion}><Check size={14} />{criterion}</li>)}</ul></div> : null}</div>{item.evidence_ids.length || item.related_requirement_ids?.length ? <details className="growth-evidence-details"><summary>关联依据</summary>{item.evidence_ids.length ? <p>经历片段：{item.evidence_ids.join('、')}</p> : null}{item.related_requirement_ids?.length ? <p>岗位要求：{item.related_requirement_ids.join('、')}</p> : null}</details> : null}</article>)}</div></section>{recommendation.interview_focus?.length ? <section className="growth-interview-focus"><h2>面试追问</h2><ol>{recommendation.interview_focus.map((question) => <li key={question}>{question}</li>)}</ol></section> : null}</section>
 }
 
 function LearningPathResult({ path }: { path: LearningPath }) {
-  return <section className="cw-artifact-result"><div className="cw-section-title"><div><span>服务端产物</span><h2>{path.expected_duration}</h2></div><code>{path.learning_path_id}</code></div><div className="cw-path-summary"><div><span>总周期</span><strong>{path.total_weeks} 周</strong></div><div><span>总投入</span><strong>{path.total_hours} 小时</strong></div><div><span>每周</span><strong>{path.weekly_hours} 小时</strong></div></div><ol className="cw-path-list">{path.steps.map((step) => <li key={`${step.order}-${step.title}`}><span>{String(step.order).padStart(2, '0')}</span><div><div className="cw-artifact-item-title"><h3>{step.title}</h3><small>{step.estimated_weeks} 周</small></div><p>交付物：{step.deliverable}</p><small>目标技能：{step.target_skills.join('、') || '未返回'}</small>{step.resources.length ? <ul>{step.resources.map((resource) => <li key={resource}>{resource}</li>)}</ul> : null}</div></li>)}</ol></section>
+  return <section className="growth-result" aria-label="分阶段学习路径"><section className="growth-overview growth-overview--path"><div className="growth-overview__heading"><h2>{path.total_weeks} 周学习计划</h2><GenerationBadge generator={path.generator} /></div>{path.target_outcome ? <p className="growth-overview__summary">{path.target_outcome}</p> : null}<div className="growth-overview__metrics"><div><span>学习周期</span><strong>{path.total_weeks} 周</strong></div><div><span>每周投入</span><strong>{path.weekly_hours} 小时</strong></div><div><span>预计总投入</span><strong>{path.total_hours} 小时</strong></div><div><span>学习阶段</span><strong>{path.steps.length} 段</strong></div></div></section>{path.generation_warning ? <Notice tone="warning">{path.generation_warning}</Notice> : null}{path.starting_point ? <section className="growth-starting-point"><span className="growth-eyebrow">已有基础</span><p>{path.starting_point}</p></section> : null}<section className="growth-roadmap"><div className="growth-section-heading"><h2>阶段安排</h2></div><ol className="growth-roadmap__list">{path.steps.map((step) => <li key={`${step.order}-${step.title}`} className="growth-phase"><div className="growth-phase__timeline"><span className="growth-phase__number">{String(step.order).padStart(2, '0')}</span><span className="growth-phase__line" /></div><article className="growth-phase__card"><div className="growth-phase__heading"><span className="growth-dimension">{learningPhaseLabels[step.phase_type] ?? '阶段实践'}</span><span className="growth-phase__weeks">{step.start_week === step.end_week ? `第 ${step.start_week} 周` : `第 ${step.start_week}—${step.end_week} 周`}</span></div><h3>{step.title}</h3>{step.objective ? <p className="growth-phase__objective">{step.objective}</p> : null}{step.target_skills.length ? <div className="growth-skill-tags">{step.target_skills.map((skill) => <span key={skill}>{skill}</span>)}</div> : null}<div className="growth-phase__tasks">{step.learning_tasks?.length ? <div><h4>学习重点</h4><ul>{step.learning_tasks.map((task) => <li key={task}>{task}</li>)}</ul></div> : null}{step.practice_tasks?.length ? <div><h4>实践任务</h4><ul>{step.practice_tasks.map((task) => <li key={task}>{task}</li>)}</ul></div> : null}</div><div className="growth-deliverable"><span>阶段交付物</span><strong>{step.deliverable}</strong></div>{step.checkpoints?.length ? <div className="growth-phase__checks"><h4>验收标准</h4><ul className="growth-check-list">{step.checkpoints.map((checkpoint) => <li key={checkpoint}><Check size={14} />{checkpoint}</li>)}</ul></div> : null}{step.evidence_to_collect?.length ? <p className="growth-phase__evidence"><FileSearch size={14} />留存证据：{step.evidence_to_collect.join('；')}</p> : null}{step.resources.length ? <details className="growth-evidence-details"><summary>参考资料</summary><ul>{step.resources.map((resource) => <li key={resource}>{resource}</li>)}</ul></details> : null}</article></li>)}</ol></section><div className="growth-insight-grid"><GrowthInsight tone="strength" title="可用优势" values={path.strengths_to_leverage ?? []} /><GrowthInsight tone="risk" title="关键风险" values={path.risk_flags ?? []} /></div></section>
 }
 
 export function CandidateWorkflowPage({

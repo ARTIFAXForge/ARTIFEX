@@ -120,6 +120,18 @@ export type ResumeUnarchiveResult = {
   status: 'active'
 }
 
+export type MatchArchiveResult = {
+  resource_type: 'match'
+  resource_id: string
+  status: 'archived'
+}
+
+export type MatchUnarchiveResult = {
+  resource_type: 'match'
+  resource_id: string
+  status: 'active'
+}
+
 export type ResumeDetail = {
   resume_id: string
   file_name: string
@@ -294,6 +306,7 @@ export type MatchDetail = {
   error_message: string | null
   created_at: string
   updated_at: string
+  archived_at?: string | null
   evidence_report?: EvidenceMatchReport | null
   interview_recommendation?: InterviewRecommendation | null
   eligibility_status?: 'pass' | 'fail' | 'unknown' | null
@@ -309,6 +322,9 @@ export type MatchListItem = {
   match_level: MatchLevel
   status: MatchStatus
   created_at: string
+  archived_at?: string | null
+  error_message?: string | null
+  interview_recommendation?: InterviewRecommendation | null
 }
 
 export type MatchPage = {
@@ -321,6 +337,23 @@ export type MatchPage = {
 
 export type RecommendationPriority = 'high' | 'medium' | 'low'
 
+export type GrowthDimension =
+  | 'technical_foundation'
+  | 'hands_on_delivery'
+  | 'domain_context'
+  | 'evidence_strength'
+  | 'interview_readiness'
+  | 'career_positioning'
+
+export type LearningPhaseType =
+  | 'foundation'
+  | 'practice'
+  | 'integration'
+  | 'validation'
+  | 'presentation'
+
+export type GrowthGenerator = 'structured_llm' | 'evidence_fallback'
+
 export type RecommendationItem = {
   item_id: string
   skill_id: string | null
@@ -329,6 +362,12 @@ export type RecommendationItem = {
   reason: string
   evidence_ids: string[]
   suggested_actions: string[]
+  dimension: GrowthDimension
+  current_state: string
+  target_state: string
+  success_criteria: string[]
+  estimated_hours: number | null
+  related_requirement_ids: string[]
 }
 
 export type Recommendation = {
@@ -339,6 +378,14 @@ export type Recommendation = {
   summary: string
   items: RecommendationItem[]
   created_at: string
+  target_job_title: string | null
+  positioning_summary: string
+  strengths: string[]
+  risk_flags: string[]
+  interview_focus: string[]
+  generator: GrowthGenerator
+  model_name: string | null
+  generation_warning: string | null
 }
 
 export type LearningPathStep = {
@@ -349,6 +396,15 @@ export type LearningPathStep = {
   weekly_hours: number
   deliverable: string
   resources: string[]
+  phase_type: LearningPhaseType
+  objective: string
+  learning_tasks: string[]
+  practice_tasks: string[]
+  checkpoints: string[]
+  evidence_to_collect: string[]
+  related_requirement_ids: string[]
+  start_week: number
+  end_week: number
 }
 
 export type LearningPath = {
@@ -362,6 +418,15 @@ export type LearningPath = {
   expected_duration: string
   steps: LearningPathStep[]
   created_at: string
+  target_job_title: string | null
+  summary: string
+  starting_point: string
+  target_outcome: string
+  strengths_to_leverage: string[]
+  risk_flags: string[]
+  generator: GrowthGenerator
+  model_name: string | null
+  generation_warning: string | null
 }
 
 export type CreateMatchInput = {

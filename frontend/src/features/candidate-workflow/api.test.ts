@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
-import { ApiRequestError } from '../../api/client.ts'
 import {
+  archiveMatch,
   archiveResume,
   createMatch,
+  getMatches,
+  getMatchLearningPath,
   getMatchRecommendation,
+  getPublishedJobs,
   getResumes,
+  unarchiveMatch,
   unarchiveResume,
 } from './api.ts'
 
@@ -150,14 +154,86 @@ describe('candidate workflow API', () => {
     ])
   })
 
-  it('does not invent a recommendation history route when the id is unknown', async () => {
-    await assert.rejects(
-      getMatchRecommendation('match_without_local_artifact'),
-      (error: unknown) => {
-        assert.ok(error instanceof ApiRequestError)
-        assert.equal(error.code, 'RECOMMENDATION_ID_NOT_REMEMBERED')
-        return true
-      },
+  it('lists archived matching records only when the archive view is requested', async () => {
+    let requestedUrl = ''
+    globalThis.fetch = (async (input) => {
+      requestedUrl = String(input)
+      return responseEnvelope({
+        items: [],
+        page: 1,
+        page_size: 20,
+        total: 0,
+        has_next: false,
+      })
+    }) as typeof fetch
+
+    await getMatches({ archived: true, status: 'failed' })
+
+    assert.equal(
+      requestedUrl,
+      '/api/v1/matches?page=1&page_size=20&status=failed&archived=true',
     )
+  })
+
+  it('searches all published jobs through the server instead of only filtering page one', async () => {
+    let requestedUrl = ''
+    globalThis.fetch = (async (input) => {
+      requestedUrl = String(input)
+      return responseEnvelope({
+        items: [],
+        page: 1,
+        page_size: 100,
+        total: 0,
+        has_next: false,
+      })
+    }) as typeof fetch
+
+    await getPublishedJobs(undefined, '  光电嵌入式  ')
+
+    assert.equal(
+      requestedUrl,
+      '/api/v1/jobs?page=1&page_size=100&keyword=%E5%85%89%E7%94%B5%E5%B5%8C%E5%85%A5%E5%BC%8F&status=published',
+    )
+  })
+
+  it('uses reversible, bodyless match archive routes', async () => {
+    const requests: Array<{ url: string; method: string | undefined }> = []
+    globalThis.fetch = (async (input, init) => {
+      requests.push({ url: String(input), method: init?.method })
+      return responseEnvelope({
+        resource_type: 'match',
+        resource_id: 'match/01',
+        status: requests.length === 1 ? 'archived' : 'active',
+      })
+    }) as typeof fetch
+
+    await archiveMatch('match/01')
+    await unarchiveMatch('match/01')
+
+    assert.deepEqual(requests, [
+      { url: '/api/v1/matches/match%2F01/archive', method: 'POST' },
+      { url: '/api/v1/matches/match%2F01/unarchive', method: 'POST' },
+    ])
+  })
+
+  it('restores the latest development artifacts from workspace-scoped match routes', async () => {
+    const requests: string[] = []
+    globalThis.fetch = (async (input) => {
+      const url = String(input)
+      requests.push(url)
+      return responseEnvelope(
+        url.endsWith('/recommendation')
+          ? { recommendation_id: 'rec_latest', match_id: 'match/01' }
+          : { learning_path_id: 'path_latest', match_id: 'match/01' },
+      )
+    }) as typeof fetch
+
+    await getMatchRecommendation('match/01')
+    await getMatchLearningPath('match/01')
+
+    assert.deepEqual(requests, [
+      '/api/v1/matches/match%2F01/recommendation',
+      '/api/v1/matches/match%2F01/learning-path',
+    ])
   })
 })

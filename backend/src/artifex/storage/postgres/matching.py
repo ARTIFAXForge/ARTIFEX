@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -51,6 +51,7 @@ class RecommendationRow:
     match_id: str
     created_at: datetime
     items: list[RecommendationItem]
+    planning_metadata: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +63,7 @@ class LearningPathRow:
     weekly_hours: int
     created_at: datetime
     steps: list[LearningPathStep]
+    planning_metadata: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,11 +200,19 @@ class MatchingRepository:
         job_id: str | None = None,
         resume_id: str | None = None,
         status_filter: str | None = None,
+        archived: bool = False,
     ) -> MatchListResult:
         query = select(MatchResult).where(MatchResult.workspace_id == workspace_id)
         count_query = select(func.count(MatchResult.match_id)).where(
             MatchResult.workspace_id == workspace_id
         )
+        archive_filter = (
+            MatchResult.archived_at.is_not(None)
+            if archived
+            else MatchResult.archived_at.is_(None)
+        )
+        query = query.where(archive_filter)
+        count_query = count_query.where(archive_filter)
 
         if job_id is not None:
             query = query.where(MatchResult.target_job_id == job_id)
@@ -253,6 +263,34 @@ class MatchingRepository:
             match_id=recommendation.match_id,
             created_at=recommendation.created_at,
             items=list(recommendation.items),
+            planning_metadata=dict(recommendation.planning_metadata or {}),
+        )
+
+    async def get_latest_recommendation_by_match(
+        self, match_id: str, *, workspace_id: str
+    ) -> RecommendationRow | None:
+        query = (
+            select(Recommendation)
+            .where(
+                Recommendation.match_id == match_id,
+                Recommendation.workspace_id == workspace_id,
+            )
+            .options(selectinload(Recommendation.items))
+            .order_by(
+                Recommendation.created_at.desc(),
+                Recommendation.recommendation_id.desc(),
+            )
+            .limit(1)
+        )
+        recommendation = await self._session.scalar(query)
+        if recommendation is None:
+            return None
+        return RecommendationRow(
+            recommendation_id=recommendation.recommendation_id,
+            match_id=recommendation.match_id,
+            created_at=recommendation.created_at,
+            items=list(recommendation.items),
+            planning_metadata=dict(recommendation.planning_metadata or {}),
         )
 
     async def get_learning_path_by_id(
@@ -276,6 +314,36 @@ class MatchingRepository:
             weekly_hours=learning_path.weekly_hours,
             created_at=learning_path.created_at,
             steps=list(learning_path.steps),
+            planning_metadata=dict(learning_path.planning_metadata or {}),
+        )
+
+    async def get_latest_learning_path_by_match(
+        self, match_id: str, *, workspace_id: str
+    ) -> LearningPathRow | None:
+        query = (
+            select(LearningPath)
+            .where(
+                LearningPath.match_id == match_id,
+                LearningPath.workspace_id == workspace_id,
+            )
+            .options(selectinload(LearningPath.steps))
+            .order_by(
+                LearningPath.created_at.desc(), LearningPath.learning_path_id.desc()
+            )
+            .limit(1)
+        )
+        learning_path = await self._session.scalar(query)
+        if learning_path is None:
+            return None
+        return LearningPathRow(
+            learning_path_id=learning_path.learning_path_id,
+            match_id=learning_path.match_id,
+            requested_time_budget_weeks=learning_path.requested_time_budget_weeks,
+            total_weeks=learning_path.total_weeks,
+            weekly_hours=learning_path.weekly_hours,
+            created_at=learning_path.created_at,
+            steps=list(learning_path.steps),
+            planning_metadata=dict(learning_path.planning_metadata or {}),
         )
 
     async def list_learning_path_progress_events(
@@ -312,6 +380,7 @@ class MatchingRepository:
             )
             for row in rows
         ]
+
 
 __all__ = [
     "LearningPathRow",

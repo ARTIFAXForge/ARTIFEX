@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+from artifex.core.reasoning import ReasoningEffort
+from artifex.core.settings import LLMProfileSettings
 from artifex.extraction.candidate_evidence import (
     CandidateEvidenceProfile,
     ExperienceEpisodeDraft,
@@ -19,7 +21,6 @@ from artifex.extraction.candidate_evidence import (
 )
 from artifex.matching.evidence_engine import (
     EvidenceMatchingEngine,
-    EvidenceRequirementJudgments,
     RequirementAssessment,
     build_job_success_profile,
 )
@@ -144,6 +145,50 @@ def test_job_profile_uses_real_definition_responsibilities_and_scenarios() -> No
     }
 
 
+def test_job_profile_prioritizes_critical_skills_above_generic_competencies() -> None:
+    job = _job(skill_name="C++")
+    job.version.skills.append(
+        SimpleNamespace(
+            skill_id="skill_teamwork",
+            skill=SimpleNamespace(name="团队合作"),
+            requirement_type=RequirementType.REQUIRED.value,
+            evidences=[],
+            weight=Decimal("0.5"),
+            confidence=Decimal("1"),
+            job_version_skill_id="jvs_teamwork",
+        )
+    )
+
+    requirements = {
+        item.canonical_skill_name: item
+        for item in build_job_success_profile(job).requirements
+        if item.category is RequirementCategory.SKILL
+    }
+
+    assert requirements["C++"].priority == 1
+    assert requirements["团队合作"].priority == 5
+
+
+def test_critical_gaps_prioritize_technical_delivery_over_administrative_tasks() -> (
+    None
+):
+    report = _evaluate(
+        job=_job(
+            responsibilities=(
+                "交付异步任务处理平台",
+                "完善工作流自动化",
+                "整理和归档项目文档",
+            ),
+            skill_name="Celery",
+        ),
+        candidate=CandidateEvidenceProfile(),
+    )
+
+    assert report.critical_gaps.index("必需能力：Celery") < report.critical_gaps.index(
+        "整理和归档项目文档"
+    )
+
+
 def test_different_tools_with_shared_delivery_mechanism_are_transferable() -> None:
     text = (
         "独立设计并实现 PostgreSQL SKIP LOCKED Worker，负责租约续期、"
@@ -181,6 +226,68 @@ def test_actual_use_of_requested_technology_produces_direct_evidence() -> None:
     assert celery.verdict is RequirementVerdict.DIRECT
     assert celery.episode_ids
     assert celery.evidence_segment_ids == [_SEGMENT]
+
+
+@pytest.mark.parametrize("skill_name", ("C/C++", "C / C++"))
+def test_c_plus_plus_delivery_satisfies_c_or_c_plus_plus_requirement(
+    skill_name: str,
+) -> None:
+    text = "独立使用 C++ 和 Qt 实现仪器控制、串口通信及系统测试"
+    report = _evaluate(
+        job=_job(skill_name=skill_name),
+        candidate=_candidate(text, skill_names=("C++", "Qt")),
+        source_text=text,
+    )
+
+    requirement = next(
+        item
+        for item in report.assessments
+        if item.category is RequirementCategory.SKILL
+    )
+
+    assert requirement.verdict is RequirementVerdict.DIRECT
+    assert requirement.episode_ids
+    assert any("C++" in fact for fact in requirement.proven_facts)
+    assert f"必需能力：{skill_name}" not in report.critical_gaps
+
+
+@pytest.mark.parametrize("skill_name", ("CUDA C/C++", "CUDA C / C++"))
+def test_c_plus_plus_alone_does_not_satisfy_cuda_programming_requirement(
+    skill_name: str,
+) -> None:
+    text = "独立使用 C++ 和 Qt 实现仪器控制、串口通信及系统测试"
+    report = _evaluate(
+        job=_job(skill_name=skill_name),
+        candidate=_candidate(text, skill_names=("C++", "Qt")),
+        source_text=text,
+    )
+
+    requirement = next(
+        item
+        for item in report.assessments
+        if item.category is RequirementCategory.SKILL
+    )
+
+    assert requirement.verdict is not RequirementVerdict.DIRECT
+    assert f"必需能力：{skill_name}" in report.critical_gaps
+
+
+def test_actual_cuda_c_plus_plus_delivery_satisfies_qualified_requirement() -> None:
+    text = "独立使用 CUDA C++ 实现 GPU 图像重建与并行计算"
+    report = _evaluate(
+        job=_job(skill_name="CUDA C/C++"),
+        candidate=_candidate(text, skill_names=("CUDA C++",)),
+        source_text=text,
+    )
+
+    requirement = next(
+        item
+        for item in report.assessments
+        if item.category is RequirementCategory.SKILL
+    )
+
+    assert requirement.verdict is RequirementVerdict.DIRECT
+    assert any("CUDA C++" in fact for fact in requirement.proven_facts)
 
 
 def test_skill_list_without_delivery_evidence_remains_mention_only() -> None:
@@ -426,7 +533,7 @@ def test_capability_claim_from_another_episode_is_rejected() -> None:
         )
 
 
-def test_structured_llm_receives_redacted_evidence_and_complete_requirements() -> None:
+def test_structured_llm_reviews_only_ambiguous_redacted_evidence() -> None:
     text = "独立使用 Celery 实现异步任务，联系方式 13800138000，邮箱 test@example.com"
     candidate = _candidate(text, skill_names=("Celery",))
     captured: dict[str, object] = {}
@@ -443,27 +550,23 @@ def test_structured_llm_receives_redacted_evidence_and_complete_requirements() -
                     episode = episodes[0]
                     assessment = {
                         "requirement_id": requirement["requirement_id"],
-                        "category": requirement["category"],
-                        "necessity": requirement["necessity"],
-                        "statement": requirement["statement"],
                         "verdict": "direct",
                         "confidence": 0.9,
-                        "episode_ids": [episode["episode_id"]],
-                        "evidence_segment_ids": episode["evidence_segment_ids"][:1],
+                        "episode_id": episode["episode_id"],
+                        "evidence_segment_id": episode["evidence_segment_ids"][0],
+                        "proven_fact": "候选人在项目中实际实现任务恢复机制",
                     }
                 else:
                     assessment = {
                         "requirement_id": requirement["requirement_id"],
-                        "category": requirement["category"],
-                        "necessity": requirement["necessity"],
-                        "statement": requirement["statement"],
                         "verdict": "no_evidence",
                         "confidence": 1.0,
                     }
                 assessments.append(assessment)
             return SimpleNamespace(
-                output=EvidenceRequirementJudgments.model_validate(
-                    {"assessments": assessments}
+                output=kwargs["output_type"].model_validate(
+                    {"assessments": assessments},
+                    context=kwargs["validation_context"],
                 ),
                 model_name="structured-review-model",
             )
@@ -481,9 +584,76 @@ def test_structured_llm_receives_redacted_evidence_and_complete_requirements() -
     assert "test@example.com" not in prompt
     assert "联系方式已脱敏" in prompt
     assert "邮箱已脱敏" in prompt
+    rendered = json.loads(prompt.split("\n", maxsplit=1)[1])
+    submitted = rendered["requirements"]
+    assert rendered["evidence_catalog"]["episodes"]
+    assert all("technology_usage" not in item["episodes"][0] for item in submitted)
+    assert len(submitted) < len(report.job_profile.requirements)
+    assert all(
+        item["requirement"]["canonical_skill_name"] != "Celery" for item in submitted
+    )
     assert report.evaluator == "structured_llm"
     assert report.model_name == "structured-review-model"
     assert len(report.assessments) == len(report.job_profile.requirements)
+
+
+def test_evidence_free_requirements_do_not_trigger_model_requests() -> None:
+    runtime = MagicMock()
+    runtime.run = AsyncMock()
+
+    report = _evaluate(
+        job=_job(),
+        candidate=CandidateEvidenceProfile(),
+        engine=EvidenceMatchingEngine(runtime),
+    )
+
+    runtime.run.assert_not_awaited()
+    assert len(report.assessments) == len(report.job_profile.requirements)
+    assert report.recommendation is InterviewRecommendation.INSUFFICIENT_EVIDENCE
+
+
+@pytest.mark.parametrize(
+    ("configured_effort", "supported_efforts", "expected_effort"),
+    [
+        (
+            ReasoningEffort.MAX,
+            (ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX),
+            ReasoningEffort.LOW,
+        ),
+        (
+            ReasoningEffort.XHIGH,
+            (ReasoningEffort.LOW, ReasoningEffort.XHIGH),
+            ReasoningEffort.LOW,
+        ),
+        (
+            ReasoningEffort.HIGH,
+            (ReasoningEffort.LOW, ReasoningEffort.HIGH),
+            ReasoningEffort.HIGH,
+        ),
+        (ReasoningEffort.MAX, (ReasoningEffort.MAX,), ReasoningEffort.MAX),
+    ],
+)
+def test_matching_avoids_extreme_reasoning_when_low_is_supported(
+    configured_effort: ReasoningEffort,
+    supported_efforts: tuple[ReasoningEffort, ...],
+    expected_effort: ReasoningEffort,
+) -> None:
+    settings = LLMProfileSettings(
+        base_url="https://openrouter.ai/api/v1",
+        api_key="test-secret",
+        model="stealth/ox-alpha",
+        timeout_seconds=60,
+        max_retries=2,
+        temperature=0,
+        reasoning_effort=configured_effort,
+        supported_reasoning_efforts=supported_efforts,
+    )
+
+    engine = EvidenceMatchingEngine(MagicMock(), settings)
+
+    assert engine._model_settings["extra_body"]["reasoning"]["effort"] == (
+        expected_effort.value
+    )
 
 
 def test_canonical_skill_link_works_without_legacy_manual_mapping() -> None:

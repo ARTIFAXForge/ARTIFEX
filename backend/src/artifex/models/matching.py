@@ -138,6 +138,12 @@ class MatchResult(WorkspaceScoped, Base):
         Index("ix_match_results_resume", "resume_id"),
         Index("ix_match_results_status_created", "status", "created_at"),
         Index(
+            "ix_match_results_workspace_archived_created",
+            "workspace_id",
+            "archived_at",
+            "created_at",
+        ),
+        Index(
             "uq_match_results_agent_action",
             "workspace_id",
             "agent_action_id",
@@ -185,6 +191,9 @@ class MatchResult(WorkspaceScoped, Base):
     candidate_evidence_run_id: Mapped[str | None] = mapped_column(String(64))
     job_profile_run_id: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -214,6 +223,9 @@ class Recommendation(WorkspaceScoped, Base):
         String(64),
         ForeignKey("match_results.match_id", ondelete="CASCADE"),
         nullable=False,
+    )
+    planning_metadata: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -263,6 +275,9 @@ class RecommendationItem(WorkspaceScoped, Base):
     suggested_actions: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list
     )
+    planning_details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=0)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
@@ -300,6 +315,9 @@ class LearningPath(WorkspaceScoped, Base):
     )
     total_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
     weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    planning_metadata: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -347,6 +365,9 @@ class LearningPathStep(WorkspaceScoped, Base):
     weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     deliverable: Mapped[str] = mapped_column(Text, nullable=False)
     resources: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    planning_details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

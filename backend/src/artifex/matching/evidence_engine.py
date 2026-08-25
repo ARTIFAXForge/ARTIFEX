@@ -9,6 +9,7 @@ from hashlib import sha256
 import re
 from typing import Annotated, Any
 
+from loguru import logger
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -19,6 +20,7 @@ from pydantic import (
     model_validator,
 )
 
+from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction.candidate_evidence import (
     CandidateEvidenceProfile,
@@ -43,7 +45,7 @@ from artifex.models.matching_evidence import (
 from artifex.storage.postgres.jobs import JobDetailRow
 
 
-MATCHING_ALGORITHM_VERSION = "evidence-grounded/2.0.0"
+MATCHING_ALGORITHM_VERSION = "evidence-grounded/2.1.0"
 JOB_PROFILE_BUILDER_VERSION = "job-success-profile/1.0.0"
 
 RequirementId = Annotated[str, StringConstraints(pattern=r"^requirement_[a-f0-9]{24}$")]
@@ -62,6 +64,43 @@ _SUPPORTED_VERDICTS = {
 _EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
 _TOKEN_PATTERN = re.compile(r"[a-z][a-z0-9+#./-]*|[\u4e00-\u9fff]{2,}", re.I)
+_SKILL_ALTERNATIVE_PATTERN = re.compile(r"[/／、|,，;；]")
+_GENERIC_SKILL_TERMS = {
+    "开发",
+    "设计",
+    "软件",
+    "系统",
+    "能力",
+    "相关",
+    "应用",
+    "技术",
+    "工程",
+    "项目",
+    "经验",
+    "模块",
+    "实现",
+    "编写",
+    "基础",
+    "工作",
+    "计算",
+    "管理",
+    "方案",
+    "优化",
+    "实时",
+}
+_GENERAL_COMPETENCY_NAMES = {
+    "团队合作",
+    "团队协作",
+    "沟通能力",
+    "沟通表达",
+    "学习能力",
+    "执行力",
+    "责任心",
+    "统筹规划能力",
+    "组织协调能力",
+    "抗压能力",
+    "自驱力",
+}
 _HARD_GATE_PATTERN = re.compile(r"必须(?:持有|具备).{0,20}(?:证书|资质|执照|资格)")
 _MECHANISMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
@@ -226,6 +265,83 @@ class EvidenceRequirementJudgments(_StrictModel):
         return self
 
 
+class _CompactRequirementJudgment(_StrictModel):
+    """Small model-only output expanded into the stable public evidence contract."""
+
+    requirement_id: RequirementId
+    verdict: RequirementVerdict
+    confidence: Annotated[float, Field(ge=0, le=1)]
+    episode_id: EpisodeId | None = None
+    evidence_segment_id: SegmentId | None = None
+    proven_fact: BoundedStatement | None = None
+    transfer_reason: BoundedStatement | None = None
+    unknown: BoundedStatement | None = None
+    interview_question: BoundedStatement | None = None
+
+    @model_validator(mode="after")
+    def validate_evidence(self, info: ValidationInfo) -> _CompactRequirementJudgment:
+        if self.verdict in _SUPPORTED_VERDICTS and (
+            self.episode_id is None
+            or self.evidence_segment_id is None
+            or self.proven_fact is None
+        ):
+            raise ValueError("已支持结论必须包含实际经历、证据片段和已证明事实")
+        if (
+            self.verdict
+            in {RequirementVerdict.EQUIVALENT, RequirementVerdict.TRANSFERABLE}
+            and self.transfer_reason is None
+        ):
+            raise ValueError("等价或可迁移结论必须说明来源机制和目标差异")
+        if self.verdict is RequirementVerdict.CONTRADICTED and (
+            self.episode_id is None
+            or self.evidence_segment_id is None
+            or self.proven_fact is None
+        ):
+            raise ValueError("明确不符合必须提供实际经历、原文反证和事实")
+        if self.verdict is RequirementVerdict.NO_EVIDENCE and (
+            self.episode_id is not None
+            or self.evidence_segment_id is not None
+            or self.proven_fact is not None
+        ):
+            raise ValueError("无证据结论不能同时引用经历或声称事实")
+        if (self.episode_id is None) != (self.evidence_segment_id is None):
+            raise ValueError("经历和证据片段必须成对引用")
+
+        context = info.context if isinstance(info.context, dict) else {}
+        allowed_by_requirement = context.get("requirement_evidence")
+        if not isinstance(allowed_by_requirement, Mapping):
+            return self
+        allowed = allowed_by_requirement.get(self.requirement_id)
+        if not isinstance(allowed, Mapping):
+            raise ValueError("裁决引用了不存在的岗位要求")
+        if self.episode_id is not None:
+            if self.episode_id not in allowed.get("episode_ids", []):
+                raise ValueError("裁决引用了本项召回之外的经历")
+            episode_segments = allowed.get("segments_by_episode", {}).get(
+                self.episode_id, []
+            )
+            if self.evidence_segment_id not in episode_segments:
+                raise ValueError("证据片段必须属于被引用的候选经历")
+        return self
+
+
+class _CompactRequirementJudgments(_StrictModel):
+    assessments: list[_CompactRequirementJudgment]
+
+    @model_validator(mode="after")
+    def require_complete_coverage(
+        self, info: ValidationInfo
+    ) -> _CompactRequirementJudgments:
+        actual = [item.requirement_id for item in self.assessments]
+        if len(actual) != len(set(actual)):
+            raise ValueError("同一岗位要求不能重复裁决")
+        context = info.context if isinstance(info.context, dict) else {}
+        expected = context.get("requirement_ids")
+        if expected is not None and set(actual) != set(expected):
+            raise ValueError("AI 必须逐项覆盖提交给模型的岗位要求")
+        return self
+
+
 class EvidenceMatchReport(_StrictModel):
     algorithm_version: str = MATCHING_ALGORITHM_VERSION
     prompt_version: str | None = None
@@ -288,6 +404,22 @@ def _redact_structure(value: Any) -> Any:
 
 def _safe_relationship(value: object) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _skill_requirement_priority(
+    *, skill_name: str, weight: float, required: bool
+) -> int:
+    """Keep role-critical capabilities above generic workplace descriptors."""
+
+    if skill_name.strip() in _GENERAL_COMPETENCY_NAMES:
+        return 5
+    if required:
+        if weight >= 0.85:
+            return 1
+        if weight >= 0.65:
+            return 2
+        return 3
+    return 3 if weight >= 0.75 else 4
 
 
 def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
@@ -399,7 +531,11 @@ def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
                 else RequirementNecessity.PREFERRED
             ),
             statement=f"{'必需' if is_required else '优先'}能力：{skill_name}",
-            priority=2 if is_required else 4,
+            priority=_skill_requirement_priority(
+                skill_name=skill_name,
+                weight=float(getattr(item, "weight", 1.0)),
+                required=is_required,
+            ),
             skill_id=str(item.skill_id),
             skill_name=skill_name,
             job_evidence_ids=evidence_ids,
@@ -440,6 +576,21 @@ def _tokens(value: str) -> set[str]:
     return tokens
 
 
+def _technology_matches(candidate_technology: str, required_technology: str) -> bool:
+    candidate = re.sub(r"\s+", "", candidate_technology).casefold()
+    required = re.sub(
+        r"\s*([/／、|,，;；])\s*", r"\1", required_technology.strip()
+    ).casefold()
+    if candidate == re.sub(r"\s+", "", required):
+        return True
+    terms = re.split(r"\s+", required)
+    alternatives = _SKILL_ALTERNATIVE_PATTERN.split(terms[-1])
+    if len(alternatives) == 1:
+        return False
+    qualifier = "".join(terms[:-1])
+    return candidate in {f"{qualifier}{alternative}" for alternative in alternatives}
+
+
 def _episode_relevance(
     requirement: JobMatchRequirementDraft,
     episode: ExperienceEpisode,
@@ -450,11 +601,17 @@ def _episode_relevance(
     exact_skill = bool(
         requirement.canonical_skill_name
         and any(
-            item.technology.casefold() == requirement.canonical_skill_name.casefold()
+            _technology_matches(item.technology, requirement.canonical_skill_name)
             for item in episode.technology_usage
         )
     )
-    return overlap + shared_mechanisms * 5 + (10 if exact_skill else 0)
+    quantified_delivery = min(len(episode.scale_facts), 3) if exact_skill else 0
+    return (
+        overlap
+        + shared_mechanisms * 5
+        + (10 if exact_skill else 0)
+        + quantified_delivery
+    )
 
 
 def _retrieve_requirement_evidence(
@@ -469,15 +626,27 @@ def _retrieve_requirement_evidence(
         ),
         key=lambda item: (-item[0], item[1].episode_id),
     )
-    selected = [episode for score, episode in ranked if score > 0][:3]
+    maximum_episodes = 1 if requirement.category is RequirementCategory.SKILL else 2
+    selected = [episode for score, episode in ranked if score > 0][:maximum_episodes]
     if not selected and requirement.category is RequirementCategory.MISSION:
         selected = [episode for _, episode in ranked[:2]]
     episode_ids = {episode.episode_id for episode in selected}
-    claims = [
-        claim
-        for claim in candidate_profile.capability_claims
-        if claim.episode_id in episode_ids
-    ][:12]
+    requirement_terms = _tokens(requirement.statement)
+    claims = []
+    for episode in selected:
+        candidates = [
+            claim
+            for claim in candidate_profile.capability_claims
+            if claim.episode_id == episode.episode_id
+        ]
+        candidates.sort(
+            key=lambda claim: (
+                -len(requirement_terms & _tokens(claim.capability)),
+                -claim.depth,
+                claim.claim_id,
+            )
+        )
+        claims.extend(candidates[:1])
     evidence_ids = {
         evidence_id
         for episode in selected
@@ -485,16 +654,12 @@ def _retrieve_requirement_evidence(
     }
     payload = {
         "requirement": requirement.model_dump(mode="json"),
-        "episodes": [
-            _redact_structure(episode.model_dump(mode="json")) for episode in selected
-        ],
-        "capability_claims": [
-            _redact_structure(claim.model_dump(mode="json")) for claim in claims
-        ],
+        "episodes": [_compact_episode(requirement, episode) for episode in selected],
+        "capability_claims": [_compact_claim(claim) for claim in claims],
         "source_segments": [
             {
                 "segment_id": segment_id,
-                "text": _redact(source_segments.get(segment_id, ""))[:800],
+                "text": _redact(source_segments.get(segment_id, ""))[:280],
             }
             for segment_id in sorted(evidence_ids)
         ],
@@ -517,6 +682,162 @@ def _retrieve_requirement_evidence(
         },
     }
     return payload, allowed
+
+
+def _compact_episode(
+    requirement: JobMatchRequirementDraft, episode: ExperienceEpisode
+) -> dict[str, Any]:
+    """Keep auditable evidence while bounding repeated per-requirement context."""
+
+    terms = _tokens(requirement.statement)
+    ranked_actions = sorted(
+        enumerate(episode.actions),
+        key=lambda pair: (
+            -len(terms & _tokens(pair[1])),
+            -bool(re.search(r"\d", pair[1])),
+            pair[0],
+        ),
+    )
+    action_indexes = sorted(index for index, _ in ranked_actions[:4])
+    expected = requirement.canonical_skill_name
+    technologies = list(episode.technology_usage)
+    technologies.sort(
+        key=lambda item: (
+            not bool(expected and _technology_matches(item.technology, expected))
+        )
+    )
+    payload = {
+        "episode_id": episode.episode_id,
+        "episode_type": episode.episode_type.value,
+        "title": episode.title,
+        "ownership": episode.ownership.value,
+        "evidence_segment_ids": list(episode.evidence_segment_ids),
+        "actions": [episode.actions[index][:160] for index in action_indexes],
+        "objects": [item[:100] for item in episode.objects[:3]],
+        "contexts": [item[:100] for item in episode.contexts[:2]],
+        "technology_usage": [
+            {
+                "technology": item.technology,
+                "usage_mode": item.usage_mode.value,
+                "evidence_segment_ids": list(item.evidence_segment_ids),
+                **(
+                    {"usage_action": item.usage_action[:120]}
+                    if item.usage_action
+                    else {}
+                ),
+            }
+            for item in technologies[:4]
+        ],
+        "outcomes": [
+            {
+                "statement": item.statement[:140],
+                "evidence_segment_ids": list(item.evidence_segment_ids),
+            }
+            for item in episode.outcomes[:2]
+        ],
+        "scale_facts": [
+            {
+                "statement": item.statement[:140],
+                "evidence_segment_ids": list(item.evidence_segment_ids),
+            }
+            for item in episode.scale_facts[:2]
+        ],
+        "unknowns": [item[:120] for item in episode.unknowns[:2]],
+    }
+    if episode.candidate_role_summary:
+        payload["candidate_role_summary"] = episode.candidate_role_summary[:160]
+    return _redact_structure(payload)
+
+
+def _compact_claim(claim: Any) -> dict[str, Any]:
+    return _redact_structure(
+        {
+            "claim_id": claim.claim_id,
+            "episode_id": claim.episode_id,
+            "capability": claim.capability,
+            "actions": [item[:100] for item in claim.actions[:2]],
+            "ownership": claim.ownership.value,
+            "depth": claim.depth,
+            "inference_state": claim.inference_state.value,
+            "evidence_segment_ids": list(claim.evidence_segment_ids),
+        }
+    )
+
+
+def _review_prompt_payload(
+    job_profile: JobSuccessProfile, retrieval: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Reference shared evidence once instead of copying it into every judgment."""
+
+    episodes: dict[str, dict[str, Any]] = {}
+    claims: dict[str, dict[str, Any]] = {}
+    segments: dict[str, dict[str, Any]] = {}
+    requirements: list[dict[str, Any]] = []
+
+    for item in retrieval:
+        episode_refs = []
+        for episode in item["episodes"]:
+            episode_id = episode["episode_id"]
+            existing = episodes.get(episode_id)
+            if existing is None:
+                episodes[episode_id] = dict(episode)
+            else:
+                for key in ("actions", "objects", "contexts", "unknowns"):
+                    existing[key] = list(
+                        dict.fromkeys([*existing.get(key, []), *episode.get(key, [])])
+                    )[:10]
+                technology_by_name = {
+                    value["technology"]: value
+                    for value in existing.get("technology_usage", [])
+                }
+                technology_by_name.update(
+                    {
+                        value["technology"]: value
+                        for value in episode.get("technology_usage", [])
+                    }
+                )
+                existing["technology_usage"] = list(technology_by_name.values())[:8]
+            episode_refs.append(
+                {
+                    "episode_id": episode_id,
+                    "evidence_segment_ids": episode["evidence_segment_ids"],
+                }
+            )
+
+        claim_refs = []
+        for claim in item["capability_claims"]:
+            claims[claim["claim_id"]] = claim
+            claim_refs.append(
+                {
+                    "claim_id": claim["claim_id"],
+                    "episode_id": claim["episode_id"],
+                }
+            )
+
+        segment_refs = []
+        for segment in item["source_segments"]:
+            segments[segment["segment_id"]] = segment
+            segment_refs.append({"segment_id": segment["segment_id"]})
+
+        requirements.append(
+            {
+                "requirement": item["requirement"],
+                "episodes": episode_refs,
+                "capability_claims": claim_refs,
+                "source_segments": segment_refs,
+            }
+        )
+
+    return {
+        "job_title": job_profile.job_title,
+        "job_mission": job_profile.mission,
+        "evidence_catalog": {
+            "episodes": list(episodes.values()),
+            "capability_claims": list(claims.values()),
+            "source_segments": list(segments.values()),
+        },
+        "requirements": requirements,
+    }
 
 
 def _fallback_assessment(
@@ -570,8 +891,9 @@ def _fallback_assessment(
             if isinstance(item, Mapping)
             and isinstance(item.get("technology"), str)
             and requirement.canonical_skill_name
-            and item["technology"].casefold()
-            == requirement.canonical_skill_name.casefold()
+            and _technology_matches(
+                item["technology"], requirement.canonical_skill_name
+            )
         ),
         None,
     )
@@ -589,6 +911,38 @@ def _fallback_assessment(
         ]
     )
     common_mechanisms = set(requirement.mechanisms) & set(_mechanisms(episode_text))
+    meaningful_overlap = (
+        _tokens(requirement.canonical_skill_name or "") & _tokens(episode_text)
+    ).difference(_GENERIC_SKILL_TERMS)
+    if (
+        requirement.category is RequirementCategory.SKILL
+        and exact_usage is None
+        and not common_mechanisms
+        and not meaningful_overlap
+    ):
+        mentioned = isinstance(skill, Mapping)
+        return RequirementAssessment(
+            requirement_id=requirement.requirement_id,
+            category=requirement.category,
+            necessity=requirement.necessity,
+            statement=requirement.statement,
+            verdict=(
+                RequirementVerdict.MENTION_ONLY
+                if mentioned
+                else RequirementVerdict.NO_EVIDENCE
+            ),
+            confidence=0.85 if mentioned else 0.95,
+            proven_facts=(
+                [f"技能列表提及 {requirement.canonical_skill_name}"]
+                if mentioned
+                else []
+            ),
+            unknowns=["现有项目和科研材料没有证明目标工具或场景的实际使用"],
+            missing_aspects=[requirement.statement],
+            interview_questions=[
+                f"是否实际使用过 {requirement.canonical_skill_name}？请说明具体项目。"
+            ],
+        )
     usage_mode = (
         exact_usage.get("usage_mode") if isinstance(exact_usage, Mapping) else None
     )
@@ -631,11 +985,18 @@ def _fallback_assessment(
         if verdict in _SUPPORTED_VERDICTS
         else []
     )
-    facts = (
-        [f"在{episode.get('title', '实际经历')}中完成：{actions[0]}"]
-        if actions
-        else [f"材料仅提及{requirement.canonical_skill_name or requirement.statement}"]
-    )
+    if direct and isinstance(exact_usage, Mapping):
+        technology = exact_usage.get("technology", requirement.canonical_skill_name)
+        action = exact_usage.get("usage_action") or actions[0]
+        facts = [
+            f"在{episode.get('title', '实际经历')}中实际使用 {technology}：{action}"
+        ]
+    elif actions:
+        facts = [f"在{episode.get('title', '实际经历')}中完成：{actions[0]}"]
+    else:
+        facts = [
+            f"材料仅提及{requirement.canonical_skill_name or requirement.statement}"
+        ]
     transfer_reason = (
         f"经历体现了{'、'.join(sorted(common_mechanisms))}机制，"
         f"可迁移至目标要求，但目标技术或场景尚需面试确认"
@@ -748,6 +1109,41 @@ def evidence_coverage(assessments: list[RequirementAssessment]) -> float:
     return len(verified) / len(assessments)
 
 
+def _expand_compact_judgment(
+    judgment: _CompactRequirementJudgment,
+    requirement: JobMatchRequirementDraft,
+    *,
+    context: Mapping[str, Any],
+) -> RequirementAssessment:
+    supported = judgment.verdict in _SUPPORTED_VERDICTS
+    facts = [judgment.proven_fact] if judgment.proven_fact else []
+    unknowns = [judgment.unknown] if judgment.unknown else []
+    return RequirementAssessment.model_validate(
+        {
+            "requirement_id": judgment.requirement_id,
+            "category": requirement.category,
+            "necessity": requirement.necessity,
+            "statement": requirement.statement,
+            "verdict": judgment.verdict,
+            "confidence": judgment.confidence,
+            "episode_ids": [judgment.episode_id] if judgment.episode_id else [],
+            "evidence_segment_ids": (
+                [judgment.evidence_segment_id] if judgment.evidence_segment_id else []
+            ),
+            "proven_facts": facts,
+            "transfer_reason": judgment.transfer_reason,
+            "unknowns": unknowns,
+            "missing_aspects": [] if supported else [requirement.statement],
+            "interview_questions": (
+                [judgment.interview_question] if judgment.interview_question else []
+            ),
+            "advocate_findings": facts,
+            "skeptic_concerns": unknowns,
+        },
+        context=context,
+    )
+
+
 class EvidenceMatchingEngine:
     """Use structured AI in production and a conservative offline evidence fallback."""
 
@@ -762,7 +1158,21 @@ class EvidenceMatchingEngine:
         self._timeout_seconds = 60.0
         if runtime is not None and settings is not None:
             profile = resolve_llm_profile(settings, "skill_pair_review")
-            self._model_settings = build_llm_model_settings(profile)
+            if (
+                profile.reasoning_effort in {ReasoningEffort.XHIGH, ReasoningEffort.MAX}
+                and profile.supported_reasoning_efforts is not None
+                and ReasoningEffort.LOW in profile.supported_reasoning_efforts
+            ):
+                self._model_settings = build_llm_model_settings(
+                    profile, reasoning_effort=ReasoningEffort.LOW
+                )
+                logger.info(
+                    "Evidence matching uses low reasoning instead of {} "
+                    "for interactive review",
+                    profile.reasoning_effort.value,
+                )
+            else:
+                self._model_settings = build_llm_model_settings(profile)
             self._retries = profile.max_retries
             self._timeout_seconds = profile.timeout_seconds * max(
                 profile.max_retries + 1, 1
@@ -778,36 +1188,87 @@ class EvidenceMatchingEngine:
     ) -> EvidenceMatchReport:
         retrieval: list[dict[str, Any]] = []
         allowed_by_requirement: dict[str, dict[str, Any]] = {}
+        deterministic_assessments: dict[str, RequirementAssessment] = {}
+        ai_retrieval: list[dict[str, Any]] = []
         for requirement in job_profile.requirements:
             payload, allowed = _retrieve_requirement_evidence(
                 requirement, candidate_profile, source_segments
             )
             retrieval.append(payload)
             allowed_by_requirement[requirement.requirement_id] = allowed
+            deterministic = _fallback_assessment(requirement, payload, skill_map)
+            if not payload["episodes"] or (
+                requirement.category is RequirementCategory.SKILL
+                and (
+                    deterministic.verdict
+                    in {
+                        RequirementVerdict.DIRECT,
+                        RequirementVerdict.MENTION_ONLY,
+                        RequirementVerdict.NO_EVIDENCE,
+                    }
+                    or requirement.canonical_skill_name in _GENERAL_COMPETENCY_NAMES
+                )
+            ):
+                deterministic_assessments[requirement.requirement_id] = deterministic
+            else:
+                ai_retrieval.append(payload)
         context = {
             "requirement_ids": {
                 requirement.requirement_id for requirement in job_profile.requirements
             },
             "requirement_evidence": allowed_by_requirement,
         }
-        if self._runtime is not None and job_profile.requirements:
+        if self._runtime is not None and ai_retrieval:
+            ai_context = {
+                "requirement_ids": {
+                    item["requirement"]["requirement_id"] for item in ai_retrieval
+                },
+                "requirement_evidence": allowed_by_requirement,
+            }
+            logger.info(
+                "Evidence matching review: job={} requirements={} ai={} deterministic={}",
+                job_profile.job_id,
+                len(job_profile.requirements),
+                len(ai_retrieval),
+                len(deterministic_assessments),
+            )
             async with asyncio.timeout(self._timeout_seconds):
                 output = await self._runtime.run(
-                    output_type=EvidenceRequirementJudgments,
+                    output_type=_CompactRequirementJudgments,
                     instructions=EVIDENCE_MATCHING_INSTRUCTIONS,
                     prompt=render_evidence_matching_prompt(
-                        {
-                            "job_title": job_profile.job_title,
-                            "job_mission": job_profile.mission,
-                            "requirements": retrieval,
-                        }
+                        _review_prompt_payload(job_profile, ai_retrieval)
                     ),
-                    validation_context=context,
+                    validation_context=ai_context,
                     retries=self._retries,
                     model_settings=self._model_settings,
                 )
+            compact_judgments = _CompactRequirementJudgments.model_validate(
+                output.output.model_dump(mode="json"), context=ai_context
+            )
+            requirements_by_id = {
+                item.requirement_id: item for item in job_profile.requirements
+            }
+            ai_judgments = [
+                _expand_compact_judgment(
+                    judgment,
+                    requirements_by_id[judgment.requirement_id],
+                    context=ai_context,
+                )
+                for judgment in compact_judgments.assessments
+            ]
+            combined = {
+                **deterministic_assessments,
+                **{item.requirement_id: item for item in ai_judgments},
+            }
             judgments = EvidenceRequirementJudgments.model_validate(
-                output.output.model_dump(mode="json"), context=context
+                {
+                    "assessments": [
+                        combined[item.requirement_id].model_dump(mode="json")
+                        for item in job_profile.requirements
+                    ]
+                },
+                context=context,
             )
             evaluator = "structured_llm"
             model_name = output.model_name
@@ -830,6 +1291,27 @@ class EvidenceMatchingEngine:
             model_name = None
             prompt_version = None
         recommendation, eligibility, reasons = _recommendation(judgments.assessments)
+        requirements_by_id = {
+            requirement.requirement_id: requirement
+            for requirement in job_profile.requirements
+        }
+        category_order = {
+            RequirementCategory.ELIGIBILITY: 0,
+            RequirementCategory.RESPONSIBILITY: 1,
+            RequirementCategory.MISSION: 2,
+            RequirementCategory.SCENARIO: 3,
+            RequirementCategory.SKILL: 4,
+            RequirementCategory.CAPABILITY: 5,
+        }
+        decision_assessments = sorted(
+            judgments.assessments,
+            key=lambda assessment: (
+                assessment.necessity is not RequirementNecessity.HARD_GATE,
+                requirements_by_id[assessment.requirement_id].priority,
+                category_order[assessment.category],
+                assessment.statement,
+            ),
+        )
         episode_strength: dict[str, int] = defaultdict(int)
         for item in judgments.assessments:
             if item.verdict in _SUPPORTED_VERDICTS:
@@ -837,7 +1319,7 @@ class EvidenceMatchingEngine:
                     episode_strength[episode_id] += 1
         critical = [
             item.statement
-            for item in judgments.assessments
+            for item in decision_assessments
             if item.necessity
             in {
                 RequirementNecessity.HARD_GATE,
@@ -860,12 +1342,12 @@ class EvidenceMatchingEngine:
             )[:5],
             critical_gaps=_deduplicate(critical),
             unknowns=_deduplicate(
-                [unknown for item in judgments.assessments for unknown in item.unknowns]
+                [unknown for item in decision_assessments for unknown in item.unknowns]
             ),
             interview_questions=_deduplicate(
                 [
                     question
-                    for item in judgments.assessments
+                    for item in decision_assessments
                     for question in item.interview_questions
                 ]
             ),

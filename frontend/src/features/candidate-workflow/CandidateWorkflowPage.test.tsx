@@ -1,11 +1,23 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { getJob, getMatch, getMatches } from './api.ts'
+import { ApiRequestError } from '../../api/client.ts'
+import {
+  archiveMatch,
+  createRecommendation,
+  createMatch,
+  getJob,
+  getMatchLearningPath,
+  getMatchRecommendation,
+  getMatch,
+  getMatches,
+  getPublishedJobs,
+} from './api.ts'
 import { CandidateWorkflowPage } from './CandidateWorkflowPage.tsx'
-import type { MatchDetail } from './types.ts'
+import type { LearningPath, MatchDetail, Recommendation } from './types.ts'
 
 vi.mock('./api.ts', () => ({
+  archiveMatch: vi.fn(),
   archiveResume: vi.fn(),
   createLearningPath: vi.fn(),
   createMatch: vi.fn(),
@@ -22,10 +34,108 @@ vi.mock('./api.ts', () => ({
   getResume: vi.fn(),
   getResumes: vi.fn(),
   parseResume: vi.fn(),
+  unarchiveMatch: vi.fn(),
   unarchiveResume: vi.fn(),
 }))
 
+function makeGrowthMatch(): MatchDetail {
+  return {
+    match_id: 'match_growth',
+    target_job_id: 'job_optical',
+    resume_id: null,
+    candidate_name: null,
+    overall_score: 0.6181,
+    match_level: 'fair',
+    dimension_scores: {
+      required_skills: 0.12,
+      preferred_skills: 0.3,
+      project_experience: 0.8,
+      domain_experience: 0.2,
+    },
+    matched_skills: [],
+    missing_skills: [],
+    advantage_skills: [],
+    status: 'succeeded',
+    error_message: null,
+    created_at: '2026-08-25T00:00:00Z',
+    updated_at: '2026-08-25T00:00:00Z',
+  }
+}
+
+function mockGrowthMatch(): void {
+  vi.mocked(getMatches).mockResolvedValue({
+    items: [],
+    page: 1,
+    page_size: 20,
+    total: 0,
+    has_next: false,
+  })
+  vi.mocked(getMatch).mockResolvedValue(makeGrowthMatch())
+  vi.mocked(getJob).mockResolvedValue({
+    job_id: 'job_optical',
+    job_name: '光电嵌入式工程师',
+    job_number: 'JOB-001',
+    version: 1,
+  } as Awaited<ReturnType<typeof getJob>>)
+}
+
+function growthRecommendation(): Recommendation {
+  return {
+    recommendation_id: 'rec_growth',
+    match_id: 'match_growth',
+    target_job_id: 'job_optical',
+    target_job_title: '光电嵌入式工程师',
+    overall_score: 0.6181,
+    summary: '用现有光学项目补齐驱动板实操与岗位交付',
+    positioning_summary: '已有 C++ 通信项目，ARM 外设驱动仍需通过作品证明。',
+    strengths: ['在光学测试系统中完成 80 项系统测试'],
+    risk_flags: ['没有 ARM 芯片驱动的实际交付证据'],
+    interview_focus: ['如何把串口通信经验迁移到 ARM 驱动板？'],
+    generator: 'structured_llm',
+    model_name: 'stealth/ox-alpha',
+    generation_warning: null,
+    created_at: '2026-08-25T00:00:00Z',
+    items: [{
+      item_id: 'item_growth',
+      skill_id: 'skill_arm',
+      title: '完成 ARM UART 驱动和上位机联调',
+      priority: 'high',
+      reason: '岗位要求驱动开发，现有材料只证明上位机通信。',
+      evidence_ids: ['seg_0123456789abcdef'],
+      suggested_actions: ['实现 UART 收发与超时恢复'],
+      dimension: 'hands_on_delivery',
+      current_state: '已有 C++ 仪器通信项目',
+      target_state: '完成驱动板到上位机的通信闭环',
+      success_criteria: ['现场演示数据收发及断线恢复'],
+      estimated_hours: 18,
+      related_requirement_ids: ['requirement_0123456789abcdef01234567'],
+    }],
+  }
+}
+
 describe('CandidateWorkflowPage evidence-grounded matching', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('does not request analysis data when the current role cannot run matches', async () => {
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    expect(await screen.findByText('没有人岗匹配权限')).toBeVisible()
+    expect(getMatches).not.toHaveBeenCalled()
+    expect(getMatch).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '新建匹配' })).toBeDisabled()
+  })
+
   it('shows responsibility evidence, transfer reasoning and interview questions', async () => {
     const requirementId = 'requirement_0123456789abcdef01234567'
     const match: MatchDetail = {
@@ -120,7 +230,7 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
       version: 1,
     } as Awaited<ReturnType<typeof getJob>>)
 
-    render(
+    const { container } = render(
       <CandidateWorkflowPage
         surface="matching"
         initialMatchId="match_evidence"
@@ -134,13 +244,317 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     )
 
     expect(await screen.findByText('建议带着具体问题复核')).toBeVisible()
-    expect(screen.getByText('核心职责')).toBeVisible()
-    expect(screen.getByText('可迁移')).toBeVisible()
-    expect(screen.getByText(/可靠异步任务处理机制可迁移到 Celery/)).toBeVisible()
-    expect(screen.getByText('seg_0123456789abcdef')).toBeVisible()
+    expect(screen.getAllByText('核心职责')[0]).toBeVisible()
+    expect(screen.getAllByText('可迁移')[0]).toBeVisible()
+    expect(screen.getAllByText(/可靠异步任务处理机制可迁移到 Celery/)[0]).toBeVisible()
+    expect(screen.getByText('seg_0123456789abcdef')).not.toBeVisible()
     expect(
       screen.getByText('如何将 PostgreSQL Worker 重试机制迁移到 Celery？'),
     ).toBeVisible()
-    expect(screen.getByText('硬性条件待核实')).toBeVisible()
+    expect(screen.getByText(/硬性条件待核实/)).toBeVisible()
+    expect(screen.getByText('50%')).toBeVisible()
+    expect(screen.queryByText('0.50')).not.toBeInTheDocument()
+    expect(container.querySelector('.cw-workbench')).toBeNull()
+    expect(screen.queryByRole('complementary', { name: '详情检查器' })).not.toBeInTheDocument()
+  })
+
+  it('explains operational failures without pretending they are a zero-percent match', async () => {
+    const failed: MatchDetail = {
+      match_id: 'match_failed',
+      target_job_id: 'job_optical',
+      resume_id: null,
+      candidate_name: null,
+      overall_score: 0,
+      match_level: 'poor',
+      dimension_scores: {
+        required_skills: 0,
+        preferred_skills: 0,
+        project_experience: 0,
+        domain_experience: 0,
+      },
+      matched_skills: [],
+      missing_skills: [],
+      advantage_skills: [],
+      status: 'failed',
+      error_message: '模型服务暂时限流（HTTP 429），请稍后重新发起匹配',
+      created_at: '2026-08-25T00:00:00Z',
+      updated_at: '2026-08-25T00:00:00Z',
+    }
+    vi.mocked(getMatches).mockResolvedValue({
+      items: [],
+      page: 1,
+      page_size: 30,
+      total: 0,
+      has_next: false,
+    })
+    vi.mocked(getMatch).mockResolvedValue(failed)
+    vi.mocked(getJob).mockResolvedValue({
+      job_id: 'job_optical',
+      job_name: '光电嵌入式工程师',
+    } as Awaited<ReturnType<typeof getJob>>)
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialMatchId="match_failed"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 429')
+    expect(screen.getByText(/不代表候选人不符合岗位/)).toBeVisible()
+    expect(screen.queryByText('0%')).not.toBeInTheDocument()
+    expect(screen.queryByText('面试判断')).not.toBeInTheDocument()
+  })
+
+  it('archives a completed analysis from the single-flow history', async () => {
+    vi.mocked(getMatches).mockResolvedValue({
+      items: [{
+        match_id: 'match_archive',
+        target_job_id: 'job_optical',
+        target_job_title: '光电嵌入式工程师',
+        resume_id: null,
+        candidate_name: null,
+        overall_score: 0.72,
+        match_level: 'good',
+        status: 'succeeded',
+        created_at: '2026-08-25T00:00:00Z',
+      }],
+      page: 1,
+      page_size: 30,
+      total: 1,
+      has_next: false,
+    })
+    vi.mocked(archiveMatch).mockResolvedValue({
+      resource_type: 'match',
+      resource_id: 'match_archive',
+      status: 'archived',
+    })
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    const archive = await screen.findByRole('button', { name: '归档光电嵌入式工程师' })
+    expect(screen.getByText('72%')).toBeVisible()
+    fireEvent.click(archive)
+
+    await waitFor(() => {
+      expect(archiveMatch).toHaveBeenCalledWith('match_archive')
+      expect(getMatches).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('opens the durable failed record when the matching model is rate-limited', async () => {
+    const onMatchSelected = vi.fn()
+    vi.mocked(getMatches).mockResolvedValue({
+      items: [],
+      page: 1,
+      page_size: 20,
+      total: 0,
+      has_next: false,
+    })
+    vi.mocked(getPublishedJobs).mockResolvedValue({
+      items: [{
+        job_id: 'job_optical',
+        job_name: '光电软件工程师',
+        job_number: 'JOB-001',
+        level: 'senior',
+      }],
+      page: 1,
+      page_size: 100,
+      total: 1,
+      has_next: false,
+    } as Awaited<ReturnType<typeof getPublishedJobs>>)
+    vi.mocked(getJob).mockResolvedValue({
+      job_id: 'job_optical',
+      job_name: '光电软件工程师',
+      job_number: 'JOB-001',
+      version: 1,
+      required_skills: [],
+      preferred_skills: [],
+    } as Awaited<ReturnType<typeof getJob>>)
+    vi.mocked(createMatch).mockRejectedValue(
+      new ApiRequestError(
+        503,
+        'MATCH_MODEL_RATE_LIMITED',
+        '模型服务暂时限流（HTTP 429），请稍后重新发起匹配',
+        [{ field: 'match_id', reason: 'match_failed' }],
+        15,
+      ),
+    )
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialNewAnalysis
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={onMatchSelected}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /光电软件工程师/ }))
+    fireEvent.change(await screen.findByRole('textbox', { name: '候选技能' }), {
+      target: { value: 'C++' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建匹配' }))
+
+    await waitFor(() => {
+      expect(onMatchSelected).toHaveBeenCalledWith('match_failed')
+    })
+  })
+
+  it('shows multidimensional development advice with evidence, actions and acceptance criteria', async () => {
+    mockGrowthMatch()
+    vi.mocked(getMatchRecommendation).mockResolvedValue(growthRecommendation())
+
+    const { container } = render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialMatchId="match_growth"
+        initialDevelopmentView="recommendations"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    expect(await screen.findByText('完成 ARM UART 驱动和上位机联调')).toBeVisible()
+    expect(screen.getByText('项目交付')).toBeVisible()
+    expect(screen.getAllByText('优先处理')[0]).toBeVisible()
+    expect(screen.getByText('已有 C++ 仪器通信项目')).toBeVisible()
+    expect(screen.getByText('完成驱动板到上位机的通信闭环')).toBeVisible()
+    expect(screen.getByText('现场演示数据收发及断线恢复')).toBeVisible()
+    expect(screen.getByText('在光学测试系统中完成 80 项系统测试')).toBeVisible()
+    expect(screen.getByText('如何把串口通信经验迁移到 ARM 驱动板？')).toBeVisible()
+    expect(screen.getByText('62%')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '岗位定位' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '人岗匹配' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '匹配记录' })).not.toBeInTheDocument()
+    expect(screen.queryByText('high')).not.toBeInTheDocument()
+    expect(screen.getByText(/seg_0123456789abcdef/)).not.toBeVisible()
+    expect(container.querySelector('.cw-workbench')).toBeNull()
+  })
+
+  it('shows week-by-week practice, deliverables, checkpoints and evidence collection', async () => {
+    mockGrowthMatch()
+    const path: LearningPath = {
+      learning_path_id: 'path_growth',
+      match_id: 'match_growth',
+      target_job_id: 'job_optical',
+      target_job_title: '光电嵌入式工程师',
+      requested_time_budget_weeks: 8,
+      weekly_hours: 12,
+      total_weeks: 8,
+      total_hours: 96,
+      expected_duration: '约8周（每周12小时）',
+      summary: '从 C++ 通信项目逐步完成光电驱动板作品',
+      starting_point: '已经完成光学设备通信与 80 项系统测试。',
+      target_outcome: '完成可以演示的驱动板与上位机联调作品。',
+      strengths_to_leverage: ['真实的 C++ 通信和系统测试经历'],
+      risk_flags: ['尚未证明 ARM 芯片生产环境经验'],
+      generator: 'structured_llm',
+      model_name: 'stealth/ox-alpha',
+      generation_warning: null,
+      created_at: '2026-08-25T00:00:00Z',
+      steps: [{
+        order: 1,
+        title: '建立 ARM UART 驱动基础',
+        target_skills: ['ARM芯片开发'],
+        estimated_weeks: 3,
+        weekly_hours: 12,
+        deliverable: '可运行的 UART 驱动与异常恢复测试',
+        resources: ['开发板芯片手册与 UART 章节'],
+        phase_type: 'foundation',
+        objective: '掌握驱动板通信所需的真实操作。',
+        learning_tasks: ['理解 GPIO、时钟和 UART 初始化'],
+        practice_tasks: ['亲手实现 UART 数据收发'],
+        checkpoints: ['现场演示串口收发与错误恢复'],
+        evidence_to_collect: ['驱动代码、联调日志、测试记录'],
+        related_requirement_ids: [],
+        start_week: 1,
+        end_week: 3,
+      }],
+    }
+    vi.mocked(getMatchLearningPath).mockResolvedValue(path)
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialMatchId="match_growth"
+        initialDevelopmentView="learning-path"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    expect(await screen.findByText('建立 ARM UART 驱动基础')).toBeVisible()
+    expect(screen.getByText('第 1—3 周')).toBeVisible()
+    expect(screen.getByText('理解 GPIO、时钟和 UART 初始化')).toBeVisible()
+    expect(screen.getByText('亲手实现 UART 数据收发')).toBeVisible()
+    expect(screen.getByText('可运行的 UART 驱动与异常恢复测试')).toBeVisible()
+    expect(screen.getByText('现场演示串口收发与错误恢复')).toBeVisible()
+    expect(screen.getByText(/驱动代码、联调日志、测试记录/)).toBeVisible()
+    expect(screen.getByText('96 小时')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '8 周学习计划' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '人岗匹配' })).not.toBeInTheDocument()
+    expect(screen.queryByText('项目整合官方文档')).not.toBeInTheDocument()
+  })
+
+  it('treats missing server-side development plans as a clean generation state', async () => {
+    mockGrowthMatch()
+    vi.mocked(getMatchRecommendation).mockRejectedValue(
+      new ApiRequestError(404, 'RECOMMENDATION_NOT_FOUND', '当前匹配尚未生成改进建议'),
+    )
+    vi.mocked(createRecommendation).mockResolvedValue(growthRecommendation())
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialMatchId="match_growth"
+        initialDevelopmentView="recommendations"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    const generate = await screen.findByRole('button', { name: '生成改进建议' })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(generate)
+
+    expect(await screen.findByText('完成 ARM UART 驱动和上位机联调')).toBeVisible()
+    expect(createRecommendation).toHaveBeenCalledWith({
+      match_id: 'match_growth',
+      target_job_id: 'job_optical',
+      max_items: 5,
+    })
   })
 })

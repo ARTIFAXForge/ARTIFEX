@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
+import json
 from typing import Any
 from uuid import uuid4
 
@@ -36,7 +37,6 @@ from artifex.ontology.skill import normalize_ontology_name
 from artifex.models.matching_evidence import (
     CandidateEvidenceBuildRun,
     RequirementCategory,
-    RequirementNecessity,
     RequirementVerdict,
 )
 from artifex.models.resume import (
@@ -98,6 +98,7 @@ class MatchDetailResult:
     interview_recommendation: str | None = None
     eligibility_status: str | None = None
     candidate_evidence_run_id: str | None = None
+    archived_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +142,9 @@ class MatchListItemResult:
     match_level: MatchLevel
     status: str
     created_at: datetime
+    archived_at: datetime | None = None
+    error_message: str | None = None
+    interview_recommendation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +180,7 @@ class ListMatchesQuery:
     job_id: str | None = None
     resume_id: str | None = None
     status_filter: MatchStatus | None = None
+    archived: bool = False
 
 
 class JobNotFoundError(LookupError):
@@ -188,6 +193,19 @@ class ResumeNotFoundError(LookupError):
 
 class MatchNotFoundError(LookupError):
     pass
+
+
+class MatchArchiveConflictError(RuntimeError):
+    """A running matching calculation must finish before it can be archived."""
+
+
+class MatchAnalysisUnavailableError(RuntimeError):
+    """A durable failed match exists, but its model could not finish safely."""
+
+    def __init__(self, *, match_id: str, code: str, message: str) -> None:
+        self.match_id = match_id
+        self.code = code
+        super().__init__(message)
 
 
 class InvalidCandidateSourceError(ValueError):
@@ -298,12 +316,19 @@ class MatchingService:
             return self._build_detail_result(match_record)
         except Exception as error:
             match_record.status = MatchStatus.FAILED.value
-            match_record.error_message = str(error)
+            match_record.error_message = _format_match_failure(error)
             await self._matching_repository.flush()
             # The request-scoped provider rolls back whenever the exception
             # escapes. Commit the diagnostic row before re-raising so the
             # advertised failed status can actually be queried afterwards.
             await self._session.commit()
+            failure_code = _match_failure_code(error)
+            if failure_code is not None:
+                raise MatchAnalysisUnavailableError(
+                    match_id=match_id,
+                    code=failure_code,
+                    message=match_record.error_message,
+                ) from error
             raise
 
     async def prepare_bound_resume_match(
@@ -479,6 +504,7 @@ class MatchingService:
             status_filter=(
                 query.status_filter.value if query.status_filter is not None else None
             ),
+            archived=query.archived,
         )
         items = [self._build_list_item(row) for row in result.items]
         return MatchListResult(
@@ -487,6 +513,34 @@ class MatchingService:
             page=result.page,
             page_size=result.page_size,
         )
+
+    async def archive_match(
+        self, *, workspace: WorkspaceContext, match_id: str
+    ) -> MatchResult:
+        record = await self._matching_repository.get_match_by_id(
+            match_id, workspace_id=workspace.workspace_id
+        )
+        if record is None:
+            raise MatchNotFoundError(match_id)
+        if record.status in {MatchStatus.PENDING.value, MatchStatus.RUNNING.value}:
+            raise MatchArchiveConflictError("匹配分析尚未完成，暂时不能归档")
+        if record.archived_at is None:
+            record.archived_at = datetime.now(timezone.utc)
+            await self._matching_repository.flush()
+        return record
+
+    async def unarchive_match(
+        self, *, workspace: WorkspaceContext, match_id: str
+    ) -> MatchResult:
+        record = await self._matching_repository.get_match_by_id(
+            match_id, workspace_id=workspace.workspace_id
+        )
+        if record is None:
+            raise MatchNotFoundError(match_id)
+        if record.archived_at is not None:
+            record.archived_at = None
+            await self._matching_repository.flush()
+        return record
 
     def _build_detail_result(self, record: MatchResult) -> MatchDetailResult:
         matched_skills: list[MatchedSkillDetail] = []
@@ -556,6 +610,7 @@ class MatchingService:
             interview_recommendation=record.interview_recommendation,
             eligibility_status=record.eligibility_status,
             candidate_evidence_run_id=record.candidate_evidence_run_id,
+            archived_at=record.archived_at,
         )
 
     def _build_list_item(self, row: MatchListItemRow) -> MatchListItemResult:
@@ -571,6 +626,9 @@ class MatchingService:
             match_level=match_level,
             status=row.match.status,
             created_at=row.match.created_at,
+            archived_at=row.match.archived_at,
+            error_message=row.match.error_message,
+            interview_recommendation=row.match.interview_recommendation,
         )
 
     @staticmethod
@@ -762,17 +820,24 @@ class MatchingService:
             "project_experience": evidence_coverage(project_assessments),
             "domain_experience": evidence_coverage(domain_assessments),
         }
-        core_assessments = [
-            item
-            for item in report.assessments
-            if item.necessity
-            in {
-                RequirementNecessity.HARD_GATE,
-                RequirementNecessity.CORE,
-                RequirementNecessity.REQUIRED,
-            }
+        weighted_dimensions = [
+            (0.50, dimension_scores["project_experience"], bool(project_assessments)),
+            (0.30, required_score, bool(required_job_skills)),
+            (0.20, dimension_scores["domain_experience"], bool(domain_assessments)),
         ]
-        overall_score = evidence_coverage(core_assessments or report.assessments)
+        active_weight = sum(
+            weight for weight, _, active in weighted_dimensions if active
+        )
+        overall_score = (
+            sum(
+                weight * value
+                for weight, value, active in weighted_dimensions
+                if active
+            )
+            / active_weight
+            if active_weight
+            else evidence_coverage(report.assessments)
+        )
         matched_skills = [*required_matched, *preferred_matched]
         missing_skills = [*required_missing, *preferred_missing]
         advantage_skills: list[AdvantageSkillDetail] = []
@@ -1128,7 +1193,8 @@ class MatchingService:
             return 0.0, [], []
         matched: list[MatchedSkillDetail] = []
         missing: list[MissingSkillDetail] = []
-        assessments: list[RequirementAssessment] = []
+        supported_weight = 0.0
+        total_weight = 0.0
         supported = {
             RequirementVerdict.DIRECT,
             RequirementVerdict.EQUIVALENT,
@@ -1138,11 +1204,15 @@ class MatchingService:
             skill_name = item.skill.name if item.skill else item.skill_id
             skill_info = resume_skill_map.get(item.skill_id)
             assessment = assessments_by_skill.get(item.skill_id)
-            if assessment is not None:
-                assessments.append(assessment)
-            if skill_info is not None or (
-                assessment is not None and assessment.verdict in supported
-            ):
+            weight = float(item.weight)
+            total_weight += weight
+            if assessment is not None and assessment.verdict in supported:
+                evidence_strength = {
+                    RequirementVerdict.DIRECT: 1.0,
+                    RequirementVerdict.EQUIVALENT: 0.85,
+                    RequirementVerdict.TRANSFERABLE: 0.65,
+                }[assessment.verdict]
+                supported_weight += weight * evidence_strength
                 verdict = assessment.verdict if assessment is not None else None
                 if verdict is RequirementVerdict.TRANSFERABLE:
                     match_type = SkillMatchType.RELATED.value
@@ -1159,10 +1229,10 @@ class MatchingService:
                         skill_id=item.skill_id,
                         skill_name=skill_name,
                         candidate_evidence=(
-                            skill_info.get("evidence", "")
+                            "；".join(assessment.proven_facts)
+                            if assessment.proven_facts
+                            else skill_info.get("evidence", "")
                             if skill_info is not None
-                            else "；".join(assessment.proven_facts)
-                            if assessment is not None
                             else ""
                         ),
                         job_evidence_ids=[
@@ -1189,7 +1259,9 @@ class MatchingService:
                         ),
                     )
                 )
-        return evidence_coverage(assessments), matched, missing
+        coverage = supported_weight / total_weight if total_weight else 0.0
+        missing.sort(key=lambda item: (-item.importance, item.skill_name))
+        return coverage, matched, missing
 
 
 __all__ = [
@@ -1203,6 +1275,8 @@ __all__ = [
     "JobNotFoundError",
     "ListMatchesQuery",
     "MatchedSkillDetail",
+    "MatchAnalysisUnavailableError",
+    "MatchArchiveConflictError",
     "MatchDetailResult",
     "MatchingService",
     "MatchListItemResult",
@@ -1210,6 +1284,40 @@ __all__ = [
     "MATCHING_ALGORITHM_VERSION",
     "MissingSkillDetail",
 ]
+
+
+def _format_match_failure(error: Exception) -> str:
+    """Keep durable failures actionable without leaking provider response bodies."""
+
+    message = str(error).strip()
+    error_type = type(error).__name__
+    lowered = message.casefold()
+    status_code = getattr(error, "status_code", None)
+
+    if isinstance(error, TimeoutError) or "timeout" in error_type.casefold():
+        return "模型分析超时，尚未完成岗位证据评审；请稍后重新发起匹配"
+    if status_code == 429 or "rate limit" in lowered or "rate-limited" in lowered:
+        return "模型服务暂时限流（HTTP 429），请稍后重新发起匹配"
+    if isinstance(error, json.JSONDecodeError) or "expecting value" in lowered:
+        return "模型返回的结构化结果不是有效 JSON，请重新发起匹配"
+    if message:
+        return message[:1000]
+    return f"匹配分析失败：{error_type}"
+
+
+def _match_failure_code(error: Exception) -> str | None:
+    message = str(error).strip().casefold()
+    if isinstance(error, TimeoutError) or "timeout" in type(error).__name__.casefold():
+        return "MATCH_MODEL_TIMEOUT"
+    if (
+        getattr(error, "status_code", None) == 429
+        or "rate limit" in message
+        or "rate-limited" in message
+    ):
+        return "MATCH_MODEL_RATE_LIMITED"
+    if isinstance(error, json.JSONDecodeError) or "expecting value" in message:
+        return "MATCH_MODEL_INVALID_RESPONSE"
+    return None
 
 
 def _agent_match_id(agent_action_id: str) -> str:
