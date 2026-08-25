@@ -15,6 +15,7 @@ from artifex.rag.graphrag.retriever import GraphRAGRetriever
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 from artifex.rag.graphrag.exceptions import GraphRAGIndexError
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGQueryResult, validate_index_artifacts
+from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
 
 
 def _row(workspace_id: str = "ws_a", status: str = "accepted") -> dict:
@@ -87,12 +88,37 @@ def test_workspace_settings_are_idempotent_and_rate_limited(tmp_path: Path) -> N
     workspace.prepare()
     settings = yaml.safe_load(workspace.settings_path.read_text(encoding="utf-8"))
 
-    assert settings["concurrent_requests"] == 2
+    assert settings["concurrent_requests"] == 8
     assert settings["embed_text"]["batch_size"] == 10
     assert settings["completion_models"]["default_completion_model"]["retry"]["max_retries"] == 6
     assert settings["completion_models"]["default_completion_model"]["rate_limit"]["requests_per_period"] == 8
+    assert settings["completion_models"]["community_structured"]["type"] == "qwen_json_object"
     assert settings["completion_models"]["community_structured"]["call_args"]["extra_body"]["enable_thinking"] is False
     assert settings["community_reports"]["completion_model_id"] == "community_structured"
+    assert settings["community_reports"]["max_input_length"] == 4000
+
+
+def test_adapter_bridges_dedicated_qwen_profile(monkeypatch) -> None:
+    settings = type("SettingsStub", (), {
+        "llm_model": "deepseek-r1-distill-qwen-7b",
+        "llm_api_key": type("Secret", (), {"get_secret_value": lambda self: "llm-key"})(),
+        "llm_base_url": "https://llm.example/v1",
+        "embedding_api_key": None,
+        "embedding_model": "text-embedding-v4",
+        "embedding_base_url": "https://embed.example/v1",
+        "qwen_structured_model": "qwen3.7-plus",
+        "qwen_structured_api_key": type("Secret", (), {"get_secret_value": lambda self: "qwen-key"})(),
+        "qwen_structured_base_url": "${ARTIFEX_LLM_BASE_URL}",
+    })()
+    for name in (
+        "ARTIFEX_LLM_MODEL", "ARTIFEX_LLM_API_KEY", "ARTIFEX_LLM_BASE_URL",
+        "ARTIFEX_EMBEDDING_MODEL", "ARTIFEX_EMBEDDING_API_KEY", "ARTIFEX_EMBEDDING_BASE_URL",
+        "QWEN_STRUCTURED_MODEL", "QWEN_STRUCTURED_API_KEY", "QWEN_STRUCTURED_BASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    MicrosoftGraphRAGAdapter(settings=settings)._prepare_vendor_environment()
+    assert __import__("os").environ["QWEN_STRUCTURED_MODEL"] == "qwen3.7-plus"
+    assert __import__("os").environ["QWEN_STRUCTURED_BASE_URL"] == "https://llm.example/v1"
 
 
 def test_index_export_and_local_search(tmp_path: Path) -> None:

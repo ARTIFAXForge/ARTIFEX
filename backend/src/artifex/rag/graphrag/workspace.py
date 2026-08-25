@@ -43,6 +43,7 @@ completion_models:
     auth_method: api_key
     api_key: ${ARTIFEX_LLM_API_KEY}
   community_structured:
+    type: qwen_json_object
     model_provider: openai
     model: ${QWEN_STRUCTURED_MODEL}
     api_base: ${QWEN_STRUCTURED_BASE_URL}
@@ -113,7 +114,7 @@ basic_search:
         if not isinstance(settings, dict):
             raise ValueError(f"GraphRAG settings must be a YAML mapping: {self.settings_path}")
 
-        settings["concurrent_requests"] = 2
+        settings["concurrent_requests"] = 8
         settings["file_pattern"] = r".*\.txt"
         retry = {
             "type": "exponential_backoff",
@@ -150,9 +151,10 @@ basic_search:
             },
         )
         if isinstance(structured, dict):
-            # Qwen3's thinking stream can emit non-JSON text before the
-            # structured payload. LiteLLM then rejects it during schema
-            # validation; this provider-specific option belongs in call_args.
+            # GraphRAG passes a Pydantic schema at call time. The dedicated
+            # completion adapter maps that schema to Qwen JSON object mode,
+            # while LiteLLM still validates the returned payload locally.
+            structured["type"] = "qwen_json_object"
             call_args = structured.setdefault("call_args", {})
             if isinstance(call_args, dict):
                 extra_body = call_args.setdefault("extra_body", {})
@@ -160,6 +162,12 @@ basic_search:
                     extra_body["enable_thinking"] = False
 
         settings.setdefault("community_reports", {})["completion_model_id"] = "community_structured"
+        community_reports = settings["community_reports"]
+        if isinstance(community_reports, dict):
+            # The compatible Qwen endpoint returns an empty content for the
+            # largest level-1 contexts. Keep the prompt bounded while leaving
+            # the normal GraphRAG request concurrency at eight.
+            community_reports["max_input_length"] = 4000
         embed_text = settings.setdefault("embed_text", {})
         if isinstance(embed_text, dict):
             embed_text["batch_size"] = 10

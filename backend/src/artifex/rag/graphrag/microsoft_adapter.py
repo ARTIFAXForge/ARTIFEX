@@ -72,7 +72,7 @@ class MicrosoftGraphRAGAdapter:
         self._prepare_vendor_environment()
         started = perf_counter()
         logger.info("microsoft_graphrag_index_started", extra={"workspace_id": workspace.root.name, "backend": GRAPH_RAG_VERSION})
-        command = [self._executable, "index", "--root", str(workspace.root), "--method", "standard"]
+        command = self._index_command(workspace)
         progress_task = None
         try:
             progress_task = asyncio.create_task(
@@ -199,9 +199,41 @@ class MicrosoftGraphRAGAdapter:
         # The workspace config uses a separate structured-output profile.  It
         # is intentionally optional in Settings, so inherit the default LLM
         # profile when the deployment does not define a dedicated one.
-        os.environ.setdefault("QWEN_STRUCTURED_MODEL", os.getenv("QWEN_STRUCTURED_MODEL") or values["ARTIFEX_LLM_MODEL"])
-        os.environ.setdefault("QWEN_STRUCTURED_API_KEY", os.getenv("QWEN_STRUCTURED_API_KEY") or values["ARTIFEX_LLM_API_KEY"])
-        os.environ.setdefault("QWEN_STRUCTURED_BASE_URL", os.getenv("QWEN_STRUCTURED_BASE_URL") or values["ARTIFEX_LLM_BASE_URL"])
+        structured_model = os.getenv("QWEN_STRUCTURED_MODEL") or (
+            settings.qwen_structured_model if settings else None
+        ) or values["ARTIFEX_LLM_MODEL"]
+        structured_key = os.getenv("QWEN_STRUCTURED_API_KEY") or (
+            settings.qwen_structured_api_key.get_secret_value()
+            if settings and settings.qwen_structured_api_key
+            else None
+        ) or values["ARTIFEX_LLM_API_KEY"]
+        structured_base = os.getenv("QWEN_STRUCTURED_BASE_URL") or (
+            settings.qwen_structured_base_url if settings else None
+        ) or values["ARTIFEX_LLM_BASE_URL"]
+        if structured_base == "${ARTIFEX_LLM_BASE_URL}":
+            structured_base = values["ARTIFEX_LLM_BASE_URL"]
+        os.environ.setdefault("QWEN_STRUCTURED_MODEL", structured_model)
+        os.environ.setdefault("QWEN_STRUCTURED_API_KEY", structured_key)
+        os.environ.setdefault("QWEN_STRUCTURED_BASE_URL", structured_base)
+
+    @staticmethod
+    def _index_command(workspace: GraphRAGWorkspace) -> list[str]:
+        """Run GraphRAG through the ARTIFEX provider-registration entrypoint.
+
+        The stock CLI cannot register provider-specific completion types before
+        it loads the workspace config. The compatibility entrypoint registers
+        the Qwen JSON-object adapter and then delegates to the normal CLI.
+        """
+        return [
+            sys.executable,
+            "-m",
+            "artifex.rag.graphrag.cli_compat",
+            "index",
+            "--root",
+            str(workspace.root),
+            "--method",
+            "standard",
+        ]
 
 
 def validate_index_artifacts(output_dir: Path) -> GraphRAGArtifacts:
