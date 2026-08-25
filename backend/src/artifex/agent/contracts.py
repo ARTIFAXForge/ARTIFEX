@@ -557,13 +557,6 @@ class AgentContextMessage(StrictContract):
     token_count: NonNegativeInt
 
 
-class AgentContextMessage(StrictContract):
-    sequence: NonNegativeInt
-    role: Literal["user", "assistant", "system"]
-    text: NonEmptyString
-    token_count: NonNegativeInt
-
-
 class AgentAuthorizationSnapshot(StrictContract):
     """Server-owned identity/RBAC snapshot, kept outside the public command."""
 

@@ -1,13 +1,15 @@
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.graph import (
+    DashboardGraphData,
+    DashboardGraphResponse,
     FieldGraphResponse,
     JobGraphResponse,
     SnapshotBuildResponse,
@@ -23,6 +25,7 @@ from artifex.ontology.graph_service import (
     JobGraphNotFoundError,
 )
 from artifex.identity.permissions import Permission
+from artifex.models.enums import JobLevel, SkillCategory
 
 
 router = APIRouter(
@@ -100,6 +103,32 @@ async def get_field_graph(
             ),
         )
     return api_success(graph)
+
+
+@router.get(
+    "/dashboard",
+    operation_id="getDashboardGraph",
+    response_model=DashboardGraphResponse,
+    responses=validation_error_response,
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_dashboard_graph(
+    service: FromDishka[GraphService],
+    field: str | None = Query(default=None, min_length=1, max_length=64),
+    level: JobLevel | None = Query(default=None),
+    category: SkillCategory | None = Query(default=None),
+    job_limit: int = Query(default=80, ge=1, le=200),
+    edge_limit: int = Query(default=400, ge=1, le=1000),
+) -> Any:
+    graph = await service.get_dashboard_graph(
+        field=field,
+        level=level.value if level is not None else None,
+        category=category.value if category is not None else None,
+        job_limit=job_limit,
+        edge_limit=edge_limit,
+    )
+    data = DashboardGraphData.model_validate(graph)
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.post(
@@ -193,6 +222,7 @@ __all__ = [
     "build_graph_snapshot",
     "export_graph_snapshot",
     "get_field_graph",
+    "get_dashboard_graph",
     "get_job_graph",
     "router",
 ]

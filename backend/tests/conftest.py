@@ -32,6 +32,11 @@ _AUTH_TEST_SETTINGS = {
     "ARTIFEX_AUTH_DEV_ORGANIZATION_ID": "org_default",
     "ARTIFEX_AUTH_ENABLED_METHODS": "password",
 }
+_POSTGRES_TEST_SETTINGS = {
+    "ARTIFEX_POSTGRES_USER",
+    "ARTIFEX_POSTGRES_PASSWORD",
+    "ARTIFEX_POSTGRES_DB",
+}
 
 
 # Importing artifex.main configures logging at collection time. Keep test runs
@@ -42,7 +47,10 @@ os.environ["ARTIFEX_LOG_FILE_ENABLED"] = "false"
 @pytest.fixture(autouse=True)
 def provide_required_test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep tests independent from the developer's git-ignored .env file."""
+    preserve_postgres = os.environ.get("ARTIFEX_RUN_POSTGRES_INTEGRATION") == "1"
     for name, value in _REQUIRED_TEST_SETTINGS.items():
+        if preserve_postgres and name in _POSTGRES_TEST_SETTINGS and name in os.environ:
+            continue
         monkeypatch.setenv(name, value)
     for name, value in _AUTH_TEST_SETTINGS.items():
         monkeypatch.setenv(name, value)

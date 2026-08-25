@@ -59,9 +59,24 @@ class RecommendationPriority(StrEnum):
     LOW = "low"
 
 
+class LearningPathStepStatus(StrEnum):
+    NOT_STARTED = "not_started"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    BLOCKED = "blocked"
+
+
+class LearningPathScoreKind(StrEnum):
+    ACTUAL = "actual"
+    SIMULATED = "simulated"
+
+
 _MATCH_STATUS_VALUES = ", ".join(repr(value.value) for value in MatchStatus)
 _RECOMMENDATION_PRIORITY_VALUES = ", ".join(
     repr(value.value) for value in RecommendationPriority
+)
+_LEARNING_PATH_STEP_STATUS_VALUES = ", ".join(
+    repr(value.value) for value in LearningPathStepStatus
 )
 
 
@@ -87,6 +102,11 @@ class MatchResult(WorkspaceScoped, Base):
             "origin_tool_name = 'matching.create_match' AND "
             "origin_tool_version = '1')",
             name="ck_match_results_agent_provenance",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "match_id",
+            name="uq_match_results_workspace_match",
         ),
         ForeignKeyConstraint(
             ["workspace_id", "target_job_id", "job_version_id"],
@@ -334,6 +354,64 @@ class LearningPathStep(WorkspaceScoped, Base):
     learning_path: Mapped[LearningPath] = relationship(back_populates="steps")
 
 
+class LearningPathProgressEvent(WorkspaceScoped, Base):
+    __tablename__ = "learning_path_progress_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "event_id",
+            name="uq_learning_path_progress_events_workspace_event",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "learning_path_id"],
+            ["learning_paths.workspace_id", "learning_paths.learning_path_id"],
+            name="fk_learning_path_progress_events_workspace_path",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "assessment_match_id"],
+            ["match_results.workspace_id", "match_results.match_id"],
+            name="fk_learning_path_progress_events_workspace_match",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "step_order > 0",
+            name="ck_learning_path_progress_events_step_order",
+        ),
+        CheckConstraint(
+            f"status IN ({_LEARNING_PATH_STEP_STATUS_VALUES})",
+            name="ck_learning_path_progress_events_status",
+        ),
+        Index(
+            "ix_learning_path_progress_events_path_observed",
+            "workspace_id",
+            "learning_path_id",
+            "observed_at",
+            "created_at",
+            "event_id",
+        ),
+    )
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    learning_path_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    step_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    evidence_refs: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    note: Mapped[str | None] = mapped_column(Text)
+    assessment_match_id: Mapped[str | None] = mapped_column(String(64))
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 __all__ = [
     "CandidateSkillEvidenceSource",
     "MatchResult",
@@ -344,5 +422,8 @@ __all__ = [
     "Recommendation",
     "RecommendationItem",
     "LearningPath",
+    "LearningPathProgressEvent",
+    "LearningPathScoreKind",
     "LearningPathStep",
+    "LearningPathStepStatus",
 ]

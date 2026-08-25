@@ -91,6 +91,8 @@ from artifex.llm import (
     model_reasoning_profile,
 )
 from artifex.ingestion.data_source_service import DataSourceService
+from artifex.dashboard.service import DashboardService
+from artifex.evaluation.service import EvaluationService
 from artifex.ingestion.import_service import ImportService
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.ingestion.job_quality_worker import JobQualityScoringWorker
@@ -139,6 +141,8 @@ from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.agent import AgentControlRepository
 from artifex.storage.postgres.agent_actions import AgentActionRepository
 from artifex.storage.postgres.data_sources import DataSourceRepository
+from artifex.storage.postgres.dashboard import DashboardRepository
+from artifex.storage.postgres.evaluation import EvaluationRepository
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.panorama import PanoramaRepository
@@ -158,6 +162,7 @@ from artifex.storage.postgres.post_commit import (
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.skills import SkillRepository
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.cleaning import ResumeCleaningService
@@ -655,6 +660,32 @@ class AppProvider(Provider):
         return SourceDiscoveryRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    async def provide_dashboard_repository(
+        self,
+        session_factory: AsyncSessionFactory,
+        request: Request,
+    ) -> AsyncIterator[DashboardRepository]:
+        workspace_context = getattr(request.state, "workspace_context", None)
+        workspace_id = getattr(workspace_context, "workspace_id", None)
+        if not isinstance(workspace_id, str) or not workspace_id:
+            raise RuntimeError("Dashboard Repository 需要已授权的 Workspace 上下文")
+
+        # Authentication uses the ordinary request transaction before the
+        # workspace is known. Dashboard aggregation gets a dedicated session
+        # from the same project factory so every component is read from one
+        # non-blocking PostgreSQL MVCC snapshot.
+        session = session_factory()
+        set_workspace_scope(session, workspace_id)
+        try:
+            await session.connection(
+                execution_options={"isolation_level": "REPEATABLE READ"}
+            )
+            yield DashboardRepository(session)
+        finally:
+            await session.rollback()
+            await session.close()
+
+    @provide(scope=Scope.REQUEST)
     def provide_agent_control_repository(
         self,
         session: AsyncSession,
@@ -692,6 +723,13 @@ class AppProvider(Provider):
         session: AsyncSession,
     ) -> MatchingRepository:
         return MatchingRepository(session)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evaluation_repository(
+        self,
+        session: AsyncSession,
+    ) -> EvaluationRepository:
+        return EvaluationRepository(session)
 
     @provide(scope=Scope.REQUEST)
     def provide_emerging_role_repository(
@@ -760,6 +798,20 @@ class AppProvider(Provider):
         outbox_repository: OutboxRepository,
     ) -> SourceDiscoveryService:
         return SourceDiscoveryService(repository, outbox_repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_dashboard_service(
+        self,
+        repository: DashboardRepository,
+    ) -> DashboardService:
+        return DashboardService(repository)
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evaluation_service(
+        self,
+        repository: EvaluationRepository,
+    ) -> EvaluationService:
+        return EvaluationService(repository)
 
     @provide(scope=Scope.REQUEST)
     def provide_job_locator_service(

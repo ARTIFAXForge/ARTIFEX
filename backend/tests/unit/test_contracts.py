@@ -2,6 +2,7 @@ import ast
 import json
 from copy import deepcopy
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -179,15 +180,19 @@ def test_static_openapi_covers_runtime_matching_operations_and_responses() -> No
         expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
 
         assert static_operation["operationId"] == runtime_operation["operationId"]
-        assert set(static_operation["responses"]) == set(
-            runtime_operation["responses"]
+        assert set(static_operation["responses"]) == set(runtime_operation["responses"])
+        assert (
+            static_operation["responses"][success_status]["content"][
+                "application/json"
+            ]["schema"]
+            == expected_schema
         )
-        assert static_operation["responses"][success_status]["content"][
-            "application/json"
-        ]["schema"] == expected_schema
-        assert runtime_operation["responses"][success_status]["content"][
-            "application/json"
-        ]["schema"] == expected_schema
+        assert (
+            runtime_operation["responses"][success_status]["content"][
+                "application/json"
+            ]["schema"]
+            == expected_schema
+        )
 
 
 def test_matching_component_schemas_match_runtime_contract() -> None:
@@ -226,8 +231,9 @@ def test_matching_component_schemas_match_runtime_contract() -> None:
         ("RecommendationItem", "RecommendationItem", "priority"),
     )
     for runtime_name, static_name, property_name in enum_properties:
-        assert runtime_schemas[runtime_name]["properties"][property_name]["$ref"] == (
-            static_schemas[static_name]["properties"][property_name]["$ref"]
+        assert (
+            runtime_schemas[runtime_name]["properties"][property_name]["$ref"]
+            == (static_schemas[static_name]["properties"][property_name]["$ref"])
         )
 
     runtime_status = next(
@@ -240,8 +246,9 @@ def test_matching_component_schemas_match_runtime_contract() -> None:
         for parameter in static["paths"]["/matches"]["get"]["parameters"]
         if parameter.get("name") == "status"
     )
-    assert runtime_status["schema"]["anyOf"][0]["$ref"] == (
-        static_status["schema"]["$ref"]
+    assert (
+        runtime_status["schema"]["anyOf"][0]["$ref"]
+        == (static_status["schema"]["$ref"])
     )
 
 
@@ -268,8 +275,10 @@ def test_job_detail_component_matches_runtime_contract() -> None:
     }
     data_schema = load_json(DATA_CONTRACTS / "job.schema.json")
 
-    assert set(static_properties) == set(runtime_schema["properties"]) == (
-        model_properties
+    assert (
+        set(static_properties)
+        == set(runtime_schema["properties"])
+        == (model_properties)
     )
     assert static_required == set(runtime_schema["required"]) == model_required
     assert set(data_schema["properties"]) == model_properties
@@ -284,8 +293,7 @@ def test_shared_openapi_component_shapes_match_runtime() -> None:
     static = load_openapi_document()
     runtime = create_app().openapi()
     shared_names = sorted(
-        set(static["components"]["schemas"])
-        & set(runtime["components"]["schemas"])
+        set(static["components"]["schemas"]) & set(runtime["components"]["schemas"])
     )
     mismatches: dict[str, dict[str, list[str]]] = {}
     for schema_name in shared_names:
@@ -317,10 +325,12 @@ def test_shared_openapi_component_shapes_match_runtime() -> None:
 
 def test_static_match_request_rejects_ignored_or_ambiguous_inputs() -> None:
     document = load_openapi_document()
-    validator = Draft202012Validator({
-        "$ref": "#/components/schemas/CreateMatchRequest",
-        "components": document["components"],
-    })
+    validator = Draft202012Validator(
+        {
+            "$ref": "#/components/schemas/CreateMatchRequest",
+            "components": document["components"],
+        }
+    )
     invalid_payloads = (
         {"target_job_id": "job_1"},
         {
@@ -381,15 +391,19 @@ def test_static_openapi_matches_runtime_graph_operations() -> None:
         expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
 
         assert static_operation["operationId"] == runtime_operation["operationId"]
-        assert set(static_operation["responses"]) == set(
-            runtime_operation["responses"]
+        assert set(static_operation["responses"]) == set(runtime_operation["responses"])
+        assert (
+            static_operation["responses"][success_status]["content"][
+                "application/json"
+            ]["schema"]
+            == expected_schema
         )
-        assert static_operation["responses"][success_status]["content"][
-            "application/json"
-        ]["schema"] == expected_schema
-        assert runtime_operation["responses"][success_status]["content"][
-            "application/json"
-        ]["schema"] == expected_schema
+        assert (
+            runtime_operation["responses"][success_status]["content"][
+                "application/json"
+            ]["schema"]
+            == expected_schema
+        )
 
         static_parameters = set()
         for parameter in static_operation.get("parameters", []):
@@ -409,6 +423,96 @@ def test_static_openapi_matches_runtime_graph_operations() -> None:
     expected_request = {"$ref": "#/components/schemas/SnapshotCreateRequest"}
     assert static_request["content"]["application/json"]["schema"] == expected_request
     assert runtime_request["content"]["application/json"]["schema"] == expected_request
+
+
+def test_dashboard_support_operations_match_runtime_contract() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+    operations = (
+        ("/graphs/dashboard", "get", "200", "DashboardGraphResponse"),
+        (
+            "/dashboard/evaluation-summary",
+            "get",
+            "200",
+            "DashboardEvaluationSummaryResponse",
+        ),
+        (
+            "/dashboard/role-growth",
+            "get",
+            "200",
+            "DashboardRoleGrowthResponse",
+        ),
+        (
+            "/dashboard/cleaning-validation",
+            "get",
+            "200",
+            "DashboardCleaningValidationResponse",
+        ),
+        (
+            "/learning-paths/{learning_path_id}/progress",
+            "get",
+            "200",
+            "LearningPathProgressResponse",
+        ),
+        (
+            "/learning-paths/{learning_path_id}/progress-events",
+            "post",
+            "201",
+            "LearningPathProgressEventResponse",
+        ),
+        (
+            "/evaluation/datasets",
+            "post",
+            "201",
+            "EvaluationDatasetResponse",
+        ),
+        (
+            "/evaluation/datasets",
+            "get",
+            "200",
+            "EvaluationDatasetListResponse",
+        ),
+        (
+            "/evaluation/runs",
+            "post",
+            "202",
+            "TaskAcceptedResponse",
+        ),
+        (
+            "/evaluation/runs/{run_id}",
+            "get",
+            "200",
+            "EvaluationRunResponse",
+        ),
+        (
+            "/evaluation/runs/{run_id}/failures",
+            "get",
+            "200",
+            "EvaluationFailureListResponse",
+        ),
+    )
+
+    for path, method, success_status, response_schema in operations:
+        static_operation = static["paths"][path][method]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"][method]
+        expected_schema = {"$ref": f"#/components/schemas/{response_schema}"}
+
+        assert static_operation["operationId"] == runtime_operation["operationId"]
+        assert set(static_operation["responses"]) == set(runtime_operation["responses"])
+        assert (
+            static_operation["responses"][success_status]["content"][
+                "application/json"
+            ]["schema"]
+            == expected_schema
+        )
+        assert (
+            runtime_operation["responses"][success_status]["content"][
+                "application/json"
+            ]["schema"]
+            == expected_schema
+        )
 
 
 def test_runtime_operation_ids_match_static_contract() -> None:
@@ -602,10 +706,12 @@ def test_workspace_update_contract_requires_non_null_change() -> None:
         {"reviewer_can_run_agent": False},
     )
     for document in documents:
-        validator = Draft202012Validator({
-            "$ref": "#/components/schemas/UpdateWorkspaceRequest",
-            "components": document["components"],
-        })
+        validator = Draft202012Validator(
+            {
+                "$ref": "#/components/schemas/UpdateWorkspaceRequest",
+                "components": document["components"],
+            }
+        )
         for payload in invalid_payloads:
             assert list(validator.iter_errors(payload)), payload
         for payload in valid_payloads:
@@ -620,8 +726,7 @@ def test_strict_request_model_has_one_backend_definition() -> None:
         definitions.extend(
             path.relative_to(source_root).as_posix()
             for node in tree.body
-            if isinstance(node, ast.ClassDef)
-            and node.name == "StrictRequestModel"
+            if isinstance(node, ast.ClassDef) and node.name == "StrictRequestModel"
         )
 
     assert definitions == ["api/schemas/common.py"]
@@ -662,9 +767,7 @@ def test_api_request_models_share_strict_base() -> None:
                 or node.name in {"MatchOptions", "StrictAgentRequest"}
             ):
                 continue
-            direct_base_by_model[node.name] = [
-                ast.unparse(base) for base in node.bases
-            ]
+            direct_base_by_model[node.name] = [ast.unparse(base) for base in node.bases]
 
     assert direct_base_by_model
     invalid = {
@@ -684,12 +787,25 @@ def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
         "204",
         "404",
     }
-    assert paths["/resumes/{resume_id}/archive"]["post"]["operationId"] == "archiveResume"
-    assert paths["/fields/{code}/unarchive"]["post"]["operationId"] == "unarchiveOccupationField"
+    assert (
+        paths["/resumes/{resume_id}/archive"]["post"]["operationId"] == "archiveResume"
+    )
+    assert (
+        paths["/fields/{code}/unarchive"]["post"]["operationId"]
+        == "unarchiveOccupationField"
+    )
     assert paths["/jobs/{job_id}/unarchive"]["post"]["operationId"] == "unarchiveJob"
-    assert paths["/skills/{skill_id}/unarchive"]["post"]["operationId"] == "unarchiveSkill"
-    assert paths["/resumes/{resume_id}/unarchive"]["post"]["operationId"] == "unarchiveResume"
-    assert paths["/resume-skills/{resume_skill_id}/unarchive"]["post"]["operationId"] == "unarchiveResumeSkill"
+    assert (
+        paths["/skills/{skill_id}/unarchive"]["post"]["operationId"] == "unarchiveSkill"
+    )
+    assert (
+        paths["/resumes/{resume_id}/unarchive"]["post"]["operationId"]
+        == "unarchiveResume"
+    )
+    assert (
+        paths["/resume-skills/{resume_skill_id}/unarchive"]["post"]["operationId"]
+        == "unarchiveResumeSkill"
+    )
     assert "/resume-skill-candidates" not in paths
 
 
@@ -964,11 +1080,15 @@ def test_jd_quality_v3_api_summary_is_strict_and_has_one_evaluation_id() -> None
         "job_quality_scores"
     ]
 
-    assert set(static["properties"]) == set(runtime["properties"]) == set(
-        job_schema["properties"]
+    assert (
+        set(static["properties"])
+        == set(runtime["properties"])
+        == set(job_schema["properties"])
     )
-    assert set(static["required"]) == set(runtime["required"]) == set(
-        job_schema["required"]
+    assert (
+        set(static["required"])
+        == set(runtime["required"])
+        == set(job_schema["required"])
     )
     assert static["additionalProperties"] is False
     assert runtime["additionalProperties"] is False
@@ -1195,12 +1315,654 @@ def test_skill_and_job_reference_errors_are_explicit() -> None:
         "409",
     }
     patch = paths["/jobs/{job_id}"]["patch"]
-    assert patch["requestBody"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/UpdateJobRequest"
-    )
+    assert patch["requestBody"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/UpdateJobRequest")
     assert patch["responses"]["200"]["content"]["application/json"]["schema"][
         "$ref"
     ].endswith("/JobNoteMutationResponse")
+
+
+def test_dashboard_read_contract_paths_filters_and_errors_are_explicit() -> None:
+    document = load_openapi_document()
+    paths = document["paths"]
+    components = document["components"]
+
+    expected_operations = {
+        "/discovery-runs": (
+            "listSourceDiscoveryRuns",
+            "DiscoveryRunRecordListResponse",
+            "data.read",
+        ),
+        "/dashboard/dynamics": (
+            "getDashboardDynamics",
+            "DashboardDynamicsResponse",
+            "data.read",
+        ),
+        "/dashboard/quality-summary": (
+            "getDashboardQualitySummary",
+            "DashboardQualitySummaryResponse",
+            "catalog.read",
+        ),
+        "/dashboard/attention-items": (
+            "listDashboardAttentionItems",
+            "DashboardAttentionItemListResponse",
+            "data.read",
+        ),
+    }
+    for path, (operation_id, response_name, permission) in expected_operations.items():
+        operation = paths[path]["get"]
+        assert operation["operationId"] == operation_id
+        assert permission in operation["description"]
+        assert operation["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ] == {"$ref": f"#/components/schemas/{response_name}"}
+        assert operation["responses"]["400"] == {
+            "$ref": "#/components/responses/QueryValidationError"
+        }
+        assert operation["responses"]["401"] == {
+            "$ref": "#/components/responses/Unauthorized"
+        }
+        assert operation["responses"]["403"] == {
+            "$ref": "#/components/responses/Forbidden"
+        }
+
+    assert "catalog.read" in paths["/dashboard/attention-items"]["get"]["description"]
+    source_scoped_paths = (
+        "/discovery-runs",
+        "/discovery-records",
+        "/dashboard/dynamics",
+        "/dashboard/attention-items",
+    )
+    for path in source_scoped_paths:
+        assert paths[path]["get"]["responses"]["404"] == {
+            "$ref": "#/components/responses/DataSourceNotFound"
+        }
+    data_source_error = components["schemas"]["DataSourceNotFoundErrorResponse"]
+    assert (
+        data_source_error["allOf"][1]["properties"]["error"]["allOf"][1]["properties"][
+            "code"
+        ]["const"]
+        == "DATA_SOURCE_NOT_FOUND"
+    )
+    query_validation_error = components["schemas"]["QueryValidationErrorResponse"]
+    assert (
+        query_validation_error["allOf"][1]["properties"]["error"]["allOf"][1][
+            "properties"
+        ]["code"]["const"]
+        == "VALIDATION_ERROR"
+    )
+
+    def parameters(path: str) -> dict[str, dict[str, Any]]:
+        result: dict[str, dict[str, Any]] = {}
+        for parameter in paths[path]["get"]["parameters"]:
+            if "$ref" in parameter:
+                parameter = components["parameters"][
+                    parameter["$ref"].rsplit("/", maxsplit=1)[-1]
+                ]
+            result[parameter["name"]] = parameter
+        return result
+
+    run_parameters = parameters("/discovery-runs")
+    assert set(run_parameters) == {
+        "page",
+        "page_size",
+        "source_id",
+        "status",
+        "keyword",
+        "run_type",
+        "trigger_type",
+        "created_from",
+        "created_to",
+    }
+    assert run_parameters["page_size"]["schema"]["maximum"] == 100
+    assert (
+        "[created_from, created_to)" in paths["/discovery-runs"]["get"]["description"]
+    )
+    assert (
+        "created_at DESC、run_id DESC" in paths["/discovery-runs"]["get"]["description"]
+    )
+
+    discovery_parameters = parameters("/discovery-records")
+    assert {
+        "discovery_run_id",
+        "first_discovered_from",
+        "first_discovered_to",
+    } <= set(discovery_parameters)
+    assert (
+        "first_discovered_at DESC、candidate_id DESC"
+        in paths["/discovery-records"]["get"]["description"]
+    )
+
+    dynamics_parameters = parameters("/dashboard/dynamics")
+    assert set(dynamics_parameters) == {
+        "from",
+        "to",
+        "bucket",
+        "timezone",
+        "source_id",
+        "include_maintenance",
+    }
+    assert dynamics_parameters["from"]["required"] is True
+    assert dynamics_parameters["to"]["required"] is True
+    assert dynamics_parameters["bucket"].get("required") is not True
+    assert dynamics_parameters["bucket"]["schema"]["default"] == "day"
+    assert dynamics_parameters["timezone"]["schema"]["default"] == "UTC"
+    assert "start/end 均转换为 UTC" in dynamics_parameters["timezone"]["description"]
+    assert dynamics_parameters["include_maintenance"]["schema"]["default"] is False
+    assert "366" in paths["/dashboard/dynamics"]["get"]["description"]
+    assert "[from, to)" in paths["/dashboard/dynamics"]["get"]["description"]
+
+    quality_parameters = parameters("/dashboard/quality-summary")
+    assert set(quality_parameters) == {
+        "field",
+        "level",
+        "job_status",
+        "rubric_version",
+    }
+    attention_parameters = parameters("/dashboard/attention-items")
+    assert set(attention_parameters) == {
+        "kind",
+        "min_severity",
+        "source_id",
+        "field",
+        "level",
+        "page",
+        "page_size",
+    }
+    assert attention_parameters["min_severity"]["schema"]["default"] == "info"
+    assert (
+        "severity DESC、observed_at DESC、item_id ASC"
+        in paths["/dashboard/attention-items"]["get"]["description"]
+    )
+
+
+def test_dashboard_component_shapes_are_strict_and_zero_fill_enums() -> None:
+    schemas = load_openapi_schemas()
+
+    strict_components = (
+        "DiscoveryRunRecordRead",
+        "DiscoveryRunRecordPage",
+        "CrawlRunStatusCounts",
+        "CandidateStatusCounts",
+        "QualitySeverityCounts",
+        "DashboardRateMetric",
+        "DashboardMeanMetric",
+        "DashboardDynamicsScope",
+        "DashboardSourceSnapshot",
+        "DashboardRunMetrics",
+        "DashboardRecordMetrics",
+        "DashboardBacklogSnapshot",
+        "DashboardDynamicsBucketItem",
+        "DashboardDynamicsData",
+        "DashboardQualityPopulation",
+        "DashboardQualityDimension",
+        "DashboardQualitySummaryData",
+        "DashboardAttentionKindCounts",
+        "DashboardAttentionSummary",
+        "DashboardAttentionItem",
+        "DashboardAttentionPage",
+    )
+    for component_name in strict_components:
+        assert schemas[component_name]["additionalProperties"] is False
+
+    discovery_run = schemas["DiscoveryRunRecordRead"]
+    assert {
+        "source_name",
+        "run_type",
+        "trigger_type",
+        "status",
+        "new_jobs",
+        "imported_jobs",
+        "token_usage_available",
+        "new_job_previews",
+    } <= set(discovery_run["required"])
+    assert {"run_id", "source_id", "candidate_id"}.isdisjoint(
+        discovery_run["properties"]
+    )
+    discovery_record = schemas["DiscoveryRecord"]
+    assert {"source_id", "discovery_run_id", "import_task_id"} <= set(
+        discovery_record["required"]
+    )
+    assert discovery_record["properties"]["import_task_id"]["type"] == [
+        "string",
+        "null",
+    ]
+
+    assert set(schemas["CrawlRunStatusCounts"]["required"]) == set(
+        schemas["CrawlRunStatus"]["enum"]
+    )
+    assert set(schemas["CandidateStatusCounts"]["required"]) == set(
+        schemas["CandidateStatus"]["enum"]
+    )
+    assert set(schemas["QualitySeverityCounts"]["required"]) == set(
+        schemas["QualityFindingSeverity"]["enum"]
+    )
+    assert set(schemas["DashboardAttentionKindCounts"]["required"]) == set(
+        schemas["DashboardAttentionKind"]["enum"]
+    )
+    assert set(schemas["DashboardAttentionKind"]["enum"]) == {
+        "source_health",
+        "discovery_run_failure",
+        "import_review",
+        "candidate_failure",
+        "extraction_failure",
+        "quality_evaluation",
+        "quality_finding",
+    }
+    assert set(schemas["DashboardAttentionResourceType"]["enum"]) == {
+        "data_source",
+        "discovery_run",
+        "import_task",
+        "job_candidate",
+        "extraction_run",
+        "job",
+        "job_quality_evaluation",
+    }
+    assert schemas["DashboardDynamicsData"]["properties"]["buckets"]["maxItems"] == 366
+    population_definition = schemas["DashboardQualitySummaryData"]["properties"][
+        "population_definition"
+    ]
+    assert population_definition["const"] == ("current_published_panorama_job_versions")
+    assert "score_as_of DESC" in population_definition["description"]
+    assert schemas["DashboardDynamicsBucketItem"]["required"] == [
+        "start",
+        "end",
+        "complete",
+        "run_count",
+        "succeeded",
+        "failed",
+        "items_discovered",
+        "new_candidates",
+        "new_jobs_created",
+        "failed_items",
+        "first_discovered_count",
+    ]
+    complete_description = schemas["DashboardDynamicsBucketItem"]["properties"][
+        "complete"
+    ]["description"]
+    assert "boundary_end" in complete_description
+    assert "裁剪后的返回 end" in complete_description
+    assert (
+        "UTC"
+        in schemas["DashboardDynamicsBucketItem"]["properties"]["start"]["description"]
+    )
+    collection_ready_description = schemas["DashboardSourceSnapshot"]["properties"][
+        "collection_ready_definition_version"
+    ]["description"]
+    assert "crawl_enabled=true" in collection_ready_description
+    assert "active_profile_id" in collection_ready_description
+    assert "enabled 且 active endpoint" in collection_ready_description
+    assert (
+        schemas["DashboardAttentionItem"]["properties"]["dimension"]["maxLength"] == 100
+    )
+
+
+def test_dashboard_read_contract_matches_runtime_router_and_schema() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+
+    operations = {
+        "/discovery-runs": "DiscoveryRunRecordListResponse",
+        "/discovery-records": "DiscoveryRecordListResponse",
+        "/dashboard/dynamics": "DashboardDynamicsResponse",
+        "/dashboard/quality-summary": "DashboardQualitySummaryResponse",
+        "/dashboard/attention-items": "DashboardAttentionItemListResponse",
+    }
+
+    def dereference_parameter(
+        document: dict[str, Any], parameter: dict[str, Any]
+    ) -> dict[str, Any]:
+        reference = parameter.get("$ref")
+        if reference is None:
+            return parameter
+        return document["components"]["parameters"][reference.rsplit("/", 1)[-1]]
+
+    def operation_parameters(
+        document: dict[str, Any], operation: dict[str, Any]
+    ) -> dict[str, dict[str, Any]]:
+        return {
+            parameter["name"]: parameter
+            for unresolved in operation["parameters"]
+            for parameter in [dereference_parameter(document, unresolved)]
+        }
+
+    def response_schema_reference(
+        document: dict[str, Any], response: dict[str, Any]
+    ) -> str:
+        reference = response.get("$ref")
+        if reference is not None:
+            response = document["components"]["responses"][reference.rsplit("/", 1)[-1]]
+        return response["content"]["application/json"]["schema"]["$ref"]
+
+    def enum_values(
+        document: dict[str, Any],
+        schema: dict[str, Any],
+        seen: frozenset[str] = frozenset(),
+    ) -> set[str]:
+        reference = schema.get("$ref")
+        if reference is not None:
+            schema_name = reference.rsplit("/", 1)[-1]
+            if schema_name in seen:
+                return set()
+            return enum_values(
+                document,
+                document["components"]["schemas"][schema_name],
+                seen | {schema_name},
+            )
+        values = set(schema.get("enum") or [])
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            for part in schema.get(keyword) or []:
+                values.update(enum_values(document, part, seen))
+        return values
+
+    def parameter_constraints(
+        document: dict[str, Any],
+        schema: dict[str, Any],
+        seen: frozenset[str] = frozenset(),
+    ) -> dict[str, set[str]]:
+        keywords = (
+            "minimum",
+            "maximum",
+            "minLength",
+            "maxLength",
+            "pattern",
+            "format",
+        )
+        reference = schema.get("$ref")
+        if reference is not None:
+            schema_name = reference.rsplit("/", 1)[-1]
+            if schema_name in seen:
+                return {keyword: set() for keyword in keywords}
+            return parameter_constraints(
+                document,
+                document["components"]["schemas"][schema_name],
+                seen | {schema_name},
+            )
+        result = {
+            keyword: ({str(schema[keyword])} if keyword in schema else set())
+            for keyword in keywords
+        }
+        for combinator in ("allOf", "anyOf", "oneOf"):
+            for part in schema.get(combinator) or []:
+                nested = parameter_constraints(document, part, seen)
+                for keyword in keywords:
+                    result[keyword].update(nested[keyword])
+        return result
+
+    for path, response_schema in operations.items():
+        static_operation = static["paths"][path]["get"]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"]["get"]
+        expected_response = {"$ref": f"#/components/schemas/{response_schema}"}
+
+        assert static_operation["operationId"] == runtime_operation["operationId"]
+        assert set(static_operation["responses"]) == set(runtime_operation["responses"])
+        assert (
+            static_operation["responses"]["200"]["content"]["application/json"][
+                "schema"
+            ]
+            == expected_response
+        )
+        assert (
+            runtime_operation["responses"]["200"]["content"]["application/json"][
+                "schema"
+            ]
+            == expected_response
+        )
+        for response_status in static_operation["responses"]:
+            assert response_schema_reference(
+                static,
+                static_operation["responses"][response_status],
+            ) == response_schema_reference(
+                runtime,
+                runtime_operation["responses"][response_status],
+            )
+
+        static_parameters = operation_parameters(static, static_operation)
+        runtime_parameters = operation_parameters(runtime, runtime_operation)
+        assert set(static_parameters) == set(runtime_parameters)
+        for name in static_parameters:
+            static_parameter = static_parameters[name]
+            runtime_parameter = runtime_parameters[name]
+            assert bool(static_parameter.get("required")) is bool(
+                runtime_parameter.get("required")
+            )
+            assert static_parameter["schema"].get("default") == runtime_parameter[
+                "schema"
+            ].get("default")
+            assert enum_values(static, static_parameter["schema"]) == enum_values(
+                runtime, runtime_parameter["schema"]
+            )
+            assert parameter_constraints(
+                static, static_parameter["schema"]
+            ) == parameter_constraints(runtime, runtime_parameter["schema"])
+            if name in {
+                "created_from",
+                "created_to",
+                "first_discovered_from",
+                "first_discovered_to",
+            }:
+                assert (
+                    static_parameter["description"] == runtime_parameter["description"]
+                )
+
+    component_pairs = {
+        "DiscoveryRunRecordRead": "DiscoveryRunRecordRead",
+        "DiscoveryRunRecordPage": "DiscoveryRunRecordPage",
+        "DiscoveryRunRecordListResponse": "DiscoveryRunRecordListResponse",
+        "DiscoveryRecord": "DiscoveryRecordRead",
+        "DiscoveryRecordPage": "DiscoveryRecordPage",
+        "DiscoveryRecordListResponse": "DiscoveryRecordListResponse",
+        "DashboardRateMetric": "DashboardRateMetric",
+        "DashboardMeanMetric": "DashboardMeanMetric",
+        "CrawlRunStatusCounts": "CrawlRunStatusCounts",
+        "CandidateStatusCounts": "CandidateStatusCounts",
+        "QualitySeverityCounts": "QualitySeverityCounts",
+        "DashboardDynamicsScope": "DashboardDynamicsScope",
+        "DashboardSourceSnapshot": "DashboardSourceSnapshot",
+        "DashboardRunMetrics": "DashboardRunMetrics",
+        "DashboardRecordMetrics": "DashboardRecordMetrics",
+        "DashboardBacklogSnapshot": "DashboardBacklogSnapshot",
+        "DashboardDynamicsBucketItem": "DashboardDynamicsBucketItem",
+        "DashboardDynamicsData": "DashboardDynamicsData",
+        "DashboardDynamicsResponse": "DashboardDynamicsResponse",
+        "DashboardQualityPopulation": "DashboardQualityPopulation",
+        "DashboardQualityDimension": "DashboardQualityDimension",
+        "DashboardQualitySummaryData": "DashboardQualitySummaryData",
+        "DashboardQualitySummaryResponse": "DashboardQualitySummaryResponse",
+        "DashboardAttentionKindCounts": "DashboardAttentionKindCounts",
+        "DashboardAttentionSummary": "DashboardAttentionSummary",
+        "DashboardAttentionItem": "DashboardAttentionItem",
+        "DashboardAttentionPage": "DashboardAttentionPage",
+        "DashboardAttentionItemListResponse": "DashboardAttentionItemListResponse",
+    }
+    for static_name, runtime_name in component_pairs.items():
+        assert openapi_component_shape(static, static_name) == openapi_component_shape(
+            runtime, runtime_name
+        )
+
+    public_enums = (
+        "CrawlTriggerType",
+        "DashboardTimeBucket",
+        "QualityFindingSeverity",
+        "DashboardAttentionKind",
+        "DashboardAttentionResourceType",
+        "JobQualityDimensionKey",
+    )
+    for schema_name in public_enums:
+        assert (
+            static["components"]["schemas"][schema_name]["enum"]
+            == runtime["components"]["schemas"][schema_name]["enum"]
+        )
+
+    assert (
+        runtime["components"]["schemas"]["QueryValidationApiError"]["properties"][
+            "code"
+        ]["const"]
+        == "VALIDATION_ERROR"
+    )
+    assert (
+        runtime["components"]["schemas"]["DataSourceNotFoundApiError"]["properties"][
+            "code"
+        ]["const"]
+        == "DATA_SOURCE_NOT_FOUND"
+    )
+
+
+def test_dashboard_examples_preserve_denominators_and_complete_counts() -> None:
+    from artifex.dashboard.schema import (
+        ATTENTION_POLICY_VERSION,
+        DYNAMICS_DEFINITION_VERSION,
+    )
+
+    dynamics = load_json(API_EXAMPLES / "dashboard-dynamics.json")["data"]
+    assert dynamics["source_snapshot"]["collection_ready_definition_version"] == (
+        DYNAMICS_DEFINITION_VERSION
+    )
+    run_statuses = dynamics["runs"]["by_status"]
+    assert dynamics["runs"]["total"] == sum(run_statuses.values())
+    assert dynamics["runs"]["success_rate"] == {
+        "value": pytest.approx(
+            run_statuses["succeeded"]
+            / (run_statuses["succeeded"] + run_statuses["failed"])
+        ),
+        "numerator": run_statuses["succeeded"],
+        "denominator": run_statuses["succeeded"] + run_statuses["failed"],
+    }
+    records = dynamics["records"]
+    assert records["first_discovered_count"] == sum(records["status_counts"].values())
+    assert records["link_rate"]["numerator"] == records["linked_job_count"]
+    assert records["link_rate"]["denominator"] == records["first_discovered_count"]
+    assert records["link_rate"]["value"] == pytest.approx(
+        records["linked_job_count"] / records["first_discovered_count"]
+    )
+    assert dynamics["backlog"]["total"] == sum(
+        dynamics["backlog"]["status_counts"].values()
+    )
+
+    buckets = dynamics["buckets"]
+
+    def parse_timestamp(value: str) -> datetime:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    assert parse_timestamp(buckets[0]["start"]) == parse_timestamp(
+        dynamics["scope"]["from"]
+    )
+    assert parse_timestamp(buckets[-1]["end"]) == parse_timestamp(
+        dynamics["scope"]["to"]
+    )
+    assert all(
+        bucket[boundary].endswith(("Z", "+00:00"))
+        for bucket in buckets
+        for boundary in ("start", "end")
+    )
+    assert all(
+        left["end"] == right["start"] for left, right in zip(buckets, buckets[1:])
+    )
+    bucket_to_total = {
+        "run_count": "total",
+        "items_discovered": "items_discovered",
+        "new_candidates": "new_candidates",
+        "new_jobs_created": "new_jobs_created",
+        "failed_items": "failed_items",
+    }
+    for bucket_key, total_key in bucket_to_total.items():
+        assert (
+            sum(bucket[bucket_key] for bucket in buckets) == dynamics["runs"][total_key]
+        )
+    assert sum(bucket["succeeded"] for bucket in buckets) == run_statuses["succeeded"]
+    assert sum(bucket["failed"] for bucket in buckets) == run_statuses["failed"]
+    assert (
+        sum(bucket["first_discovered_count"] for bucket in buckets)
+        == records["first_discovered_count"]
+    )
+
+    quality = load_json(API_EXAMPLES / "dashboard-quality-summary.json")["data"]
+    population = quality["population"]
+    assert population["current_job_versions"] == sum(
+        population[key]
+        for key in (
+            "missing_evaluation",
+            "scored",
+            "partial",
+            "not_assessed",
+            "expired",
+        )
+    )
+    coverage = quality["evaluation_coverage"]
+    assert coverage["numerator"] == (
+        population["current_job_versions"] - population["missing_evaluation"]
+    )
+    assert coverage["denominator"] == population["current_job_versions"]
+    assert coverage["value"] == pytest.approx(
+        coverage["numerator"] / coverage["denominator"]
+    )
+    overall = quality["overall_score"]
+    assert overall["denominator"] == population["scored"]
+    assert overall["mean"] == pytest.approx(overall["sum"] / overall["denominator"])
+    assert {dimension["key"] for dimension in quality["dimensions"]} == {
+        "data_record",
+        "content_quality",
+        "extraction_evidence",
+        "temporal",
+        "content_independence",
+    }
+    for dimension in quality["dimensions"]:
+        assert dimension["population_denominator"] == population["current_job_versions"]
+        assert dimension["finding_count"] == sum(dimension["by_severity"].values())
+        assert dimension["mean"] == pytest.approx(
+            dimension["sum"] / dimension["denominator"]
+        )
+
+    attention = load_json(API_EXAMPLES / "dashboard-attention-items.json")["data"]
+    assert attention["summary"]["total"] == attention["total"]
+    assert attention["summary"]["total"] == sum(
+        attention["summary"]["by_kind"].values()
+    )
+    assert attention["summary"]["total"] == sum(
+        attention["summary"]["by_severity"].values()
+    )
+    severity_rank = {"info": 0, "minor": 1, "major": 2, "critical": 3}
+    items = attention["items"]
+    assert all(item["policy_version"] == ATTENTION_POLICY_VERSION for item in items)
+    expected = sorted(
+        items,
+        key=lambda item: (
+            -severity_rank[item["severity"]],
+            -(int(item["observed_at"][11:13]) if item["observed_at"] else -1),
+            item["item_id"],
+        ),
+    )
+    assert items == expected
+
+    not_found = load_json(API_EXAMPLES / "error-data-source-not-found.json")
+    assert not_found["success"] is False
+    assert not_found["data"] is None
+    assert not_found["error"]["code"] == "DATA_SOURCE_NOT_FOUND"
+
+
+def test_dashboard_examples_match_runtime_response_models() -> None:
+    from artifex.api.schemas.dashboard import (
+        DashboardAttentionItemListResponse,
+        DashboardDynamicsResponse,
+        DashboardQualitySummaryResponse,
+    )
+    from artifex.api.schemas.source_discovery import (
+        DiscoveryRecordListResponse,
+        DiscoveryRunRecordListResponse,
+    )
+
+    cases = (
+        (DiscoveryRunRecordListResponse, "discovery-run-list.json"),
+        (DiscoveryRecordListResponse, "discovery-record-list.json"),
+        (DashboardDynamicsResponse, "dashboard-dynamics.json"),
+        (DashboardQualitySummaryResponse, "dashboard-quality-summary.json"),
+        (DashboardAttentionItemListResponse, "dashboard-attention-items.json"),
+    )
+    for response_model, example_name in cases:
+        response_model.model_validate(load_json(API_EXAMPLES / example_name))
 
 
 OPENAPI_EXAMPLE_CASES = [
@@ -1236,6 +1998,13 @@ OPENAPI_EXAMPLE_CASES = [
     ("MergeSkillsRequest", "skill-merge-request.json"),
     ("MergeSkillsResponse", "skill-merge-response.json"),
     ("AuditLogListResponse", "audit-logs.json"),
+    ("DiscoveryRunRecordListResponse", "discovery-run-list.json"),
+    ("DiscoveryRecordListResponse", "discovery-record-list.json"),
+    ("DashboardDynamicsResponse", "dashboard-dynamics.json"),
+    ("DashboardQualitySummaryResponse", "dashboard-quality-summary.json"),
+    ("DashboardAttentionItemListResponse", "dashboard-attention-items.json"),
+    ("QueryValidationErrorResponse", "error-validation.json"),
+    ("DataSourceNotFoundErrorResponse", "error-data-source-not-found.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),
     ("DiscoveryRunRecordListResponse", "discovery-run-record-page.json"),
     ("ResumeListResponse", "resume-list.json"),

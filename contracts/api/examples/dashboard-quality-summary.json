@@ -1,0 +1,79 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00Z",
+    "rubric_version": "jd_comprehensive_rubric_v3.0",
+    "score_policy_version": "jd-overall-policy-v2",
+    "population_definition": "current_published_panorama_job_versions",
+    "population": {
+      "current_job_versions": 100,
+      "missing_evaluation": 10,
+      "scored": 70,
+      "partial": 8,
+      "not_assessed": 5,
+      "expired": 7
+    },
+    "evaluation_coverage": {
+      "value": 0.9,
+      "numerator": 90,
+      "denominator": 100
+    },
+    "overall_score": {
+      "mean": 86,
+      "sum": 6020,
+      "denominator": 70
+    },
+    "dimensions": [
+      {
+        "key": "data_record",
+        "mean": 85,
+        "sum": 6630,
+        "denominator": 78,
+        "population_denominator": 100,
+        "finding_count": 10,
+        "by_severity": {"info": 2, "minor": 4, "major": 3, "critical": 1}
+      },
+      {
+        "key": "content_quality",
+        "mean": 82.5,
+        "sum": 6435,
+        "denominator": 78,
+        "population_denominator": 100,
+        "finding_count": 20,
+        "by_severity": {"info": 4, "minor": 8, "major": 6, "critical": 2}
+      },
+      {
+        "key": "extraction_evidence",
+        "mean": 88,
+        "sum": 6864,
+        "denominator": 78,
+        "population_denominator": 100,
+        "finding_count": 8,
+        "by_severity": {"info": 2, "minor": 3, "major": 2, "critical": 1}
+      },
+      {
+        "key": "temporal",
+        "mean": 85,
+        "sum": 5950,
+        "denominator": 70,
+        "population_denominator": 100,
+        "finding_count": 12,
+        "by_severity": {"info": 3, "minor": 5, "major": 3, "critical": 1}
+      },
+      {
+        "key": "content_independence",
+        "mean": 90,
+        "sum": 6300,
+        "denominator": 70,
+        "population_denominator": 100,
+        "finding_count": 5,
+        "by_severity": {"info": 1, "minor": 2, "major": 2, "critical": 0}
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_dashboard_quality_001",
+    "timestamp": "2026-08-25T00:00:01Z"
+  }
+}

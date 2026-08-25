@@ -7,6 +7,7 @@ from typing import Sequence
 from artifex.models.data_source import DataSourceStatus
 from artifex.models.source_discovery import (
     CandidateStatus,
+    CrawlRunStatus,
     CrawlRunType,
     CrawlTriggerType,
 )
@@ -29,6 +30,10 @@ class DiscoverySourceNotFoundError(Exception):
 
 
 class DiscoveryRunNotFoundError(Exception):
+    pass
+
+
+class DiscoveryTimeRangeInvalidError(ValueError):
     pass
 
 
@@ -68,6 +73,15 @@ class StartDiscoveryRunCommand:
 class DiscoveryRunAccepted:
     run_id: str
     status: str
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryRunPageResult:
+    items: tuple[CrawlRunRecord, ...]
+    page: int
+    page_size: int
+    total: int
+    has_next: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,24 +175,78 @@ class SourceDiscoveryService:
             raise DiscoveryRunNotFoundError(run_id)
         return run
 
+    async def list_runs(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        source_id: str | None,
+        status: CrawlRunStatus | None,
+        run_type: CrawlRunType | None,
+        trigger_type: CrawlTriggerType | None,
+        created_from: datetime | None,
+        created_to: datetime | None,
+    ) -> DiscoveryRunPageResult:
+        self._validate_time_range(
+            created_from,
+            created_to,
+            field_prefix="created",
+        )
+        await self._ensure_source_exists(source_id)
+        items, total = await self._repository.list_runs(
+            page=page,
+            page_size=page_size,
+            source_id=source_id,
+            status=status.value if status is not None else None,
+            run_type=run_type.value if run_type is not None else None,
+            trigger_type=(
+                trigger_type.value if trigger_type is not None else None
+            ),
+            created_from=created_from,
+            created_to=created_to,
+        )
+        return DiscoveryRunPageResult(
+            items=tuple(items),
+            page=page,
+            page_size=page_size,
+            total=total,
+            has_next=page * page_size < total,
+        )
+
     async def list_discovery_runs(
         self,
         *,
         page: int,
         page_size: int,
-        status: str | None,
+        status: CrawlRunStatus | str | None,
         source_id: str | None,
+        run_type: CrawlRunType | None,
+        trigger_type: CrawlTriggerType | None,
         keyword: str | None,
+        created_from: datetime | None,
+        created_to: datetime | None,
     ) -> DiscoveryRunRecordPageResult:
+        self._validate_time_range(
+            created_from,
+            created_to,
+            field_prefix="created",
+        )
+        await self._ensure_source_exists(source_id)
         normalized_keyword = keyword.strip() if keyword is not None else None
         if normalized_keyword == "":
             normalized_keyword = None
         items, total = await self._repository.list_discovery_runs(
             page=page,
             page_size=page_size,
-            status=status,
+            status=status.value if isinstance(status, CrawlRunStatus) else status,
             source_id=source_id,
+            run_type=run_type.value if run_type is not None else None,
+            trigger_type=(
+                trigger_type.value if trigger_type is not None else None
+            ),
             keyword=normalized_keyword,
+            created_from=created_from,
+            created_to=created_to,
         )
         return DiscoveryRunRecordPageResult(
             items=tuple(items),
@@ -195,8 +263,17 @@ class SourceDiscoveryService:
         page_size: int,
         status: CandidateStatus | None,
         source_id: str | None,
+        discovery_run_id: str | None,
         keyword: str | None,
+        first_discovered_from: datetime | None,
+        first_discovered_to: datetime | None,
     ) -> DiscoveryRecordPageResult:
+        self._validate_time_range(
+            first_discovered_from,
+            first_discovered_to,
+            field_prefix="first_discovered",
+        )
+        await self._ensure_source_exists(source_id)
         normalized_keyword = keyword.strip() if keyword is not None else None
         if normalized_keyword == "":
             normalized_keyword = None
@@ -205,7 +282,10 @@ class SourceDiscoveryService:
             page_size=page_size,
             status=status.value if status is not None else None,
             source_id=source_id,
+            discovery_run_id=discovery_run_id,
             keyword=normalized_keyword,
+            first_discovered_from=first_discovered_from,
+            first_discovered_to=first_discovered_to,
         )
         return DiscoveryRecordPageResult(
             items=tuple(items),
@@ -214,6 +294,35 @@ class SourceDiscoveryService:
             total=total,
             has_next=page * page_size < total,
         )
+
+    async def _ensure_source_exists(self, source_id: str | None) -> None:
+        if source_id is None:
+            return
+        if await self._repository.get_source(source_id) is None:
+            raise DiscoverySourceNotFoundError(source_id)
+
+    @staticmethod
+    def _validate_time_range(
+        range_from: datetime | None,
+        range_to: datetime | None,
+        *,
+        field_prefix: str,
+    ) -> None:
+        for suffix, value in (("from", range_from), ("to", range_to)):
+            if value is not None and (
+                value.tzinfo is None or value.utcoffset() is None
+            ):
+                raise DiscoveryTimeRangeInvalidError(
+                    f"{field_prefix}_{suffix} 必须包含时区偏移"
+                )
+        if (
+            range_from is not None
+            and range_to is not None
+            and range_from >= range_to
+        ):
+            raise DiscoveryTimeRangeInvalidError(
+                f"{field_prefix}_from 必须早于 {field_prefix}_to"
+            )
 
     async def list_locators(self, binding_id: str) -> tuple[LocatorRecord, ...]:
         context = await self._repository.get_binding_context(binding_id)
@@ -312,9 +421,11 @@ __all__ = [
     "DiscoveryImportTaskNotFoundError",
     "DiscoveryImportTaskNotReviewableError",
     "DiscoveryRunAccepted",
+    "DiscoveryRunPageResult",
     "DiscoveryRunRecordPageResult",
     "DiscoveryRecordPageResult",
     "DiscoveryRunNotFoundError",
+    "DiscoveryTimeRangeInvalidError",
     "DiscoverySourceNotFoundError",
     "DiscoverySourceNotReadyError",
     "SourceDiscoveryService",

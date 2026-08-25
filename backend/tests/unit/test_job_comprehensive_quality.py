@@ -28,13 +28,15 @@ AS_OF = datetime(2026, 8, 22, 8, tzinfo=UTC)
 
 def _static_result() -> JobQualityEvaluationResult:
     return JobQualityEvaluationResult.model_validate(
-        json.loads((FIXTURES / "jd_quality_evaluation.json").read_text())
+        json.loads(
+            (FIXTURES / "jd_quality_evaluation.json").read_text(encoding="utf-8")
+        )
     )
 
 
 def _comprehensive_fixture(name: str) -> JobComprehensiveEvaluationResult:
     return JobComprehensiveEvaluationResult.model_validate_json(
-        (FIXTURES / name).read_text()
+        (FIXTURES / name).read_text(encoding="utf-8")
     )
 
 

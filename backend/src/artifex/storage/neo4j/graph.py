@@ -310,6 +310,232 @@ class Neo4jGraphRepository:
             "evidences_by_job": evidences_by_job,
         }
 
+    async def read_dashboard_graph(
+        self,
+        *,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
+        field: str | None = None,
+        level: str | None = None,
+        category: str | None = None,
+        job_limit: int = 80,
+        edge_limit: int = 400,
+    ) -> dict[str, Any]:
+        parameters = {
+            "workspace_id": workspace_id,
+            "field": field,
+            "level": level,
+            "category": category,
+        }
+        jobs_result = await self._transaction.run(
+            load_cypher_query("read_dashboard_jobs"),
+            parameters={**parameters, "job_fetch_limit": job_limit + 1},
+        )
+        job_records = [record async for record in jobs_result]
+        job_truncated = len(job_records) > job_limit
+        job_records = job_records[:job_limit]
+
+        base_nodes: dict[str, dict[str, Any]] = {}
+        skill_nodes: dict[str, dict[str, Any]] = {}
+        edges: list[dict[str, Any]] = []
+        job_ids: list[str] = []
+        for record in job_records:
+            job = _clean_properties(dict(record["job"])) or {}
+            job_id = str(job.get("job_id") or "")
+            if not job_id:
+                raise GraphJobSearchIntegrityError(
+                    "Dashboard graph Job has no stable job_id"
+                )
+            job_ids.append(job_id)
+            job_node_id = f"job:{job_id}"
+            base_nodes[job_node_id] = {
+                "node_id": job_node_id,
+                "node_type": "job",
+                "label": str(job.get("name") or job.get("normalized_name") or job_id),
+                "field": job.get("field"),
+                "level": job.get("level"),
+                "category": None,
+                "properties": {
+                    key: job[key]
+                    for key in (
+                        "job_id",
+                        "job_version_id",
+                        "version",
+                        "status",
+                        "confidence",
+                        "published_at",
+                        "projection_revision",
+                    )
+                    if key in job
+                },
+            }
+
+            field_node = (
+                _clean_properties(dict(record["field"]))
+                if record["field"] is not None
+                else None
+            )
+            field_code = str((field_node or {}).get("code") or job.get("field") or "")
+            if field_code:
+                field_node_id = f"field:{field_code}"
+                base_nodes[field_node_id] = {
+                    "node_id": field_node_id,
+                    "node_type": "field",
+                    "label": field_code,
+                    "field": field_code,
+                    "level": None,
+                    "category": None,
+                    "properties": {"code": field_code},
+                }
+                relationship = (
+                    _clean_properties(dict(record["relationship"]))
+                    if record["relationship"] is not None
+                    else {}
+                ) or {}
+                edges.append(
+                    {
+                        "edge_id": f"belongs:{job_id}:{field_code}",
+                        "source_node_id": job_node_id,
+                        "target_node_id": field_node_id,
+                        "edge_type": "belongs_to_field",
+                        "weight": None,
+                        "confidence": None,
+                        "properties": {
+                            key: relationship[key]
+                            for key in ("job_version_id",)
+                            if key in relationship
+                        },
+                    }
+                )
+
+        if job_ids:
+            skill_result = await self._transaction.run(
+                load_cypher_query("read_dashboard_skill_edges"),
+                parameters={
+                    "workspace_id": workspace_id,
+                    "job_ids": job_ids,
+                    "category": category,
+                    "skill_edge_fetch_limit": edge_limit + job_limit + 1,
+                },
+            )
+            async for record in skill_result:
+                skill = _clean_properties(dict(record["skill"])) or {}
+                skill_id = str(skill.get("skill_id") or "")
+                if not skill_id:
+                    raise GraphJobSearchIntegrityError(
+                        "Dashboard graph Skill has no stable skill_id"
+                    )
+                skill_node_id = f"skill:{skill_id}"
+                skill_nodes[skill_node_id] = {
+                    "node_id": skill_node_id,
+                    "node_type": "skill",
+                    "label": str(
+                        skill.get("name") or skill.get("normalized_name") or skill_id
+                    ),
+                    "field": None,
+                    "level": None,
+                    "category": skill.get("category"),
+                    "properties": {
+                        key: skill[key]
+                        for key in (
+                            "skill_id",
+                            "normalized_name",
+                            "status",
+                            "description",
+                        )
+                        if key in skill
+                    },
+                }
+                relationship = _clean_properties(dict(record["relationship"])) or {}
+                relationship_type = str(record["relationship_type"])
+                job_id = str(record["job_id"])
+                edge_id = str(
+                    relationship.get("edge_id")
+                    or f"{relationship_type.lower()}:{job_id}:{skill_id}"
+                )
+                edges.append(
+                    {
+                        "edge_id": edge_id,
+                        "source_node_id": f"job:{job_id}",
+                        "target_node_id": skill_node_id,
+                        "edge_type": relationship_type.lower(),
+                        "weight": (
+                            float(relationship["weight"])
+                            if relationship.get("weight") is not None
+                            else None
+                        ),
+                        "confidence": (
+                            float(relationship["confidence"])
+                            if relationship.get("confidence") is not None
+                            else None
+                        ),
+                        "properties": {
+                            key: relationship[key]
+                            for key in ("job_version_id",)
+                            if key in relationship
+                        },
+                    }
+                )
+
+        edges.sort(
+            key=lambda edge: (
+                edge["edge_type"],
+                edge["source_node_id"],
+                edge["target_node_id"],
+                edge["edge_id"],
+            )
+        )
+        returned_edges = edges[:edge_limit]
+        referenced_skill_ids = {
+            edge["target_node_id"]
+            for edge in returned_edges
+            if edge["target_node_id"].startswith("skill:")
+        }
+        nodes = list(base_nodes.values()) + [
+            skill_nodes[node_id]
+            for node_id in sorted(referenced_skill_ids)
+            if node_id in skill_nodes
+        ]
+        nodes.sort(key=lambda node: (node["node_type"], node["node_id"]))
+
+        job_count_result = await self._transaction.run(
+            load_cypher_query("count_dashboard_jobs"),
+            parameters=parameters,
+        )
+        job_count_record = await job_count_result.single()
+        skill_count_result = await self._transaction.run(
+            load_cypher_query("count_dashboard_skill_edges"),
+            parameters=parameters,
+        )
+        skill_count_record = await skill_count_result.single()
+        field_edge_count_result = await self._transaction.run(
+            load_cypher_query("count_dashboard_field_edges"),
+            parameters=parameters,
+        )
+        field_edge_count_record = await field_edge_count_result.single()
+
+        total_job_count = int(job_count_record["job_count"] or 0)
+        total_skill_count = int(skill_count_record["skill_count"] or 0)
+        total_edge_count = int(skill_count_record["skill_edge_count"] or 0) + int(
+            field_edge_count_record["field_edge_count"] or 0
+        )
+        returned_job_count = sum(1 for node in nodes if node["node_type"] == "job")
+        returned_field_count = sum(1 for node in nodes if node["node_type"] == "field")
+        returned_skill_count = sum(1 for node in nodes if node["node_type"] == "skill")
+        return {
+            "truncated": job_truncated or total_edge_count > len(returned_edges),
+            "nodes": nodes,
+            "edges": returned_edges,
+            "stats": {
+                "returned_job_count": returned_job_count,
+                "returned_field_count": returned_field_count,
+                "returned_skill_count": returned_skill_count,
+                "returned_edge_count": len(returned_edges),
+                "total_job_count": total_job_count,
+                "total_skill_count": total_skill_count,
+                "total_edge_count": total_edge_count,
+            },
+        }
+
     async def read_full_graph(
         self,
         *,

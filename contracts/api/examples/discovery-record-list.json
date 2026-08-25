@@ -1,0 +1,50 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "candidate_id": "candidate_20260824_001",
+        "source_id": "src_job_board_001",
+        "discovery_run_id": "run_discovery_20260824_001",
+        "import_task_id": "task_import_20260824_001",
+        "job_id": "job_ai_platform_engineer",
+        "job_number": "ART-2026-0042",
+        "job_title": "AI 平台工程师",
+        "source_name": "示例招聘网站",
+        "location": "上海",
+        "source_url": "https://example.com/jobs/42",
+        "status": "ingested",
+        "date_posted": "2026-08-23T08:00:00Z",
+        "first_discovered_at": "2026-08-24T01:01:10Z",
+        "updated_at": "2026-08-24T01:04:00Z",
+        "error_message": null
+      },
+      {
+        "candidate_id": "candidate_20260824_002",
+        "source_id": "src_job_board_001",
+        "discovery_run_id": "run_discovery_20260824_001",
+        "import_task_id": null,
+        "job_id": null,
+        "job_number": null,
+        "job_title": "大模型应用开发工程师",
+        "source_name": "示例招聘网站",
+        "location": "北京",
+        "source_url": "https://example.com/jobs/43",
+        "status": "pending_review",
+        "date_posted": null,
+        "first_discovered_at": "2026-08-24T01:00:35Z",
+        "updated_at": "2026-08-24T01:00:35Z",
+        "error_message": null
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_discovery_records_001",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

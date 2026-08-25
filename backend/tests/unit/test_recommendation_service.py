@@ -19,16 +19,28 @@ from artifex.api.schemas.matching import (
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.types import WorkspaceContext
 from artifex.matching.service import MatchDetailResult, MatchingService
-from artifex.models.matching import LearningPathStep, MatchStatus
+from artifex.models.matching import (
+    LearningPathProgressEvent,
+    LearningPathStep,
+    MatchResult,
+    MatchStatus,
+)
 from artifex.recommendation.service import (
+    AssessmentMatchInvalidError,
     CreateLearningPathCommand,
+    CreateLearningPathProgressEventCommand,
     CreateRecommendationCommand,
     GetLearningPathQuery,
+    GetLearningPathProgressQuery,
     GetRecommendationQuery,
     RecommendationService,
     TargetJobMismatchError,
 )
-from artifex.storage.postgres.matching import LearningPathRow, RecommendationRow
+from artifex.storage.postgres.matching import (
+    LearningPathProgressEventRow,
+    LearningPathRow,
+    RecommendationRow,
+)
 
 
 NOW = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
@@ -72,7 +84,11 @@ def make_service() -> tuple[RecommendationService, MagicMock, MagicMock]:
     repository.flush = AsyncMock()
     matching_service = MagicMock(spec=MatchingService)
     matching_service.get_match_detail = AsyncMock(return_value=make_match_result())
-    return RecommendationService(repository, matching_service), repository, matching_service
+    return (
+        RecommendationService(repository, matching_service),
+        repository,
+        matching_service,
+    )
 
 
 def test_create_recommendation_persists_aggregate_when_items_are_empty() -> None:
@@ -244,11 +260,15 @@ def test_matching_artifact_models_include_parent_foreign_keys() -> None:
     assert {"recommendations", "learning_paths"} <= set(Base.metadata.tables)
     recommendation_fk_names = {
         constraint.name
-        for constraint in Base.metadata.tables["recommendation_items"].foreign_key_constraints
+        for constraint in Base.metadata.tables[
+            "recommendation_items"
+        ].foreign_key_constraints
     }
     path_fk_names = {
         constraint.name
-        for constraint in Base.metadata.tables["learning_path_steps"].foreign_key_constraints
+        for constraint in Base.metadata.tables[
+            "learning_path_steps"
+        ].foreign_key_constraints
     }
 
     assert "fk_recommendation_items_workspace_recommendation" in recommendation_fk_names
@@ -292,3 +312,193 @@ def test_create_artifact_endpoint_maps_target_job_mismatch_to_conflict(
     assert isinstance(response, JSONResponse)
     assert response.status_code == 409
     assert json.loads(response.body)["error"]["code"] == "TARGET_JOB_MISMATCH"
+
+
+def _path_row(*, steps: int = 2) -> LearningPathRow:
+    return LearningPathRow(
+        learning_path_id="path_1",
+        match_id="match_1",
+        requested_time_budget_weeks=4,
+        total_weeks=4,
+        weekly_hours=10,
+        created_at=NOW,
+        steps=[
+            LearningPathStep(
+                workspace_id="ws_a",
+                learning_path_step_id=f"step_{order}",
+                learning_path_id="path_1",
+                match_id="match_1",
+                step_order=order,
+                title=f"步骤 {order}",
+                target_skills=["Python"],
+                estimated_weeks=2,
+                weekly_hours=10,
+                deliverable="Demo",
+                resources=[],
+            )
+            for order in range(1, steps + 1)
+        ],
+    )
+
+
+def _match(match_id: str, score: float, *, job_id: str = "job_1") -> MatchResult:
+    return MatchResult(
+        workspace_id="ws_a",
+        match_id=match_id,
+        target_job_id=job_id,
+        status=MatchStatus.SUCCEEDED.value,
+        overall_score=score,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+
+def test_learning_progress_event_accepts_only_real_same_job_assessment() -> None:
+    service, repository, _ = make_service()
+    repository.get_learning_path_by_id = AsyncMock(return_value=_path_row())
+    repository.get_match_by_id = AsyncMock(
+        side_effect=[_match("match_1", 0.6), _match("match_2", 0.8)]
+    )
+
+    result = asyncio.run(
+        service.create_learning_path_progress_event(
+            CreateLearningPathProgressEventCommand(
+                workspace=make_workspace(),
+                learning_path_id="path_1",
+                step_order=1,
+                status="completed",
+                evidence_refs=("artifact://demo",),
+                note="完成项目",
+                assessment_match_id="match_2",
+                observed_at=NOW,
+            )
+        )
+    )
+
+    assert result.assessment_score == 0.8
+    assert result.score_kind == "actual"
+    event = repository.add_learning_path_progress_event.call_args.args[0]
+    assert event.assessment_match_id == "match_2"
+    assert event.evidence_refs == ["artifact://demo"]
+
+
+def test_learning_progress_rejects_assessment_for_another_job() -> None:
+    service, repository, _ = make_service()
+    repository.get_learning_path_by_id = AsyncMock(return_value=_path_row())
+    repository.get_match_by_id = AsyncMock(
+        side_effect=[
+            _match("match_1", 0.6),
+            _match("match_other", 0.9, job_id="job_other"),
+        ]
+    )
+
+    with pytest.raises(AssessmentMatchInvalidError):
+        asyncio.run(
+            service.create_learning_path_progress_event(
+                CreateLearningPathProgressEventCommand(
+                    workspace=make_workspace(),
+                    learning_path_id="path_1",
+                    step_order=1,
+                    status="completed",
+                    evidence_refs=(),
+                    note=None,
+                    assessment_match_id="match_other",
+                    observed_at=NOW,
+                )
+            )
+        )
+    repository.add_learning_path_progress_event.assert_not_called()
+
+
+def test_learning_progress_rejects_baseline_match_as_later_assessment() -> None:
+    service, repository, _ = make_service()
+    repository.get_learning_path_by_id = AsyncMock(return_value=_path_row())
+    baseline = _match("match_1", 0.6)
+    repository.get_match_by_id = AsyncMock(side_effect=[baseline, baseline])
+
+    with pytest.raises(AssessmentMatchInvalidError):
+        asyncio.run(
+            service.create_learning_path_progress_event(
+                CreateLearningPathProgressEventCommand(
+                    workspace=make_workspace(),
+                    learning_path_id="path_1",
+                    step_order=1,
+                    status="completed",
+                    evidence_refs=(),
+                    note=None,
+                    assessment_match_id="match_1",
+                    observed_at=NOW,
+                )
+            )
+        )
+    repository.add_learning_path_progress_event.assert_not_called()
+
+
+def test_learning_progress_derives_latest_step_state_and_actual_score_timeline() -> (
+    None
+):
+    service, repository, _ = make_service()
+    repository.get_learning_path_by_id = AsyncMock(return_value=_path_row())
+    baseline = _match("match_1", 0.6)
+    assessment = _match("match_2", 0.8)
+    repository.get_match_by_id = AsyncMock(return_value=baseline)
+    first = LearningPathProgressEvent(
+        workspace_id="ws_a",
+        event_id="event_1",
+        learning_path_id="path_1",
+        step_order=1,
+        status="in_progress",
+        evidence_refs=[],
+        note=None,
+        assessment_match_id=None,
+        observed_at=NOW,
+        created_at=NOW,
+    )
+    completed = LearningPathProgressEvent(
+        workspace_id="ws_a",
+        event_id="event_2",
+        learning_path_id="path_1",
+        step_order=1,
+        status="completed",
+        evidence_refs=["artifact://demo"],
+        note=None,
+        assessment_match_id="match_2",
+        observed_at=NOW,
+        created_at=NOW,
+    )
+    repository.list_learning_path_progress_events = AsyncMock(
+        return_value=[
+            LearningPathProgressEventRow(first, None),
+            LearningPathProgressEventRow(completed, assessment),
+        ]
+    )
+
+    result = asyncio.run(
+        service.get_learning_path_progress(
+            GetLearningPathProgressQuery(
+                workspace=make_workspace(),
+                learning_path_id="path_1",
+            )
+        )
+    )
+
+    assert result.completed_steps == 1
+    assert result.total_steps == 2
+    assert result.completion_rate == 0.5
+    assert result.steps[0].status == "completed"
+    assert result.steps[1].status == "not_started"
+    assert [item.score for item in result.score_timeline] == [0.6, 0.8]
+    assert all(item.score_kind == "actual" for item in result.score_timeline)
+    assert result.simulated_score is None
+    assert result.simulated_score_status == "unavailable"
+
+
+def test_learning_progress_model_has_workspace_constrained_foreign_keys() -> None:
+    from artifex.models import Base
+
+    table = Base.metadata.tables["learning_path_progress_events"]
+    foreign_key_names = {
+        constraint.name for constraint in table.foreign_key_constraints
+    }
+    assert "fk_learning_path_progress_events_workspace_path" in foreign_key_names
+    assert "fk_learning_path_progress_events_workspace_match" in foreign_key_names

@@ -49,7 +49,7 @@ class CrawlRunRead(BaseModel):
     endpoint_id: str | None
     profile_id: str | None
     run_type: CrawlRunType
-    trigger_type: str
+    trigger_type: CrawlTriggerType
     status: CrawlRunStatus
     reason: str | None
     pages_fetched: int = Field(ge=0)
@@ -70,9 +70,12 @@ class CrawlRunRead(BaseModel):
 
 
 class DiscoveryRecordRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     candidate_id: str
+    source_id: str = Field(min_length=1)
+    discovery_run_id: str = Field(min_length=1)
+    import_task_id: str | None
     job_id: str | None
     job_number: str | None
     job_title: str
@@ -87,6 +90,8 @@ class DiscoveryRecordRead(BaseModel):
 
 
 class DiscoveryRecordPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     items: list[DiscoveryRecordRead]
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=100)
@@ -190,8 +195,6 @@ class DiscoveryRunRecordPage(BaseModel):
     page_size: int = Field(ge=1, le=100)
     total: int = Field(ge=0)
     has_next: bool
-
-
 class DiscoveryRecordListResponse(BaseModel):
     success: Literal[True]
     data: DiscoveryRecordPage

@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     model_validator,
 )
 
@@ -13,6 +14,8 @@ from artifex.api.schemas.data_source import ApiMeta
 from artifex.matching.evidence_engine import EvidenceMatchReport
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
+    LearningPathScoreKind,
+    LearningPathStepStatus,
     MatchLevel,
     MatchStatus,
     RecommendationPriority,
@@ -220,16 +223,103 @@ class CreateLearningPathRequest(StrictRequestModel):
     weekly_hours: int | None = Field(default=None, ge=1, le=60)
 
 
+EvidenceReference = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+]
+
+
+class CreateLearningPathProgressEventRequest(StrictRequestModel):
+    step_order: int = Field(ge=1)
+    status: LearningPathStepStatus
+    evidence_refs: list[EvidenceReference] = Field(
+        default_factory=list,
+        max_length=50,
+        json_schema_extra={"uniqueItems": True},
+    )
+    note: str | None = Field(default=None, max_length=2000)
+    assessment_match_id: NonEmptyString | None = None
+    observed_at: datetime
+
+
+class LearningPathProgressEvent(_StrictResponseModel):
+    event_id: str
+    learning_path_id: str
+    step_order: int = Field(ge=1)
+    status: LearningPathStepStatus
+    evidence_refs: list[EvidenceReference] = Field(
+        json_schema_extra={"uniqueItems": True},
+    )
+    note: str | None
+    assessment_match_id: str | None
+    assessment_score: float | None = Field(ge=0, le=1)
+    score_kind: LearningPathScoreKind | None
+    observed_at: datetime
+    created_at: datetime
+
+
+class LearningPathStepProgress(_StrictResponseModel):
+    step_order: int = Field(ge=1)
+    status: LearningPathStepStatus
+    latest_event_id: str | None
+    observed_at: datetime | None
+    evidence_refs: list[EvidenceReference] = Field(
+        json_schema_extra={"uniqueItems": True},
+    )
+
+
+class LearningPathScoreObservation(_StrictResponseModel):
+    match_id: str
+    score: float = Field(ge=0, le=1)
+    score_kind: LearningPathScoreKind
+    observed_at: datetime
+
+
+class LearningPathProgress(_StrictResponseModel):
+    learning_path_id: str
+    baseline_match_id: str
+    baseline_score: float = Field(ge=0, le=1)
+    completion_rate: float = Field(ge=0, le=1)
+    completed_steps: int = Field(ge=0)
+    total_steps: int = Field(ge=0)
+    steps: list[LearningPathStepProgress]
+    score_timeline: list[LearningPathScoreObservation]
+    simulated_score: float | None = Field(ge=0, le=1)
+    simulated_score_status: Literal["unavailable", "available"]
+    updated_at: datetime | None
+
+
+class LearningPathProgressEventResponse(BaseModel):
+    success: Literal[True]
+    data: LearningPathProgressEvent
+    error: None
+    meta: ApiMeta
+
+
+class LearningPathProgressResponse(BaseModel):
+    success: Literal[True]
+    data: LearningPathProgress
+    error: None
+    meta: ApiMeta
+
+
 __all__ = [
     "AdvantageSkill",
     "CandidateSkillInput",
     "CreateMatchRequest",
     "CreateLearningPathRequest",
+    "CreateLearningPathProgressEventRequest",
     "CreateRecommendationRequest",
     "DimensionScores",
     "LearningPath",
+    "LearningPathProgress",
+    "LearningPathProgressEvent",
+    "LearningPathProgressEventResponse",
+    "LearningPathProgressResponse",
+    "LearningPathScoreObservation",
     "LearningPathResponse",
     "LearningPathStep",
+    "LearningPathStepProgress",
     "LearningResource",
     "MatchedSkill",
     "MatchDetail",

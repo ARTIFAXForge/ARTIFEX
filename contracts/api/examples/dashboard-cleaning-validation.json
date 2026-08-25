@@ -1,0 +1,70 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00Z",
+    "window": {"from": "2026-08-18T00:00:00Z", "to": "2026-08-25T00:00:00Z"},
+    "source_id": null,
+    "raw_record_count": 0,
+    "cleaning_coverage": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "cleaning_coverage_v1",
+      "source_run_id": null
+    },
+    "duplicate_record_rate": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "duplicate_record_rate_v1",
+      "source_run_id": null
+    },
+    "duplicate_segment_rate": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "duplicate_segment_rate_v1",
+      "source_run_id": null
+    },
+    "schema_evidence_valid_rate": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "schema_evidence_valid_rate_v1",
+      "source_run_id": null
+    },
+    "cross_source_coverage": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "cross_source_coverage_v1",
+      "source_run_id": null
+    },
+    "cross_source_field_agreement": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "cross_source_field_agreement_v1",
+      "source_run_id": null
+    },
+    "repeat_extraction_consistency": {
+      "status": "unavailable",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "definition_version": "repeat_extraction_consistency_v1",
+      "source_run_id": null
+    }
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_contract_dashboard_cleaning_empty",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

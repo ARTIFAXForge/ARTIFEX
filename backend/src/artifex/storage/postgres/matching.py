@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from artifex.models.job import Job
 from artifex.models.matching import (
     LearningPath,
+    LearningPathProgressEvent,
     LearningPathStep,
     MatchResult,
     Recommendation,
@@ -63,6 +64,12 @@ class LearningPathRow:
     steps: list[LearningPathStep]
 
 
+@dataclass(frozen=True, slots=True)
+class LearningPathProgressEventRow:
+    event: LearningPathProgressEvent
+    assessment_match: MatchResult | None
+
+
 class MatchingRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -81,6 +88,12 @@ class MatchingRepository:
 
     def add_learning_path_steps(self, steps: list[LearningPathStep]) -> None:
         self._session.add_all(steps)
+
+    def add_learning_path_progress_event(
+        self,
+        event: LearningPathProgressEvent,
+    ) -> None:
+        self._session.add(event)
 
     async def flush(self) -> None:
         await self._session.flush()
@@ -265,9 +278,43 @@ class MatchingRepository:
             steps=list(learning_path.steps),
         )
 
-
+    async def list_learning_path_progress_events(
+        self,
+        *,
+        workspace_id: str,
+        learning_path_id: str,
+    ) -> list[LearningPathProgressEventRow]:
+        statement = (
+            select(LearningPathProgressEvent, MatchResult)
+            .outerjoin(
+                MatchResult,
+                (MatchResult.workspace_id == LearningPathProgressEvent.workspace_id)
+                & (
+                    MatchResult.match_id
+                    == LearningPathProgressEvent.assessment_match_id
+                ),
+            )
+            .where(
+                LearningPathProgressEvent.workspace_id == workspace_id,
+                LearningPathProgressEvent.learning_path_id == learning_path_id,
+            )
+            .order_by(
+                LearningPathProgressEvent.observed_at.asc(),
+                LearningPathProgressEvent.created_at.asc(),
+                LearningPathProgressEvent.event_id.asc(),
+            )
+        )
+        rows = (await self._session.execute(statement)).all()
+        return [
+            LearningPathProgressEventRow(
+                event=row.LearningPathProgressEvent,
+                assessment_match=row.MatchResult,
+            )
+            for row in rows
+        ]
 __all__ = [
     "LearningPathRow",
+    "LearningPathProgressEventRow",
     "MatchListItemRow",
     "MatchListResult",
     "MatchingRepository",

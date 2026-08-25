@@ -101,7 +101,7 @@ class LLMEmergingRoleRefiner:
     def __init__(
         self,
         runtime: StructuredLLMRuntime,
-        settings: Settings,
+        settings: Settings | LLMProfileSettings,
         *,
         profile: str = "default",
     ) -> None:

@@ -48,6 +48,15 @@ from artifex.models.extraction import (
     ExtractionRun,
     ExtractionStatus,
 )
+from artifex.models.evaluation import (
+    EvaluationCase,
+    EvaluationDataset,
+    EvaluationDatasetStatus,
+    EvaluationFailure,
+    EvaluationRun,
+    EvaluationRunStatus,
+    EvaluationType,
+)
 from artifex.models.graph_projection import GraphProjectionState, GraphProjectionStatus
 from artifex.models.graph_snapshot import GraphSnapshot
 from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkill
@@ -86,7 +95,10 @@ from artifex.models.identity import (
 )
 from artifex.models.matching import (
     LearningPath,
+    LearningPathProgressEvent,
+    LearningPathScoreKind,
     LearningPathStep,
+    LearningPathStepStatus,
     MatchResult,
     MatchStatus,
     Recommendation,
@@ -233,6 +245,13 @@ __all__ = [
     "ExtractionRevisionSource",
     "ExtractionRun",
     "ExtractionStatus",
+    "EvaluationCase",
+    "EvaluationDataset",
+    "EvaluationDatasetStatus",
+    "EvaluationFailure",
+    "EvaluationRun",
+    "EvaluationRunStatus",
+    "EvaluationType",
     "GraphProjectionState",
     "GraphProjectionStatus",
     "GraphSnapshot",
@@ -257,7 +276,10 @@ __all__ = [
     "ImportTaskItem",
     "ImportTaskOrigin",
     "LearningPath",
+    "LearningPathProgressEvent",
+    "LearningPathScoreKind",
     "LearningPathStep",
+    "LearningPathStepStatus",
     "LocalPasswordCredential",
     "MatchResult",
     "MatchRequirementAssessment",

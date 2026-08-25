@@ -1,0 +1,12 @@
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "DATA_SOURCE_NOT_FOUND",
+    "message": "数据源不存在"
+  },
+  "meta": {
+    "request_id": "req_data_source_not_found_001",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

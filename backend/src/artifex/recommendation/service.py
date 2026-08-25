@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -14,7 +14,10 @@ from artifex.matching.service import (
 from artifex.identity.types import WorkspaceContext
 from artifex.models.matching import (
     LearningPath,
+    LearningPathProgressEvent,
+    LearningPathScoreKind,
     LearningPathStep,
+    LearningPathStepStatus,
     MatchStatus,
     Recommendation,
     RecommendationItem,
@@ -71,6 +74,53 @@ class LearningPathResult:
 
 
 @dataclass(frozen=True, slots=True)
+class LearningPathProgressEventResult:
+    event_id: str
+    learning_path_id: str
+    step_order: int
+    status: str
+    evidence_refs: list[str]
+    note: str | None
+    assessment_match_id: str | None
+    assessment_score: float | None
+    score_kind: str | None
+    observed_at: datetime
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LearningPathStepProgressResult:
+    step_order: int
+    status: str
+    latest_event_id: str | None
+    observed_at: datetime | None
+    evidence_refs: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class LearningPathScoreObservationResult:
+    match_id: str
+    score: float
+    score_kind: str
+    observed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LearningPathProgressResult:
+    learning_path_id: str
+    baseline_match_id: str
+    baseline_score: float
+    completion_rate: float
+    completed_steps: int
+    total_steps: int
+    steps: list[LearningPathStepProgressResult]
+    score_timeline: list[LearningPathScoreObservationResult]
+    simulated_score: float | None
+    simulated_score_status: str
+    updated_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class CreateRecommendationCommand:
     workspace: WorkspaceContext
     match_id: str
@@ -99,6 +149,24 @@ class GetLearningPathQuery:
     learning_path_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class CreateLearningPathProgressEventCommand:
+    workspace: WorkspaceContext
+    learning_path_id: str
+    step_order: int
+    status: str
+    evidence_refs: tuple[str, ...]
+    note: str | None
+    assessment_match_id: str | None
+    observed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class GetLearningPathProgressQuery:
+    workspace: WorkspaceContext
+    learning_path_id: str
+
+
 class TargetJobMismatchError(ValueError):
     def __init__(self, requested_job_id: str, actual_job_id: str) -> None:
         super().__init__(
@@ -106,6 +174,22 @@ class TargetJobMismatchError(ValueError):
         )
         self.requested_job_id = requested_job_id
         self.actual_job_id = actual_job_id
+
+
+class LearningPathNotFoundError(LookupError):
+    pass
+
+
+class LearningPathStepNotFoundError(LookupError):
+    pass
+
+
+class LearningPathProgressValidationError(ValueError):
+    pass
+
+
+class AssessmentMatchInvalidError(ValueError):
+    pass
 
 
 class RecommendationService:
@@ -197,7 +281,9 @@ class RecommendationService:
             created_at=now,
         )
 
-    async def get_recommendation(self, query: GetRecommendationQuery) -> RecommendationResult | None:
+    async def get_recommendation(
+        self, query: GetRecommendationQuery
+    ) -> RecommendationResult | None:
         row = await self._matching_repository.get_recommendation_by_id(
             query.recommendation_id,
             workspace_id=query.workspace.workspace_id,
@@ -268,7 +354,9 @@ class RecommendationService:
         total_weeks = sum(group[2] for group in grouped_skills)
         total_hours = total_weeks * weekly_hours
 
-        for idx, (step_title, skill_names, weeks, deliverable) in enumerate(grouped_skills):
+        for idx, (step_title, skill_names, weeks, deliverable) in enumerate(
+            grouped_skills
+        ):
             step_order = idx + 1
             resources = self._generate_resources(skill_names)
             steps.append(
@@ -326,7 +414,9 @@ class RecommendationService:
             created_at=now,
         )
 
-    async def get_learning_path(self, query: GetLearningPathQuery) -> LearningPathResult | None:
+    async def get_learning_path(
+        self, query: GetLearningPathQuery
+    ) -> LearningPathResult | None:
         row = await self._matching_repository.get_learning_path_by_id(
             query.learning_path_id,
             workspace_id=query.workspace.workspace_id,
@@ -370,6 +460,201 @@ class RecommendationService:
             created_at=row.created_at,
         )
 
+    async def create_learning_path_progress_event(
+        self,
+        command: CreateLearningPathProgressEventCommand,
+    ) -> LearningPathProgressEventResult:
+        path = await self._matching_repository.get_learning_path_by_id(
+            command.learning_path_id,
+            workspace_id=command.workspace.workspace_id,
+        )
+        if path is None:
+            raise LearningPathNotFoundError(command.learning_path_id)
+        if command.step_order not in {step.step_order for step in path.steps}:
+            raise LearningPathStepNotFoundError(str(command.step_order))
+        try:
+            LearningPathStepStatus(command.status)
+        except ValueError as exc:
+            raise LearningPathProgressValidationError("未知的学习步骤状态") from exc
+        if len(set(command.evidence_refs)) != len(command.evidence_refs):
+            raise LearningPathProgressValidationError("evidence_refs 不能重复")
+        if command.observed_at.utcoffset() is None:
+            raise LearningPathProgressValidationError("observed_at 必须包含时区")
+
+        now = datetime.now(timezone.utc)
+        if command.observed_at > now + timedelta(minutes=5):
+            raise LearningPathProgressValidationError("observed_at 不能位于未来")
+        if command.observed_at < path.created_at:
+            raise LearningPathProgressValidationError(
+                "observed_at 不能早于学习路径创建时间"
+            )
+
+        baseline_match = await self._matching_repository.get_match_by_id(
+            path.match_id,
+            workspace_id=command.workspace.workspace_id,
+        )
+        if baseline_match is None:
+            raise LearningPathNotFoundError(command.learning_path_id)
+
+        assessment_match = None
+        if command.assessment_match_id is not None:
+            assessment_match = await self._matching_repository.get_match_by_id(
+                command.assessment_match_id,
+                workspace_id=command.workspace.workspace_id,
+            )
+            if (
+                assessment_match is None
+                or assessment_match.status != MatchStatus.SUCCEEDED.value
+                or assessment_match.overall_score is None
+                or assessment_match.target_job_id != baseline_match.target_job_id
+                or assessment_match.match_id == baseline_match.match_id
+                or assessment_match.created_at < path.created_at
+                or assessment_match.created_at > command.observed_at
+            ):
+                raise AssessmentMatchInvalidError(
+                    "复评 Match 必须属于同一 Workspace、同一目标岗位，"
+                    "在学习路径创建后且进度事件观察时间前成功完成"
+                )
+
+        event = LearningPathProgressEvent(
+            workspace_id=command.workspace.workspace_id,
+            event_id=f"path_event_{uuid4().hex[:16]}",
+            learning_path_id=command.learning_path_id,
+            step_order=command.step_order,
+            status=command.status,
+            evidence_refs=list(command.evidence_refs),
+            note=command.note,
+            assessment_match_id=command.assessment_match_id,
+            observed_at=command.observed_at,
+            created_at=now,
+        )
+        self._matching_repository.add_learning_path_progress_event(event)
+        await self._matching_repository.flush()
+        return LearningPathProgressEventResult(
+            event_id=event.event_id,
+            learning_path_id=event.learning_path_id,
+            step_order=event.step_order,
+            status=event.status,
+            evidence_refs=list(event.evidence_refs),
+            note=event.note,
+            assessment_match_id=event.assessment_match_id,
+            assessment_score=(
+                float(assessment_match.overall_score)
+                if assessment_match is not None
+                and assessment_match.overall_score is not None
+                else None
+            ),
+            score_kind=(
+                LearningPathScoreKind.ACTUAL.value
+                if assessment_match is not None
+                else None
+            ),
+            observed_at=event.observed_at,
+            created_at=event.created_at,
+        )
+
+    async def get_learning_path_progress(
+        self,
+        query: GetLearningPathProgressQuery,
+    ) -> LearningPathProgressResult:
+        path = await self._matching_repository.get_learning_path_by_id(
+            query.learning_path_id,
+            workspace_id=query.workspace.workspace_id,
+        )
+        if path is None:
+            raise LearningPathNotFoundError(query.learning_path_id)
+        baseline_match = await self._matching_repository.get_match_by_id(
+            path.match_id,
+            workspace_id=query.workspace.workspace_id,
+        )
+        if (
+            baseline_match is None
+            or baseline_match.status != MatchStatus.SUCCEEDED.value
+            or baseline_match.overall_score is None
+        ):
+            raise LearningPathNotFoundError(query.learning_path_id)
+
+        event_rows = await self._matching_repository.list_learning_path_progress_events(
+            workspace_id=query.workspace.workspace_id,
+            learning_path_id=query.learning_path_id,
+        )
+        latest_by_step = {}
+        for event_row in event_rows:
+            latest_by_step[event_row.event.step_order] = event_row.event
+
+        steps = []
+        for step in sorted(path.steps, key=lambda item: item.step_order):
+            event = latest_by_step.get(step.step_order)
+            steps.append(
+                LearningPathStepProgressResult(
+                    step_order=step.step_order,
+                    status=(
+                        event.status
+                        if event is not None
+                        else LearningPathStepStatus.NOT_STARTED.value
+                    ),
+                    latest_event_id=event.event_id if event is not None else None,
+                    observed_at=event.observed_at if event is not None else None,
+                    evidence_refs=(
+                        list(event.evidence_refs) if event is not None else []
+                    ),
+                )
+            )
+
+        completed_steps = sum(
+            1 for step in steps if step.status == LearningPathStepStatus.COMPLETED.value
+        )
+        total_steps = len(steps)
+        completion_rate = completed_steps / total_steps if total_steps else 0.0
+
+        observations = {
+            baseline_match.match_id: LearningPathScoreObservationResult(
+                match_id=baseline_match.match_id,
+                score=float(baseline_match.overall_score),
+                score_kind=LearningPathScoreKind.ACTUAL.value,
+                observed_at=baseline_match.created_at,
+            )
+        }
+        for event_row in event_rows:
+            match = event_row.assessment_match
+            if (
+                match is None
+                or match.status != MatchStatus.SUCCEEDED.value
+                or match.overall_score is None
+            ):
+                continue
+            observations.setdefault(
+                match.match_id,
+                LearningPathScoreObservationResult(
+                    match_id=match.match_id,
+                    score=float(match.overall_score),
+                    score_kind=LearningPathScoreKind.ACTUAL.value,
+                    observed_at=event_row.event.observed_at,
+                ),
+            )
+
+        score_timeline = sorted(
+            observations.values(),
+            key=lambda item: (item.observed_at, item.match_id),
+        )
+        updated_at = max(
+            (event_row.event.created_at for event_row in event_rows),
+            default=None,
+        )
+        return LearningPathProgressResult(
+            learning_path_id=path.learning_path_id,
+            baseline_match_id=baseline_match.match_id,
+            baseline_score=float(baseline_match.overall_score),
+            completion_rate=completion_rate,
+            completed_steps=completed_steps,
+            total_steps=total_steps,
+            steps=steps,
+            score_timeline=score_timeline,
+            simulated_score=None,
+            simulated_score_status="unavailable",
+            updated_at=updated_at,
+        )
+
     @staticmethod
     def _validate_target_job(
         requested_job_id: str | None,
@@ -398,9 +683,10 @@ class RecommendationService:
 
     @staticmethod
     def _generate_resources(skill_names: list[str]) -> list[str]:
-        return [
-            f"{name}官方文档" for name in skill_names[:2]
-        ] + ["在线课程平台", "技术社区博客"]
+        return [f"{name}官方文档" for name in skill_names[:2]] + [
+            "在线课程平台",
+            "技术社区博客",
+        ]
 
     @staticmethod
     def _fit_groups_to_budget(
@@ -499,12 +785,22 @@ class RecommendationService:
 
 
 __all__ = [
+    "AssessmentMatchInvalidError",
     "CreateLearningPathCommand",
+    "CreateLearningPathProgressEventCommand",
     "CreateRecommendationCommand",
     "GetLearningPathQuery",
+    "GetLearningPathProgressQuery",
     "GetRecommendationQuery",
     "LearningPathResult",
+    "LearningPathNotFoundError",
+    "LearningPathProgressEventResult",
+    "LearningPathProgressResult",
+    "LearningPathProgressValidationError",
+    "LearningPathScoreObservationResult",
     "LearningPathStepResult",
+    "LearningPathStepNotFoundError",
+    "LearningPathStepProgressResult",
     "RecommendationItemResult",
     "RecommendationResult",
     "RecommendationService",

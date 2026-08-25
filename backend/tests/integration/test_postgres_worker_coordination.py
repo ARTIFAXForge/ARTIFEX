@@ -38,6 +38,12 @@ from artifex.models.graph_projection import (
 )
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.models.source_discovery import (
+    CrawlProfile,
+    CrawlRun,
+    DataSourceEndpoint,
+    JobCandidate,
+)
 from artifex.ontology import skill_resolution_runner
 from artifex.ontology.skill_resolution_service import AppliedSkillCluster
 from artifex.ontology.skill_resolver import MergeCluster
@@ -64,6 +70,10 @@ _TEST_TABLES = (
     Workspace.__table__,
     GraphProjectionState.__table__,
     DataSource.__table__,
+    DataSourceEndpoint.__table__,
+    CrawlProfile.__table__,
+    CrawlRun.__table__,
+    JobCandidate.__table__,
     RawJobPosting.__table__,
     ImportTask.__table__,
     ImportTaskItem.__table__,

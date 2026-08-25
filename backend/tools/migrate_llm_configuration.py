@@ -256,7 +256,8 @@ def _write_text_secret(path: Path, content: str) -> None:
         text=True,
     )
     try:
-        os.fchmod(descriptor, 0o600)
+        if os.name != "nt":
+            os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(content)
         os.replace(temporary_name, path)

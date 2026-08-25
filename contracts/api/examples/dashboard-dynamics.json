@@ -1,0 +1,125 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-25T00:00:00+08:00",
+    "scope": {
+      "from": "2026-08-22T00:00:00+08:00",
+      "to": "2026-08-25T00:00:00+08:00",
+      "bucket": "day",
+      "timezone": "Asia/Shanghai",
+      "source_id": null,
+      "include_maintenance": false,
+      "included_run_types": ["incremental", "extended", "full", "repair"]
+    },
+    "source_snapshot": {
+      "registered_count": 3,
+      "crawl_enabled_count": 2,
+      "collection_ready_count": 2,
+      "collection_ready_definition_version": "dashboard-dynamics-v1",
+      "latest_discovery_at": "2026-08-24T23:42:00+08:00"
+    },
+    "runs": {
+      "total": 4,
+      "by_status": {
+        "pending": 0,
+        "running": 0,
+        "succeeded": 3,
+        "failed": 1,
+        "cancelled": 0
+      },
+      "pages_fetched": 40,
+      "items_discovered": 300,
+      "known_items": 240,
+      "new_candidates": 60,
+      "new_jobs_created": 42,
+      "failed_items": 5,
+      "success_rate": {
+        "value": 0.75,
+        "numerator": 3,
+        "denominator": 4
+      }
+    },
+    "records": {
+      "first_discovered_count": 60,
+      "linked_job_count": 42,
+      "status_counts": {
+        "discovered": 2,
+        "pending_review": 3,
+        "approved": 1,
+        "queued": 2,
+        "fetching": 1,
+        "ingested": 42,
+        "known": 7,
+        "dismissed": 1,
+        "retryable_failed": 1,
+        "permanent_failed": 0
+      },
+      "link_rate": {
+        "value": 0.7,
+        "numerator": 42,
+        "denominator": 60
+      }
+    },
+    "backlog": {
+      "total": 75,
+      "status_counts": {
+        "discovered": 4,
+        "pending_review": 5,
+        "approved": 2,
+        "queued": 3,
+        "fetching": 2,
+        "ingested": 45,
+        "known": 10,
+        "dismissed": 1,
+        "retryable_failed": 2,
+        "permanent_failed": 1
+      }
+    },
+    "buckets": [
+      {
+        "start": "2026-08-21T16:00:00Z",
+        "end": "2026-08-22T16:00:00Z",
+        "complete": true,
+        "run_count": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "items_discovered": 100,
+        "new_candidates": 20,
+        "new_jobs_created": 15,
+        "failed_items": 1,
+        "first_discovered_count": 20
+      },
+      {
+        "start": "2026-08-22T16:00:00Z",
+        "end": "2026-08-23T16:00:00Z",
+        "complete": true,
+        "run_count": 2,
+        "succeeded": 1,
+        "failed": 1,
+        "items_discovered": 130,
+        "new_candidates": 30,
+        "new_jobs_created": 20,
+        "failed_items": 4,
+        "first_discovered_count": 30
+      },
+      {
+        "start": "2026-08-23T16:00:00Z",
+        "end": "2026-08-24T16:00:00Z",
+        "complete": true,
+        "run_count": 1,
+        "succeeded": 1,
+        "failed": 0,
+        "items_discovered": 70,
+        "new_candidates": 10,
+        "new_jobs_created": 7,
+        "failed_items": 0,
+        "first_discovered_count": 10
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_dashboard_dynamics_001",
+    "timestamp": "2026-08-25T00:00:01+08:00"
+  }
+}

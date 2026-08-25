@@ -117,6 +117,22 @@ class ErrorResponse(BaseModel):
     meta: ApiMeta
 
 
+class DataSourceNotFoundApiError(ApiError):
+    code: Literal["DATA_SOURCE_NOT_FOUND"]
+
+
+class DataSourceNotFoundErrorResponse(ErrorResponse):
+    error: DataSourceNotFoundApiError
+
+
+class QueryValidationApiError(ApiError):
+    code: Literal["VALIDATION_ERROR"]
+
+
+class QueryValidationErrorResponse(ErrorResponse):
+    error: QueryValidationApiError
+
+
 class DataSourceEndpoint(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

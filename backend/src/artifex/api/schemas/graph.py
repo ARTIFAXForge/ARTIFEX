@@ -91,6 +91,57 @@ class FieldGraphData(BaseModel):
     evidences_by_job: dict[str, list[JobEvidenceEdge]]
 
 
+class DashboardGraphNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str
+    node_type: Literal["job", "field", "skill"]
+    label: str
+    field: str | None
+    level: str | None
+    category: str | None
+    properties: dict[str, Any]
+
+
+class DashboardGraphEdge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    edge_id: str
+    source_node_id: str
+    target_node_id: str
+    edge_type: Literal["belongs_to_field", "requires", "prefers"]
+    weight: float | None = Field(ge=0, le=1)
+    confidence: float | None = Field(ge=0, le=1)
+    properties: dict[str, Any]
+
+
+class DashboardGraphStats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    returned_job_count: int = Field(ge=0)
+    returned_field_count: int = Field(ge=0)
+    returned_skill_count: int = Field(ge=0)
+    returned_edge_count: int = Field(ge=0)
+    total_job_count: int = Field(ge=0)
+    total_skill_count: int = Field(ge=0)
+    total_edge_count: int = Field(ge=0)
+
+
+class DashboardGraphData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: datetime
+    field: str | None
+    level: str | None
+    category: str | None
+    job_limit: int = Field(ge=1, le=200)
+    edge_limit: int = Field(ge=1, le=1000)
+    truncated: bool
+    nodes: list[DashboardGraphNode]
+    edges: list[DashboardGraphEdge]
+    stats: DashboardGraphStats
+
+
 class SnapshotCreateRequest(StrictRequestModel):
     rebuild: bool = Field(
         default=False,
@@ -142,6 +193,13 @@ class FieldGraphResponse(BaseModel):
     meta: ApiMeta
 
 
+class DashboardGraphResponse(BaseModel):
+    success: Literal[True]
+    data: DashboardGraphData
+    error: None
+    meta: ApiMeta
+
+
 class SnapshotBuildResponse(BaseModel):
     success: Literal[True]
     data: SnapshotBuildResultData
@@ -157,6 +215,11 @@ class SnapshotExportResponse(BaseModel):
 
 
 __all__ = [
+    "DashboardGraphData",
+    "DashboardGraphEdge",
+    "DashboardGraphNode",
+    "DashboardGraphResponse",
+    "DashboardGraphStats",
     "FieldGraphData",
     "FieldGraphResponse",
     "FieldJobNode",
