@@ -39,6 +39,7 @@ from artifex.core.middleware import (
     RequestLoggingMiddleware,
 )
 from artifex.core.settings import Settings
+from artifex.rag.reranker import BGERerankerProvider
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
@@ -136,6 +137,30 @@ async def lifespan(
             )
 
         settings = await container.get(Settings)
+        app.state.evidence_reranker_status = "DISABLED"
+        if settings.evidence_rerank_enabled:
+            reranker_provider = await container.get(BGERerankerProvider)
+            app.state.evidence_reranker_status = "INITIALIZING"
+            logger.info(
+                "event=evidence_reranker_initialization_started model={} device_requested={} fp16_requested={}",
+                settings.evidence_rerank_model,
+                settings.evidence_rerank_device,
+                settings.evidence_rerank_use_fp16,
+            )
+            try:
+                await reranker_provider.warmup()
+            except Exception:
+                app.state.evidence_reranker_status = "FAILED"
+                logger.exception(
+                    "event=evidence_reranker_warmup_failed diagnostics={}",
+                    reranker_provider.diagnostics(),
+                )
+            else:
+                app.state.evidence_reranker_status = "READY"
+                logger.success(
+                    "event=evidence_reranker_ready diagnostics={}",
+                    reranker_provider.diagnostics(),
+                )
         agent_readiness = await container.get(AgentRuntimeReadiness)
         agent_readiness.mark_not_ready()
         if settings.agent_worker_enabled:

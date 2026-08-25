@@ -158,6 +158,7 @@ from artifex.storage.qdrant.evidence import DenseEvidenceRetriever
 from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
 from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
 from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
+from artifex.rag.telemetry import RetrievalTelemetry
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
@@ -205,9 +206,9 @@ class AppProvider(Provider):
 
     @provide(scope=Scope.REQUEST)
     def provide_evidence_retrieval_repository(
-        self, session: AsyncSession
+        self, session: AsyncSession, telemetry: RetrievalTelemetry
     ) -> EvidenceRetrievalRepository:
-        return EvidenceRetrievalRepository(session)
+        return EvidenceRetrievalRepository(session, telemetry=telemetry)
 
     @provide(scope=Scope.REQUEST)
     def provide_dense_evidence_retriever(
@@ -216,6 +217,7 @@ class AppProvider(Provider):
         embedding_provider: OpenAIEmbeddingProvider,
         qdrant_manager: QdrantClientManager,
         settings: Settings,
+        telemetry: RetrievalTelemetry,
     ) -> DenseEvidenceRetriever:
         return DenseEvidenceRetriever(
             EvidenceRetrievalRepository(session),
@@ -223,6 +225,7 @@ class AppProvider(Provider):
             embedding_provider,
             model=settings.embedding_model,
             dimension=settings.embedding_dimension,
+            telemetry=telemetry,
         )
 
     @provide(scope=Scope.REQUEST)
@@ -231,6 +234,7 @@ class AppProvider(Provider):
         repository: EvidenceRetrievalRepository,
         dense_retriever: DenseEvidenceRetriever,
         settings: Settings,
+        telemetry: RetrievalTelemetry,
     ) -> HybridEvidenceRetriever:
         return HybridEvidenceRetriever(
             repository,
@@ -238,7 +242,32 @@ class AppProvider(Provider):
             sparse_top_k=settings.evidence_sparse_top_k,
             dense_top_k=settings.evidence_dense_top_k,
             rrf_k=settings.evidence_rrf_k,
+            telemetry=telemetry,
         )
+
+    @provide(scope=Scope.APP)
+    def provide_retrieval_telemetry(self, settings: Settings) -> RetrievalTelemetry:
+        if not settings.evidence_observability_enabled:
+            return RetrievalTelemetry(enabled=False, content_mode=settings.evidence_trace_content_mode)
+        try:
+            from opentelemetry import trace
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+            from opentelemetry.sdk.resources import Resource
+            from opentelemetry.sdk.trace import TracerProvider
+            from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+            provider = TracerProvider(resource=Resource.create({"service.name": "artifex-evidence-rag"}))
+            exporter = OTLPSpanExporter(endpoint=settings.evidence_otel_exporter_otlp_endpoint)
+            provider.add_span_processor(BatchSpanProcessor(exporter))
+            trace.set_tracer_provider(provider)
+            return RetrievalTelemetry(
+                enabled=True,
+                content_mode=settings.evidence_trace_content_mode,
+                tracer=trace.get_tracer("artifex.evidence"),
+            )
+        except Exception as error:
+            logger.warning("Evidence observability unavailable; search remains enabled: {}", error)
+            return RetrievalTelemetry(enabled=False, content_mode=settings.evidence_trace_content_mode)
 
     @provide(scope=Scope.APP)
     def provide_bge_reranker_provider(self, settings: Settings) -> BGERerankerProvider:
@@ -247,14 +276,19 @@ class AppProvider(Provider):
             batch_size=settings.evidence_rerank_batch_size,
             use_fp16=settings.evidence_rerank_use_fp16,
             timeout_ms=settings.evidence_rerank_timeout_ms,
+            device=settings.evidence_rerank_device,
+            cache_dir=settings.evidence_rerank_cache_dir,
+            max_length=settings.evidence_rerank_max_length,
+            query_max_length=settings.evidence_rerank_query_max_length,
         )
 
     @provide(scope=Scope.REQUEST)
     def provide_evidence_reranker(
         self,
         provider: BGERerankerProvider,
+        telemetry: RetrievalTelemetry,
     ) -> EvidenceReranker:
-        return EvidenceReranker(provider)
+        return EvidenceReranker(provider, telemetry=telemetry)
 
     @provide(scope=Scope.APP)
     def provide_evidence_policy_settings(self) -> EvidencePolicySettings:

@@ -36,6 +36,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'graphrag',
   'audit',
   'workspace-admin',
+  'evidence-debug',
 ])
 
 function decodePathSegment(segment: string | undefined): string | undefined {
@@ -186,6 +187,9 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   if (segments[1] === 'audit' && segments.length === 2) {
     return { section: 'audit' }
   }
+  if (segments[1] === 'evidence-debug' && segments.length === 2) {
+    return { section: 'evidence-debug' }
+  }
   if (
     segments[1] === 'governance'
     && segments[2] === 'discovery-records'
@@ -230,6 +234,7 @@ export function getWorkspaceHref(
     graphrag: '/app/graphrag',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',
+    'evidence-debug': '/app/evidence-debug',
   }
 
   return hrefs[section]

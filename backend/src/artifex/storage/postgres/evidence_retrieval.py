@@ -16,6 +16,7 @@ from artifex.models.knowledge_store import (
     KnowledgeVersion,
 )
 from artifex.rag.sparse_query import SparseNormalizedQuery, SparseQueryNormalizer
+from artifex.rag.telemetry import RetrievalTelemetry
 
 
 @dataclass(frozen=True)
@@ -36,8 +37,9 @@ class EvidenceRow:
 class EvidenceRetrievalRepository:
     """Repository for retrieval reads; transaction ownership remains external."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, telemetry: RetrievalTelemetry | None = None) -> None:
         self._session = session
+        self._telemetry = telemetry or RetrievalTelemetry(enabled=False)
 
     def _statement(
         self,
@@ -129,13 +131,21 @@ class EvidenceRetrievalRepository:
     async def get_many(self, *, workspace_id: str, evidence_ids: list[str]) -> dict[str, EvidenceRow]:
         if not evidence_ids:
             return {}
-        result = await self._session.execute(
-                self._statement(workspace_id=workspace_id).where(EntityEvidence.evidence_id.in_(evidence_ids))
-        )
-        return {
-            item.evidence.evidence_id: item
-            for item in (self._row(row) for row in result.all())
-        }
+        with self._telemetry.span("postgres.hydration", {
+            "input_candidate_count": len(evidence_ids),
+        }) as span:
+            result = await self._session.execute(
+                    self._statement(workspace_id=workspace_id).where(EntityEvidence.evidence_id.in_(evidence_ids))
+            )
+            rows = {
+                item.evidence.evidence_id: item
+                for item in (self._row(row) for row in result.all())
+            }
+            span.set_attributes({
+                "hydrated_count": len(rows),
+                "dropped_count": len(evidence_ids) - len(rows),
+            })
+            return rows
 
     async def search(
         self,
@@ -146,16 +156,22 @@ class EvidenceRetrievalRepository:
         version_id: str | None = None,
     ) -> list[EvidenceRow]:
         normalized = SparseQueryNormalizer().normalize(query)
-        result = await self._session.execute(
-            self._statement(
-                workspace_id=workspace_id,
-                query=normalized,
-                version_id=version_id,
-                limit=top_k,
-                include_score=True,
+        with self._telemetry.span("sparse.retrieve", {
+            "top_k": top_k,
+            "query_length": len(query),
+        }) as span:
+            result = await self._session.execute(
+                self._statement(
+                    workspace_id=workspace_id,
+                    query=normalized,
+                    version_id=version_id,
+                    limit=top_k,
+                    include_score=True,
+                )
             )
-        )
-        return [self._row(item) for item in result.all()]
+            rows = [self._row(item) for item in result.all()]
+            span.set_attribute("candidate_count", len(rows))
+            return rows
 
 
 __all__ = ["EvidenceRetrievalRepository", "EvidenceRow"]

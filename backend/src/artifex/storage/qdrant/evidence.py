@@ -22,6 +22,7 @@ from artifex.models.knowledge_store import (
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
 from artifex.storage.postgres.database import AsyncSessionFactory
 from artifex.storage.qdrant.database import QdrantClientManager
+from artifex.rag.telemetry import RetrievalTelemetry
 
 
 COLLECTION_NAME = "artifex_evidence"
@@ -209,17 +210,25 @@ class EvidenceVectorProjectionBuilder:
 
 
 class DenseEvidenceRetriever:
-    def __init__(self, repository: EvidenceRetrievalRepository, manager: QdrantClientManager, provider: EmbeddingProvider, *, model: str, dimension: int) -> None:
+    def __init__(self, repository: EvidenceRetrievalRepository, manager: QdrantClientManager, provider: EmbeddingProvider, *, model: str, dimension: int, telemetry: RetrievalTelemetry | None = None) -> None:
         self._repository = repository
         self._client = manager.client
         self._provider = provider
         self._model = model
         self._dimension = dimension
+        self._telemetry = telemetry or RetrievalTelemetry(enabled=False)
 
     async def search(self, *, workspace_id: str, query: str, top_k: int, version_id: str | None = None) -> list[DenseEvidenceRow]:
         started = perf_counter()
         try:
-            vectors = await self._provider.embed([query])
+            with self._telemetry.span("dense.retrieve", {
+                "top_k": top_k,
+                "embedding_model": self._model,
+                "query_length": len(query),
+            }) as span:
+                embedding_started = perf_counter()
+                vectors = await self._provider.embed([query])
+                span.set_attribute("embedding_latency_ms", round((perf_counter() - embedding_started) * 1000))
             if len(vectors) != 1 or len(vectors[0]) != self._dimension:
                 raise DenseEvidenceUnavailable("embedding dimension mismatch")
             must = [
@@ -229,6 +238,7 @@ class DenseEvidenceRetriever:
             ]
             if version_id is not None:
                 must.append(_match("version_id", version_id))
+            qdrant_started = perf_counter()
             response = await self._client.query_points(
                 collection_name=COLLECTION_NAME,
                 query=vectors[0],
@@ -239,7 +249,10 @@ class DenseEvidenceRetriever:
             )
             candidates = [(str(point.payload.get("evidence_id")), float(point.score)) for point in response.points if point.payload and point.payload.get("evidence_id")]
             hydrated = await self._repository.get_many(workspace_id=workspace_id, evidence_ids=[evidence_id for evidence_id, _ in candidates])
-            return [DenseEvidenceRow(hydrated[evidence_id], score, rank) for rank, (evidence_id, score) in enumerate(candidates, start=1) if evidence_id in hydrated]
+            rows = [DenseEvidenceRow(hydrated[evidence_id], score, rank) for rank, (evidence_id, score) in enumerate(candidates, start=1) if evidence_id in hydrated]
+            if self._telemetry.enabled:
+                span.set_attributes({"qdrant_latency_ms": round((perf_counter() - qdrant_started) * 1000), "candidate_count": len(rows)})
+            return rows
         except DenseEvidenceUnavailable:
             raise
         except Exception as error:

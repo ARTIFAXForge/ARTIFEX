@@ -26,6 +26,10 @@ class EvidenceSearchRequest(StrictRequestModel):
     retrieval_mode: str = Field(default="hybrid", validation_alias=AliasChoices("retrieval_mode", "mode"), pattern="^(sparse|dense|hybrid)$")
 
 
+class EvidenceDebugSearchRequest(EvidenceSearchRequest):
+    include_content: bool = False
+
+
 class EvidenceSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -84,6 +88,7 @@ __all__ = [
     "EvidenceDetailData",
     "EvidenceRetrievalMetadata",
     "EvidenceSearchData",
+    "EvidenceDebugSearchRequest",
     "EvidenceSearchRequest",
     "EvidenceSearchResult",
     "EvidenceSource",

@@ -37,6 +37,7 @@ import { describeMissingPermission, roleHasPermission } from '../features/auth/p
 
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const AuditLogsPage = lazy(() => import('../features/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })))
+const EvidenceDebugPage = lazy(() => import('../features/evidence-debug/EvidenceDebugPage').then((module) => ({ default: module.EvidenceDebugPage })))
 const DataSourcesPage = lazy(() => import('../features/data-sources/DataSourcesPage').then((module) => ({ default: module.DataSourcesPage })))
 const DiscoveryRecordsPage = lazy(() => import('../features/discovery-records/DiscoveryRecordsPage').then((module) => ({ default: module.DiscoveryRecordsPage })))
 const SourceImportsRoute = lazy(() => import('../features/data-sources/SourceImportsRoute').then((module) => ({ default: module.SourceImportsRoute })))
@@ -505,6 +506,8 @@ function WorkbenchApp({
         )
       case 'audit':
         return <AuditLogsPage />
+      case 'evidence-debug':
+        return <EvidenceDebugPage workspaceId={currentWorkspace.workspace_id} />
     }
   }
 

@@ -16,7 +16,7 @@ def test_bge_provider_uses_one_normalized_batch_without_importing_real_model(mon
     calls: list[tuple[int, bool]] = []
 
     class FakeFlagReranker:
-        def __init__(self, model_name: str, *, use_fp16: bool) -> None:
+        def __init__(self, model_name: str, *, use_fp16: bool, **kwargs) -> None:
             assert model_name == "BAAI/bge-reranker-v2-m3"
 
         def compute_score(self, pairs, *, batch_size: int, normalize: bool):
