@@ -12,6 +12,12 @@ from datetime import UTC, datetime
 from time import perf_counter
 from uuid import uuid4
 
+from loguru import logger
+
+from artifex.evolution.ecosystem_discovery import (
+    LOCAL_EMBEDDING_MODEL,
+    discover_topics,
+)
 from artifex.evolution.ecosystem_engine import build_trend_signals
 from artifex.evolution.ecosystem_schema import (
     EcosystemSourceType,
@@ -25,6 +31,11 @@ from artifex.evolution.ecosystem_sources import (
     SourceHttpResponse,
     collect_ecosystem_sources,
 )
+from artifex.evolution.ecosystem_topic_modeler import (
+    EcosystemTopicModeler,
+    defer_unmodeled_topics,
+)
+from artifex.llm.embeddings import EmbeddingProvider
 from artifex.storage.postgres.database import AsyncSessionFactory
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.ecosystem_trends import source_cache_key
@@ -36,14 +47,21 @@ class EcosystemScanReport:
     status: str
     evidence_count: int
     matched_evidence_count: int
+    novel_evidence_count: int
+    ambiguous_evidence_count: int
+    noise_evidence_count: int
+    discovered_topic_count: int
     topic_count: int
     fetch_request_count: int
     web_request_count: int
     cache_hit_count: int
+    llm_request_count: int
+    llm_tokens: int
     duration_ms: int
     stage_timings_ms: dict[str, int]
     source_results: tuple[SourceCollectionResult, ...]
     signals: tuple[TrendTopicSignal, ...]
+    topic_modeling_error: str | None = None
 
 
 class PersistentCachingEcosystemFetcher:
@@ -101,6 +119,8 @@ async def run_ecosystem_scan(
     source_concurrency: int = 4,
     now: datetime | None = None,
     scan_run_id: str | None = None,
+    embedding_provider: EmbeddingProvider | None = None,
+    topic_modeler: EcosystemTopicModeler | None = None,
 ) -> EcosystemScanReport:
     observed_at = now or datetime.now(UTC)
     if observed_at.tzinfo is None:
@@ -111,6 +131,10 @@ async def run_ecosystem_scan(
     async with session_factory() as session:
         repository = EcosystemTrendRepository(session)
         previous_signals = await repository.load_latest_signals()
+        topic_definitions = await repository.load_topic_definitions()
+        pending_evidence = await repository.load_pending_novelty_evidence(
+            now=observed_at
+        )
         cached_responses = await repository.load_active_cached_responses(
             now=datetime.now(UTC)
         )
@@ -134,14 +158,110 @@ async def run_ecosystem_scan(
     await cached_fetcher.flush()
     cache_write_ms = round((perf_counter() - cache_write_started) * 1000)
     evidence = tuple(item for result in results for item in result.evidence)
+    discovery_evidence = (
+        tuple(
+            {item.evidence_id: item for item in (*pending_evidence, *evidence)}.values()
+        )
+        if evidence
+        else evidence
+    )
+    embedding_started = perf_counter()
+    vectors = None
+    embedding_model = LOCAL_EMBEDDING_MODEL
+    if discovery_evidence and embedding_provider is not None:
+        vectors = {}
+        embedding_model = str(
+            getattr(embedding_provider, "model", "configured-embedding-provider")
+        )
+        for index in range(0, len(discovery_evidence), 64):
+            batch = discovery_evidence[index : index + 64]
+            projected = await embedding_provider.embed(
+                [
+                    " ".join(
+                        (
+                            item.title,
+                            item.raw_text[:800],
+                            item.canonical_entity or "",
+                            " ".join(item.tags),
+                        )
+                    )
+                    for item in batch
+                ]
+            )
+            if len(projected) != len(batch):
+                raise ValueError(
+                    "ecosystem embeddings must contain one vector per evidence"
+                )
+            vectors.update(
+                {
+                    item.evidence_id: vector
+                    for item, vector in zip(batch, projected, strict=True)
+                }
+            )
+    embedding_ms = round((perf_counter() - embedding_started) * 1000)
+    discovery_started = perf_counter()
+    discovery = discover_topics(
+        discovery_evidence,
+        now=observed_at,
+        definitions=topic_definitions,
+        previous_signals=previous_signals,
+        semantic_vectors=vectors,
+        embedding_model=embedding_model,
+    )
+    discovery_ms = round((perf_counter() - discovery_started) * 1000)
+    modeling_started = perf_counter()
+    llm_request_count = 0
+    llm_tokens = 0
+    topic_modeling_error = None
+    modeling_error_code = None
+    if topic_modeler is not None:
+        try:
+            modeled = await topic_modeler.model(discovery, evidence=discovery_evidence)
+        except Exception as error:
+            modeling_error_code = (
+                "ECOSYSTEM_TOPIC_MODELING_TIMEOUT"
+                if isinstance(error, TimeoutError)
+                else "ECOSYSTEM_TOPIC_MODELING_UNAVAILABLE"
+            )
+            topic_modeling_error = f"{type(error).__name__}: {str(error) or 'topic induction did not finish'}"
+            discovery = defer_unmodeled_topics(discovery)
+            logger.warning(
+                "Ecosystem topic induction unavailable; preserving evidence and "
+                "deferring unreviewed candidates: {}",
+                topic_modeling_error,
+            )
+        else:
+            discovery = modeled.discovery
+            llm_request_count = modeled.metrics.requests
+            llm_tokens = modeled.metrics.input_tokens + modeled.metrics.output_tokens
+            if modeled.error is not None:
+                modeling_error_code = (
+                    "ECOSYSTEM_TOPIC_MODELING_TIMEOUT"
+                    if isinstance(modeled.error, TimeoutError)
+                    else "ECOSYSTEM_TOPIC_MODELING_UNAVAILABLE"
+                )
+                topic_modeling_error = (
+                    f"{type(modeled.error).__name__}: "
+                    f"{str(modeled.error) or 'topic induction did not finish'}"
+                )
+                logger.warning(
+                    "Ecosystem topic induction partially unavailable; preserving "
+                    "{} successful model requests and deferring the remaining "
+                    "candidates: {}",
+                    llm_request_count,
+                    topic_modeling_error,
+                )
+    modeling_ms = round((perf_counter() - modeling_started) * 1000)
     trend_started = perf_counter()
     signals = build_trend_signals(
-        evidence,
+        discovery_evidence,
         now=observed_at,
         previous_signals=previous_signals,
         unavailable_source_types=(
             item.source_type for item in results if item.status != "succeeded"
         ),
+        definitions=topic_definitions,
+        discovery_report=discovery,
     )
     trend_processing_ms = round((perf_counter() - trend_started) * 1000)
     finished_at = datetime.now(UTC)
@@ -150,6 +270,9 @@ async def run_ecosystem_scan(
         "cache_load": cache_load_ms,
         "collection": collection_ms,
         "cache_write": cache_write_ms,
+        "semantic_embedding": embedding_ms,
+        "topic_discovery": discovery_ms,
+        "topic_modeling": modeling_ms,
         "trend_processing": trend_processing_ms,
     }
     persistence_started = perf_counter()
@@ -161,8 +284,13 @@ async def run_ecosystem_scan(
             results=results,
             evidence=evidence,
             signals=signals,
+            discovery=discovery,
             duration_ms=0,
             stage_timings_ms=stage_timings_ms,
+            llm_request_count=llm_request_count,
+            llm_tokens=llm_tokens,
+            error_code=modeling_error_code,
+            error_message=topic_modeling_error,
         )
         persistence_ms = round((perf_counter() - persistence_started) * 1000)
         stage_timings_ms["persistence"] = persistence_ms
@@ -179,16 +307,28 @@ async def run_ecosystem_scan(
         status=run.status,
         evidence_count=len(evidence),
         matched_evidence_count=len(
-            {value for signal in signals for value in signal.evidence_ids}
+            {
+                value
+                for signal in signals
+                for value in signal.evidence_ids
+                if value in {item.evidence_id for item in evidence}
+            }
         ),
+        novel_evidence_count=run.novel_evidence_count,
+        ambiguous_evidence_count=run.ambiguous_evidence_count,
+        noise_evidence_count=run.noise_evidence_count,
+        discovered_topic_count=run.discovered_topic_count,
         topic_count=len(signals),
         fetch_request_count=fetch_request_count,
         web_request_count=max(0, fetch_request_count - cache_hit_count),
         cache_hit_count=cache_hit_count,
+        llm_request_count=llm_request_count,
+        llm_tokens=llm_tokens,
         duration_ms=duration_ms,
         stage_timings_ms=stage_timings_ms,
         source_results=results,
         signals=signals,
+        topic_modeling_error=topic_modeling_error,
     )
 
 

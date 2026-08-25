@@ -88,12 +88,23 @@ async def get_latest_ecosystem_trends(
         source_results=list(run.source_results),
         evidence_count=run.evidence_count,
         matched_evidence_count=run.matched_evidence_count,
+        novel_evidence_count=getattr(run, "novel_evidence_count", 0),
+        ambiguous_evidence_count=getattr(run, "ambiguous_evidence_count", 0),
+        noise_evidence_count=getattr(run, "noise_evidence_count", 0),
+        discovered_topic_count=getattr(run, "discovered_topic_count", 0),
         topic_count=run.topic_count,
         fetch_request_count=run.fetch_request_count,
         web_request_count=run.web_request_count,
         cache_hit_count=run.cache_hit_count,
         llm_request_count=run.llm_request_count,
         llm_tokens=run.llm_tokens,
+        topic_modeling_error=(
+            getattr(run, "error_message", None)
+            if str(getattr(run, "error_code", "") or "").startswith(
+                "ECOSYSTEM_TOPIC_MODELING_"
+            )
+            else None
+        ),
         duration_ms=run.duration_ms,
         stage_timings_ms=dict(run.stage_timings_ms),
         started_at=run.started_at,
@@ -123,7 +134,18 @@ async def get_ecosystem_trend_evidence(
                 "生态趋势证据不存在",
             ),
         )
-    data = EcosystemTrendEvidenceData.model_validate(evidence.to_dict())
+    semantic_loader = getattr(repository, "get_evidence_semantic", None)
+    understanding = (
+        await semantic_loader(evidence_id) if semantic_loader is not None else None
+    )
+    data = EcosystemTrendEvidenceData.model_validate(
+        {
+            **evidence.to_dict(),
+            "semantic_analysis": (
+                understanding.to_dict() if understanding is not None else None
+            ),
+        }
+    )
     return api_success(data.model_dump(mode="json"))
 
 

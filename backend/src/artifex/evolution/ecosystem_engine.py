@@ -12,18 +12,23 @@ import unicodedata
 from typing import Iterable
 from urllib.parse import urlsplit
 
+from artifex.evolution.ecosystem_discovery import (
+    TopicDiscoveryReport,
+    discover_topics,
+    evidence_engagement_score,
+)
 from artifex.evolution.ecosystem_schema import (
     EcosystemEvent,
     EcosystemEvidence,
     RoleCapabilityImpact,
     TrendLifecycleState,
+    TrendScoreBreakdown,
     TrendTopicSignal,
 )
 from artifex.evolution.ecosystem_topics import (
     TOPIC_DEFINITIONS,
     TopicDefinition,
     lifecycle_at_least,
-    match_topic_definitions,
     matched_topic_aliases,
     resolve_role_family,
     select_change_type,
@@ -33,6 +38,65 @@ from artifex.evolution.ecosystem_topics import (
 _PRACTICE_SOURCE_ROLES = frozenset(
     {"usage_confirmation", "practitioner_adoption", "package_adoption"}
 )
+_CURRENT_ROLE_CONTEXT_TERMS: dict[str, tuple[str, ...]] = {
+    "agent_interoperability": (
+        "agent",
+        "智能体",
+        "mcp",
+        "langgraph",
+        "langchain",
+    ),
+    "frontend_application_architecture": (
+        "react",
+        "vue",
+        "angular",
+        "javascript",
+        "typescript",
+        "html",
+        "css",
+        "前端",
+    ),
+    "llm_inference_infrastructure": (
+        "vllm",
+        "sglang",
+        "tensorrt-llm",
+        "模型推理",
+        "推理服务",
+        "gpu",
+        "cuda",
+        "模型服务",
+    ),
+    "modern_observability": (
+        "prometheus",
+        "grafana",
+        "可观测",
+        "监控",
+        "日志",
+        "追踪",
+        "遥测",
+        "告警",
+    ),
+    "platform_engineering": (
+        "kubernetes",
+        "docker",
+        "gitops",
+        "devops",
+        "容器",
+        "云计算",
+        "平台运维",
+        "交付",
+    ),
+    "retrieval_augmented_systems": (
+        "rag",
+        "向量检索",
+        "向量数据库",
+        "检索增强",
+        "pgvector",
+        "qdrant",
+        "milvus",
+    ),
+    "rust_systems_engineering": ("rust", "cargo", "tokio", "axum"),
+}
 _TITLE_STOPWORDS = frozenset(
     {
         "a",
@@ -83,6 +147,7 @@ def build_trend_signals(
     previous_signals: Iterable[TrendTopicSignal] = (),
     unavailable_source_types: Iterable[str] = (),
     definitions: tuple[TopicDefinition, ...] = TOPIC_DEFINITIONS,
+    discovery_report: TopicDiscoveryReport | None = None,
 ) -> tuple[TrendTopicSignal, ...]:
     """Build one bounded topic snapshot from a global evidence pool.
 
@@ -92,12 +157,24 @@ def build_trend_signals(
     """
     if now.tzinfo is None:
         raise ValueError("trend analysis time must be timezone-aware")
-    previous_by_topic = {item.topic_id: item for item in previous_signals}
+    evidence_values = tuple(evidence)
+    previous_values = tuple(previous_signals)
+    discovery = discovery_report or discover_topics(
+        evidence_values,
+        now=now,
+        definitions=definitions,
+        previous_signals=previous_values,
+    )
+    previous_by_topic = {item.topic_id: item for item in previous_values}
     unavailable_sources = frozenset(unavailable_source_types)
-    definition_by_id = {item.topic_id: item for item in definitions}
+    definition_by_id = {item.topic_id: item for item in discovery.definitions}
+    analyses_by_id = {item.evidence_id: item for item in discovery.analyses}
     matches: dict[str, list[_EvidenceMatch]] = defaultdict(list)
-    for item in sorted(evidence, key=lambda value: value.evidence_id):
-        for definition in match_topic_definitions(item, definitions=definitions):
+    for item in sorted(evidence_values, key=lambda value: value.evidence_id):
+        for topic_id in discovery.assignments.get(item.evidence_id, ()):
+            definition = definition_by_id.get(topic_id)
+            if definition is None:
+                continue
             matches[definition.topic_id].append(
                 _EvidenceMatch(
                     definition=definition,
@@ -151,6 +228,22 @@ def build_trend_signals(
             source_role_count=len(source_roles),
             practice_source_count=practice_source_count,
         )
+        if (
+            any(
+                analyses_by_id[item.evidence.evidence_id].strong_singleton
+                for item in topic_matches
+                if item.evidence.evidence_id in analyses_by_id
+            )
+            and definition.created_by != "seed"
+            and len(events) == 1
+            and previous_by_topic.get(topic_id) is None
+        ):
+            lifecycle = "discovered"
+            lifecycle_reasons = (
+                "authoritative_singleton_discovery",
+                "independent_confirmation_pending",
+            )
+            confidence = max(confidence, definition.discovery_confidence * 0.70)
         observed = tuple(item.evidence.observed_at for item in topic_matches)
         previous_signal = previous_by_topic.get(topic_id)
         evidence_ids = tuple(
@@ -177,6 +270,18 @@ def build_trend_signals(
             event_ids = tuple(sorted(set(event_ids) | set(previous_signal.event_ids)))
             first_seen_at = min(first_seen_at, previous_signal.first_seen_at)
             last_seen_at = max(last_seen_at, previous_signal.last_seen_at)
+        breakdown = _trend_score_breakdown(
+            definition=definition,
+            matches=topic_matches,
+            events=events,
+            previous=previous_signal,
+            weekly=weekly_score,
+            monthly=monthly_score,
+            quarterly=quarterly_score,
+            momentum=momentum,
+            source_role_count=len(source_roles),
+            analyses=analyses_by_id,
+        )
         signals.append(
             TrendTopicSignal(
                 topic_id=definition.topic_id,
@@ -202,6 +307,18 @@ def build_trend_signals(
                 first_seen_at=first_seen_at,
                 last_seen_at=last_seen_at,
                 reason_codes=tuple(lifecycle_reasons),
+                canonical_name=definition.canonical_name or definition.topic_name,
+                description=definition.description,
+                topic_type=definition.topic_type,
+                parent_topic_id=definition.parent_topic_id,
+                aliases=definition.aliases,
+                ecosystems=definition.ecosystems,
+                categories=definition.categories,
+                concepts=definition.concepts,
+                use_cases=definition.use_cases,
+                discovery_method=definition.discovery_method,  # type: ignore[arg-type]
+                created_by=definition.created_by,
+                score_breakdown=breakdown,
             )
         )
     for topic_id in sorted(set(previous_by_topic) - set(matches)):
@@ -209,6 +326,7 @@ def build_trend_signals(
         definition = definition_by_id.get(topic_id)
         if definition is None or previous_signal.lifecycle_state not in {
             "established",
+            "stable",
             "declining",
         }:
             continue
@@ -244,6 +362,12 @@ def build_trend_signals(
             practice_source_count=0,
             previous=previous_signal,
         )
+        if lifecycle == "obsolete" and previous_signal.created_by != "seed":
+            lifecycle = "dormant"
+            lifecycle_reasons = (
+                "second_persistent_decline",
+                "dynamic_topic_retained_for_future_reactivation",
+            )
         signals.append(
             TrendTopicSignal(
                 topic_id=definition.topic_id,
@@ -269,6 +393,18 @@ def build_trend_signals(
                 first_seen_at=previous_signal.first_seen_at,
                 last_seen_at=previous_signal.last_seen_at,
                 reason_codes=tuple(lifecycle_reasons),
+                canonical_name=previous_signal.canonical_name,
+                description=previous_signal.description,
+                topic_type=previous_signal.topic_type,
+                parent_topic_id=previous_signal.parent_topic_id,
+                aliases=previous_signal.aliases,
+                ecosystems=previous_signal.ecosystems,
+                categories=previous_signal.categories,
+                concepts=previous_signal.concepts,
+                use_cases=previous_signal.use_cases,
+                discovery_method=previous_signal.discovery_method,
+                created_by=previous_signal.created_by,
+                score_breakdown=previous_signal.score_breakdown,
             )
         )
     return tuple(sorted(signals, key=lambda item: item.topic_id))
@@ -294,7 +430,11 @@ def assess_role_impacts(
     jd_values = tuple(jd_items)
     impacts: list[RoleCapabilityImpact] = []
     for signal in sorted(signals, key=lambda item: item.topic_id):
+        if signal.lifecycle_state in {"discovered", "dormant"}:
+            continue
         definition = definition_by_id.get(signal.topic_id)
+        if definition is None and signal.parent_topic_id is not None:
+            definition = definition_by_id.get(signal.parent_topic_id)
         if definition is None:
             continue
         rule = definition.impact_for(role_family)
@@ -305,7 +445,25 @@ def assess_role_impacts(
             and not previous.intersection(definition.replaces_capability_ids)
         ):
             continue
-        jd = _jd_confirmation(definition, rule.capability_id, jd_values)
+        context_definition = definition
+        while context_definition.parent_topic_id is not None:
+            inherited = definition_by_id.get(context_definition.parent_topic_id)
+            inherited_rule = (
+                inherited.impact_for(role_family) if inherited is not None else None
+            )
+            if (
+                inherited is None
+                or inherited_rule is None
+                or inherited_rule.capability_id != rule.capability_id
+            ):
+                break
+            context_definition = inherited
+        jd = _jd_confirmation(context_definition, rule.capability_id, jd_values)
+        current_role_supported = not jd_values or _current_role_context_matches(
+            context_definition,
+            rule.capability_name,
+            jd_values,
+        )
         change_type, related = select_change_type(
             lifecycle_state=signal.lifecycle_state,
             capability_id=rule.capability_id,
@@ -329,6 +487,8 @@ def assess_role_impacts(
             reasons.append("practice_signal_missing")
         if rule.requires_jd_confirmation and jd.score < 0.35:
             reasons.append("jd_confirmation_low")
+        if not current_role_supported:
+            reasons.append("current_role_evidence_missing")
         if rule.relation == "TOOL":
             reasons.append("tool_not_stable_capability")
         confidence = _impact_confidence(signal, rule.relevance_score, jd.score)
@@ -337,9 +497,13 @@ def assess_role_impacts(
             and signal.robust_cross_source
             and (not rule.requires_practice_signal or signal.practice_source_count > 0)
             and (not rule.requires_jd_confirmation or jd.score >= 0.35)
+            and current_role_supported
             and not (
                 rule.relation == "TOOL"
-                and (signal.lifecycle_state != "established" or jd.score < 0.50)
+                and (
+                    signal.lifecycle_state not in {"established", "stable"}
+                    or jd.score < 0.50
+                )
             )
             and confidence >= 0.65
         )
@@ -353,6 +517,7 @@ def assess_role_impacts(
                     or signal.practice_source_count > 0
                 )
                 and confidence >= 0.65
+                and current_role_supported
                 and signal.quarterly_score <= 0.20
                 and change_type in {"DOWNGRADE", "REMOVE"}
                 and (not rule.requires_jd_confirmation or jd.score < 0.50)
@@ -387,7 +552,51 @@ def assess_role_impacts(
                 reason_codes=tuple(dict.fromkeys(reasons)),
             )
         )
-    return tuple(impacts)
+    by_capability: dict[str, RoleCapabilityImpact] = {}
+    for impact in impacts:
+        previous_impact = by_capability.get(impact.capability_id)
+        if previous_impact is None:
+            by_capability[impact.capability_id] = impact
+            continue
+        preferred, additional = sorted(
+            (previous_impact, impact),
+            key=lambda item: (
+                item.publishable,
+                item.confidence,
+                len(item.ecosystem_evidence_ids),
+                item.relevance_score,
+            ),
+            reverse=True,
+        )
+        by_capability[impact.capability_id] = replace(
+            preferred,
+            ecosystem_evidence_ids=tuple(
+                dict.fromkeys(
+                    (
+                        *preferred.ecosystem_evidence_ids,
+                        *additional.ecosystem_evidence_ids,
+                    )
+                )
+            ),
+            ecosystem_source_types=tuple(
+                dict.fromkeys(
+                    (
+                        *preferred.ecosystem_source_types,
+                        *additional.ecosystem_source_types,
+                    )
+                )
+            ),
+            reason_codes=tuple(
+                dict.fromkeys(
+                    (
+                        *preferred.reason_codes,
+                        *additional.reason_codes,
+                        "hierarchical_topic_capability_deduplicated",
+                    )
+                )
+            ),
+        )
+    return tuple(sorted(by_capability.values(), key=lambda item: item.topic_id))
 
 
 def _deduplicate_events(matches: list[_EvidenceMatch]) -> tuple[EcosystemEvent, ...]:
@@ -501,6 +710,72 @@ def _momentum(
     return max(-1.0, min(1.0, current - prior))
 
 
+def _trend_score_breakdown(
+    *,
+    definition: TopicDefinition,
+    matches: list[_EvidenceMatch],
+    events: tuple[EcosystemEvent, ...],
+    previous: TrendTopicSignal | None,
+    weekly: float,
+    monthly: float,
+    quarterly: float,
+    momentum: float,
+    source_role_count: int,
+    analyses: dict[str, object],
+) -> TrendScoreBreakdown:
+    volume = min(1.0, log1p(len(events)) / log1p(12))
+    if previous is None:
+        velocity = min(1.0, max(0.0, weekly - monthly * 0.65 + 0.35))
+        acceleration = min(1.0, max(0.0, momentum + 0.35))
+    else:
+        prior = max(0.05, previous.weekly_score)
+        velocity = min(1.0, max(0.0, (weekly - prior) / (prior + 0.25) + 0.35))
+        acceleration = min(1.0, max(0.0, momentum - previous.momentum + 0.35))
+    diversity = min(1.0, source_role_count / 4)
+    engagement = max(
+        (evidence_engagement_score(item.evidence) for item in matches),
+        default=0.0,
+    )
+    understanding = [
+        analyses[item.evidence.evidence_id]
+        for item in matches
+        if item.evidence.evidence_id in analyses
+    ]
+    novelty = max(
+        (float(getattr(item, "novelty_hint", 0.0)) for item in understanding),
+        default=0.0,
+    )
+    if definition.created_by != "seed" and previous is None:
+        novelty = max(novelty, 0.78)
+    persistence = min(1.0, 0.50 * monthly + 0.50 * quarterly)
+    source_quality = max(
+        (float(getattr(item, "source_quality_score", 0.0)) for item in understanding),
+        default=max((item.evidence.source_weight for item in matches), default=0.0),
+    )
+    total = min(
+        1.0,
+        0.10 * volume
+        + 0.19 * velocity
+        + 0.15 * acceleration
+        + 0.10 * diversity
+        + 0.08 * engagement
+        + 0.16 * novelty
+        + 0.12 * persistence
+        + 0.10 * source_quality,
+    )
+    return TrendScoreBreakdown(
+        volume_score=volume,
+        velocity_score=velocity,
+        acceleration_score=acceleration,
+        source_diversity_score=diversity,
+        engagement_score=engagement,
+        novelty_score=novelty,
+        persistence_score=persistence,
+        source_quality_score=source_quality,
+        total_score=total,
+    )
+
+
 def _lifecycle_state(
     *,
     weekly: float,
@@ -516,6 +791,7 @@ def _lifecycle_state(
     reasons: list[str] = []
     if previous is not None and previous.lifecycle_state in {
         "established",
+        "stable",
         "declining",
     }:
         if quarterly <= 0.10 and monthly <= 0.08:
@@ -530,6 +806,12 @@ def _lifecycle_state(
         and source_role_count >= 3
         and practice_source_count >= 1
     ):
+        if (
+            previous is not None
+            and previous.lifecycle_state in {"established", "stable"}
+            and abs(momentum) <= 0.035
+        ):
+            return "stable", ("durable_established_signal",)
         reasons.append("persistent_cross_role_adoption")
         return "established", tuple(reasons)
     if (
@@ -654,6 +936,28 @@ def _jd_confirmation(
         evidence_ids,
         source_posting_ids,
     )
+
+
+def _current_role_context_matches(
+    definition: TopicDefinition,
+    capability_name: str,
+    items: tuple[object, ...],
+) -> bool:
+    terms = tuple(
+        _normalize(value)
+        for value in (
+            *definition.aliases,
+            definition.capability_name,
+            capability_name,
+            *_CURRENT_ROLE_CONTEXT_TERMS.get(definition.topic_id, ()),
+        )
+        if value
+    )
+    for item in items:
+        name = _normalize(str(getattr(item, "name", "")))
+        if name and any(term and term in name for term in terms):
+            return True
+    return False
 
 
 def _event_key(definition: TopicDefinition, item: EcosystemEvidence) -> str:

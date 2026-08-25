@@ -14,12 +14,14 @@ from datetime import UTC, datetime, timedelta
 import json
 from statistics import mean
 from time import perf_counter
+from types import SimpleNamespace
 
 from artifex.evolution.capability_engine import analyze_role_capabilities
 from artifex.evolution.capability_schema import (
     ExtractionCohort,
     PostingObservation,
     SkillObservation,
+    WindowStats,
 )
 from artifex.evolution.ecosystem_engine import (
     assess_role_impacts,
@@ -312,6 +314,40 @@ def _old_analysis(role: str):
     )
 
 
+def _backend_agent_confirmation() -> SimpleNamespace:
+    """An adjacent capability needs an actual role-context bridge."""
+
+    return SimpleNamespace(
+        item_id="skill_backend_agent_orchestration",
+        name="Agent 编排与工具集成",
+        current=WindowStats(
+            prevalence=1.0,
+            posting_support_count=1,
+            company_support_count=1,
+            source_support_count=1,
+        ),
+        evidence_ids=("jd_evidence_backend_agent",),
+        source_posting_ids=("posting_backend_agent",),
+    )
+
+
+def _backend_retrieval_confirmation() -> SimpleNamespace:
+    """A backend RAG capability needs its own current-role evidence."""
+
+    return SimpleNamespace(
+        item_id="skill_backend_vector_retrieval",
+        name="RAG 检索增强与向量检索",
+        current=WindowStats(
+            prevalence=1.0,
+            posting_support_count=1,
+            company_support_count=1,
+            source_support_count=1,
+        ),
+        evidence_ids=("jd_evidence_backend_retrieval",),
+        source_posting_ids=("posting_backend_retrieval",),
+    )
+
+
 def _evaluate_once() -> dict[str, object]:
     evidence = _all_evidence()
     signals = build_trend_signals(evidence, now=NOW)
@@ -320,6 +356,14 @@ def _evaluate_once() -> dict[str, object]:
         role: combine_ecosystem_with_jd_analysis(
             old_by_role[role],
             topic_signals=signals,
+            jd_confirmation_items=(
+                (
+                    _backend_agent_confirmation(),
+                    _backend_retrieval_confirmation(),
+                )
+                if role == "Backend Engineer"
+                else None
+            ),
         )
         for role in ROLES
     }
@@ -426,6 +470,9 @@ def _evaluate_once() -> dict[str, object]:
         "error_taxonomy_assertions": {
             "TREND_NOISE": "single PrettyButton burst creates no topic",
             "ROLE_MISMATCH": "frontend receives no inference capability",
+            "ROLE_CONTEXT_BRIDGE": (
+                "backend Agent integration needs an actual Agent skill"
+            ),
             "TOOL_OVERFITTING": "AI coding products remain observation-only without JD",
             "JD_COUNT_GATE_REMOVED": (
                 "6 JD / 3 companies / 1 source remains analyzable without a count gate"

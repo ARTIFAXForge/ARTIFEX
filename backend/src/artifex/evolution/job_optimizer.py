@@ -59,71 +59,211 @@ _MAX_JOB_EVIDENCE = 16
 _MAX_EVIDENCE_TEXT = 500
 _MAX_CONTEXT_TEXT = 300
 _MAX_DIRECTION_IN_REASON = 4000
+_GENERIC_CHILD_IDENTITY_TOKENS = frozenset(
+    {
+        "agent",
+        "agents",
+        "application",
+        "architecture",
+        "cloud",
+        "context",
+        "deployment",
+        "developer",
+        "development",
+        "engineering",
+        "harness",
+        "inference",
+        "infrastructure",
+        "integration",
+        "language",
+        "large",
+        "model",
+        "models",
+        "platform",
+        "programming",
+        "protocol",
+        "sdk",
+        "security",
+        "system",
+        "systems",
+        "tool",
+        "tooling",
+        "tools",
+    }
+)
 
 _TOPIC_CONTEXT_TERMS: dict[str, tuple[str, ...]] = {
     "agent_interoperability": (
-        "智能体", "agent", "工具调用", "工作流编排", "mcp", "langgraph",
+        "智能体",
+        "agent",
+        "工具调用",
+        "工作流编排",
+        "mcp",
+        "langgraph",
     ),
     "ai_coding_workflows": (
-        "ai辅助", "ai 辅助", "智能编程", "代码助手", "辅助编程", "copilot",
-        "claude code", "cursor", "代码生成",
+        "ai辅助",
+        "ai 辅助",
+        "智能编程",
+        "代码助手",
+        "辅助编程",
+        "copilot",
+        "claude code",
+        "cursor",
+        "代码生成",
     ),
     "edge_ai": (
-        "端侧", "边缘", "模型量化", "模型部署", "推理", "tinyml", "嵌入式",
-        "固件", "芯片", "单片机", "ecu",
+        "端侧",
+        "边缘",
+        "模型量化",
+        "模型部署",
+        "推理",
+        "tinyml",
+        "嵌入式",
+        "固件",
+        "芯片",
+        "单片机",
+        "ecu",
     ),
     "frontend_application_architecture": (
-        "前端", "react", "vue", "组件", "渲染", "javascript", "typescript",
-        "页面", "交互",
+        "前端",
+        "react",
+        "vue",
+        "组件",
+        "渲染",
+        "javascript",
+        "typescript",
+        "页面",
+        "交互",
     ),
     "llm_inference_infrastructure": (
-        "大模型", "llm", "模型推理", "推理服务", "模型部署", "gpu", "显存",
-        "模型服务", "vllm", "ollama",
+        "大模型",
+        "llm",
+        "模型推理",
+        "推理服务",
+        "模型部署",
+        "gpu",
+        "显存",
+        "模型服务",
+        "vllm",
+        "ollama",
     ),
     "modern_data_processing": (
-        "湖仓", "数仓", "数据管线", "批流", "spark", "flink", "数据处理",
-        "数据平台", "etl", "iceberg",
+        "湖仓",
+        "数仓",
+        "数据管线",
+        "批流",
+        "spark",
+        "flink",
+        "数据处理",
+        "数据平台",
+        "etl",
+        "iceberg",
     ),
     "modern_observability": (
-        "可观测", "监控", "日志", "追踪", "遥测", "告警", "故障", "slo",
-        "prometheus", "grafana", "opentelemetry",
+        "可观测",
+        "监控",
+        "日志",
+        "追踪",
+        "遥测",
+        "告警",
+        "故障",
+        "slo",
+        "prometheus",
+        "grafana",
+        "opentelemetry",
     ),
     "platform_engineering": (
-        "平台工程", "交付", "devops", "运维", "部署", "云原生", "容器",
-        "kubernetes", "gitops", "流水线", "ci/cd",
+        "平台工程",
+        "交付",
+        "devops",
+        "运维",
+        "部署",
+        "云原生",
+        "容器",
+        "kubernetes",
+        "gitops",
+        "流水线",
+        "ci/cd",
     ),
     "retrieval_augmented_systems": (
-        "rag", "检索增强", "向量", "知识库", "语义检索", "embedding",
-        "文档召回", "混合搜索",
+        "rag",
+        "检索增强",
+        "向量",
+        "知识库",
+        "语义检索",
+        "embedding",
+        "文档召回",
+        "混合搜索",
     ),
     "rust_systems_engineering": (
-        "rust", "内存安全", "系统编程", "驱动", "嵌入式", "固件", "并发",
+        "rust",
+        "内存安全",
+        "系统编程",
+        "驱动",
+        "嵌入式",
+        "固件",
+        "并发",
     ),
     "software_supply_chain_security": (
-        "供应链安全", "制品", "依赖安全", "漏洞", "签名", "sbom", "slsa",
-        "安全交付", "构建安全",
+        "供应链安全",
+        "制品",
+        "依赖安全",
+        "漏洞",
+        "签名",
+        "sbom",
+        "slsa",
+        "安全交付",
+        "构建安全",
     ),
 }
 
 _RESTRICTED_TOPIC_SKILL_TERMS: dict[str, tuple[str, ...]] = {
     "agent_interoperability": (
-        "agent", "智能体", "langgraph", "autogen", "mcp", "a2a",
+        "agent",
+        "智能体",
+        "langgraph",
+        "autogen",
+        "mcp",
+        "a2a",
     ),
     "edge_ai": (
-        "tinyml", "edge ai", "边缘ai", "端侧模型", "模型量化",
+        "tinyml",
+        "edge ai",
+        "边缘ai",
+        "端侧模型",
+        "模型量化",
     ),
     "llm_inference_infrastructure": (
-        "vllm", "sglang", "tensorrt-llm", "模型推理", "推理服务",
-        "推理部署", "模型服务部署",
+        "vllm",
+        "sglang",
+        "tensorrt-llm",
+        "模型推理",
+        "推理服务",
+        "推理部署",
+        "模型服务部署",
     ),
     "modern_data_processing": (
-        "flink", "spark", "iceberg", "lakehouse", "湖仓一体",
+        "flink",
+        "spark",
+        "iceberg",
+        "lakehouse",
+        "湖仓一体",
     ),
     "platform_engineering": (
-        "kubernetes", "gitops", "argocd", "平台工程", "内部开发者平台",
+        "kubernetes",
+        "gitops",
+        "argocd",
+        "平台工程",
+        "内部开发者平台",
     ),
     "retrieval_augmented_systems": (
-        "rag", "检索增强", "向量数据库", "向量检索", "pgvector", "qdrant",
+        "rag",
+        "检索增强",
+        "向量数据库",
+        "向量检索",
+        "pgvector",
+        "qdrant",
         "milvus",
     ),
     "rust_systems_engineering": ("rust",),
@@ -131,25 +271,69 @@ _RESTRICTED_TOPIC_SKILL_TERMS: dict[str, tuple[str, ...]] = {
 
 _TOPIC_DOMAIN_CONTEXT_TERMS: dict[str, tuple[str, ...]] = {
     "agent_interoperability": (
-        "agent", "智能体", "工具调用", "工作流编排", "mcp", "langgraph",
-        "autogen", "a2a",
+        "agent",
+        "智能体",
+        "工具调用",
+        "工作流编排",
+        "mcp",
+        "langgraph",
+        "autogen",
+        "a2a",
     ),
     "edge_ai": (
-        "tinyml", "edge ai", "边缘ai", "端侧模型", "端侧推理", "边缘推理",
-        "模型量化", "模型部署", "模型推理", "神经网络", "ai芯片", "npu",
-        "tflite", "onnx",
+        "tinyml",
+        "edge ai",
+        "边缘ai",
+        "端侧模型",
+        "端侧推理",
+        "边缘推理",
+        "模型量化",
+        "模型部署",
+        "模型推理",
+        "神经网络",
+        "ai芯片",
+        "npu",
+        "tflite",
+        "onnx",
     ),
     "llm_inference_infrastructure": (
-        "vllm", "sglang", "tensorrt-llm", "ollama", "llama.cpp", "gpu",
-        "显存", "模型推理", "推理服务", "推理部署", "推理优化", "推理运维",
-        "模型服务", "模型部署", "llm服务", "llm 服务",
+        "vllm",
+        "sglang",
+        "tensorrt-llm",
+        "ollama",
+        "llama.cpp",
+        "gpu",
+        "显存",
+        "模型推理",
+        "推理服务",
+        "推理部署",
+        "推理优化",
+        "推理运维",
+        "模型服务",
+        "模型部署",
+        "llm服务",
+        "llm 服务",
     ),
     "retrieval_augmented_systems": (
-        "rag", "检索增强", "知识库问答", "企业知识库", "文档问答", "知识问答",
-        "向量数据库", "向量检索", "pgvector", "qdrant", "milvus", "weaviate",
+        "rag",
+        "检索增强",
+        "知识库问答",
+        "企业知识库",
+        "文档问答",
+        "知识问答",
+        "向量数据库",
+        "向量检索",
+        "pgvector",
+        "qdrant",
+        "milvus",
+        "weaviate",
     ),
     "rust_systems_engineering": (
-        "rust", "内存安全", "cargo", "tokio", "axum",
+        "rust",
+        "内存安全",
+        "cargo",
+        "tokio",
+        "axum",
     ),
 }
 
@@ -738,16 +922,12 @@ class JobOptimizationService:
             dict.fromkeys(
                 evidence_id
                 for item in relevant
-                for evidence_id in item.signal.evidence_ids[
-                    :_MAX_EVIDENCE_PER_SIGNAL
-                ]
+                for evidence_id in item.signal.evidence_ids[:_MAX_EVIDENCE_PER_SIGNAL]
             )
         )[:_MAX_ECOSYSTEM_EVIDENCE]
         evidence_by_id = {
             item.evidence_id: item
-            for item in await self._ecosystem.get_evidence_batch(
-                ecosystem_evidence_ids
-            )
+            for item in await self._ecosystem.get_evidence_batch(ecosystem_evidence_ids)
         }
         candidates_with_evidence = tuple(
             replace(
@@ -916,16 +1096,12 @@ def match_job_trends(
         return ()
 
     definition_text = str(payload.get("definition", {}).get("text", ""))
-    skill_names = tuple(
-        str(item.get("name", "")) for item in payload.get("skills", [])
-    )
+    skill_names = tuple(str(item.get("name", "")) for item in payload.get("skills", []))
     responsibilities = tuple(
-        str(item.get("text", ""))
-        for item in payload.get("responsibilities", [])
+        str(item.get("text", "")) for item in payload.get("responsibilities", [])
     )
     scenarios = tuple(
-        str(item.get("text", ""))
-        for item in payload.get("application_scenarios", [])
+        str(item.get("text", "")) for item in payload.get("application_scenarios", [])
     )
     all_context = " ".join(
         (role_name, definition_text, *skill_names, *responsibilities, *scenarios)
@@ -935,19 +1111,42 @@ def match_job_trends(
     matches: list[JobRelevantTrend] = []
 
     for signal in signals:
+        if signal.lifecycle_state in {"discovered", "dormant"}:
+            continue
         definition = definitions_by_id.get(signal.topic_id)
+        if definition is None and signal.parent_topic_id is not None:
+            definition = definitions_by_id.get(signal.parent_topic_id)
         if definition is None:
             continue
         impact = definition.impact_for(role_family)
         if impact is None or impact.relation == "IRRELEVANT":
             continue
+        context_definition = definition
+        while context_definition.parent_topic_id is not None:
+            inherited = definitions_by_id.get(context_definition.parent_topic_id)
+            inherited_impact = (
+                inherited.impact_for(role_family) if inherited is not None else None
+            )
+            if (
+                inherited is None
+                or inherited_impact is None
+                or inherited_impact.capability_id != impact.capability_id
+            ):
+                break
+            context_definition = inherited
+        context_topic_id = context_definition.topic_id
 
         terms = tuple(
             dict.fromkeys(
                 (
-                    *_TOPIC_CONTEXT_TERMS.get(signal.topic_id, ()),
+                    *_TOPIC_CONTEXT_TERMS.get(context_topic_id, ()),
+                    *signal.aliases,
+                    *signal.concepts,
+                    *signal.use_cases,
                     *definition.aliases,
+                    *context_definition.aliases,
                     definition.capability_name,
+                    context_definition.capability_name,
                     impact.capability_name,
                 )
             )
@@ -962,7 +1161,7 @@ def match_job_trends(
             or matched_scenarios
             or matches_definition
         )
-        domain_terms = _TOPIC_DOMAIN_CONTEXT_TERMS.get(signal.topic_id)
+        domain_terms = _TOPIC_DOMAIN_CONTEXT_TERMS.get(context_topic_id)
         if domain_terms is not None and not _matches_any_term(
             all_context,
             domain_terms,
@@ -973,16 +1172,21 @@ def match_job_trends(
         # operations are not generative-AI jobs merely because their titles
         # contain "algorithm", "software", or "AI-assisted coding".
         if (
-            signal.topic_id in _GENERATIVE_AI_TOPICS
+            context_topic_id in _GENERATIVE_AI_TOPICS
             and role_family != "mlops"
             and not has_generative_ai_context
         ):
             continue
 
-        # Adjacent tools and infrastructure need an actual bridge in the
-        # current job.  Global popularity cannot create that bridge.
-        if impact.relation != "DIRECT" and not has_concrete_context:
+        # A role label alone never creates a current-job responsibility.
+        # Direct, adjacent and infrastructure topics all need actual profile
+        # evidence before reaching the optimization model.
+        if not has_concrete_context:
             continue
+        if definition.topic_id != context_topic_id:
+            identity_terms = _child_topic_identity_terms(signal)
+            if identity_terms and not _matches_any_term(all_context, identity_terms):
+                continue
         if impact.relation == "TOOL" and not (
             matched_skills or matched_responsibilities or matches_definition
         ):
@@ -1041,6 +1245,22 @@ def _matching_context(values: Iterable[str], terms: tuple[str, ...]) -> tuple[st
     )[:4]
 
 
+def _child_topic_identity_terms(signal: TrendTopicSignal) -> tuple[str, ...]:
+    tokens = tuple(
+        value
+        for value in re.findall(r"[a-z0-9][a-z0-9.+_-]*", signal.topic_name.casefold())
+        if len(value) >= 3 and value not in _GENERIC_CHILD_IDENTITY_TOKENS
+    )
+    if not tokens:
+        return ()
+    aliases = tuple(
+        alias
+        for alias in signal.aliases
+        if any(token in alias.casefold() for token in tokens)
+    )
+    return tuple(dict.fromkeys((signal.topic_name, *aliases, *tokens)))
+
+
 def _matches_any_term(value: str, terms: tuple[str, ...]) -> bool:
     normalized = " ".join(value.casefold().split())
     compact = normalized.replace(" ", "")
@@ -1090,9 +1310,7 @@ def _automatic_optimization_direction(snapshot: _JobSnapshot) -> str:
         raise JobOptimizationNoRelevantTrendsError(
             "当前岗位没有已验证的相关技术趋势，未发布任何变更"
         )
-    capabilities = "、".join(
-        item.capability_name for item in snapshot.relevant_trends
-    )
+    capabilities = "、".join(item.capability_name for item in snapshot.relevant_trends)
     return (
         f"基于岗位“{snapshot.job_name}”现有职责、应用场景、技能和原始证据，"
         f"审慎评估“{capabilities}”对该岗位的实际影响；"

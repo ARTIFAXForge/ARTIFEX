@@ -252,6 +252,7 @@ class Settings(BaseSettings):
     )
     ecosystem_trend_scan_source_concurrency: int = Field(default=4, ge=1, le=12)
     ecosystem_trend_semantic_review_enabled: bool = True
+    ecosystem_trend_topic_modeling_enabled: bool = True
     skill_resolution_poll_interval_seconds: float = Field(default=1.0, gt=0)
     skill_resolution_event_batch_size: int = Field(
         default=1000,

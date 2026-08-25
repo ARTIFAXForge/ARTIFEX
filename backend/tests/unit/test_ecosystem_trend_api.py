@@ -14,6 +14,7 @@ from artifex.api.routers.ecosystem_trends import (
     get_ecosystem_trend_evidence,
     get_latest_ecosystem_trends,
 )
+from artifex.evolution.ecosystem_discovery import discover_topics
 from artifex.evolution.ecosystem_schema import (
     EcosystemEvidence,
     TrendTopicSignal,
@@ -113,6 +114,11 @@ class _Repository:
     async def get_evidence(self, evidence_id: str):
         return self.evidence if evidence_id == self.evidence.evidence_id else None
 
+    async def get_evidence_semantic(self, evidence_id: str):
+        if evidence_id != self.evidence.evidence_id:
+            return None
+        return discover_topics((self.evidence,), now=NOW).analyses[0]
+
 
 class _OptimizationService:
     def __init__(self, repository: _Repository) -> None:
@@ -183,8 +189,34 @@ def test_latest_and_evidence_handlers_return_auditable_payloads() -> None:
         repository.evidence.evidence_id
     ]
     assert latest["data"]["web_request_count"] == 1
+    assert latest["data"]["novel_evidence_count"] == 0
+    assert latest["data"]["topic_modeling_error"] is None
+    assert latest["data"]["topics"][0]["score_breakdown"] is not None
     assert evidence["data"]["raw_text"] == repository.evidence.raw_text
     assert evidence["data"]["content_digest"] == repository.evidence.content_digest
+    analysis = evidence["data"]["semantic_analysis"]
+    assert analysis["evidence_id"] == repository.evidence.evidence_id
+    assert analysis["resolution_state"] == "existing_topic"
+    assert analysis["matched_topic_ids"] == ["llm_inference_infrastructure"]
+    assert "embedding" not in analysis
+
+
+def test_latest_snapshot_exposes_model_degradation_separately_from_sources() -> None:
+    repository = _Repository()
+    repository.run.status = "partial"
+    repository.run.error_code = "ECOSYSTEM_TOPIC_MODELING_TIMEOUT"
+    repository.run.error_message = "TimeoutError: provider timeout"
+
+    latest = asyncio.run(
+        get_latest_ecosystem_trends(  # type: ignore[arg-type]
+            repository,
+            _OptimizationService(repository),
+        )
+    )
+
+    assert latest["data"]["status"] == "partial"
+    assert latest["data"]["topic_modeling_error"] == "TimeoutError: provider timeout"
+    assert latest["data"]["source_results"] == []
 
 
 def test_latest_snapshot_filters_topics_against_the_requested_job_profile() -> None:
@@ -287,12 +319,40 @@ def test_runtime_and_static_ecosystem_contracts_match() -> None:
     runtime_latest = runtime["paths"]["/api/v1/ecosystem-trends/latest"]["get"]
     assert [item["name"] for item in static_latest["parameters"]] == ["job_id"]
     assert [item["name"] for item in runtime_latest["parameters"]] == ["job_id"]
-    assert "job_relevance" in static["components"]["schemas"]["EcosystemTopicData"][
-        "properties"
-    ]
-    assert "job_relevance" in runtime["components"]["schemas"]["EcosystemTopicData"][
-        "properties"
-    ]
+    assert (
+        "job_relevance"
+        in static["components"]["schemas"]["EcosystemTopicData"]["properties"]
+    )
+    assert (
+        "job_relevance"
+        in runtime["components"]["schemas"]["EcosystemTopicData"]["properties"]
+    )
+    for name in (
+        "EcosystemTopicData",
+        "EcosystemTrendLatestData",
+        "EcosystemTrendEvidenceData",
+        "EcosystemEvidenceSemanticData",
+        "EcosystemTrendScoreBreakdownData",
+        "EcosystemEvidenceEntityData",
+    ):
+        static_schema = static["components"]["schemas"][name]
+        runtime_schema = runtime["components"]["schemas"][name]
+        assert set(static_schema["properties"]) == set(runtime_schema["properties"])
+        assert set(static_schema.get("required", ())) == set(
+            runtime_schema.get("required", ())
+        )
+    static_topic = static["components"]["schemas"]["EcosystemTopicData"]
+    runtime_topic = runtime["components"]["schemas"]["EcosystemTopicData"]
+    assert (
+        static_topic["properties"]["lifecycle_state"]["enum"]
+        == runtime_topic["properties"]["lifecycle_state"]["enum"]
+    )
+    static_semantic = static["components"]["schemas"]["EcosystemEvidenceSemanticData"]
+    runtime_semantic = runtime["components"]["schemas"]["EcosystemEvidenceSemanticData"]
+    assert (
+        static_semantic["properties"]["resolution_state"]["enum"]
+        == runtime_semantic["properties"]["resolution_state"]["enum"]
+    )
     static_optimization = static["components"]["schemas"]["OptimizeJobRequest"]
     runtime_optimization = runtime["components"]["schemas"]["OptimizeJobRequest"]
     assert static_optimization["properties"] == {}

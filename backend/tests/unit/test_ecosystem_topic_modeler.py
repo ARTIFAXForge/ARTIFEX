@@ -1,0 +1,556 @@
+"""Evidence-grounding and bounded-batch tests for LLM topic induction."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from pydantic import SecretStr
+import pytest
+
+from artifex.core.settings import LLMProfileSettings
+from artifex.evolution.ecosystem_discovery import discover_topics
+from artifex.evolution.ecosystem_engine import build_trend_signals
+from artifex.evolution.ecosystem_schema import EcosystemEvidence
+from artifex.evolution.ecosystem_topic_modeler import (
+    EcosystemTopicModeler,
+    defer_unmodeled_topics,
+)
+from artifex.evolution.ecosystem_topics import TopicDefinition
+from artifex.llm import LLMCapacityLimiter
+from artifex.llm.runtime import StructuredOutputRetry
+from tests.fakes import FakeStructuredLLMRuntime
+
+
+NOW = datetime(2026, 8, 25, 8, tzinfo=UTC)
+
+
+def _profile() -> LLMProfileSettings:
+    return LLMProfileSettings(
+        base_url="https://llm.example.test/v1",
+        api_key=SecretStr("unit-test"),
+        model="topic-induction-test",
+        timeout_seconds=30,
+        max_retries=1,
+        temperature=0,
+    )
+
+
+def _evidence(name: str, *, rust: bool = False) -> EcosystemEvidence:
+    return EcosystemEvidence(
+        source_type="crates" if rust else "github",
+        source_role="package_adoption" if rust else "project_discovery",
+        source_item_id=name,
+        url=f"https://example.test/{name}",
+        title=f"{name} released with a novel architecture",
+        raw_text=(
+            f"{name}; Rust crate; released with a novel architecture"
+            if rust
+            else f"{name} released with a novel architecture"
+        ),
+        published_at=NOW,
+        collected_at=NOW,
+        time_window="weekly",
+        rank=1,
+        metrics={"downloads": 900} if rust else {},
+        canonical_entity=name if rust else f"openai/{name}",
+        entity_type="project",
+        source_weight=1.0,
+    )
+
+
+def _decision(
+    definition: TopicDefinition,
+    evidence: EcosystemEvidence,
+    *,
+    outcome: str = "KEEP",
+) -> dict[str, object]:
+    return {
+        "candidate_id": definition.topic_id,
+        "decision": outcome,
+        "canonical_name": definition.topic_name,
+        "display_name": definition.topic_name,
+        "description": "An evidence-grounded technical ecosystem topic",
+        "topic_type": definition.topic_type,
+        "parent_topic_id": definition.parent_topic_id,
+        "aliases": [definition.topic_name],
+        "ecosystems": list(definition.ecosystems),
+        "categories": list(definition.categories),
+        "concepts": list(definition.concepts),
+        "use_cases": list(definition.use_cases),
+        "evidence_ids": [evidence.evidence_id],
+        "confidence": 0.87,
+    }
+
+
+def test_keep_preserves_authoritative_singleton_observation_boundary() -> None:
+    evidence = _evidence("hashbrown", rust=True)
+    discovery = discover_topics((evidence,), now=NOW)
+    candidate = next(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    runtime = FakeStructuredLLMRuntime({"decisions": [_decision(candidate, evidence)]})
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=(evidence,),
+        )
+    )
+    signal = next(
+        item
+        for item in build_trend_signals(
+            (evidence,),
+            now=NOW,
+            discovery_report=modeled.discovery,
+        )
+        if item.topic_id == candidate.topic_id
+    )
+
+    assert signal.lifecycle_state == "discovered"
+    assert signal.discovery_method == "llm_induction"
+    assert signal.parent_topic_id == "rust_systems_engineering"
+    assert modeled.metrics.requests == 1
+    assert modeled.metrics.input_tokens == 10
+    assert modeled.metrics.output_tokens == 5
+    assert len(runtime.calls) == 1
+
+
+def test_induction_honors_configured_provider_thinking_toggle() -> None:
+    evidence = _evidence("hashbrown", rust=True)
+    discovery = discover_topics((evidence,), now=NOW)
+    candidate = next(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    runtime = FakeStructuredLLMRuntime({"decisions": [_decision(candidate, evidence)]})
+    profile = _profile().model_copy(
+        update={
+            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "thinking_enabled": False,
+        }
+    )
+
+    asyncio.run(
+        EcosystemTopicModeler(runtime, profile).model(
+            discovery,
+            evidence=(evidence,),
+        )
+    )
+
+    assert runtime.calls[0]["model_settings"]["extra_body"] == {
+        "enable_thinking": False
+    }
+
+
+def test_merge_resolves_candidate_into_existing_approved_parent() -> None:
+    evidence = _evidence("hashbrown", rust=True)
+    discovery = discover_topics((evidence,), now=NOW)
+    candidate = next(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    candidate = replace(candidate, topic_type="technology")
+    discovery = replace_discovery_definition(discovery, candidate)
+    runtime = FakeStructuredLLMRuntime(
+        {"decisions": [_decision(candidate, evidence, outcome="MERGE")]}
+    )
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=(evidence,),
+        )
+    )
+
+    assert candidate.topic_id not in {
+        item.topic_id for item in modeled.discovery.definitions
+    }
+    assert modeled.discovery.assignments[evidence.evidence_id] == (
+        "rust_systems_engineering",
+    )
+    assert modeled.discovery.novelty_candidates[0].proposed_topic_id == (
+        "rust_systems_engineering"
+    )
+
+
+def test_defer_returns_candidate_to_pool_without_relabeling_noise() -> None:
+    evidence = _evidence("hashbrown", rust=True)
+    noise = EcosystemEvidence(
+        source_type="github",
+        source_role="project_discovery",
+        source_item_id="spam",
+        url="https://example.test/spam",
+        title="casino giveaway",
+        raw_text="casino giveaway",
+        published_at=NOW,
+        collected_at=NOW,
+        time_window="weekly",
+        rank=2,
+        canonical_entity="vendor/roulette",
+    )
+    discovery = discover_topics((evidence, noise), now=NOW)
+    candidate = next(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    runtime = FakeStructuredLLMRuntime(
+        {"decisions": [_decision(candidate, evidence, outcome="DEFER")]}
+    )
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=(evidence, noise),
+        )
+    )
+    states = {
+        item.evidence_id: item.resolution_state for item in modeled.discovery.analyses
+    }
+    statuses = {
+        item.evidence_id: item.status for item in modeled.discovery.novelty_candidates
+    }
+
+    assert states[evidence.evidence_id] == "ambiguous"
+    assert statuses[evidence.evidence_id] == "pending"
+    assert modeled.discovery.assignments[evidence.evidence_id] == (
+        "rust_systems_engineering",
+    )
+    assert states[noise.evidence_id] == "noise"
+    assert statuses[noise.evidence_id] == "noise"
+
+
+def test_unavailable_model_preserves_evidence_and_defers_unreviewed_topic() -> None:
+    evidence = _evidence("hashbrown", rust=True)
+    discovery = discover_topics((evidence,), now=NOW)
+
+    deferred = defer_unmodeled_topics(discovery)
+
+    assert not any(
+        item.created_by == "evidence_discovery" for item in deferred.definitions
+    )
+    assert deferred.assignments[evidence.evidence_id] == ("rust_systems_engineering",)
+    assert deferred.novelty_candidates[0].status == "pending"
+    assert deferred.novelty_candidates[0].proposed_topic_id is None
+    assert "topic_modeling_unavailable" in deferred.novelty_candidates[0].reason_codes
+    assert "topic_modeling_unavailable" in deferred.analyses[0].reason_codes
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    (
+        ("unknown_evidence", "evidence_id"),
+        ("unknown_parent", "parent_topic_id"),
+        ("hallucinated_alias", "别名"),
+        ("merge_domain", "具体技术主题"),
+        ("merge_distinct_child", "KEEP 为子主题"),
+    ),
+)
+def test_model_output_rejects_ungrounded_claims(change: str, message: str) -> None:
+    evidence = _evidence("hashbrown", rust=True)
+    discovery = discover_topics((evidence,), now=NOW)
+    candidate = next(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    decision = _decision(candidate, evidence)
+    if change == "unknown_evidence":
+        decision["evidence_ids"] = ["eco_ev_never_observed"]
+    elif change == "unknown_parent":
+        decision["parent_topic_id"] = "topic_never_observed"
+    elif change == "hallucinated_alias":
+        decision["aliases"] = ["invented-private-product"]
+    elif change == "merge_domain":
+        decision["decision"] = "MERGE"
+        candidate = next(
+            item
+            for item in discovery.registry_definitions
+            if item.topic_id == "domain_systems"
+        )
+        parent = next(
+            item
+            for item in discovery.definitions
+            if item.created_by == "evidence_discovery"
+        )
+        discovery = replace_discovery_definition(
+            discovery,
+            replace(parent, parent_topic_id=candidate.topic_id),
+        )
+        decision["parent_topic_id"] = candidate.topic_id
+    else:
+        decision["decision"] = "MERGE"
+    runtime = FakeStructuredLLMRuntime({"decisions": [decision]})
+
+    with pytest.raises(StructuredOutputRetry, match=message):
+        asyncio.run(
+            EcosystemTopicModeler(runtime, _profile()).model(
+                discovery,
+                evidence=(evidence,),
+            )
+        )
+
+
+def replace_discovery_definition(discovery, changed: TopicDefinition):
+    return replace(
+        discovery,
+        definitions=tuple(
+            changed if item.topic_id == changed.topic_id else item
+            for item in discovery.definitions
+        ),
+        registry_definitions=tuple(
+            changed if item.topic_id == changed.topic_id else item
+            for item in discovery.registry_definitions
+        ),
+    )
+
+
+def test_induction_batches_without_capping_the_number_of_topics() -> None:
+    names = (
+        "amberflux",
+        "bronzelight",
+        "cinderwave",
+        "dawnthread",
+        "emberloom",
+        "frostmesh",
+        "glassforge",
+        "harborleaf",
+        "indigovault",
+        "juniperbeam",
+    )
+    evidence = tuple(_evidence(name) for name in names)
+    by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    responses = [
+        {
+            "decisions": [
+                _decision(item, by_name[item.topic_name])
+                for item in candidates[index : index + 5]
+            ]
+        }
+        for index in range(0, len(candidates), 5)
+    ]
+    runtime = FakeStructuredLLMRuntime(responses=responses)
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=evidence,
+        )
+    )
+
+    assert len(candidates) == 10
+    assert modeled.metrics.requests == 2
+    assert modeled.metrics.input_tokens == 20
+    assert modeled.metrics.output_tokens == 10
+    assert len(runtime.calls) == 2
+    assert (
+        sum(
+            item.created_by == "llm_topic_modeler"
+            for item in modeled.discovery.definitions
+        )
+        == 10
+    )
+
+
+def test_later_batch_failure_preserves_successful_induction_decisions() -> None:
+    names = (
+        "amberflux",
+        "bronzelight",
+        "cinderwave",
+        "dawnthread",
+        "emberloom",
+        "frostmesh",
+    )
+    evidence = tuple(_evidence(name) for name in names)
+    by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    assert len(candidates) == 6
+    runtime = FakeStructuredLLMRuntime(
+        responses=[
+            {
+                "decisions": [
+                    _decision(candidate, by_name[candidate.topic_name])
+                    for candidate in candidates[:5]
+                ]
+            },
+            TimeoutError("provider timeout"),
+        ]
+    )
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=evidence,
+        )
+    )
+
+    assert isinstance(modeled.error, TimeoutError)
+    assert str(modeled.error) == "provider timeout"
+    assert modeled.metrics.requests == 1
+    assert modeled.metrics.input_tokens == 10
+    assert modeled.metrics.output_tokens == 5
+    assert len(runtime.calls) == 2
+
+    retained = {
+        item.topic_id
+        for item in modeled.discovery.definitions
+        if item.created_by == "llm_topic_modeler"
+    }
+    assert retained == {item.topic_id for item in candidates[:5]}
+    assert candidates[5].topic_id not in {
+        item.topic_id for item in modeled.discovery.definitions
+    }
+
+    deferred_evidence = by_name[candidates[5].topic_name]
+    deferred = next(
+        item
+        for item in modeled.discovery.novelty_candidates
+        if item.evidence_id == deferred_evidence.evidence_id
+    )
+    assert deferred.status == "pending"
+    assert deferred.proposed_topic_id is None
+    assert "topic_modeling_unavailable" in deferred.reason_codes
+
+
+@pytest.mark.parametrize(("capacity", "expected_peak"), ((None, 4), (2, 2)))
+def test_induction_parallelism_is_bounded_by_local_and_global_capacity(
+    capacity: int | None,
+    expected_peak: int,
+) -> None:
+    names = (
+        "amberflux",
+        "bronzelight",
+        "cinderwave",
+        "dawnthread",
+        "emberloom",
+        "frostmesh",
+        "glassforge",
+        "harborleaf",
+        "indigovault",
+        "juniperbeam",
+        "kelpbridge",
+        "lunarforge",
+        "maplecloud",
+        "northweave",
+        "opalstream",
+        "pinecrest",
+    )
+    evidence = tuple(_evidence(name) for name in names)
+    by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    responses = [
+        {
+            "decisions": [
+                _decision(item, by_name[item.topic_name])
+                for item in candidates[index : index + 5]
+            ]
+        }
+        for index in range(0, len(candidates), 5)
+    ]
+
+    class TrackingRuntime(FakeStructuredLLMRuntime):
+        def __init__(self) -> None:
+            super().__init__(responses=responses)
+            self.active = 0
+            self.peak = 0
+
+        async def run(self, **kwargs):
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            try:
+                await asyncio.sleep(0.01)
+                return await super().run(**kwargs)
+            finally:
+                self.active -= 1
+
+    runtime = TrackingRuntime()
+    limiter = LLMCapacityLimiter(capacity) if capacity is not None else None
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile(), limiter).model(
+            discovery,
+            evidence=evidence,
+        )
+    )
+
+    assert len(candidates) == 16
+    assert modeled.metrics.requests == 4
+    assert len(runtime.calls) == 4
+    assert runtime.peak == expected_peak
+
+
+def test_induction_splits_multi_evidence_clusters_by_prompt_budget() -> None:
+    names = ("amberflux", "bronzelight", "cinderwave")
+    observations: list[EcosystemEvidence] = []
+    for name in names:
+        primary = _evidence(name, rust=True)
+        observations.extend(
+            (
+                primary,
+                replace(
+                    primary,
+                    source_type="github",
+                    source_role="project_discovery",
+                    source_item_id=f"{name}-repository",
+                    url=f"https://example.test/repositories/{name}",
+                ),
+            )
+        )
+    evidence = tuple(observations)
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    evidence_by_topic = {
+        item.topic_id: next(
+            observed
+            for observed in evidence
+            if observed.canonical_entity == item.topic_name
+        )
+        for item in candidates
+    }
+    responses = [
+        {
+            "decisions": [
+                _decision(candidate, evidence_by_topic[candidate.topic_id])
+                for candidate in batch
+            ]
+        }
+        for batch in (candidates[:2], candidates[2:])
+    ]
+    runtime = FakeStructuredLLMRuntime(responses=responses)
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=evidence,
+        )
+    )
+
+    assert len(candidates) == 3
+    assert modeled.metrics.requests == 2
+    assert len(runtime.calls) == 2
