@@ -1,4 +1,4 @@
-import { apiRequest } from '../../api/client.ts'
+import { ApiRequestError, apiRequest } from '../../api/client.ts'
 
 export type DiscoveryRecordStatus =
   | 'discovered'
@@ -107,6 +107,88 @@ export type GetDiscoveryRunRecordsOptions = {
   signal?: AbortSignal
 }
 
+const discoveryRunTypes = new Set<DiscoveryRunType>([
+  'incremental',
+  'extended',
+  'full',
+])
+
+const discoveryRunTriggers = new Set<DiscoveryRunTrigger>([
+  'manual',
+  'scheduled',
+  'locator_repair',
+  'system',
+])
+
+const discoveryRunStatuses = new Set<DiscoveryRunStatus>([
+  'pending',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string'
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isDiscoveredJobPreview(value: unknown): value is DiscoveredJobPreview {
+  return isRecord(value)
+    && typeof value.title === 'string'
+    && isNullableString(value.location)
+}
+
+function isDiscoveryRunRecord(value: unknown): value is DiscoveryRunRecord {
+  if (!isRecord(value)) return false
+
+  const numericFields = [
+    value.pages_fetched,
+    value.items_discovered,
+    value.known_items,
+    value.new_jobs,
+    value.imported_jobs,
+    value.locator_updates,
+    value.failed_items,
+    value.input_tokens,
+    value.output_tokens,
+    value.total_tokens,
+  ]
+
+  return typeof value.source_name === 'string'
+    && discoveryRunTypes.has(value.run_type as DiscoveryRunType)
+    && discoveryRunTriggers.has(value.trigger_type as DiscoveryRunTrigger)
+    && discoveryRunStatuses.has(value.status as DiscoveryRunStatus)
+    && isNullableString(value.reason)
+    && numericFields.every(isNonNegativeNumber)
+    && isNullableString(value.error_summary)
+    && (value.duration_ms === null || isNonNegativeNumber(value.duration_ms))
+    && typeof value.token_usage_available === 'boolean'
+    && Array.isArray(value.new_job_previews)
+    && value.new_job_previews.every(isDiscoveredJobPreview)
+    && isNullableString(value.started_at)
+    && isNullableString(value.finished_at)
+    && typeof value.created_at === 'string'
+    && typeof value.updated_at === 'string'
+}
+
+function isDiscoveryRunRecordPage(value: unknown): value is DiscoveryRunRecordPage {
+  return isRecord(value)
+    && Array.isArray(value.items)
+    && value.items.every(isDiscoveryRunRecord)
+    && isNonNegativeNumber(value.page)
+    && isNonNegativeNumber(value.page_size)
+    && isNonNegativeNumber(value.total)
+    && typeof value.has_next === 'boolean'
+}
+
 export function getDiscoveryRecords(
   options: GetDiscoveryRecordsOptions = {},
 ): Promise<DiscoveryRecordPage> {
@@ -125,7 +207,7 @@ export function getDiscoveryRecords(
   )
 }
 
-export function getDiscoveryRunRecords(
+export async function getDiscoveryRunRecords(
   options: GetDiscoveryRunRecordsOptions = {},
 ): Promise<DiscoveryRunRecordPage> {
   const query = new URLSearchParams({
@@ -137,8 +219,18 @@ export function getDiscoveryRunRecords(
   if (options.sourceId) query.set('source_id', options.sourceId)
   if (options.keyword?.trim()) query.set('keyword', options.keyword.trim())
 
-  return apiRequest<DiscoveryRunRecordPage>(
+  const data = await apiRequest<unknown>(
     `/discovery-runs?${query.toString()}`,
     { signal: options.signal },
   )
+
+  if (!isDiscoveryRunRecordPage(data)) {
+    throw new ApiRequestError(
+      200,
+      'INVALID_RESPONSE',
+      '岗位发现运行接口与当前页面版本不一致，请确保前端和后端来自同一版本后重试',
+    )
+  }
+
+  return data
 }
