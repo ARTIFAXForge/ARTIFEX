@@ -2874,6 +2874,109 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /ecosystem-trends/latest:
+    get:
+      tags: [ecosystem-trends]
+      summary: 查询最近一次全局开发者生态趋势快照
+      operationId: getLatestEcosystemTrends
+      parameters:
+        - name: job_id
+          in: query
+          required: false
+          description: 指定后仅返回与该岗位职责、技能和应用场景相关的趋势及其原始证据
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: 最近一次成功或部分成功的趋势扫描、性能指标与主题快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EcosystemTrendLatestResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /ecosystem-trends/evidence/{evidence_id}:
+    get:
+      tags: [ecosystem-trends]
+      summary: 按证据 ID 查询保留的开发者生态原文与来源元数据
+      operationId: getEcosystemTrendEvidence
+      parameters:
+        - name: evidence_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 可追溯的原始生态证据
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EcosystemTrendEvidenceResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{job_id}/evolution/optimize:
+    post:
+      tags: [evolution]
+      summary: 使用 LLM 优化既有岗位并直接发布新版本
+      description: |
+        服务端自动筛选与真实岗位画像、岗位证据、原始生态证据、角色关系和使用场景相关的
+        趋势，并生成优化目标，再由配置的真实 LLM 返回完整岗位定义、职责、应用场景和
+        技能集合；不接受人工填写优化方向，也不接受人工选择技术热点。
+        LLM 必须逐项决定每个旧技能的保留或删除；结果通过抽取修订链原子生成并直接发布新的
+        JobVersion，不进入人工审批。LLM 不可用或输出不合格时返回 503 且不写入任何版本。
+      operationId: optimizeAndPublishJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OptimizeJobRequest"
+      responses:
+        "200":
+          description: LLM 审核完成，岗位新版本已直接发布；相同内容时返回 unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobOptimizationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: LLM 不可用或未生成通过完整性约束的岗位版本；没有自动降级和写入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /jobs/{job_id}/evolution/analyze:
     post:
       tags: [evolution]
