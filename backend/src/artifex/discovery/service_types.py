@@ -66,9 +66,52 @@ class DiscoveryRunRecord:
     candidates: tuple[CandidateRecord, ...] = field(default_factory=tuple)
 
 
+@dataclass(frozen=True, slots=True)
+class GenerationReferenceSkill:
+    """A real, active skill relation belonging to one published JobVersion."""
+
+    skill_id: str
+    name: str
+    category: str
+    requirement_type: str
+    weight: float
+    confidence: float
+    evidence_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationReferenceJob:
+    """Detached evidence package that remains safe after the session rolls back."""
+
+    job_id: str
+    job_version_id: str
+    name: str
+    field: str
+    level: str
+    definition: str
+    responsibilities: tuple[str, ...]
+    application_scenarios: tuple[str, ...]
+    skills: tuple[GenerationReferenceSkill, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationReplayRecord:
+    """A workspace-scoped generation request already published atomically."""
+
+    job_id: str
+    job_number: str
+    job_version_id: str
+    revision_id: str
+    revision_no: int
+    payload: dict[str, object]
+
+
 __all__ = [
     "CandidateRecord",
     "DiscoveryRunRecord",
+    "GenerationReferenceJob",
+    "GenerationReferenceSkill",
+    "GenerationReplayRecord",
     "MemberRecord",
     "SkillRecord",
 ]

@@ -719,6 +719,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/emerging-jobs/analyze",
         "/api/v1/emerging-jobs/candidates",
         "/api/v1/emerging-jobs/candidates/{candidate_id}",
+        "/api/v1/emerging-jobs/generate",
         "/api/v1/evaluation/datasets",
         "/api/v1/evaluation/runs",
         "/api/v1/evaluation/runs/{run_id}",

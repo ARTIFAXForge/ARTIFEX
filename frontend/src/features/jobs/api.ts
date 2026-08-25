@@ -158,6 +158,75 @@ export type JobOptimizationResult = {
   human_review_required?: false
 }
 
+export type GenerateEmergingJobInput = {
+  direction: string
+  field?: string | null
+  level?: JobLevel | null
+  allow_web_search?: boolean
+}
+
+export type GeneratedJobSkill = {
+  skill_id: string
+  name: string
+  category: SkillCategory
+  requirement_type: 'required' | 'preferred'
+  weight: number
+  confidence: number
+  evidence_ids: string[]
+  source_job_version_ids: string[]
+  source_topic_ids: string[]
+  reason: string
+}
+
+export type GeneratedJobResult = {
+  job_id: string
+  job_number: string
+  job_name: string
+  field: string
+  level: JobLevel
+  status: 'published'
+  source_id: string
+  source_name: string
+  job_version_id: string
+  version: number
+  extraction_revision_id: string
+  extraction_revision_no: number
+  definition: string
+  responsibilities: string[]
+  application_scenarios: string[]
+  skills: GeneratedJobSkill[]
+  direction: string
+  generation_summary: string
+  reference_jobs: Array<{
+    job_id: string
+    job_version_id: string
+    name: string
+    field: string
+  }>
+  matched_topics: Array<{
+    topic_id: string
+    topic_name: string
+    capability_name: string
+    robust_cross_source: boolean
+    evidence_count: number
+  }>
+  web_sources: Array<{
+    title: string
+    url: string
+    snippet: string
+    source: string
+  }>
+  discovery_candidate_count: number
+  model_name: string
+  prompt_version: string
+  llm_requests: number
+  input_tokens: number
+  output_tokens: number
+  latency_ms: number
+  estimated_cost_cny: number | null
+  idempotent_replay: boolean
+}
+
 export type EcosystemTrendScoreBreakdown = {
   volume_score: number
   velocity_score: number
@@ -359,6 +428,24 @@ export function getLatestEcosystemTrends(
 ): Promise<EcosystemTrendSnapshot> {
   const query = new URLSearchParams({ job_id: jobId })
   return apiRequest<EcosystemTrendSnapshot>(`/ecosystem-trends/latest?${query}`, { signal })
+}
+
+export function getLatestGenerationTrends(
+  signal?: AbortSignal,
+): Promise<EcosystemTrendSnapshot> {
+  return apiRequest<EcosystemTrendSnapshot>('/ecosystem-trends/latest', { signal })
+}
+
+export function generateEmergingJob(
+  input: GenerateEmergingJobInput,
+  options: { idempotencyKey: string; signal?: AbortSignal },
+): Promise<GeneratedJobResult> {
+  return apiRequest<GeneratedJobResult>('/emerging-jobs/generate', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    headers: { 'Idempotency-Key': options.idempotencyKey },
+    signal: options.signal,
+  })
 }
 
 export function optimizeJob(

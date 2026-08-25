@@ -48,6 +48,21 @@ class DataSourceRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def get_by_name_and_type(
+        self,
+        *,
+        name: str,
+        source_type: SourceType,
+        for_update: bool = False,
+    ) -> DataSource | None:
+        statement = select(DataSource).where(
+            DataSource.name == name,
+            DataSource.source_type == source_type.value,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
     async def list(
         self,
         *,

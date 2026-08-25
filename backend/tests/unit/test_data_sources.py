@@ -133,6 +133,78 @@ def test_service_creates_active_data_source() -> None:
     repository.flush.assert_awaited_once_with()
 
 
+def test_service_creates_reserved_source_once_and_reuses_existing_identity() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=DataSourceRepository)
+    repository.get_by_id = AsyncMock(return_value=None)
+    repository.get_by_name_and_type = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    service = DataSourceService(repository, session)
+    command = CreateDataSourceCommand(
+        name="AI 新岗位发现",
+        source_type=SourceType.MANUAL,
+        base_url=None,
+        license=None,
+        trust_level=TrustLevel.MEDIUM,
+        description="生成岗位专用来源",
+    )
+
+    created = asyncio.run(
+        service.ensure_available_in_transaction(
+            command,
+            source_id="src_ai_job_discovery_reserved",
+        )
+    )
+
+    assert created.source_id == "src_ai_job_discovery_reserved"
+    persisted = repository.add.call_args.args[0]
+    assert persisted.source_type == "manual"
+    assert persisted.status == "active"
+
+    repository.reset_mock()
+    repository.get_by_id = AsyncMock(return_value=persisted)
+    reused = asyncio.run(
+        service.ensure_available_in_transaction(
+            command,
+            source_id="src_ai_job_discovery_reserved",
+        )
+    )
+
+    assert reused.source_id == created.source_id
+    repository.add.assert_not_called()
+
+
+def test_service_unarchives_a_reserved_source_before_reuse() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=DataSourceRepository)
+    source = make_data_source(
+        source_id="src_ai_job_discovery_reserved",
+        name="AI 新岗位发现",
+        source_type="manual",
+        status="archived",
+    )
+    repository.get_by_id = AsyncMock(return_value=source)
+    service = DataSourceService(repository, session)
+    service.unarchive = AsyncMock()
+    command = CreateDataSourceCommand(
+        name="AI 新岗位发现",
+        source_type=SourceType.MANUAL,
+        base_url=None,
+        license=None,
+        trust_level=TrustLevel.MEDIUM,
+        description="生成岗位专用来源",
+    )
+
+    asyncio.run(
+        service.ensure_available_in_transaction(
+            command,
+            source_id=source.source_id,
+        )
+    )
+
+    service.unarchive.assert_awaited_once_with(source.source_id)
+
+
 def test_service_queues_probe_for_enabled_endpoints_only() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=DataSourceRepository)
