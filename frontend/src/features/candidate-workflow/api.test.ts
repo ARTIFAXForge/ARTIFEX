@@ -3,10 +3,14 @@ import { afterEach, describe, it } from 'node:test'
 
 import { ApiRequestError } from '../../api/client.ts'
 import {
+  archiveMatch,
   archiveResume,
   createMatch,
+  getMatches,
   getMatchRecommendation,
+  getPublishedJobs,
   getResumes,
+  unarchiveMatch,
   unarchiveResume,
 } from './api.ts'
 
@@ -147,6 +151,68 @@ describe('candidate workflow API', () => {
         method: 'POST',
         body: undefined,
       },
+    ])
+  })
+
+  it('lists archived matching records only when the archive view is requested', async () => {
+    let requestedUrl = ''
+    globalThis.fetch = (async (input) => {
+      requestedUrl = String(input)
+      return responseEnvelope({
+        items: [],
+        page: 1,
+        page_size: 20,
+        total: 0,
+        has_next: false,
+      })
+    }) as typeof fetch
+
+    await getMatches({ archived: true, status: 'failed' })
+
+    assert.equal(
+      requestedUrl,
+      '/api/v1/matches?page=1&page_size=20&status=failed&archived=true',
+    )
+  })
+
+  it('searches all published jobs through the server instead of only filtering page one', async () => {
+    let requestedUrl = ''
+    globalThis.fetch = (async (input) => {
+      requestedUrl = String(input)
+      return responseEnvelope({
+        items: [],
+        page: 1,
+        page_size: 100,
+        total: 0,
+        has_next: false,
+      })
+    }) as typeof fetch
+
+    await getPublishedJobs(undefined, '  光电嵌入式  ')
+
+    assert.equal(
+      requestedUrl,
+      '/api/v1/jobs?page=1&page_size=100&keyword=%E5%85%89%E7%94%B5%E5%B5%8C%E5%85%A5%E5%BC%8F&status=published',
+    )
+  })
+
+  it('uses reversible, bodyless match archive routes', async () => {
+    const requests: Array<{ url: string; method: string | undefined }> = []
+    globalThis.fetch = (async (input, init) => {
+      requests.push({ url: String(input), method: init?.method })
+      return responseEnvelope({
+        resource_type: 'match',
+        resource_id: 'match/01',
+        status: requests.length === 1 ? 'archived' : 'active',
+      })
+    }) as typeof fetch
+
+    await archiveMatch('match/01')
+    await unarchiveMatch('match/01')
+
+    assert.deepEqual(requests, [
+      { url: '/api/v1/matches/match%2F01/archive', method: 'POST' },
+      { url: '/api/v1/matches/match%2F01/unarchive', method: 'POST' },
     ])
   })
 

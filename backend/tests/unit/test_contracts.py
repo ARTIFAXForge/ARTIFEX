@@ -155,6 +155,18 @@ def test_static_openapi_covers_runtime_matching_operations_and_responses() -> No
         ("/matches", "post", "201", "MatchResponse"),
         ("/matches/{match_id}", "get", "200", "MatchResponse"),
         (
+            "/matches/{match_id}/archive",
+            "post",
+            "200",
+            "ArchiveResponse",
+        ),
+        (
+            "/matches/{match_id}/unarchive",
+            "post",
+            "200",
+            "UnarchiveResponse",
+        ),
+        (
             "/recommendations",
             "post",
             "201",

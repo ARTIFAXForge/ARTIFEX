@@ -51,7 +51,8 @@ def test_prepare_bound_resume_match_uses_exact_published_resources() -> None:
         assessment["verdict"] == "mention_only"
         for assessment in preparation.detail.evidence_report["assessments"]
     )
-    assert preparation.detail.matched_skills[0].skill_name == "Python"
+    assert preparation.detail.matched_skills == []
+    assert preparation.detail.missing_skills[0].skill_name == "Python"
     assert preparation.job_snapshot["job_version_id"] == "jobv_1"
     assert preparation.resume_snapshot["parse_run_id"] == "parse_1"
     job_repo.get_published_version_detail.assert_awaited_once_with(

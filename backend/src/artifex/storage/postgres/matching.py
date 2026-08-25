@@ -198,11 +198,19 @@ class MatchingRepository:
         job_id: str | None = None,
         resume_id: str | None = None,
         status_filter: str | None = None,
+        archived: bool = False,
     ) -> MatchListResult:
         query = select(MatchResult).where(MatchResult.workspace_id == workspace_id)
         count_query = select(func.count(MatchResult.match_id)).where(
             MatchResult.workspace_id == workspace_id
         )
+        archive_filter = (
+            MatchResult.archived_at.is_not(None)
+            if archived
+            else MatchResult.archived_at.is_(None)
+        )
+        query = query.where(archive_filter)
+        count_query = count_query.where(archive_filter)
 
         if job_id is not None:
             query = query.where(MatchResult.target_job_id == job_id)

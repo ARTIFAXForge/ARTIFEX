@@ -3727,6 +3727,13 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/MatchStatus"
+        - name: archived
+          in: query
+          required: false
+          description: 默认查询当前记录；true 时只查询已归档记录
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: 人岗匹配诊断分页结果
@@ -3771,6 +3778,29 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "502":
+          description: 模型返回无效结构化结果，失败记录已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: 模型服务暂时限流，失败记录已保存
+          headers:
+            Retry-After:
+              description: 建议等待后重新创建匹配的秒数
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: 模型分析超时，失败记录已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /matches/{match_id}:
     get:
@@ -3791,6 +3821,54 @@ paths:
                   externalValue: ./examples/match-detail.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /matches/{match_id}/archive:
+    post:
+      tags: [matching]
+      summary: 归档已完成或失败的人岗匹配记录
+      operationId: archiveMatch
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 匹配记录已归档，原始诊断和证据继续保留
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchiveResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 进行中的匹配不能归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /matches/{match_id}/unarchive:
+    post:
+      tags: [matching]
+      summary: 恢复已归档的人岗匹配记录
+      operationId: unarchiveMatch
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      responses:
+        "200":
+          description: 匹配记录已恢复，诊断结果保持不变
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnarchiveResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6282,7 +6360,7 @@ components:
       properties:
         resource_type:
           type: string
-          enum: [job, skill, occupation_field, resume, resume_skill]
+          enum: [job, skill, occupation_field, resume, resume_skill, match]
         resource_id:
           type: string
         status:
@@ -6303,7 +6381,7 @@ components:
       properties:
         resource_type:
           type: string
-          enum: [job, skill, occupation_field, resume, resume_skill]
+          enum: [job, skill, occupation_field, resume, resume_skill, match]
         resource_id:
           type: string
         status:
@@ -11088,6 +11166,9 @@ components:
         updated_at:
           type: string
           format: date-time
+        archived_at:
+          type: [string, "null"]
+          format: date-time
         evidence_report:
           anyOf:
             - $ref: "#/components/schemas/EvidenceMatchReport"
@@ -11136,6 +11217,15 @@ components:
         created_at:
           type: string
           format: date-time
+        archived_at:
+          type: [string, "null"]
+          format: date-time
+        error_message:
+          type: [string, "null"]
+        interview_recommendation:
+          anyOf:
+            - $ref: "#/components/schemas/InterviewRecommendation"
+            - type: "null"
 
     RecommendationItem:
       type: object

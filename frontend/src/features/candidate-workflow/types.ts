@@ -120,6 +120,18 @@ export type ResumeUnarchiveResult = {
   status: 'active'
 }
 
+export type MatchArchiveResult = {
+  resource_type: 'match'
+  resource_id: string
+  status: 'archived'
+}
+
+export type MatchUnarchiveResult = {
+  resource_type: 'match'
+  resource_id: string
+  status: 'active'
+}
+
 export type ResumeDetail = {
   resume_id: string
   file_name: string
@@ -294,6 +306,7 @@ export type MatchDetail = {
   error_message: string | null
   created_at: string
   updated_at: string
+  archived_at?: string | null
   evidence_report?: EvidenceMatchReport | null
   interview_recommendation?: InterviewRecommendation | null
   eligibility_status?: 'pass' | 'fail' | 'unknown' | null
@@ -309,6 +322,9 @@ export type MatchListItem = {
   match_level: MatchLevel
   status: MatchStatus
   created_at: string
+  archived_at?: string | null
+  error_message?: string | null
+  interview_recommendation?: InterviewRecommendation | null
 }
 
 export type MatchPage = {

@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.api.routers.matching import create_match
+from artifex.api.routers.matching import archive_match, create_match, unarchive_match
 from artifex.api.schemas.matching import CreateMatchRequest, DimensionScores
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.types import WorkspaceContext
@@ -24,16 +24,25 @@ from artifex.matching.service import (
     GetMatchDetailQuery,
     InvalidCandidateSourceError,
     JobNotFoundError,
+    MatchAnalysisUnavailableError,
+    MatchArchiveConflictError,
     MatchDetailResult,
+    MatchNotFoundError,
     MatchingService,
     ResumeNotFoundError,
 )
+from artifex.matching.evidence_engine import RequirementAssessment
 from artifex.models.enums import RequirementType
 from artifex.models.job import JobVersion, JobVersionSkill
 from artifex.models.matching import (
     LearningPathStep,
     MatchResult,
     MatchStatus,
+)
+from artifex.models.matching_evidence import (
+    RequirementCategory,
+    RequirementNecessity,
+    RequirementVerdict,
 )
 from artifex.models.resume import ResumeParseStatus
 from artifex.models.skill import Skill
@@ -136,10 +145,12 @@ def test_create_match_request_rejects_invalid_manual_skill(
     candidate_skill: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError):
-        CreateMatchRequest.model_validate({
-            "target_job_id": "job_1",
-            "candidate_skills": [candidate_skill],
-        })
+        CreateMatchRequest.model_validate(
+            {
+                "target_job_id": "job_1",
+                "candidate_skills": [candidate_skill],
+            }
+        )
 
 
 @pytest.mark.parametrize(
@@ -150,22 +161,26 @@ def test_create_match_request_rejects_unsupported_derived_options(
     option_name: str,
 ) -> None:
     with pytest.raises(ValidationError):
-        CreateMatchRequest.model_validate({
-            "target_job_id": "job_1",
-            "resume_id": "resume_1",
-            "options": {option_name: True},
-        })
+        CreateMatchRequest.model_validate(
+            {
+                "target_job_id": "job_1",
+                "resume_id": "resume_1",
+                "options": {option_name: True},
+            }
+        )
 
 
 def test_create_match_request_accepts_current_false_options() -> None:
-    request = CreateMatchRequest.model_validate({
-        "target_job_id": "job_1",
-        "resume_id": "resume_1",
-        "options": {
-            "include_recommendations": False,
-            "include_learning_path": False,
-        },
-    })
+    request = CreateMatchRequest.model_validate(
+        {
+            "target_job_id": "job_1",
+            "resume_id": "resume_1",
+            "options": {
+                "include_recommendations": False,
+                "include_learning_path": False,
+            },
+        }
+    )
 
     assert request.resume_id == "resume_1"
 
@@ -225,6 +240,231 @@ def test_get_match_detail_exposes_persisted_failure_message() -> None:
     assert result.error_message == "scoring unavailable"
 
 
+def test_skill_coverage_uses_jd_weights_and_never_reports_skill_as_both_states() -> (
+    None
+):
+    proven = RequirementAssessment(
+        requirement_id="requirement_0123456789abcdef01234567",
+        category=RequirementCategory.SKILL,
+        necessity=RequirementNecessity.REQUIRED,
+        statement="必需能力：C++",
+        verdict=RequirementVerdict.DIRECT,
+        confidence=0.9,
+        episode_ids=["episode_0123456789abcdef01234567"],
+        evidence_segment_ids=["seg_0123456789abcdef"],
+    )
+    mentioned = RequirementAssessment(
+        requirement_id="requirement_1123456789abcdef01234567",
+        category=RequirementCategory.SKILL,
+        necessity=RequirementNecessity.REQUIRED,
+        statement="必需能力：ARM",
+        verdict=RequirementVerdict.MENTION_ONLY,
+        confidence=0.8,
+    )
+    skills = [
+        SimpleNamespace(
+            skill_id="skill_cpp",
+            skill=SimpleNamespace(name="C++"),
+            weight=Decimal("0.9"),
+            evidences=[],
+        ),
+        SimpleNamespace(
+            skill_id="skill_arm",
+            skill=SimpleNamespace(name="ARM"),
+            weight=Decimal("0.1"),
+            evidences=[],
+        ),
+    ]
+    service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+
+    coverage, matched, missing = service._score_skill_group(
+        skills,
+        {
+            "skill_cpp": {"evidence": "负责 C++ 仪器控制开发"},
+            "skill_arm": {"evidence": "技能列表提及 ARM"},
+        },
+        {"skill_cpp": proven, "skill_arm": mentioned},
+    )
+
+    assert coverage == pytest.approx(0.9)
+    assert [item.skill_name for item in matched] == ["C++"]
+    assert [item.skill_name for item in missing] == ["ARM"]
+
+
+def test_missing_skills_are_sorted_by_job_importance() -> None:
+    service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    skills = [
+        SimpleNamespace(
+            skill_id="skill_docs",
+            skill=SimpleNamespace(name="文档归档"),
+            weight=Decimal("0.3"),
+            evidences=[],
+        ),
+        SimpleNamespace(
+            skill_id="skill_embedded",
+            skill=SimpleNamespace(name="嵌入式软件开发"),
+            weight=Decimal("1.0"),
+            evidences=[],
+        ),
+        SimpleNamespace(
+            skill_id="skill_driver",
+            skill=SimpleNamespace(name="外设驱动设计"),
+            weight=Decimal("0.8"),
+            evidences=[],
+        ),
+    ]
+
+    coverage, matched, missing = service._score_skill_group(skills, {}, {})
+
+    assert coverage == 0
+    assert matched == []
+    assert [item.skill_name for item in missing] == [
+        "嵌入式软件开发",
+        "外设驱动设计",
+        "文档归档",
+    ]
+
+
+def test_transferable_skill_counts_less_than_direct_job_experience() -> None:
+    assessment = RequirementAssessment(
+        requirement_id="requirement_0123456789abcdef01234567",
+        category=RequirementCategory.SKILL,
+        necessity=RequirementNecessity.REQUIRED,
+        statement="必需能力：汽车通信协议",
+        verdict=RequirementVerdict.TRANSFERABLE,
+        confidence=0.6,
+        episode_ids=["episode_0123456789abcdef01234567"],
+        evidence_segment_ids=["seg_0123456789abcdef"],
+        proven_facts=["实际开发 TCP/IP 通信与串口数据采集模块"],
+        transfer_reason="设备通信机制可迁移，CAN 与 UDS 经验尚未证明",
+    )
+    skill = SimpleNamespace(
+        skill_id="skill_automotive_protocol",
+        skill=SimpleNamespace(name="汽车通信协议"),
+        weight=Decimal("1.0"),
+        evidences=[],
+    )
+    service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+
+    coverage, matched, missing = service._score_skill_group(
+        [skill], {}, {skill.skill_id: assessment}
+    )
+
+    assert coverage == pytest.approx(0.65)
+    assert matched[0].match_type == "related"
+    assert "TCP/IP" in matched[0].candidate_evidence
+    assert missing == []
+
+
+@pytest.mark.parametrize("status", [MatchStatus.SUCCEEDED, MatchStatus.FAILED])
+def test_archive_match_preserves_result_and_scopes_by_workspace(
+    status: MatchStatus,
+) -> None:
+    record = make_match_record(status=status.value, error_message="历史失败原因")
+    repository = MagicMock(spec=MatchingRepository)
+    repository.get_match_by_id = AsyncMock(return_value=record)
+    repository.flush = AsyncMock()
+    service = MatchingService(repository, MagicMock(), MagicMock(), MagicMock())
+
+    result = asyncio.run(
+        service.archive_match(workspace=make_workspace("ws_b"), match_id="match_1")
+    )
+
+    assert result.archived_at is not None
+    assert result.status == status.value
+    assert result.error_message == "历史失败原因"
+    repository.get_match_by_id.assert_awaited_once_with("match_1", workspace_id="ws_b")
+    repository.flush.assert_awaited_once()
+
+
+@pytest.mark.parametrize("status", [MatchStatus.PENDING, MatchStatus.RUNNING])
+def test_archive_match_rejects_unfinished_analysis(status: MatchStatus) -> None:
+    record = make_match_record(status=status.value)
+    repository = MagicMock(spec=MatchingRepository)
+    repository.get_match_by_id = AsyncMock(return_value=record)
+    repository.flush = AsyncMock()
+    service = MatchingService(repository, MagicMock(), MagicMock(), MagicMock())
+
+    with pytest.raises(MatchArchiveConflictError, match="尚未完成"):
+        asyncio.run(
+            service.archive_match(workspace=make_workspace(), match_id="match_1")
+        )
+
+    assert record.archived_at is None
+    repository.flush.assert_not_awaited()
+
+
+def test_unarchive_match_restores_original_computation_status() -> None:
+    record = make_match_record(archived_at=NOW, status=MatchStatus.FAILED.value)
+    repository = MagicMock(spec=MatchingRepository)
+    repository.get_match_by_id = AsyncMock(return_value=record)
+    repository.flush = AsyncMock()
+    service = MatchingService(repository, MagicMock(), MagicMock(), MagicMock())
+
+    result = asyncio.run(
+        service.unarchive_match(workspace=make_workspace(), match_id="match_1")
+    )
+
+    assert result.archived_at is None
+    assert result.status == MatchStatus.FAILED.value
+    repository.flush.assert_awaited_once()
+
+
+@pytest.mark.parametrize("operation", ["archive_match", "unarchive_match"])
+def test_match_archive_operations_reject_foreign_or_missing_records(
+    operation: str,
+) -> None:
+    repository = MagicMock(spec=MatchingRepository)
+    repository.get_match_by_id = AsyncMock(return_value=None)
+    service = MatchingService(repository, MagicMock(), MagicMock(), MagicMock())
+
+    with pytest.raises(MatchNotFoundError, match="match_missing"):
+        asyncio.run(
+            getattr(service, operation)(
+                workspace=make_workspace("ws_b"), match_id="match_missing"
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "service_method", "status"),
+    [
+        (archive_match, "archive_match", "archived"),
+        (unarchive_match, "unarchive_match", "active"),
+    ],
+)
+def test_match_archive_endpoints_return_existing_archive_contract(
+    endpoint, service_method: str, status: str
+) -> None:
+    request = MagicMock()
+    request.state.workspace_context = make_workspace()
+    service = MagicMock(spec=MatchingService)
+    setattr(service, service_method, AsyncMock(return_value=make_match_record()))
+
+    response = asyncio.run(endpoint(request, "match_1", service))
+
+    assert response["data"] == {
+        "resource_type": "match",
+        "resource_id": "match_1",
+        "status": status,
+    }
+
+
+def test_archive_match_endpoint_maps_running_conflict() -> None:
+    request = MagicMock()
+    request.state.workspace_context = make_workspace()
+    service = MagicMock(spec=MatchingService)
+    service.archive_match = AsyncMock(
+        side_effect=MatchArchiveConflictError("匹配分析尚未完成，暂时不能归档")
+    )
+
+    response = asyncio.run(archive_match(request, "match_1", service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+    assert json.loads(response.body)["error"]["code"] == "MATCH_ARCHIVE_CONFLICT"
+
+
 def test_create_match_batches_extra_skill_name_lookup() -> None:
     version = JobVersion(
         job_version_id="jv_1",
@@ -267,7 +507,9 @@ def test_create_match_batches_extra_skill_name_lookup() -> None:
     session = MagicMock(spec=AsyncSession)
     session.refresh = AsyncMock()
 
-    service = MatchingService(match_repo, job_repo, MagicMock(spec=ResumeRepository), session)
+    service = MatchingService(
+        match_repo, job_repo, MagicMock(spec=ResumeRepository), session
+    )
     command = CreateMatchCommand(
         workspace=make_workspace(),
         target_job_id="job_1",
@@ -319,9 +561,7 @@ def test_create_match_resolves_manual_skill_by_normalized_name() -> None:
     job_repo.get_by_id_with_version = AsyncMock(
         return_value=JobDetailRow(job=SimpleNamespace(), version=version)
     )
-    job_repo.get_skills_by_normalized_names = AsyncMock(
-        return_value={"python": python}
-    )
+    job_repo.get_skills_by_normalized_names = AsyncMock(return_value={"python": python})
     match_repo = MagicMock(spec=MatchingRepository)
     match_repo.flush = AsyncMock()
     session = MagicMock(spec=AsyncSession)
@@ -344,8 +584,14 @@ def test_create_match_resolves_manual_skill_by_normalized_name() -> None:
     )
 
     job_repo.get_skills_by_normalized_names.assert_awaited_once_with(["python"])
-    assert result.matched_skills[0].skill_id == "skill_python"
-    assert result.matched_skills[0].candidate_evidence == "项目中使用 Python"
+    assert result.matched_skills == []
+    assert result.missing_skills[0].skill_id == "skill_python"
+    assert result.evidence_report is not None
+    assert any(
+        item["verdict"] == "mention_only"
+        for item in result.evidence_report["assessments"]
+        if item["category"] == "skill"
+    )
 
 
 def test_create_match_rejects_unknown_manual_skill_before_persisting() -> None:
@@ -446,7 +692,9 @@ def test_create_match_rejects_unknown_or_archived_manual_skill_id_before_persist
     match_repo.add_match_result.assert_not_called()
 
 
-def test_create_match_rejects_duplicate_canonical_manual_skill_before_persisting() -> None:
+def test_create_match_rejects_duplicate_canonical_manual_skill_before_persisting() -> (
+    None
+):
     python = Skill(
         skill_id="skill_python",
         name="Python",
@@ -469,9 +717,7 @@ def test_create_match_rejects_duplicate_canonical_manual_skill_before_persisting
         return_value=JobDetailRow(job=SimpleNamespace(), version=version)
     )
     job_repo.get_skills_by_ids = AsyncMock(return_value=[python])
-    job_repo.get_skills_by_normalized_names = AsyncMock(
-        return_value={"py": python}
-    )
+    job_repo.get_skills_by_normalized_names = AsyncMock(return_value={"py": python})
     match_repo = MagicMock(spec=MatchingRepository)
     service = MatchingService(
         match_repo,
@@ -526,7 +772,67 @@ def test_create_match_endpoint_maps_duplicate_manual_skill_to_bad_request() -> N
     assert "Python" in body["error"]["message"]
 
 
-def test_create_match_commits_failed_record_before_reraising() -> None:
+@pytest.mark.parametrize(
+    ("code", "expected_status", "expected_retry_after"),
+    [
+        ("MATCH_MODEL_INVALID_RESPONSE", 502, None),
+        ("MATCH_MODEL_RATE_LIMITED", 503, "15"),
+        ("MATCH_MODEL_TIMEOUT", 504, None),
+    ],
+)
+def test_create_match_endpoint_returns_durable_failed_record_on_model_failure(
+    code: str, expected_status: int, expected_retry_after: str | None
+) -> None:
+    request = MagicMock()
+    request.state.workspace_context = make_workspace()
+    service = MagicMock(spec=MatchingService)
+    service.create_match = AsyncMock(
+        side_effect=MatchAnalysisUnavailableError(
+            match_id="match_failed", code=code, message="模型服务暂时不可用"
+        )
+    )
+
+    response = asyncio.run(
+        create_match(
+            request,
+            CreateMatchRequest(target_job_id="job_1", resume_id="resume_1"),
+            service,
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == expected_status
+    body = json.loads(response.body)
+    assert body["error"]["code"] == code
+    assert body["error"]["details"] == [{"field": "match_id", "reason": "match_failed"}]
+    assert response.headers.get("Retry-After") == expected_retry_after
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_message", "expected_error"),
+    [
+        (RuntimeError("scoring unavailable"), "scoring unavailable", RuntimeError),
+        (
+            TimeoutError(),
+            "模型分析超时，尚未完成岗位证据评审；请稍后重新发起匹配",
+            MatchAnalysisUnavailableError,
+        ),
+        (
+            RuntimeError("ox-alpha rate-limited upstream user_id=private"),
+            "模型服务暂时限流（HTTP 429），请稍后重新发起匹配",
+            MatchAnalysisUnavailableError,
+        ),
+        (
+            json.JSONDecodeError("Expecting value", "", 0),
+            "模型返回的结构化结果不是有效 JSON，请重新发起匹配",
+            MatchAnalysisUnavailableError,
+        ),
+        (RuntimeError(), "匹配分析失败：RuntimeError", RuntimeError),
+    ],
+)
+def test_create_match_commits_actionable_failed_record_before_reraising(
+    failure: Exception, expected_message: str, expected_error: type[Exception]
+) -> None:
     version = JobVersion(
         job_version_id="jv_1",
         job_id="job_1",
@@ -558,10 +864,10 @@ def test_create_match_commits_failed_record_before_reraising() -> None:
     session.commit = AsyncMock()
     service = MatchingService(match_repo, job_repo, MagicMock(), session)
     service._calculate_match = AsyncMock(  # type: ignore[method-assign]
-        side_effect=RuntimeError("scoring unavailable")
+        side_effect=failure
     )
 
-    with pytest.raises(RuntimeError, match="scoring unavailable"):
+    with pytest.raises(expected_error):
         asyncio.run(
             service.create_match(
                 CreateMatchCommand(
@@ -574,7 +880,7 @@ def test_create_match_commits_failed_record_before_reraising() -> None:
 
     failed_record = match_repo.add_match_result.call_args.args[0]
     assert failed_record.status == MatchStatus.FAILED.value
-    assert failed_record.error_message == "scoring unavailable"
+    assert failed_record.error_message == expected_message
     assert match_repo.flush.await_count == 2
     session.commit.assert_awaited_once_with()
 
@@ -734,7 +1040,9 @@ def test_create_match_rejects_resume_without_succeeded_parse(
         return_value=JobDetailRow(job=SimpleNamespace(), version=version)
     )
     resume_repo = MagicMock(spec=ResumeRepository)
-    resume_repo.get_active = AsyncMock(return_value=SimpleNamespace(resume_id="resume_1"))
+    resume_repo.get_active = AsyncMock(
+        return_value=SimpleNamespace(resume_id="resume_1")
+    )
     resume_repo.get_latest_run = AsyncMock(
         return_value=SimpleNamespace(
             parse_run_id="rprun_1",
@@ -808,9 +1116,7 @@ def test_create_match_rejects_archived_resume_before_persisting() -> None:
 
 def test_list_matches_uses_job_version_name_as_title() -> None:
     match = make_match_record()
-    match.target_job = SimpleNamespace(
-        versions=[SimpleNamespace(job_name="AI 工程师")]
-    )
+    match.target_job = SimpleNamespace(versions=[SimpleNamespace(job_name="AI 工程师")])
     scalars_result = MagicMock()
     scalars_result.all.return_value = [match]
     session = MagicMock(spec=AsyncSession)
@@ -854,7 +1160,9 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
     repo = MagicMock(spec=MatchingRepository)
     repo.get_learning_path_by_id = AsyncMock(return_value=row)
     matching_service = MagicMock(spec=MatchingService)
-    matching_service.get_match_detail = AsyncMock(return_value=make_match_detail_result())
+    matching_service.get_match_detail = AsyncMock(
+        return_value=make_match_detail_result()
+    )
 
     service = RecommendationService(repo, matching_service)
     result = asyncio.run(

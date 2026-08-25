@@ -138,6 +138,12 @@ class MatchResult(WorkspaceScoped, Base):
         Index("ix_match_results_resume", "resume_id"),
         Index("ix_match_results_status_created", "status", "created_at"),
         Index(
+            "ix_match_results_workspace_archived_created",
+            "workspace_id",
+            "archived_at",
+            "created_at",
+        ),
+        Index(
             "uq_match_results_agent_action",
             "workspace_id",
             "agent_action_id",
@@ -185,6 +191,9 @@ class MatchResult(WorkspaceScoped, Base):
     candidate_evidence_run_id: Mapped[str | None] = mapped_column(String(64))
     job_profile_run_id: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

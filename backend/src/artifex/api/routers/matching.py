@@ -6,6 +6,12 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.archive import (
+    ArchiveData,
+    ArchiveResponse,
+    UnarchiveData,
+    UnarchiveResponse,
+)
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.matching import (
     AdvantageSkill,
@@ -28,7 +34,10 @@ from artifex.matching import (
     JobNotFoundError,
     InvalidCandidateSourceError,
     ListMatchesQuery,
+    MatchAnalysisUnavailableError,
+    MatchArchiveConflictError,
     MatchDetailResult,
+    MatchNotFoundError,
     MatchingService,
     ResumeNotFoundError,
 )
@@ -90,6 +99,7 @@ def _to_match_detail(result: MatchDetailResult) -> MatchDetail:
         error_message=result.error_message,
         created_at=result.created_at,
         updated_at=result.updated_at,
+        archived_at=result.archived_at,
         evidence_report=result.evidence_report,
         interview_recommendation=result.interview_recommendation,
         eligibility_status=result.eligibility_status,
@@ -111,6 +121,7 @@ async def list_matches(
     job_id: str | None = Query(default=None),
     resume_id: str | None = Query(default=None),
     status_filter: MatchStatus | None = Query(default=None, alias="status"),
+    archived: bool = Query(default=False),
 ) -> Any:
     workspace = request.state.workspace_context
     query = ListMatchesQuery(
@@ -120,6 +131,7 @@ async def list_matches(
         job_id=job_id,
         resume_id=resume_id,
         status_filter=status_filter,
+        archived=archived,
     )
     result = await service.list_matches(query)
     items = [
@@ -133,6 +145,9 @@ async def list_matches(
             match_level=item.match_level,
             status=item.status,
             created_at=item.created_at,
+            archived_at=item.archived_at,
+            error_message=item.error_message,
+            interview_recommendation=item.interview_recommendation,
         )
         for item in result.items
     ]
@@ -157,6 +172,18 @@ async def list_matches(
         status.HTTP_404_NOT_FOUND: {
             "model": ErrorResponse,
             "description": "岗位或简历不存在",
+        },
+        status.HTTP_502_BAD_GATEWAY: {
+            "model": ErrorResponse,
+            "description": "模型返回的结构化结果无效，失败记录已经保存",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "模型服务暂时限流，失败记录已经保存",
+        },
+        status.HTTP_504_GATEWAY_TIMEOUT: {
+            "model": ErrorResponse,
+            "description": "模型分析超时，失败记录已经保存",
         },
     },
 )
@@ -220,6 +247,25 @@ async def create_match(
                 "候选技能不能重复: " + ", ".join(error.skill_names),
             ),
         )
+    except MatchAnalysisUnavailableError as error:
+        response_status = {
+            "MATCH_MODEL_INVALID_RESPONSE": status.HTTP_502_BAD_GATEWAY,
+            "MATCH_MODEL_RATE_LIMITED": status.HTTP_503_SERVICE_UNAVAILABLE,
+            "MATCH_MODEL_TIMEOUT": status.HTTP_504_GATEWAY_TIMEOUT,
+        }[error.code]
+        return JSONResponse(
+            status_code=response_status,
+            content=api_error(
+                error.code,
+                str(error),
+                details=[{"field": "match_id", "reason": error.match_id}],
+            ),
+            headers=(
+                {"Retry-After": "15"}
+                if error.code == "MATCH_MODEL_RATE_LIMITED"
+                else None
+            ),
+        )
 
     data = _to_match_detail(result)
     return api_success(data.model_dump(mode="json"))
@@ -256,4 +302,73 @@ async def get_match(
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["create_match", "get_match", "list_matches", "router"]
+@router.post(
+    "/{match_id}/archive",
+    operation_id="archiveMatch",
+    response_model=ArchiveResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.ANALYSIS_RUN)
+async def archive_match(
+    request: Request,
+    match_id: str,
+    service: FromDishka[MatchingService],
+) -> Any:
+    try:
+        result = await service.archive_match(
+            workspace=request.state.workspace_context, match_id=match_id
+        )
+    except MatchNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("MATCH_NOT_FOUND", "匹配记录不存在"),
+        )
+    except MatchArchiveConflictError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("MATCH_ARCHIVE_CONFLICT", str(error)),
+        )
+    data = ArchiveData(
+        resource_type="match", resource_id=result.match_id, status="archived"
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{match_id}/unarchive",
+    operation_id="unarchiveMatch",
+    response_model=UnarchiveResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.ANALYSIS_RUN)
+async def unarchive_match(
+    request: Request,
+    match_id: str,
+    service: FromDishka[MatchingService],
+) -> Any:
+    try:
+        result = await service.unarchive_match(
+            workspace=request.state.workspace_context, match_id=match_id
+        )
+    except MatchNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("MATCH_NOT_FOUND", "匹配记录不存在"),
+        )
+    data = UnarchiveData(
+        resource_type="match", resource_id=result.match_id, status="active"
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+__all__ = [
+    "archive_match",
+    "create_match",
+    "get_match",
+    "list_matches",
+    "router",
+    "unarchive_match",
+]

@@ -7,9 +7,11 @@ import type {
   CreateMatchInput,
   CreateRecommendationInput,
   LearningPath,
+  MatchArchiveResult,
   MatchDetail,
   MatchPage,
   MatchStatus,
+  MatchUnarchiveResult,
   Recommendation,
   ResumeAccepted,
   ResumeArchiveResult,
@@ -92,6 +94,7 @@ export type GetMatchesOptions = {
   jobId?: string
   resumeId?: string
   status?: MatchStatus
+  archived?: boolean
   signal?: AbortSignal
 }
 
@@ -103,6 +106,7 @@ export function getMatches(options: GetMatchesOptions = {}): Promise<MatchPage> 
   if (options.jobId?.trim()) query.set('job_id', options.jobId.trim())
   if (options.resumeId?.trim()) query.set('resume_id', options.resumeId.trim())
   if (options.status) query.set('status', options.status)
+  if (options.archived) query.set('archived', 'true')
   return apiRequest<MatchPage>(`/matches?${query.toString()}`, {
     signal: options.signal,
   })
@@ -154,8 +158,34 @@ export async function getMatch(
   return normalizeMatchDetail(payload)
 }
 
-export function getPublishedJobs(signal?: AbortSignal): Promise<JobPage> {
-  return getJobs({ status: 'published', page: 1, pageSize: 50, signal })
+export function archiveMatch(
+  matchId: string,
+  signal?: AbortSignal,
+): Promise<MatchArchiveResult> {
+  return apiRequest<MatchArchiveResult>(
+    `/matches/${encodeURIComponent(matchId)}/archive`,
+    { method: 'POST', signal },
+  )
+}
+
+export function unarchiveMatch(
+  matchId: string,
+  signal?: AbortSignal,
+): Promise<MatchUnarchiveResult> {
+  return apiRequest<MatchUnarchiveResult>(
+    `/matches/${encodeURIComponent(matchId)}/unarchive`,
+    { method: 'POST', signal },
+  )
+}
+
+export function getPublishedJobs(signal?: AbortSignal, keyword?: string): Promise<JobPage> {
+  return getJobs({
+    status: 'published',
+    page: 1,
+    pageSize: 100,
+    ...(keyword?.trim() ? { keyword: keyword.trim() } : {}),
+    signal,
+  })
 }
 
 export { getJob }

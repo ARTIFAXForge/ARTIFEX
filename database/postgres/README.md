@@ -771,6 +771,12 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 `learning_paths` 是可独立读取的聚合根；子项表不再承担聚合是否存在的判定，因而
 “没有缺失技能”的建议仍会持久化为空建议，而不是在创建后立即变成 404。
 
+匹配归档使用可空的 `match_results.archived_at`，与计算状态 `pending`、`running`、
+`succeeded`、`failed` 相互独立：归档不会覆盖诊断结果、证据、失败原因、建议或学习
+路径。默认列表只返回未归档记录，`archived=true` 只返回已归档记录；两类查询均按
+Workspace 隔离，并由 `(workspace_id, archived_at, created_at)` 索引支持。运行中记录
+不能归档，已归档记录可恢复，详情接口始终允许读取当前 Workspace 内的归档记录。
+
 ### `recommendations` 与 `recommendation_items`
 
 | 字段 | 类型 | 说明 |

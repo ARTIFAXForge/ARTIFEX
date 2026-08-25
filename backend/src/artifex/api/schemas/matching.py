@@ -72,6 +72,7 @@ class MatchDetail(_StrictResponseModel):
     error_message: str | None
     created_at: datetime
     updated_at: datetime
+    archived_at: datetime | None = None
     evidence_report: EvidenceMatchReport | None = None
     interview_recommendation: InterviewRecommendation | None = None
     eligibility_status: EligibilityVerdict | None = None
@@ -87,6 +88,9 @@ class MatchListItem(_StrictResponseModel):
     match_level: MatchLevel
     status: MatchStatus
     created_at: datetime
+    archived_at: datetime | None = None
+    error_message: str | None = None
+    interview_recommendation: InterviewRecommendation | None = None
 
 
 class MatchListData(_StrictResponseModel):
