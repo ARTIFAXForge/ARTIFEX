@@ -9,12 +9,14 @@ from artifex.api.routers.evidence import _retrieval_result
 from artifex.api.schemas.evidence import EvidenceSearchRequest
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, _is_current
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
+from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever, HybridEvidenceUnavailable
 
 
 def test_search_request_defaults_and_bounds() -> None:
     request = EvidenceSearchRequest(workspace_id="ws_default", query="RAG")
 
     assert request.top_k == 20
+    assert request.retrieval_mode == "hybrid"
     assert EvidenceSearchRequest(workspace_id="ws_default", query="RAG", mode="dense").retrieval_mode == "dense"
     with pytest.raises(ValueError):
         EvidenceSearchRequest(workspace_id="ws_default", query="RAG", top_k=101)
@@ -63,6 +65,59 @@ def test_repository_search_applies_workspace_status_and_lexical_filters() -> Non
         assert "dynamic_knowledge_entity_evidence.search_vector" in sql
         assert "ILIKE" in sql
         assert "LIMIT" in sql
+
+    asyncio.run(exercise())
+
+
+def test_hybrid_retriever_fuses_and_deduplicates_by_evidence_id() -> None:
+    async def exercise() -> None:
+        sparse_a = SimpleNamespace(evidence_id="ev_a")
+        sparse_b = SimpleNamespace(evidence_id="ev_b")
+        dense_a = SimpleNamespace(row=SimpleNamespace(evidence_id="ev_a"), dense_score=0.9, dense_rank=1)
+        dense_c = SimpleNamespace(row=SimpleNamespace(evidence_id="ev_c"), dense_score=0.8, dense_rank=2)
+        repository = SimpleNamespace(
+            search=AsyncMock(return_value=[sparse_a, sparse_b]),
+            get_many=AsyncMock(return_value={"ev_a": sparse_a, "ev_b": sparse_b, "ev_c": dense_c.row}),
+        )
+        dense = SimpleNamespace(search=AsyncMock(return_value=[dense_a, dense_c]))
+        result = await HybridEvidenceRetriever(repository, dense, rrf_k=60).search(
+            workspace_id="ws_a", query="RAG", top_k=10
+        )
+
+        assert [item.evidence_id for item in result.candidates] == ["ev_a", "ev_c", "ev_b"]
+        assert result.overlap_count == 1
+        assert result.candidates[0].sparse_rank == 1
+        assert result.candidates[0].dense_rank == 1
+        repository.get_many.assert_awaited_once_with(workspace_id="ws_a", evidence_ids=["ev_a", "ev_b", "ev_c"])
+
+    asyncio.run(exercise())
+
+
+def test_hybrid_retriever_falls_back_to_sparse_when_dense_fails() -> None:
+    async def exercise() -> None:
+        row = SimpleNamespace(evidence_id="ev_sparse")
+        repository = SimpleNamespace(
+            search=AsyncMock(return_value=[row]),
+            get_many=AsyncMock(return_value={"ev_sparse": row}),
+        )
+        dense = SimpleNamespace(search=AsyncMock(side_effect=RuntimeError("qdrant down")))
+        result = await HybridEvidenceRetriever(repository, dense).search(
+            workspace_id="ws_a", query="RAG", top_k=5
+        )
+        assert result.degraded_mode == "sparse_only"
+        assert [item.evidence_id for item in result.candidates] == ["ev_sparse"]
+
+    asyncio.run(exercise())
+
+
+def test_hybrid_retriever_reports_when_both_branches_fail() -> None:
+    async def exercise() -> None:
+        repository = SimpleNamespace(search=AsyncMock(side_effect=RuntimeError("postgres down")))
+        dense = SimpleNamespace(search=AsyncMock(side_effect=RuntimeError("qdrant down")))
+        with pytest.raises(HybridEvidenceUnavailable):
+            await HybridEvidenceRetriever(repository, dense).search(
+                workspace_id="ws_a", query="RAG", top_k=5
+            )
 
     asyncio.run(exercise())
 

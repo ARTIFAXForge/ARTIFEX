@@ -155,6 +155,8 @@ from artifex.storage.postgres.dashboard import DashboardRepository
 from artifex.storage.postgres.evaluation import EvaluationRepository
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever
+from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
+from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
@@ -221,6 +223,36 @@ class AppProvider(Provider):
             model=settings.embedding_model,
             dimension=settings.embedding_dimension,
         )
+
+    @provide(scope=Scope.REQUEST)
+    def provide_hybrid_evidence_retriever(
+        self,
+        repository: EvidenceRetrievalRepository,
+        dense_retriever: DenseEvidenceRetriever,
+        settings: Settings,
+    ) -> HybridEvidenceRetriever:
+        return HybridEvidenceRetriever(
+            repository,
+            dense_retriever,
+            sparse_top_k=settings.evidence_sparse_top_k,
+            dense_top_k=settings.evidence_dense_top_k,
+            rrf_k=settings.evidence_rrf_k,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_evidence_policy_settings(self) -> EvidencePolicySettings:
+        return EvidencePolicySettings()
+
+    @provide(scope=Scope.REQUEST)
+    def provide_evidence_retrieval_policy(
+        self, settings: EvidencePolicySettings
+    ) -> EvidenceRetrievalPolicy:
+        try:
+            from opentelemetry import trace
+            tracer = trace.get_tracer("artifex.evidence")
+        except ImportError:
+            tracer = None
+        return EvidenceRetrievalPolicy(settings, tracer)
 
     @provide(scope=Scope.APP)
     def provide_agent_runtime_readiness(self) -> AgentRuntimeReadiness:

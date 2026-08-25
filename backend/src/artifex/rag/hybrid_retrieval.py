@@ -1,0 +1,150 @@
+"""Hybrid evidence retrieval using parallel sparse/dense recall and RRF."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+
+from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
+from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceRow
+
+
+class HybridEvidenceUnavailable(RuntimeError):
+    """Raised when neither retrieval branch can produce candidates."""
+
+
+@dataclass(frozen=True, slots=True)
+class HybridCandidate:
+    evidence_id: str
+    row: EvidenceRow
+    sparse_rank: int | None
+    sparse_score: float | None
+    dense_rank: int | None
+    dense_score: float | None
+    rrf_score: float
+    policy_score: float | None = None
+    policy_metadata: dict[str, object] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HybridSearchResult:
+    candidates: list[HybridCandidate]
+    degraded_mode: str | None
+    sparse_candidate_count: int
+    dense_candidate_count: int
+    union_candidate_count: int
+    overlap_count: int
+
+
+class HybridEvidenceRetriever:
+    """Combine authoritative sparse retrieval and derived dense retrieval.
+
+    PostgreSQL is queried again after fusion so neither Qdrant payloads nor a
+    stale sparse row can bypass the authoritative workspace/status filters.
+    """
+
+    def __init__(
+        self,
+        repository: EvidenceRetrievalRepository,
+        dense_retriever: DenseEvidenceRetriever,
+        *,
+        sparse_top_k: int = 20,
+        dense_top_k: int = 20,
+        rrf_k: int = 60,
+    ) -> None:
+        if min(sparse_top_k, dense_top_k, rrf_k) < 1:
+            raise ValueError("hybrid retrieval limits and rrf_k must be positive")
+        self._repository = repository
+        self._dense_retriever = dense_retriever
+        self._sparse_top_k = sparse_top_k
+        self._dense_top_k = dense_top_k
+        self._rrf_k = rrf_k
+
+    async def search(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
+        top_k: int,
+        version_id: str | None = None,
+    ) -> HybridSearchResult:
+        sparse_result, dense_result = await asyncio.gather(
+            self._repository.search(
+                workspace_id=workspace_id,
+                query=query,
+                top_k=self._sparse_top_k,
+                version_id=version_id,
+            ),
+            self._dense_retriever.search(
+                workspace_id=workspace_id,
+                query=query,
+                top_k=self._dense_top_k,
+                version_id=version_id,
+            ),
+            return_exceptions=True,
+        )
+
+        sparse_rows: list[EvidenceRow] = [] if isinstance(sparse_result, BaseException) else sparse_result
+        dense_rows: list[DenseEvidenceRow] = [] if isinstance(dense_result, BaseException) else dense_result
+        if isinstance(sparse_result, BaseException) and isinstance(dense_result, BaseException):
+            raise HybridEvidenceUnavailable("sparse and dense evidence retrieval are unavailable") from sparse_result
+
+        sparse_ids = {row.evidence_id for row in sparse_rows}
+        dense_ids = {item.row.evidence_id for item in dense_rows}
+        rows_by_id = {row.evidence_id: row for row in sparse_rows}
+        rows_by_id.update({item.row.evidence_id: item.row for item in dense_rows})
+        authoritative = await self._repository.get_many(
+            workspace_id=workspace_id,
+            evidence_ids=list(rows_by_id),
+        )
+
+        sparse_ranks = {row.evidence_id: rank for rank, row in enumerate(sparse_rows, start=1)}
+        dense_ranks = {item.row.evidence_id: item.dense_rank for item in dense_rows}
+        dense_scores = {item.row.evidence_id: item.dense_score for item in dense_rows}
+        candidates: list[HybridCandidate] = []
+        for evidence_id in set(sparse_ids) | set(dense_ids):
+            row = authoritative.get(evidence_id)
+            if row is None:
+                continue
+            sparse_rank = sparse_ranks.get(evidence_id)
+            dense_rank = dense_ranks.get(evidence_id)
+            candidates.append(
+                HybridCandidate(
+                    evidence_id=evidence_id,
+                    row=row,
+                    sparse_rank=sparse_rank,
+                    sparse_score=getattr(row, "sparse_score", None),
+                    dense_rank=dense_rank,
+                    dense_score=dense_scores.get(evidence_id),
+                    rrf_score=sum(
+                        1 / (self._rrf_k + rank)
+                        for rank in (sparse_rank, dense_rank)
+                        if rank is not None
+                    ),
+                )
+            )
+        candidates.sort(
+            key=lambda item: (
+                -item.rrf_score,
+                -(item.sparse_rank is not None and item.dense_rank is not None),
+                item.dense_rank if item.dense_rank is not None else 10**9,
+                item.sparse_rank if item.sparse_rank is not None else 10**9,
+                item.evidence_id,
+            )
+        )
+        degraded_mode = None
+        if isinstance(dense_result, BaseException):
+            degraded_mode = "sparse_only"
+        elif isinstance(sparse_result, BaseException):
+            degraded_mode = "dense_only"
+        return HybridSearchResult(
+            candidates=candidates[:top_k],
+            degraded_mode=degraded_mode,
+            sparse_candidate_count=len(sparse_rows),
+            dense_candidate_count=len(dense_rows),
+            union_candidate_count=len(sparse_ids | dense_ids),
+            overlap_count=len(sparse_ids & dense_ids),
+        )
+
+
+__all__ = ["HybridCandidate", "HybridEvidenceRetriever", "HybridEvidenceUnavailable", "HybridSearchResult"]
