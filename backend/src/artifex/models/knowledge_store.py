@@ -240,6 +240,8 @@ class EntityEvidence(WorkspaceScoped, Base):
     )
     search_vector: Mapped[str] = mapped_column(
         TSVECTOR,
+        # PostgreSQL generated columns cannot reference another generated
+        # column, so this expression intentionally mirrors ``search_text``.
         Computed(
             "to_tsvector('simple', coalesce(evidence_text, '') || ' ' || "
             "coalesce(source_url, ''))",
