@@ -786,7 +786,6 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/panorama/skills",
         "/api/v1/recommendations",
         "/api/v1/recommendations/{recommendation_id}",
-        "/api/v1/retrieval/query",
         "/api/v1/resume-skills/{resume_skill_id}/archive",
         "/api/v1/resume-skills/{resume_skill_id}/unarchive",
         "/api/v1/resumes",
@@ -818,6 +817,18 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
     ]["get"]
     assert dependency_operation["security"] == [{"SessionCookie": []}]
     assert response.json()["paths"]["/api/v1/health"]["get"].get("security", []) == []
+    assert "/api/v1/retrieval/query" not in response.json()["paths"]
+
+
+def test_removed_unified_retrieval_endpoint_returns_not_found() -> None:
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/api/v1/retrieval/query",
+        json={"workspace_id": "ws_default", "query": "test"},
+    )
+
+    assert response.status_code == 404
 
 
 def test_agent_workspace_event_websocket_is_registered() -> None:

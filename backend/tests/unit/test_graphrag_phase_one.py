@@ -5,6 +5,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import yaml
+
 from artifex.rag.graphrag.exporter import GraphRAGExporter
 from artifex.rag.graphrag.indexer import GraphRAGIndexer
 from artifex.rag.graphrag.models import GraphRAGDocument, KnowledgeClass, projection_hash
@@ -77,6 +79,20 @@ def test_jsonl_export_is_utf8_parseable_and_stably_ordered(tmp_path: Path) -> No
     parsed = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert [item["id"] for item in parsed] == ["a", "b"]
     assert parsed[1]["text"] == "中文"
+
+
+def test_workspace_settings_are_idempotent_and_rate_limited(tmp_path: Path) -> None:
+    workspace = GraphRAGWorkspace(tmp_path / "ws_a")
+    workspace.prepare()
+    workspace.prepare()
+    settings = yaml.safe_load(workspace.settings_path.read_text(encoding="utf-8"))
+
+    assert settings["concurrent_requests"] == 2
+    assert settings["embed_text"]["batch_size"] == 10
+    assert settings["completion_models"]["default_completion_model"]["retry"]["max_retries"] == 6
+    assert settings["completion_models"]["default_completion_model"]["rate_limit"]["requests_per_period"] == 8
+    assert settings["completion_models"]["community_structured"]["call_args"]["extra_body"]["enable_thinking"] is False
+    assert settings["community_reports"]["completion_model_id"] == "community_structured"
 
 
 def test_index_export_and_local_search(tmp_path: Path) -> None:

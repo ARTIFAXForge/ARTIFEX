@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 
 @dataclass(frozen=True, slots=True)
 class GraphRAGWorkspace:
@@ -98,38 +100,74 @@ basic_search:
 """,
                 encoding="utf-8",
             )
-        else:
-            # Upgrade workspaces created before GraphRAG 3.1.1 started
-            # treating file_pattern as a regular expression.
-            settings = self.settings_path.read_text(encoding="utf-8")
-            legacy_pattern = 'file_pattern: "*.txt"'
-            if legacy_pattern in settings:
-                self.settings_path.write_text(
-                    settings.replace(legacy_pattern, "file_pattern: '.*\\.txt'"),
-                    encoding="utf-8",
-                )
-                settings = self.settings_path.read_text(encoding="utf-8")
-            if "  community_structured:" not in settings:
-                settings = settings.replace(
-                    "    api_key: ${ARTIFEX_LLM_API_KEY}\nembedding_models:",
-                    "    api_key: ${ARTIFEX_LLM_API_KEY}\n"
-                    "  community_structured:\n"
-                    "    model_provider: openai\n"
-                    "    model: ${QWEN_STRUCTURED_MODEL}\n"
-                    "    api_base: ${QWEN_STRUCTURED_BASE_URL}\n"
-                    "    auth_method: api_key\n"
-                    "    api_key: ${QWEN_STRUCTURED_API_KEY}\n"
-                    "embedding_models:",
-                )
-            settings = settings.replace(
-                "community_reports:\n  completion_model_id: default_completion_model",
-                "community_reports:\n  completion_model_id: community_structured",
-            )
-            settings = settings.replace(
-                "embed_text:\n  embedding_model_id: default_embedding_model\n",
-                "embed_text:\n  embedding_model_id: default_embedding_model\n  batch_size: 10\n",
-            )
-            self.settings_path.write_text(settings, encoding="utf-8")
+        self._upgrade_settings()
+
+    def _upgrade_settings(self) -> None:
+        """Apply idempotent ARTIFEX safeguards to vendor settings.
+
+        These are GraphRAG 3.1.1 configuration features. Keeping them in the
+        workspace config means the vendor CLI and local-search API share the
+        same retry, quota, and structured-output behavior.
+        """
+        settings = yaml.safe_load(self.settings_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(settings, dict):
+            raise ValueError(f"GraphRAG settings must be a YAML mapping: {self.settings_path}")
+
+        settings["concurrent_requests"] = 2
+        settings["file_pattern"] = r".*\.txt"
+        retry = {
+            "type": "exponential_backoff",
+            "max_retries": 6,
+            "base_delay": 2.0,
+            "jitter": True,
+            "max_delay": 60.0,
+        }
+        rate_limit = {
+            "type": "sliding_window",
+            "period_in_seconds": 60,
+            "requests_per_period": 8,
+            "tokens_per_period": 12000,
+        }
+        completion_models = settings.setdefault("completion_models", {})
+        if not isinstance(completion_models, dict):
+            raise ValueError("GraphRAG completion_models must be a YAML mapping")
+        embedding_models = settings.setdefault("embedding_models", {})
+        if not isinstance(embedding_models, dict):
+            raise ValueError("GraphRAG embedding_models must be a YAML mapping")
+        for model in (*completion_models.values(), *embedding_models.values()):
+            if isinstance(model, dict):
+                model["retry"] = dict(retry)
+                model["rate_limit"] = dict(rate_limit)
+
+        structured = completion_models.setdefault(
+            "community_structured",
+            {
+                "model_provider": "openai",
+                "model": "${QWEN_STRUCTURED_MODEL}",
+                "api_base": "${QWEN_STRUCTURED_BASE_URL}",
+                "auth_method": "api_key",
+                "api_key": "${QWEN_STRUCTURED_API_KEY}",
+            },
+        )
+        if isinstance(structured, dict):
+            # Qwen3's thinking stream can emit non-JSON text before the
+            # structured payload. LiteLLM then rejects it during schema
+            # validation; this provider-specific option belongs in call_args.
+            call_args = structured.setdefault("call_args", {})
+            if isinstance(call_args, dict):
+                extra_body = call_args.setdefault("extra_body", {})
+                if isinstance(extra_body, dict):
+                    extra_body["enable_thinking"] = False
+
+        settings.setdefault("community_reports", {})["completion_model_id"] = "community_structured"
+        embed_text = settings.setdefault("embed_text", {})
+        if isinstance(embed_text, dict):
+            embed_text["batch_size"] = 10
+
+        self.settings_path.write_text(
+            yaml.safe_dump(settings, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
 
 
 __all__ = ["GraphRAGWorkspace"]

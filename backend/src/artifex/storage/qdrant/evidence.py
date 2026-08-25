@@ -264,8 +264,11 @@ async def validate_evidence_vector_index(session_factory: AsyncSessionFactory, m
     eligible = await builder._load_eligible(workspace_id=workspace_id, version_id=version_id)
     expected = {row.evidence_id: row for row in eligible}
     points, offset = [], None
+    payload_filters = [_match("workspace_id", workspace_id)]
+    if version_id is not None:
+        payload_filters.append(_match("version_id", version_id))
     while True:
-        batch, offset = await manager.client.scroll(collection_name=COLLECTION_NAME, scroll_filter=_match_filter("workspace_id", workspace_id), limit=256, offset=offset, with_payload=True, with_vectors=False)
+        batch, offset = await manager.client.scroll(collection_name=COLLECTION_NAME, scroll_filter=qdrant_models.Filter(must=payload_filters), limit=256, offset=offset, with_payload=True, with_vectors=False)
         points.extend(batch)
         if offset is None:
             break
