@@ -8,6 +8,7 @@ from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.evidence import (
     EvidenceDetailData,
+    EvidenceDebugSearchRequest,
     EvidenceSearchData,
     EvidenceSearchRequest,
     EvidenceSearchResult,
@@ -24,11 +25,13 @@ from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenc
 from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever, HybridEvidenceUnavailable
 from artifex.rag.evidence_policy import EvidenceRetrievalPolicy
 from artifex.rag.reranker import EvidenceReranker
+from artifex.rag.telemetry import RetrievalTelemetry
 from artifex.core.settings import Settings
 
 router = APIRouter(prefix="/dev/evidence", tags=["dev-evidence"], route_class=AccessControlledRoute)
 
 retrieval_router = APIRouter(prefix="/evidence", tags=["evidence-retrieval"], route_class=AccessControlledRoute)
+debug_router = APIRouter(prefix="/internal/evidence/debug", tags=["internal-evidence-debug"], route_class=AccessControlledRoute)
 
 
 def _retrieval_result(
@@ -92,18 +95,25 @@ async def search_dynamic_evidence(
     evidence_policy: FromDishka["EvidenceRetrievalPolicy"],
     evidence_reranker: FromDishka[EvidenceReranker],
     settings: FromDishka[Settings],
+    telemetry: FromDishka[RetrievalTelemetry],
     workspace_header: str = Header(alias="X-Workspace-ID"),
 ) -> dict[str, object]:
     if workspace_header != payload.workspace_id:
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
     if payload.retrieval_mode == "hybrid":
         try:
-            hybrid = await hybrid_retriever.search(
+            with telemetry.root(
                 workspace_id=payload.workspace_id,
+                retrieval_mode=payload.retrieval_mode,
+                top_k=payload.top_k,
                 query=payload.query,
-                top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
-                version_id=payload.version_id,
-            )
+            ):
+                hybrid = await hybrid_retriever.search(
+                    workspace_id=payload.workspace_id,
+                    query=payload.query,
+                    top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
+                    version_id=payload.version_id,
+                )
         except HybridEvidenceUnavailable as error:
             return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("HYBRID_RETRIEVAL_UNAVAILABLE", str(error)))
         candidates_for_policy = hybrid.candidates
@@ -185,6 +195,72 @@ async def search_dynamic_evidence(
     return api_success(data.model_dump(mode="json"))
 
 
+@debug_router.post("/search", response_model=dict, operation_id="debugEvidenceSearch")
+@require_workspace(Permission.CATALOG_READ)
+async def debug_evidence_search(
+    payload: EvidenceDebugSearchRequest,
+    hybrid_retriever: FromDishka[HybridEvidenceRetriever],
+    evidence_policy: FromDishka["EvidenceRetrievalPolicy"],
+    evidence_reranker: FromDishka[EvidenceReranker],
+    settings: FromDishka[Settings],
+    workspace_header: str = Header(alias="X-Workspace-ID"),
+) -> dict[str, object] | JSONResponse:
+    """Return rank evolution for an explicitly enabled internal debug surface."""
+    if not settings.evidence_debug_api_enabled:
+        return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content=api_error("DEBUG_DISABLED", "Evidence debug API 未启用"))
+    if workspace_header != payload.workspace_id:
+        return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=api_error("WORKSPACE_MISMATCH", "workspace_id 与当前工作区不一致"))
+    try:
+        hybrid = await hybrid_retriever.search(
+            workspace_id=payload.workspace_id,
+            query=payload.query,
+            top_k=settings.evidence_rerank_candidate_k if settings.evidence_rerank_enabled else payload.top_k,
+            version_id=payload.version_id,
+        )
+        hard_filtered = evidence_policy.filter_candidates(hybrid.candidates, workspace_id=payload.workspace_id)
+        reranked = await evidence_reranker.rerank(
+            query=payload.query,
+            candidates=hard_filtered,
+            top_k=min(settings.evidence_rerank_output_k, payload.top_k),
+        ) if settings.evidence_rerank_enabled else None
+        policy_candidates = reranked.candidates if reranked is not None else hard_filtered
+        final = evidence_policy.apply(policy_candidates, workspace_id=payload.workspace_id, top_k=payload.top_k)
+    except (HybridEvidenceUnavailable, ValueError) as error:
+        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=api_error("DEBUG_RETRIEVAL_UNAVAILABLE", str(error)))
+
+    def stage(items: list, score_name: str) -> list[dict[str, object]]:
+        ordered = sorted(
+            items,
+            key=lambda item: getattr(item, score_name) if getattr(item, score_name) is not None else float("-inf"),
+            reverse=True,
+        )
+        result = []
+        for rank, item in enumerate(ordered, start=1):
+            result.append({"evidence_id": item.evidence_id, "rank": rank, "score": getattr(item, score_name)})
+        return result
+
+    return api_success({
+        "query": payload.query,
+        "workspace_id": payload.workspace_id,
+        "retrieval_mode": "hybrid",
+        "degraded_mode": hybrid.degraded_mode,
+        "stages": {
+            "sparse": stage(hybrid.candidates, "sparse_score"),
+            "dense": stage(hybrid.candidates, "dense_score"),
+            "rrf": stage(hybrid.candidates, "rrf_score"),
+            "hard_filter": [item.evidence_id for item in hard_filtered],
+            "rerank": stage(reranked.candidates, "rerank_score") if reranked else [],
+            "final": stage(final, "policy_score"),
+        },
+        "provenance": {
+            "candidate_count": len(hybrid.candidates),
+            "hard_filtered_count": len(hard_filtered),
+            "reranker_enabled": settings.evidence_rerank_enabled,
+            "policy_enabled": evidence_policy.settings.enabled,
+        },
+    })
+
+
 @retrieval_router.get(
     "/{evidence_id}",
     response_model=dict,
@@ -243,4 +319,4 @@ async def get_evidence(
     return api_success(data.model_dump(mode="json"))
 
 
-__all__ = ["retrieval_router", "router"]
+__all__ = ["debug_router", "retrieval_router", "router"]

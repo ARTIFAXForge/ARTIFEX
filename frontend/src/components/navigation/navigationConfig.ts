@@ -22,6 +22,7 @@ export type WorkspaceSection =
   | 'graphrag'
   | 'audit'
   | 'workspace-admin'
+  | 'evidence-debug'
 
 export type NavigationItem = {
   id: string
@@ -54,6 +55,7 @@ export type NavigationGroup = {
 }
 
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
+  'evidence-debug': 'Evidence Debug',
   dashboard: '工作区概览',
   agent: 'Agent 工作台',
   'data-sources': '数据源',
@@ -72,6 +74,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
+  'evidence-debug': '治理',
   dashboard: '工作区',
   agent: '协作能力',
   'data-sources': '岗位',
@@ -241,6 +244,15 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'audit',
         permission: 'audit.read',
+      },
+      {
+        id: 'evidence-debug',
+        label: 'Evidence Debug',
+        description: '观察证据检索阶段的排名演化与来源',
+        icon: 'evaluation',
+        status: 'available',
+        section: 'evidence-debug',
+        permission: 'catalog.read',
       },
     ],
   },

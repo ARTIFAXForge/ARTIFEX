@@ -186,7 +186,21 @@ class Settings(BaseSettings):
     evidence_final_top_k: int = Field(default=8, ge=1, le=100)
     evidence_rerank_batch_size: int = Field(default=20, ge=1, le=128)
     evidence_rerank_use_fp16: bool = True
+    evidence_rerank_device: Literal["auto", "cpu", "cuda", "cuda:0"] = "auto"
+    evidence_rerank_cache_dir: str | None = None
+    evidence_rerank_max_length: int = Field(default=512, ge=64, le=2048)
+    evidence_rerank_query_max_length: int = Field(default=256, ge=32, le=1024)
     evidence_rerank_timeout_ms: int = Field(default=3000, ge=1, le=120_000)
+    evidence_observability_enabled: bool = False
+    evidence_otel_exporter_otlp_endpoint: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "ARTIFEX_EVIDENCE_OTEL_EXPORTER_OTLP_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+        ),
+    )
+    evidence_trace_content_mode: Literal["off", "metadata", "full"] = "metadata"
+    evidence_debug_api_enabled: bool = False
     status_refresh_poll_interval_seconds: float = Field(default=5.0, gt=0)
     status_refresh_lease_seconds: float = Field(default=60.0, gt=0)
     status_refresh_lease_renew_interval_seconds: float = Field(default=20.0, gt=0)

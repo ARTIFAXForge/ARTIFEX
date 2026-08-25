@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceRow
+from artifex.rag.telemetry import RetrievalTelemetry
 
 
 class HybridEvidenceUnavailable(RuntimeError):
@@ -55,6 +56,7 @@ class HybridEvidenceRetriever:
         sparse_top_k: int = 20,
         dense_top_k: int = 20,
         rrf_k: int = 60,
+        telemetry: RetrievalTelemetry | None = None,
     ) -> None:
         if min(sparse_top_k, dense_top_k, rrf_k) < 1:
             raise ValueError("hybrid retrieval limits and rrf_k must be positive")
@@ -63,6 +65,7 @@ class HybridEvidenceRetriever:
         self._sparse_top_k = sparse_top_k
         self._dense_top_k = dense_top_k
         self._rrf_k = rrf_k
+        self._telemetry = telemetry or RetrievalTelemetry(enabled=False)
 
     async def search(
         self,
@@ -93,26 +96,31 @@ class HybridEvidenceRetriever:
         if isinstance(sparse_result, BaseException) and isinstance(dense_result, BaseException):
             raise HybridEvidenceUnavailable("sparse and dense evidence retrieval are unavailable") from sparse_result
 
-        sparse_ids = {row.evidence_id for row in sparse_rows}
-        dense_ids = {item.row.evidence_id for item in dense_rows}
-        rows_by_id = {row.evidence_id: row for row in sparse_rows}
-        rows_by_id.update({item.row.evidence_id: item.row for item in dense_rows})
-        authoritative = await self._repository.get_many(
-            workspace_id=workspace_id,
-            evidence_ids=list(rows_by_id),
-        )
+        with self._telemetry.span("rrf.fusion", {
+            "sparse_candidate_count": len(sparse_rows),
+            "dense_candidate_count": len(dense_rows),
+            "rrf_k": self._rrf_k,
+        }) as rrf_span:
+            sparse_ids = {row.evidence_id for row in sparse_rows}
+            dense_ids = {item.row.evidence_id for item in dense_rows}
+            rows_by_id = {row.evidence_id: row for row in sparse_rows}
+            rows_by_id.update({item.row.evidence_id: item.row for item in dense_rows})
+            authoritative = await self._repository.get_many(
+                workspace_id=workspace_id,
+                evidence_ids=list(rows_by_id),
+            )
 
-        sparse_ranks = {row.evidence_id: rank for rank, row in enumerate(sparse_rows, start=1)}
-        dense_ranks = {item.row.evidence_id: item.dense_rank for item in dense_rows}
-        dense_scores = {item.row.evidence_id: item.dense_score for item in dense_rows}
-        candidates: list[HybridCandidate] = []
-        for evidence_id in set(sparse_ids) | set(dense_ids):
-            row = authoritative.get(evidence_id)
-            if row is None:
-                continue
-            sparse_rank = sparse_ranks.get(evidence_id)
-            dense_rank = dense_ranks.get(evidence_id)
-            candidates.append(
+            sparse_ranks = {row.evidence_id: rank for rank, row in enumerate(sparse_rows, start=1)}
+            dense_ranks = {item.row.evidence_id: item.dense_rank for item in dense_rows}
+            dense_scores = {item.row.evidence_id: item.dense_score for item in dense_rows}
+            candidates: list[HybridCandidate] = []
+            for evidence_id in set(sparse_ids) | set(dense_ids):
+                row = authoritative.get(evidence_id)
+                if row is None:
+                    continue
+                sparse_rank = sparse_ranks.get(evidence_id)
+                dense_rank = dense_ranks.get(evidence_id)
+                candidates.append(
                 HybridCandidate(
                     evidence_id=evidence_id,
                     row=row,
@@ -126,8 +134,8 @@ class HybridEvidenceRetriever:
                         if rank is not None
                     ),
                 )
-            )
-        candidates.sort(
+                )
+            candidates.sort(
             key=lambda item: (
                 -item.rrf_score,
                 -(item.sparse_rank is not None and item.dense_rank is not None),
@@ -136,10 +144,11 @@ class HybridEvidenceRetriever:
                 item.evidence_id,
             )
         )
-        candidates = [
+            candidates = [
             replace(candidate, rrf_rank=rank)
             for rank, candidate in enumerate(candidates[:top_k], start=1)
         ]
+            rrf_span.set_attributes({"union_count": len(sparse_ids | dense_ids), "overlap_count": len(sparse_ids & dense_ids)})
         degraded_mode = None
         if isinstance(dense_result, BaseException):
             degraded_mode = "sparse_only"

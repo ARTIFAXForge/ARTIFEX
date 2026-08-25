@@ -11,6 +11,7 @@ from typing import Protocol, Sequence
 from loguru import logger
 
 from artifex.rag.hybrid_retrieval import HybridCandidate
+from artifex.rag.telemetry import RetrievalTelemetry
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,10 @@ class BGERerankerProvider:
         batch_size: int,
         use_fp16: bool,
         timeout_ms: int,
+        device: str = "auto",
+        cache_dir: str | None = None,
+        max_length: int = 512,
+        query_max_length: int = 256,
     ) -> None:
         if batch_size < 1 or timeout_ms < 1:
             raise ValueError("reranker batch size and timeout must be positive")
@@ -59,9 +64,19 @@ class BGERerankerProvider:
         self.batch_size = batch_size
         self.use_fp16 = use_fp16
         self.timeout_ms = timeout_ms
+        if device not in {"auto", "cpu", "cuda", "cuda:0"}:
+            raise ValueError("reranker device must be auto, cpu, cuda or cuda:0")
+        self.device_requested = device
+        self.cache_dir = cache_dir
+        self.max_length = max_length
+        self.query_max_length = query_max_length
         self._model = None
         self._load_lock = asyncio.Lock()
         self._load_task: asyncio.Task | None = None
+        self._load_ms: int | None = None
+        self._warmup_ms: int | None = None
+        self._device: str | None = None
+        self._fp16_effective: bool | None = None
 
     async def _get_model(self):
         if self._model is not None:
@@ -74,8 +89,48 @@ class BGERerankerProvider:
         return self._model
 
     async def warmup(self) -> None:
-        """Load the model once before a controlled batch or service warmup."""
-        await self._get_model()
+        """Load the model and execute one real score before serving requests."""
+        started = perf_counter()
+        model = await self._get_model()
+        await asyncio.to_thread(
+            partial(
+                model.compute_score,
+                [["warmup", "warmup evidence reranker"]],
+                batch_size=1,
+                normalize=True,
+            )
+        )
+        self._warmup_ms = round((perf_counter() - started) * 1000)
+        logger.info(
+            "event=evidence_reranker_warmup_completed model={} device={} warmup_ms={}",
+            self.model_name,
+            self.device,
+            self._warmup_ms,
+        )
+
+    @property
+    def device(self) -> str:
+        return self._device or self.device_requested
+
+    @property
+    def fp16_effective(self) -> bool | None:
+        return self._fp16_effective
+
+    def diagnostics(self) -> dict[str, object]:
+        return {
+            "provider": "bge",
+            "model": self.model_name,
+            "device_requested": self.device_requested,
+            "device": self.device,
+            "fp16_requested": self.use_fp16,
+            "fp16_effective": self._fp16_effective,
+            "cache_dir": self.cache_dir,
+            "load_ms": self._load_ms,
+            "warmup_ms": self._warmup_ms,
+            "timeout_ms": self.timeout_ms,
+            "max_length": self.max_length,
+            "query_max_length": self.query_max_length,
+        }
 
     def _load_model(self):
         try:
@@ -83,18 +138,50 @@ class BGERerankerProvider:
         except ImportError as error:
             raise RuntimeError("FlagEmbedding is not installed") from error
         use_fp16 = self.use_fp16
+        cuda_available = False
         try:
             import torch
 
-            use_fp16 = use_fp16 and bool(torch.cuda.is_available())
+            cuda_available = bool(torch.cuda.is_available())
+            use_fp16 = use_fp16 and cuda_available and self.device_requested != "cpu"
         except ImportError:
             use_fp16 = False
+        if self.device_requested in {"cuda", "cuda:0"} and not cuda_available:
+            raise RuntimeError("reranker device requested CUDA but torch.cuda.is_available() is false")
+        devices = None if self.device_requested == "auto" else self.device_requested
+        started = perf_counter()
         logger.info(
-            "Loading evidence reranker model={} fp16={}",
+            "event=evidence_reranker_initialization_started model={} device_requested={} cuda_available={} fp16_requested={} fp16_effective={} cache_dir={}",
             self.model_name,
+            self.device_requested,
+            cuda_available,
+            self.use_fp16,
             use_fp16,
+            self.cache_dir,
         )
-        return FlagReranker(self.model_name, use_fp16=use_fp16)
+        model = FlagReranker(
+            self.model_name,
+            use_fp16=use_fp16,
+            devices=devices,
+            cache_dir=self.cache_dir,
+            batch_size=self.batch_size,
+            max_length=self.max_length,
+            query_max_length=self.query_max_length,
+        )
+        self._load_ms = round((perf_counter() - started) * 1000)
+        self._fp16_effective = use_fp16
+        self._device = _model_device(model, fallback="cuda:0" if cuda_available and self.device_requested != "cpu" else "cpu")
+        logger.info(
+            "event=evidence_reranker_initialized provider=bge model={} device={} cuda_available={} fp16_requested={} fp16_effective={} load_ms={} cache_dir={}",
+            self.model_name,
+            self.device,
+            cuda_available,
+            self.use_fp16,
+            use_fp16,
+            self._load_ms,
+            self.cache_dir,
+        )
+        return model
 
     async def rerank(
         self,
@@ -107,13 +194,10 @@ class BGERerankerProvider:
             raise ValueError("top_k must be positive")
         if not documents:
             return []
-        try:
-            model = await asyncio.wait_for(
-                self._get_model(), timeout=self.timeout_ms / 1000
-            )
-        except asyncio.TimeoutError:
-            raise TimeoutError(f"evidence reranker timed out after {self.timeout_ms}ms") from None
-        pairs = [[query, document.text] for document in documents]
+        # Model loading belongs to application lifecycle/warmup.  Do not let
+        # an online inference timeout cancel or poison the shared load task.
+        model = await self._get_model()
+        pairs = self._prepare_pairs(model, query, documents)
         started = perf_counter()
         try:
             scores = await asyncio.wait_for(
@@ -129,10 +213,14 @@ class BGERerankerProvider:
             )
         except asyncio.TimeoutError:
             raise TimeoutError(f"evidence reranker timed out after {self.timeout_ms}ms") from None
-        logger.debug(
-            "Evidence reranker scored count={} latency_ms={}",
+        logger.info(
+            "event=evidence_reranker_inference_completed model={} device={} fp16={} candidate_count={} inference_ms={} timeout_ms={}",
+            self.model_name,
+            self.device,
+            self.fp16_effective,
             len(documents),
             round((perf_counter() - started) * 1000),
+            self.timeout_ms,
         )
         if isinstance(scores, (float, int)) and len(documents) == 1:
             scores = [scores]
@@ -152,6 +240,20 @@ class BGERerankerProvider:
         )
         return [replace(result, rank=index) for index, result in enumerate(ranked[:top_k], start=1)]
 
+    def _prepare_pairs(self, model: object, query: str, documents: list[RerankDocument]) -> list[list[str]]:
+        tokenizer = getattr(model, "tokenizer", None)
+        if tokenizer is None:
+            # FlagEmbedding normally exposes its tokenizer. Keep a bounded
+            # fallback for compatible providers that do not expose it.
+            return [[query[: self.query_max_length * 4], document.text[: self.max_length * 4]] for document in documents]
+
+        def truncate(text: str, max_length: int) -> str:
+            encoded = tokenizer(text, truncation=True, max_length=max_length, add_special_tokens=True)
+            return tokenizer.decode(encoded["input_ids"], skip_special_tokens=True)
+
+        query_text = truncate(query, self.query_max_length)
+        return [[query_text, truncate(document.text, self.max_length)] for document in documents]
+
 
 @dataclass(frozen=True, slots=True)
 class EvidenceRerankOutcome:
@@ -164,8 +266,9 @@ class EvidenceRerankOutcome:
 class EvidenceReranker:
     """Thin orchestration layer between Hybrid RRF and Evidence Policy."""
 
-    def __init__(self, provider: RerankerProvider) -> None:
+    def __init__(self, provider: RerankerProvider, telemetry: RetrievalTelemetry | None = None) -> None:
         self._provider = provider
+        self._telemetry = telemetry or RetrievalTelemetry(enabled=False)
 
     async def rerank(
         self,
@@ -181,53 +284,59 @@ class EvidenceReranker:
             RerankDocument(evidence_id=candidate.evidence_id, text=_rerank_text(candidate))
             for candidate in candidates
         ]
-        try:
-            scores = await self._provider.rerank(
-                query=query,
-                documents=documents,
-                top_k=top_k,
-            )
-            score_by_id = {item.evidence_id: item for item in scores}
-            ranked = [
-                replace(
-                    candidate,
-                    rerank_raw_score=score_by_id[candidate.evidence_id].raw_score,
-                    rerank_score=score_by_id[candidate.evidence_id].score,
-                    rerank_rank=score_by_id[candidate.evidence_id].rank,
+        max_passage_length = max((len(document.text) for document in documents), default=0)
+        attributes = {
+            "candidate_count": len(documents),
+            "query_length": len(query),
+            "max_passage_length": max_passage_length,
+            "timeout_ms": getattr(self._provider, "timeout_ms", None),
+            "device": getattr(self._provider, "device", "unknown"),
+            "fp16": getattr(self._provider, "fp16_effective", None),
+        }
+        with self._telemetry.span("evidence.rerank", attributes) as span:
+            try:
+                scores = await self._provider.rerank(
+                    query=query,
+                    documents=documents,
+                    top_k=top_k,
                 )
-                for candidate in candidates
-                if candidate.evidence_id in score_by_id
-            ]
-            ranked.sort(key=lambda item: (-float(item.rerank_score or 0), item.evidence_id))
-            outcome = EvidenceRerankOutcome(
-                ranked[:top_k],
-                False,
-                round((perf_counter() - started) * 1000),
-                False,
-            )
-            logger.debug(
-                "Evidence reranker enabled=true provider={} candidate_count={} reranked_count={} latency_ms={} failed=false degraded=false",
-                type(self._provider).__name__,
-                len(candidates),
-                len(outcome.candidates),
-                outcome.latency_ms,
-            )
-            return outcome
-        except Exception as error:
-            logger.warning("Evidence reranker degraded: {}: {}", type(error).__name__, error)
-            outcome = EvidenceRerankOutcome(
-                candidates[:top_k],
-                True,
-                round((perf_counter() - started) * 1000),
-                True,
-            )
-            logger.debug(
-                "Evidence reranker enabled=true provider={} candidate_count={} reranked_count=0 latency_ms={} failed=true degraded=true",
-                type(self._provider).__name__,
-                len(candidates),
-                outcome.latency_ms,
-            )
-            return outcome
+                score_by_id = {item.evidence_id: item for item in scores}
+                ranked = [
+                    replace(
+                        candidate,
+                        rerank_raw_score=score_by_id[candidate.evidence_id].raw_score,
+                        rerank_score=score_by_id[candidate.evidence_id].score,
+                        rerank_rank=score_by_id[candidate.evidence_id].rank,
+                    )
+                    for candidate in candidates
+                    if candidate.evidence_id in score_by_id
+                ]
+                ranked.sort(key=lambda item: (-float(item.rerank_score or 0), item.evidence_id))
+                outcome = EvidenceRerankOutcome(ranked[:top_k], False, round((perf_counter() - started) * 1000), False)
+                span.set_attributes({"success": True, "degraded": False, "inference_ms": outcome.latency_ms})
+                logger.debug(
+                    "Evidence reranker enabled=true provider={} candidate_count={} reranked_count={} latency_ms={} failed=false degraded=false",
+                    type(self._provider).__name__,
+                    len(candidates),
+                    len(outcome.candidates),
+                    outcome.latency_ms,
+                )
+                return outcome
+            except Exception as error:
+                span.record_exception(error)
+                span.set_attributes({"success": False, "degraded": True, "exception_type": type(error).__name__})
+                logger.exception(
+                    "event=evidence_reranker_failed provider={} model={} device={} candidate_count={} timeout_ms={} elapsed_ms={} exception_type={} exception_message={}",
+                    type(self._provider).__name__,
+                    getattr(self._provider, "model_name", "unknown"),
+                    getattr(self._provider, "device", "unknown"),
+                    len(candidates),
+                    getattr(self._provider, "timeout_ms", None),
+                    round((perf_counter() - started) * 1000),
+                    type(error).__name__,
+                    str(error),
+                )
+                return EvidenceRerankOutcome(candidates[:top_k], True, round((perf_counter() - started) * 1000), True)
 
 
 def _rerank_text(candidate: HybridCandidate) -> str:
@@ -244,6 +353,16 @@ def _rerank_text(candidate: HybridCandidate) -> str:
 
 def _clamp(value: float) -> float:
     return min(max(value, 0.0), 1.0)
+
+
+def _model_device(model: object, *, fallback: str) -> str:
+    for candidate in (
+        getattr(model, "device", None),
+        getattr(getattr(model, "model", None), "device", None),
+    ):
+        if candidate is not None:
+            return str(candidate)
+    return fallback
 
 
 __all__ = [
