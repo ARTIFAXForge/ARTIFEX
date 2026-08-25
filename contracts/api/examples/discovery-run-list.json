@@ -1,0 +1,68 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "source_name": "示例招聘官网",
+        "run_type": "incremental",
+        "trigger_type": "scheduled",
+        "status": "succeeded",
+        "reason": "scheduled",
+        "pages_fetched": 12,
+        "items_discovered": 86,
+        "known_items": 70,
+        "new_jobs": 16,
+        "imported_jobs": 10,
+        "locator_updates": 4,
+        "failed_items": 2,
+        "error_summary": null,
+        "duration_ms": 198000,
+        "input_tokens": 3200,
+        "output_tokens": 860,
+        "total_tokens": 4060,
+        "token_usage_available": true,
+        "new_job_previews": [
+          {"title": "智能体应用工程师", "location": "上海"}
+        ],
+        "started_at": "2026-08-24T01:00:03Z",
+        "finished_at": "2026-08-24T01:03:21Z",
+        "created_at": "2026-08-24T01:00:00Z",
+        "updated_at": "2026-08-24T01:03:21Z"
+      },
+      {
+        "source_name": "示例招聘官网",
+        "run_type": "full",
+        "trigger_type": "manual",
+        "status": "failed",
+        "reason": "manual",
+        "pages_fetched": 3,
+        "items_discovered": 18,
+        "known_items": 15,
+        "new_jobs": 3,
+        "imported_jobs": 0,
+        "locator_updates": 0,
+        "failed_items": 3,
+        "error_summary": "目标站点暂时不可用",
+        "duration_ms": 98000,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+        "token_usage_available": false,
+        "new_job_previews": [],
+        "started_at": "2026-08-23T09:15:02Z",
+        "finished_at": "2026-08-23T09:16:40Z",
+        "created_at": "2026-08-23T09:15:00Z",
+        "updated_at": "2026-08-23T09:16:40Z"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 2,
+    "has_next": false
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_discovery_runs_001",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}

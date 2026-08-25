@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 
 from dishka.integrations.fastapi import FromDishka
@@ -6,7 +7,11 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
-from artifex.api.schemas.data_source import ErrorResponse
+from artifex.api.schemas.data_source import (
+    DataSourceNotFoundErrorResponse,
+    ErrorResponse,
+    QueryValidationErrorResponse,
+)
 from artifex.api.schemas.source_discovery import (
     CrawlRunAccepted,
     CrawlRunAcceptedResponse,
@@ -28,7 +33,12 @@ from artifex.api.schemas.source_discovery import (
     StartDiscoveryRunRequest,
 )
 from artifex.identity.permissions import Permission
-from artifex.models.source_discovery import CandidateStatus, CrawlRunStatus
+from artifex.models.source_discovery import (
+    CandidateStatus,
+    CrawlRunStatus,
+    CrawlRunType,
+    CrawlTriggerType,
+)
 from artifex.ingestion.source_discovery.locator import (
     JobBindingNotFoundError,
     JobLocatorService,
@@ -40,6 +50,7 @@ from artifex.ingestion.source_discovery.service import (
     DiscoveryRunNotFoundError,
     DiscoverySourceNotFoundError,
     DiscoverySourceNotReadyError,
+    DiscoveryTimeRangeInvalidError,
     SourceDiscoveryService,
     StartDiscoveryRunCommand,
 )
@@ -65,6 +76,17 @@ _NOT_FOUND_RESPONSES = {
     status.HTTP_404_NOT_FOUND: {
         "model": ErrorResponse,
         "description": "数据源、运行或岗位来源绑定不存在",
+    },
+}
+
+_LIST_ERROR_RESPONSES = {
+    status.HTTP_400_BAD_REQUEST: {
+        "model": QueryValidationErrorResponse,
+        "description": "时间范围无效",
+    },
+    status.HTTP_404_NOT_FOUND: {
+        "model": DataSourceNotFoundErrorResponse,
+        "description": "指定的数据源不存在",
     },
 }
 
@@ -146,6 +168,7 @@ async def reprofile_data_source(
     "/discovery-runs",
     operation_id="listSourceDiscoveryRuns",
     response_model=DiscoveryRunRecordListResponse,
+    responses=_LIST_ERROR_RESPONSES,
 )
 @require_workspace(Permission.DATA_READ)
 async def list_source_discovery_runs(
@@ -154,15 +177,41 @@ async def list_source_discovery_runs(
     page_size: int = Query(default=20, ge=1, le=100),
     run_status: CrawlRunStatus | None = Query(default=None, alias="status"),
     source_id: str | None = Query(default=None, min_length=1, max_length=200),
+    run_type: CrawlRunType | None = Query(default=None),
+    trigger_type: CrawlTriggerType | None = Query(default=None),
     keyword: str | None = Query(default=None, min_length=1, max_length=200),
-) -> dict[str, object]:
-    result = await service.list_discovery_runs(
-        page=page,
-        page_size=page_size,
-        status=run_status.value if run_status is not None else None,
-        source_id=source_id,
-        keyword=keyword,
-    )
+    created_from: datetime | None = Query(
+        default=None,
+        description=(
+            "按 CrawlRun.created_at 过滤的包含下界；与 created_to 共同组成 "
+            "[from, to)；RFC 3339 时间必须包含时区偏移。"
+        ),
+    ),
+    created_to: datetime | None = Query(
+        default=None,
+        description=(
+            "按 CrawlRun.created_at 过滤的不包含上界；必须晚于 created_from；"
+            "RFC 3339 时间必须包含时区偏移。"
+        ),
+    ),
+) -> Any:
+    try:
+        result = await service.list_discovery_runs(
+            page=page,
+            page_size=page_size,
+            status=run_status,
+            source_id=source_id,
+            run_type=run_type,
+            trigger_type=trigger_type,
+            keyword=keyword,
+            created_from=created_from,
+            created_to=created_to,
+        )
+    except (
+        DiscoverySourceNotFoundError,
+        DiscoveryTimeRangeInvalidError,
+    ) as error:
+        return _list_error(error)
     data = DiscoveryRunRecordPage(
         items=[
             DiscoveryRunRecordRead(
@@ -221,31 +270,7 @@ async def get_source_discovery_run(
         run = await service.get_run(run_id)
     except DiscoveryRunNotFoundError as error:
         return _not_found("DISCOVERY_RUN_NOT_FOUND", str(error))
-    data = CrawlRunRead(
-        run_id=run.run_id,
-        source_id=run.source_id,
-        endpoint_id=run.endpoint_id,
-        profile_id=run.profile_id,
-        run_type=run.run_type,
-        trigger_type=run.trigger_type,
-        status=run.status,
-        reason=run.reason,
-        pages_fetched=run.pages_fetched,
-        items_discovered=run.items_discovered,
-        known_items=run.known_items,
-        new_candidates=run.new_candidates,
-        new_jobs_created=run.new_jobs_created,
-        locator_updates=run.locator_updates,
-        failed_items=run.failed_items,
-        error_summary=run.error_summary,
-        stats=run.stats_json,
-        candidate_status_counts=run.candidate_status_counts,
-        candidate_processing_complete=run.candidate_processing_complete,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
-        created_at=run.created_at,
-        updated_at=run.updated_at,
-    )
+    data = _crawl_run_read(run)
     return api_success(data.model_dump(mode="json"))
 
 
@@ -253,6 +278,7 @@ async def get_source_discovery_run(
     "/discovery-records",
     operation_id="listDiscoveryRecords",
     response_model=DiscoveryRecordListResponse,
+    responses=_LIST_ERROR_RESPONSES,
 )
 @require_workspace(Permission.DATA_READ)
 async def list_discovery_records(
@@ -261,15 +287,43 @@ async def list_discovery_records(
     page_size: int = Query(default=20, ge=1, le=100),
     record_status: CandidateStatus | None = Query(default=None, alias="status"),
     source_id: str | None = Query(default=None, min_length=1, max_length=200),
+    discovery_run_id: str | None = Query(
+        default=None,
+        min_length=1,
+        max_length=200,
+    ),
     keyword: str | None = Query(default=None, min_length=1, max_length=200),
-) -> dict[str, object]:
-    result = await service.list_discovery_records(
-        page=page,
-        page_size=page_size,
-        status=record_status,
-        source_id=source_id,
-        keyword=keyword,
-    )
+    first_discovered_from: datetime | None = Query(
+        default=None,
+        description=(
+            "按 first_discovered_at 过滤的包含下界；"
+            "RFC 3339 时间必须包含时区偏移。"
+        ),
+    ),
+    first_discovered_to: datetime | None = Query(
+        default=None,
+        description=(
+            "按 first_discovered_at 过滤的不包含上界；"
+            "必须晚于 first_discovered_from； RFC 3339 时间必须包含时区偏移。"
+        ),
+    ),
+) -> Any:
+    try:
+        result = await service.list_discovery_records(
+            page=page,
+            page_size=page_size,
+            status=record_status,
+            source_id=source_id,
+            discovery_run_id=discovery_run_id,
+            keyword=keyword,
+            first_discovered_from=first_discovered_from,
+            first_discovered_to=first_discovered_to,
+        )
+    except (
+        DiscoverySourceNotFoundError,
+        DiscoveryTimeRangeInvalidError,
+    ) as error:
+        return _list_error(error)
     data = DiscoveryRecordPage(
         items=[
             DiscoveryRecordRead.model_validate(item, from_attributes=True)
@@ -359,6 +413,43 @@ async def resolve_job_source_locator(
 def _accepted(result: DiscoveryRunAccepted) -> dict[str, object]:
     data = CrawlRunAccepted(run_id=result.run_id, status=result.status)
     return api_success(data.model_dump(mode="json"))
+
+
+def _crawl_run_read(run: Any) -> CrawlRunRead:
+    return CrawlRunRead(
+        run_id=run.run_id,
+        source_id=run.source_id,
+        endpoint_id=run.endpoint_id,
+        profile_id=run.profile_id,
+        run_type=run.run_type,
+        trigger_type=run.trigger_type,
+        status=run.status,
+        reason=run.reason,
+        pages_fetched=run.pages_fetched,
+        items_discovered=run.items_discovered,
+        known_items=run.known_items,
+        new_candidates=run.new_candidates,
+        new_jobs_created=run.new_jobs_created,
+        locator_updates=run.locator_updates,
+        failed_items=run.failed_items,
+        error_summary=run.error_summary,
+        stats=run.stats_json,
+        candidate_status_counts=run.candidate_status_counts,
+        candidate_processing_complete=run.candidate_processing_complete,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )
+
+
+def _list_error(error: Exception) -> JSONResponse:
+    if isinstance(error, DiscoverySourceNotFoundError):
+        return _not_found("DATA_SOURCE_NOT_FOUND", "数据源不存在")
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content=api_error("VALIDATION_ERROR", str(error)),
+    )
 
 
 def _source_error(error: Exception) -> JSONResponse:

@@ -243,6 +243,9 @@ class DiscoveryImportReviewOutcome:
 @dataclass(frozen=True, slots=True)
 class DiscoveryRecord:
     candidate_id: str
+    source_id: str
+    discovery_run_id: str
+    import_task_id: str | None
     job_id: str | None
     job_number: str | None
     job_title: str
@@ -539,7 +542,7 @@ class SourceDiscoveryRepository:
         )
         if run is None:
             return None
-        status_counts = {status.value: 0 for status in CandidateStatus}
+        status_counts = _empty_candidate_status_counts()
         rows = await self._session.execute(
             select(
                 JobCandidate.candidate_status,
@@ -550,30 +553,89 @@ class SourceDiscoveryRepository:
         )
         for candidate_status, count in rows:
             status_counts[str(candidate_status)] = int(count)
-        active_candidates = sum(
-            count
-            for candidate_status, count in status_counts.items()
-            if candidate_status
-            not in {
-                CandidateStatus.INGESTED.value,
-                CandidateStatus.KNOWN.value,
-                CandidateStatus.DISMISSED.value,
-                CandidateStatus.PERMANENT_FAILED.value,
-            }
-        )
-        processing_complete = (
-            run.status
-            in {
-                CrawlRunStatus.SUCCEEDED.value,
-                CrawlRunStatus.FAILED.value,
-                CrawlRunStatus.CANCELLED.value,
-            }
-            and active_candidates == 0
-        )
         return _run_record(
             run,
             candidate_status_counts=status_counts,
-            candidate_processing_complete=processing_complete,
+            candidate_processing_complete=_candidate_processing_complete(
+                run.status,
+                status_counts,
+            ),
+        )
+
+    async def list_runs(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        source_id: str | None,
+        status: str | None,
+        run_type: str | None,
+        trigger_type: str | None,
+        created_from: datetime | None,
+        created_to: datetime | None,
+    ) -> tuple[list[CrawlRunRecord], int]:
+        filters = []
+        if source_id is not None:
+            filters.append(CrawlRun.source_id == source_id)
+        if status is not None:
+            filters.append(CrawlRun.status == status)
+        if run_type is not None:
+            filters.append(CrawlRun.run_type == run_type)
+        if trigger_type is not None:
+            filters.append(CrawlRun.trigger_type == trigger_type)
+        if created_from is not None:
+            filters.append(CrawlRun.created_at >= created_from)
+        if created_to is not None:
+            filters.append(CrawlRun.created_at < created_to)
+
+        total = await self._session.scalar(
+            select(func.count()).select_from(CrawlRun).where(*filters)
+        )
+        runs = list(
+            (
+                await self._session.scalars(
+                    select(CrawlRun)
+                    .where(*filters)
+                    .order_by(CrawlRun.created_at.desc(), CrawlRun.run_id.desc())
+                    .offset((page - 1) * page_size)
+                    .limit(page_size)
+                )
+            ).all()
+        )
+        if not runs:
+            return [], int(total or 0)
+
+        status_counts_by_run = {
+            run.run_id: _empty_candidate_status_counts() for run in runs
+        }
+        rows = await self._session.execute(
+            select(
+                JobCandidate.crawl_run_id,
+                JobCandidate.candidate_status,
+                func.count(JobCandidate.candidate_id),
+            )
+            .where(JobCandidate.crawl_run_id.in_(tuple(status_counts_by_run)))
+            .group_by(
+                JobCandidate.crawl_run_id,
+                JobCandidate.candidate_status,
+            )
+        )
+        for run_id, candidate_status, count in rows:
+            status_counts_by_run[str(run_id)][str(candidate_status)] = int(count)
+
+        return (
+            [
+                _run_record(
+                    run,
+                    candidate_status_counts=status_counts_by_run[run.run_id],
+                    candidate_processing_complete=_candidate_processing_complete(
+                        run.status,
+                        status_counts_by_run[run.run_id],
+                    ),
+                )
+                for run in runs
+            ],
+            int(total or 0),
         )
 
     async def list_discovery_runs(
@@ -583,7 +645,11 @@ class SourceDiscoveryRepository:
         page_size: int,
         status: str | None,
         source_id: str | None,
+        run_type: str | None,
+        trigger_type: str | None,
         keyword: str | None,
+        created_from: datetime | None,
+        created_to: datetime | None,
     ) -> tuple[list[DiscoveryRunRecord], int]:
         """List one business record for each actual岗位发现运行.
 
@@ -600,6 +666,10 @@ class SourceDiscoveryRepository:
             filters.append(CrawlRun.status == status)
         if source_id is not None:
             filters.append(CrawlRun.source_id == source_id)
+        if run_type is not None:
+            filters.append(CrawlRun.run_type == run_type)
+        if trigger_type is not None:
+            filters.append(CrawlRun.trigger_type == trigger_type)
         if keyword is not None:
             pattern = f"%{keyword}%"
             filters.append(
@@ -608,6 +678,10 @@ class SourceDiscoveryRepository:
                     CrawlRun.reason.ilike(pattern),
                 )
             )
+        if created_from is not None:
+            filters.append(CrawlRun.created_at >= created_from)
+        if created_to is not None:
+            filters.append(CrawlRun.created_at < created_to)
 
         count_statement = (
             select(func.count())
@@ -677,7 +751,10 @@ class SourceDiscoveryRepository:
         page_size: int,
         status: str | None,
         source_id: str | None,
+        discovery_run_id: str | None,
         keyword: str | None,
+        first_discovered_from: datetime | None,
+        first_discovered_to: datetime | None,
     ) -> tuple[list[DiscoveryRecord], int]:
         """List unique jobs found by source discovery without exposing locator IDs."""
         filters = []
@@ -685,6 +762,8 @@ class SourceDiscoveryRepository:
             filters.append(JobCandidate.candidate_status == status)
         if source_id is not None:
             filters.append(JobCandidate.source_id == source_id)
+        if discovery_run_id is not None:
+            filters.append(JobCandidate.crawl_run_id == discovery_run_id)
         if keyword is not None:
             pattern = f"%{keyword}%"
             filters.append(
@@ -695,6 +774,12 @@ class SourceDiscoveryRepository:
                     Job.job_number.ilike(pattern),
                 )
             )
+        if first_discovered_from is not None:
+            filters.append(
+                JobCandidate.first_discovered_at >= first_discovered_from
+            )
+        if first_discovered_to is not None:
+            filters.append(JobCandidate.first_discovered_at < first_discovered_to)
 
         def joined(statement):
             return (
@@ -721,6 +806,9 @@ class SourceDiscoveryRepository:
                 joined(
                     select(
                         JobCandidate.candidate_id,
+                        JobCandidate.source_id,
+                        JobCandidate.crawl_run_id.label("discovery_run_id"),
+                        JobCandidate.import_task_id,
                         Job.job_id,
                         Job.job_number,
                         func.coalesce(
@@ -750,6 +838,9 @@ class SourceDiscoveryRepository:
             [
                 DiscoveryRecord(
                     candidate_id=row.candidate_id,
+                    source_id=row.source_id,
+                    discovery_run_id=row.discovery_run_id,
+                    import_task_id=row.import_task_id,
                     job_id=row.job_id,
                     job_number=row.job_number,
                     job_title=row.job_title,
@@ -2284,6 +2375,36 @@ def _endpoint_record(item: DataSourceEndpoint) -> EndpointRecord:
         priority=item.priority,
         enabled=item.enabled,
         endpoint_status=item.endpoint_status,
+    )
+
+
+def _empty_candidate_status_counts() -> dict[str, int]:
+    return {status.value: 0 for status in CandidateStatus}
+
+
+def _candidate_processing_complete(
+    run_status: str,
+    status_counts: dict[str, int],
+) -> bool:
+    active_candidates = sum(
+        count
+        for candidate_status, count in status_counts.items()
+        if candidate_status
+        not in {
+            CandidateStatus.INGESTED.value,
+            CandidateStatus.KNOWN.value,
+            CandidateStatus.DISMISSED.value,
+            CandidateStatus.PERMANENT_FAILED.value,
+        }
+    )
+    return (
+        run_status
+        in {
+            CrawlRunStatus.SUCCEEDED.value,
+            CrawlRunStatus.FAILED.value,
+            CrawlRunStatus.CANCELLED.value,
+        }
+        and active_candidates == 0
     )
 
 

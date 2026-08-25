@@ -1,0 +1,28 @@
+{
+  "success": true,
+  "data": {
+    "learning_path_id": "lp_contract_example",
+    "baseline_match_id": "match_contract_example",
+    "baseline_score": 0,
+    "completion_rate": 0,
+    "completed_steps": 0,
+    "total_steps": 0,
+    "steps": [],
+    "score_timeline": [
+      {
+        "match_id": "match_contract_example",
+        "score": 0,
+        "score_kind": "actual",
+        "observed_at": "2026-08-25T00:00:00Z"
+      }
+    ],
+    "simulated_score": null,
+    "simulated_score_status": "unavailable",
+    "updated_at": null
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_contract_learning_progress_empty",
+    "timestamp": "2026-08-25T00:00:00Z"
+  }
+}
