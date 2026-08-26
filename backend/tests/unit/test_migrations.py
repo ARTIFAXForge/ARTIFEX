@@ -27,7 +27,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260826_0073"]
+    assert script.get_heads() == ["20260826_0074"]
+    assert script.get_revision("20260826_0074").down_revision == "20260826_0073"
     assert script.get_revision("20260826_0073").down_revision == "20260825_0072"
     assert script.get_revision("20260825_0072").down_revision == "20260825_0071"
     assert script.get_revision("20260825_0071").down_revision == "20260825_0070"

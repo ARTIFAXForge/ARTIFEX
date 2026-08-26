@@ -130,6 +130,12 @@ class JobQualityEvaluation(WorkspaceScoped, Base):
             "workspace_id",
             "extraction_id",
         ),
+        Index(
+            "ix_job_quality_evaluations_valid_until",
+            "workspace_id",
+            "valid_until",
+            "created_at",
+        ),
     )
 
     evaluation_id: Mapped[str] = mapped_column(String, primary_key=True)

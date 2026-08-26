@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Computed, DateTime, ForeignKey, Index, Integer, JSON, Numeric, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -99,10 +99,26 @@ class KnowledgeVersion(WorkspaceScoped, Base):
         UniqueConstraint("workspace_id", "document_id", "version_no", name="uq_dynamic_knowledge_versions_document_version"),
         CheckConstraint("quality_score >= 0 AND quality_score <= 1", name="ck_dynamic_knowledge_versions_quality_score"),
         CheckConstraint("status IN ('active', 'superseded', 'review', 'deleted', 'failed')", name="ck_dynamic_knowledge_versions_status"),
+        Index(
+            "ix_dynamic_knowledge_versions_document_id",
+            "workspace_id",
+            "document_id",
+        ),
+        Index(
+            "uq_dynamic_knowledge_versions_one_active",
+            "workspace_id",
+            "document_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
     )
 
     version_id: Mapped[str] = mapped_column(String(120), primary_key=True, default=lambda: f"kver_{uuid4().hex}")
-    document_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    document_id: Mapped[str] = mapped_column(
+        String(120),
+        ForeignKey("dynamic_knowledge_documents.document_id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     version_no: Mapped[int] = mapped_column(Integer, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     quality_score: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
@@ -147,13 +163,28 @@ class KnowledgeRelation(WorkspaceScoped, Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "source_entity_id", "target_entity_id", "relation_type", "version_id", name="uq_dynamic_knowledge_relations_version_edge"),
         CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_dynamic_knowledge_relations_confidence"),
+        Index(
+            "ix_dynamic_knowledge_relations_source_entity",
+            "workspace_id",
+            "source_entity_id",
+        ),
+        Index(
+            "ix_dynamic_knowledge_relations_target_entity",
+            "workspace_id",
+            "target_entity_id",
+        ),
+        Index(
+            "ix_dynamic_knowledge_relations_version",
+            "workspace_id",
+            "version_id",
+        ),
     )
 
     relation_id: Mapped[str] = mapped_column(String(120), primary_key=True, default=lambda: f"krel_{uuid4().hex}")
-    source_entity_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_entities.entity_id", ondelete="RESTRICT"), nullable=False, index=True)
-    target_entity_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_entities.entity_id", ondelete="RESTRICT"), nullable=False, index=True)
+    source_entity_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_entities.entity_id", ondelete="RESTRICT"), nullable=False)
+    target_entity_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_entities.entity_id", ondelete="RESTRICT"), nullable=False)
     relation_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    version_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_versions.version_id", ondelete="RESTRICT"), nullable=False, index=True)
+    version_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_versions.version_id", ondelete="RESTRICT"), nullable=False)
     confidence: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
     evidence_text: Mapped[str] = mapped_column(Text, nullable=False)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -169,12 +200,32 @@ class EntityEvidence(WorkspaceScoped, Base):
             "(entity_id IS NULL AND relation_id IS NOT NULL)",
             name="ck_dynamic_knowledge_evidence_one_subject",
         ),
+        Index(
+            "ix_dynamic_knowledge_entity_evidence_entity",
+            "workspace_id",
+            "entity_id",
+        ),
+        Index(
+            "ix_dynamic_knowledge_entity_evidence_relation",
+            "workspace_id",
+            "relation_id",
+        ),
+        Index(
+            "ix_dynamic_knowledge_entity_evidence_version",
+            "workspace_id",
+            "version_id",
+        ),
+        Index(
+            "ix_dynamic_knowledge_entity_evidence_search_vector",
+            "search_vector",
+            postgresql_using="gin",
+        ),
     )
 
     evidence_id: Mapped[str] = mapped_column(String(120), primary_key=True, default=lambda: f"kev_{uuid4().hex}")
-    entity_id: Mapped[str | None] = mapped_column(String(120), ForeignKey("dynamic_knowledge_entities.entity_id", ondelete="RESTRICT"), index=True)
-    relation_id: Mapped[str | None] = mapped_column(String(120), ForeignKey("dynamic_knowledge_relations.relation_id", ondelete="RESTRICT"), index=True)
-    version_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_versions.version_id", ondelete="RESTRICT"), nullable=False, index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(120), ForeignKey("dynamic_knowledge_entities.entity_id", ondelete="RESTRICT"))
+    relation_id: Mapped[str | None] = mapped_column(String(120), ForeignKey("dynamic_knowledge_relations.relation_id", ondelete="RESTRICT"))
+    version_id: Mapped[str] = mapped_column(String(120), ForeignKey("dynamic_knowledge_versions.version_id", ondelete="RESTRICT"), nullable=False)
     evidence_text: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -189,7 +240,11 @@ class EntityEvidence(WorkspaceScoped, Base):
     )
     search_vector: Mapped[str] = mapped_column(
         TSVECTOR,
-        Computed("to_tsvector('simple', search_text)", persisted=True),
+        Computed(
+            "to_tsvector('simple', coalesce(evidence_text, '') || ' ' || "
+            "coalesce(source_url, ''))",
+            persisted=True,
+        ),
         nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

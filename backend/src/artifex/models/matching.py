@@ -256,6 +256,11 @@ class RecommendationItem(WorkspaceScoped, Base):
             name="ck_recommendation_items_score",
         ),
         Index("ix_recommendation_items_match", "match_id"),
+        Index(
+            "ix_recommendation_items_recommendation",
+            "recommendation_id",
+            "sort_order",
+        ),
     )
 
     recommendation_item_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -347,6 +352,7 @@ class LearningPathStep(WorkspaceScoped, Base):
             name="ck_learning_path_steps_weeks",
         ),
         Index("ix_learning_path_steps_path", "learning_path_id", "step_order"),
+        Index("ix_learning_path_steps_match", "match_id"),
     )
 
     learning_path_step_id: Mapped[str] = mapped_column(String(64), primary_key=True)
