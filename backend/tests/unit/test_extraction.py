@@ -48,7 +48,10 @@ from artifex.models.import_task import (
 )
 from artifex.models.skill import Skill
 from artifex.ontology.job_service import JobService
-from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.extractions import (
+    ExtractionRepository,
+    GraphProjectionStateClaim,
+)
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
     ClaimedImportWorkItem,
@@ -2734,6 +2737,37 @@ def test_repository_requeues_expired_processing_items() -> None:
     assert item.task_id in params
     assert "processing" in params
     assert now in params
+
+
+def test_repository_renews_graph_projection_claims_in_one_update() -> None:
+    claims = tuple(
+        GraphProjectionStateClaim(
+            state_id=f"graph_state_{index}",
+            workspace_id="ws_default",
+            resource_type="job",
+            resource_id=f"job_{index}",
+            desired_revision_no=1,
+            desired_revision_id=f"revision_{index}",
+            worker_id="graph-worker-1",
+            attempt_count=index + 1,
+            retry_count=0,
+            reclaimed=False,
+        )
+        for index in range(2)
+    )
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(rowcount=2))
+    session.flush = AsyncMock()
+
+    renewed = asyncio.run(
+        ExtractionRepository(session).renew_graph_projection_claims(
+            claims,
+            locked_until=datetime(2026, 7, 19, 2, tzinfo=UTC),
+        )
+    )
+
+    assert renewed == 2
+    session.execute.assert_awaited_once()
 
 
 def test_repository_claims_expired_item_with_short_lease_and_skip_locked() -> None:

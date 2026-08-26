@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, literal, or_, select, update
+from sqlalchemy import case, func, literal, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.extraction import (
@@ -175,7 +175,10 @@ class ExtractionRepository:
     async def get_current_revision(self, job_id: str) -> ExtractionRevision | None:
         return await self._session.scalar(
             select(ExtractionRevision)
-            .join(Job, Job.current_extraction_revision_id == ExtractionRevision.revision_id)
+            .join(
+                Job,
+                Job.current_extraction_revision_id == ExtractionRevision.revision_id,
+            )
             .where(Job.job_id == job_id)
         )
 
@@ -382,8 +385,7 @@ class ExtractionRepository:
             target_synced_revision_no,
         )
         newer_revision_pending = (
-            GraphProjectionState.desired_revision_no
-            > effective_synced_revision_no
+            GraphProjectionState.desired_revision_no > effective_synced_revision_no
         )
         result = await self._session.execute(
             update(GraphProjectionState)
@@ -418,20 +420,24 @@ class ExtractionRepository:
         *,
         locked_until: datetime,
     ) -> int:
-        renewed = 0
-        for claim in claims:
-            result = await self._session.execute(
-                update(GraphProjectionState)
-                .where(
-                    GraphProjectionState.state_id == claim.state_id,
-                    GraphProjectionState.locked_by == claim.worker_id,
-                    GraphProjectionState.attempt_count == claim.attempt_count,
-                )
-                .values(locked_until=locked_until)
+        if not claims:
+            return 0
+        ownership = tuple(
+            (claim.state_id, claim.worker_id, claim.attempt_count) for claim in claims
+        )
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(
+                tuple_(
+                    GraphProjectionState.state_id,
+                    GraphProjectionState.locked_by,
+                    GraphProjectionState.attempt_count,
+                ).in_(ownership)
             )
-            renewed += result.rowcount
+            .values(locked_until=locked_until)
+        )
         await self._session.flush()
-        return renewed
+        return int(result.rowcount or 0)
 
     async def mark_graph_projection_failure(
         self,
