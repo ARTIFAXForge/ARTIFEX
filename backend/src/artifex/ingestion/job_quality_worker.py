@@ -13,7 +13,7 @@ from typing import Any, Mapping
 from uuid import uuid4
 
 from loguru import logger
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
@@ -495,43 +495,101 @@ class JobQualityScoringWorker:
             sources: list[_SourceSnapshot] = []
             revision_payload = dict(revision.payload)
             payload_evidence_ids = _payload_evidence_ids(revision_payload)
-            for raw, cleaned, data_source in rows:
-                base_run_row = await session.scalar(
-                    select(ExtractionRun)
+            raw_ids = tuple(raw.raw_posting_id for raw, _, _ in rows)
+            base_runs_by_raw_id: dict[str, ExtractionRun] = {}
+            evidences_by_raw_id: dict[str, list[Evidence]] = {}
+            if raw_ids:
+                ranked_runs = (
+                    select(
+                        ExtractionRun.extraction_id.label("extraction_id"),
+                        func.row_number()
+                        .over(
+                            partition_by=ExtractionRun.raw_posting_id,
+                            order_by=(
+                                ExtractionRun.created_at.desc(),
+                                ExtractionRun.extraction_id.desc(),
+                            ),
+                        )
+                        .label("run_rank"),
+                    )
                     .where(
-                        ExtractionRun.raw_posting_id == raw.raw_posting_id,
+                        ExtractionRun.raw_posting_id.in_(raw_ids),
                         ExtractionRun.status == ExtractionStatus.SUCCEEDED.value,
                         (ExtractionRun.job_version_id.is_(None))
                         | (ExtractionRun.job_version_id != job_version_id),
                     )
-                    .order_by(ExtractionRun.created_at.desc())
-                    .limit(1)
+                    .subquery()
                 )
-                evidence_statement = select(Evidence).where(
-                    Evidence.raw_posting_id == raw.raw_posting_id
+                base_run_rows = tuple(
+                    (
+                        await session.scalars(
+                            select(ExtractionRun)
+                            .join(
+                                ranked_runs,
+                                ranked_runs.c.extraction_id
+                                == ExtractionRun.extraction_id,
+                            )
+                            .where(ranked_runs.c.run_rank == 1)
+                        )
+                    ).all()
                 )
+                base_runs_by_raw_id = {
+                    run.raw_posting_id: run for run in base_run_rows
+                }
+                base_raw_ids = tuple(base_runs_by_raw_id)
+                missing_base_raw_ids = tuple(
+                    raw_id for raw_id in raw_ids if raw_id not in base_runs_by_raw_id
+                )
+                evidence_filters = []
+                if base_raw_ids:
+                    evidence_filters.append(
+                        and_(
+                            Evidence.raw_posting_id.in_(base_raw_ids),
+                            Evidence.extraction_id.in_(
+                                tuple(
+                                    base_runs_by_raw_id[raw_id].extraction_id
+                                    for raw_id in base_raw_ids
+                                )
+                            ),
+                        )
+                    )
+                if missing_base_raw_ids:
+                    missing_filter = Evidence.raw_posting_id.in_(
+                        missing_base_raw_ids
+                    )
+                    if payload_evidence_ids:
+                        missing_filter = and_(
+                            missing_filter,
+                            Evidence.evidence_id.in_(payload_evidence_ids),
+                        )
+                    evidence_filters.append(missing_filter)
+                if evidence_filters:
+                    evidence_rows = tuple(
+                        (
+                            await session.scalars(
+                                select(Evidence)
+                                .where(or_(*evidence_filters))
+                                .order_by(
+                                    Evidence.raw_posting_id.asc(),
+                                    Evidence.source_order.asc(),
+                                    Evidence.evidence_id.asc(),
+                                )
+                            )
+                        ).all()
+                    )
+                    for evidence in evidence_rows:
+                        evidences_by_raw_id.setdefault(
+                            evidence.raw_posting_id,
+                            [],
+                        ).append(evidence)
+            for raw, cleaned, data_source in rows:
+                base_run_row = base_runs_by_raw_id.get(raw.raw_posting_id)
                 base_run = (
                     _base_run_snapshot(base_run_row)
                     if base_run_row is not None
                     else None
                 )
-                if base_run is not None:
-                    evidence_statement = evidence_statement.where(
-                        Evidence.extraction_id == base_run.extraction_id
-                    )
-                elif payload_evidence_ids:
-                    evidence_statement = evidence_statement.where(
-                        Evidence.evidence_id.in_(payload_evidence_ids)
-                    )
-                evidence_rows = list(
-                    (
-                        await session.scalars(
-                            evidence_statement.order_by(
-                                Evidence.source_order.asc(), Evidence.evidence_id.asc()
-                            )
-                        )
-                    ).all()
-                )
+                evidence_rows = evidences_by_raw_id.get(raw.raw_posting_id, [])
                 sources.append(
                     _SourceSnapshot(
                         raw_posting_id=raw.raw_posting_id,

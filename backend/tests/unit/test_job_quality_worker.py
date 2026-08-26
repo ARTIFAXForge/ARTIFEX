@@ -367,6 +367,145 @@ def test_published_revision_payload_becomes_scorable_extraction() -> None:
     assert [skill.name for skill in outcome.result.skills] == ["Python"]
 
 
+def test_event_snapshot_batches_base_runs_and_evidences_for_all_sources() -> None:
+    now = datetime.now(UTC)
+    revision = SimpleNamespace(payload={"definition": {"text": "平台建设"}})
+    version = SimpleNamespace(job_version_id="jobv_001")
+
+    def raw(index: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            raw_posting_id=f"raw_{index}",
+            source_id=f"source_{index}",
+            external_id=f"external_{index}",
+            title=f"平台工程师 {index}",
+            company="示例科技",
+            location="上海",
+            raw_text="负责平台建设",
+            source_url=f"https://example.com/jobs/{index}",
+            content_hash=f"{index:064x}",
+            published_at=now,
+            collected_at=now,
+        )
+
+    def cleaned(index: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            cleaned_posting_id=f"cleaned_{index}",
+            content_hash=f"{index + 10:064x}",
+            canonical_raw_posting_id=None,
+            dedup_status="canonical",
+            cleaning_result={"segments": []},
+        )
+
+    def base_run(index: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            raw_posting_id=f"raw_{index}",
+            extraction_id=f"ext_{index}",
+            model_name="extractor-model",
+            prompt_version="prompt/1",
+            parsed_result={},
+            raw_response={},
+            input_tokens=1,
+            output_tokens=1,
+            latency_ms=1,
+        )
+
+    def evidence(index: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            raw_posting_id=f"raw_{index}",
+            extraction_id=f"ext_{index}",
+            evidence_id=f"evidence_{index}",
+            segment_id=f"segment_{index}",
+            start_offset=0,
+            end_offset=4,
+            text_span="平台",
+            source_text="平台",
+            source_order=0,
+            confidence=0.9,
+            extractor_version="extractor/1",
+        )
+
+    class FakeResult:
+        def __init__(self, values: list[object]) -> None:
+            self._values = values
+
+        def all(self) -> list[object]:
+            return self._values
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.info: dict[str, object] = {}
+            self.scalar_calls = 0
+            self.scalars_calls = 0
+            self.base_scalar_calls = 0
+            self.evidence_scalars_calls = 0
+            self.batch_base_loaded = False
+
+        async def __aenter__(self) -> "FakeSession":
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def scalar(self, statement: object) -> object:
+            self.scalar_calls += 1
+            sql = str(statement)
+            if "extraction_revisions" in sql:
+                return revision
+            if "job_versions" in sql:
+                return version
+            if "extraction_runs" in sql:
+                self.base_scalar_calls += 1
+                return base_run(self.base_scalar_calls)
+            raise AssertionError(sql)
+
+        async def execute(self, _statement: object) -> FakeResult:
+            return FakeResult(
+                [
+                    (raw(1), cleaned(1), SimpleNamespace(name="源 1", source_type="job_board")),
+                    (raw(2), cleaned(2), SimpleNamespace(name="源 2", source_type="job_board")),
+                ]
+            )
+
+        async def scalars(self, statement: object) -> FakeResult:
+            self.scalars_calls += 1
+            sql = str(statement)
+            if "extraction_runs" in sql:
+                self.batch_base_loaded = True
+                return FakeResult([base_run(1), base_run(2)])
+            if "evidences" in sql:
+                if self.batch_base_loaded:
+                    return FakeResult([evidence(1), evidence(2)])
+                self.evidence_scalars_calls += 1
+                return FakeResult([evidence(self.evidence_scalars_calls)])
+            raise AssertionError(sql)
+
+        async def rollback(self) -> None:
+            return None
+
+    session = FakeSession()
+    worker = _worker(session)
+
+    _, sources = asyncio.run(
+        worker._load_event_snapshot(
+            workspace_id="ws_001",
+            job_id="job_001",
+            job_version_id="jobv_001",
+            revision_id="rev_001",
+        )
+    )
+
+    assert [source.base_run.extraction_id for source in sources if source.base_run] == [
+        "ext_1",
+        "ext_2",
+    ]
+    assert [[item.evidence_id for item in source.evidences] for source in sources] == [
+        ["evidence_1"],
+        ["evidence_2"],
+    ]
+    assert session.scalar_calls == 2
+    assert session.scalars_calls == 2
+
+
 def test_persist_score_flushes_extraction_run_before_evidence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
