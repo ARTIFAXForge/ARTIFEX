@@ -223,6 +223,11 @@ async def create_evaluation_run(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=api_error("UNKNOWN_EVALUATION_METRIC", str(exc)),
         )
+    except InvalidEvaluationContentError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_EVALUATION_CONTENT", str(exc)),
+        )
     except (
         EvaluationDatasetArchivedError,
         EvaluationTypeMismatchError,

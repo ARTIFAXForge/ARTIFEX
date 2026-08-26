@@ -3,10 +3,16 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.evaluation.input_limits import (
+    MAX_EVALUATION_CASES,
+    MAX_EVALUATION_METRIC_NAME_CHARS,
+    MAX_EVALUATION_THRESHOLDS,
+    validate_evaluation_case_json,
+)
 from artifex.models.evaluation import (
     EvaluationDatasetStatus,
     EvaluationType,
@@ -25,6 +31,15 @@ class EvaluationCaseInput(StrictRequestModel):
     actual: dict[str, Any]
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @model_validator(mode="after")
+    def validate_json_workload(self) -> "EvaluationCaseInput":
+        validate_evaluation_case_json(
+            expected=self.expected,
+            actual=self.actual,
+            metadata=self.metadata,
+        )
+        return self
+
 
 class CreateEvaluationDatasetRequest(StrictRequestModel):
     dataset_name: NonEmptyString = Field(max_length=300)
@@ -32,7 +47,10 @@ class CreateEvaluationDatasetRequest(StrictRequestModel):
     dataset_version: NonEmptyString = Field(max_length=100)
     prediction_model_version: NonEmptyString = Field(max_length=200)
     description: str | None = Field(default=None, max_length=2000)
-    cases: list[EvaluationCaseInput] = Field(min_length=1, max_length=5000)
+    cases: list[EvaluationCaseInput] = Field(
+        min_length=1,
+        max_length=MAX_EVALUATION_CASES,
+    )
 
 
 class EvaluationDataset(_StrictResponseModel):
@@ -71,11 +89,22 @@ class EvaluationDatasetListResponse(BaseModel):
 
 
 class CreateEvaluationRunRequest(StrictRequestModel):
-    dataset_id: NonEmptyString
+    dataset_id: NonEmptyString = Field(max_length=64)
     evaluation_type: EvaluationType
     model_version: NonEmptyString = Field(max_length=200)
-    thresholds: dict[str, Annotated[float, Field(ge=0, le=1)]] = Field(
-        default_factory=dict
+    thresholds: dict[
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=MAX_EVALUATION_METRIC_NAME_CHARS,
+            ),
+        ],
+        Annotated[float, Field(ge=0, le=1)],
+    ] = Field(
+        default_factory=dict,
+        max_length=MAX_EVALUATION_THRESHOLDS,
     )
     notes: str | None = Field(default=None, max_length=2000)
 
