@@ -1,0 +1,12 @@
+"""Storage-aligned limits for occupation field mutations."""
+
+MAX_FIELD_CODE_CHARS = 64
+MAX_FIELD_DISPLAY_NAME_CHARS = 100
+MAX_FIELD_DESCRIPTION_CHARS = 4_000
+
+
+__all__ = [
+    "MAX_FIELD_CODE_CHARS",
+    "MAX_FIELD_DESCRIPTION_CHARS",
+    "MAX_FIELD_DISPLAY_NAME_CHARS",
+]

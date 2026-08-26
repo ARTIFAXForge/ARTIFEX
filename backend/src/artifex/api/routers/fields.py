@@ -30,6 +30,7 @@ from artifex.ontology.field_service import (
     OccupationFieldNotFoundError,
     OccupationFieldService,
     OccupationFieldTransitionError,
+    OccupationFieldValidationError,
     UpdateOccupationFieldCommand,
 )
 
@@ -120,6 +121,11 @@ async def create_occupation_field(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("FIELD_CODE_CONFLICT", "领域代码已存在"),
+        )
+    except OccupationFieldValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("FIELD_VALIDATION_FAILED", str(error)),
         )
     data = OccupationField.model_validate(result)
     return api_success(data.model_dump(mode="json"))
@@ -236,6 +242,11 @@ async def update_occupation_field(
         return _not_found()
     except OccupationFieldTransitionError as error:
         return _transition_conflict(error)
+    except OccupationFieldValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("FIELD_VALIDATION_FAILED", str(error)),
+        )
     data = OccupationField.model_validate(result)
     return api_success(data.model_dump(mode="json"))
 

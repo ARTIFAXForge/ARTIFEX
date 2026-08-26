@@ -5,6 +5,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import ReviewStatus
+from artifex.ontology.field_limits import (
+    MAX_FIELD_CODE_CHARS,
+    MAX_FIELD_DESCRIPTION_CHARS,
+    MAX_FIELD_DISPLAY_NAME_CHARS,
+)
 
 
 FieldCode = Annotated[
@@ -12,17 +17,25 @@ FieldCode = Annotated[
     StringConstraints(
         strip_whitespace=True,
         min_length=1,
-        max_length=64,
+        max_length=MAX_FIELD_CODE_CHARS,
         pattern=r"^[a-z][a-z0-9_]*$",
     ),
 ]
 DisplayName = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_FIELD_DISPLAY_NAME_CHARS,
+    ),
 ]
 Description = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_FIELD_DESCRIPTION_CHARS,
+    ),
 ]
 
 
