@@ -77,7 +77,7 @@ from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
 )
-from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_comprehensive_quality import (
@@ -618,7 +618,9 @@ class ImportWorker:
                     task_id,
                     job_id,
                     self._worker_id,
-                    claimed_item.attempt_count if claimed_item is not None else "unknown",
+                    claimed_item.attempt_count
+                    if claimed_item is not None
+                    else "unknown",
                 )
                 return
             if claimed_item is not None:
@@ -1167,14 +1169,20 @@ class ImportWorker:
                 ),
                 key=lambda item: item[0],
             )
+            skills_by_normalized_name = await job_skill_repository.ensure_skills(
+                tuple(
+                    SkillProposal(
+                        proposed_skill_id=_stable_id("skill", normalized_skill_name),
+                        name=extracted_skill.name,
+                        normalized_name=normalized_skill_name,
+                        category=str(extracted_skill.category),
+                    )
+                    for normalized_skill_name, extracted_skill in normalized_skills
+                )
+            )
             skill_id_by_normalized_name: dict[str, str] = {}
             for normalized_skill_name, extracted_skill in normalized_skills:
-                skill = await job_skill_repository.ensure_skill(
-                    proposed_skill_id=_stable_id("skill", normalized_skill_name),
-                    name=extracted_skill.name,
-                    normalized_name=normalized_skill_name,
-                    category=str(extracted_skill.category),
-                )
+                skill = skills_by_normalized_name[normalized_skill_name]
                 skill_id_by_normalized_name[normalized_skill_name] = skill.skill_id
                 relation_id = _stable_id(
                     "jobvs",

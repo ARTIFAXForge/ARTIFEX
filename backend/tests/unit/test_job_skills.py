@@ -9,7 +9,7 @@ from artifex.models import Base
 from artifex.models.job import Job
 from artifex.models.skill import Skill
 from artifex.ontology.job_service import JobService
-from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.jobs import JobRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
@@ -90,9 +90,7 @@ def test_repository_creates_first_extracted_job_version() -> None:
     session.flush.assert_awaited_once_with()
     assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
     assert "job-id:" in str(session.execute.await_args.args[0])
-    assert session.execute.await_args.args[1] == {
-        "job_id": f"ws_default:{job.job_id}"
-    }
+    assert session.execute.await_args.args[1] == {"job_id": f"ws_default:{job.job_id}"}
     lock_query = session.scalar.await_args.args[0]
     assert lock_query._for_update_arg is not None
     assert job.job_id in lock_query.compile().params.values()
@@ -185,7 +183,9 @@ def test_repository_reuses_skill_by_normalized_name_without_inserting() -> None:
     set_workspace_scope(session, "ws_default")
     skill = make_skill()
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=skill)
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[skill]))
+    )
 
     result = asyncio.run(
         JobSkillRepository(session).ensure_skill(
@@ -206,8 +206,9 @@ def test_repository_resolves_existing_alias_before_inserting() -> None:
     session = MagicMock()
     set_workspace_scope(session, "ws_default")
     skill = make_skill()
-    session.execute = AsyncMock()
-    session.scalar = AsyncMock(side_effect=[None, skill])
+    alias_result = MagicMock(all=MagicMock(return_value=[("py", skill)]))
+    session.execute = AsyncMock(side_effect=[MagicMock(), alias_result])
+    session.scalars = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
 
     result = asyncio.run(
         JobSkillRepository(session).ensure_skill(
@@ -220,15 +221,21 @@ def test_repository_resolves_existing_alias_before_inserting() -> None:
 
     assert result is skill
     assert skill.status == "published"
-    assert session.execute.await_count == 1
+    assert session.execute.await_count == 2
 
 
 def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
     session = MagicMock()
     set_workspace_scope(session, "ws_default")
     created = make_skill(skill_id="skill_proposed")
-    session.execute = AsyncMock()
-    session.scalar = AsyncMock(side_effect=[None, None, created])
+    alias_result = MagicMock(all=MagicMock(return_value=[]))
+    session.execute = AsyncMock(side_effect=[MagicMock(), alias_result, MagicMock()])
+    session.scalars = AsyncMock(
+        side_effect=[
+            MagicMock(all=MagicMock(return_value=[])),
+            MagicMock(all=MagicMock(return_value=[created])),
+        ]
+    )
 
     result = asyncio.run(
         JobSkillRepository(session).ensure_skill(
@@ -241,8 +248,8 @@ def test_repository_creates_skill_only_after_canonical_and_alias_miss() -> None:
 
     assert result is created
     assert created.status == "published"
-    assert session.execute.await_count == 2
-    insert_statement = session.execute.await_args_list[1].args[0]
+    assert session.execute.await_count == 3
+    insert_statement = session.execute.await_args_list[2].args[0]
     params = insert_statement.compile().params.values()
     assert "skill_proposed" in params
     assert "python" in params
@@ -258,7 +265,9 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
     )
     target = make_skill(skill_id="skill_target", status="approved")
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=archived)
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[archived]))
+    )
     session.get = AsyncMock(return_value=target)
 
     result = asyncio.run(
@@ -279,7 +288,9 @@ def test_repository_rejects_archived_skill_without_merge_target() -> None:
     set_workspace_scope(session, "ws_default")
     archived = make_skill(skill_id="skill_old", status="archived")
     session.execute = AsyncMock()
-    session.scalar = AsyncMock(return_value=archived)
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[archived]))
+    )
 
     with pytest.raises(ValueError, match="已归档"):
         asyncio.run(
@@ -290,6 +301,46 @@ def test_repository_rejects_archived_skill_without_merge_target() -> None:
                 category=archived.category,
             )
         )
+
+
+def test_repository_resolves_skill_batch_with_fixed_query_count() -> None:
+    session = MagicMock()
+    set_workspace_scope(session, "ws_default")
+    python = make_skill(status="published")
+    spark = Skill(
+        skill_id="skill_spark",
+        name="Apache Spark",
+        normalized_name="apache spark",
+        category="data_ai",
+        status="published",
+    )
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[python, spark]))
+    )
+
+    resolved = asyncio.run(
+        JobSkillRepository(session).ensure_skills(
+            (
+                SkillProposal(
+                    proposed_skill_id="skill_python_proposed",
+                    name="Python",
+                    normalized_name="python",
+                    category="software_development",
+                ),
+                SkillProposal(
+                    proposed_skill_id="skill_spark_proposed",
+                    name="Apache Spark",
+                    normalized_name="apache spark",
+                    category="data_ai",
+                ),
+            )
+        )
+    )
+
+    assert resolved == {"apache spark": spark, "python": python}
+    assert session.execute.await_count == 1
+    assert session.scalars.await_count == 1
 
 
 def test_job_skill_evidence_tables_are_registered_in_metadata() -> None:

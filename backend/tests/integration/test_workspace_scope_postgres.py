@@ -15,7 +15,9 @@ from artifex.core.settings import Settings
 from artifex.models.data_source import DataSource
 from artifex.models.identity import Organization, Workspace
 from artifex.models.resume import ResumeSkill
+from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres import create_postgres_engine
+from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.storage.postgres.workspace_scope import (
     WorkspaceScopeViolation,
@@ -87,7 +89,9 @@ def test_core_writes_and_auto_skill_stay_in_the_active_workspace() -> None:
                         "trust_level": "medium",
                     }
                     with pytest.raises(WorkspaceScopeViolation, match="Core INSERT"):
-                        await session.execute(postgres_insert(DataSource).values(**values))
+                        await session.execute(
+                            postgres_insert(DataSource).values(**values)
+                        )
                     with pytest.raises(WorkspaceScopeViolation, match="Core INSERT"):
                         await session.execute(
                             postgres_insert(DataSource).values(
@@ -132,6 +136,66 @@ def test_core_writes_and_auto_skill_stay_in_the_active_workspace() -> None:
                     )
                     assert stored_skill is not None
                     assert stored_skill.workspace_id == workspace_id
+
+                    direct_name = f"direct_{suffix}"
+                    alias_name = f"alias_{suffix}"
+                    alias_target_name = f"alias_target_{suffix}"
+                    direct_skill = Skill(
+                        skill_id=f"skill_direct_{suffix}",
+                        workspace_id=workspace_id,
+                        name="Direct Skill",
+                        normalized_name=direct_name,
+                        category="software_development",
+                        status="published",
+                    )
+                    alias_target = Skill(
+                        skill_id=f"skill_alias_target_{suffix}",
+                        workspace_id=workspace_id,
+                        name="Alias Target",
+                        normalized_name=alias_target_name,
+                        category="data_ai",
+                        status="published",
+                    )
+                    session.add_all((direct_skill, alias_target))
+                    await session.flush()
+                    session.add(
+                        SkillAlias(
+                            workspace_id=workspace_id,
+                            skill_id=alias_target.skill_id,
+                            alias="Alias Skill",
+                            normalized_alias=alias_name,
+                            source="integration_test",
+                        )
+                    )
+                    await session.flush()
+
+                    created_name = f"created_{suffix}"
+                    resolved = await JobSkillRepository(session).ensure_skills(
+                        (
+                            SkillProposal(
+                                proposed_skill_id=f"skill_unused_{suffix}",
+                                name="Direct Skill",
+                                normalized_name=direct_name,
+                                category="software_development",
+                            ),
+                            SkillProposal(
+                                proposed_skill_id=f"skill_alias_unused_{suffix}",
+                                name="Alias Skill",
+                                normalized_name=alias_name,
+                                category="data_ai",
+                            ),
+                            SkillProposal(
+                                proposed_skill_id=f"skill_created_{suffix}",
+                                name="Created Skill",
+                                normalized_name=created_name,
+                                category="domain_knowledge",
+                            ),
+                        )
+                    )
+                    assert resolved[direct_name].skill_id == direct_skill.skill_id
+                    assert resolved[alias_name].skill_id == alias_target.skill_id
+                    assert resolved[created_name].skill_id == f"skill_created_{suffix}"
+                    assert resolved[created_name].workspace_id == workspace_id
                 finally:
                     await session.close()
                     if transaction.is_active:

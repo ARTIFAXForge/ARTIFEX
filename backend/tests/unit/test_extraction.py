@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import replace
 import json
 from datetime import UTC, datetime, timedelta
@@ -59,7 +60,7 @@ from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
 )
-from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_comprehensive_quality import (
     JobComprehensiveQualityRepository,
@@ -1142,15 +1143,20 @@ def make_worker_components(
         )
     )
     job_skill_repository = MagicMock(spec=JobSkillRepository)
-    job_skill_repository.ensure_skill = AsyncMock(
-        return_value=Skill(
-            skill_id="skill_python",
-            name="Python",
-            normalized_name="python",
-            category="software_development",
-            status="published",
-        )
+    resolved_skill = Skill(
+        skill_id="skill_python",
+        name="Python",
+        normalized_name="python",
+        category="software_development",
+        status="published",
     )
+
+    async def ensure_skills(
+        proposals: Sequence[SkillProposal],
+    ) -> dict[str, Skill]:
+        return {proposal.normalized_name: resolved_skill for proposal in proposals}
+
+    job_skill_repository.ensure_skills = AsyncMock(side_effect=ensure_skills)
     job_skill_repository.attach_mock(AsyncMock(), "flush")
     field_repository = MagicMock(spec=OccupationFieldRepository)
     field_repository.list_published = AsyncMock(
@@ -1349,11 +1355,12 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     job_args = job_service.create_extracted_job_version.await_args.kwargs
     identity_value = f"{item.source_id}\x1f{item.external_id}".encode("utf-8")
     assert job_args["job_id"] == (f"job_{sha256(identity_value).hexdigest()[:32]}")
-    job_skill_repository.ensure_skill.assert_awaited_once()
-    skill_args = job_skill_repository.ensure_skill.await_args.kwargs
-    assert skill_args["name"] == "Python"
-    assert skill_args["normalized_name"] == "python"
-    assert skill_args["category"] == "software_development"
+    job_skill_repository.ensure_skills.assert_awaited_once()
+    skill_proposals = job_skill_repository.ensure_skills.await_args.args[0]
+    assert len(skill_proposals) == 1
+    assert skill_proposals[0].name == "Python"
+    assert skill_proposals[0].normalized_name == "python"
+    assert skill_proposals[0].category == "software_development"
     relations = job_skill_repository.add_job_version_skills.call_args.args[0]
     assert len(relations) == 1
     assert isinstance(relations[0], JobVersionSkill)
@@ -2220,7 +2227,8 @@ def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> N
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    assert job_skill_repository.ensure_skill.await_count == 2
+    job_skill_repository.ensure_skills.assert_awaited_once()
+    assert len(job_skill_repository.ensure_skills.await_args.args[0]) == 2
     relations = job_skill_repository.add_job_version_skills.call_args.args[0]
     assert len(relations) == 1
     assert relations[0].requirement_type == "required"
@@ -2273,9 +2281,10 @@ def test_import_worker_ensures_skills_in_normalized_name_order() -> None:
 
     assert asyncio.run(worker.run_once()) is True
 
+    job_skill_repository.ensure_skills.assert_awaited_once()
     assert [
-        call.kwargs["normalized_name"]
-        for call in job_skill_repository.ensure_skill.await_args_list
+        proposal.normalized_name
+        for proposal in job_skill_repository.ensure_skills.await_args.args[0]
     ] == ["apache spark", "microsoft excel", "zsh"]
 
 
