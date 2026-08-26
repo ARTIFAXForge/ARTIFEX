@@ -33,7 +33,7 @@
       "additionalProperties": false,
       "required": ["title", "field", "level", "definition", "responsibilities", "application_scenarios", "skills", "overall_confidence", "warnings"],
       "properties": {
-        "title": {"type": "string", "minLength": 1},
+        "title": {"type": "string", "minLength": 1, "maxLength": 300},
         "field": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
         "level": {"type": "string", "enum": ["intern", "junior", "intermediate", "senior", "expert"]},
         "definition": {"$ref": "#/$defs/text"},
@@ -71,7 +71,7 @@
       "required": ["skill_id", "name", "required", "weight", "confidence", "evidence_ids"],
       "properties": {
         "skill_id": {"type": "string", "minLength": 1},
-        "name": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1, "maxLength": 200},
         "required": {"type": "boolean"},
         "weight": {"$ref": "#/$defs/confidence"},
         "confidence": {"$ref": "#/$defs/confidence"},

@@ -8996,6 +8996,7 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 200
         required:
           type: boolean
         weight:
@@ -9033,6 +9034,7 @@ components:
         title:
           type: string
           minLength: 1
+          maxLength: 300
         field:
           $ref: "#/components/schemas/Field"
         level:

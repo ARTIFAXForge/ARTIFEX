@@ -11,6 +11,10 @@ from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import JobLevel
 from artifex.models.extraction import ExtractionRevisionSource
 from artifex.models.extraction import ExtractionStatus
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_TITLE_CHARS,
+)
 
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
@@ -29,7 +33,14 @@ class ExtractionSkill(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     skill_id: NonEmptyString
-    name: NonEmptyString
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_EXTRACTION_SKILL_NAME_CHARS,
+        ),
+    ]
     required: bool
     weight: Confidence
     confidence: Confidence
@@ -41,7 +52,14 @@ class ExtractionSkill(BaseModel):
 class ExtractionPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: NonEmptyString
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_EXTRACTION_TITLE_CHARS,
+        ),
+    ]
     field: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=64),

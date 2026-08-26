@@ -124,6 +124,31 @@ def test_normalization_is_canonical_and_digest_stable() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "candidate",
+    (
+        payload(title="x" * 301),
+        payload(
+            skills=[
+                {
+                    "skill_id": "skill_oversized",
+                    "name": "x" * 201,
+                    "required": True,
+                    "weight": 0.9,
+                    "confidence": 0.9,
+                    "evidence_ids": [],
+                }
+            ]
+        ),
+    ),
+)
+def test_normalization_rejects_values_that_cannot_be_projected(
+    candidate: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="too_long"):
+        normalize_payload(candidate)
+
+
 def test_normalization_deduplicates_skill_identity_and_merges_evidence() -> None:
     normalized = normalize_payload(
         payload(

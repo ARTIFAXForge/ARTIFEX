@@ -33,6 +33,10 @@ from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
     render_job_posting_extraction_prompt,
 )
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_TITLE_CHARS,
+)
 from artifex.models.enums import (
     JobLevel,
     RequirementType,
@@ -82,16 +86,12 @@ _TRAIT_QUALITY_TERMS = tuple(
         reverse=True,
     )
 )
-_TRAIT_QUALITY_PATTERN = "|".join(
-    re.escape(term) for term in _TRAIT_QUALITY_TERMS
-)
+_TRAIT_QUALITY_PATTERN = "|".join(re.escape(term) for term in _TRAIT_QUALITY_TERMS)
 _QUALIFIED_TRAIT_PREFIX = re.compile(
     rf"^(?:(?:具备|具有|拥有))?(?:{_TRAIT_QUALITY_PATTERN})的?(?P<base>.+)$"
 )
 _TRAIT_WRAPPER_PREFIX = re.compile(r"^(?:具备|具有|拥有)(?P<base>.+)$")
-_QUALIFIED_TRAIT_SUFFIX = re.compile(
-    rf"^(?P<base>.+?)(?:{_TRAIT_QUALITY_PATTERN})$"
-)
+_QUALIFIED_TRAIT_SUFFIX = re.compile(rf"^(?P<base>.+?)(?:{_TRAIT_QUALITY_PATTERN})$")
 _CANONICAL_SOFT_SKILL_NAMES = {
     "上进心": "进取心",
     "有上进心": "进取心",
@@ -130,7 +130,10 @@ class SupportedText(_StrictModel):
 
 
 class ExtractedSkill(_StrictModel):
-    name: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    name: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_EXTRACTION_SKILL_NAME_CHARS),
+    ]
     category: SkillCategory
     requirement_type: RequirementType
     weight: Confidence
@@ -238,7 +241,10 @@ def _canonicalize_extracted_skills(
 
 class JobExtractionResult(_StrictModel):
     schema_version: Literal["1.3.0"]
-    normalized_title: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    normalized_title: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_EXTRACTION_TITLE_CHARS),
+    ]
     normalized_title_confidence: Confidence
     normalized_title_evidence_segment_ids: Annotated[
         list[EvidenceSegmentId], Field(min_length=1)
