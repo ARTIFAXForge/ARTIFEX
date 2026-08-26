@@ -256,6 +256,20 @@ def test_request_rejects_overlapping_windows_and_duplicate_decisions() -> None:
             ),
             source_ids=[],
         )
+    with pytest.raises(ValidationError, match="不得超过 366 天"):
+        TimeWindow(start=date(2025, 1, 1), end=date(2026, 1, 2))
+    with pytest.raises(ValidationError, match="不得超过 1096 天"):
+        AnalyzeEvolutionRequest(
+            baseline_window=TimeWindow(
+                start=date(2022, 1, 1),
+                end=date(2022, 6, 1),
+            ),
+            current_window=TimeWindow(
+                start=date(2025, 1, 1),
+                end=date(2025, 6, 1),
+            ),
+            source_ids=[],
+        )
     with pytest.raises(ValidationError, match="同时通过和拒绝"):
         ApproveEvolutionRequest(
             reviewer="reviewer",

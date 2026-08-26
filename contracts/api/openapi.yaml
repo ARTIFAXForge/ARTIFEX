@@ -6740,6 +6740,7 @@ components:
     TimeWindow:
       type: object
       required: [start, end]
+      description: 闭区间，end 不得早于 start，单个窗口最多 366 天
       properties:
         start:
           type: string
@@ -9411,6 +9412,7 @@ components:
     AnalyzeEvolutionRequest:
       type: object
       additionalProperties: false
+      description: 两个窗口不得重叠，且从基准开始到当前结束最多 1096 天
       required: [baseline_window, current_window, source_ids]
       properties:
         baseline_window:

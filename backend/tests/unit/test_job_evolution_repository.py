@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
+
 from artifex.evolution.service_types import ExtractionCohort, WindowPosting
 from artifex.ontology import canonicalize_skill_concept_name
 from artifex.storage.postgres.evolution import (
@@ -13,12 +16,37 @@ from artifex.storage.postgres.evolution import (
     _select_common_cohort,
     _window_diagnostics,
 )
+from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.evolution.windowing import enrich_skill_aliases
 
 
 COHORT_A = ExtractionCohort("model-a", "p1", "s1", "n1")
 COHORT_B = ExtractionCohort("model-b", "p1", "s1", "n1")
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def test_role_capability_input_bounds_missing_publish_dates_by_collection_time() -> None:
+    repository = RoleCapabilityRepository(object())
+    eligible = repository._eligible_runs_subquery(
+        role_ids=("job_1",),
+        earliest=datetime(2025, 1, 1, tzinfo=UTC),
+        current_end=datetime(2026, 1, 1, tzinfo=UTC),
+        source_ids=None,
+        target_job_name="工程师",
+        target_field="it",
+        target_level="mid",
+        include_logical_leaf=False,
+    )
+
+    sql = str(
+        select(eligible).compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    assert "coalesce(raw_job_postings.published_at, raw_job_postings.collected_at)" in sql
+    assert "raw_job_postings.published_at IS NULL" not in sql
 
 
 def _posting(

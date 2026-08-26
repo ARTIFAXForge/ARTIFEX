@@ -12,7 +12,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 from loguru import logger
 
-from artifex.api.schemas.evolution import TimeWindow
+from artifex.api.schemas.evolution import MAX_EVOLUTION_SPAN_DAYS, TimeWindow
 from artifex.core.settings import Settings
 from artifex.evolution.capability_engine import analyze_role_capabilities
 from artifex.evolution.capability_schema import (
@@ -77,6 +77,12 @@ class JobEvolutionService:
         current_start, current_end = _datetime_window(current_window)
         if baseline_end >= current_start:
             raise ValueError("基准窗口必须早于且不得重叠当前窗口")
+        if (
+            current_window.end - baseline_window.start
+        ).days + 1 > MAX_EVOLUTION_SPAN_DAYS:
+            raise ValueError(
+                f"基准开始到当前结束不得超过 {MAX_EVOLUTION_SPAN_DAYS} 天"
+            )
 
         source = await self._repository.load_analysis_input(
             job_id=job_id,
