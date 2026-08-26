@@ -2471,6 +2471,20 @@ class SourceDiscoveryRepository:
             for binding_id, locator_type, fingerprint in existing_rows
         }
         created_count = len(set(values_by_key) - existing_keys)
+        await self._upsert_locator_values_batch(
+            values_by_key=values_by_key,
+            binding_by_id=binding_by_id,
+            now=now,
+        )
+        return created_count
+
+    async def _upsert_locator_values_batch(
+        self,
+        *,
+        values_by_key: dict[tuple[str, str, str], dict[str, Any]],
+        binding_by_id: dict[str, JobSourceBinding],
+        now: datetime,
+    ) -> dict[tuple[str, str, str], JobLocator]:
         insert = postgres_insert(JobLocator).values(list(values_by_key.values()))
         result = await self._session.scalars(
             insert.on_conflict_do_update(
@@ -2485,8 +2499,16 @@ class SourceDiscoveryRepository:
                 },
             ).returning(JobLocator)
         )
+        locator_by_key: dict[tuple[str, str, str], JobLocator] = {}
         detail_by_binding: dict[str, JobLocator] = {}
         for locator in result.all():
+            locator_by_key[
+                (
+                    locator.binding_id,
+                    locator.locator_type,
+                    locator.locator_fingerprint,
+                )
+            ] = locator
             if locator.locator_type != LocatorType.DETAIL_URL.value:
                 continue
             current = detail_by_binding.get(locator.binding_id)
@@ -2497,7 +2519,7 @@ class SourceDiscoveryRepository:
                 detail_by_binding[locator.binding_id] = locator
         for binding_id, locator in detail_by_binding.items():
             binding_by_id[binding_id].current_locator_id = locator.locator_id
-        return created_count
+        return locator_by_key
 
     async def _upsert_candidate_locators(
         self,
@@ -2532,78 +2554,35 @@ class SourceDiscoveryRepository:
             page_param=_optional_str(context.get("page_param")),
             cursor_param=_optional_str(context.get("cursor_param")),
         )
-        locator_ids: list[str] = []
+        values_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+        ordered_keys: list[tuple[str, str, str]] = []
         for locator_type, locator_json, priority in _locator_payloads(
             observation, endpoint_id=candidate.endpoint_id
         ):
-            locator = await self._upsert_locator(
-                workspace_id=candidate.workspace_id,
-                binding=binding,
-                locator_type=locator_type,
-                locator_json=locator_json,
-                priority=priority,
-                profile_id=_optional_str(context.get("profile_id")),
-                now=now,
-            )
-            locator_ids.append(locator.locator_id)
-            if locator_type == LocatorType.DETAIL_URL.value:
-                binding.current_locator_id = locator.locator_id
-        return locator_ids
-
-    async def _find_locator(
-        self,
-        *,
-        binding_id: str,
-        locator_type: str,
-        locator_json: dict[str, Any],
-    ) -> JobLocator | None:
-        fingerprint = _locator_fingerprint(locator_json)
-        return await self._session.scalar(
-            select(JobLocator).where(
-                JobLocator.binding_id == binding_id,
-                JobLocator.locator_type == locator_type,
-                JobLocator.locator_fingerprint == fingerprint,
-            )
+            fingerprint = _locator_fingerprint(locator_json)
+            key = (binding.binding_id, locator_type, fingerprint)
+            ordered_keys.append(key)
+            values_by_key[key] = {
+                "workspace_id": candidate.workspace_id,
+                "locator_id": f"locator_{uuid4().hex}",
+                "binding_id": binding.binding_id,
+                "locator_type": locator_type,
+                "locator_json": deepcopy(locator_json),
+                "locator_fingerprint": fingerprint,
+                "priority": priority,
+                "health_score": Decimal("1" if priority <= 20 else "0.7"),
+                "locator_status": LocatorStatus.HEALTHY.value,
+                "profile_id": _optional_str(context.get("profile_id")),
+                "last_success_at": now if priority <= 20 else None,
+                "consecutive_failures": 0,
+                "updated_at": now,
+            }
+        locator_by_key = await self._upsert_locator_values_batch(
+            values_by_key=values_by_key,
+            binding_by_id={binding.binding_id: binding},
+            now=now,
         )
-
-    async def _upsert_locator(
-        self,
-        *,
-        workspace_id: str,
-        binding: JobSourceBinding,
-        locator_type: str,
-        locator_json: dict[str, Any],
-        priority: int,
-        profile_id: str | None,
-        now: datetime,
-    ) -> JobLocator:
-        existing = await self._find_locator(
-            binding_id=binding.binding_id,
-            locator_type=locator_type,
-            locator_json=locator_json,
-        )
-        if existing is not None:
-            existing.priority = min(existing.priority, priority)
-            existing.profile_id = profile_id or existing.profile_id
-            existing.updated_at = now
-            return existing
-        locator = JobLocator(
-            workspace_id=workspace_id,
-            locator_id=f"locator_{uuid4().hex}",
-            binding_id=binding.binding_id,
-            locator_type=locator_type,
-            locator_json=deepcopy(locator_json),
-            locator_fingerprint=_locator_fingerprint(locator_json),
-            priority=priority,
-            health_score=Decimal("1" if priority <= 20 else "0.7"),
-            locator_status=LocatorStatus.HEALTHY.value,
-            profile_id=profile_id,
-            last_success_at=now if priority <= 20 else None,
-            consecutive_failures=0,
-        )
-        self._session.add(locator)
-        await self._session.flush()
-        return locator
+        return [locator_by_key[key].locator_id for key in ordered_keys]
 
     def _add_occurrence(
         self,

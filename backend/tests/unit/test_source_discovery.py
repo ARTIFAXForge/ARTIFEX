@@ -58,7 +58,12 @@ from artifex.models.import_task import (
     ImportTaskOrigin,
     TaskStatus,
 )
-from artifex.models.source_discovery import CandidateStatus, CrawlRunType
+from artifex.models.source_discovery import (
+    CandidateStatus,
+    CrawlRunType,
+    JobLocator,
+    LocatorType,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     BindingLocatorContext,
@@ -68,6 +73,7 @@ from artifex.storage.postgres.source_discovery import (
     LocatorRecord,
     SourceDiscoveryRepository,
     _fully_scanned_endpoint_ids,
+    _locator_fingerprint,
 )
 from artifex.websearch import (
     InvalidWebUrlError,
@@ -3478,6 +3484,75 @@ def test_initial_discovery_status_uses_listing_time_and_import_transaction(
     else:
         session.commit.assert_not_awaited()
         session.rollback.assert_awaited_once()
+
+
+def test_candidate_locators_are_upserted_in_one_batch() -> None:
+    session = MagicMock()
+    detail_url = "https://jobs.example.com/jobs/REQ-42"
+    listing_url = "https://jobs.example.com/openings?page=1"
+    detail_fingerprint = _locator_fingerprint(
+        {"url": detail_url, "normalized_url": detail_url}
+    )
+    listing_fingerprint = _locator_fingerprint(
+        {
+            "endpoint_id": "endpoint_1",
+            "listing_url": listing_url,
+            "filters": {},
+            "page_no": 1,
+            "cursor_token": None,
+            "item_index": 0,
+            "item_key": "source_1:external_id:REQ-42",
+            "page_param": None,
+            "cursor_param": None,
+        }
+    )
+    detail_locator = JobLocator(
+        locator_id="locator_detail",
+        binding_id="binding_1",
+        locator_type=LocatorType.DETAIL_URL.value,
+        locator_fingerprint=detail_fingerprint,
+        priority=10,
+    )
+    listing_locator = JobLocator(
+        locator_id="locator_listing",
+        binding_id="binding_1",
+        locator_type=LocatorType.LISTING_POSITION.value,
+        locator_fingerprint=listing_fingerprint,
+        priority=60,
+    )
+    session.scalars = AsyncMock(
+        return_value=MagicMock(
+            all=MagicMock(return_value=[listing_locator, detail_locator])
+        )
+    )
+    binding = SimpleNamespace(binding_id="binding_1", current_locator_id=None)
+    candidate = SimpleNamespace(
+        workspace_id="ws_1",
+        source_job_key="source_1:external_id:REQ-42",
+        identity_kind="external_id",
+        external_job_id="REQ-42",
+        observed_detail_url=detail_url,
+        observed_title="AI Engineer",
+        observed_location="Shanghai",
+        observed_date_posted=None,
+        endpoint_id="endpoint_1",
+        discovery_context_json={"listing_url": listing_url},
+    )
+
+    locator_ids = asyncio.run(
+        SourceDiscoveryRepository(session)._upsert_candidate_locators(
+            candidate=candidate,
+            binding=binding,
+            now=datetime.now(UTC),
+        )
+    )
+
+    assert locator_ids == ["locator_detail", "locator_listing"]
+    assert binding.current_locator_id == "locator_detail"
+    session.scalars.assert_awaited_once()
+    assert "ON CONFLICT" in str(session.scalars.await_args.args[0])
+    session.scalar.assert_not_called()
+    session.flush.assert_not_called()
 
 
 def test_candidate_browser_detail_waits_for_rendered_text() -> None:
