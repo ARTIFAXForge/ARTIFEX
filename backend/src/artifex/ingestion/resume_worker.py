@@ -45,6 +45,7 @@ from artifex.ontology.resume_skill import (
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.resumes import (
+    ResumeAutoSkillProposal,
     ResumeParseClaim,
     ResumeRepository,
     _owns_claim,
@@ -237,6 +238,20 @@ class ResumeWorker:
                 )
                 if not isinstance(canonical_skills, dict):
                     canonical_skills = {}
+                auto_skill_proposals = tuple(
+                    ResumeAutoSkillProposal(
+                        resume_skill_id=f"rskill_{uuid4().hex}",
+                        name=skill.name,
+                        normalized_name=normalize_resume_skill_name(skill.name),
+                        category=skill.category or "other",
+                    )
+                    for skill in outcome.result.skills
+                    if skill.resolution_status == "needs_review"
+                    and skill.resume_skill_id is None
+                )
+                auto_skills = await repository.get_or_create_auto_skills(
+                    auto_skill_proposals
+                )
                 rows: list[ResumeRunSkill] = []
                 for index, skill in enumerate(outcome.result.skills):
                     normalized = normalize_resume_skill_name(skill.name)
@@ -248,12 +263,7 @@ class ResumeWorker:
                     resolution_method = skill.resolution_method
                     if resolution_status == "needs_review":
                         if resume_skill_id is None:
-                            created = await repository.get_or_create_auto_skill(
-                                resume_skill_id=f"rskill_{uuid4().hex}",
-                                name=skill.name,
-                                normalized_name=normalized,
-                                category=skill.category or "other",
-                            )
+                            created = auto_skills[normalized]
                             resume_skill_id = created.resume_skill_id
                             resolution_method = "auto_created"
                         resolution_status = "resolved"

@@ -71,10 +71,12 @@ from artifex.ontology.resume_skill_service import (
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import (
     _owns_claim,
+    ResumeAutoSkillProposal,
     ResumeParseClaim,
     ResumeRepository,
     ResumeSummaryRow,
 )
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from artifex.storage.postgres.post_commit import run_post_commit_callbacks
 from tests.fakes import FakeStructuredLLMRuntime
 
@@ -91,6 +93,45 @@ def make_extractor() -> MagicMock:
     extractor.schema_version = "1.0.0"
     extractor.extractor_version = "llm-resume-extractor/1.0.0"
     return extractor
+
+
+def test_resume_repository_creates_auto_skills_in_one_batch() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.info = {}
+    set_workspace_scope(session, "ws_default")
+    skill_rows = [
+        ResumeSkill(
+            resume_skill_id=f"rskill_{index:02d}",
+            name=f"Skill {index:02d}",
+            normalized_name=f"skill {index:02d}",
+            category="other",
+            source="resume_extraction_auto",
+            is_active=True,
+        )
+        for index in range(20)
+    ]
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=skill_rows))
+    )
+
+    resolved = asyncio.run(
+        ResumeRepository(session).get_or_create_auto_skills(
+            tuple(
+                ResumeAutoSkillProposal(
+                    resume_skill_id=skill.resume_skill_id,
+                    name=skill.name,
+                    normalized_name=skill.normalized_name,
+                    category=skill.category,
+                )
+                for skill in skill_rows
+            )
+        )
+    )
+
+    assert len(resolved) == 20
+    assert session.execute.await_count == 1
+    assert session.scalars.await_count == 1
 
 
 def test_resume_claim_ownership_rejects_missing_or_stale_runs() -> None:
@@ -629,15 +670,17 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
     repository.resolve_canonical_skills = AsyncMock(
         return_value={"langgraph": SimpleNamespace(skill_id="skill_langgraph")}
     )
-    repository.get_or_create_auto_skill = AsyncMock(
-        return_value=ResumeSkill(
-            resume_skill_id="rskill_langgraph",
-            name="LangGraph",
-            normalized_name="langgraph",
-            category="data_ai",
-            source="resume_extraction_auto",
-            is_active=True,
-        )
+    repository.get_or_create_auto_skills = AsyncMock(
+        return_value={
+            "langgraph": ResumeSkill(
+                resume_skill_id="rskill_langgraph",
+                name="LangGraph",
+                normalized_name="langgraph",
+                category="data_ai",
+                source="resume_extraction_auto",
+                is_active=True,
+            )
+        }
     )
     repository.flush = AsyncMock()
     claim = ResumeParseClaim(
@@ -694,7 +737,10 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
         saved = asyncio.run(worker._save_success(claim, cleaning, outcome))
 
     assert saved is True
-    repository.get_or_create_auto_skill.assert_awaited_once()
+    repository.get_or_create_auto_skills.assert_awaited_once()
+    proposals = repository.get_or_create_auto_skills.await_args.args[0]
+    assert len(proposals) == 1
+    assert proposals[0].normalized_name == "langgraph"
     row = repository.add_run_skills.call_args.args[0][0]
     assert row.review_candidate_id is None
     assert row.resume_skill_id == "rskill_langgraph"

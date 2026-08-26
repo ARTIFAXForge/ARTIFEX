@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TypeGuard
@@ -42,6 +43,14 @@ class ResumeParseClaim:
     file_name: str
     media_type: str
     workspace_id: str = DEFAULT_WORKSPACE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeAutoSkillProposal:
+    resume_skill_id: str
+    name: str
+    normalized_name: str
+    category: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,17 +350,47 @@ class ResumeRepository:
         normalized_name: str,
         category: str,
     ) -> ResumeSkill:
+        skills = await self.get_or_create_auto_skills(
+            (
+                ResumeAutoSkillProposal(
+                    resume_skill_id=resume_skill_id,
+                    name=name,
+                    normalized_name=normalized_name,
+                    category=category,
+                ),
+            )
+        )
+        return skills[normalized_name]
+
+    async def get_or_create_auto_skills(
+        self,
+        proposals: Sequence[ResumeAutoSkillProposal],
+    ) -> dict[str, ResumeSkill]:
+        proposals_by_name: dict[str, ResumeAutoSkillProposal] = {}
+        for proposal in proposals:
+            proposals_by_name.setdefault(proposal.normalized_name, proposal)
+        if not proposals_by_name:
+            return {}
+
         workspace_id = get_workspace_scope(self._session)
-        insert_statement = (
+        normalized_names = tuple(sorted(proposals_by_name))
+        await self._session.execute(
             postgresql_insert(ResumeSkill)
             .values(
-                resume_skill_id=resume_skill_id,
-                workspace_id=workspace_id,
-                name=name,
-                normalized_name=normalized_name,
-                category=category,
-                source="resume_extraction_auto",
-                is_active=True,
+                [
+                    {
+                        "resume_skill_id": proposal.resume_skill_id,
+                        "workspace_id": workspace_id,
+                        "name": proposal.name,
+                        "normalized_name": proposal.normalized_name,
+                        "category": proposal.category,
+                        "source": "resume_extraction_auto",
+                        "is_active": True,
+                    }
+                    for proposal in (
+                        proposals_by_name[name] for name in normalized_names
+                    )
+                ]
             )
             .on_conflict_do_nothing(
                 index_elements=[
@@ -359,20 +398,23 @@ class ResumeRepository:
                     ResumeSkill.normalized_name,
                 ]
             )
-            .returning(ResumeSkill.resume_skill_id)
         )
-        created_id = await self._session.scalar(insert_statement)
-        lookup = (
-            ResumeSkill.resume_skill_id == created_id
-            if created_id is not None
-            else ResumeSkill.normalized_name == normalized_name
+        skill_rows = (
+            await self._session.scalars(
+                select(ResumeSkill)
+                .where(ResumeSkill.normalized_name.in_(normalized_names))
+                .with_for_update()
+            )
+        ).all()
+        skills_by_name = {skill.normalized_name: skill for skill in skill_rows}
+        missing_names = tuple(
+            name for name in normalized_names if name not in skills_by_name
         )
-        skill = await self._session.scalar(
-            select(ResumeSkill).where(lookup).with_for_update()
-        )
-        if skill is None:
-            raise RuntimeError(f"自动创建简历技能后无法读取技能记录: {normalized_name}")
-        return skill
+        if missing_names:
+            raise RuntimeError(
+                "自动创建简历技能后无法读取技能记录: " + ", ".join(missing_names)
+            )
+        return skills_by_name
 
     async def hard_delete(self, resume: Resume) -> None:
         await self._session.delete(resume)
@@ -467,6 +509,7 @@ def _owns_claim(
 
 
 __all__ = [
+    "ResumeAutoSkillProposal",
     "ResumeParseClaim",
     "ResumeRepository",
     "ResumeSummaryRow",

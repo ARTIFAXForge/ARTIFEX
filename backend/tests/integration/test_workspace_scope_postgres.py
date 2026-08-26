@@ -18,7 +18,10 @@ from artifex.models.resume import ResumeSkill
 from artifex.models.skill import Skill, SkillAlias
 from artifex.storage.postgres import create_postgres_engine
 from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
-from artifex.storage.postgres.resumes import ResumeRepository
+from artifex.storage.postgres.resumes import (
+    ResumeAutoSkillProposal,
+    ResumeRepository,
+)
 from artifex.storage.postgres.workspace_scope import (
     WorkspaceScopeViolation,
     set_workspace_scope,
@@ -136,6 +139,33 @@ def test_core_writes_and_auto_skill_stay_in_the_active_workspace() -> None:
                     )
                     assert stored_skill is not None
                     assert stored_skill.workspace_id == workspace_id
+
+                    second_normalized_skill = f"scope_skill_second_{suffix}"
+                    resume_skills = await ResumeRepository(
+                        session
+                    ).get_or_create_auto_skills(
+                        (
+                            ResumeAutoSkillProposal(
+                                resume_skill_id=f"rskill_existing_{suffix}",
+                                name="Scoped Skill",
+                                normalized_name=normalized_skill,
+                                category="software_development",
+                            ),
+                            ResumeAutoSkillProposal(
+                                resume_skill_id=f"rskill_second_{suffix}",
+                                name="Second Scoped Skill",
+                                normalized_name=second_normalized_skill,
+                                category="data_ai",
+                            ),
+                        )
+                    )
+                    assert resume_skills[normalized_skill].resume_skill_id == (
+                        skill.resume_skill_id
+                    )
+                    assert (
+                        resume_skills[second_normalized_skill].workspace_id
+                        == workspace_id
+                    )
 
                     direct_name = f"direct_{suffix}"
                     alias_name = f"alias_{suffix}"
