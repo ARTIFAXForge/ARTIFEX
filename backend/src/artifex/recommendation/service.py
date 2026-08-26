@@ -15,6 +15,7 @@ from artifex.matching.service import (
     MatchNotFoundError,
     MatchingService,
 )
+from artifex.matching.limits import MAX_MATCH_IDENTIFIER_CHARS
 from artifex.models.matching import (
     LearningPath,
     LearningPathProgressEvent,
@@ -28,6 +29,14 @@ from artifex.models.matching import (
 from artifex.recommendation.planning_engine import (
     CareerGrowthPlanningEngine,
     LearningPhaseDraft,
+)
+from artifex.recommendation.limits import (
+    MAX_LEARNING_PATH_WEEKLY_HOURS,
+    MAX_LEARNING_PATH_WEEKS,
+    MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS,
+    MAX_PROGRESS_EVIDENCE_REFERENCES,
+    MAX_PROGRESS_NOTE_CHARS,
+    MAX_RECOMMENDATION_ITEMS,
 )
 from artifex.storage.postgres.matching import (
     LearningPathRow,
@@ -246,6 +255,43 @@ class AssessmentMatchInvalidError(ValueError):
     pass
 
 
+class RecommendationValidationError(ValueError):
+    pass
+
+
+def _validate_identifier(
+    value: str | None,
+    *,
+    field_name: str,
+    error_type: type[ValueError] = RecommendationValidationError,
+) -> None:
+    if value is None:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > MAX_MATCH_IDENTIFIER_CHARS
+    ):
+        raise error_type(
+            f"{field_name} 必须为 1-{MAX_MATCH_IDENTIFIER_CHARS} 个字符"
+        )
+
+
+def _validate_optional_range(
+    value: int | None,
+    *,
+    field_name: str,
+    minimum: int,
+    maximum: int,
+) -> None:
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise RecommendationValidationError(
+            f"{field_name} 必须在 {minimum}-{maximum} 之间"
+        )
+
+
 def _metadata_strings(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -276,6 +322,14 @@ class RecommendationService:
     async def create_recommendations(
         self, command: CreateRecommendationCommand
     ) -> RecommendationResult:
+        _validate_identifier(command.match_id, field_name="match_id")
+        _validate_identifier(command.target_job_id, field_name="target_job_id")
+        _validate_optional_range(
+            command.max_items,
+            field_name="max_items",
+            minimum=1,
+            maximum=MAX_RECOMMENDATION_ITEMS,
+        )
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
         if self._session is not None:
@@ -399,6 +453,7 @@ class RecommendationService:
     async def get_recommendation(
         self, query: GetRecommendationQuery
     ) -> RecommendationResult | None:
+        _validate_identifier(query.recommendation_id, field_name="recommendation_id")
         row = await self._matching_repository.get_recommendation_by_id(
             query.recommendation_id,
             workspace_id=query.workspace.workspace_id,
@@ -410,6 +465,7 @@ class RecommendationService:
     async def get_latest_recommendation(
         self, query: GetLatestRecommendationQuery
     ) -> RecommendationResult | None:
+        _validate_identifier(query.match_id, field_name="match_id")
         row = await self._matching_repository.get_latest_recommendation_by_match(
             query.match_id,
             workspace_id=query.workspace.workspace_id,
@@ -486,6 +542,20 @@ class RecommendationService:
     async def create_learning_path(
         self, command: CreateLearningPathCommand
     ) -> LearningPathResult:
+        _validate_identifier(command.match_id, field_name="match_id")
+        _validate_identifier(command.target_job_id, field_name="target_job_id")
+        _validate_optional_range(
+            command.time_budget_weeks,
+            field_name="time_budget_weeks",
+            minimum=1,
+            maximum=MAX_LEARNING_PATH_WEEKS,
+        )
+        _validate_optional_range(
+            command.weekly_hours,
+            field_name="weekly_hours",
+            minimum=1,
+            maximum=MAX_LEARNING_PATH_WEEKLY_HOURS,
+        )
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
         weekly_hours = command.weekly_hours or 10
@@ -609,6 +679,7 @@ class RecommendationService:
     async def get_learning_path(
         self, query: GetLearningPathQuery
     ) -> LearningPathResult | None:
+        _validate_identifier(query.learning_path_id, field_name="learning_path_id")
         row = await self._matching_repository.get_learning_path_by_id(
             query.learning_path_id,
             workspace_id=query.workspace.workspace_id,
@@ -620,6 +691,7 @@ class RecommendationService:
     async def get_latest_learning_path(
         self, query: GetLatestLearningPathQuery
     ) -> LearningPathResult | None:
+        _validate_identifier(query.match_id, field_name="match_id")
         row = await self._matching_repository.get_latest_learning_path_by_match(
             query.match_id,
             workspace_id=query.workspace.workspace_id,
@@ -705,6 +777,43 @@ class RecommendationService:
         self,
         command: CreateLearningPathProgressEventCommand,
     ) -> LearningPathProgressEventResult:
+        _validate_identifier(
+            command.learning_path_id,
+            field_name="learning_path_id",
+            error_type=LearningPathProgressValidationError,
+        )
+        _validate_identifier(
+            command.assessment_match_id,
+            field_name="assessment_match_id",
+            error_type=LearningPathProgressValidationError,
+        )
+        if (
+            isinstance(command.step_order, bool)
+            or not isinstance(command.step_order, int)
+            or command.step_order < 1
+        ):
+            raise LearningPathProgressValidationError("step_order 必须大于等于 1")
+        if len(command.evidence_refs) > MAX_PROGRESS_EVIDENCE_REFERENCES:
+            raise LearningPathProgressValidationError(
+                f"evidence_refs 最多允许 {MAX_PROGRESS_EVIDENCE_REFERENCES} 项"
+            )
+        if any(
+            not isinstance(reference, str)
+            or not reference.strip()
+            or len(reference.strip()) > MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS
+            for reference in command.evidence_refs
+        ):
+            raise LearningPathProgressValidationError(
+                "evidence_refs 每项必须为 1-"
+                f"{MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS} 个字符"
+            )
+        if command.note is not None and (
+            not isinstance(command.note, str)
+            or len(command.note) > MAX_PROGRESS_NOTE_CHARS
+        ):
+            raise LearningPathProgressValidationError(
+                f"note 最多允许 {MAX_PROGRESS_NOTE_CHARS} 个字符"
+            )
         path = await self._matching_repository.get_learning_path_by_id(
             command.learning_path_id,
             workspace_id=command.workspace.workspace_id,
@@ -798,6 +907,7 @@ class RecommendationService:
         self,
         query: GetLearningPathProgressQuery,
     ) -> LearningPathProgressResult:
+        _validate_identifier(query.learning_path_id, field_name="learning_path_id")
         path = await self._matching_repository.get_learning_path_by_id(
             query.learning_path_id,
             workspace_id=query.workspace.workspace_id,
@@ -981,5 +1091,6 @@ __all__ = [
     "RecommendationItemResult",
     "RecommendationResult",
     "RecommendationService",
+    "RecommendationValidationError",
     "TargetJobMismatchError",
 ]

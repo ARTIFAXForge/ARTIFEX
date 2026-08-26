@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from artifex.api.routers.recommendations import (
     create_learning_path,
@@ -35,8 +36,15 @@ from artifex.recommendation.service import (
     GetLearningPathProgressQuery,
     GetRecommendationQuery,
     RecommendationService,
+    RecommendationValidationError,
     TargetJobMismatchError,
 )
+from artifex.recommendation.limits import (
+    MAX_LEARNING_PATH_WEEKS,
+    MAX_PROGRESS_EVIDENCE_REFERENCES,
+    MAX_RECOMMENDATION_ITEMS,
+)
+from artifex.matching.limits import MAX_MATCH_IDENTIFIER_CHARS
 from artifex.storage.postgres.matching import (
     LearningPathProgressEventRow,
     LearningPathRow,
@@ -90,6 +98,89 @@ def make_service() -> tuple[RecommendationService, MagicMock, MagicMock]:
         repository,
         matching_service,
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "payload"),
+    [
+        (
+            CreateRecommendationRequest,
+            {"match_id": "m" * (MAX_MATCH_IDENTIFIER_CHARS + 1)},
+        ),
+        (
+            CreateRecommendationRequest,
+            {"match_id": "match_1", "max_items": MAX_RECOMMENDATION_ITEMS + 1},
+        ),
+        (
+            CreateLearningPathRequest,
+            {
+                "match_id": "match_1",
+                "time_budget_weeks": MAX_LEARNING_PATH_WEEKS + 1,
+            },
+        ),
+    ],
+)
+def test_growth_request_models_reject_oversized_inputs(model, payload) -> None:
+    with pytest.raises(ValidationError):
+        model.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        CreateRecommendationCommand(
+            workspace=make_workspace(),
+            match_id="m" * (MAX_MATCH_IDENTIFIER_CHARS + 1),
+        ),
+        CreateRecommendationCommand(
+            workspace=make_workspace(),
+            match_id="match_1",
+            max_items=MAX_RECOMMENDATION_ITEMS + 1,
+        ),
+        CreateLearningPathCommand(
+            workspace=make_workspace(),
+            match_id="match_1",
+            time_budget_weeks=MAX_LEARNING_PATH_WEEKS + 1,
+        ),
+    ],
+)
+def test_growth_service_rejects_invalid_commands_before_reads(command) -> None:
+    service, repository, matching_service = make_service()
+
+    with pytest.raises(RecommendationValidationError):
+        if isinstance(command, CreateRecommendationCommand):
+            asyncio.run(service.create_recommendations(command))
+        else:
+            asyncio.run(service.create_learning_path(command))
+
+    matching_service.get_match_detail.assert_not_awaited()
+    repository.add_recommendation.assert_not_called()
+    repository.add_learning_path.assert_not_called()
+
+
+def test_progress_service_rejects_oversized_evidence_before_reads() -> None:
+    service, repository, _ = make_service()
+
+    with pytest.raises(ValueError, match="evidence_refs"):
+        asyncio.run(
+            service.create_learning_path_progress_event(
+                CreateLearningPathProgressEventCommand(
+                    workspace=make_workspace(),
+                    learning_path_id="path_1",
+                    step_order=1,
+                    status="completed",
+                    evidence_refs=tuple(
+                        f"evidence_{index}"
+                        for index in range(MAX_PROGRESS_EVIDENCE_REFERENCES + 1)
+                    ),
+                    note=None,
+                    assessment_match_id=None,
+                    observed_at=NOW,
+                )
+            )
+        )
+
+    repository.get_learning_path_by_id.assert_not_called()
 
 
 def test_create_recommendation_persists_aggregate_when_items_are_empty() -> None:

@@ -25,6 +25,7 @@ from artifex.matching.service import (
     InvalidCandidateInputError,
     InvalidCandidateSourceError,
     JobNotFoundError,
+    ListMatchesQuery,
     MatchAnalysisUnavailableError,
     MatchArchiveConflictError,
     MatchDetailResult,
@@ -300,6 +301,35 @@ def test_get_match_detail_scopes_query_by_workspace() -> None:
 
     assert result is None
     repo.get_match_by_id.assert_awaited_once_with("match_1", workspace_id="ws_b")
+
+
+def test_matching_service_rejects_oversized_read_filters_before_database() -> None:
+    repo = MagicMock(spec=MatchingRepository)
+    repo.get_match_by_id = AsyncMock()
+    repo.list_matches = AsyncMock()
+    service = MatchingService(repo, MagicMock(), MagicMock(), MagicMock())
+
+    with pytest.raises(InvalidCandidateInputError, match="match_id"):
+        asyncio.run(
+            service.get_match_detail(
+                GetMatchDetailQuery(
+                    workspace=make_workspace(),
+                    match_id="m" * (MAX_MATCH_IDENTIFIER_CHARS + 1),
+                )
+            )
+        )
+    with pytest.raises(InvalidCandidateInputError, match="resume_id"):
+        asyncio.run(
+            service.list_matches(
+                ListMatchesQuery(
+                    workspace=make_workspace(),
+                    resume_id="r" * (MAX_RESUME_IDENTIFIER_CHARS + 1),
+                )
+            )
+        )
+
+    repo.get_match_by_id.assert_not_awaited()
+    repo.list_matches.assert_not_awaited()
 
 
 def test_get_match_detail_defaults_empty_dimension_scores() -> None:

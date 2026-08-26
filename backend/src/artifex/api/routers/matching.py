@@ -20,9 +20,11 @@ from artifex.api.schemas.matching import (
     MatchDetail,
     MatchListItem,
     MatchListResponse,
+    MatchIdentifier,
     MatchResponse,
     MatchedSkill,
     MissingSkill,
+    ResumeIdentifier,
 )
 from artifex.identity.permissions import Permission
 from artifex.matching import (
@@ -119,8 +121,8 @@ async def list_matches(
     service: FromDishka[MatchingService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    job_id: str | None = Query(default=None),
-    resume_id: str | None = Query(default=None),
+    job_id: MatchIdentifier | None = Query(default=None),
+    resume_id: ResumeIdentifier | None = Query(default=None),
     status_filter: MatchStatus | None = Query(default=None, alias="status"),
     archived: bool = Query(default=False),
 ) -> Any:
@@ -292,7 +294,7 @@ async def create_match(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_match(
     request: Request,
-    match_id: str,
+    match_id: MatchIdentifier,
     service: FromDishka[MatchingService],
 ) -> Any:
     workspace = request.state.workspace_context
@@ -320,7 +322,7 @@ async def get_match(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def archive_match(
     request: Request,
-    match_id: str,
+    match_id: MatchIdentifier,
     service: FromDishka[MatchingService],
 ) -> Any:
     try:
@@ -352,7 +354,7 @@ async def archive_match(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def unarchive_match(
     request: Request,
-    match_id: str,
+    match_id: MatchIdentifier,
     service: FromDishka[MatchingService],
 ) -> Any:
     try:

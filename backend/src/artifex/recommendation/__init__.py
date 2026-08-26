@@ -22,6 +22,7 @@ from artifex.recommendation.service import (
     RecommendationItemResult,
     RecommendationResult,
     RecommendationService,
+    RecommendationValidationError,
     TargetJobMismatchError,
 )
 
@@ -47,5 +48,6 @@ __all__ = [
     "RecommendationItemResult",
     "RecommendationResult",
     "RecommendationService",
+    "RecommendationValidationError",
     "TargetJobMismatchError",
 ]

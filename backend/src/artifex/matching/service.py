@@ -630,6 +630,11 @@ class MatchingService:
     async def get_match_detail(
         self, query: GetMatchDetailQuery
     ) -> MatchDetailResult | None:
+        _validate_bounded_text(
+            query.match_id,
+            field_name="match_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
         record = await self._matching_repository.get_match_by_id(
             query.match_id, workspace_id=query.workspace.workspace_id
         )
@@ -638,6 +643,16 @@ class MatchingService:
         return self._build_detail_result(record)
 
     async def list_matches(self, query: ListMatchesQuery) -> MatchListResult:
+        _validate_bounded_text(
+            query.job_id,
+            field_name="job_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
+        _validate_bounded_text(
+            query.resume_id,
+            field_name="resume_id",
+            max_length=MAX_RESUME_IDENTIFIER_CHARS,
+        )
         result = await self._matching_repository.list_matches(
             workspace_id=query.workspace.workspace_id,
             page=query.page,
@@ -660,6 +675,11 @@ class MatchingService:
     async def archive_match(
         self, *, workspace: WorkspaceContext, match_id: str
     ) -> MatchResult:
+        _validate_bounded_text(
+            match_id,
+            field_name="match_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
         record = await self._matching_repository.get_match_by_id(
             match_id, workspace_id=workspace.workspace_id
         )
@@ -675,6 +695,11 @@ class MatchingService:
     async def unarchive_match(
         self, *, workspace: WorkspaceContext, match_id: str
     ) -> MatchResult:
+        _validate_bounded_text(
+            match_id,
+            field_name="match_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
         record = await self._matching_repository.get_match_by_id(
             match_id, workspace_id=workspace.workspace_id
         )

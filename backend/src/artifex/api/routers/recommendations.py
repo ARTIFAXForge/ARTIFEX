@@ -20,6 +20,7 @@ from artifex.api.schemas.matching import (
     LearningPathResponse,
     LearningPathStep,
     LearningPathStepProgress,
+    GrowthIdentifier,
     Recommendation,
     RecommendationItem,
     RecommendationResponse,
@@ -44,6 +45,7 @@ from artifex.recommendation import (
     LearningPathStepNotFoundError,
     RecommendationResult,
     RecommendationService,
+    RecommendationValidationError,
     TargetJobMismatchError,
 )
 
@@ -234,6 +236,11 @@ async def create_recommendation(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("TARGET_JOB_MISMATCH", "目标岗位与匹配记录不一致"),
         )
+    except RecommendationValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_RECOMMENDATION_INPUT", str(error)),
+        )
 
     return api_success(_to_recommendation(result).model_dump(mode="json"))
 
@@ -253,7 +260,7 @@ async def create_recommendation(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_recommendation(
     request: Request,
-    recommendation_id: str,
+    recommendation_id: GrowthIdentifier,
     service: FromDishka[RecommendationService],
 ) -> Any:
     workspace = request.state.workspace_context
@@ -285,7 +292,7 @@ async def get_recommendation(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_latest_match_recommendation(
     request: Request,
-    match_id: str,
+    match_id: GrowthIdentifier,
     service: FromDishka[RecommendationService],
 ) -> Any:
     result = await service.get_latest_recommendation(
@@ -345,6 +352,11 @@ async def create_learning_path(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("TARGET_JOB_MISMATCH", "目标岗位与匹配记录不一致"),
         )
+    except RecommendationValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_LEARNING_PATH_INPUT", str(error)),
+        )
 
     return api_success(_to_learning_path(result).model_dump(mode="json"))
 
@@ -364,7 +376,7 @@ async def create_learning_path(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_learning_path(
     request: Request,
-    learning_path_id: str,
+    learning_path_id: GrowthIdentifier,
     service: FromDishka[RecommendationService],
 ) -> Any:
     workspace = request.state.workspace_context
@@ -394,7 +406,7 @@ async def get_learning_path(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_latest_match_learning_path(
     request: Request,
-    match_id: str,
+    match_id: GrowthIdentifier,
     service: FromDishka[RecommendationService],
 ) -> Any:
     result = await service.get_latest_learning_path(
@@ -426,7 +438,7 @@ async def get_latest_match_learning_path(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_learning_path_progress(
     request: Request,
-    learning_path_id: str,
+    learning_path_id: GrowthIdentifier,
     service: FromDishka[RecommendationService],
 ) -> Any:
     try:
@@ -464,7 +476,7 @@ async def get_learning_path_progress(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def create_learning_path_progress_event(
     request: Request,
-    learning_path_id: str,
+    learning_path_id: GrowthIdentifier,
     payload: CreateLearningPathProgressEventRequest,
     service: FromDishka[RecommendationService],
 ) -> Any:

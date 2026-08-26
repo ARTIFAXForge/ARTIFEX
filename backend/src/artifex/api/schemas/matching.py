@@ -9,7 +9,7 @@ from pydantic import (
     model_validator,
 )
 
-from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.matching.evidence_engine import EvidenceMatchReport
 from artifex.matching.limits import (
@@ -33,6 +33,14 @@ from artifex.models.matching import (
 )
 from artifex.models.matching_evidence import EligibilityVerdict, InterviewRecommendation
 from artifex.recommendation.planning_engine import GrowthDimension, LearningPhaseType
+from artifex.recommendation.limits import (
+    MAX_LEARNING_PATH_WEEKLY_HOURS,
+    MAX_LEARNING_PATH_WEEKS,
+    MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS,
+    MAX_PROGRESS_EVIDENCE_REFERENCES,
+    MAX_PROGRESS_NOTE_CHARS,
+    MAX_RECOMMENDATION_ITEMS,
+)
 
 
 class _StrictResponseModel(BaseModel):
@@ -142,6 +150,7 @@ ResumeIdentifier = Annotated[
         max_length=MAX_RESUME_IDENTIFIER_CHARS,
     ),
 ]
+GrowthIdentifier = MatchIdentifier
 CandidateName = Annotated[
     str,
     StringConstraints(
@@ -315,21 +324,33 @@ class LearningPathResponse(BaseModel):
 
 
 class CreateRecommendationRequest(StrictRequestModel):
-    match_id: NonEmptyString
-    target_job_id: NonEmptyString | None = None
-    max_items: int = Field(default=5, ge=1, le=20)
+    match_id: MatchIdentifier
+    target_job_id: GrowthIdentifier | None = None
+    max_items: int = Field(default=5, ge=1, le=MAX_RECOMMENDATION_ITEMS)
 
 
 class CreateLearningPathRequest(StrictRequestModel):
-    match_id: NonEmptyString
-    target_job_id: NonEmptyString | None = None
-    time_budget_weeks: int | None = Field(default=None, ge=1, le=52)
-    weekly_hours: int | None = Field(default=None, ge=1, le=60)
+    match_id: MatchIdentifier
+    target_job_id: GrowthIdentifier | None = None
+    time_budget_weeks: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_LEARNING_PATH_WEEKS,
+    )
+    weekly_hours: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_LEARNING_PATH_WEEKLY_HOURS,
+    )
 
 
 EvidenceReference = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS,
+    ),
 ]
 
 
@@ -338,11 +359,11 @@ class CreateLearningPathProgressEventRequest(StrictRequestModel):
     status: LearningPathStepStatus
     evidence_refs: list[EvidenceReference] = Field(
         default_factory=list,
-        max_length=50,
+        max_length=MAX_PROGRESS_EVIDENCE_REFERENCES,
         json_schema_extra={"uniqueItems": True},
     )
-    note: str | None = Field(default=None, max_length=2000)
-    assessment_match_id: NonEmptyString | None = None
+    note: str | None = Field(default=None, max_length=MAX_PROGRESS_NOTE_CHARS)
+    assessment_match_id: MatchIdentifier | None = None
     observed_at: datetime
 
 
@@ -415,6 +436,7 @@ __all__ = [
     "CreateLearningPathProgressEventRequest",
     "CreateRecommendationRequest",
     "DimensionScores",
+    "GrowthIdentifier",
     "LearningPath",
     "LearningPathProgress",
     "LearningPathProgressEvent",
@@ -430,10 +452,12 @@ __all__ = [
     "MatchListData",
     "MatchListItem",
     "MatchListResponse",
+    "MatchIdentifier",
     "MatchOptions",
     "MatchResponse",
     "MissingSkill",
     "Recommendation",
     "RecommendationItem",
     "RecommendationResponse",
+    "ResumeIdentifier",
 ]
