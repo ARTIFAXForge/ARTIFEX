@@ -1136,6 +1136,56 @@ def test_list_matches_uses_job_version_name_as_title() -> None:
     assert result.items[0].job_title == "AI 工程师"
 
 
+def test_repository_batches_evidence_report_children() -> None:
+    requirements = [
+        SimpleNamespace(
+            requirement_id=f"requirement_{index}",
+            category=SimpleNamespace(value="skill"),
+            necessity=SimpleNamespace(value="required"),
+            priority=index,
+            statement=f"requirement {index}",
+            canonical_skill_id=f"skill_{index}",
+            model_dump=lambda *, mode, index=index: {  # noqa: ARG005
+                "requirement_id": f"requirement_{index}"
+            },
+        )
+        for index in range(2)
+    ]
+    assessments = [
+        SimpleNamespace(
+            requirement_id=f"requirement_{index}",
+            verdict=SimpleNamespace(value="supported"),
+            confidence=0.9,
+            model_dump=lambda *, mode, index=index: {  # noqa: ARG005
+                "requirement_id": f"requirement_{index}"
+            },
+        )
+        for index in range(2)
+    ]
+    profile = SimpleNamespace(
+        job_profile_run_id="job_profile_run_1",
+        job_id="job_1",
+        job_version_id="jobv_1",
+        builder_version="evidence-builder-v1",
+        requirements=requirements,
+        model_dump=lambda *, mode: {"requirements": []},  # noqa: ARG005
+    )
+    report = SimpleNamespace(job_profile=profile, assessments=assessments)
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+
+    asyncio.run(
+        MatchingRepository(session).persist_evidence_report(
+            workspace_id="ws_a",
+            match_id="match_1",
+            report=report,
+            evidence_run_id="evidence_run_1",
+        )
+    )
+
+    assert session.execute.await_count == 3
+
+
 def test_get_learning_path_uses_persisted_weekly_hours() -> None:
     step = LearningPathStep(
         learning_path_step_id="step_1",

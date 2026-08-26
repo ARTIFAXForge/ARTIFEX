@@ -31,6 +31,9 @@ from artifex.models.matching_evidence import (
 )
 
 
+_EVIDENCE_REPORT_CHILD_BATCH_SIZE = 500
+
+
 @dataclass(frozen=True, slots=True)
 class MatchListItemRow:
     match: MatchResult
@@ -126,24 +129,32 @@ class MatchingRepository:
                 index_elements=[JobSuccessProfileBuildRun.job_profile_run_id]
             )
         )
-        for requirement in profile.requirements:
+        requirement_values: dict[str, dict[str, object]] = {
+            requirement.requirement_id: {
+                "workspace_id": workspace_id,
+                "requirement_id": requirement.requirement_id,
+                "job_profile_run_id": profile.job_profile_run_id,
+                "category": requirement.category.value,
+                "necessity": requirement.necessity.value,
+                "priority": requirement.priority,
+                "statement": requirement.statement,
+                "canonical_skill_id": requirement.canonical_skill_id,
+                "requirement_data": requirement.model_dump(mode="json"),
+            }
+            for requirement in profile.requirements
+        }
+        for batch in _batches(
+            tuple(requirement_values.values()),
+            _EVIDENCE_REPORT_CHILD_BATCH_SIZE,
+        ):
             await self._session.execute(
                 postgresql_insert(JobMatchRequirement)
-                .values(
-                    workspace_id=workspace_id,
-                    requirement_id=requirement.requirement_id,
-                    job_profile_run_id=profile.job_profile_run_id,
-                    category=requirement.category.value,
-                    necessity=requirement.necessity.value,
-                    priority=requirement.priority,
-                    statement=requirement.statement,
-                    canonical_skill_id=requirement.canonical_skill_id,
-                    requirement_data=requirement.model_dump(mode="json"),
-                )
+                .values(batch)
                 .on_conflict_do_nothing(
                     index_elements=[JobMatchRequirement.requirement_id]
                 )
             )
+        assessment_values: dict[str, dict[str, object]] = {}
         for assessment in report.assessments:
             assessment_id = (
                 "assessment_"
@@ -151,18 +162,23 @@ class MatchingRepository:
                     (match_id + "\x1f" + assessment.requirement_id).encode("utf-8")
                 ).hexdigest()[:24]
             )
+            assessment_values[assessment_id] = {
+                "workspace_id": workspace_id,
+                "assessment_id": assessment_id,
+                "match_id": match_id,
+                "requirement_id": assessment.requirement_id,
+                "evidence_run_id": evidence_run_id,
+                "verdict": assessment.verdict.value,
+                "confidence": Decimal(str(assessment.confidence)),
+                "assessment_data": assessment.model_dump(mode="json"),
+            }
+        for batch in _batches(
+            tuple(assessment_values.values()),
+            _EVIDENCE_REPORT_CHILD_BATCH_SIZE,
+        ):
             await self._session.execute(
                 postgresql_insert(MatchRequirementAssessment)
-                .values(
-                    workspace_id=workspace_id,
-                    assessment_id=assessment_id,
-                    match_id=match_id,
-                    requirement_id=assessment.requirement_id,
-                    evidence_run_id=evidence_run_id,
-                    verdict=assessment.verdict.value,
-                    confidence=Decimal(str(assessment.confidence)),
-                    assessment_data=assessment.model_dump(mode="json"),
-                )
+                .values(batch)
                 .on_conflict_do_nothing(
                     index_elements=[MatchRequirementAssessment.assessment_id]
                 )
@@ -380,6 +396,15 @@ class MatchingRepository:
             )
             for row in rows
         ]
+
+
+def _batches(
+    values: tuple[dict[str, object], ...],
+    size: int,
+) -> tuple[tuple[dict[str, object], ...], ...]:
+    return tuple(
+        values[offset : offset + size] for offset in range(0, len(values), size)
+    )
 
 
 __all__ = [
