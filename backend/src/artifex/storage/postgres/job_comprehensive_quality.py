@@ -95,20 +95,26 @@ class JobComprehensiveQualityRepository:
     async def ensure_corpus_snapshot(
         self,
         snapshot: JobContentCorpusSnapshot,
-        members: tuple[JobContentCorpusMember, ...],
-    ) -> None:
+    ) -> bool:
         snapshot_values = {
             column.name: getattr(snapshot, column.name)
             for column in JobContentCorpusSnapshot.__table__.columns
             if column.name != "created_at"
         }
-        await self._session.execute(
+        inserted_snapshot_id = await self._session.scalar(
             postgres_insert(JobContentCorpusSnapshot)
             .values(**snapshot_values)
             .on_conflict_do_nothing(
                 constraint="uq_job_content_corpus_snapshots_filter_policy"
             )
+            .returning(JobContentCorpusSnapshot.corpus_snapshot_id)
         )
+        return inserted_snapshot_id is not None
+
+    async def _add_corpus_members(
+        self,
+        members: tuple[JobContentCorpusMember, ...],
+    ) -> None:
         if not members:
             return
         member_values = [
@@ -137,7 +143,7 @@ class JobComprehensiveQualityRepository:
             for source_time in (record.published_at, record.collected_at)
             if source_time is not None
         )
-        await self.ensure_corpus_snapshot(
+        snapshot_created = await self.ensure_corpus_snapshot(
             JobContentCorpusSnapshot(
                 corpus_snapshot_id=corpus.snapshot_id,
                 workspace_id=workspace_id,
@@ -149,19 +155,22 @@ class JobComprehensiveQualityRepository:
                 maximum_source_time=(source_times[-1] if source_times else None),
                 detector_policy_version=PROVENANCE_DETECTOR_VERSION,
             ),
-            tuple(
-                JobContentCorpusMember(
-                    workspace_id=workspace_id,
-                    corpus_snapshot_id=corpus.snapshot_id,
-                    raw_posting_id=record.raw_posting_id,
-                    cleaned_content_hash=record.cleaned_content_hash,
-                    projection_hash=corpus.projections[
-                        record.raw_posting_id
-                    ].projection_hash,
-                )
-                for record in corpus.records
-            ),
         )
+        if snapshot_created:
+            await self._add_corpus_members(
+                tuple(
+                    JobContentCorpusMember(
+                        workspace_id=workspace_id,
+                        corpus_snapshot_id=corpus.snapshot_id,
+                        raw_posting_id=record.raw_posting_id,
+                        cleaned_content_hash=record.cleaned_content_hash,
+                        projection_hash=corpus.projections[
+                            record.raw_posting_id
+                        ].projection_hash,
+                    )
+                    for record in corpus.records
+                )
+            )
         await self.add_content_relations(
             workspace_id=workspace_id,
             relations=relations,
