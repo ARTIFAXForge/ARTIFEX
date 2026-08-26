@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, true, update
+from sqlalchemy import String, and_, column, func, or_, select, true, update, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.evaluation.job_comprehensive_quality import (
@@ -36,6 +36,7 @@ _TERMINAL_TASK_STATUSES = {
     TaskStatus.FAILED.value,
     TaskStatus.CANCELLED.value,
 }
+_CONTENT_HASH_LOCK_BATCH_SIZE = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,10 +155,31 @@ class ImportTaskRepository:
         return set(result.all())
 
     async def lock_content_hashes(self, content_hashes: list[str]) -> None:
-        for content_hash in sorted(set(content_hashes)):
-            lock_name = f"artifex:cleaned-content:{content_hash}"
+        lock_names = tuple(
+            f"artifex:cleaned-content:{content_hash}"
+            for content_hash in sorted(set(content_hashes))
+        )
+        for offset in range(0, len(lock_names), _CONTENT_HASH_LOCK_BATCH_SIZE):
+            lock_rows = values(
+                column("lock_name", String),
+                name="content_hash_locks",
+            ).data(
+                (lock_name,)
+                for lock_name in lock_names[
+                    offset : offset + _CONTENT_HASH_LOCK_BATCH_SIZE
+                ]
+            )
+            ordered_locks = (
+                select(lock_rows.c.lock_name)
+                .order_by(lock_rows.c.lock_name)
+                .subquery()
+            )
             await self._session.execute(
-                select(func.pg_advisory_xact_lock(func.hashtextextended(lock_name, 0)))
+                select(
+                    func.pg_advisory_xact_lock(
+                        func.hashtextextended(ordered_locks.c.lock_name, 0)
+                    )
+                ).select_from(ordered_locks)
             )
 
     async def canonical_raw_posting_ids_by_content_hashes(

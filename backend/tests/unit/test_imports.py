@@ -521,6 +521,22 @@ def test_composable_import_creation_leaves_rollback_to_outer_transaction() -> No
     session.rollback.assert_not_awaited()
 
 
+def test_repository_batches_content_hash_advisory_locks() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+
+    asyncio.run(
+        ImportTaskRepository(session).lock_content_hashes(
+            ["b" * 64, "a" * 64, "b" * 64]
+        )
+    )
+
+    assert session.execute.await_count == 1
+    statement = session.execute.await_args.args[0]
+    compiled = " ".join(str(statement).split())
+    assert "ORDER BY content_hash_locks.lock_name" in compiled
+
+
 def test_repository_lists_filtered_import_tasks() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalar = AsyncMock(return_value=3)
