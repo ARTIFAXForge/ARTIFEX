@@ -1117,12 +1117,12 @@ def test_create_match_rejects_archived_resume_before_persisting() -> None:
 
 def test_list_matches_uses_job_version_name_as_title() -> None:
     match = make_match_record()
-    match.target_job = SimpleNamespace(versions=[SimpleNamespace(job_name="AI 工程师")])
-    scalars_result = MagicMock()
-    scalars_result.all.return_value = [match]
+    match.job_version_id = "jobv_1"
+    row_result = MagicMock()
+    row_result.all.return_value = [(match, "AI 工程师")]
     session = MagicMock(spec=AsyncSession)
     session.scalar = AsyncMock(return_value=1)
-    session.scalars = AsyncMock(return_value=scalars_result)
+    session.execute = AsyncMock(return_value=row_result)
 
     repository = MatchingRepository(session)
     result = asyncio.run(
@@ -1134,6 +1134,12 @@ def test_list_matches_uses_job_version_name_as_title() -> None:
     )
 
     assert result.items[0].job_title == "AI 工程师"
+    statement = session.execute.await_args.args[0]
+    compiled = " ".join(
+        str(statement.compile(compile_kwargs={"literal_binds": True})).split()
+    )
+    assert "match_results.job_version_id" in compiled
+    assert "coalesce(" in compiled.lower()
 
 
 def test_repository_batches_evidence_report_children() -> None:
