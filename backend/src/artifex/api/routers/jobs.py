@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.common import BoundedQueryText
 from artifex.api.schemas.archive import (
     ArchiveData,
     ArchiveResponse,
@@ -27,6 +28,7 @@ from artifex.api.schemas.job import (
     JobNoteMutationResult,
     JobPage,
     JobSkill,
+    JobSource,
     JobSummary,
     UpdateJobRequest,
 )
@@ -83,7 +85,7 @@ async def list_jobs(
     service: FromDishka[JobService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    keyword: str | None = Query(default=None),
+    keyword: BoundedQueryText | None = Query(default=None),
     field: FieldCode | None = Query(default=None),
     level: JobLevel | None = Query(default=None),
     status_filter: ReviewStatus | None = Query(default=None, alias="status"),
@@ -347,6 +349,7 @@ async def get_job(
         change_reason=result.change_reason,
         core_responsibilities=result.core_responsibilities,
         application_scenarios=result.application_scenarios,
+        sources=[JobSource.model_validate(source) for source in result.sources],
         required_skills=[
             JobSkill(
                 skill_id=s.skill_id,

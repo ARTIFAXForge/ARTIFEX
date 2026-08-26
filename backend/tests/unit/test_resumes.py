@@ -25,6 +25,7 @@ from artifex.api.routers.resumes import (
 from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.core.query_limits import MAX_QUERY_TEXT_CHARS, QueryInputValidationError
 from artifex.extraction.resume import (
     RESUME_EXTRACTOR_VERSION,
     ResumeExtractedSkill,
@@ -1420,6 +1421,23 @@ def test_resume_service_lists_summaries_with_filters() -> None:
         keyword="candidate",
         status=ResumeParseStatus.SUCCEEDED,
     )
+
+
+def test_resume_list_rejects_oversized_keyword_before_repository() -> None:
+    repository = MagicMock(spec=ResumeRepository)
+    repository.list = AsyncMock()
+    service, _, _, _ = make_service(repository=repository)
+
+    with pytest.raises(QueryInputValidationError, match="keyword"):
+        asyncio.run(
+            service.list(
+                page=1,
+                page_size=20,
+                keyword="k" * (MAX_QUERY_TEXT_CHARS + 1),
+            )
+        )
+
+    repository.list.assert_not_awaited()
 
 
 def test_list_endpoint_returns_paginated_resume_summaries() -> None:

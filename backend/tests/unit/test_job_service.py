@@ -27,6 +27,7 @@ from artifex.api.schemas.job import (
     JobSkillInput as JobSkillRequest,
     UpdateJobRequest,
 )
+from artifex.core.query_limits import MAX_QUERY_TEXT_CHARS, QueryInputValidationError
 from artifex.evaluation.job_comprehensive_quality import TEMPORAL_POLICY_VERSION
 from artifex.main import create_app
 from artifex.models.enums import JobLevel, RequirementType, ReviewStatus
@@ -336,6 +337,22 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
         level=JobLevel.SENIOR,
         status=ReviewStatus.PUBLISHED,
     )
+
+
+def test_job_list_rejects_oversized_keyword_before_repository() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.list = AsyncMock()
+
+    with pytest.raises(QueryInputValidationError, match="keyword"):
+        asyncio.run(
+            JobService(repository, MagicMock()).list(
+                page=1,
+                page_size=20,
+                keyword="k" * (MAX_QUERY_TEXT_CHARS + 1),
+            )
+        )
+
+    repository.list.assert_not_awaited()
 
 
 def test_service_maps_repository_skill_row() -> None:

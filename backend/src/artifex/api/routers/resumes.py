@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, Response
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
+from artifex.api.schemas.common import BoundedQueryText
 from artifex.api.schemas.archive import (
     ArchiveData,
     ArchiveResponse,
@@ -55,7 +56,7 @@ async def list_resumes(
     service: FromDishka[ResumeService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    keyword: str | None = Query(default=None),
+    keyword: BoundedQueryText | None = Query(default=None),
     status_filter: ResumeParseStatus | None = Query(default=None, alias="status"),
 ) -> dict[str, object]:
     """查询未归档简历，支持 ID/文件名关键词、解析状态筛选和分页。"""

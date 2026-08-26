@@ -19,6 +19,11 @@ from artifex.evaluation.job_comprehensive_quality import (
     recompose_comprehensive_evaluation,
     summarize_current_job_quality,
 )
+from artifex.core.query_limits import (
+    MAX_QUERY_CODE_CHARS,
+    MAX_QUERY_TEXT_CHARS,
+    normalize_optional_query_text,
+)
 from artifex.evaluation.generated_job_quality import (
     GeneratedJobQualityAssessment,
     GeneratedJobQualitySummary,
@@ -451,6 +456,16 @@ class JobService:
         level: JobLevel | None = None,
         status: ReviewStatus | None = None,
     ) -> JobPageResult:
+        keyword = normalize_optional_query_text(
+            keyword,
+            field_name="keyword",
+            max_length=MAX_QUERY_TEXT_CHARS,
+        )
+        field = normalize_optional_query_text(
+            field,
+            field_name="field",
+            max_length=MAX_QUERY_CODE_CHARS,
+        )
         rows, total = await self._repository.list(
             page=page,
             page_size=page_size,

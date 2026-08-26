@@ -13,6 +13,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning.resume import RESUME_PARSER_VERSION
+from artifex.core.query_limits import (
+    MAX_QUERY_TEXT_CHARS,
+    normalize_optional_query_text,
+)
 from artifex.extraction.resume import (
     ResumeExtractor,
     build_resume_extraction_fingerprint,
@@ -128,6 +132,11 @@ class ResumeService:
         keyword: str | None = None,
         status: ResumeParseStatus | None = None,
     ) -> ResumePageResult:
+        keyword = normalize_optional_query_text(
+            keyword,
+            field_name="keyword",
+            max_length=MAX_QUERY_TEXT_CHARS,
+        )
         rows, total = await self._repository.list(
             page=page,
             page_size=page_size,
