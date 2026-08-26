@@ -7,7 +7,7 @@ import json
 from typing import Any, Mapping
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.extraction.limits import MAX_EXTRACTION_MUTATION_REASON_CHARS
@@ -976,21 +976,42 @@ class ExtractionRevisionService:
         )
         if not evidence_ids:
             return
-        rows = await self._session.scalars(
-            select(Evidence.evidence_id)
-            .join(
-                JobVersionSource,
-                JobVersionSource.raw_posting_id == Evidence.raw_posting_id,
-            )
+        source_evidence = (
+            select(JobVersionSource.raw_posting_id)
             .join(
                 JobVersion,
                 JobVersion.job_version_id == JobVersionSource.job_version_id,
             )
             .where(
-                Evidence.evidence_id.in_(evidence_ids),
+                JobVersionSource.raw_posting_id == Evidence.raw_posting_id,
                 JobVersion.job_id == job_id,
             )
-            .distinct()
+            .correlate(Evidence)
+            .exists()
+        )
+        linked_skill_evidence = (
+            select(JobSkillEvidence.evidence_id)
+            .join(
+                JobVersionSkill,
+                JobVersionSkill.job_version_skill_id
+                == JobSkillEvidence.job_version_skill_id,
+            )
+            .join(
+                JobVersion,
+                JobVersion.job_version_id == JobVersionSkill.job_version_id,
+            )
+            .where(
+                JobSkillEvidence.evidence_id == Evidence.evidence_id,
+                JobVersion.job_id == job_id,
+            )
+            .correlate(Evidence)
+            .exists()
+        )
+        rows = await self._session.scalars(
+            select(Evidence.evidence_id).where(
+                Evidence.evidence_id.in_(evidence_ids),
+                or_(source_evidence, linked_skill_evidence),
+            )
         )
         present = set(rows.all())
         missing = sorted(evidence_ids - present)

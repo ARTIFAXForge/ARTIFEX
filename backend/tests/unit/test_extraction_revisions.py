@@ -346,6 +346,8 @@ def test_evidence_validation_rejects_ids_not_owned_by_the_job() -> None:
 
     statement = session.scalars.await_args.args[0]
     assert "job_versions.job_id" in str(statement)
+    assert "job_version_sources" in str(statement)
+    assert "job_skill_evidences" in str(statement)
     assert "job_1" in statement.compile().params.values()
 
 
@@ -369,6 +371,33 @@ def test_evidence_validation_accepts_ids_from_the_job_sources() -> None:
             job_id="job_1",
         )
     )
+
+
+def test_evidence_validation_accepts_ids_linked_to_the_job_skills() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=["ev_linked_skill"]))
+    )
+    service = ExtractionRevisionService(
+        session,
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload()
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+    candidate["skills"][0]["evidence_ids"] = ["ev_linked_skill"]  # type: ignore[index]
+
+    asyncio.run(
+        service._validate_evidence_references(
+            candidate,
+            job_id="job_1",
+        )
+    )
+
+    statement = session.scalars.await_args.args[0]
+    assert "job_skill_evidences" in str(statement)
+    assert "job_version_skills" in str(statement)
 
 
 def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
