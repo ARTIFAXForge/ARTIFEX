@@ -30,6 +30,7 @@ from artifex.ontology.resume_skill import (
     ResumeSkillCatalogEntry,
     ResumeSkillRelationEntry,
 )
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,10 +341,12 @@ class ResumeRepository:
         normalized_name: str,
         category: str,
     ) -> ResumeSkill:
+        workspace_id = get_workspace_scope(self._session)
         insert_statement = (
             postgresql_insert(ResumeSkill)
             .values(
                 resume_skill_id=resume_skill_id,
+                workspace_id=workspace_id,
                 name=name,
                 normalized_name=normalized_name,
                 category=category,
