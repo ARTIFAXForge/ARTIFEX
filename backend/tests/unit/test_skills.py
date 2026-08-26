@@ -510,6 +510,49 @@ def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
     assert payload["error"]["code"] == "SKILL_MERGE_IN_PROGRESS"
 
 
+def test_repository_batches_evidence_moves_during_skill_merge() -> None:
+    evidence_result = MagicMock()
+    evidence_result.all.return_value = ["ev_001", "ev_002", "ev_001"]
+    insert_result = MagicMock(rowcount=2)
+    session = MagicMock()
+    session.info = {}
+    session.scalars = AsyncMock(return_value=evidence_result)
+    session.execute = AsyncMock(return_value=insert_result)
+    set_workspace_scope(session, "ws_default")
+
+    migrated = asyncio.run(
+        SkillRepository(session)._move_evidences(
+            keeper_id="jobvs_keeper",
+            source_ids=["jobvs_source_1", "jobvs_source_2"],
+        )
+    )
+
+    assert migrated == 2
+    assert session.execute.await_count == 1
+
+
+def test_repository_chunks_large_evidence_moves() -> None:
+    evidence_result = MagicMock()
+    evidence_result.all.return_value = [f"ev_{index:04d}" for index in range(501)]
+    session = MagicMock()
+    session.info = {}
+    session.scalars = AsyncMock(return_value=evidence_result)
+    session.execute = AsyncMock(
+        side_effect=[MagicMock(rowcount=500), MagicMock(rowcount=1)]
+    )
+    set_workspace_scope(session, "ws_default")
+
+    migrated = asyncio.run(
+        SkillRepository(session)._move_evidences(
+            keeper_id="jobvs_keeper",
+            source_ids=["jobvs_source"],
+        )
+    )
+
+    assert migrated == 501
+    assert session.execute.await_count == 2
+
+
 def _request_with_principal() -> MagicMock:
     request = MagicMock()
     request.state.principal = Principal(

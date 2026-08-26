@@ -21,6 +21,7 @@ _LOCK_SKILL_MERGE = text(
 _TRY_LOCK_SKILL_RESOLUTION_RUN = text(
     "SELECT pg_try_advisory_xact_lock(hashtextextended('skill-resolution-run', 0))"
 )
+_EVIDENCE_MOVE_BATCH_SIZE = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,16 +458,20 @@ class SkillRepository:
                 )
             )
         ).all()
-        migrated = 0
         workspace_id = get_workspace_scope(self._session)
-        for evidence_id in set(evidence_ids):
+        values = tuple(
+            {
+                "job_version_skill_id": keeper_id,
+                "evidence_id": evidence_id,
+                "workspace_id": workspace_id,
+            }
+            for evidence_id in sorted(set(evidence_ids))
+        )
+        migrated = 0
+        for offset in range(0, len(values), _EVIDENCE_MOVE_BATCH_SIZE):
             result = await self._session.execute(
                 insert(JobSkillEvidence)
-                .values(
-                    job_version_skill_id=keeper_id,
-                    evidence_id=evidence_id,
-                    workspace_id=workspace_id,
-                )
+                .values(values[offset : offset + _EVIDENCE_MOVE_BATCH_SIZE])
                 .on_conflict_do_nothing()
             )
             migrated += int(result.rowcount or 0)
