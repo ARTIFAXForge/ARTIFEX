@@ -44,12 +44,17 @@ def settings(*, max_retries: int = 4) -> Settings:
     )
 
 
-def claim(*, retry_count: int = 0) -> GraphProjectionStateClaim:
+def claim(
+    *,
+    retry_count: int = 0,
+    state_id: str = "gproj_001",
+    job_id: str = "job_001",
+) -> GraphProjectionStateClaim:
     return GraphProjectionStateClaim(
-        state_id="gproj_001",
+        state_id=state_id,
         workspace_id="ws_default",
         resource_type="job",
-        resource_id="job_001",
+        resource_id=job_id,
         desired_revision_no=1,
         desired_revision_id="rev_001",
         worker_id="projection-worker-1",
@@ -126,3 +131,68 @@ def test_worker_uses_shared_retry_limit_for_sweep_and_failure(
     later_retry_at = RecordingExtractionRepository.failures[1][1]
     later_failure_at = RecordingExtractionRepository.failures[1][2]
     assert later_retry_at - later_failure_at == timedelta(seconds=8)
+
+
+def test_worker_batches_projection_loads_per_workspace() -> None:
+    session = FakePostgresSession()
+    session_factory = MagicMock(return_value=session)
+    projection_repository = MagicMock()
+    projections = (
+        MagicMock(job_id="job_001"),
+        MagicMock(job_id="job_002"),
+    )
+    projection_repository.get_current_job_projections = AsyncMock(
+        return_value=projections
+    )
+    worker = GraphProjectionWorker(
+        session_factory,  # type: ignore[arg-type]
+        MagicMock(),  # type: ignore[arg-type]
+        settings(),
+        projection_repository_factory=lambda _session: projection_repository,
+        worker_id="projection-worker-1",
+    )
+    claims = (
+        claim(state_id="gproj_001", job_id="job_001"),
+        claim(state_id="gproj_002", job_id="job_002"),
+    )
+
+    loaded = asyncio.run(worker._load_projections(claims))
+
+    assert tuple(item.projection for item in loaded) == projections
+    assert all(item.error is None for item in loaded)
+    assert session_factory.call_count == 1
+    projection_repository.get_current_job_projections.assert_awaited_once_with(
+        ("job_001", "job_002")
+    )
+
+
+def test_worker_isolates_invalid_projection_after_batch_load_failure() -> None:
+    sessions = [FakePostgresSession() for _ in range(3)]
+    session_factory = MagicMock(side_effect=sessions)
+    projection_repository = MagicMock()
+    projection = MagicMock(job_id="job_001")
+    projection_repository.get_current_job_projections = AsyncMock(
+        side_effect=RuntimeError("invalid batch member")
+    )
+    projection_repository.get_current_job_projection = AsyncMock(
+        side_effect=[projection, RuntimeError("invalid job")]
+    )
+    worker = GraphProjectionWorker(
+        session_factory,  # type: ignore[arg-type]
+        MagicMock(),  # type: ignore[arg-type]
+        settings(),
+        projection_repository_factory=lambda _session: projection_repository,
+        worker_id="projection-worker-1",
+    )
+    claims = (
+        claim(state_id="gproj_001", job_id="job_001"),
+        claim(state_id="gproj_002", job_id="job_002"),
+    )
+
+    loaded = asyncio.run(worker._load_projections(claims))
+
+    assert loaded[0].projection is projection
+    assert loaded[0].error is None
+    assert loaded[1].projection is None
+    assert isinstance(loaded[1].error, RuntimeError)
+    assert session_factory.call_count == 3

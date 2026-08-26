@@ -258,34 +258,59 @@ class GraphProjectionRepository:
         self,
         job_id: str,
     ) -> JobGraphProjection:
-        current = (
-            (
-                await self._session.execute(
-                    select(
-                        Job.current_extraction_revision_id,
-                        Job.extraction_revision_no,
-                        JobVersion.job_version_id,
-                    )
-                    .join(JobVersion, JobVersion.job_id == Job.job_id)
-                    .where(
-                        Job.job_id == job_id,
-                        JobVersion.version == Job.current_version,
-                    )
+        return (await self.get_current_job_projections((job_id,)))[0]
+
+    async def get_current_job_projections(
+        self,
+        job_ids: Sequence[str],
+    ) -> tuple[JobGraphProjection, ...]:
+        ordered_ids = tuple(dict.fromkeys(job_ids))
+        if not ordered_ids:
+            return ()
+
+        current_rows: list[Mapping[str, Any]] = []
+        for job_batch in _batches(ordered_ids, _PROJECTION_LOAD_BATCH_SIZE):
+            result = await self._session.execute(
+                select(
+                    Job.job_id,
+                    Job.current_extraction_revision_id,
+                    Job.extraction_revision_no,
+                    JobVersion.job_version_id,
+                )
+                .join(JobVersion, JobVersion.job_id == Job.job_id)
+                .where(
+                    Job.job_id.in_(job_batch),
+                    JobVersion.version == Job.current_version,
                 )
             )
-            .mappings()
-            .one_or_none()
+            current_rows.extend(result.mappings().all())
+
+        current_by_job_id = {str(row["job_id"]): row for row in current_rows}
+        for job_id in ordered_ids:
+            current = current_by_job_id.get(job_id)
+            if current is None or current["current_extraction_revision_id"] is None:
+                raise GraphProjectionNotFoundError(f"岗位当前抽取版本不存在: {job_id}")
+
+        version_ids = tuple(
+            str(current_by_job_id[job_id]["job_version_id"]) for job_id in ordered_ids
         )
-        if current is None or current["current_extraction_revision_id"] is None:
-            raise GraphProjectionNotFoundError(f"岗位当前抽取版本不存在: {job_id}")
-        projection = await self.get_published_job_projection(
-            str(current["job_version_id"])
-        )
-        return replace(
-            projection,
-            projection_revision=int(
-                current["extraction_revision_no"] or projection.version
-            ),
+        projections = await self.get_published_job_projections(version_ids)
+        projection_by_version_id = {
+            projection.job_version_id: projection for projection in projections
+        }
+        return tuple(
+            replace(
+                projection_by_version_id[
+                    str(current_by_job_id[job_id]["job_version_id"])
+                ],
+                projection_revision=int(
+                    current_by_job_id[job_id]["extraction_revision_no"]
+                    or projection_by_version_id[
+                        str(current_by_job_id[job_id]["job_version_id"])
+                    ].version
+                ),
+            )
+            for job_id in ordered_ids
         )
 
 

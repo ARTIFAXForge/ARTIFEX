@@ -183,6 +183,49 @@ def test_repository_chunks_large_projection_loads() -> None:
     assert session.execute.await_count == 4
 
 
+def test_repository_loads_current_projections_with_constant_query_count() -> None:
+    second_job = {
+        **job_row(),
+        "job_id": "job_002",
+        "job_version_id": "jobv_002",
+        "version": 2,
+        "normalized_name": "数据工程师",
+        "job_name": "数据工程师",
+    }
+    current_rows = [
+        {
+            "job_id": "job_001",
+            "current_extraction_revision_id": "rev_001",
+            "extraction_revision_no": 7,
+            "job_version_id": "jobv_001",
+        },
+        {
+            "job_id": "job_002",
+            "current_extraction_revision_id": "rev_002",
+            "extraction_revision_no": 8,
+            "job_version_id": "jobv_002",
+        },
+    ]
+    session = MagicMock()
+    session.execute = AsyncMock(
+        side_effect=[
+            MappingResult(current_rows),
+            MappingResult([job_row(), second_job]),
+            MappingResult([]),
+        ]
+    )
+
+    projections = asyncio.run(
+        GraphProjectionRepository(session).get_current_job_projections(
+            ("job_001", "job_002")
+        )
+    )
+
+    assert tuple(item.job_id for item in projections) == ("job_001", "job_002")
+    assert tuple(item.projection_revision for item in projections) == (7, 8)
+    assert session.execute.await_count == 3
+
+
 def test_repository_rejects_unpublished_job_versions() -> None:
     session = MagicMock()
     session.execute = AsyncMock(return_value=MappingResult([job_row(status="draft")]))

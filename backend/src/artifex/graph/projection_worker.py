@@ -65,9 +65,7 @@ class GraphProjectionWorker:
         self._poll_interval = settings.graph_projection_poll_interval_seconds
         self._batch_size = settings.graph_projection_batch_size
         self._lease_duration = timedelta(seconds=settings.graph_sync_lease_seconds)
-        self._lease_renew_interval = (
-            settings.graph_sync_lease_renew_interval_seconds
-        )
+        self._lease_renew_interval = settings.graph_sync_lease_renew_interval_seconds
         self._max_retries = settings.graph_sync_max_retries
         self._retry_base = settings.graph_sync_retry_base_seconds
         self._retry_max = settings.graph_sync_retry_max_seconds
@@ -121,9 +119,7 @@ class GraphProjectionWorker:
             return False
         self._metrics["claimed"] += len(claims)
         if any(claim.reclaimed for claim in claims):
-            self._metrics["lease_reclaimed"] += sum(
-                claim.reclaimed for claim in claims
-            )
+            self._metrics["lease_reclaimed"] += sum(claim.reclaimed for claim in claims)
 
         heartbeat = asyncio.create_task(
             self._maintain_claim_lease(claims),
@@ -131,9 +127,7 @@ class GraphProjectionWorker:
         )
         try:
             loaded = await self._load_projections(claims)
-            writable = tuple(
-                item for item in loaded if item.projection is not None
-            )
+            writable = tuple(item for item in loaded if item.projection is not None)
             if writable:
                 await self._write_batch(
                     tuple(item.projection for item in writable if item.projection)
@@ -182,22 +176,59 @@ class GraphProjectionWorker:
         self,
         claims: tuple[GraphProjectionStateClaim, ...],
     ) -> tuple[_LoadedProjection, ...]:
-        loaded: list[_LoadedProjection] = []
+        grouped: dict[str, list[GraphProjectionStateClaim]] = defaultdict(list)
         for claim in claims:
-            workspace_id = claim.workspace_id or DEFAULT_WORKSPACE_ID
+            grouped[claim.workspace_id or DEFAULT_WORKSPACE_ID].append(claim)
+
+        loaded_by_state_id: dict[str, _LoadedProjection] = {}
+        for workspace_id, workspace_claims in grouped.items():
             try:
                 async with self._postgres_session_factory() as session:
                     set_workspace_scope(session, workspace_id)
+                    try:
+                        projections = await self._projection_repository_factory(
+                            session
+                        ).get_current_job_projections(
+                            tuple(claim.resource_id for claim in workspace_claims)
+                        )
+                    finally:
+                        await session.rollback()
+                projection_by_job_id = {
+                    projection.job_id: projection for projection in projections
+                }
+                for claim in workspace_claims:
+                    loaded_by_state_id[claim.state_id] = _LoadedProjection(
+                        claim,
+                        projection_by_job_id[claim.resource_id],
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                for claim in workspace_claims:
+                    loaded_by_state_id[
+                        claim.state_id
+                    ] = await self._load_projection_individually(claim)
+        return tuple(loaded_by_state_id[claim.state_id] for claim in claims)
+
+    async def _load_projection_individually(
+        self,
+        claim: GraphProjectionStateClaim,
+    ) -> _LoadedProjection:
+        workspace_id = claim.workspace_id or DEFAULT_WORKSPACE_ID
+        try:
+            async with self._postgres_session_factory() as session:
+                set_workspace_scope(session, workspace_id)
+                try:
                     projection = await self._projection_repository_factory(
                         session
                     ).get_current_job_projection(claim.resource_id)
+                finally:
                     await session.rollback()
-                loaded.append(_LoadedProjection(claim, projection))
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                loaded.append(_LoadedProjection(claim, None, error))
-        return tuple(loaded)
+            return _LoadedProjection(claim, projection)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            return _LoadedProjection(claim, None, error)
 
     async def _write_batch(
         self,
