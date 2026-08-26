@@ -678,8 +678,34 @@ def test_service_creates_complete_draft_graph() -> None:
         for call in repository.add_responsibility.call_args_list
     ] == [0, 1]
     assert repository.add_scenario.call_args.args[0].sort_order == 0
-    assert repository.flush.await_count == 4
+    assert repository.flush.await_count == 2
     session.rollback.assert_not_awaited()
+
+
+def test_service_create_avoids_second_flush_without_child_rows() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
+    repository.check_skills_exist = AsyncMock(return_value=[])
+    repository.check_evidences_exist = AsyncMock(return_value=[])
+    repository.flush = AsyncMock()
+
+    asyncio.run(
+        JobService(
+            repository,
+            MagicMock(spec=AsyncSession),
+            job_number_generator=FixedJobNumberGenerator(),
+        ).create_draft(
+            job_name="AI 平台工程师",
+            field=DYNAMIC_FIELD,
+            definition="负责 AI 平台建设",
+            required_skills=[],
+            preferred_skills=[],
+            core_responsibilities=[],
+            application_scenarios=[],
+        )
+    )
+
+    repository.flush.assert_awaited_once_with()
 
 
 def test_service_create_rejects_skill_in_both_requirement_lists() -> None:

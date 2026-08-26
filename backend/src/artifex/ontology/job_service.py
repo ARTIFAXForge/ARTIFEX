@@ -859,9 +859,29 @@ class JobService:
             await self._session.rollback()
             raise JobConflictError("岗位名称已存在") from error
 
-        await self._create_skills(version.job_version_id, req_skill_inputs, pref_skill_inputs)
-        await self._create_responsibilities(version.job_version_id, core_responsibilities)
-        await self._create_scenarios(version.job_version_id, application_scenarios)
+        await self._create_skills(
+            version.job_version_id,
+            req_skill_inputs,
+            pref_skill_inputs,
+            flush=False,
+        )
+        await self._create_responsibilities(
+            version.job_version_id,
+            core_responsibilities,
+            flush=False,
+        )
+        await self._create_scenarios(
+            version.job_version_id,
+            application_scenarios,
+            flush=False,
+        )
+        if (
+            req_skill_inputs
+            or pref_skill_inputs
+            or core_responsibilities
+            or application_scenarios
+        ):
+            await self._repository.flush()
         if self._outbox_repository is not None:
             self._outbox_repository.enqueue_job_published(
                 job_id=job.job_id,
@@ -1095,6 +1115,8 @@ class JobService:
         job_version_id: str,
         required: list[JobSkillInput],
         preferred: list[JobSkillInput],
+        *,
+        flush: bool = True,
     ) -> None:
         for idx, skill in enumerate(required):
             jvs = JobVersionSkill(
@@ -1132,12 +1154,15 @@ class JobService:
                     )
                 )
 
-        await self._repository.flush()
+        if flush:
+            await self._repository.flush()
 
     async def _create_responsibilities(
         self,
         job_version_id: str,
         responsibilities: list[str],
+        *,
+        flush: bool = True,
     ) -> None:
         for idx, content in enumerate(responsibilities):
             resp = JobResponsibility(
@@ -1148,13 +1173,15 @@ class JobService:
                 confidence=Decimal("1.0"),
             )
             self._repository.add_responsibility(resp)
-        if responsibilities:
+        if responsibilities and flush:
             await self._repository.flush()
 
     async def _create_scenarios(
         self,
         job_version_id: str,
         scenarios: list[str],
+        *,
+        flush: bool = True,
     ) -> None:
         for idx, content in enumerate(scenarios):
             sc = JobScenario(
@@ -1164,7 +1191,7 @@ class JobService:
                 sort_order=idx,
             )
             self._repository.add_scenario(sc)
-        if scenarios:
+        if scenarios and flush:
             await self._repository.flush()
 
 
