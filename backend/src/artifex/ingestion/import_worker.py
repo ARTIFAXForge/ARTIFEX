@@ -1172,7 +1172,11 @@ class ImportWorker:
             skills_by_normalized_name = await job_skill_repository.ensure_skills(
                 tuple(
                     SkillProposal(
-                        proposed_skill_id=_stable_id("skill", normalized_skill_name),
+                        proposed_skill_id=_stable_id(
+                            "skill",
+                            self._required_workspace_id(),
+                            normalized_skill_name,
+                        ),
                         name=extracted_skill.name,
                         normalized_name=normalized_skill_name,
                         category=str(extracted_skill.category),

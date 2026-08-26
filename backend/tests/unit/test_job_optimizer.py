@@ -20,12 +20,18 @@ from artifex.evolution.job_optimizer import (
     JobOptimizationService,
     _automatic_optimization_direction,
     _JobSnapshot,
+    _stable_skill_id,
     match_job_trends,
 )
 from tests.fakes import FakeStructuredLLMRuntime
 
 
 NOW = datetime(2026, 8, 25, tzinfo=UTC)
+
+
+def test_generated_skill_ids_are_workspace_scoped() -> None:
+    assert _stable_skill_id("ws_a", "python") != _stable_skill_id("ws_b", "python")
+    assert _stable_skill_id("ws_a", "python") == _stable_skill_id("ws_a", "python")
 
 
 def _profile() -> LLMProfileSettings:

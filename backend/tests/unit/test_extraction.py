@@ -1361,6 +1361,10 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert skill_proposals[0].name == "Python"
     assert skill_proposals[0].normalized_name == "python"
     assert skill_proposals[0].category == "software_development"
+    expected_skill_identity = "ws_default\x1fpython".encode("utf-8")
+    assert skill_proposals[0].proposed_skill_id == (
+        f"skill_{sha256(expected_skill_identity).hexdigest()[:32]}"
+    )
     relations = job_skill_repository.add_job_version_skills.call_args.args[0]
     assert len(relations) == 1
     assert isinstance(relations[0], JobVersionSkill)
