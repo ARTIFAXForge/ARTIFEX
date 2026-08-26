@@ -10,8 +10,18 @@ from typing_extensions import Annotated
 
 from artifex.models.enums import JobLevel
 from artifex.extraction.limits import (
+    MAX_EXTRACTION_CATEGORY_CHARS,
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_EVIDENCE_TEXT_CHARS,
+    MAX_EXTRACTION_IDENTIFIER_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
     MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
     MAX_EXTRACTION_TITLE_CHARS,
+    MAX_EXTRACTION_WARNING_CHARS,
+    MAX_EXTRACTION_WARNINGS,
 )
 
 
@@ -20,7 +30,46 @@ NORMALIZER_VERSION = "extraction-normalizer/1.2"
 DIFF_VERSION = "extraction-diff/1.0"
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+ExtractionIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_IDENTIFIER_CHARS,
+    ),
+]
+ExtractionContentText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_TEXT_CHARS,
+    ),
+]
+ExtractionEvidenceText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_EVIDENCE_TEXT_CHARS,
+    ),
+]
+ExtractionCategory = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_CATEGORY_CHARS,
+    ),
+]
+ExtractionWarning = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_WARNING_CHARS,
+    ),
+]
 
 
 class _StrictModel(BaseModel):
@@ -28,14 +77,20 @@ class _StrictModel(BaseModel):
 
 
 class ExtractionTextSnapshot(_StrictModel):
-    text: NonEmptyString
+    text: ExtractionContentText
     confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
+    evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    evidence_texts: list[ExtractionEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
 
 
 class ExtractionSkillSnapshot(_StrictModel):
-    skill_id: NonEmptyString
+    skill_id: ExtractionIdentifier
     name: Annotated[
         str,
         StringConstraints(
@@ -47,9 +102,15 @@ class ExtractionSkillSnapshot(_StrictModel):
     required: bool = True
     weight: Confidence = 1.0
     confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
-    category: NonEmptyString | None = None
+    evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    evidence_texts: list[ExtractionEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    category: ExtractionCategory | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -85,11 +146,23 @@ class ExtractionPayload(_StrictModel):
     ]
     level: JobLevel
     definition: ExtractionTextSnapshot
-    responsibilities: list[ExtractionTextSnapshot] = Field(default_factory=list)
-    application_scenarios: list[ExtractionTextSnapshot] = Field(default_factory=list)
-    skills: list[ExtractionSkillSnapshot] = Field(default_factory=list)
+    responsibilities: list[ExtractionTextSnapshot] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_RESPONSIBILITIES,
+    )
+    application_scenarios: list[ExtractionTextSnapshot] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_SCENARIOS,
+    )
+    skills: list[ExtractionSkillSnapshot] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_SKILLS,
+    )
     overall_confidence: Confidence = 1.0
-    warnings: list[NonEmptyString] = Field(default_factory=list)
+    warnings: list[ExtractionWarning] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_WARNINGS,
+    )
 
 
 def payload_from_job_extraction(

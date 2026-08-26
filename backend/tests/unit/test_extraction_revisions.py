@@ -7,6 +7,15 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_MUTATION_REASON_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
+    MAX_EXTRACTION_WARNINGS,
+)
 from artifex.extraction.revisions import (
     CURRENT_EXTRACTION_SCHEMA_VERSION,
     build_diff,
@@ -147,6 +156,113 @@ def test_normalization_rejects_values_that_cannot_be_projected(
 ) -> None:
     with pytest.raises(ValueError, match="too_long"):
         normalize_payload(candidate)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "limit"),
+    [
+        ("responsibilities", MAX_EXTRACTION_RESPONSIBILITIES),
+        ("application_scenarios", MAX_EXTRACTION_SCENARIOS),
+        ("skills", MAX_EXTRACTION_SKILLS),
+        ("warnings", MAX_EXTRACTION_WARNINGS),
+    ],
+)
+def test_normalization_rejects_oversized_payload_collections(
+    field_name: str,
+    limit: int,
+) -> None:
+    candidate = payload()
+    samples: dict[str, object] = {
+        "responsibilities": {
+            "text": "开发服务",
+            "confidence": 0.9,
+            "evidence_ids": [],
+        },
+        "application_scenarios": {
+            "text": "生产系统",
+            "confidence": 0.9,
+            "evidence_ids": [],
+        },
+        "skills": candidate["skills"][0],  # type: ignore[index]
+        "warnings": "需要人工复核",
+    }
+    candidate[field_name] = [samples[field_name]] * (limit + 1)
+
+    with pytest.raises(ValueError, match="too_long"):
+        normalize_payload(candidate)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("text", "定" * (MAX_EXTRACTION_TEXT_CHARS + 1)),
+        (
+            "evidence_ids",
+            [f"ev_{index}" for index in range(MAX_EXTRACTION_EVIDENCE_REFERENCES + 1)],
+        ),
+    ],
+)
+def test_normalization_rejects_oversized_nested_evidence_inputs(
+    field_name: str,
+    value: object,
+) -> None:
+    candidate = payload()
+    candidate["definition"][field_name] = value  # type: ignore[index]
+
+    with pytest.raises(ValueError, match="too_long"):
+        normalize_payload(candidate)
+
+
+def test_revision_service_rejects_oversized_payload_before_database_read() -> None:
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock()
+    service = ExtractionRevisionService(
+        MagicMock(),
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload()
+    candidate["definition"]["text"] = "定" * (MAX_EXTRACTION_TEXT_CHARS + 1)  # type: ignore[index]
+
+    with pytest.raises(ExtractionValidationError, match="too_long"):
+        asyncio.run(
+            service.create_human_revision(
+                job_id="job_1",
+                payload=candidate,
+                expected_revision_no=1,
+                idempotency_key="request-1",
+                change_reason="人工修订",
+                actor_id="user_1",
+            )
+        )
+
+    repository.get_job_for_update.assert_not_awaited()
+
+
+def test_revision_service_rejects_oversized_reason_before_database_read() -> None:
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock()
+    service = ExtractionRevisionService(
+        MagicMock(),
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+
+    with pytest.raises(ExtractionValidationError, match="change_reason"):
+        asyncio.run(
+            service.create_human_revision(
+                job_id="job_1",
+                payload=payload(),
+                expected_revision_no=1,
+                idempotency_key="request-1",
+                change_reason="修" * (MAX_EXTRACTION_MUTATION_REASON_CHARS + 1),
+                actor_id="user_1",
+            )
+        )
+
+    repository.get_job_for_update.assert_not_awaited()
 
 
 def test_normalization_deduplicates_skill_identity_and_merges_evidence() -> None:

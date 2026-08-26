@@ -34,8 +34,16 @@ from artifex.llm.prompts import (
     render_job_posting_extraction_prompt,
 )
 from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_IDENTIFIER_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
     MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
     MAX_EXTRACTION_TITLE_CHARS,
+    MAX_EXTRACTION_WARNING_CHARS,
+    MAX_EXTRACTION_WARNINGS,
 )
 from artifex.models.enums import (
     JobLevel,
@@ -104,7 +112,10 @@ _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 Confidence = Annotated[float, Field(ge=0, le=1)]
 EvidenceSegmentId = Annotated[
     str,
-    StringConstraints(pattern=r"^seg_[A-Za-z0-9_-]+$"),
+    StringConstraints(
+        pattern=r"^seg_[A-Za-z0-9_-]+$",
+        max_length=MAX_EXTRACTION_IDENTIFIER_CHARS,
+    ),
 ]
 FieldCode = Annotated[
     str,
@@ -117,9 +128,15 @@ class _StrictModel(BaseModel):
 
 
 class SupportedText(_StrictModel):
-    text: Annotated[str, StringConstraints(min_length=1)]
+    text: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_EXTRACTION_TEXT_CHARS),
+    ]
     confidence: Confidence
-    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
 
     @field_validator("evidence_segment_ids")
     @classmethod
@@ -138,7 +155,10 @@ class ExtractedSkill(_StrictModel):
     requirement_type: RequirementType
     weight: Confidence
     confidence: Confidence
-    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
 
     @field_validator("evidence_segment_ids")
     @classmethod
@@ -247,20 +267,47 @@ class JobExtractionResult(_StrictModel):
     ]
     normalized_title_confidence: Confidence
     normalized_title_evidence_segment_ids: Annotated[
-        list[EvidenceSegmentId], Field(min_length=1)
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
     ]
     field: FieldCode
     field_confidence: Confidence
-    field_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    field_evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
     level: JobLevel
     level_confidence: Confidence
-    level_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    level_evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
     definition: SupportedText
-    responsibilities: Annotated[list[SupportedText], Field(min_length=1)]
-    skills: Annotated[list[ExtractedSkill], Field(min_length=1)]
-    application_scenarios: list[SupportedText]
+    responsibilities: Annotated[
+        list[SupportedText],
+        Field(min_length=1, max_length=MAX_EXTRACTION_RESPONSIBILITIES),
+    ]
+    skills: Annotated[
+        list[ExtractedSkill],
+        Field(min_length=1, max_length=MAX_EXTRACTION_SKILLS),
+    ]
+    application_scenarios: Annotated[
+        list[SupportedText],
+        Field(max_length=MAX_EXTRACTION_SCENARIOS),
+    ]
     overall_confidence: Confidence
-    warnings: list[Annotated[str, StringConstraints(min_length=1)]]
+    warnings: Annotated[
+        list[
+            Annotated[
+                str,
+                StringConstraints(
+                    min_length=1,
+                    max_length=MAX_EXTRACTION_WARNING_CHARS,
+                ),
+            ]
+        ],
+        Field(max_length=MAX_EXTRACTION_WARNINGS),
+    ]
 
     @field_validator(
         "normalized_title_evidence_segment_ids",

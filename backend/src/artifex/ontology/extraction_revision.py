@@ -10,6 +10,7 @@ from uuid import uuid4
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.extraction.limits import MAX_EXTRACTION_MUTATION_REASON_CHARS
 from artifex.extraction.revisions import (
     CURRENT_EXTRACTION_SCHEMA_VERSION,
     DIFF_VERSION,
@@ -67,6 +68,20 @@ class ExtractionValidationError(ValueError):
 
 class ExtractionRevisionIdempotencyConflictError(ValueError):
     pass
+
+
+def _validate_change_reason(value: str | None) -> None:
+    if value is None:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > MAX_EXTRACTION_MUTATION_REASON_CHARS
+    ):
+        raise ExtractionValidationError(
+            "change_reason 必须为 "
+            f"1-{MAX_EXTRACTION_MUTATION_REASON_CHARS} 个字符"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,6 +413,7 @@ class ExtractionRevisionService:
         actor_id: str,
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
+        _validate_change_reason(change_reason)
         current = await self.get_current(job_id)
         target = await self.get_revision(
             job_id=job_id,
@@ -491,6 +507,7 @@ class ExtractionRevisionService:
         job_version_id: str | None = None,
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
+        _validate_change_reason(change_reason)
         canonical_payload = self._canonical_payload(payload)
         request_digest = self._request_digest(
             canonical_payload,

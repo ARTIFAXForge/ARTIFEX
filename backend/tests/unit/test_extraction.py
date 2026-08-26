@@ -28,6 +28,10 @@ from artifex.extraction import (
     build_extraction_fingerprint,
     canonicalize_extracted_skill_name,
 )
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_SKILLS,
+)
 from artifex.evaluation import JobQualityEvaluationError, JobQualityEvaluator
 from artifex.evaluation.job_comprehensive_quality import ContentCorpusRecord
 from artifex.ingestion.import_worker import ImportWorker
@@ -224,6 +228,50 @@ def extraction_result_for(
             "published_field_codes": {"artificial_intelligence"},
         },
     )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        (
+            "skills",
+            [
+                {
+                    "name": f"Skill {index}",
+                    "category": "software_development",
+                    "requirement_type": "required",
+                    "weight": 0.8,
+                    "confidence": 0.8,
+                    "evidence_segment_ids": ["seg_body"],
+                }
+                for index in range(MAX_EXTRACTION_SKILLS + 1)
+            ],
+        ),
+        (
+            "definition",
+            {
+                "text": "负责平台建设",
+                "confidence": 0.9,
+                "evidence_segment_ids": [
+                    f"seg_{index}"
+                    for index in range(MAX_EXTRACTION_EVIDENCE_REFERENCES + 1)
+                ],
+            },
+        ),
+    ],
+)
+def test_job_extraction_contract_rejects_oversized_model_outputs(
+    field_name: str,
+    value: object,
+) -> None:
+    candidate = make_extraction_data(
+        title_segment_id="seg_title",
+        body_segment_ids=["seg_body"],
+    )
+    candidate[field_name] = value
+
+    with pytest.raises(ValueError, match="too_long"):
+        JobExtractionResult.model_validate(candidate)
 
 
 def test_extractor_returns_contract_valid_result_and_usage() -> None:

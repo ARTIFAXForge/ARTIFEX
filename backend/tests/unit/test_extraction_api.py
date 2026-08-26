@@ -24,7 +24,13 @@ from artifex.api.schemas.extraction import (
     ExtractionMutationRequest,
     ExtractionRestoreRequest,
 )
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_MUTATION_REASON_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+)
 from artifex.extraction.revisions import build_diff
+from artifex.main import create_app
 from artifex.models.extraction import ExtractionRevision
 from artifex.ontology.extraction_revision import (
     ExtractionMutationResult,
@@ -98,6 +104,23 @@ def _request() -> MagicMock:
     request = MagicMock()
     request.state.principal = SimpleNamespace(actor_id="user_1")
     return request
+
+
+def test_extraction_mutation_request_rejects_oversized_reason() -> None:
+    with pytest.raises(ValueError, match="reason"):
+        ExtractionMutationRequest(
+            payload=_payload(),
+            reason="修" * (MAX_EXTRACTION_MUTATION_REASON_CHARS + 1),
+        )
+
+
+def test_extraction_openapi_exposes_payload_collection_limits() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+    payload = schemas["ExtractionPayload"]["properties"]
+    text = schemas["ExtractionText"]["properties"]
+
+    assert payload["responsibilities"]["maxItems"] == MAX_EXTRACTION_RESPONSIBILITIES
+    assert text["evidence_ids"]["maxItems"] == MAX_EXTRACTION_EVIDENCE_REFERENCES
 
 
 @pytest.mark.parametrize(
