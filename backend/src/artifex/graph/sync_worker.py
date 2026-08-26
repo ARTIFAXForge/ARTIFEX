@@ -35,9 +35,7 @@ from artifex.storage.postgres.workspace_scope import (
 
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
-GraphProjectionRepositoryFactory = Callable[
-    [AsyncSession], GraphProjectionRepository
-]
+GraphProjectionRepositoryFactory = Callable[[AsyncSession], GraphProjectionRepository]
 Neo4jGraphRepositoryFactory = Callable[[AsyncTransaction], Neo4jGraphRepository]
 
 _GRAPH_SYNC_EVENT_TYPES = (
@@ -70,18 +68,14 @@ class GraphSyncWorker:
         projection_repository_factory: GraphProjectionRepositoryFactory = (
             GraphProjectionRepository
         ),
-        graph_repository_factory: Neo4jGraphRepositoryFactory = (
-            Neo4jGraphRepository
-        ),
+        graph_repository_factory: Neo4jGraphRepositoryFactory = (Neo4jGraphRepository),
         worker_id: str | None = None,
     ) -> None:
         self._postgres_session_factory = postgres_session_factory
         self._neo4j_session_factory = neo4j_session_factory
         self._poll_interval = settings.graph_sync_poll_interval_seconds
         self._lease_duration = timedelta(seconds=settings.graph_sync_lease_seconds)
-        self._lease_renew_interval = (
-            settings.graph_sync_lease_renew_interval_seconds
-        )
+        self._lease_renew_interval = settings.graph_sync_lease_renew_interval_seconds
         self._max_retries = settings.graph_sync_max_retries
         self._retry_base = settings.graph_sync_retry_base_seconds
         self._retry_max = settings.graph_sync_retry_max_seconds
@@ -230,10 +224,7 @@ class GraphSyncWorker:
                 event.payload,
                 "job_version_id",
             )
-            if (
-                event.aggregate_type != "job"
-                or event.aggregate_id != job_id
-            ):
+            if event.aggregate_type != "job" or event.aggregate_id != job_id:
                 raise NonRetryableGraphSyncError(
                     "job.published event aggregate does not match its payload"
                 )
@@ -262,10 +253,7 @@ class GraphSyncWorker:
 
         if event.event_type == OutboxEventType.SKILL_PUBLISHED.value:
             skill_id = _required_string(event.payload, "skill_id")
-            if (
-                event.aggregate_type != "skill"
-                or event.aggregate_id != skill_id
-            ):
+            if event.aggregate_type != "skill" or event.aggregate_id != skill_id:
                 raise NonRetryableGraphSyncError(
                     "skill.published event aggregate does not match its payload"
                 )
@@ -281,10 +269,7 @@ class GraphSyncWorker:
 
         if event.event_type == OutboxEventType.SKILL_ARCHIVED.value:
             skill_id = _required_string(event.payload, "skill_id")
-            if (
-                event.aggregate_type != "skill"
-                or event.aggregate_id != skill_id
-            ):
+            if event.aggregate_type != "skill" or event.aggregate_id != skill_id:
                 raise NonRetryableGraphSyncError(
                     "skill.archived event aggregate does not match its payload"
                 )
@@ -355,10 +340,8 @@ class GraphSyncWorker:
             set_workspace_scope(session, workspace_id)
             try:
                 repository = self._projection_repository_factory(session)
-                version_ids = (
-                    await repository.list_published_job_version_ids_for_skill(
-                        skill_id
-                    )
+                version_ids = await repository.list_published_job_version_ids_for_skill(
+                    skill_id
                 )
                 projections: list[JobGraphProjection] = []
                 for version_id in version_ids:
@@ -512,8 +495,7 @@ class GraphSyncWorker:
     ) -> None:
         async def write(transaction: AsyncTransaction) -> None:
             graph_repository = self._graph_repository_factory(transaction)
-            for projection in projections:
-                await graph_repository.replace_job_projection(projection)
+            await graph_repository.replace_job_projections_batch(projections)
             if merged_skill_ids:
                 await graph_repository.delete_merged_skills(
                     merged_skill_ids,
@@ -538,6 +520,7 @@ class GraphSyncWorker:
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
+
 
 def _required_string(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)
