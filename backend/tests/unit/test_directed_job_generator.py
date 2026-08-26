@@ -938,6 +938,26 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
     ]
 
 
+def test_service_releases_read_transaction_before_cpu_discovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _runtime, mocks = _service()
+
+    def guarded_run_discovery(listings: tuple[JobListing, ...]):
+        assert mocks["session"].rollback.await_count == 1
+        return run_discovery(listings)
+
+    monkeypatch.setattr(
+        "artifex.discovery.job_generator.run_discovery",
+        guarded_run_discovery,
+    )
+
+    result = _run_generation(service)
+
+    assert result.status == "published"
+    mocks["session"].rollback.assert_awaited_once()
+
+
 def test_service_rejects_missing_reference_evidence_without_model_or_write() -> None:
     service, runtime, mocks = _service()
     mocks["discovery"].list_listings.return_value = ()

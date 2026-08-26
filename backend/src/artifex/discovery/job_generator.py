@@ -578,11 +578,11 @@ class DirectedJobGenerationService:
         }
 
         discovery_pool = tuple(field_ranked[:MAX_REFERENCE_POOL])
-        discovery_result = await asyncio.to_thread(run_discovery, discovery_pool)
-
-        # Do not hold an open read transaction while querying public search or
-        # waiting for a model. Reference heads are checked again before writing.
+        # All inputs below are immutable DTO snapshots. Release the connection
+        # before CPU clustering, public search and model inference; reference
+        # heads are checked again after acquiring the write lock.
         await self._session.rollback()
+        discovery_result = await asyncio.to_thread(run_discovery, discovery_pool)
         web_sources: tuple[dict[str, str], ...] = ()
         if allow_web_search and not any(
             signal.robust_cross_source for signal in filtered_topics
