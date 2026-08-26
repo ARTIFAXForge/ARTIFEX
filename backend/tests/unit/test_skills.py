@@ -639,21 +639,29 @@ def test_repository_locks_merge_names_in_deterministic_order() -> None:
     )
 
     assert "skill-merge" in str(session.execute.await_args_list[0].args[0])
-    assert [
-        call.args[1]["normalized_name"]
-        for call in session.execute.await_args_list[1:]
-    ] == [
-        "ws_default:py",
-        "ws_default:python",
-        "ws_default:python dev",
-        "ws_default:python development",
-    ]
-    assert all(
-        "pg_advisory_xact_lock" in str(call.args[0])
-        for call in session.execute.await_args_list[1:]
+    assert session.execute.await_count == 2
+    name_lock_statement = session.execute.await_args_list[1].args[0]
+    assert "pg_advisory_xact_lock" in str(name_lock_statement)
+    assert "ORDER BY skill_name_locks.normalized_name" in " ".join(
+        str(name_lock_statement).split()
     )
     locked_skill_query = session.scalars.await_args_list[2].args[0]
     assert locked_skill_query._for_update_arg is not None
+
+
+def test_repository_chunks_large_skill_name_lock_sets() -> None:
+    session = MagicMock()
+    session.info = {}
+    session.execute = AsyncMock()
+    set_workspace_scope(session, "ws_default")
+
+    asyncio.run(
+        SkillRepository(session).lock_normalized_names(
+            {f"skill name {index:04d}" for index in range(1001)}
+        )
+    )
+
+    assert session.execute.await_count == 2
 
 
 def test_repository_uses_global_resolution_lock_for_manual_merge() -> None:
