@@ -16,6 +16,7 @@ from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 from artifex.rag.graphrag.exceptions import GraphRAGIndexError
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGQueryResult, validate_index_artifacts
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
+from artifex.rag.graphrag.artifex_adapter import Neo4jGraphExpander
 
 
 def _row(workspace_id: str = "ws_a", status: str = "accepted") -> dict:
@@ -119,6 +120,18 @@ def test_adapter_bridges_dedicated_qwen_profile(monkeypatch) -> None:
     MicrosoftGraphRAGAdapter(settings=settings)._prepare_vendor_environment()
     assert __import__("os").environ["QWEN_STRUCTURED_MODEL"] == "qwen3.7-plus"
     assert __import__("os").environ["QWEN_STRUCTURED_BASE_URL"] == "https://llm.example/v1"
+
+
+def test_neo4j_properties_use_items_for_node_and_relationship_values() -> None:
+    class Neo4jValue:
+        def __iter__(self):
+            return iter(("wrong", "iteration"))
+
+        def items(self):
+            return (("knowledge_entity_id", "entity-1"), ("name", "Python"))
+
+    properties = Neo4jGraphExpander._properties(Neo4jValue())
+    assert properties == {"knowledge_entity_id": "entity-1", "name": "Python"}
 
 
 def test_index_export_and_local_search(tmp_path: Path) -> None:

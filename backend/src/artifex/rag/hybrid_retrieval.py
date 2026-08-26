@@ -1,13 +1,15 @@
-"""Hybrid evidence retrieval using parallel sparse/dense recall and RRF."""
+"""Hybrid evidence retrieval using sparse/dense recall and RRF."""
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, replace
+import logging
 
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository, EvidenceRow
 from artifex.storage.qdrant.evidence import DenseEvidenceRetriever, DenseEvidenceRow
 from artifex.rag.telemetry import RetrievalTelemetry
+
+logger = logging.getLogger(__name__)
 
 
 class HybridEvidenceUnavailable(RuntimeError):
@@ -75,26 +77,52 @@ class HybridEvidenceRetriever:
         top_k: int,
         version_id: str | None = None,
     ) -> HybridSearchResult:
-        sparse_result, dense_result = await asyncio.gather(
-            self._repository.search(
+        # Both branches hydrate through the same request-scoped AsyncSession.
+        # SQLAlchemy does not permit concurrent provisioning/execute calls on
+        # one session; run the independent remote/database phases in order so
+        # a healthy dense branch is not falsely downgraded to sparse_only.
+        try:
+            sparse_result = await self._repository.search(
                 workspace_id=workspace_id,
                 query=query,
                 top_k=self._sparse_top_k,
                 version_id=version_id,
-            ),
-            self._dense_retriever.search(
+            )
+        except Exception as error:
+            sparse_result = error
+        try:
+            dense_result = await self._dense_retriever.search(
                 workspace_id=workspace_id,
                 query=query,
                 top_k=self._dense_top_k,
                 version_id=version_id,
-            ),
-            return_exceptions=True,
-        )
+            )
+        except Exception as error:
+            dense_result = error
 
         sparse_rows: list[EvidenceRow] = [] if isinstance(sparse_result, BaseException) else sparse_result
         dense_rows: list[DenseEvidenceRow] = [] if isinstance(dense_result, BaseException) else dense_result
+        if isinstance(sparse_result, BaseException):
+            logger.error(
+                "hybrid_sparse_retrieval_failed workspace_id=%s error_type=%s error=%s",
+                workspace_id,
+                type(sparse_result).__name__,
+                sparse_result,
+                exc_info=sparse_result,
+            )
+        if isinstance(dense_result, BaseException):
+            logger.error(
+                "hybrid_dense_retrieval_failed workspace_id=%s error_type=%s error=%s",
+                workspace_id,
+                type(dense_result).__name__,
+                dense_result,
+                exc_info=dense_result,
+            )
         if isinstance(sparse_result, BaseException) and isinstance(dense_result, BaseException):
-            raise HybridEvidenceUnavailable("sparse and dense evidence retrieval are unavailable") from sparse_result
+            raise HybridEvidenceUnavailable(
+                "sparse and dense evidence retrieval are unavailable: "
+                f"sparse={type(sparse_result).__name__}, dense={type(dense_result).__name__}"
+            ) from sparse_result
 
         with self._telemetry.span("rrf.fusion", {
             "sparse_candidate_count": len(sparse_rows),

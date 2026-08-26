@@ -43,6 +43,30 @@ class QwenJsonObjectCompletion(LiteLLMCompletion):
         self._completion_async = json_object_completion_async
 
 
+class QwenCompatibleCompletion(LiteLLMCompletion):
+    """Adapt GraphRAG chat messages for Qwen-compatible endpoints.
+
+    Some deployed Qwen OpenAI-compatible endpoints accept only ``user`` and
+    ``assistant`` roles. GraphRAG emits a ``system`` message for local search,
+    so normalize provider-facing messages while keeping GraphRAG's response
+    parsing unchanged.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        completion = self._completion
+        completion_async = self._completion_async
+
+        def compatible_completion(**call_kwargs: Any) -> Any:
+            return completion(**_qwen_role_kwargs(call_kwargs))
+
+        async def compatible_completion_async(**call_kwargs: Any) -> Any:
+            return await completion_async(**_qwen_role_kwargs(call_kwargs))
+
+        self._completion = compatible_completion
+        self._completion_async = compatible_completion_async
+
+
 def _qwen_call_kwargs(call_kwargs: dict[str, Any]) -> dict[str, Any]:
     """Replace only the provider-facing format, preserving local validation."""
     normalized = dict(call_kwargs)
@@ -68,11 +92,28 @@ def _with_json_instruction(messages: Any) -> Any:
     return messages
 
 
+def _qwen_role_kwargs(call_kwargs: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(call_kwargs)
+    messages = normalized.get("messages")
+    if isinstance(messages, list):
+        normalized["messages"] = [
+            {
+                **message,
+                "role": "user" if message.get("role") in {"system", "developer"} else message.get("role"),
+            }
+            if isinstance(message, dict)
+            else message
+            for message in messages
+        ]
+    return normalized
+
+
 def _response_has_content(response: Any) -> bool:
     return bool(str(getattr(response, "content", "") or "").strip())
 
 
 register_completion("qwen_json_object", QwenJsonObjectCompletion)
+register_completion("qwen_compatible", QwenCompatibleCompletion)
 
 
 if __name__ == "__main__":

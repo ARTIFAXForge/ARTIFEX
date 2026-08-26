@@ -110,6 +110,10 @@ class MicrosoftGraphRAGAdapter:
         logger.info("microsoft_graphrag_query_started", extra={"workspace_id": workspace.root.name, "backend": GRAPH_RAG_VERSION})
         try:
             self._prepare_vendor_environment()
+            # Register ARTIFEX's provider compatibility types before loading
+            # the vendor config; the direct Python query API does not run the
+            # compatibility CLI entrypoint used by indexing.
+            from artifex.rag.graphrag import cli_compat  # noqa: F401
             from graphrag.api import local_search
             from graphrag.config.load_config import load_config
             from graphrag.data_model.data_reader import DataReader
@@ -180,10 +184,15 @@ class MicrosoftGraphRAGAdapter:
     def _prepare_vendor_environment(self) -> None:
         """Bridge existing ARTIFEX config names without persisting secrets."""
         settings = self._settings
+        profile_resolver = getattr(settings, "llm_profile", None) if settings else None
+        profile = profile_resolver("agent_planner") if callable(profile_resolver) else None
+        legacy_model = getattr(settings, "llm_model", None) if settings else None
+        legacy_key = getattr(settings, "llm_api_key", None) if settings else None
+        legacy_base = getattr(settings, "llm_base_url", None) if settings else None
         values = {
-            "ARTIFEX_LLM_MODEL": os.getenv("ARTIFEX_LLM_MODEL") or (settings.llm_model if settings else None),
-            "ARTIFEX_LLM_API_KEY": os.getenv("ARTIFEX_LLM_API_KEY") or (settings.llm_api_key.get_secret_value() if settings else None),
-            "ARTIFEX_LLM_BASE_URL": os.getenv("ARTIFEX_LLM_BASE_URL") or (settings.llm_base_url if settings else None),
+            "ARTIFEX_LLM_MODEL": os.getenv("ARTIFEX_LLM_MODEL") or (profile.model if profile else legacy_model),
+            "ARTIFEX_LLM_API_KEY": os.getenv("ARTIFEX_LLM_API_KEY") or (profile.api_key.get_secret_value() if profile else legacy_key.get_secret_value() if legacy_key else None),
+            "ARTIFEX_LLM_BASE_URL": os.getenv("ARTIFEX_LLM_BASE_URL") or (profile.base_url if profile else legacy_base),
         }
         missing = [name for name, value in values.items() if not value]
         if missing:
@@ -199,17 +208,12 @@ class MicrosoftGraphRAGAdapter:
         # The workspace config uses a separate structured-output profile.  It
         # is intentionally optional in Settings, so inherit the default LLM
         # profile when the deployment does not define a dedicated one.
-        structured_model = os.getenv("QWEN_STRUCTURED_MODEL") or (
-            settings.qwen_structured_model if settings else None
-        ) or values["ARTIFEX_LLM_MODEL"]
-        structured_key = os.getenv("QWEN_STRUCTURED_API_KEY") or (
-            settings.qwen_structured_api_key.get_secret_value()
-            if settings and settings.qwen_structured_api_key
-            else None
-        ) or values["ARTIFEX_LLM_API_KEY"]
-        structured_base = os.getenv("QWEN_STRUCTURED_BASE_URL") or (
-            settings.qwen_structured_base_url if settings else None
-        ) or values["ARTIFEX_LLM_BASE_URL"]
+        dedicated_model = getattr(settings, "qwen_structured_model", None) if settings else None
+        dedicated_key = getattr(settings, "qwen_structured_api_key", None) if settings else None
+        dedicated_base = getattr(settings, "qwen_structured_base_url", None) if settings else None
+        structured_model = os.getenv("QWEN_STRUCTURED_MODEL") or dedicated_model or values["ARTIFEX_LLM_MODEL"]
+        structured_key = os.getenv("QWEN_STRUCTURED_API_KEY") or (dedicated_key.get_secret_value() if dedicated_key else None) or values["ARTIFEX_LLM_API_KEY"]
+        structured_base = os.getenv("QWEN_STRUCTURED_BASE_URL") or dedicated_base or values["ARTIFEX_LLM_BASE_URL"]
         if structured_base == "${ARTIFEX_LLM_BASE_URL}":
             structured_base = values["ARTIFEX_LLM_BASE_URL"]
         os.environ.setdefault("QWEN_STRUCTURED_MODEL", structured_model)

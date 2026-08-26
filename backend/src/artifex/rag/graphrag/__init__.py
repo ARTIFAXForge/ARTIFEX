@@ -7,6 +7,10 @@ from artifex.rag.graphrag.exporter import GraphRAGExporter
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 from artifex.rag.graphrag.indexer import GraphRAGIndexResult, GraphRAGIndexer
 from artifex.rag.graphrag.retriever import GraphRAGRetrievalResult, GraphRAGRetriever
+from artifex.rag.graphrag.artifex_adapter import ArtifexGraphRAGAdapter
+from artifex.rag.graphrag.artifex_adapter import Neo4jGraphExpander, PostgresProvenanceResolver
+from artifex.rag.graphrag.models import GraphRAGContext
+from artifex.rag.graphrag.selector import GraphRAGBackendSelector, GraphRAGBackendSettings
 from artifex.rag.graphrag.microsoft_adapter import (
     GRAPH_RAG_VERSION, GraphRAGArtifacts, MicrosoftGraphRAGAdapter,
     MicrosoftGraphRAGQueryResult, validate_index_artifacts,
@@ -20,7 +24,7 @@ from artifex.rag.graphrag.provenance import GraphRAGProvenanceService
 
 __all__ = [
     "DynamicKnowledgeProjectionProvider", "GraphRAGDocument", "GraphRAGExporter",
-    "GraphRAGIndexResult", "GraphRAGIndexer", "GraphRAGRetrievalResult", "GraphRAGRetriever",
+    "GraphRAGIndexResult", "GraphRAGIndexer", "GraphRAGRetrievalResult", "GraphRAGRetriever", "GraphRAGContext", "ArtifexGraphRAGAdapter", "Neo4jGraphExpander", "PostgresProvenanceResolver", "GraphRAGBackendSelector", "GraphRAGBackendSettings",
     "GraphRAGWorkspace", "KnowledgeClass", "KnowledgeProjectionProvider", "projection_hash",
     "GRAPH_RAG_VERSION", "GraphRAGArtifacts", "MicrosoftGraphRAGAdapter", "MicrosoftGraphRAGQueryResult",
     "validate_index_artifacts", "GraphRAGArtifactValidationError", "GraphRAGConfigurationError",
