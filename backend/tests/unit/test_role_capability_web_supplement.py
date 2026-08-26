@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+import artifex.evolution.supplement_worker as supplement_worker_module
 from artifex.evolution.capability_schema import ExtractionCohort, PostingObservation
 from artifex.evolution.supplement_worker import (
+    RoleCapabilitySupplementWorker,
     _corpus_replay_candidates,
     _employment_track_mismatch,
     _post_import_reasons,
@@ -26,6 +28,78 @@ from artifex.storage.postgres.role_capability_supplement import (
     SupplementClaim,
 )
 from artifex.websearch import SearchHit, SearchResponse
+
+
+def test_supplement_worker_cancels_web_work_after_lease_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        lease_checked = asyncio.Event()
+        work_started = asyncio.Event()
+        work_cancelled = asyncio.Event()
+
+        class FakeSession:
+            def __init__(self) -> None:
+                self.info: dict[str, object] = {}
+                self.commit = AsyncMock()
+                self.rollback = AsyncMock()
+
+            async def __aenter__(self) -> "FakeSession":
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        class LosingLeaseRepository:
+            def __init__(self, _session: FakeSession) -> None:
+                return None
+
+            async def renew_claim(self, *_args: object, **_kwargs: object) -> bool:
+                lease_checked.set()
+                return False
+
+        monkeypatch.setattr(
+            supplement_worker_module,
+            "RoleCapabilitySupplementRepository",
+            LosingLeaseRepository,
+        )
+        worker = object.__new__(RoleCapabilitySupplementWorker)
+        worker._worker_id = "supplement-worker-1"
+        worker._lease_duration = timedelta(seconds=1)
+        worker._lease_renew_interval = 0.01
+        worker._session_factory = lambda: FakeSession()
+        worker._queue_corpus_replays = AsyncMock(return_value=0)
+        worker._fail = AsyncMock()
+        worker._release = AsyncMock()
+
+        async def block_web_work(_claim: object) -> None:
+            work_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                work_cancelled.set()
+                raise
+
+        worker._discover_fetch_and_queue = block_web_work  # type: ignore[method-assign]
+        claim = SimpleNamespace(
+            supplement_run_id="capsup_001",
+            workspace_id="ws_default",
+            worker_id="supplement-worker-1",
+            attempt_count=1,
+            previous_status="pending",
+        )
+
+        task = asyncio.create_task(worker._process_with_lease(claim))  # type: ignore[arg-type]
+        await asyncio.wait_for(work_started.wait(), timeout=1)
+        await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+        await asyncio.wait_for(task, timeout=0.5)
+
+        assert work_cancelled.is_set()
+        worker._fail.assert_not_awaited()
+        worker._release.assert_not_awaited()
+
+    asyncio.run(exercise())
 
 
 def test_query_plan_is_bounded_and_records_window_year() -> None:
