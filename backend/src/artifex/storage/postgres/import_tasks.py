@@ -341,8 +341,7 @@ class ImportTaskRepository:
                 JobStatusObservation.confidence,
             )
             .where(
-                JobStatusObservation.raw_posting_id
-                == RawJobPosting.raw_posting_id,
+                JobStatusObservation.raw_posting_id == RawJobPosting.raw_posting_id,
                 JobStatusObservation.workspace_id == RawJobPosting.workspace_id,
                 JobStatusObservation.observed_at <= query_as_of,
             )
@@ -609,6 +608,9 @@ class ImportTaskRepository:
             .with_for_update()
         )
         items = list(result.all())
+        raw_posting_ids = {
+            item.raw_posting_id for item in items if item.raw_posting_id is not None
+        }
         for item in items:
             item.status = ImportItemStatus.ACCEPTED.value
             item.error_code = None
@@ -617,13 +619,12 @@ class ImportTaskRepository:
             item.locked_until = None
             item.finished_at = None
             item.updated_at = now
-            if item.raw_posting_id is not None:
-                raw_posting = await self._session.get(
-                    RawJobPosting,
-                    item.raw_posting_id,
-                )
-                if raw_posting is not None:
-                    raw_posting.processing_status = TaskStatus.PENDING.value
+        if raw_posting_ids:
+            await self._session.execute(
+                update(RawJobPosting)
+                .where(RawJobPosting.raw_posting_id.in_(raw_posting_ids))
+                .values(processing_status=TaskStatus.PENDING.value)
+            )
         return len(items)
 
     async def claim_item(
@@ -1009,8 +1010,7 @@ class ImportTaskRepository:
             .group_by(ImportTaskItem.task_id)
         )
         return {
-            str(task_id): int(pending_count)
-            for task_id, pending_count in rows.all()
+            str(task_id): int(pending_count) for task_id, pending_count in rows.all()
         }
 
 

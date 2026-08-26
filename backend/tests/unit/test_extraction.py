@@ -1421,9 +1421,7 @@ def test_discovery_import_uses_listing_status_and_disables_page_refresh() -> Non
     quality = quality_repository.add.call_args.args[0]
     assert quality.evaluation_result["status"]["observed_status"] == "active"
     assert quality.evaluation_result["status"]["current_active_count_eligible"]
-    enrollment = status_repository.upsert_refresh_state.await_args.kwargs[
-        "enrollment"
-    ]
+    enrollment = status_repository.upsert_refresh_state.await_args.kwargs["enrollment"]
     assert enrollment.refreshability == "disabled"
     assert enrollment.status == "suspended"
     assert enrollment.next_refresh_at is None
@@ -2689,19 +2687,22 @@ def test_repository_requeues_expired_processing_items() -> None:
         attempt_count=1,
         updated_at=now - timedelta(hours=1),
     )
-    raw_posting = RawJobPosting(
-        raw_posting_id="raw_job_001",
-        source_id="src_test_001",
-        external_id="job_001",
-        title="测试岗位",
-        raw_text="测试岗位描述",
-        content_hash="a" * 64,
-        processing_status=TaskStatus.RUNNING.value,
+    second_item = ImportTaskItem(
+        item_id=2,
+        task_id=item.task_id,
+        raw_posting_id="raw_job_002",
+        external_id="job_002",
+        status="processing",
+        locked_by="dead-worker",
+        locked_until=now - timedelta(seconds=1),
+        attempt_count=1,
+        updated_at=now - timedelta(hours=1),
     )
     locked_items = MagicMock()
-    locked_items.all.return_value = [item]
+    locked_items.all.return_value = [item, second_item]
     session.scalars = AsyncMock(return_value=locked_items)
-    session.get = AsyncMock(return_value=raw_posting)
+    session.get = AsyncMock()
+    session.execute = AsyncMock()
 
     count = asyncio.run(
         ImportTaskRepository(session).requeue_expired_processing_items(
@@ -2710,14 +2711,23 @@ def test_repository_requeues_expired_processing_items() -> None:
         )
     )
 
-    assert count == 1
-    assert item.status == "accepted"
-    assert item.error_code is None
-    assert item.error_message is None
-    assert item.locked_by is None
-    assert item.locked_until is None
-    assert item.updated_at == now
-    assert raw_posting.processing_status == TaskStatus.PENDING.value
+    assert count == 2
+    for requeued in (item, second_item):
+        assert requeued.status == "accepted"
+        assert requeued.error_code is None
+        assert requeued.error_message is None
+        assert requeued.locked_by is None
+        assert requeued.locked_until is None
+        assert requeued.updated_at == now
+    session.get.assert_not_awaited()
+    session.execute.assert_awaited_once()
+    update_statement = session.execute.await_args.args[0]
+    compiled_update = str(
+        update_statement.compile(compile_kwargs={"literal_binds": True})
+    )
+    assert "raw_job_001" in compiled_update
+    assert "raw_job_002" in compiled_update
+    assert TaskStatus.PENDING.value in compiled_update
     query = session.scalars.await_args.args[0]
     assert query._for_update_arg is not None
     params = query.compile().params.values()
