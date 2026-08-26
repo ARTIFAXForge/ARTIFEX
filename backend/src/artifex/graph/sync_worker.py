@@ -240,13 +240,14 @@ class GraphSyncWorker:
 
         if event.event_type == OutboxEventType.JOB_ARCHIVED.value:
             job_id = _required_string(event.payload, "job_id")
-            _required_string(event.payload, "job_version_id")
+            job_version_id = _required_string(event.payload, "job_version_id")
             if event.aggregate_type != "job" or event.aggregate_id != job_id:
                 raise NonRetryableGraphSyncError(
                     "job.archived event aggregate does not match its payload"
                 )
             await self._delete_job_projection(
                 job_id,
+                job_version_id,
                 workspace_id=workspace_id,
             )
             return
@@ -503,6 +504,7 @@ class GraphSyncWorker:
     async def _delete_job_projection(
         self,
         job_id: str,
+        job_version_id: str,
         *,
         workspace_id: str,
     ) -> None:
@@ -510,6 +512,7 @@ class GraphSyncWorker:
             graph_repository = self._graph_repository_factory(transaction)
             await graph_repository.delete_job_projection(
                 job_id,
+                job_version_id,
                 workspace_id=workspace_id,
             )
 

@@ -225,7 +225,7 @@ def test_graph_repository_can_delete_job_and_skills_and_clear_graph() -> None:
     repository = Neo4jGraphRepository(transaction)  # type: ignore[arg-type]
 
     async def exercise() -> None:
-        await repository.delete_job_projection("job_001")
+        await repository.delete_job_projection("job_001", "jobv_001")
         await repository.delete_merged_skills(["skill_old", "skill_old"])
         await repository.clear_business_graph()
 
@@ -233,8 +233,10 @@ def test_graph_repository_can_delete_job_and_skills_and_clear_graph() -> None:
 
     assert transaction.calls[0][1] == {
         "job_id": "job_001",
+        "job_version_id": "jobv_001",
         "workspace_id": "ws_default",
     }
+    assert "job_version_id: $job_version_id" in transaction.calls[0][0]
     assert transaction.calls[1][1] == {
         "skill_ids": ["skill_old"],
         "workspace_id": "ws_default",

@@ -462,6 +462,7 @@ def test_worker_deletes_a_job_projection_when_its_publication_is_archived() -> N
     assert len(transaction.calls) == 1
     assert transaction.calls[0][1] == {
         "job_id": "job_001",
+        "job_version_id": "jobv_001",
         "workspace_id": "ws_default",
     }
 

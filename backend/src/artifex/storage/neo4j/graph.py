@@ -166,12 +166,17 @@ class Neo4jGraphRepository:
     async def delete_job_projection(
         self,
         job_id: str,
+        job_version_id: str,
         *,
         workspace_id: str = DEFAULT_WORKSPACE_ID,
     ) -> None:
         result = await self._transaction.run(
             load_cypher_query("delete_job_projection"),
-            parameters={"job_id": job_id, "workspace_id": workspace_id},
+            parameters={
+                "job_id": job_id,
+                "job_version_id": job_version_id,
+                "workspace_id": workspace_id,
+            },
         )
         await result.consume()
 
