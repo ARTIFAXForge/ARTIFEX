@@ -136,58 +136,74 @@ class StatusRefreshWorker:
         if claim is None:
             return False
         started_at = perf_counter()
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_lease(claim),
+            self._maintain_lease(claim, lease_lost),
             name=f"artifex-status-refresh-lease-{claim.raw_posting_id}",
         )
+        refresh = asyncio.create_task(
+            self._refresh_claim(claim, started_at=started_at),
+            name=f"artifex-status-refresh-work-{claim.raw_posting_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            fetched = await self._fetch_page(
-                WebFetchRequest(
-                    url=claim.source_url,
-                    etag=claim.etag,
-                    last_modified=claim.last_modified,
-                    allow_cross_origin_redirects=True,
-                    allowed_ports=frozenset({80, 443}),
-                    max_redirects=self._fetch_max_redirects,
-                    max_response_bytes=self._fetch_max_response_bytes,
-                    total_timeout_seconds=self._fetch_total_timeout,
-                )
+            done, _ = await asyncio.wait(
+                (refresh, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
             )
-            classification = await self._classify(
-                classifier=self._classifier,
-                claim=claim,
-                fetched=fetched,
-            )
-            await self._persist_success(
-                claim,
-                fetched,
-                classification,
-                latency_ms=_elapsed_ms(started_at),
-            )
+            if lost_waiter in done and lease_lost.is_set() and not refresh.done():
+                await cancel_and_wait(refresh)
+                return True
+            await refresh
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(refresh, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except RetryableStatusFetchError as error:
-            await cancel_and_wait(heartbeat)
             await self._record_retryable_failure(
                 claim,
                 error,
                 latency_ms=_elapsed_ms(started_at),
             )
         except PermanentStatusFetchError as error:
-            await cancel_and_wait(heartbeat)
             await self._suspend_claim(
                 claim,
                 error,
                 latency_ms=_elapsed_ms(started_at),
             )
-        except Exception:
-            await cancel_and_wait(heartbeat)
-            raise
-        else:
-            await cancel_and_wait(heartbeat)
+        finally:
+            await _cancel_tasks(refresh, heartbeat, lost_waiter)
         return True
+
+    async def _refresh_claim(
+        self,
+        claim: StatusRefreshClaim,
+        *,
+        started_at: float,
+    ) -> None:
+        fetched = await self._fetch_page(
+            WebFetchRequest(
+                url=claim.source_url,
+                etag=claim.etag,
+                last_modified=claim.last_modified,
+                allow_cross_origin_redirects=True,
+                allowed_ports=frozenset({80, 443}),
+                max_redirects=self._fetch_max_redirects,
+                max_response_bytes=self._fetch_max_response_bytes,
+                total_timeout_seconds=self._fetch_total_timeout,
+            )
+        )
+        classification = await self._classify(
+            classifier=self._classifier,
+            claim=claim,
+            fetched=fetched,
+        )
+        await self._persist_success(
+            claim,
+            fetched,
+            classification,
+            latency_ms=_elapsed_ms(started_at),
+        )
 
     async def _fetch_page(self, request: WebFetchRequest) -> WebFetchResponse:
         try:
@@ -531,7 +547,11 @@ class StatusRefreshWorker:
                 await session.rollback()
                 raise
 
-    async def _maintain_lease(self, claim: StatusRefreshClaim) -> None:
+    async def _maintain_lease(
+        self,
+        claim: StatusRefreshClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             async with self._session_factory() as session:
@@ -555,6 +575,7 @@ class StatusRefreshWorker:
                     )
                     continue
             if not renewed:
+                lease_lost.set()
                 logger.warning(
                     "Job status refresh lease ownership lost: "
                     "refresh_attempt_id={}, raw_posting_id={}, worker_id={}, "
@@ -619,6 +640,15 @@ def _evidence_payload(
             "状态证据负载超过大小限制",
         )
     return payload
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 def _sanitize_evidence_excerpt(value: str | None) -> str | None:

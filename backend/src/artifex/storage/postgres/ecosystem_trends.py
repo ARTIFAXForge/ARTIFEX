@@ -9,7 +9,7 @@ from typing import Any, Iterable
 import unicodedata
 import zlib
 
-from sqlalchemy import func, select
+from sqlalchemy import Float, Integer, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,6 +84,91 @@ class EcosystemTrendRepository:
             )
         ).all()
         return tuple(_signal_from_payload(dict(row.signal_payload)) for row in rows)
+
+    async def search_signals(
+        self,
+        *,
+        scan_run_id: str,
+        lifecycle_state: str | None,
+        name_query: str | None,
+        limit: int,
+    ) -> tuple[tuple[TrendTopicSignal, ...], int]:
+        """Filter and rank one snapshot in PostgreSQL before decoding payloads."""
+
+        filters = [EcosystemTrendTopicSnapshot.scan_run_id == scan_run_id]
+        if lifecycle_state is not None:
+            filters.append(
+                EcosystemTrendTopicSnapshot.lifecycle_state == lifecycle_state
+            )
+        if name_query is not None:
+            normalized = _normalize_alias(name_query)
+            escaped = (
+                normalized.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            pattern = f"%{escaped}%"
+            alias_match = (
+                select(EcosystemTrendTopicAlias.alias_id)
+                .where(
+                    EcosystemTrendTopicAlias.topic_id
+                    == EcosystemTrendTopicSnapshot.topic_id,
+                    EcosystemTrendTopicAlias.normalized_alias.ilike(
+                        pattern,
+                        escape="\\",
+                    ),
+                )
+                .exists()
+            )
+            payload = EcosystemTrendTopicSnapshot.signal_payload
+            filters.append(
+                or_(
+                    EcosystemTrendTopic.normalized_name.ilike(
+                        pattern,
+                        escape="\\",
+                    ),
+                    func.lower(payload["topic_name"].astext).ilike(
+                        pattern,
+                        escape="\\",
+                    ),
+                    func.lower(payload["capability_name"].astext).ilike(
+                        pattern,
+                        escape="\\",
+                    ),
+                    func.lower(payload["canonical_name"].astext).ilike(
+                        pattern,
+                        escape="\\",
+                    ),
+                    alias_match,
+                )
+            )
+
+        base = (
+            select(EcosystemTrendTopicSnapshot)
+            .join(
+                EcosystemTrendTopic,
+                EcosystemTrendTopic.topic_id == EcosystemTrendTopicSnapshot.topic_id,
+            )
+            .where(*filters)
+        )
+        total = await self._session.scalar(
+            select(func.count()).select_from(base.subquery())
+        )
+        payload = EcosystemTrendTopicSnapshot.signal_payload
+        rows = (
+            await self._session.scalars(
+                base.order_by(
+                    EcosystemTrendTopicSnapshot.confidence.desc(),
+                    payload["momentum"].astext.cast(Float).desc(),
+                    payload["independent_event_count"].astext.cast(Integer).desc(),
+                    EcosystemTrendTopicSnapshot.topic_id,
+                ).limit(limit)
+            )
+        ).all()
+        return (
+            tuple(_signal_from_payload(dict(row.signal_payload)) for row in rows),
+            int(total or 0),
+        )
 
     async def load_topic_definitions(self) -> tuple[TopicDefinition, ...]:
         """Rehydrate the durable registry while preserving seeded role guards."""
@@ -683,7 +768,11 @@ class EcosystemTrendRepository:
             .values(
                 [
                     {
-                        "candidate_id": item.candidate_id,
+                        "candidate_id": _stable_id(
+                            "eco_novel",
+                            scan_run_id,
+                            item.evidence_id,
+                        ),
                         "scan_run_id": scan_run_id,
                         "evidence_id": item.evidence_id,
                         "cluster_id": item.cluster_id,

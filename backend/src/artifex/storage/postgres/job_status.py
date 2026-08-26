@@ -137,7 +137,6 @@ class JobStatusRepository:
             return 0
 
         values: list[dict[str, object]] = []
-        raw_posting_ids: set[str] = set()
         for observation in observations:
             if (
                 observation.observed_status == "inactive"
@@ -195,39 +194,43 @@ class JobStatusRepository:
                     "observation_origin": "realtime",
                 }
             )
-            raw_posting_ids.add(observation.raw_posting_id)
-
         result = await self._session.execute(
             postgres_insert(JobStatusObservation)
             .values(values)
             .on_conflict_do_nothing(
                 constraint="uq_job_status_observations_refresh_attempt"
             )
-            .returning(JobStatusObservation.observation_id)
+            .returning(JobStatusObservation.raw_posting_id)
         )
-        inserted_count = len(result.scalars().all())
-        await self._session.execute(
-            update(JobStatusRefreshState)
-            .where(
-                JobStatusRefreshState.workspace_id == workspace_id,
-                JobStatusRefreshState.raw_posting_id.in_(raw_posting_ids),
+        inserted_rows = result.scalars().all()
+        inserted_raw_posting_ids = set(inserted_rows)
+        if inserted_raw_posting_ids:
+            # The observation insert and this transition share one transaction.
+            # An idempotent replay therefore cannot fence a newer refresh lease.
+            await self._session.execute(
+                update(JobStatusRefreshState)
+                .where(
+                    JobStatusRefreshState.workspace_id == workspace_id,
+                    JobStatusRefreshState.raw_posting_id.in_(
+                        inserted_raw_posting_ids
+                    ),
+                )
+                .values(
+                    refreshability="disabled",
+                    normalized_source_url=None,
+                    status="suspended",
+                    next_refresh_at=None,
+                    pending_status=None,
+                    pending_status_count=0,
+                    pending_status_first_seen_at=None,
+                    locked_by=None,
+                    locked_until=None,
+                    refresh_attempt_id=None,
+                    disabled_reason=DISCOVERY_LISTING_MONITORED_REASON,
+                    updated_at=now,
+                )
             )
-            .values(
-                refreshability="disabled",
-                normalized_source_url=None,
-                status="suspended",
-                next_refresh_at=None,
-                pending_status=None,
-                pending_status_count=0,
-                pending_status_first_seen_at=None,
-                locked_by=None,
-                locked_until=None,
-                refresh_attempt_id=None,
-                disabled_reason=DISCOVERY_LISTING_MONITORED_REASON,
-                updated_at=now,
-            )
-        )
-        return inserted_count
+        return len(inserted_rows)
 
     async def upsert_refresh_state(
         self,

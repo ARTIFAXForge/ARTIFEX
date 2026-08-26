@@ -69,6 +69,7 @@ class FakeStatusRepository:
         self.renewed = asyncio.Event()
         self.complete_result = True
         self.complete_error: Exception | None = None
+        self.renew_result = True
 
     async def claim_due(self, **kwargs: object) -> StatusRefreshClaim | None:
         self.claim_calls.append(kwargs)
@@ -116,7 +117,7 @@ class FakeStatusRepository:
     ) -> bool:
         self.renewals.append(claim)
         self.renewed.set()
-        return True
+        return self.renew_result
 
 
 class FakeFetcher:
@@ -476,6 +477,31 @@ def test_worker_renews_the_exact_claim_during_a_slow_fetch() -> None:
 
     assert repository.renewals == [_claim()]
     assert repository.releases == [_claim()]
+
+
+def test_worker_cancels_in_flight_refresh_after_lease_is_fenced() -> None:
+    async def exercise() -> tuple[FakeStatusRepository, BlockingFetcher]:
+        factory = FakeSessionFactory()
+        repository = FakeStatusRepository(_claim())
+        repository.renew_result = False
+        fetcher = BlockingFetcher(factory)
+        worker = _worker(
+            factory=factory,
+            repository=repository,
+            fetcher=fetcher,
+            classifier=StaticClassifier(_active_classification()),
+        )
+        worker._lease_renew_interval = 0.01
+
+        assert await asyncio.wait_for(worker.run_once(), timeout=1) is True
+        return repository, fetcher
+
+    repository, fetcher = asyncio.run(exercise())
+
+    assert len(fetcher.requests) == 1
+    assert repository.renewals == [_claim()]
+    assert repository.completed == []
+    assert repository.releases == []
 
 
 def test_closed_status_requires_two_time_separated_confirmations() -> None:

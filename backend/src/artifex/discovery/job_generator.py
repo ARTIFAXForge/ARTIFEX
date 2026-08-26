@@ -523,7 +523,7 @@ class DirectedJobGenerationService:
                 workspace_id=get_workspace_scope(self._session),
             )
 
-        listings = await self._discovery.list_listings(current_only=True)
+        listings = await self._discovery.list_listings()
         signals = await self._ecosystem.load_latest_signals()
         topics = _match_direction_topics(normalized_direction, signals)
         ranked = _rank_reference_listings(

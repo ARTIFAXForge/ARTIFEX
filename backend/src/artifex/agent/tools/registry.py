@@ -237,6 +237,18 @@ class ToolRegistry:
             )
         return tuple(entries)
 
+    def normalize_input_arguments(
+        self,
+        name: str,
+        version: str,
+        arguments: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Validate with the registered Pydantic model and return canonical JSON."""
+
+        tool = self.resolve(name, version)
+        value = tool.spec.input_model.model_validate(arguments, extra="forbid")
+        return value.model_dump(mode="json")
+
     def __len__(self) -> int:
         return len(self._tools)
 

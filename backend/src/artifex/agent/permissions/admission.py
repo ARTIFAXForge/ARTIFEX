@@ -45,24 +45,14 @@ class AutomaticToolDecisionService:
         *,
         user_message: str,
     ) -> ToolIntentDecision:
-        exact_ref = (tool.spec.name, tool.spec.version)
-        if exact_ref == ("data_sources.create", "1"):
-            allowed = _explicit_data_source_create_intent(user_message)
-            object_name = "creating a data source"
-        elif exact_ref == ("matching.create_match", "1"):
-            allowed = _explicit_matching_create_intent(user_message)
-            object_name = "creating a person-to-job matching analysis"
-        elif exact_ref == ("job_postings.import", "1"):
-            allowed = _explicit_job_postings_import_intent(user_message)
-            object_name = "creating a JD import task"
-        elif exact_ref == ("graphs.generate_job", "1"):
-            allowed = _explicit_job_graph_generate_intent(user_message)
-            object_name = "queueing a Job graph projection"
-        elif exact_ref == ("emerging_jobs.analyze", "1"):
-            allowed = _explicit_emerging_analyze_intent(user_message)
-            object_name = "running an emerging-role discovery analysis"
-        else:
+        decision = explicit_tool_intent(
+            tool.spec.name,
+            tool.spec.version,
+            user_message,
+        )
+        if decision is None:
             return ToolIntentDecision(allowed=True)
+        allowed, object_name = decision
         if allowed:
             return ToolIntentDecision(allowed=True)
         return ToolIntentDecision(
@@ -231,7 +221,6 @@ _EMERGING_ANALYZE_ACTION = re.compile(
     r"\bdiscover\b|\bidentify\b|\bdetect\b|\banaly[sz]e\b|\bscan\b|\bfind\s+new\b"
 )
 
-
 def _explicit_data_source_create_intent(user_message: str) -> bool:
     normalized = " ".join(unicodedata.normalize("NFKC", user_message).lower().split())
     object_match = _DATA_SOURCE_OBJECT.search(normalized)
@@ -333,12 +322,61 @@ def _explicit_object_action_intent(
         return True
     leading = normalized.lstrip(" ,.!?，。！？:：;；")
     leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
-    return action_pattern.match(leading) is not None
+    if action_pattern.match(leading) is not None:
+        return True
+    return bool(
+        re.match(r"^(?:向|为|把|将)", leading)
+        and action_match.start() <= 64
+    )
+
+
+_EXPLICIT_TOOL_INTENT_RULES = {
+    ("data_sources.create", "1"): (
+        _explicit_data_source_create_intent,
+        "creating a data source",
+    ),
+    ("matching.create_match", "1"): (
+        _explicit_matching_create_intent,
+        "creating a person-to-job matching analysis",
+    ),
+    ("job_postings.import", "1"): (
+        _explicit_job_postings_import_intent,
+        "creating a JD import task",
+    ),
+    ("graphs.generate_job", "1"): (
+        _explicit_job_graph_generate_intent,
+        "queueing a Job graph projection",
+    ),
+    ("emerging_jobs.analyze", "1"): (
+        _explicit_emerging_analyze_intent,
+        "running an emerging-role discovery analysis",
+    ),
+}
+
+
+def explicit_tool_intent(
+    tool_name: str,
+    tool_version: str,
+    user_message: str,
+) -> tuple[bool, str] | None:
+    """Return the canonical explicit-intent decision for one governed Tool.
+
+    ``None`` means the exact Tool version has no additional intent rule. Both
+    Planner routing and post-planning admission consume this function so a
+    write cannot be visible to the model yet rejected by a different regex.
+    """
+
+    rule = _EXPLICIT_TOOL_INTENT_RULES.get((tool_name, tool_version))
+    if rule is None:
+        return None
+    predicate, object_name = rule
+    return predicate(user_message), object_name
 
 
 __all__ = [
     "AdmissionDecision",
     "AutomaticToolDecisionService",
+    "explicit_tool_intent",
     "ToolAdmissionService",
     "ToolIntentDecision",
 ]

@@ -7,12 +7,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from datetime import datetime
+
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from artifex.discovery.schema import JobListing, ListingSkill
-from artifex.discovery.dynamic import SkillTrend
+from artifex.discovery.dynamic import SkillTrend, build_growth_map
 from artifex.discovery.service_types import (
     CandidateRecord,
     DiscoveryRunRecord,
@@ -35,22 +38,49 @@ from artifex.models.job_quality import GeneratedJobQualityEvaluation
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
 
-CURATED_JOB_STATUSES = (
-    ReviewStatus.PUBLISHED.value,
-    ReviewStatus.APPROVED.value,
-)
+PUBLISHED_JOB_STATUS = ReviewStatus.PUBLISHED.value
+
+
+def _build_skill_growth(
+    rows: Iterable[tuple[str, datetime, str]],
+) -> dict[str, SkillTrend] | None:
+    """Split distinct market dates into two non-empty chronological windows."""
+
+    materialized = list(rows)
+    dates = sorted({published_at for _, published_at, _ in materialized})
+    if len(dates) < 2:
+        return None
+    recent_boundary = dates[len(dates) // 2]
+
+    early_posts: set[str] = set()
+    recent_posts: set[str] = set()
+    early_by_skill: dict[str, set[str]] = {}
+    recent_by_skill: dict[str, set[str]] = {}
+    for posting_id, published_at, skill_id in materialized:
+        target = (
+            (early_posts, early_by_skill)
+            if published_at < recent_boundary
+            else (recent_posts, recent_by_skill)
+        )
+        target[0].add(posting_id)
+        target[1].setdefault(skill_id, set()).add(posting_id)
+    if not early_posts or not recent_posts:
+        return None
+    growth = build_growth_map(
+        {skill_id: len(posts) for skill_id, posts in early_by_skill.items()},
+        {skill_id: len(posts) for skill_id, posts in recent_by_skill.items()},
+        early_total=len(early_posts),
+        recent_total=len(recent_posts),
+    )
+    return growth or None
 
 
 class EmergingRoleDiscoveryRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_listings(
-        self,
-        *,
-        current_only: bool = False,
-    ) -> tuple[JobListing, ...]:
-        """读取参与发现的岗位概念技能画像（工作区作用域由会话自动施加）。"""
+    async def list_listings(self) -> tuple[JobListing, ...]:
+        """Read only each published Job's authoritative published head."""
         statement = (
             select(
                 Job.job_id,
@@ -70,13 +100,20 @@ class EmergingRoleDiscoveryRepository:
             )
             .outerjoin(Skill, Skill.skill_id == JobVersionSkill.skill_id)
             .where(
-                Job.status.in_(CURATED_JOB_STATUSES),
-                JobVersion.review_status.in_(CURATED_JOB_STATUSES),
+                Job.status == PUBLISHED_JOB_STATUS,
+                Job.published_version.is_not(None),
+                JobVersion.version == Job.published_version,
+                JobVersion.review_status == PUBLISHED_JOB_STATUS,
+                or_(
+                    Skill.skill_id.is_(None),
+                    and_(
+                        Skill.status == PUBLISHED_JOB_STATUS,
+                        Skill.merged_into_skill_id.is_(None),
+                    ),
+                ),
             )
             .order_by(Job.job_id, JobVersion.job_version_id, Skill.skill_id)
         )
-        if current_only:
-            statement = statement.where(JobVersion.version == Job.published_version)
         rows = (await self._session.execute(statement)).all()
 
         grouped: dict[str, list[list[object]]] = {}
@@ -124,8 +161,9 @@ class EmergingRoleDiscoveryRepository:
                 select(Job, JobVersion)
                 .join(Job, Job.job_id == JobVersion.job_id)
                 .where(
-                    Job.status.in_(CURATED_JOB_STATUSES),
-                    JobVersion.review_status.in_(CURATED_JOB_STATUSES),
+                    Job.status == PUBLISHED_JOB_STATUS,
+                    Job.published_version.is_not(None),
+                    JobVersion.review_status == PUBLISHED_JOB_STATUS,
                     JobVersion.version == Job.published_version,
                     JobVersion.job_version_id.in_(ordered_ids),
                 )
@@ -152,7 +190,7 @@ class EmergingRoleDiscoveryRepository:
                     evidence_ids=tuple(item.evidence_id for item in relation.evidences),
                 )
                 for relation in version.skills
-                if relation.skill.status in CURATED_JOB_STATUSES
+                if relation.skill.status == PUBLISHED_JOB_STATUS
                 and relation.skill.merged_into_skill_id is None
             )
             by_id[version.job_version_id] = GenerationReferenceJob(
@@ -236,8 +274,6 @@ class EmergingRoleDiscoveryRepository:
         ``raw_job_postings.published_at``（真正的市场时序）；无任何带时间的技能帖子时
         返回 None（动态信号中性）。工作区作用域由会话自动施加。
         """
-        from artifex.discovery.dynamic import build_growth_map
-
         rows = (
             await self._session.execute(
                 select(
@@ -254,42 +290,25 @@ class EmergingRoleDiscoveryRepository:
                     JobVersion,
                     JobVersion.job_version_id == JobVersionSource.job_version_id,
                 )
+                .join(Job, Job.job_id == JobVersion.job_id)
                 .join(
                     JobVersionSkill,
                     JobVersionSkill.job_version_id == JobVersion.job_version_id,
                 )
                 .join(Skill, Skill.skill_id == JobVersionSkill.skill_id)
-                .where(RawJobPosting.published_at.is_not(None))
+                .where(
+                    RawJobPosting.published_at.is_not(None),
+                    Job.status == PUBLISHED_JOB_STATUS,
+                    Job.published_version.is_not(None),
+                    JobVersion.version == Job.published_version,
+                    JobVersion.review_status == PUBLISHED_JOB_STATUS,
+                    Skill.status == PUBLISHED_JOB_STATUS,
+                    Skill.merged_into_skill_id.is_(None),
+                )
                 .order_by(RawJobPosting.published_at)
             )
         ).all()
-        if not rows:
-            return None
-        dates = sorted({row.published_at for row in rows})
-        mid = dates[len(dates) // 2]
-
-        early_posts: set[str] = set()
-        recent_posts: set[str] = set()
-        early_by_skill: dict[str, set[str]] = {}
-        recent_by_skill: dict[str, set[str]] = {}
-        for posting_id, published_at, skill_id in rows:
-            target = (
-                (early_posts, early_by_skill)
-                if published_at <= mid
-                else (recent_posts, recent_by_skill)
-            )
-            target[0].add(posting_id)
-            bucket = target[1]
-            bucket.setdefault(skill_id, set()).add(posting_id)
-        if not early_posts or not recent_posts:
-            return None
-        growth = build_growth_map(
-            {sid: len(v) for sid, v in early_by_skill.items()},
-            {sid: len(v) for sid, v in recent_by_skill.items()},
-            early_total=len(early_posts),
-            recent_total=len(recent_posts),
-        )
-        return growth or None
+        return _build_skill_growth(rows)
 
     async def add_run(
         self,

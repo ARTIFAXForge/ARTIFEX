@@ -8,6 +8,7 @@ derived from evidence clusters and high-quality singleton announcements.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -41,6 +42,9 @@ _AUTOMATIC_MATCH_THRESHOLD = 0.82
 _AMBIGUOUS_MATCH_THRESHOLD = 0.54
 _CLUSTER_SIMILARITY_THRESHOLD = 0.46
 _MAX_NEIGHBORS = 8
+_EXACT_CLUSTER_PAIR_LIMIT = 512
+_MAX_CLUSTER_PAIR_CANDIDATES = 128
+_CLUSTER_PAIR_POOL_MULTIPLIER = 4
 
 _SOURCE_QUALITY: dict[str, float] = {
     "github": 0.91,
@@ -607,7 +611,6 @@ def discover_topics(
                 candidate = _novelty_candidate(
                     item,
                     analysis,
-                    now=now,
                     status="pending",
                 )
                 if len(cluster) > 1 and len(independent_events) < 2:
@@ -662,7 +665,6 @@ def discover_topics(
                 _novelty_candidate(
                     item,
                     analysis,
-                    now=now,
                     status="promoted",
                     cluster_id=cluster_id,
                     proposed_topic_id=definition.topic_id,
@@ -674,7 +676,7 @@ def discover_topics(
         if analysis.resolution_state != "noise":
             continue
         novelty_candidates.append(
-            _novelty_candidate(item, analysis, now=now, status="noise")
+            _novelty_candidate(item, analysis, status="noise")
         )
 
     result_definitions = tuple(
@@ -1204,15 +1206,15 @@ def _cluster_novelty(
     )
     scores: dict[tuple[int, int], float] = {}
     nearest: dict[int, list[tuple[float, int]]] = defaultdict(list)
-    for left_index, (_, left) in enumerate(values):
-        for right_index in range(left_index + 1, len(values)):
-            right = values[right_index][1]
-            score = _analysis_similarity(left, right)
-            if score < _CLUSTER_SIMILARITY_THRESHOLD:
-                continue
-            scores[(left_index, right_index)] = score
-            nearest[left_index].append((score, right_index))
-            nearest[right_index].append((score, left_index))
+    for left_index, right_index in _analysis_candidate_pairs(values):
+        left = values[left_index][1]
+        right = values[right_index][1]
+        score = _analysis_similarity(left, right)
+        if score < _CLUSTER_SIMILARITY_THRESHOLD:
+            continue
+        scores[(left_index, right_index)] = score
+        nearest[left_index].append((score, right_index))
+        nearest[right_index].append((score, left_index))
     neighbors = {
         index: {other for _, other in sorted(items, reverse=True)[:_MAX_NEIGHBORS]}
         for index, items in nearest.items()
@@ -1235,6 +1237,66 @@ def _cluster_novelty(
         else:
             groups.append([index])
     return tuple(tuple(values[index] for index in group) for group in groups)
+
+
+def _analysis_candidate_pairs(
+    values: tuple[tuple[EcosystemEvidence, EvidenceSemanticAnalysis], ...],
+) -> tuple[tuple[int, int], ...]:
+    """Bound similarity work using keys required for a non-zero score."""
+
+    if len(values) <= _EXACT_CLUSTER_PAIR_LIMIT:
+        return tuple(
+            (left, right)
+            for left in range(len(values))
+            for right in range(left + 1, len(values))
+        )
+
+    block_keys: list[frozenset[str]] = []
+    evidence_ids: list[str] = []
+    buckets: dict[str, list[int]] = defaultdict(list)
+    for index, (evidence, analysis) in enumerate(values):
+        # EcosystemEvidence.evidence_id is a derived digest. Compute it once;
+        # using the property inside the per-pair sort key dominated runtime.
+        evidence_ids.append(evidence.evidence_id)
+        keys = frozenset(
+            (
+                *(f"family:{_entity_family(item.name)}" for item in analysis.entities),
+                *(f"concept:{item}" for item in analysis.concepts),
+                *(f"ecosystem:{item}" for item in analysis.ecosystems),
+            )
+        ) - {"family:"}
+        block_keys.append(keys)
+        for key in keys:
+            buckets[key].append(index)
+
+    pool_limit = _MAX_CLUSTER_PAIR_CANDIDATES * _CLUSTER_PAIR_POOL_MULTIPLIER
+    pairs: set[tuple[int, int]] = set()
+    for left_index, keys in enumerate(block_keys):
+        pool: set[int] = set()
+        for key in sorted(keys, key=lambda value: (len(buckets[value]), value)):
+            bucket = buckets[key]
+            start = bisect_right(bucket, left_index)
+            remaining = len(bucket) - start
+            budget = pool_limit - len(pool)
+            if remaining <= 0 or budget <= 0:
+                continue
+            step = max(1, (remaining + budget - 1) // budget)
+            for position in range(start, len(bucket), step):
+                pool.add(bucket[position])
+                if len(pool) >= pool_limit:
+                    break
+            if len(pool) >= pool_limit:
+                break
+        ranked = sorted(
+            pool,
+            key=lambda right_index: (
+                -len(keys & block_keys[right_index]),
+                evidence_ids[right_index],
+                right_index,
+            ),
+        )[:_MAX_CLUSTER_PAIR_CANDIDATES]
+        pairs.update((left_index, right_index) for right_index in ranked)
+    return tuple(sorted(pairs))
 
 
 def _analysis_similarity(
@@ -1389,14 +1451,13 @@ def _novelty_candidate(
     evidence: EcosystemEvidence,
     analysis: EvidenceSemanticAnalysis,
     *,
-    now: datetime,
     status: str,
     cluster_id: str | None = None,
     proposed_topic_id: str | None = None,
     discovery_method: TopicDiscoveryMethod | None = None,
 ) -> NoveltyCandidate:
     return NoveltyCandidate(
-        candidate_id=_stable_id("eco_novel", evidence.evidence_id, now.isoformat()),
+        candidate_id=_stable_id("eco_novel", evidence.evidence_id),
         evidence_id=evidence.evidence_id,
         cluster_id=cluster_id,
         status=status,  # type: ignore[arg-type]

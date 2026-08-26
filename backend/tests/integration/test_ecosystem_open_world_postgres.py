@@ -281,6 +281,16 @@ def test_unknown_evidence_is_promoted_across_real_postgres_scan_transactions() -
                     )
                 ).all()
                 assert any(alias.casefold() == "novaglide" for alias in aliases)
+                matching_signals, matching_total = await repository.search_signals(
+                    scan_run_id="ecoscan_open_world_second",
+                    lifecycle_state=second.signals[0].lifecycle_state,
+                    name_query="NOVAGLIDE",
+                    limit=1,
+                )
+                assert matching_total == 1
+                assert [item.topic_id for item in matching_signals] == [
+                    proposed.topic_id
+                ]
 
                 original_analysis = await repository.get_evidence_semantic(
                     original.evidence_id

@@ -833,7 +833,7 @@ def test_ecosystem_trends_match_aliases_without_evidence_identifiers(
     )
     repository = SimpleNamespace(
         latest_scan_run=AsyncMock(return_value=scan),
-        load_latest_signals=AsyncMock(return_value=(signal,)),
+        search_signals=AsyncMock(return_value=((signal,), 1)),
     )
     monkeypatch.setattr(
         intelligence_module,
@@ -851,6 +851,12 @@ def test_ecosystem_trends_match_aliases_without_evidence_identifiers(
     assert result.total == 1
     assert result.items[0].independent_event_count == 4
     assert "private_evidence" not in result.model_dump_json()
+    repository.search_signals.assert_awaited_once_with(
+        scan_run_id="scan_1",
+        lifecycle_state=None,
+        name_query="agent graph",
+        limit=10,
+    )
 
 
 def test_job_graph_reads_only_published_workspace_skills(
@@ -911,6 +917,87 @@ def test_field_graph_rejects_unpublished_fields(
 
     assert result.found is False
     assert result.jobs == ()
+
+
+def test_field_graph_batches_published_jobs_and_skills(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _Session()
+    field_service = SimpleNamespace(
+        get=AsyncMock(
+            return_value=SimpleNamespace(
+                code="software",
+                display_name="软件开发",
+                status="published",
+            )
+        )
+    )
+    jobs = [
+        SimpleNamespace(
+            job_id="job_1",
+            job_version_id="jobv_1",
+            job_name="后端工程师",
+            level="senior",
+        ),
+        SimpleNamespace(
+            job_id="job_2",
+            job_version_id="jobv_2",
+            job_name="平台工程师",
+            level="intermediate",
+        ),
+    ]
+    skill_rows = (
+        SimpleNamespace(
+            job_version_id="jobv_1",
+            skill_name="Python",
+            total_count=3,
+        ),
+        SimpleNamespace(
+            job_version_id="jobv_1",
+            skill_name="PostgreSQL",
+            total_count=3,
+        ),
+        SimpleNamespace(
+            job_version_id="jobv_2",
+            skill_name="Kubernetes",
+            total_count=1,
+        ),
+    )
+    repository = SimpleNamespace(
+        list_published_field_jobs=AsyncMock(return_value=(jobs, 4)),
+        list_search_skills=AsyncMock(return_value=skill_rows),
+    )
+    monkeypatch.setattr(
+        graph_module,
+        "OccupationFieldService",
+        lambda *_: field_service,
+    )
+    monkeypatch.setattr(graph_module, "JobRepository", lambda _: repository)
+
+    result = asyncio.run(
+        FieldGraphGetHandler(lambda: session).invoke(
+            GetFieldGraphToolInput(
+                field_code="software",
+                job_limit=2,
+                skills_per_job=2,
+            ),
+            context=_context(),
+        )
+    )
+
+    assert result.found is True
+    assert result.total_jobs == 4
+    assert result.jobs_truncated is True
+    assert result.jobs[0].skill_names == ("Python", "PostgreSQL")
+    assert result.jobs[0].total_skills == 3
+    repository.list_published_field_jobs.assert_awaited_once_with(
+        field_code="software",
+        limit=2,
+    )
+    repository.list_search_skills.assert_awaited_once_with(
+        ("jobv_1", "jobv_2"),
+        per_job_limit=2,
+    )
 
 
 def test_field_graph_missing_reference_rolls_back_cleanly(

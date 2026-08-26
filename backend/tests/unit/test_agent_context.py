@@ -59,3 +59,26 @@ def test_bounded_context_does_not_compact_history_inside_budget() -> None:
     )
 
     assert bounded_context(messages, max_tokens=200) == messages
+
+
+def test_bounded_context_reserves_space_for_small_budget_summary() -> None:
+    messages = tuple(
+        ContextMessage(index, "user", "x" * 40, 10)
+        for index in range(1, 6)
+    )
+
+    for budget in (4, 5, 25):
+        result = bounded_context(messages, max_tokens=budget)
+
+        assert result[0].role == "system"
+        assert result[0].token_count == estimate_tokens(result[0].text)
+        assert sum(item.token_count for item in result) <= budget
+
+
+def test_bounded_context_handles_single_token_budget() -> None:
+    messages = (ContextMessage(1, "user", "x" * 40, 10),)
+
+    result = bounded_context(messages, max_tokens=1)
+
+    assert len(result) == 1
+    assert result[0].token_count == estimate_tokens(result[0].text) == 1

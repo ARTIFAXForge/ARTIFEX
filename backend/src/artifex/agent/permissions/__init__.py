@@ -1,6 +1,7 @@
 from artifex.agent.permissions.admission import (
     AdmissionDecision,
     AutomaticToolDecisionService,
+    explicit_tool_intent,
     ToolAdmissionService,
     ToolIntentDecision,
 )
@@ -8,6 +9,7 @@ from artifex.agent.permissions.admission import (
 __all__ = [
     "AdmissionDecision",
     "AutomaticToolDecisionService",
+    "explicit_tool_intent",
     "ToolAdmissionService",
     "ToolIntentDecision",
 ]

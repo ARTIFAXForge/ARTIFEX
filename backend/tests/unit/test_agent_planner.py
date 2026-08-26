@@ -754,6 +754,92 @@ def test_structured_planner_filters_unrequested_writes_even_in_small_catalog(
     assert len(runtime.calls[0]["tools"]) == len(expected_names)
 
 
+@pytest.mark.parametrize(
+    ("tool_name", "message"),
+    [
+        ("data_sources.create", "帮我接入一个数据源"),
+        ("data_sources.create", "Please create a data source"),
+        ("job_postings.import", "请录入以下职位描述"),
+        ("graphs.generate_job", "请刷新 Java 岗位知识图谱"),
+        ("emerging_jobs.analyze", "帮我扫描新兴岗位"),
+        ("matching.create_match", "请比较候选人和岗位的契合度"),
+    ],
+)
+def test_planner_routes_with_the_canonical_admission_intent_rule(
+    tool_name: str,
+    message: str,
+) -> None:
+    from artifex.agent.permissions import explicit_tool_intent
+    from artifex.agent.runtime import F1B_TOOL_REGISTRY
+
+    catalog = F1B_TOOL_REGISTRY.visible_tools(
+        mode=SupervisionMode.ASK_ME,
+        permissions=tuple(Permission),
+        maximum_risk=RiskLevel.R2,
+    )
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    asyncio.run(planner.plan(_request(message).model_copy(update={"tools": catalog})))
+
+    decision = explicit_tool_intent(tool_name, "1", message)
+    payload = json.loads(runtime.calls[0]["prompt"].split("\n", maxsplit=1)[1])
+    assert decision is not None and decision[0] is True
+    assert tool_name in {item["name"] for item in payload["tools"]}
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["this-is-not-a-url", "https://example.com/jobs?token=secret"],
+)
+def test_production_planner_uses_registered_pydantic_input_model(
+    base_url: str,
+) -> None:
+    from artifex.agent.runtime import F1B_TOOL_REGISTRY
+
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-1",
+                    "tool_name": "data_sources.create",
+                    "tool_version": "1",
+                    "arguments": {
+                        "name": "示例招聘",
+                        "source_type": "job_board",
+                        "trust_level": "medium",
+                        "base_url": base_url,
+                    },
+                }
+            ],
+        }
+    )
+    catalog = tuple(
+        item
+        for item in F1B_TOOL_REGISTRY.visible_tools(
+            mode=SupervisionMode.ASK_ME,
+            permissions=tuple(Permission),
+            maximum_risk=RiskLevel.R2,
+        )
+        if item.name == "data_sources.create"
+    )
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        tool_registry=F1B_TOOL_REGISTRY,
+    )
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(
+            planner.plan(
+                _request("请创建一个数据源").model_copy(update={"tools": catalog})
+            )
+        )
+
+    assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+
+
 def _request(
     user_message: str,
     *,

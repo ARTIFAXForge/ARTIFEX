@@ -521,6 +521,19 @@ class AgentProgressNarrator:
 
 
 def _task_kind(user_message: str) -> str:
+    from artifex.agent.permissions import explicit_tool_intent
+
+    for exact_ref, task_kind in (
+        (("data_sources.create", "1"), "source_create"),
+        (("job_postings.import", "1"), "job_import"),
+        (("matching.create_match", "1"), "matching"),
+        (("graphs.generate_job", "1"), "graph"),
+        (("emerging_jobs.analyze", "1"), "emerging_analysis"),
+    ):
+        decision = explicit_tool_intent(*exact_ref, user_message)
+        if decision is not None and decision[0]:
+            return task_kind
+
     text = user_message.casefold()
     is_source = "数据源" in text or "data_source" in text
     is_job = any(token in text for token in ("岗位", "职位", "职业", "招聘", "jd"))

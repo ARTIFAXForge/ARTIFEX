@@ -49,7 +49,7 @@ from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
 from artifex.agent.operations import AgentOperationQueryService
 from artifex.agent.observer import build_observed_planner
 from artifex.agent.observability.records import UsageRecordSink
-from artifex.agent.runtime import DurableAgentGraphRunner
+from artifex.agent.runtime import DurableAgentGraphRunner, F1B_TOOL_REGISTRY
 from artifex.agent.stream import (
     AgentWorkspaceEventQueryService,
     AgentWorkspaceEventReader,
@@ -1418,6 +1418,7 @@ class AppProvider(Provider):
                 llm_config,
                 reasoning_effort=effort,
             ),
+            tool_registry=F1B_TOOL_REGISTRY,
         )
 
     @provide(scope=Scope.APP)

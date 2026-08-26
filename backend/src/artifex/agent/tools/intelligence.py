@@ -298,32 +298,11 @@ class EcosystemTrendHandler(
         latest = await repository.latest_scan_run()
         if latest is None:
             return EcosystemTrendToolOutput()
-        signals = await repository.load_latest_signals()
-        keyword = value.name_query.casefold() if value.name_query else None
-        filtered = [
-            item
-            for item in signals
-            if (value.lifecycle_state is None or item.lifecycle_state == value.lifecycle_state)
-            and (
-                keyword is None
-                or any(
-                    keyword in str(name).casefold()
-                    for name in (
-                        item.topic_name,
-                        item.capability_name,
-                        item.canonical_name,
-                        *item.aliases,
-                    )
-                )
-            )
-        ]
-        filtered.sort(
-            key=lambda item: (
-                item.confidence,
-                item.momentum,
-                item.independent_event_count,
-            ),
-            reverse=True,
+        signals, total = await repository.search_signals(
+            scan_run_id=latest.scan_run_id,
+            lifecycle_state=value.lifecycle_state,
+            name_query=value.name_query,
+            limit=value.limit,
         )
         return EcosystemTrendToolOutput(
             scan_run_id=latest.scan_run_id,
@@ -342,10 +321,10 @@ class EcosystemTrendHandler(
                     source_types=tuple(item.source_types[:8]),
                     last_seen_at=item.last_seen_at,
                 )
-                for item in filtered[: value.limit]
+                for item in signals
             ),
-            total=len(filtered),
-            has_more=len(filtered) > value.limit,
+            total=total,
+            has_more=total > len(signals),
         )
 
 
