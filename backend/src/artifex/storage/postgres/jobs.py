@@ -465,6 +465,38 @@ class JobRepository:
             for row in mappings
         ]
 
+    async def list_published_field_jobs(
+        self,
+        *,
+        field_code: str,
+        limit: int,
+    ) -> tuple[list[JobSearchCandidateRow], int]:
+        """Load a bounded field graph job page from authoritative published heads."""
+
+        total = await self._session.scalar(
+            select(func.count())
+            .select_from(Job)
+            .join(JobVersion, JobVersion.job_id == Job.job_id)
+            .where(
+                Job.field == field_code,
+                Job.status == ReviewStatus.PUBLISHED.value,
+                Job.published_version.is_not(None),
+                JobVersion.version == Job.published_version,
+                JobVersion.review_status == ReviewStatus.PUBLISHED.value,
+            )
+        )
+        rows = await self.search_published_candidates(
+            job_ids=(),
+            normalized_name_query=None,
+            field_codes=(field_code,),
+            levels=(),
+            skill_ids=(),
+            skill_match="any",
+            skill_requirement="any",
+            limit=limit,
+        )
+        return rows, int(total or 0)
+
     async def list_search_skills(
         self,
         job_version_ids: tuple[str, ...],
@@ -504,7 +536,11 @@ class JobRepository:
                 .label("total_count"),
             )
             .join(Skill, Skill.skill_id == JobVersionSkill.skill_id)
-            .where(JobVersionSkill.job_version_id.in_(job_version_ids))
+            .where(
+                JobVersionSkill.job_version_id.in_(job_version_ids),
+                Skill.status == ReviewStatus.PUBLISHED.value,
+                Skill.merged_into_skill_id.is_(None),
+            )
             .subquery()
         )
         rows = (

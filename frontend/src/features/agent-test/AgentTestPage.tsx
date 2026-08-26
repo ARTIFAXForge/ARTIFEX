@@ -471,23 +471,23 @@ function isAgentEvent(value: unknown): value is AgentEvent {
   )
 }
 
-function mergeEvent(events: AgentEvent[], nextEvent: AgentEvent): AgentEvent[] {
-  const withoutCurrent = events.filter(
-    (event) => event.event_id !== nextEvent.event_id,
-  )
-  return [...withoutCurrent, nextEvent]
+function mergeEvents(events: AgentEvent[], incoming: AgentEvent[]): AgentEvent[] {
+  if (incoming.length === 0) return events
+  const byId = new Map(events.map((event) => [event.event_id, event]))
+  for (const event of incoming) byId.set(event.event_id, event)
+  return [...byId.values()]
     .sort((left, right) => left.stream_sequence - right.stream_sequence)
     .slice(-300)
 }
 
-function mergeMessage(
+function mergeMessages(
   messages: AgentMessage[],
-  nextMessage: AgentMessage,
+  incoming: AgentMessage[],
 ): AgentMessage[] {
-  const withoutCurrent = messages.filter(
-    (message) => message.message_id !== nextMessage.message_id,
-  )
-  return [...withoutCurrent, nextMessage]
+  if (incoming.length === 0) return messages
+  const byId = new Map(messages.map((message) => [message.message_id, message]))
+  for (const message of incoming) byId.set(message.message_id, message)
+  return [...byId.values()]
     .sort((left, right) => left.sequence - right.sequence)
     .slice(-300)
 }
@@ -621,61 +621,87 @@ export function AgentTestPage({
     ].slice(0, 200))
   }, [])
 
-  const applyEvent = useCallback((event: AgentEvent) => {
-    if (event.stream_sequence > cursorRef.current) {
-      cursorRef.current = event.stream_sequence
-      setLastStreamSequence(event.stream_sequence)
-    }
-    setEvents((current) => mergeEvent(current, event))
-    if (event.message) {
-      setMessages((current) => mergeMessage(current, event.message as AgentMessage))
-    }
-    const pendingByRun = updatePendingMessagesByRun(
-      pendingMessagesByRunRef.current,
-      event,
-      terminalEventTypes,
+  const applyEvents = useCallback((incoming: AgentEvent[]) => {
+    if (incoming.length === 0) return
+    const orderedIncoming = incoming.length === 1
+      ? incoming
+      : [...incoming].sort(
+        (left, right) => left.stream_sequence - right.stream_sequence,
+      )
+    const highestSequence = orderedIncoming.reduce(
+      (highest, event) => Math.max(highest, event.stream_sequence),
+      cursorRef.current,
     )
+    if (highestSequence > cursorRef.current) {
+      cursorRef.current = highestSequence
+      setLastStreamSequence(highestSequence)
+    }
+    setEvents((current) => mergeEvents(current, orderedIncoming))
+    const incomingMessages = orderedIncoming
+      .map((event) => event.message)
+      .filter((message): message is AgentMessage => message !== null)
+    if (incomingMessages.length > 0) {
+      setMessages((current) => mergeMessages(current, incomingMessages))
+    }
+    let pendingByRun = pendingMessagesByRunRef.current
+    for (const event of orderedIncoming) {
+      pendingByRun = updatePendingMessagesByRun(
+        pendingByRun,
+        event,
+        terminalEventTypes,
+      )
+    }
     pendingMessagesByRunRef.current = pendingByRun
     const activeRunId = activeRunIdRef.current
-    if (activeRunId && event.run_id === activeRunId) {
+    if (activeRunId && orderedIncoming.some((event) => event.run_id === activeRunId)) {
       setPendingMessage(pendingByRun.get(activeRunId) ?? null)
     }
-    if (event.run) {
-      const runProjection = event.run
-      const requestedActionId = event.event_type === 'run.action_requested'
-        ? readStringValue(event.payload.action_id)
-        : null
-      const requestedActionVersion = event.event_type === 'run.action_requested' &&
-        typeof event.payload.action_version === 'number' &&
-        Number.isInteger(event.payload.action_version) &&
-        event.payload.action_version > 0
-        ? event.payload.action_version
-        : null
-      const actionDecided = event.event_type === 'run.action_decided'
+    if (orderedIncoming.some((event) => event.run)) {
       setRun((current) => {
-        if (
-          !current ||
-          current.run_id !== runProjection.run_id ||
-          runProjection.revision < current.revision
-        ) return current
-        return {
-          ...current,
-          status: runProjection.status,
-          revision: Math.max(current.revision, runProjection.revision),
-          last_event_sequence: Math.max(
-            current.last_event_sequence,
-            runProjection.last_event_sequence,
-          ),
-          pending_action_id: requestedActionId ?? (
-            actionDecided ? null : current.pending_action_id
-          ),
-          pending_action_version: requestedActionVersion ?? (
-            actionDecided ? null : current.pending_action_version
-          ),
+        let next = current
+        for (const event of orderedIncoming) {
+          if (!event.run) continue
+          const runProjection = event.run
+          const requestedActionId = event.event_type === 'run.action_requested'
+            ? readStringValue(event.payload.action_id)
+            : null
+          const requestedActionVersion = event.event_type === 'run.action_requested' &&
+            typeof event.payload.action_version === 'number' &&
+            Number.isInteger(event.payload.action_version) &&
+            event.payload.action_version > 0
+            ? event.payload.action_version
+            : null
+          const actionDecided = event.event_type === 'run.action_decided'
+          if (
+            !next ||
+            next.run_id !== runProjection.run_id ||
+            runProjection.revision < next.revision
+          ) continue
+          next = {
+            ...next,
+            status: runProjection.status,
+            revision: Math.max(next.revision, runProjection.revision),
+            last_event_sequence: Math.max(
+              next.last_event_sequence,
+              runProjection.last_event_sequence,
+            ),
+            pending_action_id: requestedActionId ?? (
+              actionDecided ? null : next.pending_action_id
+            ),
+            pending_action_version: requestedActionVersion ?? (
+              actionDecided ? null : next.pending_action_version
+            ),
+          }
         }
+        return next
       })
     }
   }, [])
+
+  const applyEvent = useCallback(
+    (event: AgentEvent) => applyEvents([event]),
+    [applyEvents],
+  )
 
   const handleSocketFrame = useCallback(
     (frame: JsonObject) => {
@@ -717,7 +743,7 @@ export function AgentTestPage({
   )
 
   const appendRequestLog = useCallback((entry: RequestLogEntry) => {
-    setRequestLogs((current) => [entry, ...current])
+    setRequestLogs((current) => [entry, ...current].slice(0, 200))
   }, [])
 
   const executeRequest = useCallback(
@@ -940,6 +966,7 @@ export function AgentTestPage({
     if (!session) throw new Error('请先创建或选择会话')
     let afterSequence = 0
     let latestPendingMessage: AgentMessage | null = null
+    const loadedMessages: AgentMessage[] = []
     for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
       const query = new URLSearchParams({
         after_sequence: String(afterSequence),
@@ -952,7 +979,7 @@ export function AgentTestPage({
         200,
       )
       for (const message of page.items) {
-        setMessages((current) => mergeMessage(current, message))
+        loadedMessages.push(message)
         if (message.run_id !== run?.run_id) continue
         if (message.message_type === 'input_request') {
           latestPendingMessage = message
@@ -964,6 +991,7 @@ export function AgentTestPage({
       if (!page.has_more || nextAfter <= afterSequence) break
       afterSequence = nextAfter
     }
+    setMessages((current) => mergeMessages(current, loadedMessages))
     if (run) {
       if (run.status === 'waiting_input' && latestPendingMessage) {
         pendingMessagesByRunRef.current.set(run.run_id, latestPendingMessage)
@@ -978,6 +1006,7 @@ export function AgentTestPage({
   const loadRunEvents = useCallback(async () => {
     if (!run) throw new Error('请先创建 Run')
     let afterSequence = 0
+    const loadedEvents: AgentEvent[] = []
     for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
       const query = new URLSearchParams({
         after_sequence: String(afterSequence),
@@ -989,16 +1018,18 @@ export function AgentTestPage({
         `/agent/runs/${encodePathPart(run.run_id)}/events?${query}`,
         200,
       )
-      for (const event of page.items) applyEvent(event)
+      loadedEvents.push(...page.items)
       const nextAfter = toInteger(page.next_after_sequence, afterSequence)
       if (!page.has_more || nextAfter <= afterSequence) break
       afterSequence = nextAfter
     }
-  }, [applyEvent, executeRequest, run])
+    applyEvents(loadedEvents)
+  }, [applyEvents, executeRequest, run])
 
   const recoverWorkspaceEvents = useCallback(async () => {
     let afterSequence = cursorRef.current
     let finalHead = headSequence
+    const loadedEvents: AgentEvent[] = []
     for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
       const query = new URLSearchParams({
         after_sequence: String(afterSequence),
@@ -1011,7 +1042,7 @@ export function AgentTestPage({
         200,
       )
       finalHead = page.head_sequence
-      for (const event of page.items) applyEvent(event)
+      loadedEvents.push(...page.items)
       const nextAfter = toInteger(page.next_after_sequence, afterSequence)
       if (nextAfter > cursorRef.current) {
         cursorRef.current = nextAfter
@@ -1020,9 +1051,10 @@ export function AgentTestPage({
       if (!page.has_more || nextAfter <= afterSequence) break
       afterSequence = nextAfter
     }
+    applyEvents(loadedEvents)
     setHeadSequence(finalHead)
     setSocketState('closed')
-  }, [applyEvent, executeRequest, headSequence])
+  }, [applyEvents, executeRequest, headSequence])
 
   const refreshRun = useCallback(async () => {
     if (!run) throw new Error('请先创建 Run')
@@ -1323,11 +1355,17 @@ export function AgentTestPage({
     [closeSocket, workspaceId],
   )
 
-  const sortedEvents = [...events].sort(
-    (left, right) => right.stream_sequence - left.stream_sequence,
+  const sortedEvents = useMemo(
+    () => [...events].sort(
+      (left, right) => right.stream_sequence - left.stream_sequence,
+    ),
+    [events],
   )
-  const sortedMessages = [...messages].sort(
-    (left, right) => right.sequence - left.sequence,
+  const sortedMessages = useMemo(
+    () => [...messages].sort(
+      (left, right) => right.sequence - left.sequence,
+    ),
+    [messages],
   )
   const conversationItems = useMemo<ConversationItem[]>(() => {
     const sessionMessages = session

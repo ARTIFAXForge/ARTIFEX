@@ -13,9 +13,17 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from collections import defaultdict
 from difflib import SequenceMatcher
+from itertools import combinations
 
 from artifex.discovery.schema import JobListing
+
+
+_EXACT_PAIR_LIMIT = 512
+_MAX_PAIR_CANDIDATES = 128
+_PAIR_POOL_MULTIPLIER = 4
 
 
 def skill_similarity(a: JobListing, b: JobListing) -> float:
@@ -84,15 +92,13 @@ def cluster_listings(
         return ()
     n = len(items)
 
-    sim = [[0.0] * n for _ in range(n)]
+    sim: dict[tuple[int, int], float] = {}
     edges: list[tuple[float, int, int]] = []
-    for i in range(n):
-        for j in range(i + 1, n):
-            value = cluster_similarity(items[i], items[j], title_ratio=title_ratio)
-            sim[i][j] = value
-            sim[j][i] = value
-            if value >= min_pair_similarity:
-                edges.append((value, i, j))
+    for i, j in _candidate_pairs(items):
+        value = cluster_similarity(items[i], items[j], title_ratio=title_ratio)
+        sim[(i, j)] = value
+        if value >= min_pair_similarity:
+            edges.append((value, i, j))
     edges.sort(key=lambda edge: (-edge[0], edge[1], edge[2]))
 
     cluster_of = list(range(n))  # 成员 -> 簇代表（代表 = 簇内最小索引）
@@ -103,7 +109,11 @@ def cluster_listings(
         if a == b:
             continue
         # 完全连接检查：跨簇任意两成员都必须达到阈值
-        if any(sim[x][y] < min_pair_similarity for x in members[a] for y in members[b]):
+        if any(
+            sim.get((min(x, y), max(x, y)), 0.0) < min_pair_similarity
+            for x in members[a]
+            for y in members[b]
+        ):
             continue
         if a > b:
             a, b = b, a
@@ -122,6 +132,49 @@ def cluster_listings(
             key=lambda cluster: min(member.job_id for member in cluster),
         )
     )
+
+
+def _candidate_pairs(items: list[JobListing]) -> tuple[tuple[int, int], ...]:
+    """Return exact pairs for small corpora and bounded skill-blocked pairs at scale."""
+
+    if len(items) <= _EXACT_PAIR_LIMIT:
+        return tuple(combinations(range(len(items)), 2))
+
+    skill_sets = [item.required_skill_ids() for item in items]
+    buckets: dict[str, list[int]] = defaultdict(list)
+    for index, skill_ids in enumerate(skill_sets):
+        for skill_id in skill_ids:
+            buckets[skill_id].append(index)
+
+    pairs: set[tuple[int, int]] = set()
+    pool_limit = _MAX_PAIR_CANDIDATES * _PAIR_POOL_MULTIPLIER
+    for left_index, skill_ids in enumerate(skill_sets):
+        pool: set[int] = set()
+        ordered_skills = sorted(skill_ids, key=lambda value: (len(buckets[value]), value))
+        for skill_id in ordered_skills:
+            bucket = buckets[skill_id]
+            start = bisect_right(bucket, left_index)
+            remaining = len(bucket) - start
+            budget = pool_limit - len(pool)
+            if remaining <= 0 or budget <= 0:
+                continue
+            step = max(1, (remaining + budget - 1) // budget)
+            for position in range(start, len(bucket), step):
+                pool.add(bucket[position])
+                if len(pool) >= pool_limit:
+                    break
+            if len(pool) >= pool_limit:
+                break
+        ranked = sorted(
+            pool,
+            key=lambda right_index: (
+                -len(skill_ids & skill_sets[right_index]),
+                items[right_index].job_id,
+                right_index,
+            ),
+        )[:_MAX_PAIR_CANDIDATES]
+        pairs.update((left_index, right_index) for right_index in ranked)
+    return tuple(sorted(pairs))
 
 
 __all__ = [

@@ -610,6 +610,11 @@ def test_repository_lists_one_business_record_per_discovery_run() -> None:
             compile_kwargs={"literal_binds": True}
         )
     )
+    preview_sql = str(
+        session.execute.await_args_list[1].args[0].compile(
+            compile_kwargs={"literal_binds": True}
+        )
+    )
     assert "JOIN data_sources" in page_sql
     assert "crawl_runs.run_type IN" in count_sql
     assert "crawl_runs.run_type = 'incremental'" in count_sql
@@ -618,6 +623,8 @@ def test_repository_lists_one_business_record_per_discovery_run() -> None:
     assert "crawl_runs.created_at >=" in count_sql
     assert "crawl_runs.created_at <" in count_sql
     assert "crawl_runs.created_at <=" not in count_sql
+    assert "row_number() OVER (PARTITION BY job_candidates.crawl_run_id" in preview_sql
+    assert "preview_rank <= 5" in preview_sql
 
 
 def test_service_lists_discovery_runs_with_normalized_keyword() -> None:

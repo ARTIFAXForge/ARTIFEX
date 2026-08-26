@@ -893,7 +893,7 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
     )
     assert result.matched_topics[0]["topic_id"] == "agent_interoperability"
     assert result.reference_jobs[0]["job_version_id"] == "jv_agent"
-    mocks["discovery"].list_listings.assert_awaited_once_with(current_only=True)
+    mocks["discovery"].list_listings.assert_awaited_once_with()
     mocks["session"].rollback.assert_awaited_once()
     mocks["web_search"].search.assert_not_awaited()
     mocks[

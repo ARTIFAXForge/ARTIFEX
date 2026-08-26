@@ -25,7 +25,7 @@ from artifex.ontology.field_service import (
 )
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.fields import OccupationFieldRepository
-from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.jobs import JobRepository, JobSearchSkillRow
 
 
 class GetJobGraphToolInput(StrictContract):
@@ -158,48 +158,35 @@ class FieldGraphGetHandler(
         if field.status != ReviewStatus.PUBLISHED.value:
             return GetFieldGraphToolOutput(found=False)
         repository = JobRepository(session)
-        records, total = await repository.list(
-            page=1,
-            page_size=value.job_limit,
-            field=field.code,
-            status=ReviewStatus.PUBLISHED,
+        records, total = await repository.list_published_field_jobs(
+            field_code=field.code,
+            limit=value.job_limit,
         )
-        jobs: list[FieldGraphJobSummary] = []
-        for record in records:
-            detail = await repository.get_published_version_detail(record.job_id)
-            if (
-                detail is None
-                or detail.job.workspace_id != workspace_id
-                or detail.version.workspace_id != workspace_id
-            ):
-                continue
-            skills = [
-                relation
-                for relation in detail.version.skills
-                if relation.workspace_id == workspace_id
-                and relation.skill.workspace_id == workspace_id
-                and relation.skill.status == ReviewStatus.PUBLISHED.value
-            ]
-            skills.sort(
-                key=lambda item: (
-                    item.requirement_type != RequirementType.REQUIRED.value,
-                    -float(item.weight),
-                    item.skill.name.casefold(),
-                )
+        skill_rows = await repository.list_search_skills(
+            tuple(record.job_version_id for record in records),
+            per_job_limit=value.skills_per_job,
+        )
+        skills_by_version: dict[str, list[JobSearchSkillRow]] = {}
+        for skill in skill_rows:
+            skills_by_version.setdefault(skill.job_version_id, []).append(skill)
+        jobs = [
+            FieldGraphJobSummary(
+                job_id=record.job_id,
+                job_version_id=record.job_version_id,
+                job_name=record.job_name[:300],
+                level=record.level,
+                skill_names=tuple(
+                    item.skill_name[:300]
+                    for item in skills_by_version.get(record.job_version_id, ())
+                ),
+                total_skills=(
+                    skills_by_version[record.job_version_id][0].total_count
+                    if skills_by_version.get(record.job_version_id)
+                    else 0
+                ),
             )
-            jobs.append(
-                FieldGraphJobSummary(
-                    job_id=detail.job.job_id,
-                    job_version_id=detail.version.job_version_id,
-                    job_name=detail.version.job_name[:300],
-                    level=detail.job.level,
-                    skill_names=tuple(
-                        item.skill.name[:300]
-                        for item in skills[: value.skills_per_job]
-                    ),
-                    total_skills=len(skills),
-                )
-            )
+            for record in records
+        ]
         return GetFieldGraphToolOutput(
             found=True,
             field_code=field.code,

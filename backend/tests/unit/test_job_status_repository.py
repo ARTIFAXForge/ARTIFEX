@@ -177,6 +177,36 @@ def test_discovery_listing_observation_is_idempotent_and_disables_page_refresh()
     assert DISCOVERY_LISTING_MONITORED_REASON in disable_sql
 
 
+def test_discovery_observation_replay_does_not_fence_a_newer_refresh_lease() -> None:
+    inserted = MagicMock()
+    inserted.scalars.return_value.all.return_value = []
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=inserted)
+    repository = JobStatusRepository(session)
+
+    count = asyncio.run(
+        repository.record_discovery_observations(
+            workspace_id="ws_default",
+            observations=(
+                DiscoveryListingObservation(
+                    raw_posting_id="raw_job_001",
+                    source_id="src_001",
+                    source_job_key="src_001:external_id:REQ-1",
+                    crawl_run_id="crawl_001",
+                    endpoint_id="endpoint_001",
+                    observed_status="active",
+                    observed_at=NOW,
+                    listing_url="https://jobs.example.com/openings",
+                ),
+            ),
+            now=NOW,
+        )
+    )
+
+    assert count == 0
+    assert session.execute.await_count == 1
+
+
 def test_discovery_listing_cannot_mark_inactive_from_partial_scan() -> None:
     session = MagicMock(spec=AsyncSession)
     session.execute = AsyncMock()

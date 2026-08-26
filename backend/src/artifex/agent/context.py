@@ -54,11 +54,23 @@ def bounded_context(messages: tuple[ContextMessage, ...], *, max_tokens: int = C
     if omitted <= 0:
         return tuple(selected)
     if max_tokens < 128:
+        while selected:
+            available_tokens = max_tokens - used
+            summary_text = _small_budget_summary(omitted, max_tokens=available_tokens)
+            if summary_text is not None:
+                break
+            removed = selected.pop(0)
+            used -= removed.token_count
+            omitted += 1
+        else:
+            summary_text = _small_budget_summary(omitted, max_tokens=max_tokens)
+        if summary_text is None:
+            return tuple(selected)
         summary = ContextMessage(
             sequence=messages[0].sequence,
             role="system",
-            text=f"[Earlier conversation compacted: {omitted} messages omitted]",
-            token_count=estimate_tokens(f"{omitted} messages omitted"),
+            text=summary_text,
+            token_count=estimate_tokens(summary_text),
         )
         return (summary, *selected)
 
@@ -80,6 +92,19 @@ def bounded_context(messages: tuple[ContextMessage, ...], *, max_tokens: int = C
         token_count=summary_tokens,
     )
     return (summary, *selected)
+
+
+def _small_budget_summary(omitted: int, *, max_tokens: int) -> str | None:
+    if max_tokens <= 0:
+        return None
+    candidates = (
+        f"[Earlier conversation compacted: {omitted} messages omitted]",
+        f"{omitted} messages omitted",
+        f"[{omitted} omitted]",
+        f"+{omitted}",
+        "+",
+    )
+    return next((text for text in candidates if estimate_tokens(text) <= max_tokens), None)
 
 
 def _summarize_omitted_history(messages: tuple[ContextMessage, ...]) -> str:

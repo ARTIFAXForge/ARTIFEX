@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import artifex.discovery.cluster as cluster_module
 from artifex.discovery.cluster import (
     cluster_listings,
     cluster_similarity,
@@ -97,6 +98,19 @@ def test_similar_listings_cluster_together() -> None:
     )
     sizes = sorted(len(cluster) for cluster in clusters)
     assert sizes == [1, 2]
+
+
+def test_large_corpus_uses_bounded_skill_blocked_pair_candidates() -> None:
+    listings = [
+        _listing(f"job_{index:04d}", ["Python", f"skill_{index % 50}"])
+        for index in range(1_000)
+    ]
+
+    pairs = cluster_module._candidate_pairs(listings)
+
+    assert pairs
+    assert len(pairs) <= len(listings) * cluster_module._MAX_PAIR_CANDIDATES
+    assert len(pairs) < len(listings) * (len(listings) - 1) // 2
 
 
 def test_screen_novel_clusters_drops_small_and_covered_themes() -> None:

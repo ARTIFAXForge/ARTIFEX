@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+import artifex.evolution.ecosystem_discovery as discovery_module
 from artifex.evolution.ecosystem_discovery import (
     LOCAL_EMBEDDING_DIMENSION,
     discover_topics,
@@ -102,6 +103,37 @@ def test_unfamiliar_evidence_is_retained_instead_of_being_discarded() -> None:
     assert len(discovery.novelty_candidates) == 1
     assert discovery.novelty_candidates[0].status == "pending"
     assert discovery.novelty_candidates[0].evidence_id == evidence.evidence_id
+
+
+def test_novelty_candidate_identity_does_not_depend_on_wall_clock_time() -> None:
+    evidence = _evidence("novaglide", entity="independent/novaglide")
+
+    first = discover_topics((evidence,), now=NOW)
+    second = discover_topics((evidence,), now=NOW + timedelta(days=1))
+
+    assert first.novelty_candidates[0].candidate_id == (
+        second.novelty_candidates[0].candidate_id
+    )
+
+
+def test_large_novelty_pool_uses_bounded_semantic_pair_candidates() -> None:
+    evidence = tuple(
+        _evidence(
+            f"python-tool-{index:04d}",
+            title=f"Python developer tool {index}",
+            entity=f"vendor/tool-{index:04d}",
+        )
+        for index in range(600)
+    )
+    values = tuple((item, understand_evidence(item)) for item in evidence)
+
+    pairs = discovery_module._analysis_candidate_pairs(values)
+
+    assert pairs
+    assert len(pairs) <= (
+        len(values) * discovery_module._MAX_CLUSTER_PAIR_CANDIDATES
+    )
+    assert len(pairs) < len(values) * (len(values) - 1) // 2
 
 
 @pytest.mark.parametrize(

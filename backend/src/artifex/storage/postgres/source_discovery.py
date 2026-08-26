@@ -712,25 +712,40 @@ class SourceDiscoveryRepository:
             run_id: [] for run_id in run_ids
         }
         if run_ids:
+            ranked_previews = (
+                select(
+                    JobCandidate.crawl_run_id.label("crawl_run_id"),
+                    JobCandidate.observed_title.label("observed_title"),
+                    JobCandidate.observed_location.label("observed_location"),
+                    func.row_number()
+                    .over(
+                        partition_by=JobCandidate.crawl_run_id,
+                        order_by=(
+                            JobCandidate.first_discovered_at.asc(),
+                            JobCandidate.candidate_id.asc(),
+                        ),
+                    )
+                    .label("preview_rank"),
+                )
+                .where(JobCandidate.crawl_run_id.in_(run_ids))
+                .subquery()
+            )
             preview_rows = (
                 await self._session.execute(
                     select(
-                        JobCandidate.crawl_run_id,
-                        JobCandidate.observed_title,
-                        JobCandidate.observed_location,
+                        ranked_previews.c.crawl_run_id,
+                        ranked_previews.c.observed_title,
+                        ranked_previews.c.observed_location,
                     )
-                    .where(JobCandidate.crawl_run_id.in_(run_ids))
+                    .where(ranked_previews.c.preview_rank <= 5)
                     .order_by(
-                        JobCandidate.first_discovered_at.asc(),
-                        JobCandidate.candidate_id.asc(),
+                        ranked_previews.c.crawl_run_id,
+                        ranked_previews.c.preview_rank,
                     )
                 )
             ).all()
             for run_id, title, location in preview_rows:
-                previews = previews_by_run.setdefault(run_id, [])
-                if len(previews) >= 5:
-                    continue
-                previews.append(
+                previews_by_run.setdefault(run_id, []).append(
                     DiscoveredJobPreview(
                         title=title or "未命名岗位",
                         location=location,
@@ -1364,19 +1379,24 @@ class SourceDiscoveryRepository:
         listing_status_observations: list[DiscoveryListingObservation] = []
         locator_updates = 0
         known_count = 0
+        known_observations = tuple(
+            (binding, observation)
+            for observation in observations
+            if (binding := bindings.get(observation.source_job_key)) is not None
+        )
+        if known_observations:
+            locator_updates = await self._upsert_observation_locators_batch(
+                workspace_id=claim.workspace_id,
+                observations=known_observations,
+                endpoint=endpoint,
+                profile_id=profile_id,
+                now=fetched_at,
+            )
         for observation in observations:
             binding = bindings.get(observation.source_job_key)
             if binding is not None:
                 known_count += 1
                 binding.last_observed_in_listing_at = fetched_at
-                locator_updates += await self._upsert_observation_locators(
-                    workspace_id=claim.workspace_id,
-                    binding=binding,
-                    endpoint=endpoint,
-                    profile_id=profile_id,
-                    observation=observation,
-                    now=fetched_at,
-                )
                 self._add_occurrence(
                     workspace_id=claim.workspace_id,
                     binding_id=binding.binding_id,
@@ -2392,38 +2412,87 @@ class SourceDiscoveryRepository:
             select(JobCandidate).where(*filters).with_for_update()
         )
 
-    async def _upsert_observation_locators(
+    async def _upsert_observation_locators_batch(
         self,
         *,
         workspace_id: str,
-        binding: JobSourceBinding,
+        observations: Sequence[tuple[JobSourceBinding, ObservedCandidate]],
         endpoint: EndpointRecord,
         profile_id: str,
-        observation: ObservedCandidate,
         now: datetime,
     ) -> int:
-        payloads = _locator_payloads(observation, endpoint_id=endpoint.endpoint_id)
-        created = 0
-        for locator_type, locator_json, priority in payloads:
-            existing = await self._find_locator(
-                binding_id=binding.binding_id,
-                locator_type=locator_type,
-                locator_json=locator_json,
+        binding_by_id = {binding.binding_id: binding for binding, _ in observations}
+        values_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for binding, observation in observations:
+            for locator_type, locator_json, priority in _locator_payloads(
+                observation,
+                endpoint_id=endpoint.endpoint_id,
+            ):
+                fingerprint = _locator_fingerprint(locator_json)
+                key = (binding.binding_id, locator_type, fingerprint)
+                current = values_by_key.get(key)
+                if current is not None:
+                    current["priority"] = min(int(current["priority"]), priority)
+                    continue
+                values_by_key[key] = {
+                    "workspace_id": workspace_id,
+                    "locator_id": f"locator_{uuid4().hex}",
+                    "binding_id": binding.binding_id,
+                    "locator_type": locator_type,
+                    "locator_json": deepcopy(locator_json),
+                    "locator_fingerprint": fingerprint,
+                    "priority": priority,
+                    "health_score": Decimal("1" if priority <= 20 else "0.7"),
+                    "locator_status": LocatorStatus.HEALTHY.value,
+                    "profile_id": profile_id,
+                    "last_success_at": now if priority <= 20 else None,
+                    "consecutive_failures": 0,
+                    "updated_at": now,
+                }
+        if not values_by_key:
+            return 0
+
+        existing_rows = (
+            await self._session.execute(
+                select(
+                    JobLocator.binding_id,
+                    JobLocator.locator_type,
+                    JobLocator.locator_fingerprint,
+                ).where(JobLocator.binding_id.in_(binding_by_id))
             )
-            if existing is None:
-                created += 1
-            locator = existing or await self._upsert_locator(
-                workspace_id=workspace_id,
-                binding=binding,
-                locator_type=locator_type,
-                locator_json=locator_json,
-                priority=priority,
-                profile_id=profile_id,
-                now=now,
-            )
-            if locator_type == LocatorType.DETAIL_URL.value:
-                binding.current_locator_id = locator.locator_id
-        return created
+        ).all()
+        existing_keys = {
+            (binding_id, locator_type, fingerprint)
+            for binding_id, locator_type, fingerprint in existing_rows
+        }
+        created_count = len(set(values_by_key) - existing_keys)
+        insert = postgres_insert(JobLocator).values(list(values_by_key.values()))
+        result = await self._session.scalars(
+            insert.on_conflict_do_update(
+                constraint="uq_job_locators_binding_fingerprint",
+                set_={
+                    "priority": func.least(JobLocator.priority, insert.excluded.priority),
+                    "profile_id": func.coalesce(
+                        insert.excluded.profile_id,
+                        JobLocator.profile_id,
+                    ),
+                    "updated_at": now,
+                },
+            ).returning(JobLocator)
+        )
+        detail_by_binding: dict[str, JobLocator] = {}
+        for locator in result.all():
+            if locator.locator_type != LocatorType.DETAIL_URL.value:
+                continue
+            current = detail_by_binding.get(locator.binding_id)
+            if current is None or (locator.priority, locator.locator_id) < (
+                current.priority,
+                current.locator_id,
+            ):
+                detail_by_binding[locator.binding_id] = locator
+        for binding_id, locator in detail_by_binding.items():
+            binding_by_id[binding_id].current_locator_id = locator.locator_id
+        return created_count
 
     async def _upsert_candidate_locators(
         self,

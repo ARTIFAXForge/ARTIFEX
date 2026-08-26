@@ -34,6 +34,9 @@ from artifex.agent.contracts import (
     RiskLevel,
     ToolCatalogEntry,
 )
+from artifex.agent.errors import ToolNotFoundError
+from artifex.agent.permissions import explicit_tool_intent
+from artifex.agent.tools.registry import ToolRegistry
 from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
     LLMCapacityLimiter,
@@ -88,6 +91,7 @@ class StructuredAgentTurnPlanner:
         reasoning_settings_factory: (
             Callable[[ReasoningEffort], Mapping[str, Any]] | None
         ) = None,
+        tool_registry: ToolRegistry | None = None,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("planner timeout must be positive")
@@ -99,6 +103,7 @@ class StructuredAgentTurnPlanner:
         self._retries = retries
         self._model_settings = dict(model_settings or {})
         self._reasoning_settings_factory = reasoning_settings_factory
+        self._tool_registry = tool_registry
 
     async def plan(self, request: PlannerRequest) -> PlannedTurn:
         direct_conversation = _is_direct_conversation(request.user_message)
@@ -149,16 +154,35 @@ class StructuredAgentTurnPlanner:
             normalized_calls: list[ProposedToolCall] = []
             for index, call in enumerate(turn.tool_calls, start=1):
                 catalog_entry = catalog_by_ref[(call.tool_name, call.tool_version)]
-                arguments = _normalize_tool_arguments(
-                    call.arguments,
-                    catalog_entry.input_schema,
-                )
-                error = _tool_argument_error(arguments, catalog_entry.input_schema)
-                if error is not None:
-                    raise StructuredOutputRetry(
-                        f"Tool {call.tool_name}@{call.tool_version} 的"
-                        f"参数不符合 input_schema: {error}"
+                if self._tool_registry is not None:
+                    try:
+                        arguments = self._tool_registry.normalize_input_arguments(
+                            call.tool_name,
+                            call.tool_version,
+                            call.arguments,
+                        )
+                    except (ToolNotFoundError, ValidationError) as error:
+                        raise StructuredOutputRetry(
+                            f"Tool {call.tool_name}@{call.tool_version} 的参数"
+                            f"不符合注册的 Pydantic 输入模型: {_validation_error(error)}"
+                        ) from error
+                else:
+                    # Synthetic planners used by offline tests may only carry a
+                    # serializable catalog. Production wiring always supplies the
+                    # exact-version ToolRegistry and therefore takes the branch above.
+                    arguments = _normalize_tool_arguments(
+                        call.arguments,
+                        catalog_entry.input_schema,
                     )
+                    error = _tool_argument_error(
+                        arguments,
+                        catalog_entry.input_schema,
+                    )
+                    if error is not None:
+                        raise StructuredOutputRetry(
+                            f"Tool {call.tool_name}@{call.tool_version} 的"
+                            f"参数不符合 input_schema: {error}"
+                        )
                 if arguments != call.arguments:
                     call = call.model_copy(update={"arguments": arguments})
                 if call.call_id in used_call_ids:
@@ -459,7 +483,7 @@ def _select_task_tools(request: PlannerRequest) -> tuple[ToolCatalogEntry, ...]:
             tool
             for tool in request.tools
             if tool.risk_level <= RiskLevel.R1
-            or _requested_write_tool(tool.name, message)
+            or _write_tool_intent(tool, request.user_message)
         )
 
     scores: dict[str, int] = {}
@@ -472,6 +496,11 @@ def _select_task_tools(request: PlannerRequest) -> tuple[ToolCatalogEntry, ...]:
     for tool in request.tools:
         if tool.name.casefold() in message:
             scores[tool.name] = scores.get(tool.name, 0) + 250
+        if tool.risk_level > RiskLevel.R1 and _write_tool_intent(
+            tool,
+            request.user_message,
+        ):
+            scores[tool.name] = scores.get(tool.name, 0) + 300
 
     for observation in request.observations[-3:]:
         scores[observation.tool_name] = scores.get(observation.tool_name, 0) + 90
@@ -482,7 +511,7 @@ def _select_task_tools(request: PlannerRequest) -> tuple[ToolCatalogEntry, ...]:
         if scores.get(tool.name, 0) > 0
         and (
             tool.risk_level <= RiskLevel.R1
-            or _requested_write_tool(tool.name, message)
+            or _write_tool_intent(tool, request.user_message)
         )
     ]
     if not ranked:
@@ -491,111 +520,17 @@ def _select_task_tools(request: PlannerRequest) -> tuple[ToolCatalogEntry, ...]:
     return tuple(ranked[:_MAX_ROUTED_TOOLS])
 
 
-def _requested_write_tool(tool_name: str, message: str) -> bool:
-    if tool_name == "data_sources.create":
-        if _historical_read_request(
-            message,
-            "创建的数据源",
-            "新建的数据源",
-            "新增的数据源",
-            "添加的数据源",
-            "登记的数据源",
-            "数据源记录",
-            "数据源历史",
-            "创建记录",
-            "创建结果",
-        ):
-            return False
-        return "数据源" in message and any(
-            word in message for word in ("创建", "新建", "新增", "添加", "登记")
-        )
-    if tool_name == "job_postings.import":
-        if "导入" not in message:
-            return False
-        if any(
-            phrase in message
-            for phrase in (
-                "进度",
-                "状态",
-                "导入结果",
-                "完成情况",
-                "是否完成",
-                "有没有完成",
-                "失败数量",
-                "成功数量",
-                "处理数量",
-                "任务详情",
-                "任务记录",
-            )
-        ):
-            return False
-        return "导入任务" not in message or not any(
-            word in message for word in ("查看", "查询", "检查", "列出", "获取")
-        )
-    if tool_name == "matching.create_match":
-        if _historical_read_request(
-            message,
-            "匹配记录",
-            "匹配结果",
-            "匹配历史",
-            "已有匹配",
-            "现有匹配",
-            "之前的匹配",
-        ) and not any(
-            phrase in message
-            for phrase in ("创建匹配", "新建匹配", "开始匹配", "重新匹配", "并创建")
-        ):
-            return False
-        return any(
-            word in message for word in ("匹配", "适合", "胜任", "评估")
-        ) and any(
-            word in message for word in ("简历", "候选人", "人岗", "resume")
-        ) and not any(
-            phrase in message for phrase in ("已有匹配", "查看匹配", "匹配结果")
-        )
-    if tool_name == "graphs.generate_job":
-        if _historical_read_request(
-            message,
-            "已有",
-            "现有",
-            "之前",
-            "历史",
-            "生成的",
-            "重建的",
-            "同步的",
-            "构建的",
-        ) and not any(
-            phrase in message for phrase in ("并生成", "后生成", "重新生成")
-        ):
-            return False
-        return "图谱" in message and any(
-            word in message for word in ("生成", "重建", "同步", "构建")
-        )
-    if tool_name == "emerging_jobs.analyze":
-        if _historical_read_request(
-            message,
-            "已有",
-            "现有",
-            "之前",
-            "历史",
-            "记录",
-            "结果",
-        ) and not any(
-            phrase in message for phrase in ("并运行", "重新运行", "开始分析")
-        ):
-            return False
-        return any(
-            word in message for word in ("新兴", "新职业", "emerging")
-        ) and any(
-            word in message for word in ("运行", "发现", "识别", "挖掘", "分析")
-        ) and "已有" not in message
-    return False
+def _write_tool_intent(tool: ToolCatalogEntry, user_message: str) -> bool:
+    decision = explicit_tool_intent(tool.name, tool.version, user_message)
+    return decision is not None and decision[0]
 
 
-def _historical_read_request(message: str, *history_markers: str) -> bool:
-    return any(
-        word in message for word in ("查看", "查询", "检查", "列出", "获取", "显示")
-    ) and any(marker in message for marker in history_markers)
+def _validation_error(error: ToolNotFoundError | ValidationError) -> str:
+    if isinstance(error, ToolNotFoundError):
+        return "Tool 未在权威注册表中"
+    first = error.errors(include_url=False)[0]
+    location = ".".join(str(part) for part in first.get("loc", ())) or "参数"
+    return f"{location}: {first.get('msg', '输入无效')}"
 
 
 def _provider_error_code(error: Exception) -> str:

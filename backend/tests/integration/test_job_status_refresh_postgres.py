@@ -41,6 +41,7 @@ from artifex.storage.postgres import (
     create_postgres_session_factory,
 )
 from artifex.storage.postgres.job_status import (
+    DiscoveryListingObservation,
     JobStatusRepository,
     status_observation_input,
 )
@@ -311,6 +312,87 @@ def test_postgres_refresh_claim_fencing_and_attempt_idempotency() -> None:
                 assert state.refresh_attempt_id is None
                 assert state.attempt_count == second.attempt_count
                 await observer.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_discovery_replay_preserves_a_newer_postgres_refresh_lease() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            observation = DiscoveryListingObservation(
+                raw_posting_id="raw_job_001",
+                source_id="src_jobs",
+                source_job_key="src_jobs:external_id:job-123",
+                crawl_run_id="crawl_replayed",
+                endpoint_id="endpoint_jobs",
+                observed_status="active",
+                observed_at=NOW,
+                listing_url="https://jobs.example.com/openings",
+            )
+            enrollment = RefreshEnrollment(
+                refreshability="eligible",
+                normalized_source_url="https://jobs.example.com/job/job-123",
+                status="pending",
+                next_refresh_at=NOW,
+            )
+            async with session_factory() as session:
+                await _set_session_search_path(session, quoted_schema)
+                set_workspace_scope(session, DEFAULT_WORKSPACE_ID)
+                repository = JobStatusRepository(session)
+                await repository.upsert_refresh_state(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    raw_posting_id="raw_job_001",
+                    enrollment=enrollment,
+                    now=NOW,
+                )
+                assert await repository.record_discovery_observations(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    observations=(observation,),
+                    now=NOW,
+                ) == 1
+                await session.commit()
+
+            async with session_factory() as session:
+                await _set_session_search_path(session, quoted_schema)
+                set_workspace_scope(session, DEFAULT_WORKSPACE_ID)
+                repository = JobStatusRepository(session)
+                await repository.upsert_refresh_state(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    raw_posting_id="raw_job_001",
+                    enrollment=enrollment,
+                    now=NOW + timedelta(seconds=1),
+                )
+                claim = await repository.claim_due(
+                    worker_id="newer-worker",
+                    now=NOW + timedelta(seconds=1),
+                    locked_until=NOW + timedelta(minutes=5),
+                )
+                assert claim is not None
+                await session.commit()
+
+            async with session_factory() as session:
+                await _set_session_search_path(session, quoted_schema)
+                set_workspace_scope(session, DEFAULT_WORKSPACE_ID)
+                repository = JobStatusRepository(session)
+                assert await repository.record_discovery_observations(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    observations=(observation,),
+                    now=NOW + timedelta(seconds=2),
+                ) == 0
+                await session.commit()
+
+            async with session_factory() as session:
+                await _set_session_search_path(session, quoted_schema)
+                set_workspace_scope(session, DEFAULT_WORKSPACE_ID)
+                state = await session.get(JobStatusRefreshState, "raw_job_001")
+                assert state is not None
+                assert state.status == "running"
+                assert state.locked_by == "newer-worker"
+                assert state.refresh_attempt_id == claim.refresh_attempt_id
 
     asyncio.run(exercise())
 
