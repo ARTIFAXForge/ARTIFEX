@@ -310,6 +310,39 @@ def test_websocket_downlink_closes_when_periodic_authorization_is_revoked() -> N
     assert websocket.closed == (4403, "permission revoked")
 
 
+def test_websocket_downlink_logs_unexpected_failures_without_payloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = MagicMock(spec=AgentWorkspaceEventReader)
+    failure = RuntimeError("database unavailable")
+    reader.bounds = AsyncMock(side_effect=failure)
+    websocket = _FakeWebSocket(receive_messages=[])
+    logger = MagicMock()
+    monkeypatch.setattr(agent_router_module, "logger", logger)
+
+    asyncio.run(
+        _serve_agent_event_downlink(
+            websocket,  # type: ignore[arg-type]
+            reader=reader,
+            workspace_id="ws_001",
+            actor_type="user",
+            actor_id="user_001",
+            after_sequence=42,
+        )
+    )
+
+    logger.opt.assert_called_once_with(exception=failure)
+    logger.opt.return_value.error.assert_called_once_with(
+        "Agent event downlink failed: workspace_id={} actor_type={} "
+        "actor_id={} after_sequence={}",
+        "ws_001",
+        "user",
+        "user_001",
+        42,
+    )
+    assert websocket.closed == (1011, "event stream unavailable")
+
+
 def test_websocket_downlink_backs_off_idle_database_polls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

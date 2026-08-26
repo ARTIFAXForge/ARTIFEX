@@ -18,6 +18,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import JSONResponse
+from loguru import logger
 
 from artifex.agent.control import (
     AgentRunConflictError,
@@ -867,6 +868,7 @@ async def _serve_agent_event_downlink(
     poll_interval_seconds: float = _STREAM_POLL_INTERVAL_SECONDS,
     maximum_poll_interval_seconds: float = _STREAM_MAX_POLL_INTERVAL_SECONDS,
 ) -> None:
+    cursor = after_sequence
     try:
         await websocket.accept()
         bounds = await reader.bounds(workspace_id=workspace_id)
@@ -897,12 +899,9 @@ async def _serve_agent_event_downlink(
         )
         await websocket.send_json(ready.model_dump(mode="json"))
 
-        cursor = after_sequence
         loop = asyncio.get_running_loop()
         known_head_sequence = bounds.head_sequence
-        next_heartbeat_at = loop.time() + (
-            _STREAM_HEARTBEAT_INTERVAL_MS / 1_000
-        )
+        next_heartbeat_at = loop.time() + (_STREAM_HEARTBEAT_INTERVAL_MS / 1_000)
         next_authorization_at = loop.time() + authorization_interval_seconds
         current_poll_interval = poll_interval_seconds
         while True:
@@ -949,9 +948,7 @@ async def _serve_agent_event_downlink(
                     sent_at=datetime.now(UTC),
                 )
                 await websocket.send_json(heartbeat.model_dump(mode="json"))
-                next_heartbeat_at = now + (
-                    _STREAM_HEARTBEAT_INTERVAL_MS / 1_000
-                )
+                next_heartbeat_at = now + (_STREAM_HEARTBEAT_INTERVAL_MS / 1_000)
 
             message = await _receive_websocket_message(
                 websocket,
@@ -980,7 +977,15 @@ async def _serve_agent_event_downlink(
             )
         except RuntimeError:
             pass
-    except Exception:
+    except Exception as error:
+        logger.opt(exception=error).error(
+            "Agent event downlink failed: workspace_id={} actor_type={} "
+            "actor_id={} after_sequence={}",
+            workspace_id,
+            actor_type,
+            actor_id,
+            cursor,
+        )
         try:
             await websocket.close(code=1011, reason="event stream unavailable")
         except RuntimeError:
