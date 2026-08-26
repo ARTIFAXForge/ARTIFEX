@@ -765,12 +765,20 @@ class ExtractionRevisionService:
             raise ExtractionValidationError(f"职业领域不存在或未发布: {field_code}")
 
         skills = list(payload.get("skills", []))
-        resolved_skills: dict[str, Skill | None] = {}
+        skill_ids = tuple(dict.fromkeys(str(item["skill_id"]) for item in skills))
+        existing_skills = (
+            (
+                await self._session.scalars(
+                    select(Skill).where(Skill.skill_id.in_(skill_ids)).with_for_update()
+                )
+            ).all()
+            if skill_ids
+            else ()
+        )
+        resolved_skills = {skill.skill_id: skill for skill in existing_skills}
         for item in skills:
             skill_id = str(item["skill_id"])
-            skill = await self._session.scalar(
-                select(Skill).where(Skill.skill_id == skill_id).with_for_update()
-            )
+            skill = resolved_skills.get(skill_id)
             if skill is None and source not in {
                 ExtractionRevisionSource.AI.value,
                 ExtractionRevisionSource.IMPORT.value,
@@ -778,7 +786,16 @@ class ExtractionRevisionService:
                 raise ExtractionValidationError(f"技能不存在: {skill_id}")
             if skill is not None and skill.status == ReviewStatus.ARCHIVED.value:
                 raise ExtractionValidationError(f"技能已归档: {skill_id}")
-            resolved_skills[skill_id] = skill
+            if skill is None:
+                skill = Skill(
+                    skill_id=skill_id,
+                    name=str(item["name"]),
+                    normalized_name=normalize_ontology_name(str(item["name"])),
+                    category=str(item.get("category") or "domain_knowledge"),
+                    status=ReviewStatus.PUBLISHED.value,
+                )
+                self._session.add(skill)
+                resolved_skills[skill_id] = skill
 
         current_version = await self._repository.get_current_job_version(job.job_id)
         version_number = (job.current_version + 1) if current_version is not None else 1
@@ -853,20 +870,9 @@ class ExtractionRevisionService:
         for item in skills:
             skill_id = str(item["skill_id"])
             skill = resolved_skills[skill_id]
-            if skill is None:
-                skill = Skill(
-                    skill_id=skill_id,
-                    name=str(item["name"]),
-                    normalized_name=normalize_ontology_name(str(item["name"])),
-                    category=str(item.get("category") or "domain_knowledge"),
-                    status="published",
-                )
-                self._session.add(skill)
-                await self._repository.flush()
-            else:
-                # AI/import revisions are already effective; a legacy draft or
-                # review-state catalog row must not block the current snapshot.
-                skill.status = ReviewStatus.PUBLISHED.value
+            # AI/import revisions are already effective; a legacy draft or
+            # review-state catalog row must not block the current snapshot.
+            skill.status = ReviewStatus.PUBLISHED.value
 
             relation = JobVersionSkill(
                 job_version_skill_id=f"jobvs_{uuid4().hex}",
