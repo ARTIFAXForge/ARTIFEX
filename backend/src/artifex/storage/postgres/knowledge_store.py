@@ -47,11 +47,16 @@ class KnowledgeStoreRepository:
 
         synced: list[KnowledgeSource] = []
         definitions_by_id = {definition.source_id: definition for definition in registry.sources}
-        for definition in registry.sources:
-            current = await self.get_source(
-                workspace_id=workspace_id,
-                source_id=definition.source_id,
+        existing_rows = (
+            await self._session.scalars(
+                select(KnowledgeSource).where(
+                    KnowledgeSource.workspace_id == workspace_id
+                )
             )
+        ).all()
+        existing_by_id = {source.source_id: source for source in existing_rows}
+        for definition in registry.sources:
+            current = existing_by_id.get(definition.source_id)
             if current is None:
                 current = KnowledgeSource(
                     workspace_id=workspace_id,
@@ -68,6 +73,7 @@ class KnowledgeStoreRepository:
                     ),
                 )
                 self._session.add(current)
+                existing_by_id[current.source_id] = current
             else:
                 current.name = definition.name
                 current.domains = list(definition.domains)
@@ -77,10 +83,7 @@ class KnowledgeStoreRepository:
                 if not definition.enabled:
                     current.status = KnowledgeSourceStatus.INACTIVE.value
             synced.append(current)
-        existing_sources = await self._session.scalars(
-            select(KnowledgeSource).where(KnowledgeSource.workspace_id == workspace_id)
-        )
-        for current in existing_sources:
+        for current in existing_by_id.values():
             if current.source_id not in definitions_by_id:
                 current.status = KnowledgeSourceStatus.INACTIVE.value
         await self._session.flush()
