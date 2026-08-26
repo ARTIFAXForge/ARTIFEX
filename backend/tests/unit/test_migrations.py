@@ -10,7 +10,10 @@ from sqlalchemy.schema import CreateTable
 from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
 from artifex.models.matching import MatchResult
-from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_quality import (
+    GeneratedJobQualityEvaluation,
+    JobQualityEvaluation,
+)
 from artifex.models.job_comprehensive_quality import (
     JobStatusObservation,
     JobStatusRefreshState,
@@ -24,7 +27,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260825_0072"]
+    assert script.get_heads() == ["20260826_0073"]
+    assert script.get_revision("20260826_0073").down_revision == "20260825_0072"
     assert script.get_revision("20260825_0072").down_revision == "20260825_0071"
     assert script.get_revision("20260825_0071").down_revision == "20260825_0070"
     assert script.get_revision("20260825_0070").down_revision == (
@@ -95,6 +99,25 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_generated_job_quality_table_keeps_role_scoring_separate_from_jd_scoring() -> (
+    None
+):
+    ddl = str(
+        CreateTable(GeneratedJobQualityEvaluation.__table__).compile(
+            dialect=postgresql.dialect()
+        )
+    )
+
+    assert "generated_job_quality_evaluations" in ddl
+    assert "ck_generated_job_quality_scope" in ddl
+    assert "score_scope = 'generated_role'" in ddl
+    assert "content_detail_score" in ddl
+    assert "skill_profile_score" in ddl
+    assert "direction_alignment_score" in ddl
+    assert "temporal_score" not in ddl
+    assert "extraction_evidence_score" not in ddl
 
 
 def test_dashboard_support_migration_is_append_only_and_reversible() -> None:

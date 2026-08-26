@@ -19,6 +19,7 @@ from artifex.api.schemas.job import (
     CreateJobRequest,
     JobDetail,
     JobDetailResponse,
+    GeneratedJobQualityScores,
     JobListResponse,
     JobMutationResponse,
     JobMutationResult,
@@ -373,6 +374,14 @@ async def get_job(
                 from_attributes=True,
             )
             if result.quality_scores is not None
+            else None
+        ),
+        generated_quality=(
+            GeneratedJobQualityScores.model_validate(
+                result.generated_quality,
+                from_attributes=True,
+            )
+            if result.generated_quality is not None
             else None
         ),
     )

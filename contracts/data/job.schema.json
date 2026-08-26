@@ -26,7 +26,8 @@
     "version",
     "created_at",
     "updated_at",
-    "quality_scores"
+    "quality_scores",
+    "generated_quality"
   ],
   "properties": {
     "job_id": {
@@ -156,6 +157,16 @@
       "anyOf": [
         {
           "$ref": "#/$defs/job_quality_scores"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "generated_quality": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/generated_job_quality"
         },
         {
           "type": "null"
@@ -359,6 +370,98 @@
         "embedding_model_version": {
           "type": ["string", "null"]
         }
+      }
+    },
+    "generated_job_quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evaluation_id",
+        "rubric_version",
+        "schema_version",
+        "evaluator_version",
+        "score_scope",
+        "score_status",
+        "overall_score",
+        "content_detail_score",
+        "skill_profile_score",
+        "direction_alignment_score",
+        "scored_at",
+        "excluded_dimensions",
+        "weights",
+        "metrics",
+        "findings",
+        "limitations"
+      ],
+      "properties": {
+        "evaluation_id": {"type": "string", "minLength": 1},
+        "rubric_version": {"const": "generated_role_quality_v1.0"},
+        "schema_version": {"const": "1.0.0"},
+        "evaluator_version": {"const": "generated-role-quality/1.0.0"},
+        "score_scope": {"const": "generated_role"},
+        "score_status": {"const": "scored"},
+        "overall_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "content_detail_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "skill_profile_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "direction_alignment_score": {"type": "number", "minimum": 0, "maximum": 100},
+        "scored_at": {"type": "string", "format": "date-time"},
+        "excluded_dimensions": {
+          "type": "array",
+          "prefixItems": [
+            {"const": "temporal"},
+            {"const": "extraction_evidence"}
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "weights": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["content_detail", "skill_profile", "direction_alignment"],
+          "properties": {
+            "content_detail": {"const": 0.45},
+            "skill_profile": {"const": 0.35},
+            "direction_alignment": {"const": 0.2}
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "definition_char_count",
+            "responsibility_count",
+            "responsibility_average_char_count",
+            "scenario_count",
+            "scenario_average_char_count",
+            "skill_count",
+            "required_skill_count",
+            "preferred_skill_count",
+            "skill_category_count",
+            "direction_term_count",
+            "covered_direction_term_count",
+            "direction_term_coverage",
+            "title_direction_aligned",
+            "direction_aligned_skill_ratio"
+          ],
+          "properties": {
+            "definition_char_count": {"type": "integer", "minimum": 0},
+            "responsibility_count": {"type": "integer", "minimum": 0},
+            "responsibility_average_char_count": {"type": "number", "minimum": 0},
+            "scenario_count": {"type": "integer", "minimum": 0},
+            "scenario_average_char_count": {"type": "number", "minimum": 0},
+            "skill_count": {"type": "integer", "minimum": 0},
+            "required_skill_count": {"type": "integer", "minimum": 0},
+            "preferred_skill_count": {"type": "integer", "minimum": 0},
+            "skill_category_count": {"type": "integer", "minimum": 0},
+            "direction_term_count": {"type": "integer", "minimum": 0},
+            "covered_direction_term_count": {"type": "integer", "minimum": 0},
+            "direction_term_coverage": {"type": "number", "minimum": 0, "maximum": 1},
+            "title_direction_aligned": {"type": "boolean"},
+            "direction_aligned_skill_ratio": {"type": "number", "minimum": 0, "maximum": 1}
+          }
+        },
+        "findings": {"type": "array", "items": {"type": "string"}},
+        "limitations": {"type": "array", "items": {"type": "string"}}
       }
     },
     "job_skill": {

@@ -88,6 +88,7 @@
       "projection_version": "jd-content-projection-v1",
       "embedding_model_version": "Qwen/Qwen3-Embedding-0.6B"
     },
+    "generated_quality": null,
     "created_at": "2026-07-09T09:00:00+08:00",
     "published_at": "2026-07-09T09:00:00+08:00",
     "updated_at": "2026-07-09T10:30:00+08:00"

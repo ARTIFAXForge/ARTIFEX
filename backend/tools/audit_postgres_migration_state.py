@@ -49,6 +49,7 @@ REQUIRED_HEAD_TABLES = frozenset(
         "job_embedding_projection_states",
         "job_evolution_changes",
         "job_evolution_runs",
+        "generated_job_quality_evaluations",
         "role_capability_candidates",
         "role_capability_profile_items",
         "role_capability_profile_versions",

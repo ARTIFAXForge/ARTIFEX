@@ -13,6 +13,7 @@ import json
 import re
 from time import perf_counter
 from typing import Annotated, Any, Literal
+from uuid import uuid4
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -27,6 +28,14 @@ from artifex.discovery.service_types import (
     GenerationReferenceJob,
     GenerationReferenceSkill,
     GenerationReplayRecord,
+)
+from artifex.evaluation.generated_job_quality import (
+    GeneratedJobQualityAssessment,
+    GeneratedJobQualitySkillInput,
+    GeneratedJobQualitySummary,
+    evaluate_generated_job_quality,
+    generated_job_quality_gate_failures,
+    summarize_generated_job_quality,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
 from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS
@@ -50,24 +59,27 @@ from artifex.llm.prompts.job_generation import (
 )
 from artifex.models.data_source import SourceType, TrustLevel
 from artifex.models.enums import JobLevel, RequirementType
+from artifex.models.job_quality import GeneratedJobQualityEvaluation
 from artifex.models.source_discovery import JobSourceBinding
 from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.job_service import JobService
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 from artifex.websearch import WebSearchService
 
 
-MAX_REFERENCE_JOBS = 4
+MAX_REFERENCE_JOBS = 6
 MAX_REFERENCE_POOL = 30
-MAX_SKILLS_PER_REFERENCE = 12
-MAX_ALLOWED_SKILLS = 24
+MAX_SKILLS_PER_REFERENCE = 16
+MAX_ALLOWED_SKILLS = 40
+MIN_GENERATED_SKILLS = 8
 MAX_RELEVANT_TOPICS = 3
 MAX_EVIDENCE_PER_TOPIC = 2
 MAX_WEB_RESULTS = 3
-MAX_OUTPUT_TOKENS = 2400
+MAX_OUTPUT_TOKENS = 4000
 GENERATION_IDEMPOTENCY_PREFIX = "jobgen:"
 GENERATION_SOURCE_NAME = "AI 新岗位发现"
 GENERATION_SOURCE_DESCRIPTION = (
@@ -171,6 +183,34 @@ _INTENT_CONCEPTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("risk_control", ("风控", "反作弊", "risk control")),
     ("commercialization", ("商业化", "变现", "monetization")),
 )
+_WEAK_JOB_NAME_PHRASES = frozenset(
+    {
+        "垂类",
+        "产品落地",
+        "业务落地",
+        "工作流交付",
+        "能力交付",
+        "端到端交付",
+        "赋能",
+        "一站式",
+        "全链路",
+    }
+)
+_JOB_NAME_SUFFIXES = (
+    "工程师",
+    "架构师",
+    "科学家",
+    "设计师",
+    "研究员",
+    "分析师",
+    "产品经理",
+    "技术经理",
+    "专家",
+)
+_PARENTHETICAL_ENUMERATION = re.compile(
+    r"[（(][^）)]*(?:[/、,，|][^）)]*)+[）)]"
+)
+_CONVENTIONAL_SLASH_TERMS = re.compile(r"(?i)\b(?:ci/cd|tcp/ip|i/o|a/b)\b")
 
 ShortText = Annotated[
     str,
@@ -179,6 +219,26 @@ ShortText = Annotated[
 LongText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=1600),
+]
+DefinitionText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=180, max_length=2000),
+]
+ResponsibilityText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=32, max_length=600),
+]
+ScenarioText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=28, max_length=600),
+]
+SkillReasonText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=12, max_length=300),
+]
+GenerationSummaryText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=40, max_length=1600),
 ]
 
 
@@ -204,7 +264,7 @@ class GeneratedSkillProposal(BaseModel):
     confidence: float = Field(ge=0.05, le=1)
     source_job_version_ids: list[ShortText] = Field(min_length=1, max_length=4)
     source_topic_ids: list[ShortText] = Field(default_factory=list, max_length=3)
-    reason: ShortText
+    reason: SkillReasonText
 
     @model_validator(mode="after")
     def _unique_sources(self) -> GeneratedSkillProposal:
@@ -224,12 +284,12 @@ class DirectedJobProposal(BaseModel):
         StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=64),
     ]
     level: JobLevel
-    definition: LongText
-    responsibilities: list[LongText] = Field(min_length=3, max_length=6)
-    application_scenarios: list[LongText] = Field(min_length=2, max_length=4)
-    skills: list[GeneratedSkillProposal] = Field(min_length=2, max_length=8)
+    definition: DefinitionText
+    responsibilities: list[ResponsibilityText] = Field(min_length=5, max_length=8)
+    application_scenarios: list[ScenarioText] = Field(min_length=3, max_length=5)
+    skills: list[GeneratedSkillProposal] = Field(min_length=8, max_length=14)
     overall_confidence: float = Field(ge=0.05, le=1)
-    generation_summary: LongText
+    generation_summary: GenerationSummaryText
 
     @model_validator(mode="after")
     def _validate_structure(self) -> DirectedJobProposal:
@@ -237,10 +297,14 @@ class DirectedJobProposal(BaseModel):
         names = [_normalize(item.name) for item in self.skills]
         if len(set(ids)) != len(ids) or len(set(names)) != len(names):
             raise ValueError("生成岗位不能包含重复技能")
-        if not any(
+        required_count = sum(
             item.requirement_type == RequirementType.REQUIRED for item in self.skills
-        ):
-            raise ValueError("生成岗位至少需要一项必备技能")
+        )
+        preferred_count = len(self.skills) - required_count
+        if required_count < 6:
+            raise ValueError("生成岗位至少需要六项必备技能")
+        if preferred_count < 2:
+            raise ValueError("生成岗位至少需要两项加分技能")
         if _duplicates(self.responsibilities):
             raise ValueError("岗位职责不得重复")
         if _duplicates(self.application_scenarios):
@@ -263,6 +327,7 @@ class DirectedJobContext:
 @dataclass(frozen=True, slots=True)
 class DirectedJobProposalResult:
     proposal: DirectedJobProposal
+    quality: GeneratedJobQualityAssessment
     model_name: str
     prompt_version: str
     llm_requests: int
@@ -292,6 +357,7 @@ class DirectedJobPublishResult:
     skills: tuple[dict[str, Any], ...]
     direction: str
     generation_summary: str
+    generated_quality: GeneratedJobQualitySummary | None
     reference_jobs: tuple[dict[str, str], ...]
     matched_topics: tuple[dict[str, Any], ...]
     web_sources: tuple[dict[str, str], ...]
@@ -341,6 +407,7 @@ class DirectedJobGenerator:
 
     async def propose(self, context: DirectedJobContext) -> DirectedJobProposalResult:
         allowed_skills = _allowed_skill_catalog(context.references)
+        _ensure_catalog_quality_capacity(allowed_skills)
         package = _build_prompt_package(context, allowed_skills)
 
         def validate(proposal: DirectedJobProposal) -> DirectedJobProposal:
@@ -384,8 +451,14 @@ class DirectedJobGenerator:
                 )
                 / Decimal(1_000_000)
             )
+        quality = _evaluate_proposal_quality(
+            response.output,
+            context=context,
+            allowed_skills=allowed_skills,
+        )
         return DirectedJobProposalResult(
             proposal=response.output,
+            quality=quality,
             model_name=response.model_name,
             prompt_version=JOB_GENERATION_PROMPT_VERSION,
             llm_requests=response.usage.requests,
@@ -411,6 +484,7 @@ class DirectedJobGenerationService:
         revisions: ExtractionRevisionService,
         generator: DirectedJobGenerator,
         web_search: WebSearchService,
+        quality_evaluations: JobQualityEvaluationRepository,
     ) -> None:
         self._session = session
         self._discovery = discovery
@@ -421,6 +495,7 @@ class DirectedJobGenerationService:
         self._revisions = revisions
         self._generator = generator
         self._web_search = web_search
+        self._quality_evaluations = quality_evaluations
 
     async def generate_and_publish(
         self,
@@ -483,10 +558,11 @@ class DirectedJobGenerationService:
                 and any(skill.evidence_ids for skill in reference.skills)
             )[:MAX_REFERENCE_JOBS],
         )
-        if not references or len(_allowed_skill_catalog(references)) < 2:
+        if not references:
             raise JobGenerationEvidenceInsufficientError(
-                "目标方向缺少至少两项可核验的已发布岗位技能；禁止无证据生成"
+                "目标方向没有可核验的已发布岗位技能；禁止无证据生成"
             )
+        _ensure_catalog_quality_capacity(_allowed_skill_catalog(references))
         _ensure_requested_technology_evidence(
             normalized_direction,
             listings,
@@ -791,6 +867,35 @@ class DirectedJobGenerationService:
         if revision is None or mutation.job_version_id != detail.version.job_version_id:
             raise RuntimeError("岗位生成修订未绑定初始发布版本")
 
+        quality_evaluation_id = f"gjqe_{uuid4().hex}"
+        self._quality_evaluations.add_generated(
+            GeneratedJobQualityEvaluation(
+                workspace_id=workspace_id,
+                evaluation_id=quality_evaluation_id,
+                job_version_id=detail.version.job_version_id,
+                revision_id=revision.revision_id,
+                rubric_version=result.quality.rubric_version,
+                schema_version=result.quality.schema_version,
+                evaluator_version=result.quality.evaluator_version,
+                score_scope=result.quality.score_scope,
+                score_status=result.quality.score_status,
+                overall_score=Decimal(str(result.quality.overall_score)),
+                content_detail_score=Decimal(
+                    str(result.quality.content_detail_score)
+                ),
+                skill_profile_score=Decimal(str(result.quality.skill_profile_score)),
+                direction_alignment_score=Decimal(
+                    str(result.quality.direction_alignment_score)
+                ),
+                evaluation_result=result.quality.model_dump(mode="json"),
+            )
+        )
+        await self._session.flush()
+        generated_quality = summarize_generated_job_quality(
+            evaluation_id=quality_evaluation_id,
+            assessment=result.quality,
+        )
+
         return DirectedJobPublishResult(
             job_id=created.job_id,
             job_number=created.job_number,
@@ -810,6 +915,7 @@ class DirectedJobGenerationService:
             skills=tuple(decisions),
             direction=context.direction,
             generation_summary=proposal.generation_summary,
+            generated_quality=generated_quality,
             reference_jobs=tuple(
                 {
                     "job_id": item.job_id,
@@ -895,6 +1001,17 @@ def _replay_result(
     if _warning_value(record.payload, "generation_request_digest") != expected_digest:
         raise JobGenerationConflictError("Idempotency-Key 已用于另一个岗位生成请求")
     payload = normalize_payload(record.payload)
+    generated_quality = None
+    if (
+        record.generated_quality_evaluation_id is not None
+        and record.generated_quality is not None
+    ):
+        generated_quality = summarize_generated_job_quality(
+            evaluation_id=record.generated_quality_evaluation_id,
+            assessment=GeneratedJobQualityAssessment.model_validate(
+                record.generated_quality
+            ),
+        )
     return DirectedJobPublishResult(
         job_id=record.job_id,
         job_number=record.job_number,
@@ -936,6 +1053,7 @@ def _replay_result(
         ),
         direction=_warning_value(payload, "generation_direction"),
         generation_summary=_warning_value(payload, "generation_summary"),
+        generated_quality=generated_quality,
         reference_jobs=(),
         matched_topics=(),
         web_sources=(),
@@ -962,7 +1080,7 @@ def _allowed_skill_catalog(
             if position >= len(reference.skills):
                 continue
             skill = reference.skills[position]
-            if skill.evidence_ids:
+            if skill.evidence_ids and _is_atomic_generation_skill_name(skill.name):
                 selected_ids.setdefault(skill.skill_id, None)
             if len(selected_ids) >= MAX_ALLOWED_SKILLS:
                 break
@@ -974,9 +1092,27 @@ def _allowed_skill_catalog(
     }
     for reference in references:
         for skill in reference.skills[:MAX_SKILLS_PER_REFERENCE]:
-            if skill.skill_id in selected_ids and skill.evidence_ids:
+            if (
+                skill.skill_id in selected_ids
+                and skill.evidence_ids
+                and _is_atomic_generation_skill_name(skill.name)
+            ):
                 grouped[skill.skill_id].append((reference.job_version_id, skill))
     return {skill_id: tuple(values) for skill_id, values in grouped.items()}
+
+
+def _ensure_catalog_quality_capacity(
+    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+) -> None:
+    if len(catalog) < MIN_GENERATED_SKILLS:
+        raise JobGenerationEvidenceInsufficientError(
+            "目标方向缺少至少八项可核验的原子技能；请先拆分复合技能并完成技能治理"
+        )
+    categories = {sources[0][1].category for sources in catalog.values()}
+    if len(categories) < 3:
+        raise JobGenerationEvidenceInsufficientError(
+            "目标方向的原子技能不足三个技能类别，无法形成完整岗位画像"
+        )
 
 
 def _build_prompt_package(
@@ -1005,6 +1141,7 @@ def _build_prompt_package(
                     {
                         "skill_id": skill.skill_id,
                         "name": skill.name,
+                        "category": skill.category,
                         "requirement_type": skill.requirement_type,
                     }
                     for skill in item.skills[:MAX_SKILLS_PER_REFERENCE]
@@ -1017,6 +1154,7 @@ def _build_prompt_package(
             {
                 "skill_id": skill_id,
                 "name": values[0][1].name,
+                "category": values[0][1].category,
                 "source_job_version_ids": [version_id for version_id, _ in values],
             }
             for skill_id, values in catalog.items()
@@ -1065,13 +1203,18 @@ def _validate_proposal(
 ) -> DirectedJobProposal:
     if proposal.field != context.field or proposal.level != context.level:
         raise StructuredOutputRetry("field 和 level 必须严格匹配 target_identity")
+    _validate_generated_job_name(proposal.job_name)
     if _normalize(proposal.job_name) in {
         _normalize(item.name) for item in context.references
     }:
         raise StructuredOutputRetry("新岗位名称不得重复参考岗位")
     direction_terms = _direction_terms(context.direction)
-    if direction_terms and not direction_terms.intersection(
-        _direction_terms(proposal.job_name)
+    if (
+        direction_terms
+        and not direction_terms.intersection(_direction_terms(proposal.job_name))
+        and not _intent_concepts(context.direction).intersection(
+            _intent_concepts(proposal.job_name)
+        )
     ):
         raise StructuredOutputRetry("新岗位名称必须直接体现用户描述的目标方向")
     topic_ids = {item.topic_id for item in context.topics}
@@ -1119,7 +1262,77 @@ def _validate_proposal(
             "生成岗位遗漏用户明确要求且真实岗位已支持的技术: "
             + ", ".join(sorted(missing_technologies))
         )
+    assessment = _evaluate_proposal_quality(
+        proposal,
+        context=context,
+        allowed_skills=allowed_skills,
+    )
+    quality_failures = generated_job_quality_gate_failures(assessment)
+    if quality_failures:
+        raise StructuredOutputRetry(
+            "生成岗位未达到发布质量门槛：" + "；".join(quality_failures)
+        )
     return proposal
+
+
+def _validate_generated_job_name(job_name: str) -> None:
+    normalized = "".join(job_name.split())
+    if any(phrase in normalized for phrase in _WEAK_JOB_NAME_PHRASES):
+        raise StructuredOutputRetry(
+            "岗位名必须是稳定、简洁的职业身份，不能使用垂类、落地或工作流交付等过程性表述"
+        )
+    chinese_count = len(re.findall(r"[\u4e00-\u9fff]", normalized))
+    if chinese_count and re.search(r"(?i)agent", normalized):
+        raise StructuredOutputRetry(
+            "中文岗位名不得夹用泛化 Agent，请根据职责使用“智能体”等准确中文职业名称"
+        )
+    if chinese_count >= max(len(normalized) // 2, 1) and len(normalized) > 22:
+        raise StructuredOutputRetry("中文岗位名应保持在 22 个字符以内")
+    if _PARENTHETICAL_ENUMERATION.search(normalized):
+        raise StructuredOutputRetry("岗位名不能枚举工具、框架或职责清单")
+    if not normalized.endswith(_JOB_NAME_SUFFIXES) and not normalized.casefold().endswith(
+        ("engineer", "architect", "scientist", "designer", "researcher", "analyst")
+    ):
+        raise StructuredOutputRetry("岗位名必须以明确、稳定的职业身份结尾")
+
+
+def _evaluate_proposal_quality(
+    proposal: DirectedJobProposal,
+    *,
+    context: DirectedJobContext,
+    allowed_skills: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+) -> GeneratedJobQualityAssessment:
+    quality_skills = tuple(
+        GeneratedJobQualitySkillInput(
+            name=skill.name,
+            category=allowed_skills[skill.skill_id][0][1].category,
+            requirement_type=skill.requirement_type.value,
+        )
+        for skill in proposal.skills
+    )
+    return evaluate_generated_job_quality(
+        direction=context.direction,
+        job_name=proposal.job_name,
+        definition=proposal.definition,
+        responsibilities=proposal.responsibilities,
+        application_scenarios=proposal.application_scenarios,
+        skills=quality_skills,
+    )
+
+
+def _is_atomic_generation_skill_name(name: str) -> bool:
+    """Reject skill labels that bundle a taxonomy node with a tool list."""
+
+    normalized = " ".join(name.casefold().split())
+    if "等" in normalized or _PARENTHETICAL_ENUMERATION.search(normalized):
+        return False
+    without_conventional_slashes = _CONVENTIONAL_SLASH_TERMS.sub(
+        "", normalized
+    )
+    return not any(
+        separator in without_conventional_slashes
+        for separator in ("/", "、", "，", ",", "|")
+    )
 
 
 def _technology_terms(value: str) -> frozenset[str]:
@@ -1178,6 +1391,8 @@ def _prioritize_reference_skills(
     )
 
     def score(skill: GenerationReferenceSkill) -> tuple[float, str]:
+        if not _is_atomic_generation_skill_name(skill.name):
+            return (float("inf"), _normalize(skill.name))
         skill_technologies = _technology_terms(skill.name)
         skill_terms = _meaningful_terms(_direction_terms(skill.name))
         overlap = direction_terms & skill_terms
@@ -1290,9 +1505,26 @@ def _ensure_requested_technology_evidence(
     requested = _explicit_technology_terms(direction)
     if not requested:
         return
-    globally_supported = requested & _technology_terms(
-        " ".join(skill.name for listing in listings for skill in listing.skills)
+    all_skill_names = tuple(
+        skill.name for listing in listings for skill in listing.skills
     )
+    atomic_skill_names = tuple(
+        name for name in all_skill_names if _is_atomic_generation_skill_name(name)
+    )
+    mentioned_anywhere = requested & _technology_terms(" ".join(all_skill_names))
+    globally_supported = requested & _technology_terms(" ".join(atomic_skill_names))
+    composite_only = mentioned_anywhere - globally_supported
+    if composite_only:
+        raise JobGenerationEvidenceInsufficientError(
+            "以下技术仅存在于不可用于生成的复合技能中，请先拆分为原子技能: "
+            + ", ".join(sorted(composite_only))
+        )
+    unsupported = requested - globally_supported
+    if unsupported:
+        raise JobGenerationEvidenceInsufficientError(
+            "岗位库缺少用户明确要求的原子技能证据: "
+            + ", ".join(sorted(unsupported))
+        )
     selected = _technology_terms(
         " ".join(
             values[0][1].name for values in _allowed_skill_catalog(references).values()

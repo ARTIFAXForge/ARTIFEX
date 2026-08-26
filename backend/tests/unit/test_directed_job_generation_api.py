@@ -22,6 +22,11 @@ from artifex.discovery.job_generator import (
     JobGenerationLLMUnavailableError,
 )
 from artifex.identity.permissions import Permission
+from artifex.evaluation.generated_job_quality import (
+    GeneratedJobQualitySkillInput,
+    evaluate_generated_job_quality,
+    summarize_generated_job_quality,
+)
 
 
 def _body() -> EmergingRoleGenerateRequest:
@@ -33,6 +38,20 @@ def _body() -> EmergingRoleGenerateRequest:
 
 
 def _result() -> DirectedJobPublishResult:
+    assessment = evaluate_generated_job_quality(
+        direction="生成企业知识库检索与智能体编排岗位",
+        job_name="企业知识智能体工程师",
+        definition="构建可靠的企业知识智能体。",
+        responsibilities=("设计检索链路。",),
+        application_scenarios=("企业知识库。",),
+        skills=(
+            GeneratedJobQualitySkillInput(
+                name="Python",
+                category="software_development",
+                requirement_type="required",
+            ),
+        ),
+    )
     return DirectedJobPublishResult(
         job_id="job_generated",
         job_number="JOB-20260826-0001",
@@ -65,6 +84,10 @@ def _result() -> DirectedJobPublishResult:
         ),
         direction="生成企业知识库检索与智能体编排岗位",
         generation_summary="参考真实岗位生成并发布。",
+        generated_quality=summarize_generated_job_quality(
+            evaluation_id="gjqe_generated",
+            assessment=assessment,
+        ),
         reference_jobs=(
             {
                 "job_id": "job_reference",
@@ -104,6 +127,10 @@ def test_generation_endpoint_returns_the_directly_published_first_version() -> N
     assert response["data"]["version"] == 1
     assert response["data"]["source_name"] == "AI 新岗位发现"
     assert response["data"]["skills"][0]["evidence_ids"] == ["evidence_python"]
+    assert response["data"]["generated_quality"]["excluded_dimensions"] == [
+        "temporal",
+        "extraction_evidence",
+    ]
     assert service.generate_and_publish.await_args.kwargs["idempotency_key"] == (
         "generation_1"
     )
@@ -181,6 +208,9 @@ def test_generation_static_openapi_matches_runtime_operation_and_schemas() -> No
         "GeneratedJobReference",
         "GeneratedJobTopic",
         "GeneratedJobWebSource",
+        "GeneratedJobQualityScores",
+        "GeneratedJobQualityMetrics",
+        "GeneratedJobQualityWeights",
     ):
         static_schema = static["components"]["schemas"][name]
         runtime_schema = runtime["components"]["schemas"][name]

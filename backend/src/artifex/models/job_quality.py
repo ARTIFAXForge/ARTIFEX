@@ -193,4 +193,83 @@ class JobQualityEvaluation(WorkspaceScoped, Base):
     )
 
 
-__all__ = ["JobQualityEvaluation"]
+class GeneratedJobQualityEvaluation(WorkspaceScoped, Base):
+    """Quality snapshot for an occupation concept created by the generator."""
+
+    __tablename__ = "generated_job_quality_evaluations"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "job_version_id",
+            "revision_id",
+            "rubric_version",
+            "evaluator_version",
+            name="uq_generated_job_quality_versioned_snapshot",
+        ),
+        CheckConstraint(
+            "score_scope = 'generated_role'",
+            name="ck_generated_job_quality_scope",
+        ),
+        CheckConstraint(
+            "score_status = 'scored'",
+            name="ck_generated_job_quality_status",
+        ),
+        CheckConstraint(
+            "overall_score >= 0 AND overall_score <= 100",
+            name="ck_generated_job_quality_overall_score",
+        ),
+        CheckConstraint(
+            "content_detail_score >= 0 AND content_detail_score <= 100",
+            name="ck_generated_job_quality_content_score",
+        ),
+        CheckConstraint(
+            "skill_profile_score >= 0 AND skill_profile_score <= 100",
+            name="ck_generated_job_quality_skill_score",
+        ),
+        CheckConstraint(
+            "direction_alignment_score >= 0 AND direction_alignment_score <= 100",
+            name="ck_generated_job_quality_alignment_score",
+        ),
+        Index(
+            "ix_generated_job_quality_job_version_created",
+            "workspace_id",
+            "job_version_id",
+            "created_at",
+        ),
+    )
+
+    evaluation_id: Mapped[str] = mapped_column(String, primary_key=True)
+    job_version_id: Mapped[str] = mapped_column(
+        ForeignKey("job_versions.job_version_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    revision_id: Mapped[str] = mapped_column(
+        ForeignKey("extraction_revisions.revision_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    rubric_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    evaluator_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    score_scope: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="generated_role", server_default="generated_role"
+    )
+    score_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="scored", server_default="scored"
+    )
+    overall_score: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    content_detail_score: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False
+    )
+    skill_profile_score: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False
+    )
+    direction_alignment_score: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False
+    )
+    evaluation_result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+__all__ = ["GeneratedJobQualityEvaluation", "JobQualityEvaluation"]

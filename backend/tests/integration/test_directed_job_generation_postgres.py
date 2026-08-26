@@ -42,6 +42,7 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
+from artifex.models.job_quality import GeneratedJobQualityEvaluation
 from artifex.models.occupation_field import OccupationField
 from artifex.models.outbox import OutboxEvent
 from artifex.models.raw_job_posting import RawJobPosting
@@ -56,6 +57,7 @@ from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
@@ -140,6 +142,13 @@ async def _seed_reference_corpus(
         "agent": ("Agent 工作流编排", "data_ai"),
         "rag": ("RAG 检索增强生成", "data_ai"),
         "evaluation": ("大模型应用评测", "quality_safety"),
+        "langgraph": ("LangGraph", "data_ai"),
+        "tools": ("智能体工具调用", "data_ai"),
+        "state": ("智能体状态与记忆管理", "data_ai"),
+        "vector": ("向量检索", "data_ai"),
+        "access": ("知识库访问控制", "cybersecurity_privacy"),
+        "observability": ("可观测性工程", "software_development"),
+        "api": ("API 设计", "software_development"),
     }
     skill_ids = {key: f"skill_jobgen_{key}_{suffix}" for key in skill_names}
     for key, (name, category) in skill_names.items():
@@ -159,12 +168,21 @@ async def _seed_reference_corpus(
             (
                 "agent",
                 "企业智能体应用工程师",
-                ("python", "agent", "evaluation"),
+                (
+                    "python",
+                    "agent",
+                    "evaluation",
+                    "langgraph",
+                    "tools",
+                    "state",
+                    "observability",
+                    "api",
+                ),
             ),
             (
                 "rag",
                 "企业知识库 RAG 检索工程师",
-                ("python", "rag", "evaluation"),
+                ("python", "rag", "evaluation", "vector", "access"),
             ),
         )
     ):
@@ -301,15 +319,24 @@ def _proposal(ids: dict[str, str]) -> dict[str, object]:
         "job_name": "企业知识与多智能体协同工程师",
         "field": "artificial_intelligence",
         "level": "senior",
-        "definition": "负责企业知识库检索增强、多智能体工作流和生产质量治理。",
+        "definition": (
+            "负责面向企业知识库场景设计、建设并持续演进可信的知识智能体平台，统一规划 RAG "
+            "检索、多智能体协作、工具调用、权限控制和服务治理边界。岗位需要把分散知识转化为可追踪、"
+            "可评估且可维护的问答与任务执行能力，与算法、后端、安全、数据治理及业务团队共同定义接口和"
+            "验收标准；通过离线评测、链路观测、故障演练和人工复核验证检索相关性、回答可靠性、执行安全"
+            "与系统稳定性，并沉淀可复用的架构规范、运行手册和质量基线。"
+        ),
         "responsibilities": [
-            "设计企业知识检索与访问权限链路。",
-            "构建可审计、可恢复的多智能体工具调用工作流。",
-            "评测检索命中率、模型回答质量和生产稳定性。",
+            "设计企业知识采集、切分、索引、召回与重排链路，明确数据更新策略并交付可复现的检索质量基线。",
+            "实现多智能体任务编排、状态管理和失败恢复机制，为每类工具调用定义输入输出契约、权限与超时边界。",
+            "建设覆盖检索相关性、回答忠实度、任务完成率和拒答安全性的离线评测集，并持续分析失败样本。",
+            "与安全和数据治理团队落地租户隔离、知识访问控制、审计日志及敏感信息处理规则，完成上线验收。",
+            "建立延迟、成本、模型调用、检索命中和工作流异常的可观测指标，通过压测与故障演练保障稳定运行。",
         ],
         "application_scenarios": [
-            "企业内部知识问答与文档检索。",
-            "需要权限控制与工具审计的业务自动化。",
+            "在企业内部制度、产品和技术文档持续更新的环境中，为员工提供带引用且受权限约束的知识问答服务。",
+            "在客服、运维或合规流程中编排多个智能体和受控工具，要求任务中断后可恢复且全过程能够审计。",
+            "在模型、向量库或知识源频繁变更的生产环境中，通过回归评测与链路观测控制质量、延迟和调用成本。",
         ],
         "skills": [
             {
@@ -320,7 +347,7 @@ def _proposal(ids: dict[str, str]) -> dict[str, object]:
                 "confidence": 0.96,
                 "source_job_version_ids": [ids["agent_version"], ids["rag_version"]],
                 "source_topic_ids": [],
-                "reason": "两个真实参考岗位都要求 Python。",
+                "reason": "两个真实参考岗位都要求使用 Python 实现核心服务。",
             },
             {
                 "skill_id": ids["agent"],
@@ -343,6 +370,36 @@ def _proposal(ids: dict[str, str]) -> dict[str, object]:
                 "reason": "知识库参考岗位存在可核验的检索增强证据。",
             },
             {
+                "skill_id": ids["langgraph"],
+                "name": "LangGraph",
+                "requirement_type": "required",
+                "weight": 0.84,
+                "confidence": 0.92,
+                "source_job_version_ids": [ids["agent_version"]],
+                "source_topic_ids": [],
+                "reason": "真实智能体参考岗位使用该框架构建有状态工作流。",
+            },
+            {
+                "skill_id": ids["tools"],
+                "name": "智能体工具调用",
+                "requirement_type": "required",
+                "weight": 0.83,
+                "confidence": 0.92,
+                "source_job_version_ids": [ids["agent_version"]],
+                "source_topic_ids": [],
+                "reason": "真实智能体参考岗位要求建立可审计的工具调用边界。",
+            },
+            {
+                "skill_id": ids["vector"],
+                "name": "向量检索",
+                "requirement_type": "required",
+                "weight": 0.82,
+                "confidence": 0.91,
+                "source_job_version_ids": [ids["rag_version"]],
+                "source_topic_ids": [],
+                "reason": "真实知识库参考岗位使用向量检索完成候选知识召回。",
+            },
+            {
                 "skill_id": ids["evaluation"],
                 "name": "大模型应用评测",
                 "requirement_type": "preferred",
@@ -352,9 +409,39 @@ def _proposal(ids: dict[str, str]) -> dict[str, object]:
                 "source_topic_ids": [],
                 "reason": "生产岗位需要已有证据支持的模型评测能力。",
             },
+            {
+                "skill_id": ids["access"],
+                "name": "知识库访问控制",
+                "requirement_type": "preferred",
+                "weight": 0.74,
+                "confidence": 0.9,
+                "source_job_version_ids": [ids["rag_version"]],
+                "source_topic_ids": [],
+                "reason": "真实知识库参考岗位要求检索结果遵守数据访问权限。",
+            },
+            {
+                "skill_id": ids["observability"],
+                "name": "可观测性工程",
+                "requirement_type": "preferred",
+                "weight": 0.73,
+                "confidence": 0.89,
+                "source_job_version_ids": [ids["agent_version"]],
+                "source_topic_ids": [],
+                "reason": "真实智能体参考岗位使用链路指标定位运行异常。",
+            },
+            {
+                "skill_id": ids["api"],
+                "name": "API 设计",
+                "requirement_type": "preferred",
+                "weight": 0.72,
+                "confidence": 0.89,
+                "source_job_version_ids": [ids["agent_version"]],
+                "source_topic_ids": [],
+                "reason": "真实智能体参考岗位以稳定接口承载工具服务契约。",
+            },
         ],
         "overall_confidence": 0.92,
-        "generation_summary": "将真实 Agent、RAG 和评测能力组合为可直接交付的知识智能体岗位。",
+        "generation_summary": "基于真实智能体编排、检索增强、权限治理与运行保障岗位证据，形成边界清晰且能够直接验收的企业知识智能体职业定义。",
     }
 
 
@@ -389,7 +476,7 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                 second_output = deepcopy(output)
                 second_output["job_name"] = "企业智能体可靠性工程师"
                 second_output["generation_summary"] = (
-                    "将真实 Agent、RAG 和评测能力组合为可靠性工程岗位。"
+                    "基于真实智能体编排、检索增强、应用评测和运行保障证据，形成边界清晰且可持续验收的企业智能体可靠性岗位。"
                 )
                 runtime = (
                     create_llm_runtime(settings, scenario="evolution_context")
@@ -400,6 +487,7 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                 )
                 jobs = JobRepository(session)
                 outbox = OutboxRepository(session)
+                quality_evaluations = JobQualityEvaluationRepository(session)
                 discovery = EmergingRoleDiscoveryRepository(session)
                 data_sources = DataSourceRepository(session)
                 data_source_service = DataSourceService(
@@ -412,7 +500,12 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                     session=session,
                     discovery=discovery,
                     jobs=jobs,
-                    job_service=JobService(jobs, session, outbox),
+                    job_service=JobService(
+                        jobs,
+                        session,
+                        outbox,
+                        quality_evaluation_repository=quality_evaluations,
+                    ),
                     data_source_service=data_source_service,
                     ecosystem=EcosystemTrendRepository(session),
                     revisions=ExtractionRevisionService(
@@ -428,6 +521,7 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                         else _profile(),
                     ),
                     web_search=SimpleNamespace(search=None),  # type: ignore[arg-type]
+                    quality_evaluations=quality_evaluations,
                 )
                 params = {
                     "direction": "生成企业知识库 RAG 检索和多智能体 Agent 编排岗位",
@@ -500,8 +594,16 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                         JobSourceBinding.source_id == result.source_id,
                     )
                 )
+                generated_quality = await session.scalar(
+                    select(GeneratedJobQualityEvaluation).where(
+                        GeneratedJobQualityEvaluation.job_version_id
+                        == result.job_version_id
+                    )
+                )
 
                 assert job is not None
+                assert job.job_id.isascii()
+                assert job.job_id.startswith("job_")
                 assert job.status == "published"
                 assert len(versions) == 1
                 assert versions[0].job_version_id == result.job_version_id
@@ -524,20 +626,36 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                 assert generation_source.status == "active"
                 assert source_binding is not None
                 assert source_binding.external_job_id is None
+                assert generated_quality is not None
+                assert generated_quality.revision_id == result.extraction_revision_id
+                assert generated_quality.evaluation_result["excluded_dimensions"] == [
+                    "temporal",
+                    "extraction_evidence",
+                ]
+                assert result.generated_quality is not None
+                assert result.generated_quality.overall_score >= 82
                 assert result.source_name == GENERATION_SOURCE_NAME
                 python_skill = next(
                     item for item in result.skills if item["skill_id"] == ids["python"]
                 )
                 assert len(python_skill["evidence_ids"]) >= 1
                 assert result.reference_jobs
-                assert result.matched_topics
-                assert all(
-                    topic["evidence_count"] >= 1 for topic in result.matched_topics
-                )
+                # A fresh isolated database has no cached ecosystem scan.  The
+                # generation remains grounded by the seeded source JDs.
+                assert result.matched_topics == ()
                 if real_llm:
+                    result_payload = asdict(result)
+                    if result.generated_quality is not None:
+                        result_payload["generated_quality"] = (
+                            result.generated_quality.model_dump(mode="json")
+                        )
                     print(
                         "\n真实岗位生成结果="
-                        + json.dumps(asdict(result), ensure_ascii=False, sort_keys=True)
+                        + json.dumps(
+                            result_payload,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        )
                     )
                 else:
                     assert len(python_skill["evidence_ids"]) == 2
@@ -546,6 +664,7 @@ async def _exercise(*, hallucinate: bool, real_llm: bool = False) -> None:
                 assert replay.job_id == result.job_id
                 assert replay.idempotent_replay
                 assert replay.llm_requests == 0
+                assert replay.generated_quality == result.generated_quality
                 if not real_llm:
                     assert len(runtime.calls) == 1
                 assert await session.scalar(select(func.count()).select_from(Job)) == 3

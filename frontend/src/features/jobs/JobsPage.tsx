@@ -1029,6 +1029,7 @@ export function JobsPage({
       setGenerationDirection('')
       setFeedback(
         `岗位 ${result.job_name}（${result.job_number}）已通过 ${result.model_name} 生成并直接发布；`
+        + `生成质量 ${result.generated_quality?.overall_score.toFixed(1) ?? '旧版未评分'} 分；`
         + `已归入“${result.source_name}”数据源；`
         + `参考 ${result.reference_jobs.length} 个真实岗位、${result.matched_topics.length} 个相关热点，`
         + `使用 ${result.input_tokens + result.output_tokens} tokens`,
@@ -1826,7 +1827,7 @@ export function JobsPage({
                         <TrendingUp size={16} aria-hidden="true" />更新岗位能力
                       </button>
                     )}
-                    {onOpenEvidenceQuality && (
+                    {onOpenEvidenceQuality && !displayedDetailState.data.generated_quality && (
                       <button type="button" className="rw-button" disabled={isOptimizing} onClick={openEvidenceQuality}>
                         <ShieldCheck size={16} aria-hidden="true" />查看 JD 评分
                       </button>
@@ -2036,9 +2037,11 @@ export function JobsPage({
                         <div>
                           <dt>评分</dt>
                           <dd>
-                            {displayedDetailState.data.quality_scores
-                              ? qualityStatusLabels[displayedDetailState.data.quality_scores.score_status]
-                              : '等待后台任务'}
+                            {displayedDetailState.data.generated_quality
+                              ? `${displayedDetailState.data.generated_quality.overall_score.toFixed(1)} / 100（生成岗位）`
+                              : displayedDetailState.data.quality_scores
+                                ? qualityStatusLabels[displayedDetailState.data.quality_scores.score_status]
+                                : '等待后台任务'}
                           </dd>
                         </div>
                       </dl>
@@ -2140,11 +2143,27 @@ export function JobsPage({
                     <div><dt>备注</dt><dd>{displayedDetailState.data.note ?? '—'}</dd></div>
                   </dl>
                   <section><h4>岗位定义</h4><p>{displayedDetailState.data.definition}</p></section>
+                  {displayedDetailState.data.generated_quality && (
+                    <section aria-labelledby="generated-job-quality-heading">
+                      <h4 id="generated-job-quality-heading">生成岗位质量</h4>
+                      <dl>
+                        <div><dt>综合</dt><dd>{displayedDetailState.data.generated_quality.overall_score.toFixed(1)}</dd></div>
+                        <div><dt>内容细节</dt><dd>{displayedDetailState.data.generated_quality.content_detail_score.toFixed(1)}</dd></div>
+                        <div><dt>技能画像</dt><dd>{displayedDetailState.data.generated_quality.skill_profile_score.toFixed(1)}</dd></div>
+                        <div><dt>方向一致性</dt><dd>{displayedDetailState.data.generated_quality.direction_alignment_score.toFixed(1)}</dd></div>
+                      </dl>
+                      <p>招聘时效与 JD 抽取证据不适用于职业概念，已明确排除且不参与总分。</p>
+                    </section>
+                  )}
                   <section><h4>核心职责</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
                   <section><h4>应用场景</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
                   <JobSkillGroup title="必备技能" hint="岗位要求必须具备的能力项，对应图谱中的 REQUIRES 关系。" skills={displayedDetailState.data.required_skills} />
                   <JobSkillGroup title="加分技能" hint="具备后更有竞争力但非硬性要求，对应图谱中的 PREFERS 关系。" skills={displayedDetailState.data.preferred_skills} />
-                  <small className="jobs-page__evidence-note">技能权重与置信度均由服务端返回；来源核验请进入 JD 评分。</small>
+                  <small className="jobs-page__evidence-note">
+                    {displayedDetailState.data.generated_quality
+                      ? '技能来源由生成时的真实参考岗位门禁核验；招聘时效与 JD 抽取证据不参与生成岗位评分。'
+                      : '技能权重与置信度均由服务端返回；来源核验请进入 JD 评分。'}
+                  </small>
                   {!canEdit && <p className="jobs-page__contract-note">当前角色为只读，仅数据管理员及以上可以编辑岗位信息或归档岗位。</p>}
                 </>
               )}

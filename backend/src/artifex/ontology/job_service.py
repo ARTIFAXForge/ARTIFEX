@@ -18,6 +18,11 @@ from artifex.evaluation.job_comprehensive_quality import (
     recompose_comprehensive_evaluation,
     summarize_current_job_quality,
 )
+from artifex.evaluation.generated_job_quality import (
+    GeneratedJobQualityAssessment,
+    GeneratedJobQualitySummary,
+    summarize_generated_job_quality,
+)
 from artifex.models.enums import (
     JobLevel,
     RequirementType,
@@ -276,6 +281,7 @@ class JobDetailResult:
     note: str | None = None
     published_at: object | None = None
     quality_scores: JobQualityScoreResult | None = None
+    generated_quality: GeneratedJobQualitySummary | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,6 +507,7 @@ class JobService:
         core_responsibilities = [r.content for r in version.responsibilities]
         application_scenarios = [s.content for s in version.scenarios]
         quality_scores: JobQualityScoreResult | None = None
+        generated_quality: GeneratedJobQualitySummary | None = None
         if self._quality_evaluation_repository is not None:
             evaluation = (
                 await self._quality_evaluation_repository.get_latest_for_job_version(
@@ -528,6 +535,17 @@ class JobService:
                         ),
                         query_as_of=query_as_of,
                     )
+            generated_evaluation = (
+                await self._quality_evaluation_repository
+                .get_latest_generated_for_job_version(version.job_version_id)
+            )
+            if generated_evaluation is not None:
+                generated_quality = summarize_generated_job_quality(
+                    evaluation_id=generated_evaluation.evaluation_id,
+                    assessment=GeneratedJobQualityAssessment.model_validate(
+                        generated_evaluation.evaluation_result
+                    ),
+                )
 
         return JobDetailResult(
             job_id=job.job_id,
@@ -557,6 +575,7 @@ class JobService:
             note=job.note,
             published_at=detail_row.published_at,
             quality_scores=quality_scores,
+            generated_quality=generated_quality,
         )
 
     async def get_quality_reasons(
@@ -754,7 +773,9 @@ class JobService:
         await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
         await self._validate_evidences_exist(req_skill_inputs + pref_skill_inputs)
 
-        job_id = f"job_{normalized_name}_{uuid4().hex[:8]}"
+        # Job IDs are opaque technical identifiers.  User-facing names belong in
+        # JobVersion.job_name and must never leak into URLs, logs, or foreign keys.
+        job_id = f"job_{uuid4().hex}"
         change_log_id = f"cl_{uuid4().hex}"
         level_value = level.value if level is not None else JobLevel.INTERMEDIATE.value
 

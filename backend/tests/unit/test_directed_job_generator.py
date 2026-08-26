@@ -26,12 +26,15 @@ from artifex.discovery.job_generator import (
     JobGenerationEvidenceInsufficientError,
     JobGenerationLLMUnavailableError,
     _allowed_skill_catalog,
+    _ensure_requested_technology_evidence,
     _infer_reference_field,
+    _is_atomic_generation_skill_name,
     _match_direction_topics,
     _prioritize_reference_skills,
     _rank_reference_listings,
     _request_digest,
     _select_reference_listings,
+    _validate_generated_job_name,
 )
 from artifex.discovery.pipeline import run_discovery
 from artifex.discovery.schema import JobListing, ListingSkill
@@ -43,6 +46,8 @@ from artifex.discovery.service_types import (
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
 from artifex.extraction.revisions import normalize_payload
 from artifex.models.enums import JobLevel
+from artifex.models.job_quality import GeneratedJobQualityEvaluation
+from artifex.models.source_discovery import JobSourceBinding
 from artifex.ontology.extraction_revision import ExtractionMutationResult
 from artifex.ontology.job_service import JobMutationResult
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
@@ -75,6 +80,24 @@ def _profile() -> LLMProfileSettings:
 
 
 def _references() -> tuple[GenerationReferenceJob, ...]:
+    def skill(
+        skill_id: str,
+        name: str,
+        category: str,
+        evidence_id: str,
+        *,
+        requirement_type: str = "required",
+    ) -> GenerationReferenceSkill:
+        return GenerationReferenceSkill(
+            skill_id=skill_id,
+            name=name,
+            category=category,
+            requirement_type=requirement_type,
+            weight=0.9,
+            confidence=0.92,
+            evidence_ids=(evidence_id,),
+        )
+
     return (
         GenerationReferenceJob(
             job_id="job_agent",
@@ -86,23 +109,23 @@ def _references() -> tuple[GenerationReferenceJob, ...]:
             responsibilities=("设计 Agent 工作流。", "验证工具调用边界。"),
             application_scenarios=("企业知识库问答。",),
             skills=(
-                GenerationReferenceSkill(
-                    skill_id="skill_python",
-                    name="Python",
-                    category="software_development",
-                    requirement_type="required",
-                    weight=0.9,
-                    confidence=0.95,
-                    evidence_ids=("ev_python",),
+                skill("skill_python", "Python", "software_development", "ev_python"),
+                skill("skill_agent", "Agent 工作流编排", "data_ai", "ev_agent"),
+                skill("skill_langgraph", "LangGraph", "data_ai", "ev_langgraph"),
+                skill("skill_tools", "智能体工具调用", "data_ai", "ev_tools"),
+                skill("skill_state", "智能体状态与记忆管理", "data_ai", "ev_state"),
+                skill("skill_api", "API 设计", "software_development", "ev_api"),
+                skill(
+                    "skill_observability",
+                    "可观测性工程",
+                    "software_development",
+                    "ev_observability",
                 ),
-                GenerationReferenceSkill(
-                    skill_id="skill_agent",
-                    name="Agent 工作流编排",
-                    category="data_ai",
-                    requirement_type="required",
-                    weight=0.9,
-                    confidence=0.92,
-                    evidence_ids=("ev_agent",),
+                skill(
+                    "skill_composite_agent_framework",
+                    "Agent框架(LangChain/LangGraph/LlamaIndex/AutoGen等)",
+                    "data_ai",
+                    "ev_composite",
                 ),
             ),
         ),
@@ -116,23 +139,29 @@ def _references() -> tuple[GenerationReferenceJob, ...]:
             responsibilities=("建设 RAG 检索链路。",),
             application_scenarios=("企业知识库问答。",),
             skills=(
-                GenerationReferenceSkill(
-                    skill_id="skill_python",
-                    name="Python",
-                    category="software_development",
-                    requirement_type="required",
-                    weight=0.9,
-                    confidence=0.91,
-                    evidence_ids=("ev_python_rag",),
+                skill(
+                    "skill_python",
+                    "Python",
+                    "software_development",
+                    "ev_python_rag",
                 ),
-                GenerationReferenceSkill(
-                    skill_id="skill_rag",
-                    name="RAG 检索增强生成",
-                    category="data_ai",
-                    requirement_type="required",
-                    weight=0.88,
-                    confidence=0.93,
-                    evidence_ids=("ev_rag",),
+                skill("skill_rag", "RAG 检索增强生成", "data_ai", "ev_rag"),
+                skill("skill_vector", "向量检索", "data_ai", "ev_vector"),
+                skill("skill_graph", "知识图谱", "data_ai", "ev_graph"),
+                skill("skill_eval", "检索效果评估", "data_ai", "ev_eval"),
+                skill(
+                    "skill_access",
+                    "知识库访问控制",
+                    "cybersecurity_privacy",
+                    "ev_access",
+                    requirement_type="preferred",
+                ),
+                skill(
+                    "skill_prompt_eval",
+                    "模型输出质量评估",
+                    "data_ai",
+                    "ev_prompt_eval",
+                    requirement_type="preferred",
                 ),
             ),
         ),
@@ -229,15 +258,24 @@ def _valid_output() -> dict[str, object]:
         "job_name": "企业知识智能体架构工程师",
         "field": "artificial_intelligence",
         "level": "senior",
-        "definition": "设计并交付结合企业知识库、RAG 检索与多智能体编排的可靠应用。",
+        "definition": (
+            "负责面向企业知识库场景设计、建设并持续演进可信的知识智能体平台，统一规划 RAG "
+            "检索、多智能体协作、工具调用、权限控制和服务治理边界。岗位需要把分散知识转化为可追踪、"
+            "可评估且可维护的问答与任务执行能力，与算法、后端、安全、数据治理及业务团队共同定义接口和"
+            "验收标准；通过离线评测、链路观测、故障演练和人工复核验证检索相关性、回答可靠性、执行安全"
+            "与系统稳定性，并沉淀可复用的架构规范、运行手册和质量基线。"
+        ),
         "responsibilities": [
-            "设计企业知识检索、权限隔离和问答链路。",
-            "实现可恢复的 Agent 工作流与工具调用边界。",
-            "验证检索效果、模型输出质量和服务稳定性。",
+            "设计企业知识采集、切分、索引、召回与重排链路，明确数据更新策略并交付可复现的检索质量基线。",
+            "实现多智能体任务编排、状态管理和失败恢复机制，为每类工具调用定义输入输出契约、权限与超时边界。",
+            "建设覆盖检索相关性、回答忠实度、任务完成率和拒答安全性的离线评测集，并持续分析失败样本。",
+            "与安全和数据治理团队落地租户隔离、知识访问控制、审计日志及敏感信息处理规则，完成上线验收。",
+            "建立延迟、成本、模型调用、检索命中和工作流异常的可观测指标，通过压测与故障演练保障稳定运行。",
         ],
         "application_scenarios": [
-            "企业内部知识库问答与知识检索。",
-            "需要审计工具调用的业务流程自动化。",
+            "在企业内部制度、产品和技术文档持续更新的环境中，为员工提供带引用且受权限约束的知识问答服务。",
+            "在客服、运维或合规流程中编排多个智能体和受控工具，要求任务中断后可恢复且全过程能够审计。",
+            "在模型、向量库或知识源频繁变更的生产环境中，通过回归评测与链路观测控制质量、延迟和调用成本。",
         ],
         "skills": [
             {
@@ -248,7 +286,7 @@ def _valid_output() -> dict[str, object]:
                 "confidence": 0.96,
                 "source_job_version_ids": ["jv_agent", "jv_rag"],
                 "source_topic_ids": [],
-                "reason": "真实参考岗位共同要求的实现语言。",
+                "reason": "两个真实参考岗位共同要求使用该语言实现核心服务。",
             },
             {
                 "skill_id": "skill_agent",
@@ -258,21 +296,91 @@ def _valid_output() -> dict[str, object]:
                 "confidence": 0.92,
                 "source_job_version_ids": ["jv_agent"],
                 "source_topic_ids": ["agent_interoperability"],
-                "reason": "参考岗位及真实生态热点共同支持智能体编排。",
+                "reason": "参考岗位及真实生态热点共同支持智能体工作流编排。",
             },
             {
                 "skill_id": "skill_rag",
                 "name": "RAG 检索增强生成",
-                "requirement_type": "preferred",
+                "requirement_type": "required",
                 "weight": 0.8,
                 "confidence": 0.89,
                 "source_job_version_ids": ["jv_rag"],
                 "source_topic_ids": [],
-                "reason": "参考岗位明确支持企业知识库检索。",
+                "reason": "真实参考岗位明确使用该能力建设企业知识库检索。",
+            },
+            {
+                "skill_id": "skill_langgraph",
+                "name": "LangGraph",
+                "requirement_type": "required",
+                "weight": 0.84,
+                "confidence": 0.9,
+                "source_job_version_ids": ["jv_agent"],
+                "source_topic_ids": ["agent_interoperability"],
+                "reason": "真实参考岗位以该原子框架实现有状态智能体工作流。",
+            },
+            {
+                "skill_id": "skill_tools",
+                "name": "智能体工具调用",
+                "requirement_type": "required",
+                "weight": 0.82,
+                "confidence": 0.9,
+                "source_job_version_ids": ["jv_agent"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位要求为智能体建立受控的工具调用边界。",
+            },
+            {
+                "skill_id": "skill_vector",
+                "name": "向量检索",
+                "requirement_type": "required",
+                "weight": 0.8,
+                "confidence": 0.88,
+                "source_job_version_ids": ["jv_rag"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位使用向量检索支撑知识召回与效果评估。",
+            },
+            {
+                "skill_id": "skill_api",
+                "name": "API 设计",
+                "requirement_type": "preferred",
+                "weight": 0.72,
+                "confidence": 0.86,
+                "source_job_version_ids": ["jv_agent"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位需要稳定接口承载工作流和工具服务契约。",
+            },
+            {
+                "skill_id": "skill_access",
+                "name": "知识库访问控制",
+                "requirement_type": "preferred",
+                "weight": 0.74,
+                "confidence": 0.88,
+                "source_job_version_ids": ["jv_rag"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位要求知识检索遵守租户和文档访问权限。",
+            },
+            {
+                "skill_id": "skill_observability",
+                "name": "可观测性工程",
+                "requirement_type": "preferred",
+                "weight": 0.7,
+                "confidence": 0.85,
+                "source_job_version_ids": ["jv_agent"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位依赖链路指标定位智能体运行异常与瓶颈。",
+            },
+            {
+                "skill_id": "skill_prompt_eval",
+                "name": "模型输出质量评估",
+                "requirement_type": "preferred",
+                "weight": 0.71,
+                "confidence": 0.87,
+                "source_job_version_ids": ["jv_rag"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位通过输出质量评估控制回答可靠性与风险。",
             },
         ],
         "overall_confidence": 0.91,
-        "generation_summary": "基于真实智能体和检索增强岗位组合生成知识智能体工程岗位。",
+        "generation_summary": "基于真实智能体编排、检索增强、权限治理与运行保障岗位证据，形成边界清晰且能够直接验收的企业知识智能体职业定义。",
     }
 
 
@@ -289,6 +397,11 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
     assert result.input_tokens == 1200
     assert result.output_tokens == 600
     assert result.estimated_cost_cny == 0.0072
+    assert result.quality.overall_score >= 82
+    assert result.quality.excluded_dimensions == (
+        "temporal",
+        "extraction_evidence",
+    )
     assert runtime.calls[0]["model_settings"]["max_tokens"] == MAX_OUTPUT_TOKENS
     assert runtime.calls[0]["retries"] == 1
     request = json.loads(runtime.calls[0]["prompt"].split("\n", 2)[2])[
@@ -302,6 +415,19 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
         "skill_python",
         "skill_agent",
         "skill_rag",
+        "skill_langgraph",
+        "skill_tools",
+        "skill_state",
+        "skill_api",
+        "skill_observability",
+        "skill_vector",
+        "skill_graph",
+        "skill_eval",
+        "skill_access",
+        "skill_prompt_eval",
+    }
+    assert "skill_composite_agent_framework" not in {
+        item["skill_id"] for item in request["allowed_skills"]
     }
     assert request["direction_relevant_topics"][0]["ecosystem_evidence"]
 
@@ -437,7 +563,7 @@ def test_allowed_skill_catalog_round_robins_references_and_excludes_missing_evid
                         else ()
                     ),
                 )
-                for skill_index in range(12)
+                for skill_index in range(16)
             ),
         )
         for reference_index in range(3)
@@ -452,6 +578,62 @@ def test_allowed_skill_catalog_round_robins_references_and_excludes_missing_evid
     assert all(
         skill.evidence_ids for sources in catalog.values() for _, skill in sources
     )
+
+
+def test_composite_agent_framework_skill_is_not_eligible_for_generation() -> None:
+    bad_name = "Agent框架(LangChain/LangGraph/LlamaIndex/AutoGen等)"
+
+    assert not _is_atomic_generation_skill_name(bad_name)
+    assert "skill_composite_agent_framework" not in _allowed_skill_catalog(
+        _references()
+    )
+
+    with pytest.raises(
+        JobGenerationEvidenceInsufficientError,
+        match="仅存在于不可用于生成的复合技能",
+    ):
+        _ensure_requested_technology_evidence(
+            "生成负责 LangChain 智能体编排的高级岗位",
+            _listings(),
+            _references(),
+            field="artificial_intelligence",
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    [
+        "金融垂类Agent测试开发工程师",
+        "企业级Agent产品落地与工作流交付工程师",
+        "PCB设计Agent开发工程师",
+    ],
+)
+def test_generator_rejects_process_stacked_or_generic_agent_job_names(
+    bad_name: str,
+) -> None:
+    output = deepcopy(_valid_output())
+    output["job_name"] = bad_name
+
+    with pytest.raises(JobGenerationLLMUnavailableError, match="未创建岗位"):
+        asyncio.run(
+            DirectedJobGenerator(FakeStructuredLLMRuntime(output), _profile()).propose(
+                _context()
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "good_name",
+    [
+        "金融智能体质量工程师",
+        "企业智能体应用工程师",
+        "PCB智能设计工程师",
+    ],
+)
+def test_job_name_gate_accepts_concise_occupational_identities(
+    good_name: str,
+) -> None:
+    _validate_generated_job_name(good_name)
 
 
 def test_requested_technology_coverage_determines_robotics_reference_field() -> None:
@@ -599,6 +781,7 @@ def _service(
     set_workspace_scope(session, "ws_test")
     session.rollback = AsyncMock()
     session.execute = AsyncMock()
+    session.flush = AsyncMock()
 
     discovery = MagicMock()
     discovery.find_generation_replay = AsyncMock(side_effect=[None, None])
@@ -642,6 +825,7 @@ def _service(
     )
     web_search = MagicMock()
     web_search.search = AsyncMock()
+    quality_evaluations = MagicMock()
     runtime = FakeStructuredLLMRuntime(
         output if output is not None else _valid_output()
     )
@@ -655,6 +839,7 @@ def _service(
         revisions=revisions,
         generator=DirectedJobGenerator(runtime, _profile()),
         web_search=web_search,
+        quality_evaluations=quality_evaluations,
     )
     return (
         service,
@@ -668,6 +853,7 @@ def _service(
             "data_source_service": data_source_service,
             "revisions": revisions,
             "web_search": web_search,
+            "quality_evaluations": quality_evaluations,
         },
     )
 
@@ -699,6 +885,12 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
     assert result.source_id == "src_ai_job_discovery_test"
     assert result.source_name == "AI 新岗位发现"
     assert result.llm_requests == 1
+    assert result.generated_quality is not None
+    assert result.generated_quality.overall_score >= 82
+    assert result.generated_quality.excluded_dimensions == (
+        "temporal",
+        "extraction_evidence",
+    )
     assert result.matched_topics[0]["topic_id"] == "agent_interoperability"
     assert result.reference_jobs[0]["job_version_id"] == "jv_agent"
     mocks["discovery"].list_listings.assert_awaited_once_with(current_only=True)
@@ -707,18 +899,31 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
     mocks[
         "data_source_service"
     ].ensure_available_in_transaction.assert_awaited_once()
-    binding = mocks["session"].add.call_args.args[0]
+    binding = next(
+        call.args[0]
+        for call in mocks["session"].add.call_args_list
+        if isinstance(call.args[0], JobSourceBinding)
+    )
     assert binding.job_id == "job_new"
     assert binding.source_id == result.source_id
     assert binding.source_job_key == "generated:job_new"
     assert len(runtime.calls) == 1
+    quality = mocks["quality_evaluations"].add_generated.call_args.args[0]
+    assert isinstance(quality, GeneratedJobQualityEvaluation)
+    assert quality.job_version_id == "jv_new"
+    assert quality.revision_id == "revision_new"
+    assert quality.evaluation_result["excluded_dimensions"] == [
+        "temporal",
+        "extraction_evidence",
+    ]
 
     creation = mocks["job_service"].create_draft.await_args.kwargs
     assert creation["required_skills"][0]["evidence_ids"] == [
         "ev_python",
         "ev_python_rag",
     ]
-    assert creation["preferred_skills"][0]["evidence_ids"] == ["ev_rag"]
+    assert len(creation["required_skills"]) == 6
+    assert len(creation["preferred_skills"]) == 4
     revision = mocks["revisions"].create_ai_revision.await_args.kwargs
     assert revision["job_version_id"] == "jv_new"
     assert revision["idempotency_key"] == "jobgen:request_1"
@@ -771,6 +976,12 @@ def test_service_rejects_cross_field_technology_gap_without_a_model_call() -> No
         job_version_id="jv_marketing",
         name="内容营销专员",
         field="marketing",
+        skills=_references()[0].skills
+        + tuple(
+            skill
+            for skill in _references()[1].skills
+            if skill.skill_id not in {"skill_python", "skill_rag"}
+        ),
     )
     marketing_listing = replace(
         _listings()[0],
@@ -906,6 +1117,12 @@ def test_service_does_not_publish_when_model_invents_a_skill() -> None:
 
 def test_service_replays_existing_generation_without_another_model_request() -> None:
     service, runtime, mocks = _service()
+    assessment = asyncio.run(
+        DirectedJobGenerator(
+            FakeStructuredLLMRuntime(_valid_output()),
+            _profile(),
+        ).propose(_context())
+    ).quality
     digest = _request_digest(
         direction=DIRECTION,
         field=None,
@@ -946,6 +1163,8 @@ def test_service_replays_existing_generation_without_another_model_request() -> 
         revision_id="revision_existing",
         revision_no=1,
         payload=payload,
+        generated_quality_evaluation_id="gjqe_existing",
+        generated_quality=assessment.model_dump(mode="json"),
     )
 
     replay = _run_generation(service)
@@ -953,6 +1172,8 @@ def test_service_replays_existing_generation_without_another_model_request() -> 
     assert replay.idempotent_replay
     assert replay.job_id == "job_existing"
     assert replay.llm_requests == 0
+    assert replay.generated_quality is not None
+    assert replay.generated_quality.evaluation_id == "gjqe_existing"
     assert runtime.calls == []
     mocks["job_service"].create_draft.assert_not_awaited()
 

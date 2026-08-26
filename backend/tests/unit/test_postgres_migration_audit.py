@@ -15,6 +15,7 @@ def test_required_head_tables_include_dashboard_support_persistence() -> None:
         "evaluation_runs",
         "evaluation_failures",
         "learning_path_progress_events",
+        "generated_job_quality_evaluations",
     } <= REQUIRED_HEAD_TABLES
 
 

@@ -4,7 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.extraction import Evidence
-from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_quality import (
+    GeneratedJobQualityEvaluation,
+    JobQualityEvaluation,
+)
 
 
 class JobQualityEvaluationRepository:
@@ -13,6 +16,26 @@ class JobQualityEvaluationRepository:
 
     def add(self, evaluation: JobQualityEvaluation) -> None:
         self._session.add(evaluation)
+
+    def add_generated(self, evaluation: GeneratedJobQualityEvaluation) -> None:
+        self._session.add(evaluation)
+
+    async def get_latest_generated_for_job_version(
+        self,
+        job_version_id: str,
+    ) -> GeneratedJobQualityEvaluation | None:
+        return await self._session.scalar(
+            select(GeneratedJobQualityEvaluation)
+            .where(
+                GeneratedJobQualityEvaluation.job_version_id == job_version_id,
+                GeneratedJobQualityEvaluation.score_scope == "generated_role",
+            )
+            .order_by(
+                GeneratedJobQualityEvaluation.created_at.desc(),
+                GeneratedJobQualityEvaluation.evaluation_id.desc(),
+            )
+            .limit(1)
+        )
 
     async def find_evaluation(
         self,

@@ -4754,11 +4754,105 @@ components:
         source:
           type: string
 
+    GeneratedJobQualityWeights:
+      type: object
+      additionalProperties: false
+      properties:
+        content_detail:
+          type: number
+          default: 0.45
+        skill_profile:
+          type: number
+          default: 0.35
+        direction_alignment:
+          type: number
+          default: 0.2
+
+    GeneratedJobQualityMetrics:
+      type: object
+      additionalProperties: false
+      required: [definition_char_count, responsibility_count,
+        responsibility_average_char_count, scenario_count,
+        scenario_average_char_count, skill_count, required_skill_count,
+        preferred_skill_count, skill_category_count, direction_term_count,
+        covered_direction_term_count, direction_term_coverage,
+        title_direction_aligned, direction_aligned_skill_ratio]
+      properties:
+        definition_char_count: {type: integer, minimum: 0}
+        responsibility_count: {type: integer, minimum: 0}
+        responsibility_average_char_count: {type: number, minimum: 0}
+        scenario_count: {type: integer, minimum: 0}
+        scenario_average_char_count: {type: number, minimum: 0}
+        skill_count: {type: integer, minimum: 0}
+        required_skill_count: {type: integer, minimum: 0}
+        preferred_skill_count: {type: integer, minimum: 0}
+        skill_category_count: {type: integer, minimum: 0}
+        direction_term_count: {type: integer, minimum: 0}
+        covered_direction_term_count: {type: integer, minimum: 0}
+        direction_term_coverage: {type: number, minimum: 0, maximum: 1}
+        title_direction_aligned: {type: boolean}
+        direction_aligned_skill_ratio: {type: number, minimum: 0, maximum: 1}
+
+    GeneratedJobQualityScores:
+      type: object
+      additionalProperties: false
+      description: 生成职业概念质量；招聘时效和 JD 抽取证据明确不适用。
+      required: [overall_score, content_detail_score, skill_profile_score,
+        direction_alignment_score, scored_at, metrics, evaluation_id]
+      properties:
+        rubric_version:
+          type: string
+          const: generated_role_quality_v1.0
+          default: generated_role_quality_v1.0
+        schema_version:
+          type: string
+          const: 1.0.0
+          default: 1.0.0
+        evaluator_version:
+          type: string
+          const: generated-role-quality/1.0.0
+          default: generated-role-quality/1.0.0
+        score_scope:
+          type: string
+          const: generated_role
+          default: generated_role
+        score_status:
+          type: string
+          const: scored
+          default: scored
+        overall_score: {type: number, minimum: 0, maximum: 100}
+        content_detail_score: {type: number, minimum: 0, maximum: 100}
+        skill_profile_score: {type: number, minimum: 0, maximum: 100}
+        direction_alignment_score: {type: number, minimum: 0, maximum: 100}
+        scored_at: {type: string, format: date-time}
+        excluded_dimensions:
+          type: array
+          minItems: 2
+          maxItems: 2
+          prefixItems:
+            - {type: string, const: temporal}
+            - {type: string, const: extraction_evidence}
+          default: [temporal, extraction_evidence]
+        weights:
+          $ref: "#/components/schemas/GeneratedJobQualityWeights"
+        metrics:
+          $ref: "#/components/schemas/GeneratedJobQualityMetrics"
+        findings:
+          type: array
+          items: {type: string}
+          default: []
+        limitations:
+          type: array
+          items: {type: string}
+        evaluation_id:
+          type: string
+          minLength: 1
+
     EmergingRoleGenerateData:
       type: object
       required: [job_id, job_number, job_name, field, level, status, source_id, source_name, job_version_id,
         version, extraction_revision_id, extraction_revision_no, definition,
-        responsibilities, application_scenarios, skills, direction, generation_summary,
+        responsibilities, application_scenarios, skills, direction, generation_summary, generated_quality,
         reference_jobs, matched_topics, web_sources, discovery_candidate_count,
         model_name, prompt_version, llm_requests, input_tokens, output_tokens, latency_ms]
       properties:
@@ -4807,6 +4901,10 @@ components:
           type: string
         generation_summary:
           type: string
+        generated_quality:
+          anyOf:
+            - $ref: "#/components/schemas/GeneratedJobQualityScores"
+            - type: "null"
         reference_jobs:
           type: array
           items:
@@ -8709,7 +8807,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores]
+          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores, generated_quality]
           properties:
             job_version_id:
               type: string
@@ -8751,6 +8849,10 @@ components:
             quality_scores:
               anyOf:
                 - $ref: "#/components/schemas/ImportTaskItemQualityScores"
+                - type: "null"
+            generated_quality:
+              anyOf:
+                - $ref: "#/components/schemas/GeneratedJobQualityScores"
                 - type: "null"
 
     JobSkillInput:
