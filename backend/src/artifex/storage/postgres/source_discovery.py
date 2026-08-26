@@ -907,29 +907,34 @@ class SourceDiscoveryRepository:
                 )
             ).all()
         )
+        run_values: list[dict[str, object]] = []
         for source in sources:
             window = int(now.timestamp()) // max(source.crawl_interval_seconds, 300)
             profile_id = source.active_profile_id
             dedupe_key = f"scheduled:{source.source_id}:{profile_id}:{window}"
-            await self._session.execute(
-                postgres_insert(CrawlRun)
-                .values(
-                    workspace_id=source.workspace_id,
-                    run_id=f"crawl_{uuid4().hex}",
-                    source_id=source.source_id,
-                    profile_id=profile_id,
-                    run_type=CrawlRunType.INCREMENTAL.value,
-                    trigger_type=CrawlTriggerType.SCHEDULED.value,
-                    status=CrawlRunStatus.PENDING.value,
-                    requested_endpoint_ids=None,
-                    reason="scheduled_interval",
-                    dedupe_key=dedupe_key,
-                    stats_json={},
-                )
-                .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
+            run_values.append(
+                {
+                    "workspace_id": source.workspace_id,
+                    "run_id": f"crawl_{uuid4().hex}",
+                    "source_id": source.source_id,
+                    "profile_id": profile_id,
+                    "run_type": CrawlRunType.INCREMENTAL.value,
+                    "trigger_type": CrawlTriggerType.SCHEDULED.value,
+                    "status": CrawlRunStatus.PENDING.value,
+                    "requested_endpoint_ids": None,
+                    "reason": "scheduled_interval",
+                    "dedupe_key": dedupe_key,
+                    "stats_json": {},
+                }
             )
             source.next_discovery_at = now + timedelta(
                 seconds=source.crawl_interval_seconds
+            )
+        if run_values:
+            await self._session.execute(
+                postgres_insert(CrawlRun)
+                .values(run_values)
+                .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
             )
         return len(sources)
 

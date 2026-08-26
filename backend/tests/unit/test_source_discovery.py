@@ -2903,6 +2903,35 @@ def test_source_profiler_falls_back_when_ai_selector_misses_sample() -> None:
     assert report["sample_items"] == 2
 
 
+def test_repository_batches_scheduled_crawl_run_inserts() -> None:
+    now = datetime(2026, 8, 26, tzinfo=UTC)
+    sources = [
+        SimpleNamespace(
+            workspace_id="ws_1",
+            source_id=f"source_{index}",
+            active_profile_id=f"profile_{index}",
+            crawl_interval_seconds=3600,
+            next_discovery_at=now,
+        )
+        for index in range(2)
+    ]
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = sources
+    session = MagicMock()
+    session.scalars = AsyncMock(return_value=scalar_result)
+    session.execute = AsyncMock()
+
+    scheduled = asyncio.run(
+        SourceDiscoveryRepository(session).schedule_due_runs(now=now)
+    )
+
+    assert scheduled == 2
+    assert session.execute.await_count == 1
+    assert all(
+        source.next_discovery_at == now + timedelta(hours=1) for source in sources
+    )
+
+
 def test_repository_packages_all_candidates_from_one_run_in_one_task() -> None:
     now = datetime.now(UTC)
     candidates = [
