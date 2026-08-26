@@ -1,19 +1,82 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
-from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta, ImportTaskItemQualityScores
 from artifex.api.schemas.extraction import ExtractionPayload
 from artifex.api.schemas.field import FieldCode
 from artifex.evaluation.generated_job_quality import GeneratedJobQualitySummary
 from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
+from artifex.ontology.job_limits import (
+    MAX_JOB_DEFINITION_CHARS,
+    MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL,
+    MAX_JOB_EVIDENCE_TEXT_CHARS,
+    MAX_JOB_IDENTIFIER_CHARS,
+    MAX_JOB_NAME_CHARS,
+    MAX_JOB_NOTE_CHARS,
+    MAX_JOB_RESPONSIBILITIES,
+    MAX_JOB_SCENARIOS,
+    MAX_JOB_SECTION_TEXT_CHARS,
+    MAX_JOB_SKILLS,
+)
 
 
 NoteString = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_JOB_NOTE_CHARS,
+    ),
+]
+JobNameString = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_JOB_NAME_CHARS,
+    ),
+]
+JobDefinitionString = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_JOB_DEFINITION_CHARS,
+    ),
+]
+JobIdentifierString = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_JOB_IDENTIFIER_CHARS,
+    ),
+]
+JobEvidenceText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_JOB_EVIDENCE_TEXT_CHARS,
+    ),
+]
+JobSectionText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_JOB_SECTION_TEXT_CHARS,
+    ),
 ]
 
 
@@ -103,11 +166,17 @@ class JobDetailResponse(BaseModel):
 
 
 class JobSkillInput(StrictRequestModel):
-    skill_id: NonEmptyString
+    skill_id: JobIdentifierString
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
+    evidence_ids: list[JobIdentifierString] = Field(
+        default_factory=list,
+        max_length=MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL,
+    )
+    evidence_texts: list[JobEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL,
+    )
 
     @field_validator("evidence_ids")
     @classmethod
@@ -118,16 +187,34 @@ class JobSkillInput(StrictRequestModel):
 
 
 class CreateJobRequest(StrictRequestModel):
-    job_name: NonEmptyString
+    job_name: JobNameString
     field: FieldCode
     level: JobLevel | None = None
-    definition: NonEmptyString
+    definition: JobDefinitionString
     note: NoteString | None = None
-    required_skills: list[JobSkillInput] = []
-    preferred_skills: list[JobSkillInput] = []
-    core_responsibilities: list[NonEmptyString] = []
-    application_scenarios: list[NonEmptyString] = []
+    required_skills: list[JobSkillInput] = Field(
+        default_factory=list,
+        max_length=MAX_JOB_SKILLS,
+    )
+    preferred_skills: list[JobSkillInput] = Field(
+        default_factory=list,
+        max_length=MAX_JOB_SKILLS,
+    )
+    core_responsibilities: list[JobSectionText] = Field(
+        default_factory=list,
+        max_length=MAX_JOB_RESPONSIBILITIES,
+    )
+    application_scenarios: list[JobSectionText] = Field(
+        default_factory=list,
+        max_length=MAX_JOB_SCENARIOS,
+    )
     extraction: ExtractionPayload | None = None
+
+    @model_validator(mode="after")
+    def _validate_total_skills(self) -> "CreateJobRequest":
+        if len(self.required_skills) + len(self.preferred_skills) > MAX_JOB_SKILLS:
+            raise ValueError(f"岗位技能合计最多允许 {MAX_JOB_SKILLS} 项")
+        return self
 
     @field_validator("required_skills", "preferred_skills")
     @classmethod

@@ -51,6 +51,7 @@ from artifex.ontology.job_service import (
     JobNotFoundError,
     JobService,
     JobTransitionError,
+    JobValidationError,
     SkillConflictError,
     SkillNotFoundError,
 )
@@ -187,6 +188,11 @@ async def create_job(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("JOB_CONFLICT", str(error)),
+        )
+    except JobValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("JOB_VALIDATION_FAILED", str(error)),
         )
 
     version = result.version
@@ -470,6 +476,11 @@ async def update_job(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("JOB_CONFLICT", str(error)),
+        )
+    except JobValidationError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("JOB_VALIDATION_FAILED", str(error)),
         )
 
     data = JobNoteMutationResult(

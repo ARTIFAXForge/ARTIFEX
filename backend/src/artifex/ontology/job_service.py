@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -37,6 +38,19 @@ from artifex.models.job import (
     JobSkillEvidence,
     JobVersion,
     JobVersionSkill,
+)
+from artifex.ontology.job_limits import (
+    MAX_JOB_DEFINITION_CHARS,
+    MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL,
+    MAX_JOB_EVIDENCE_TEXT_CHARS,
+    MAX_JOB_FIELD_CODE_CHARS,
+    MAX_JOB_IDENTIFIER_CHARS,
+    MAX_JOB_NAME_CHARS,
+    MAX_JOB_NOTE_CHARS,
+    MAX_JOB_RESPONSIBILITIES,
+    MAX_JOB_SCENARIOS,
+    MAX_JOB_SECTION_TEXT_CHARS,
+    MAX_JOB_SKILLS,
 )
 from artifex.storage.postgres.jobs import (
     JobRepository,
@@ -334,6 +348,10 @@ class JobNotFoundError(LookupError):
 
 
 class JobConflictError(ValueError):
+    pass
+
+
+class JobValidationError(ValueError):
     pass
 
 
@@ -763,11 +781,32 @@ class JobService:
         note: str | None = None,
         confidence: float | None = None,
     ) -> JobMutationResult:
+        _validate_create_job_collection_sizes(
+            required_skills=required_skills,
+            preferred_skills=preferred_skills,
+            core_responsibilities=core_responsibilities,
+            application_scenarios=application_scenarios,
+        )
+        _validate_create_job_text_inputs(
+            job_name=job_name,
+            field=field,
+            definition=definition,
+            note=note,
+            core_responsibilities=core_responsibilities,
+            application_scenarios=application_scenarios,
+        )
         normalized_name = self._normalize_name(job_name)
+        if not normalized_name:
+            raise JobValidationError("job_name 规范化后不能为空")
 
         req_skill_inputs = [self._dict_to_skill_input(s) for s in required_skills]
         pref_skill_inputs = [self._dict_to_skill_input(s) for s in preferred_skills]
 
+        _validate_create_job_inputs(
+            required_skills=req_skill_inputs,
+            preferred_skills=pref_skill_inputs,
+            confidence=confidence,
+        )
         self._validate_skill_overlap(req_skill_inputs, pref_skill_inputs)
         await self._validate_field_is_active(field)
         await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
@@ -900,6 +939,12 @@ class JobService:
         job_id: str,
         note: str | None,
     ) -> JobNoteUpdateResult:
+        _require_bounded_text(
+            note,
+            field_name="note",
+            max_length=MAX_JOB_NOTE_CHARS,
+            allow_none=True,
+        )
         job = await self._repository.get_by_id_for_update(job_id)
         if job is None:
             raise JobNotFoundError(job_id)
@@ -1123,6 +1168,149 @@ class JobService:
             await self._repository.flush()
 
 
+def _require_bounded_text(
+    value: str | None,
+    *,
+    field_name: str,
+    max_length: int,
+    allow_none: bool = False,
+) -> None:
+    if value is None and allow_none:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > max_length
+    ):
+        raise JobValidationError(f"{field_name} 必须为 1-{max_length} 个字符")
+
+
+def _validate_create_job_collection_sizes(
+    *,
+    required_skills: list[dict],
+    preferred_skills: list[dict],
+    core_responsibilities: list[str],
+    application_scenarios: list[str],
+) -> None:
+    if len(required_skills) + len(preferred_skills) > MAX_JOB_SKILLS:
+        raise JobValidationError(f"岗位技能合计最多允许 {MAX_JOB_SKILLS} 项")
+    if len(core_responsibilities) > MAX_JOB_RESPONSIBILITIES:
+        raise JobValidationError(
+            f"core_responsibilities 最多允许 {MAX_JOB_RESPONSIBILITIES} 项"
+        )
+    if len(application_scenarios) > MAX_JOB_SCENARIOS:
+        raise JobValidationError(
+            f"application_scenarios 最多允许 {MAX_JOB_SCENARIOS} 项"
+        )
+    for group_name, skills in (
+        ("required_skills", required_skills),
+        ("preferred_skills", preferred_skills),
+    ):
+        for index, skill in enumerate(skills):
+            for evidence_field in ("evidence_ids", "evidence_texts"):
+                values = skill.get(evidence_field, [])
+                if len(values) > MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL:
+                    raise JobValidationError(
+                        f"{group_name}[{index}].{evidence_field} 最多允许 "
+                        f"{MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL} 项"
+                    )
+
+
+def _validate_create_job_text_inputs(
+    *,
+    job_name: str,
+    field: str,
+    definition: str,
+    note: str | None,
+    core_responsibilities: list[str],
+    application_scenarios: list[str],
+) -> None:
+    _require_bounded_text(
+        job_name,
+        field_name="job_name",
+        max_length=MAX_JOB_NAME_CHARS,
+    )
+    _require_bounded_text(
+        field,
+        field_name="field",
+        max_length=MAX_JOB_FIELD_CODE_CHARS,
+    )
+    _require_bounded_text(
+        definition,
+        field_name="definition",
+        max_length=MAX_JOB_DEFINITION_CHARS,
+    )
+    _require_bounded_text(
+        note,
+        field_name="note",
+        max_length=MAX_JOB_NOTE_CHARS,
+        allow_none=True,
+    )
+    for field_name, values in (
+        ("core_responsibilities", core_responsibilities),
+        ("application_scenarios", application_scenarios),
+    ):
+        for index, value in enumerate(values):
+            _require_bounded_text(
+                value,
+                field_name=f"{field_name}[{index}]",
+                max_length=MAX_JOB_SECTION_TEXT_CHARS,
+            )
+
+
+def _validate_create_job_inputs(
+    *,
+    required_skills: list[JobSkillInput],
+    preferred_skills: list[JobSkillInput],
+    confidence: float | None,
+) -> None:
+    for group_name, skills in (
+        ("required_skills", required_skills),
+        ("preferred_skills", preferred_skills),
+    ):
+        skill_ids = [skill.skill_id for skill in skills]
+        if len(skill_ids) != len(set(skill_ids)):
+            raise JobValidationError(f"{group_name} 不能包含重复的 skill_id")
+        for index, skill in enumerate(skills):
+            _require_bounded_text(
+                skill.skill_id,
+                field_name=f"{group_name}[{index}].skill_id",
+                max_length=MAX_JOB_IDENTIFIER_CHARS,
+            )
+            for numeric_name, numeric_value in (
+                ("weight", skill.weight),
+                ("confidence", skill.confidence),
+            ):
+                if not math.isfinite(numeric_value) or not 0 <= numeric_value <= 1:
+                    raise JobValidationError(
+                        f"{group_name}[{index}].{numeric_name} 必须在 0-1 之间"
+                    )
+            if len(skill.evidence_ids) != len(set(skill.evidence_ids)):
+                raise JobValidationError(
+                    f"{group_name}[{index}].evidence_ids 不能包含重复值"
+                )
+            for evidence_index, evidence_id in enumerate(skill.evidence_ids):
+                _require_bounded_text(
+                    evidence_id,
+                    field_name=(
+                        f"{group_name}[{index}].evidence_ids[{evidence_index}]"
+                    ),
+                    max_length=MAX_JOB_IDENTIFIER_CHARS,
+                )
+            for evidence_index, evidence_text in enumerate(skill.evidence_texts):
+                _require_bounded_text(
+                    evidence_text,
+                    field_name=(
+                        f"{group_name}[{index}].evidence_texts[{evidence_index}]"
+                    ),
+                    max_length=MAX_JOB_EVIDENCE_TEXT_CHARS,
+                )
+    if confidence is not None and (
+        not math.isfinite(confidence) or not 0 <= confidence <= 1
+    ):
+        raise JobValidationError("confidence 必须在 0-1 之间")
+
+
 def _quality_reason_dimension_for_finding(dimension: str) -> str | None:
     for prefix, group in _QUALITY_REASON_FINDING_GROUPS.items():
         if dimension.startswith(prefix):
@@ -1227,6 +1415,7 @@ __all__ = [
     "JobSkillResult",
     "JobSummaryResult",
     "JobTransitionError",
+    "JobValidationError",
     "SkillConflictError",
     "SkillNotFoundError",
 ]
