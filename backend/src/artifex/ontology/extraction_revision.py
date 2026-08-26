@@ -587,7 +587,10 @@ class ExtractionRevisionService:
                 await self._repository.flush()
             return result
 
-        await self._validate_evidence_references(canonical_payload)
+        await self._validate_evidence_references(
+            canonical_payload,
+            job_id=job_id,
+        )
         linked_job_version: JobVersion | None = None
         if job_version_id is not None:
             linked_job_version = await self._session.scalar(
@@ -934,6 +937,8 @@ class ExtractionRevisionService:
     async def _validate_evidence_references(
         self,
         payload: Mapping[str, Any],
+        *,
+        job_id: str,
     ) -> None:
         evidence_ids = {
             str(evidence_id)
@@ -955,13 +960,26 @@ class ExtractionRevisionService:
         if not evidence_ids:
             return
         rows = await self._session.scalars(
-            select(Evidence).where(Evidence.evidence_id.in_(evidence_ids))
+            select(Evidence.evidence_id)
+            .join(
+                JobVersionSource,
+                JobVersionSource.raw_posting_id == Evidence.raw_posting_id,
+            )
+            .join(
+                JobVersion,
+                JobVersion.job_version_id == JobVersionSource.job_version_id,
+            )
+            .where(
+                Evidence.evidence_id.in_(evidence_ids),
+                JobVersion.job_id == job_id,
+            )
+            .distinct()
         )
-        present = {row.evidence_id for row in rows.all()}
+        present = set(rows.all())
         missing = sorted(evidence_ids - present)
         if missing:
             raise ExtractionValidationError(
-                f"引用的 Evidence 不存在: {', '.join(missing)}"
+                f"引用的 Evidence 不存在或不属于当前岗位: {', '.join(missing)}"
             )
 
     @staticmethod
