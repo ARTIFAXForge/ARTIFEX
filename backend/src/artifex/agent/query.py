@@ -508,22 +508,22 @@ class AgentQueryGraph:
                     user_message=request.user_message,
                 )
                 if not intent_decision.allowed:
-                    observations.append(
-                        ToolObservation(
-                            call_id=call.call_id,
-                            tool_name=call.tool_name,
-                            tool_version=call.tool_version,
-                            status=ObservationStatus.DENIED,
-                            error_code=(
-                                intent_decision.error_code or "TOOL_INTENT_NOT_EXPLICIT"
-                            ),
-                            message=(
-                                intent_decision.reason
-                                or "Automatic Tool decision denied the call"
-                            ),
-                            input_digest=signature,
-                        ).model_dump(mode="json")
+                    observation = ToolObservation(
+                        call_id=call.call_id,
+                        tool_name=call.tool_name,
+                        tool_version=call.tool_version,
+                        status=ObservationStatus.DENIED,
+                        error_code=(
+                            intent_decision.error_code or "TOOL_INTENT_NOT_EXPLICIT"
+                        ),
+                        message=(
+                            intent_decision.reason
+                            or "Automatic Tool decision denied the call"
+                        ),
+                        input_digest=signature,
                     )
+                    observations.append(observation.model_dump(mode="json"))
+                    await self._emit_tool_result(observation, node="execute_tools")
                     continue
             reservation = reserve_tool_call(
                 request.budget,
@@ -533,17 +533,17 @@ class AgentQueryGraph:
                 max_calls_for_tool=max_calls,
             )
             if reservation.exhausted is not None:
-                observations.append(
-                    ToolObservation(
-                        call_id=call.call_id,
-                        tool_name=call.tool_name,
-                        tool_version=call.tool_version,
-                        status=ObservationStatus.DENIED,
-                        error_code="AGENT_BUDGET_EXHAUSTED",
-                        message=f"Agent budget exhausted: {reservation.exhausted.value}",
-                        input_digest=signature,
-                    ).model_dump(mode="json")
+                observation = ToolObservation(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    tool_version=call.tool_version,
+                    status=ObservationStatus.DENIED,
+                    error_code="AGENT_BUDGET_EXHAUSTED",
+                    message=f"Agent budget exhausted: {reservation.exhausted.value}",
+                    input_digest=signature,
                 )
+                observations.append(observation.model_dump(mode="json"))
+                await self._emit_tool_result(observation, node="execute_tools")
                 return {
                     **authorization_update,
                     "budget_state": budget_state.model_dump(mode="json"),
