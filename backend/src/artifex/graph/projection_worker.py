@@ -278,34 +278,46 @@ class GraphProjectionWorker:
                 set_workspace_scope(session, workspace_id)
                 repository = ExtractionRepository(session)
                 try:
+                    failures: list[
+                        tuple[GraphProjectionStateClaim, BaseException, datetime]
+                    ] = []
+                    completions: list[tuple[GraphProjectionStateClaim, int | None]] = []
                     for item in items:
                         if item.error is not None:
-                            await repository.mark_graph_projection_failure(
-                                item.claim,
-                                error=item.error,
-                                max_retries=self._max_retries,
-                                next_retry_at=now
-                                + capped_exponential_backoff(
-                                    base_seconds=self._retry_base,
-                                    maximum_seconds=self._retry_max,
-                                    retry_count=item.claim.retry_count,
-                                ),
-                                now=now,
+                            failures.append(
+                                (
+                                    item.claim,
+                                    item.error,
+                                    now
+                                    + capped_exponential_backoff(
+                                        base_seconds=self._retry_base,
+                                        maximum_seconds=self._retry_max,
+                                        retry_count=item.claim.retry_count,
+                                    ),
+                                )
                             )
-                            self._metrics["failed"] += 1
                             continue
-                        projection_revision = (
-                            item.projection.projection_revision
-                            if item.projection is not None
-                            else None
+                        completions.append(
+                            (
+                                item.claim,
+                                item.projection.projection_revision
+                                if item.projection is not None
+                                else None,
+                            )
                         )
-                        synced = await repository.mark_graph_projection_synced(
-                            item.claim,
-                            synced_revision_no=projection_revision,
-                            now=now,
-                        )
-                        if synced:
-                            self._metrics["succeeded"] += 1
+                    self._metrics[
+                        "failed"
+                    ] += await repository.mark_graph_projection_failures(
+                        tuple(failures),
+                        max_retries=self._max_retries,
+                        now=now,
+                    )
+                    self._metrics[
+                        "succeeded"
+                    ] += await repository.mark_graph_projections_synced(
+                        tuple(completions),
+                        now=now,
+                    )
                     await session.commit()
                 except BaseException:
                     await session.rollback()
@@ -325,20 +337,25 @@ class GraphProjectionWorker:
                 set_workspace_scope(session, workspace_id)
                 repository = ExtractionRepository(session)
                 try:
-                    for claim in workspace_claims:
-                        await repository.mark_graph_projection_failure(
-                            claim,
-                            error=error,
-                            max_retries=self._max_retries,
-                            next_retry_at=now
-                            + capped_exponential_backoff(
-                                base_seconds=self._retry_base,
-                                maximum_seconds=self._retry_max,
-                                retry_count=claim.retry_count,
-                            ),
-                            now=now,
-                        )
-                        self._metrics["failed"] += 1
+                    self._metrics[
+                        "failed"
+                    ] += await repository.mark_graph_projection_failures(
+                        tuple(
+                            (
+                                claim,
+                                error,
+                                now
+                                + capped_exponential_backoff(
+                                    base_seconds=self._retry_base,
+                                    maximum_seconds=self._retry_max,
+                                    retry_count=claim.retry_count,
+                                ),
+                            )
+                            for claim in workspace_claims
+                        ),
+                        max_retries=self._max_retries,
+                        now=now,
+                    )
                     await session.commit()
                 except BaseException:
                     await session.rollback()
@@ -356,8 +373,9 @@ class GraphProjectionWorker:
                 set_workspace_scope(session, workspace_id)
                 repository = ExtractionRepository(session)
                 try:
-                    for claim in workspace_claims:
-                        await repository.release_graph_projection_claim(claim)
+                    await repository.release_graph_projection_claims(
+                        tuple(workspace_claims)
+                    )
                     await session.commit()
                 except BaseException:
                     await session.rollback()

@@ -89,17 +89,20 @@ def test_worker_uses_shared_retry_limit_for_sweep_and_failure(
         ) -> tuple[GraphProjectionStateClaim, ...]:
             return ()
 
-        async def mark_graph_projection_failure(
+        async def mark_graph_projection_failures(
             self,
-            _claim: GraphProjectionStateClaim,
+            failures: tuple[
+                tuple[GraphProjectionStateClaim, BaseException, datetime],
+                ...,
+            ],
             *,
             max_retries: int,
-            next_retry_at: datetime,
             now: datetime,
-            **_kwargs: object,
-        ) -> bool:
-            self.failures.append((max_retries, next_retry_at, now))
-            return True
+        ) -> int:
+            self.failures.extend(
+                (max_retries, next_retry_at, now) for _, _, next_retry_at in failures
+            )
+            return len(failures)
 
     monkeypatch.setattr(
         projection_worker_module,
@@ -166,6 +169,136 @@ def test_worker_batches_projection_loads_per_workspace() -> None:
     )
 
 
+def test_worker_batches_projection_finalization_per_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RecordingExtractionRepository:
+        completion_batches: list[
+            tuple[tuple[GraphProjectionStateClaim, int | None], ...]
+        ] = []
+        failure_batches: list[
+            tuple[
+                tuple[GraphProjectionStateClaim, BaseException, datetime],
+                ...,
+            ]
+        ] = []
+
+        def __init__(self, _session: FakePostgresSession) -> None:
+            return None
+
+        async def mark_graph_projections_synced(
+            self,
+            completions: tuple[
+                tuple[GraphProjectionStateClaim, int | None],
+                ...,
+            ],
+            *,
+            now: datetime,
+        ) -> int:
+            del now
+            self.completion_batches.append(completions)
+            return len(completions)
+
+        async def mark_graph_projection_failures(
+            self,
+            failures: tuple[
+                tuple[GraphProjectionStateClaim, BaseException, datetime],
+                ...,
+            ],
+            *,
+            max_retries: int,
+            now: datetime,
+        ) -> int:
+            del max_retries, now
+            self.failure_batches.append(failures)
+            return len(failures)
+
+    monkeypatch.setattr(
+        projection_worker_module,
+        "ExtractionRepository",
+        RecordingExtractionRepository,
+    )
+    session = FakePostgresSession()
+    worker = GraphProjectionWorker(
+        lambda: session,  # type: ignore[arg-type,return-value]
+        MagicMock(),  # type: ignore[arg-type]
+        settings(),
+        worker_id="projection-worker-1",
+    )
+    success_one = claim(state_id="gproj_001", job_id="job_001")
+    success_two = claim(state_id="gproj_002", job_id="job_002")
+    failed = claim(state_id="gproj_003", job_id="job_003")
+
+    asyncio.run(
+        worker._finalize(
+            (
+                projection_worker_module._LoadedProjection(
+                    success_one,
+                    MagicMock(projection_revision=3),
+                ),
+                projection_worker_module._LoadedProjection(success_two, None),
+                projection_worker_module._LoadedProjection(
+                    failed,
+                    None,
+                    RuntimeError("invalid projection"),
+                ),
+            )
+        )
+    )
+
+    assert len(RecordingExtractionRepository.completion_batches) == 1
+    assert RecordingExtractionRepository.completion_batches[0] == (
+        (success_one, 3),
+        (success_two, None),
+    )
+    assert len(RecordingExtractionRepository.failure_batches) == 1
+    assert tuple(
+        failure[0] for failure in RecordingExtractionRepository.failure_batches[0]
+    ) == (failed,)
+    assert worker.metrics["succeeded"] == 2
+    assert worker.metrics["failed"] == 1
+    session.commit.assert_awaited_once()
+
+
+def test_worker_batches_claim_release_per_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RecordingExtractionRepository:
+        release_batches: list[tuple[GraphProjectionStateClaim, ...]] = []
+
+        def __init__(self, _session: FakePostgresSession) -> None:
+            return None
+
+        async def release_graph_projection_claims(
+            self,
+            claims: tuple[GraphProjectionStateClaim, ...],
+        ) -> int:
+            self.release_batches.append(claims)
+            return len(claims)
+
+    monkeypatch.setattr(
+        projection_worker_module,
+        "ExtractionRepository",
+        RecordingExtractionRepository,
+    )
+    session = FakePostgresSession()
+    worker = GraphProjectionWorker(
+        lambda: session,  # type: ignore[arg-type,return-value]
+        MagicMock(),  # type: ignore[arg-type]
+        settings(),
+        worker_id="projection-worker-1",
+    )
+    claims = (
+        claim(state_id="gproj_001", job_id="job_001"),
+        claim(state_id="gproj_002", job_id="job_002"),
+    )
+
+    asyncio.run(worker._release_claims(claims))
+
+    assert RecordingExtractionRepository.release_batches == [claims]
+    session.commit.assert_awaited_once()
+
+
 def test_worker_isolates_invalid_projection_after_batch_load_failure() -> None:
     sessions = [FakePostgresSession() for _ in range(3)]
     session_factory = MagicMock(side_effect=sessions)
@@ -218,11 +351,12 @@ def test_worker_cancels_graph_write_after_batch_lease_is_lost(
                 lease_checked.set()
                 return 0
 
-            async def release_graph_projection_claim(
+            async def release_graph_projection_claims(
                 self,
-                _claim: GraphProjectionStateClaim,
-            ) -> bool:
-                return False
+                claims: tuple[GraphProjectionStateClaim, ...],
+            ) -> int:
+                del claims
+                return 0
 
         monkeypatch.setattr(
             projection_worker_module,
