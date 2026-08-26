@@ -728,15 +728,18 @@ temporal_score =
 capture_lag_hours = collected_at - published_at
 ~~~
 
-初始映射：
+`temporal-policy-v2` 使用分段递减曲线，避免超过 14 天后直接降到最低档：
 
 | capture_lag | capture_latency_score |
 | --- | ---: |
 | ≤24 小时 | 100 |
 | >24 小时且 ≤72 小时 | 85 |
-| >72 小时且 ≤7 天 | 65 |
-| >7 天且 ≤14 天 | 35 |
-| >14 天 | 10 |
+| >72 小时且 ≤7 天 | 80 |
+| >7 天且 ≤14 天 | 70 |
+| >14 天且 ≤30 天 | 60 |
+| >30 天且 ≤60 天 | 45 |
+| >60 天且 ≤90 天 | 30 |
+| >90 天 | 15 |
 | published_at 缺失 | null |
 
 异常规则：
@@ -757,7 +760,7 @@ observed_recency_score =
     round(100 × 2 ^ (-observation_age_days / source_half_life_days), 1)
 ~~~
 
-`source_half_life_days` 必须由 `temporal_policy_version` 管理。v3 初始默认值可以设为 7 天，但企业 ATS、招聘平台、合作数据集和人工导入应分别校准，不能把一个经验值永久写死在代码里。
+所有半衰期和回退上限都由 `temporal_policy_version` 管理。`temporal-policy-v2` 保持已核验 active 观察半衰期为 7 天，将发布时间估计半衰期调整为 60 天、最高 80 分，采集时间代理半衰期调整为 21 天、最高 60 分。发布时间和采集时间只能说明记录年龄，不能代替真实岗位状态。
 
 状态和回退规则：
 
@@ -766,11 +769,22 @@ observed_recency_score =
 | 在有效期内明确观察为 active | observed_recency_score | observed_status | true |
 | active 观察已超过来源 SLA | observed_recency_score | stale_observed_status | false |
 | 明确观察为 closed 或 inactive | 0 | observed_status | false |
-| unknown，但有 published_at | 发布时间衰减值，最高 60 | published_at_estimate | false |
-| 仅有 collected_at，且来源策略允许近实时代理 | 采集时间衰减值，最高 40 | collected_at_proxy | false |
+| unknown，但有 published_at | 发布时间衰减值，最高 80 | published_at_estimate | false |
+| 仅有 collected_at，且来源策略允许近实时代理 | 采集时间衰减值，最高 60 | collected_at_proxy | false |
 | 无可靠时间或来源策略禁止回退 | null | not_assessed | false |
 
 回退估计只评价“数据年龄”，不等于岗位状态事实。无论估计分多高，只要没有满足 SLA 的 active 观察，`current_active_count_eligible` 都必须为 false。
+
+#### 8.2.1 自动发现和人工导入的状态分流
+
+状态证据必须按 `import_tasks.origin` 区分，而不是按数据来源类型、详情 URL 或是否存在来源绑定区分：
+
+- `origin=manual`：继续使用详情页面刷新 Worker；页面返回明确、可审计的状态时追加观察，无法判断仍为 `unknown`。
+- `origin=discovery`：首次自动导入时，把实际列表发现记录为 `active`；后续每次再次发现同一 `source_job_key` 时追加新的 `active` 观察，不重复抓取岗位详情页。
+- 自动岗位所属 endpoint 成功完整扫描、自然翻页到底、无截断、无无效条目，且本轮任何 endpoint 都没有再次发现该岗位时，追加 `inactive`。
+- 增量扫描提前终止、重复分页、抓取失败、返回条目少于来源声明总量或者仅覆盖部分 endpoint 时，不推断缺失岗位已经停止招聘。
+- 已判 `inactive` 的自动岗位再次出现时追加 `active`；所有状态变化保留完整追加历史，并按岗位、发现运行和状态幂等去重。
+- 人工导入岗位即使绑定了自动发现数据源，也不因列表出现或缺失改变原有页面刷新语义。
 
 ### 8.3 状态观察契约
 
@@ -815,8 +829,8 @@ job_status_observations
 
 ### 8.4 状态判断硬规则
 
-1. 没有页面状态或已保存状态元数据时，`observed_status=unknown`；
-2. 没有重新访问来源时，不能声明岗位当前仍在招；
+1. 没有页面状态、招聘列表发现证据或已保存状态元数据时，`observed_status=unknown`；
+2. 没有重新访问来源详情页或招聘列表时，不能声明岗位当前仍在招；
 3. 不能因为发布时间较久就直接判定 closed；
 4. 已关闭但记录完整的 JD 可以进入历史图谱，静态快照分保持不变；
 5. 只有 active 证据未过期且满足来源策略时，才允许计入当前在招存量；
@@ -826,7 +840,7 @@ job_status_observations
 
 ### 8.5 状态刷新 Worker
 
-`StatusRefreshWorker` 按以下流程运行：
+`StatusRefreshWorker` 仅处理人工导入岗位，按以下流程运行；自动发现导入岗位由来源发现 Worker 直接追加列表状态观察：
 
 ~~~text
 短事务认领最需要刷新的记录
@@ -846,7 +860,7 @@ job_status_observations
 
 必须满足：
 
-- 所有安全公网 URL 使用同一版本化分类器，不把 import API 的 URL 字段误当成已经抓取；规则未决时才允许 Agent LLM 读取有界页面文本；
+- 人工导入岗位的安全公网 URL 使用同一版本化分类器，不把 import API 的 URL 字段误当成已经抓取；规则未决时才允许 Agent LLM 读取有界页面文本；
 - 遵守来源条款、访问频率、超时、重试和停止条件；
 - 网络等待期间不持有数据库连接；
 - 使用 `locked_by`、`attempt_count`、`locked_until` 和所有权校验；
@@ -869,7 +883,7 @@ job_status_observations
   "activity_estimate": null,
   "current_active_count_eligible": true,
   "confidence": 0.94,
-  "policy_version": "temporal-policy-v1"
+  "policy_version": "temporal-policy-v2"
 }
 ~~~
 
@@ -1368,7 +1382,7 @@ JSON Schema 可以检查：
     "market_freshness_score": 99.2,
     "capture_lag_hours": 36.0,
     "basis": "observed_status",
-    "policy_version": "temporal-policy-v1"
+    "policy_version": "temporal-policy-v2"
   },
   "status": {
     "observed_status": "active",
@@ -1418,7 +1432,7 @@ JSON Schema 可以检查：
     "extractor_version": "extractor_v1",
     "verifier_version": "verifier_v1",
     "ontology_version": "ontology_v1",
-    "temporal_policy_version": "temporal-policy-v1",
+    "temporal_policy_version": "temporal-policy-v2",
     "provenance_detector_version": "jd-provenance-detector-v2",
     "embedding_model_version": "Qwen/Qwen3-Embedding-0.6B"
   }
@@ -1620,7 +1634,8 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 | LLM 配置 | backend/src/artifex/ioc/provider.py | 评分器直接注入 `LLM_JOB_QUALITY_COMPONENT`，使用 `.env` 的 `job_quality` 场景路由到单一 `llm.json` profile |
 | JD Embedding | backend/src/artifex/storage/qdrant/job_content.py | 版本化 collection、Workspace/语料过滤、确定性 point ID 和 Top-K 召回；关闭或失败时词法降级 |
 | 查询摘要 | GET /api/v1/imports/{task_id}/items、GET /api/v1/jobs/{job_id} | 沿用现有 URL，`quality_scores` 破坏性升级为同一份 v3 摘要 |
-| 状态刷新登记与调度 | backend/src/artifex/storage/postgres/job_status.py | 所有安全公网 URL 均可登记；claim 使用 SKIP LOCKED、lease 和完整 fencing identity |
+| 状态刷新登记与调度 | backend/src/artifex/storage/postgres/job_status.py | 人工导入的安全公网 URL 登记详情刷新；自动导入的列表观察追加 active/inactive 并禁用详情刷新；claim 使用 SKIP LOCKED、lease 和完整 fencing identity |
+| 自动岗位列表状态 | backend/src/artifex/storage/postgres/source_discovery.py、backend/src/artifex/ingestion/source_discovery/worker.py | 首次及重复发现写 active；只有所属 endpoint 成功完整扫描后缺失才写 inactive；人工导入绑定不参与 |
 | 安全抓取与通用分类器 | backend/src/artifex/websearch/fetcher.py、backend/src/artifex/ingestion/job_status.py、backend/src/artifex/ingestion/job_status_llm.py | 状态刷新复用 WebSearch；v2 强规则识别明确结束文案和“未来结束日期 + 投递入口”，规则未决且岗位身份匹配时才把最多 3,200 字符的状态相关可见文本交给 Agent LLM，并逐字回验证据 |
 | 独立状态 Worker | backend/src/artifex/ingestion/status_refresh_worker.py | 只追加 observation、不复制评分行；支持同步规则分类器和异步 LLM fallback，并在网络/LLM 等待期间释放数据库连接 |
 
@@ -1805,11 +1820,11 @@ created_at
 
 1. 定义版本化 `TemporalPolicy`，并以 `ExplicitPageStatusClassifier` 强规则加 `AgentLLMPageStatusClassifier` 保守 fallback 组成单一分类入口；
 2. 已实现的 capture latency、market freshness 纯函数继续由版本化策略管理；
-3. 已实现追加式状态观察 Repository，由通过公网安全校验的来源刷新结果写入；
-4. 已实现带 claim、lease、重试、暂停、取消和幂等语义的独立状态刷新 Worker；
+3. 已实现追加式状态观察 Repository，由人工来源详情刷新或自动招聘列表发现结果写入；
+4. 人工导入使用带 claim、lease、重试、暂停、取消和幂等语义的独立状态刷新 Worker；自动导入复用来源发现 Worker 与完整扫描判定；
 5. 状态新增或过期时不复制静态评测，而是在查询时重算 D 和当前综合分；
 6. 列表和详情区分 active、stale、unknown、closed 和 expired；
-7. 所有安全公网来源都进入刷新队列；规则只在已确认岗位身份但状态未决时调用 Agent LLM，引用或置信度不足仍保持 unknown；
+7. 人工导入的安全公网来源进入详情刷新队列；规则只在已确认岗位身份但状态未决时调用 Agent LLM。自动岗位按招聘列表实际出现或成功完整扫描后的缺失判断，人工绑定不误入该链路；
 8. 真实来源 Gold 页面、准确率报告和独立网络出口仍是生产验收条件。
 
 ### 15.5 已完成基线：确定性内容来源检测

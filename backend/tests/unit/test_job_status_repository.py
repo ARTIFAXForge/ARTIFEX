@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,9 @@ from artifex.models.job_comprehensive_quality import (
     JobStatusRefreshState,
 )
 from artifex.storage.postgres.job_status import (
+    DISCOVERY_LISTING_MONITORED_REASON,
+    DISCOVERY_LISTING_STATUS_POLICY_VERSION,
+    DiscoveryListingObservation,
     JobStatusRepository,
     StatusRefreshClaim,
 )
@@ -121,6 +125,85 @@ def test_claim_due_uses_skip_locked_and_due_ordering() -> None:
     assert "ORDER BY job_status_refresh_states.next_refresh_at ASC" in sql
 
 
+def test_discovery_listing_observation_is_idempotent_and_disables_page_refresh() -> None:
+    inserted = MagicMock()
+    inserted.scalars.return_value.all.return_value = ["jobobs_001"]
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(side_effect=[inserted, MagicMock()])
+    repository = JobStatusRepository(session)
+
+    count = asyncio.run(
+        repository.record_discovery_observations(
+            workspace_id="ws_default",
+            observations=(
+                DiscoveryListingObservation(
+                    raw_posting_id="raw_job_001",
+                    source_id="src_001",
+                    source_job_key="src_001:external_id:REQ-1",
+                    crawl_run_id="crawl_001",
+                    endpoint_id="endpoint_001",
+                    observed_status="active",
+                    observed_at=NOW,
+                    listing_url="https://jobs.example.com/openings",
+                ),
+            ),
+            now=NOW,
+        )
+    )
+
+    assert count == 1
+    insert = session.execute.await_args_list[0].args[0]
+    insert_sql = str(insert.compile(dialect=postgresql.dialect()))
+    assert (
+        "ON CONFLICT ON CONSTRAINT uq_job_status_observations_refresh_attempt "
+        "DO NOTHING"
+    ) in insert_sql
+    params = insert.compile(dialect=postgresql.dialect()).params
+    assert params["observed_status_m0"] == "active"
+    assert params["classification_policy_version_m0"] == (
+        DISCOVERY_LISTING_STATUS_POLICY_VERSION
+    )
+    assert params["evidence_payload_m0"]["listing_presence"] is True
+
+    disable = session.execute.await_args_list[1].args[0]
+    disable_sql = str(
+        disable.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "job_status_refresh_states.workspace_id = 'ws_default'" in disable_sql
+    assert "refreshability='disabled'" in disable_sql
+    assert DISCOVERY_LISTING_MONITORED_REASON in disable_sql
+
+
+def test_discovery_listing_cannot_mark_inactive_from_partial_scan() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+    repository = JobStatusRepository(session)
+
+    with pytest.raises(ValueError, match="完整岗位列表扫描"):
+        asyncio.run(
+            repository.record_discovery_observations(
+                workspace_id="ws_default",
+                observations=(
+                    DiscoveryListingObservation(
+                        raw_posting_id="raw_job_001",
+                        source_id="src_001",
+                        source_job_key="src_001:external_id:REQ-1",
+                        crawl_run_id="crawl_001",
+                        endpoint_id="endpoint_001",
+                        observed_status="inactive",
+                        observed_at=NOW,
+                    ),
+                ),
+                now=NOW,
+            )
+        )
+
+    session.execute.assert_not_awaited()
+
+
 def test_reenrollment_does_not_unpause_unchanged_source_identity() -> None:
     paused = _state(
         refreshability="paused",
@@ -186,6 +269,41 @@ def test_reenrollment_changed_url_fences_old_claim_and_resets_failures() -> None
     assert result.attempt_count == 3
     assert result.consecutive_failures == 0
     assert result.last_error_code is None
+
+
+def test_discovery_reenrollment_replaces_unrefreshable_state_without_url() -> None:
+    unrefreshable = _state(
+        refreshability="unrefreshable",
+        normalized_source_url=None,
+        status="suspended",
+        next_refresh_at=None,
+        locked_by=None,
+        locked_until=None,
+        refresh_attempt_id=None,
+        disabled_reason="SOURCE_URL_MISSING",
+    )
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=unrefreshable)
+    repository = JobStatusRepository(session)
+
+    result = asyncio.run(
+        repository.upsert_refresh_state(
+            workspace_id="ws_default",
+            raw_posting_id="raw_job_001",
+            enrollment=RefreshEnrollment(
+                refreshability="disabled",
+                normalized_source_url=None,
+                status="suspended",
+                next_refresh_at=None,
+                disabled_reason=DISCOVERY_LISTING_MONITORED_REASON,
+            ),
+            now=NOW,
+        )
+    )
+
+    assert result.refreshability == "disabled"
+    assert result.status == "suspended"
+    assert result.disabled_reason == DISCOVERY_LISTING_MONITORED_REASON
 
 
 def test_retryable_failure_preserves_attempt_id_until_next_claim() -> None:

@@ -179,6 +179,21 @@ class ExtractionRepository:
             .where(Job.job_id == job_id)
         )
 
+    async def get_latest_revision_no(self, job_id: str) -> int | None:
+        """Return the greatest persisted revision number for one job.
+
+        The explicit Current pointer is the source of the active snapshot, but
+        it is not a safe allocator for the unique historical revision number.
+        A previously committed partial write or legacy data can leave a higher
+        revision row behind the pointer.
+        """
+
+        return await self._session.scalar(
+            select(func.max(ExtractionRevision.revision_no)).where(
+                ExtractionRevision.job_id == job_id,
+            )
+        )
+
     async def get_revision(
         self,
         *,

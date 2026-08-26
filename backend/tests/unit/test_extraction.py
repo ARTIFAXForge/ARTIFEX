@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -1381,6 +1383,53 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert repository_sessions[1].is_closed is True
 
 
+def test_discovery_import_uses_listing_status_and_disables_page_refresh() -> None:
+    cleaning_result = make_cleaning_result()
+    outcome = JobExtractionOutcome(
+        result=extraction_result_for(cleaning_result),
+        raw_response={"kind": "response"},
+        input_tokens=120,
+        output_tokens=80,
+        latency_ms=250,
+    )
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        session_factory,
+    ) = make_worker_components(outcome)
+    import_repository.claim_item.return_value = replace(
+        import_repository.claim_item.return_value,
+        import_origin="discovery",
+        candidate_id="candidate_001",
+        discovery_run_id="crawl_001",
+    )
+    status_repository = worker._status_repository_factory(session_factory)
+    status_repository.get_latest_observation.return_value = SimpleNamespace(
+        observation_id="jobobs_discovery_001",
+        observed_status="active",
+        observed_at=datetime.now(UTC) - timedelta(minutes=1),
+        confidence=Decimal("1"),
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    quality_repository = worker._quality_evaluation_repository_factory(session_factory)
+    quality = quality_repository.add.call_args.args[0]
+    assert quality.evaluation_result["status"]["observed_status"] == "active"
+    assert quality.evaluation_result["status"]["current_active_count_eligible"]
+    enrollment = status_repository.upsert_refresh_state.await_args.kwargs[
+        "enrollment"
+    ]
+    assert enrollment.refreshability == "disabled"
+    assert enrollment.status == "suspended"
+    assert enrollment.next_refresh_at is None
+    assert enrollment.disabled_reason == "DISCOVERY_LISTING_MONITORED"
+
+
 def test_import_worker_degrades_embedding_failure_after_closing_read_session() -> None:
     cleaning_result = make_cleaning_result()
     extraction = JobExtractionOutcome(
@@ -2720,6 +2769,7 @@ def test_repository_claims_expired_item_with_short_lease_and_skip_locked() -> No
         raw_posting,
         cleaned_posting,
         data_source,
+        SimpleNamespace(origin="manual", discovery_run_id=None),
     )
     session.execute = AsyncMock(return_value=rows)
     locked_until = now + timedelta(minutes=15)
@@ -2738,6 +2788,7 @@ def test_repository_claims_expired_item_with_short_lease_and_skip_locked() -> No
     assert claim.worker_id == "worker-2"
     assert claim.attempt_count == 3
     assert claim.reclaimed is True
+    assert claim.import_origin == "manual"
     assert claim.cleaning_result == cleaning_result
     assert claim.cleaning_result is not cleaning_result
     assert item.locked_by == "worker-2"

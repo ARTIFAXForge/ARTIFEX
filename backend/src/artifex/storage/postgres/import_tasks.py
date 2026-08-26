@@ -70,6 +70,9 @@ class ClaimedImportWorkItem:
     worker_id: str
     attempt_count: int
     reclaimed: bool
+    import_origin: str = ImportTaskOrigin.MANUAL.value
+    candidate_id: str | None = None
+    discovery_run_id: str | None = None
     base_revision_id: str | None = None
     title: str = ""
     company: str | None = None
@@ -639,6 +642,14 @@ class ImportTaskRepository:
                     RawJobPosting,
                     CleanedJobPosting,
                     DataSource,
+                    ImportTask,
+                )
+                .join(
+                    ImportTask,
+                    and_(
+                        ImportTask.task_id == ImportTaskItem.task_id,
+                        ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                    ),
                 )
                 .join(
                     RawJobPosting,
@@ -675,7 +686,7 @@ class ImportTaskRepository:
         if row is None:
             return None
 
-        item, raw_posting, cleaned_posting, data_source = row
+        item, raw_posting, cleaned_posting, data_source, task = row
         reclaimed = item.status == ImportItemStatus.PROCESSING.value
         item.status = ImportItemStatus.PROCESSING.value
         item.error_code = None
@@ -699,6 +710,9 @@ class ImportTaskRepository:
             worker_id=worker_id,
             attempt_count=item.attempt_count,
             reclaimed=reclaimed,
+            import_origin=task.origin,
+            candidate_id=item.candidate_id,
+            discovery_run_id=task.discovery_run_id,
             title=raw_posting.title,
             company=raw_posting.company,
             location=raw_posting.location,

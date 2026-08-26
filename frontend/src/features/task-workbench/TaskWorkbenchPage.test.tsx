@@ -304,6 +304,44 @@ describe('TaskWorkbenchPage', () => {
     expect(answerKey).toMatch(/^artifex-answer-/)
   })
 
+  it('updates the timeline with the current work described by real progress events', async () => {
+    const user = userEvent.setup()
+    renderPage(true, 'ws_1')
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1))
+
+    const timeline = await startRun(user)
+    MockWebSocket.instances[0].emit({
+      type: 'agent.event',
+      schema_version: 'artifex-agent-stream/1.0',
+      event: {
+        event_id: 'agevt_progress',
+        stream_sequence: 1_002,
+        session_id: 'sess_1',
+        run_id: 'run_1',
+        run_sequence: 2,
+        event_type: 'run.progress',
+        run: {
+          run_id: 'run_1',
+          session_id: 'sess_1',
+          status: 'running',
+          revision: 2,
+          last_event_sequence: 2,
+        },
+        message: null,
+        payload: {
+          phase: 'planning',
+          summary: '已找到 1 个匹配的数据源，正在准备岗位描述导入',
+        },
+        occurred_at: '2026-08-14T00:01:00Z',
+      },
+    })
+
+    expect(
+      await within(timeline).findByText('已找到 1 个匹配的数据源，正在准备岗位描述导入'),
+    ).toBeInTheDocument()
+    expect(within(timeline).queryByText('运行进度更新')).not.toBeInTheDocument()
+  })
+
   it('refuses to submit an empty answer', async () => {
     const user = userEvent.setup()
     renderPage(true, 'ws_1')

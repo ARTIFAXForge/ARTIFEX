@@ -275,7 +275,7 @@ export function AgentRunTimeline({
             <li key={event.event_id} className="agent-run__event">
               <span className="agent-run__event-seq">#{event.sequence}</span>
               <div>
-                <strong>{getAgentEventLabel(event.event_type)}</strong>
+                <strong>{getAgentEventLabel(event.event_type, event.payload)}</strong>
                 {reason && <small>{reason}</small>}
               </div>
               <time dateTime={event.occurred_at}>
@@ -287,7 +287,7 @@ export function AgentRunTimeline({
       </ol>
 
       <p className="agent-run__footnote">
-        时间线只呈现服务端真实下发的运行事件；工具调用与思考过程的事件契约尚未提供，因此不做展示。
+        时间线只呈现服务端真实下发的进度、工具调用和运行事件，不展示隐藏推理或敏感业务原文。
       </p>
     </section>
   )

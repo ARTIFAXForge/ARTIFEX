@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -63,9 +63,11 @@ from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     BindingLocatorContext,
     CandidateClaim,
+    CrawlRunClaim,
     EndpointRecord,
     LocatorRecord,
     SourceDiscoveryRepository,
+    _fully_scanned_endpoint_ids,
 )
 from artifex.websearch import (
     InvalidWebUrlError,
@@ -3109,6 +3111,193 @@ def test_candidate_claim_requires_a_human_preparing_discovery_task() -> None:
     sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
     assert "import_tasks.review_status = 'preparing'" in sql
     assert "job_candidates.candidate_status IN ('approved'" in sql
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, ("endpoint_001",)),
+        ({"total_available": None}, ("endpoint_001",)),
+        ({"listing_exhausted": False}, ()),
+        ({"stopped_by_known_streak": True}, ()),
+        ({"repeated_page": True}, ()),
+        ({"invalid_items": 1}, ()),
+        ({"items": 9}, ()),
+        ({"status": "failed"}, ()),
+    ],
+)
+def test_only_exhaustive_successful_listing_scan_can_invalidate_jobs(
+    overrides: dict[str, object],
+    expected: tuple[str, ...],
+) -> None:
+    endpoint: dict[str, object] = {
+        "endpoint_id": "endpoint_001",
+        "status": "succeeded",
+        "listing_exhausted": True,
+        "stopped_by_known_streak": False,
+        "repeated_page": False,
+        "invalid_items": 0,
+        "items": 10,
+        "total_available": 10,
+    }
+    endpoint.update(overrides)
+
+    assert _fully_scanned_endpoint_ids({"endpoints": [endpoint]}) == expected
+
+
+def test_listing_status_candidates_are_restricted_to_discovery_imports() -> None:
+    rows = MagicMock()
+    rows.all.return_value = [
+        SimpleNamespace(
+            external_id="src_001:external_id:REQ-1",
+            raw_posting_id="raw_job_001",
+        )
+    ]
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=rows)
+
+    result = asyncio.run(
+        SourceDiscoveryRepository(session)._discovery_postings_by_source_key(
+            source_id="src_001",
+            source_job_keys=("src_001:external_id:REQ-1",),
+        )
+    )
+
+    assert result == {"src_001:external_id:REQ-1": "raw_job_001"}
+    sql = str(
+        session.execute.await_args.args[0].compile(
+            compile_kwargs={"literal_binds": True}
+        )
+    )
+    assert "import_tasks.origin = 'discovery'" in sql
+    assert "import_task_items.status = 'succeeded'" in sql
+    assert "import_task_items.candidate_id IS NOT NULL" in sql
+
+
+def test_listing_absence_query_excludes_manual_and_rediscovered_postings() -> None:
+    rows = MagicMock()
+    rows.all.return_value = []
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=rows)
+    claim = CrawlRunClaim(
+        run_id="crawl_001",
+        workspace_id="ws_default",
+        source_id="src_001",
+        run_type="incremental",
+        worker_id="worker_001",
+        attempt_count=1,
+        reclaimed=False,
+    )
+
+    count = asyncio.run(
+        SourceDiscoveryRepository(session)._record_missing_discovery_postings(
+            claim=claim,
+            endpoint_ids=("endpoint_001",),
+            now=datetime.now(UTC),
+        )
+    )
+
+    assert count == 0
+    sql = str(
+        session.execute.await_args.args[0].compile(
+            compile_kwargs={"literal_binds": True}
+        )
+    )
+    assert "import_tasks.origin = 'discovery'" in sql
+    assert "NOT (EXISTS (SELECT job_discovery_occurrences.occurrence_id" in sql
+    assert "job_discovery_occurrences.crawl_run_id = 'crawl_001'" in sql
+    assert "job_candidates.endpoint_id IN ('endpoint_001')" in sql
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_initial_discovery_status_uses_listing_time_and_import_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+    queued: bool,
+) -> None:
+    observed_at = datetime(2026, 8, 25, 9, 30, tzinfo=UTC)
+    session = MagicMock()
+    session.info = {}
+    session.commit = AsyncMock()
+    session.rollback = AsyncMock()
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=session)
+    context.__aexit__ = AsyncMock(return_value=False)
+
+    import_service = MagicMock()
+    import_service.stage_discovered_candidate_in_transaction = AsyncMock(
+        return_value="raw_discovered_001"
+    )
+    status_repository = MagicMock()
+    status_repository.record_discovery_observations = AsyncMock(return_value=1)
+    discovery_repository = MagicMock()
+    discovery_repository.queue_candidate_import = AsyncMock(return_value=queued)
+    monkeypatch.setattr(
+        "artifex.ingestion.source_discovery.worker.ImportService",
+        MagicMock(return_value=import_service),
+    )
+    monkeypatch.setattr(
+        "artifex.ingestion.source_discovery.worker.JobStatusRepository",
+        MagicMock(return_value=status_repository),
+    )
+    monkeypatch.setattr(
+        "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
+        MagicMock(return_value=discovery_repository),
+    )
+
+    worker = object.__new__(SourceDiscoveryWorker)
+    worker._session_factory = MagicMock(return_value=context)
+    worker._cleaner = MagicMock()
+    worker._import_check_after = timedelta(seconds=30)
+    worker._candidate_content = AsyncMock(  # type: ignore[method-assign]
+        return_value=(
+            "可靠的岗位职责描述。" * 20,
+            "https://jobs.example.com/jobs/REQ-1",
+            "后端工程师",
+        )
+    )
+    claim = CandidateClaim(
+        candidate_id="candidate_001",
+        workspace_id="ws_default",
+        source_id="src_001",
+        endpoint_id="endpoint_001",
+        crawl_run_id="crawl_001",
+        source_job_key="src_001:external_id:REQ-1",
+        identity_kind="external_id",
+        external_job_id="REQ-1",
+        detail_url="https://jobs.example.com/jobs/REQ-1",
+        title="后端工程师",
+        location="上海",
+        date_posted=None,
+        discovery_context_json={
+            "listing_url": "https://jobs.example.com/openings?page=1"
+        },
+        allowed_domains=("example.com",),
+        source_name="示例科技",
+        profile_json=None,
+        previous_status=CandidateStatus.APPROVED.value,
+        import_task_id="task_discovery_001",
+        worker_id="discovery-worker",
+        attempt_count=1,
+        listing_observed_at=observed_at,
+    )
+
+    asyncio.run(worker._queue_candidate_import(claim))
+
+    assert session.info["artifex_workspace_id"] == "ws_default"
+    status_call = status_repository.record_discovery_observations.await_args.kwargs
+    assert status_call["workspace_id"] == "ws_default"
+    observation = status_call["observations"][0]
+    assert observation.raw_posting_id == "raw_discovered_001"
+    assert observation.observed_status == "active"
+    assert observation.observed_at == observed_at
+    assert observation.crawl_run_id == "crawl_001"
+    assert observation.listing_url == "https://jobs.example.com/openings?page=1"
+    if queued:
+        session.commit.assert_awaited_once()
+        session.rollback.assert_not_awaited()
+    else:
+        session.commit.assert_not_awaited()
+        session.rollback.assert_awaited_once()
 
 
 def test_candidate_browser_detail_waits_for_rendered_text() -> None:

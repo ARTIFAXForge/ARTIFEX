@@ -326,6 +326,38 @@ describe('agent timeline events', () => {
     assert.equal(getAgentEventLabel('run.completed'), '运行已完成')
   })
 
+  it('uses the real progress summary instead of a fixed event label', () => {
+    assert.equal(
+      getAgentEventLabel('run.progress', {
+        phase: 'planning',
+        summary: '  已找到 1 个匹配的数据源，正在准备岗位描述导入  ',
+      }),
+      '已找到 1 个匹配的数据源，正在准备岗位描述导入',
+    )
+    assert.equal(
+      getAgentEventLabel('run.tool_called', {
+        summary: '正在搜索与「AI Agent」相关的已发布岗位',
+      }),
+      '正在搜索与「AI Agent」相关的已发布岗位',
+    )
+    assert.equal(
+      getAgentEventLabel('run.tool_result', {
+        summary: '已找到 4 个相关的已发布岗位',
+      }),
+      '已找到 4 个相关的已发布岗位',
+    )
+  })
+
+  it('preserves lifecycle labels and falls back for missing progress summaries', () => {
+    assert.equal(
+      getAgentEventLabel('run.completed', { summary: '内部生命周期摘要' }),
+      '运行已完成',
+    )
+    assert.equal(getAgentEventLabel('run.progress', { summary: '  ' }), '运行进度更新')
+    assert.equal(getAgentEventLabel('run.tool_called', { summary: 42 }), '开始调用工具')
+    assert.equal(getAgentEventLabel('run.tool_result', null), '收到工具结果')
+  })
+
   it('shows an unknown event type rather than dropping it', () => {
     assert.equal(getAgentEventLabel('run.future_event'), 'run.future_event')
   })

@@ -27,6 +27,7 @@ from artifex.api.schemas.job import (
     JobSkillInput as JobSkillRequest,
     UpdateJobRequest,
 )
+from artifex.evaluation.job_comprehensive_quality import TEMPORAL_POLICY_VERSION
 from artifex.models.enums import JobLevel, RequirementType, ReviewStatus
 from artifex.models.job import Job, JobVersion
 from artifex.ontology.job_service import (
@@ -457,7 +458,10 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.required_skills[0].evidence_ids == ["evidence_python"]
     assert result.preferred_skills[0].skill_name == ""
     assert result.preferred_skills[0].evidence_ids == ["evidence_communication"]
-    assert result.quality_scores == make_quality_score_result()
+    assert result.quality_scores == replace(
+        make_quality_score_result(),
+        temporal_policy_version=TEMPORAL_POLICY_VERSION,
+    )
     quality_repository.get_latest_for_job_version.assert_awaited_once_with(
         "jv_ai_platform_2"
     )

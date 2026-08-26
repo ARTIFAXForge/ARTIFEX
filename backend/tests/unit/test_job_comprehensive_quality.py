@@ -12,6 +12,7 @@ from artifex.evaluation.job_comprehensive_quality import (
     ContentCorpusRecord,
     JobComprehensiveEvaluationResult,
     StatusObservationInput,
+    TemporalPolicy,
     assess_content_independence,
     compose_comprehensive_evaluation,
     evaluate_temporal_quality,
@@ -71,11 +72,17 @@ def _record(
         (24, 100.0),
         (24.01, 85.0),
         (72, 85.0),
-        (72.01, 65.0),
-        (7 * 24, 65.0),
-        (7 * 24 + 0.01, 35.0),
-        (14 * 24, 35.0),
-        (14 * 24 + 0.01, 10.0),
+        (72.01, 80.0),
+        (7 * 24, 80.0),
+        (7 * 24 + 0.01, 70.0),
+        (14 * 24, 70.0),
+        (14 * 24 + 0.01, 60.0),
+        (30 * 24, 60.0),
+        (30 * 24 + 0.01, 45.0),
+        (60 * 24, 45.0),
+        (60 * 24 + 0.01, 30.0),
+        (90 * 24, 30.0),
+        (90 * 24 + 0.01, 15.0),
     ],
 )
 def test_capture_latency_boundaries(hours: float, expected: float) -> None:
@@ -100,6 +107,7 @@ def test_temporal_scoring_uses_explicit_as_of_and_active_sla() -> None:
     assert outcome.assessment.market_freshness_score == 99.2
     assert outcome.assessment.score == 93.5
     assert outcome.assessment.basis == "observed_status"
+    assert outcome.assessment.policy_version == "temporal-policy-v2"
     assert outcome.status.current_active_count_eligible is True
     assert outcome.valid_until == AS_OF + timedelta(hours=22)
 
@@ -118,6 +126,86 @@ def test_temporal_unknown_falls_back_without_claiming_active() -> None:
     assert outcome.status.observed_status == "unknown"
     assert outcome.status.current_active_count_eligible is False
     assert "不是岗位状态观察" in outcome.limitations[0]
+
+
+def test_temporal_recent_unverified_posting_keeps_a_bounded_useful_score() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=21),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="company_site",
+        latest_observation=None,
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.capture_latency_score == 60.0
+    assert outcome.assessment.market_freshness_score == 78.5
+    assert outcome.assessment.score == 71.1
+    assert outcome.assessment.basis == "published_at_estimate"
+    assert outcome.status.observed_status == "unknown"
+    assert outcome.status.current_active_count_eligible is False
+
+
+def test_temporal_recent_published_estimate_cannot_match_verified_active() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=None,
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.capture_latency_score == 85.0
+    assert outcome.assessment.market_freshness_score == 80.0
+    assert outcome.assessment.score == 82.0
+    assert outcome.status.activity_estimate == 0.8
+    assert outcome.status.current_active_count_eligible is False
+
+
+def test_temporal_collected_proxy_remains_below_published_estimate() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF + timedelta(hours=1),
+        collected_at=AS_OF - timedelta(hours=1),
+        source_type="job_board",
+        latest_observation=None,
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.capture_latency_score == 100.0
+    assert outcome.assessment.market_freshness_score == 60.0
+    assert outcome.assessment.score == 76.0
+    assert outcome.assessment.basis == "collected_at_proxy"
+    assert outcome.status.current_active_count_eligible is False
+
+
+def test_temporal_year_old_historical_posting_remains_low() -> None:
+    outcome = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=365),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="public_dataset",
+        latest_observation=None,
+        score_as_of=AS_OF,
+    )
+
+    assert outcome.assessment.capture_latency_score == 15.0
+    assert outcome.assessment.market_freshness_score == 1.5
+    assert outcome.assessment.score == 6.9
+    assert outcome.status.current_active_count_eligible is False
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"published_estimate_max_score": 0},
+        {"published_estimate_max_score": 101},
+        {"collected_proxy_max_score": 0},
+        {"collected_proxy_max_score": 101},
+    ],
+)
+def test_temporal_policy_rejects_invalid_fallback_caps(
+    overrides: dict[str, float],
+) -> None:
+    with pytest.raises(ValueError, match="回退评分上限"):
+        TemporalPolicy(**overrides)
 
 
 @pytest.mark.parametrize("observed_status", ["closed", "inactive"])

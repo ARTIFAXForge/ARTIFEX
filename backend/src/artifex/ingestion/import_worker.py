@@ -48,7 +48,7 @@ from artifex.evaluation.job_comprehensive_quality import (
     compose_comprehensive_evaluation,
     evaluate_temporal_quality,
 )
-from artifex.ingestion.job_status import build_refresh_enrollment
+from artifex.ingestion.job_status import RefreshEnrollment, build_refresh_enrollment
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.extraction import (
     Evidence,
@@ -63,6 +63,7 @@ from artifex.models.job import (
     JobVersionSkill,
 )
 from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.import_task import ImportTaskOrigin
 from artifex.ontology import normalize_ontology_name
 from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.field import FieldCatalogEntry
@@ -84,6 +85,7 @@ from artifex.storage.postgres.job_comprehensive_quality import (
     JobComprehensiveQualityRepository,
 )
 from artifex.storage.postgres.job_status import (
+    DISCOVERY_LISTING_MONITORED_REASON,
     JobStatusRepository,
     status_observation_input,
 )
@@ -1627,9 +1629,19 @@ class ImportWorker:
         item: ClaimedImportWorkItem,
         now: datetime,
     ) -> None:
-        enrollment = build_refresh_enrollment(
-            item.source_url,
-            now=now,
+        enrollment = (
+            RefreshEnrollment(
+                refreshability="disabled",
+                normalized_source_url=None,
+                status="suspended",
+                next_refresh_at=None,
+                disabled_reason=DISCOVERY_LISTING_MONITORED_REASON,
+            )
+            if item.import_origin == ImportTaskOrigin.DISCOVERY.value
+            else build_refresh_enrollment(
+                item.source_url,
+                now=now,
+            )
         )
         await repository.upsert_refresh_state(
             workspace_id=self._required_workspace_id(),

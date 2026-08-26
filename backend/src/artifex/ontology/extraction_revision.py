@@ -604,6 +604,14 @@ class ExtractionRevisionService:
                 raise ExtractionValidationError(
                     "关联的岗位版本不是当前岗位版本，拒绝切换抽取 Current"
                 )
+        latest_revision_no = await self._repository.get_latest_revision_no(job_id)
+        next_revision_no = (
+            max(
+                current.revision_no if current is not None else 0,
+                latest_revision_no or 0,
+            )
+            + 1
+        )
         parent_payload = current.payload if current is not None else None
         effective_source_revision_id = (
             source_revision_id
@@ -625,7 +633,7 @@ class ExtractionRevisionService:
             job_id=job_id,
             resource_type="job",
             resource_id=job_id,
-            revision_no=(current.revision_no + 1) if current is not None else 1,
+            revision_no=next_revision_no,
             parent_revision_id=current.revision_id if current is not None else None,
             restored_from_revision_id=restored_from_revision_id,
             source=source,
@@ -647,28 +655,41 @@ class ExtractionRevisionService:
 
         effective_job_version_id = job_version_id
         created_new_job_version = effective_job_version_id is None
-        if effective_job_version_id is None:
-            effective_job_version_id = await self._apply_relational_projection(
-                job=job,
-                payload=canonical_payload,
-                change_reason=change_reason,
-                source=source,
-            )
-        else:
-            if linked_job_version is None:
-                raise RuntimeError("岗位版本预校验结果丢失")
-            job.current_extraction_revision_id = revision.revision_id
-            job.extraction_revision_no = revision.revision_no
-            job.status = "published"
-            job.published_version = job.current_version
-            version = linked_job_version
-            await self._archive_other_published_versions(
-                job_id=job.job_id,
-                keep_version_id=version.job_version_id,
-            )
-            version.review_status = ReviewStatus.PUBLISHED.value
-            version.published_at = datetime.now(UTC)
-            version.change_reason = change_reason
+        try:
+            if effective_job_version_id is None:
+                effective_job_version_id = await self._apply_relational_projection(
+                    job=job,
+                    payload=canonical_payload,
+                    change_reason=change_reason,
+                    source=source,
+                )
+            else:
+                if linked_job_version is None:
+                    raise RuntimeError("岗位版本预校验结果丢失")
+                job.current_extraction_revision_id = revision.revision_id
+                job.extraction_revision_no = revision.revision_no
+                job.status = "published"
+                job.published_version = job.current_version
+                version = linked_job_version
+                await self._archive_other_published_versions(
+                    job_id=job.job_id,
+                    keep_version_id=version.job_version_id,
+                )
+                version.review_status = ReviewStatus.PUBLISHED.value
+                version.published_at = datetime.now(UTC)
+                version.change_reason = change_reason
+        except (
+            ExtractionRevisionConflictError,
+            ExtractionRevisionIdempotencyConflictError,
+            ExtractionValidationError,
+        ):
+            # The Router translates these domain errors into a normal HTTP
+            # response, so the request-scope provider cannot infer that the
+            # transaction must roll back. The revision row was already
+            # flushed before relational projection validation, therefore an
+            # explicit rollback is required to prevent orphan revisions.
+            await self._session.rollback()
+            raise
 
         job.current_extraction_revision_id = revision.revision_id
         job.extraction_revision_no = revision.revision_no

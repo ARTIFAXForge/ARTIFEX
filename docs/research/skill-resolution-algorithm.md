@@ -619,7 +619,7 @@ alias 缺失和 0 条指向归档技能的岗位关系；“达人营销”原�
 ## 10. 验证、限制与后续工作
 
 2026-08-26 将 PostgreSQL 显式切换至本地隔离测试库后执行 backend 全量 `uv run pytest`，
-结果为 **2,396 passed、35 skipped**，耗时 69.04 秒；全量 Python 静态检查
+结果为 **2,565 passed、33 skipped**，耗时 69.59 秒；全量 Python 静态检查
 `uv run ruff check src tests tools` 同样通过。覆盖首次提取名称归一、同结果融合与负例
 保护，以及存量层的显式别名、类别受限语义等价、语言/产品/对象/动作/范围阻断、
 候选去重、有界 LLM 与指纹缓存、独立证据共现、complete-link 桥接阻断、输入顺序
@@ -627,12 +627,11 @@ alias 缺失和 0 条指向归档技能的岗位关系；“达人营销”原�
 时为 **188 passed**。
 
 另外显式设置 `ARTIFEX_RUN_POSTGRES_INTEGRATION=1`，对上述本地隔离 PostgreSQL
-执行 `tests/integration/test_postgres_worker_coordination.py` 和
-`tests/integration/test_agent_control_plane.py`，**20 个真实数据库集成测试全部通过**，
-覆盖跨 Session advisory lock、无活动事务时阻断手工合并、锁丢失回滚与接管、Outbox
-`SKIP LOCKED` 分流以及 Agent 控制平面。全量套件中其他 opt-in 集成仍按原有开关跳过，
-未计入通过数。7 条现有告警来自 Alembic `path_separator` 弃用提示和 Qdrant 服务版本
-兼容性检查，不属于本轮技能合并改动。
+执行 `tests/integration/test_postgres_worker_coordination.py`，**11 个真实数据库集成
+测试全部通过**，覆盖跨 Session advisory lock、无活动事务时阻断手工合并、锁丢失
+回滚与接管、Outbox `SKIP LOCKED` 分流等协作路径。全量套件中其他 opt-in 集成仍按
+原有开关跳过，未计入通过数。7 条现有告警来自 Alembic `path_separator` 弃用提示和
+Qdrant 在非加密连接上使用 API key 的提示，不属于本轮技能合并改动。
 
 当前仍有以下限制：
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from hashlib import sha256
 import os
 from uuid import uuid4
 
@@ -11,9 +12,23 @@ from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import Settings
+from artifex.ingestion.job_status import RefreshEnrollment
 from artifex.models.data_source import DataSource
 from artifex.models.identity import Organization, Workspace
-from artifex.models.import_task import ImportReviewStatus, ImportTask, ImportTaskItem
+from artifex.models.import_task import (
+    ImportItemStatus,
+    ImportReviewStatus,
+    ImportTask,
+    ImportTaskItem,
+    ImportTaskOrigin,
+)
+from artifex.models.job import Job
+from artifex.models.job_comprehensive_quality import (
+    JobStatusObservation,
+    JobStatusRefreshState,
+)
+from artifex.models.occupation_field import OccupationField
+from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.source_discovery import (
     CandidateStatus,
     CrawlProfile,
@@ -22,8 +37,15 @@ from artifex.models.source_discovery import (
     CrawlTriggerType,
     DataSourceEndpoint,
     JobCandidate,
+    JobSourceBinding,
 )
 from artifex.storage.postgres import create_postgres_engine
+from artifex.storage.postgres.job_status import (
+    DISCOVERY_LISTING_MONITORED_REASON,
+    DISCOVERY_LISTING_STATUS_POLICY_VERSION,
+    DiscoveryListingObservation,
+    JobStatusRepository,
+)
 from artifex.storage.postgres.source_discovery import (
     ObservedCandidate,
     SourceDiscoveryRepository,
@@ -641,6 +663,466 @@ def test_scheduled_runs_are_profile_scoped_and_retry_safe() -> None:
                         == 2
                     )
                     assert source.next_discovery_at == retry_at + timedelta(days=1)
+                finally:
+                    await session.close()
+                    await transaction.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_discovery_listing_status_tracks_only_automatically_imported_jobs() -> None:
+    async def exercise() -> None:
+        engine = create_postgres_engine(_postgres_test_settings())
+        suffix = uuid4().hex
+        organization_id = f"org_listing_status_{suffix}"
+        workspace_id = f"ws_listing_status_{suffix}"
+        source_id = f"src_listing_status_{suffix}"
+        endpoint_id = f"endpoint_listing_status_{suffix}"
+        profile_id = f"profile_listing_status_{suffix}"
+        now = datetime.now(UTC)
+        seeded_at = now - timedelta(hours=1)
+        posting_names = ("auto_present", "auto_missing", "manual")
+        source_job_keys = {
+            name: f"{source_id}:external_id:{name}" for name in posting_names
+        }
+        raw_posting_ids = {
+            name: f"raw_listing_status_{name}_{suffix}" for name in posting_names
+        }
+
+        try:
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                session = AsyncSession(bind=connection, expire_on_commit=False)
+                try:
+                    set_workspace_scope(session, workspace_id)
+                    session.add_all(
+                        [
+                            Organization(
+                                organization_id=organization_id,
+                                name="Listing Status Integration",
+                                slug=f"listing-status-{suffix}",
+                            ),
+                            Workspace(
+                                workspace_id=workspace_id,
+                                organization_id=organization_id,
+                                name="Listing Status Integration",
+                                slug="listing-status",
+                            ),
+                        ]
+                    )
+                    await session.flush()
+                    session.add(
+                        OccupationField(
+                            workspace_id=workspace_id,
+                            code="software_development",
+                            display_name="软件开发",
+                            status="published",
+                        )
+                    )
+                    source = DataSource(
+                        workspace_id=workspace_id,
+                        source_id=source_id,
+                        name=f"Listing Status {suffix}",
+                        source_type="company_site",
+                        base_url="https://jobs.example.com/",
+                        allowed_domains=["example.com"],
+                        crawl_enabled=True,
+                        crawl_interval_seconds=3600,
+                        trust_level="medium",
+                        status="active",
+                        health_score=Decimal("1"),
+                    )
+                    session.add_all(
+                        [
+                            source,
+                            DataSourceEndpoint(
+                                workspace_id=workspace_id,
+                                endpoint_id=endpoint_id,
+                                source_id=source_id,
+                                name="Open roles",
+                                url="https://jobs.example.com/openings",
+                                endpoint_type="listing",
+                                fetch_mode="http",
+                                scope_json={},
+                                priority=10,
+                                enabled=True,
+                                endpoint_status="active",
+                            ),
+                        ]
+                    )
+                    await session.flush()
+                    session.add(
+                        CrawlProfile(
+                            workspace_id=workspace_id,
+                            profile_id=profile_id,
+                            source_id=source_id,
+                            version=1,
+                            profile_json={
+                                "schema_version": "source-crawl-profile/1.0",
+                                "endpoints": [],
+                            },
+                            confidence=Decimal("1"),
+                            test_report_json={},
+                            profile_status="active",
+                            created_by="integration-test",
+                            activated_at=seeded_at,
+                        )
+                    )
+                    await session.flush()
+                    source.active_profile_id = profile_id
+
+                    repository = SourceDiscoveryRepository(session)
+                    status_repository = JobStatusRepository(session)
+                    initial_run = await repository.create_run(
+                        workspace_id=workspace_id,
+                        source_id=source_id,
+                        run_type=CrawlRunType.FULL,
+                        trigger_type=CrawlTriggerType.MANUAL,
+                        endpoint_ids=(endpoint_id,),
+                        reason="listing-status-seed",
+                        profile_id=profile_id,
+                    )
+                    initial_claim = await repository.claim_next_run(
+                        worker_id="listing-status-seed",
+                        now=seeded_at,
+                        locked_until=seeded_at + timedelta(minutes=10),
+                    )
+                    assert initial_claim is not None
+                    assert await repository.complete_run(
+                        initial_claim,
+                        now=seeded_at + timedelta(minutes=1),
+                        stats_json={},
+                    )
+
+                    discovery_task_id = f"task_listing_discovery_{suffix}"
+                    manual_task_id = f"task_listing_manual_{suffix}"
+                    session.add_all(
+                        [
+                            ImportTask(
+                                workspace_id=workspace_id,
+                                task_id=discovery_task_id,
+                                source_id=source_id,
+                                status="succeeded",
+                                origin=ImportTaskOrigin.DISCOVERY.value,
+                                review_status=ImportReviewStatus.APPROVED.value,
+                                discovery_run_id=initial_run.run_id,
+                                accepted_count=2,
+                                processed_count=2,
+                                progress=Decimal("1"),
+                            ),
+                            ImportTask(
+                                workspace_id=workspace_id,
+                                task_id=manual_task_id,
+                                source_id=source_id,
+                                status="succeeded",
+                                origin=ImportTaskOrigin.MANUAL.value,
+                                review_status=ImportReviewStatus.NOT_REQUIRED.value,
+                                accepted_count=1,
+                                processed_count=1,
+                                progress=Decimal("1"),
+                            ),
+                        ]
+                    )
+                    for index, name in enumerate(posting_names):
+                        session.add_all(
+                            [
+                                Job(
+                                    workspace_id=workspace_id,
+                                    job_id=f"job_listing_status_{name}_{suffix}",
+                                    job_number=f"JOB-{suffix[:12]}-{index}",
+                                    identity_type="source_posting",
+                                    normalized_name=f"listing status {name}",
+                                    field="software_development",
+                                    level="intermediate",
+                                    status="published",
+                                    current_version=1,
+                                    published_version=1,
+                                ),
+                                RawJobPosting(
+                                    workspace_id=workspace_id,
+                                    raw_posting_id=raw_posting_ids[name],
+                                    source_id=source_id,
+                                    external_id=source_job_keys[name],
+                                    title=f"Listing status {name}",
+                                    raw_text=f"Reliable listing status for {name}.",
+                                    source_url=f"https://jobs.example.com/jobs/{name}",
+                                    content_hash=sha256(name.encode()).hexdigest(),
+                                    published_at=seeded_at,
+                                    collected_at=seeded_at,
+                                    processing_status="processed",
+                                ),
+                            ]
+                        )
+                    await session.flush()
+
+                    for name in posting_names:
+                        session.add(
+                            JobSourceBinding(
+                                workspace_id=workspace_id,
+                                binding_id=f"binding_listing_status_{name}_{suffix}",
+                                job_id=f"job_listing_status_{name}_{suffix}",
+                                source_id=source_id,
+                                source_job_key=source_job_keys[name],
+                                external_job_id=name,
+                                first_discovered_at=seeded_at,
+                                last_observed_in_listing_at=seeded_at,
+                            )
+                        )
+                        if name != "manual":
+                            session.add(
+                                JobCandidate(
+                                    workspace_id=workspace_id,
+                                    candidate_id=f"candidate_listing_{name}_{suffix}",
+                                    source_id=source_id,
+                                    endpoint_id=endpoint_id,
+                                    crawl_run_id=initial_run.run_id,
+                                    source_job_key=source_job_keys[name],
+                                    identity_kind="external_id",
+                                    external_job_id=name,
+                                    observed_title=f"Listing status {name}",
+                                    discovery_context_json={},
+                                    candidate_status=CandidateStatus.INGESTED.value,
+                                    import_task_id=discovery_task_id,
+                                    first_discovered_at=seeded_at,
+                                )
+                            )
+                    await session.flush()
+
+                    for name in posting_names:
+                        session.add(
+                            ImportTaskItem(
+                                workspace_id=workspace_id,
+                                task_id=(
+                                    manual_task_id
+                                    if name == "manual"
+                                    else discovery_task_id
+                                ),
+                                raw_posting_id=raw_posting_ids[name],
+                                candidate_id=(
+                                    None
+                                    if name == "manual"
+                                    else f"candidate_listing_{name}_{suffix}"
+                                ),
+                                external_id=source_job_keys[name],
+                                status=ImportItemStatus.SUCCEEDED.value,
+                            )
+                        )
+                        await status_repository.upsert_refresh_state(
+                            workspace_id=workspace_id,
+                            raw_posting_id=raw_posting_ids[name],
+                            enrollment=RefreshEnrollment(
+                                refreshability="eligible",
+                                normalized_source_url=(
+                                    f"https://jobs.example.com/jobs/{name}"
+                                ),
+                                status="pending",
+                                next_refresh_at=seeded_at,
+                            ),
+                            now=seeded_at,
+                        )
+                    await session.flush()
+
+                    assert (
+                        await status_repository.record_discovery_observations(
+                            workspace_id=workspace_id,
+                            observations=tuple(
+                                DiscoveryListingObservation(
+                                    raw_posting_id=raw_posting_ids[name],
+                                    source_id=source_id,
+                                    source_job_key=source_job_keys[name],
+                                    crawl_run_id=initial_run.run_id,
+                                    endpoint_id=endpoint_id,
+                                    observed_status="active",
+                                    observed_at=seeded_at,
+                                    listing_url="https://jobs.example.com/openings",
+                                )
+                                for name in ("auto_present", "auto_missing")
+                            ),
+                            now=seeded_at,
+                        )
+                        == 2
+                    )
+                    endpoint = (await repository.list_endpoints(source_id))[0]
+
+                    async def scan(
+                        *,
+                        name: str,
+                        present: tuple[str, ...],
+                        complete: bool,
+                        scanned_at: datetime,
+                    ) -> str:
+                        run = await repository.create_run(
+                            workspace_id=workspace_id,
+                            source_id=source_id,
+                            run_type=(
+                                CrawlRunType.FULL
+                                if complete
+                                else CrawlRunType.INCREMENTAL
+                            ),
+                            trigger_type=CrawlTriggerType.SCHEDULED,
+                            endpoint_ids=(endpoint_id,),
+                            reason=name,
+                            profile_id=profile_id,
+                        )
+                        claim = await repository.claim_next_run(
+                            worker_id=f"listing-status-{name}",
+                            now=scanned_at,
+                            locked_until=scanned_at + timedelta(minutes=5),
+                        )
+                        assert claim is not None
+                        assert claim.run_id == run.run_id
+                        observations = tuple(
+                            ObservedCandidate(
+                                source_job_key=source_job_keys[posting_name],
+                                identity_kind="external_id",
+                                external_job_id=posting_name,
+                                detail_url=None,
+                                canonical_url=None,
+                                api_resource_url=None,
+                                title=f"Listing status {posting_name}",
+                                location="Shanghai",
+                                date_posted=seeded_at,
+                                description=None,
+                                listing_url="https://jobs.example.com/openings?page=1",
+                                page_no=1,
+                                cursor_token=None,
+                                item_index=index,
+                                scope_json={},
+                                page_param="page",
+                            )
+                            for index, posting_name in enumerate(present)
+                        )
+                        persist_args = {
+                            "claim": claim,
+                            "endpoint": endpoint,
+                            "profile_id": profile_id,
+                            "observations": observations,
+                            "fetched_at": scanned_at + timedelta(seconds=1),
+                            "checkpoint_type": "page",
+                            "checkpoint_json": {"page_no": 1},
+                            "boundary_job_key": None,
+                            "full_scan": complete,
+                        }
+                        first = await repository.persist_discovery_page(**persist_args)
+                        assert first.known_count == len(present)
+                        assert first.active_status_count == len(
+                            [posting for posting in present if posting != "manual"]
+                        )
+                        replayed = await repository.persist_discovery_page(
+                            **persist_args
+                        )
+                        assert replayed.active_status_count == 0
+                        assert await repository.complete_run(
+                            claim,
+                            now=scanned_at + timedelta(seconds=2),
+                            stats_json={
+                                "endpoints": [
+                                    {
+                                        "endpoint_id": endpoint_id,
+                                        "status": "succeeded",
+                                        "listing_exhausted": complete,
+                                        "repeated_page": False,
+                                        "stopped_by_known_streak": not complete,
+                                        "invalid_items": 0,
+                                        "items": len(present),
+                                        "total_available": (
+                                            len(present) if complete else len(present) + 1
+                                        ),
+                                    }
+                                ]
+                            },
+                        )
+                        return run.run_id
+
+                    await scan(
+                        name="partial",
+                        present=("auto_present", "manual"),
+                        complete=False,
+                        scanned_at=now,
+                    )
+                    still_active = await status_repository.get_latest_observation(
+                        raw_posting_ids["auto_missing"]
+                    )
+                    assert still_active is not None
+                    assert still_active.observed_status == "active"
+
+                    full_run_id = await scan(
+                        name="full",
+                        present=("auto_present", "manual"),
+                        complete=True,
+                        scanned_at=now + timedelta(minutes=1),
+                    )
+                    inactive = await status_repository.get_latest_observation(
+                        raw_posting_ids["auto_missing"]
+                    )
+                    assert inactive is not None
+                    assert inactive.observed_status == "inactive"
+                    assert inactive.evidence_payload["listing_scan_complete"] is True
+                    assert inactive.evidence_payload["crawl_run_id"] == full_run_id
+                    assert (
+                        inactive.classification_policy_version
+                        == DISCOVERY_LISTING_STATUS_POLICY_VERSION
+                    )
+                    full_run = await session.get(CrawlRun, full_run_id)
+                    assert full_run is not None
+                    assert full_run.stats_json["listing_status"] == {
+                        "fully_scanned_endpoint_ids": [endpoint_id],
+                        "inactive_observations": 1,
+                    }
+
+                    await scan(
+                        name="reopened",
+                        present=("auto_missing",),
+                        complete=False,
+                        scanned_at=now + timedelta(minutes=2),
+                    )
+                    reopened = await status_repository.get_latest_observation(
+                        raw_posting_ids["auto_missing"]
+                    )
+                    assert reopened is not None
+                    assert reopened.observed_status == "active"
+
+                    manual_state = await session.get(
+                        JobStatusRefreshState, raw_posting_ids["manual"]
+                    )
+                    assert manual_state is not None
+                    assert manual_state.refreshability == "eligible"
+                    assert manual_state.status == "pending"
+                    assert (
+                        await session.scalar(
+                            select(func.count())
+                            .select_from(JobStatusObservation)
+                            .where(
+                                JobStatusObservation.raw_posting_id
+                                == raw_posting_ids["manual"]
+                            )
+                        )
+                        == 0
+                    )
+                    for name in ("auto_present", "auto_missing"):
+                        auto_state = await session.get(
+                            JobStatusRefreshState, raw_posting_ids[name]
+                        )
+                        assert auto_state is not None
+                        assert auto_state.refreshability == "disabled"
+                        assert auto_state.status == "suspended"
+                        assert (
+                            auto_state.disabled_reason
+                            == DISCOVERY_LISTING_MONITORED_REASON
+                        )
+                        assert (
+                            await session.scalar(
+                                select(func.count())
+                                .select_from(JobStatusObservation)
+                                .where(
+                                    JobStatusObservation.raw_posting_id
+                                    == raw_posting_ids[name]
+                                )
+                            )
+                            == 3
+                        )
                 finally:
                     await session.close()
                     await transaction.rollback()

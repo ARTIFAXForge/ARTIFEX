@@ -31,7 +31,7 @@ from artifex.evaluation.job_quality import (
 SCHEMA_VERSION = "2.0.0"
 RUBRIC_VERSION = "jd_comprehensive_rubric_v3.0"
 SCORE_POLICY_VERSION = "jd-overall-policy-v2"
-TEMPORAL_POLICY_VERSION = "temporal-policy-v1"
+TEMPORAL_POLICY_VERSION = "temporal-policy-v2"
 PROVENANCE_DETECTOR_VERSION = "jd-provenance-detector-v2"
 PROJECTION_VERSION = "jd-content-projection-v1"
 
@@ -476,8 +476,10 @@ def summarize_job_quality(
 class TemporalPolicy:
     version: str = TEMPORAL_POLICY_VERSION
     source_half_life_days: float = 7.0
-    published_half_life_days: float = 14.0
-    collected_half_life_days: float = 7.0
+    published_half_life_days: float = 60.0
+    collected_half_life_days: float = 21.0
+    published_estimate_max_score: float = 80.0
+    collected_proxy_max_score: float = 60.0
     active_observation_sla_days: float = 1.0
     terminal_observation_sla_days: float = 7.0
     valid_for: timedelta = timedelta(hours=24)
@@ -495,6 +497,14 @@ class TemporalPolicy:
             self.terminal_observation_sla_days,
         ) <= 0:
             raise ValueError("TemporalPolicy 的天数参数必须为正数")
+        if any(
+            not 0 < score <= 100
+            for score in (
+                self.published_estimate_max_score,
+                self.collected_proxy_max_score,
+            )
+        ):
+            raise ValueError("TemporalPolicy 的回退评分上限必须大于 0 且不超过 100")
         if self.valid_for <= timedelta(0):
             raise ValueError("TemporalPolicy.valid_for 必须为正数")
 
@@ -631,7 +641,7 @@ def evaluate_temporal_quality(
             market_score = _half_life_score(
                 age_days,
                 policy.published_half_life_days,
-                cap=60,
+                cap=policy.published_estimate_max_score,
             )
             basis = "published_at_estimate"
             activity_estimate = round(market_score / 100, 4)
@@ -645,7 +655,7 @@ def evaluate_temporal_quality(
             market_score = _half_life_score(
                 age_days,
                 policy.collected_half_life_days,
-                cap=40,
+                cap=policy.collected_proxy_max_score,
             )
             basis = "collected_at_proxy"
             activity_estimate = round(market_score / 100, 4)
@@ -714,10 +724,16 @@ def score_capture_latency(capture_lag_hours: float) -> float:
     if capture_lag_hours <= 72:
         return 85.0
     if capture_lag_hours <= 7 * 24:
-        return 65.0
+        return 80.0
     if capture_lag_hours <= 14 * 24:
-        return 35.0
-    return 10.0
+        return 70.0
+    if capture_lag_hours <= 30 * 24:
+        return 60.0
+    if capture_lag_hours <= 60 * 24:
+        return 45.0
+    if capture_lag_hours <= 90 * 24:
+        return 30.0
+    return 15.0
 
 
 @dataclass(frozen=True, slots=True)

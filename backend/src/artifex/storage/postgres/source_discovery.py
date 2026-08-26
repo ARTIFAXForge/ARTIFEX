@@ -23,6 +23,7 @@ from artifex.models.import_task import (
     TaskStatus,
 )
 from artifex.models.job import Job, JobVersion, JobVersionSource
+from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.source_discovery import (
     CandidateStatus,
     CrawlProfile,
@@ -40,6 +41,10 @@ from artifex.models.source_discovery import (
     JobSourceBinding,
     LocatorStatus,
     LocatorType,
+)
+from artifex.storage.postgres.job_status import (
+    DiscoveryListingObservation,
+    JobStatusRepository,
 )
 
 
@@ -195,6 +200,7 @@ class PagePersistenceResult:
     new_candidate_ids: tuple[str, ...]
     locator_updates: int
     boundary_observed: bool
+    active_status_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +225,7 @@ class CandidateClaim:
     import_task_id: str | None
     worker_id: str
     attempt_count: int
+    listing_observed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1326,6 +1333,7 @@ class SourceDiscoveryRepository:
                 new_candidate_ids=(),
                 locator_updates=0,
                 boundary_observed=bool(previous_commit.get("boundary_observed", False)),
+                active_status_count=0,
             )
         keys = tuple(dict.fromkeys(item.source_job_key for item in observations))
         bindings = (
@@ -1343,8 +1351,17 @@ class SourceDiscoveryRepository:
             if keys
             else {}
         )
+        discovery_postings = (
+            await self._discovery_postings_by_source_key(
+                source_id=claim.source_id,
+                source_job_keys=tuple(bindings),
+            )
+            if bindings
+            else {}
+        )
         new_candidate_ids: list[str] = []
         pending_candidates: list[dict[str, Any]] = []
+        listing_status_observations: list[DiscoveryListingObservation] = []
         locator_updates = 0
         known_count = 0
         for observation in observations:
@@ -1368,6 +1385,20 @@ class SourceDiscoveryRepository:
                     observation=observation,
                     observed_at=fetched_at,
                 )
+                raw_posting_id = discovery_postings.get(observation.source_job_key)
+                if raw_posting_id is not None:
+                    listing_status_observations.append(
+                        DiscoveryListingObservation(
+                            raw_posting_id=raw_posting_id,
+                            source_id=claim.source_id,
+                            source_job_key=observation.source_job_key,
+                            crawl_run_id=claim.run_id,
+                            endpoint_id=endpoint.endpoint_id,
+                            observed_status="active",
+                            observed_at=fetched_at,
+                            listing_url=observation.listing_url,
+                        )
+                    )
                 continue
 
             candidate_id = _stable_id(
@@ -1411,6 +1442,13 @@ class SourceDiscoveryRepository:
             new_candidate_ids.extend(str(item) for item in inserted_candidates.all())
             known_count += len(pending_candidates) - len(new_candidate_ids)
 
+        active_status_count = await JobStatusRepository(
+            self._session
+        ).record_discovery_observations(
+            workspace_id=claim.workspace_id,
+            observations=listing_status_observations,
+            now=fetched_at,
+        )
         checkpoint_id = _stable_id(
             "checkpoint", claim.workspace_id, endpoint.endpoint_id
         )
@@ -1455,6 +1493,7 @@ class SourceDiscoveryRepository:
             "new_candidate_count": len(new_candidate_ids),
             "locator_updates": locator_updates,
             "boundary_observed": boundary_observed,
+            "active_status_count": active_status_count,
         }
         run_progress["_page_commits"] = page_commits
         run.stats_json = run_progress
@@ -1463,6 +1502,138 @@ class SourceDiscoveryRepository:
             new_candidate_ids=tuple(new_candidate_ids),
             locator_updates=locator_updates,
             boundary_observed=boundary_observed,
+            active_status_count=active_status_count,
+        )
+
+    async def _discovery_postings_by_source_key(
+        self,
+        *,
+        source_id: str,
+        source_job_keys: Sequence[str],
+    ) -> dict[str, str]:
+        if not source_job_keys:
+            return {}
+        rows = await self._session.execute(
+            select(
+                RawJobPosting.external_id,
+                RawJobPosting.raw_posting_id,
+            )
+            .join(
+                ImportTaskItem,
+                and_(
+                    ImportTaskItem.raw_posting_id == RawJobPosting.raw_posting_id,
+                    ImportTaskItem.workspace_id == RawJobPosting.workspace_id,
+                ),
+            )
+            .join(
+                ImportTask,
+                and_(
+                    ImportTask.task_id == ImportTaskItem.task_id,
+                    ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                ),
+            )
+            .where(
+                RawJobPosting.source_id == source_id,
+                RawJobPosting.external_id.in_(tuple(source_job_keys)),
+                ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+                ImportTaskItem.candidate_id.is_not(None),
+                ImportTaskItem.status == ImportItemStatus.SUCCEEDED.value,
+            )
+        )
+        return {
+            str(row.external_id): str(row.raw_posting_id)
+            for row in rows.all()
+        }
+
+    async def _record_missing_discovery_postings(
+        self,
+        *,
+        claim: CrawlRunClaim,
+        endpoint_ids: Sequence[str],
+        now: datetime,
+    ) -> int:
+        if not endpoint_ids:
+            return 0
+        observed_in_run = (
+            select(JobDiscoveryOccurrence.occurrence_id)
+            .where(
+                JobDiscoveryOccurrence.workspace_id
+                == JobSourceBinding.workspace_id,
+                JobDiscoveryOccurrence.binding_id == JobSourceBinding.binding_id,
+                JobDiscoveryOccurrence.crawl_run_id == claim.run_id,
+            )
+            .exists()
+        )
+        rows = await self._session.execute(
+            select(
+                JobSourceBinding,
+                RawJobPosting.raw_posting_id,
+                JobCandidate.endpoint_id,
+                DataSourceEndpoint.url.label("listing_url"),
+            )
+            .join(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.workspace_id == JobSourceBinding.workspace_id,
+                    RawJobPosting.source_id == JobSourceBinding.source_id,
+                    RawJobPosting.external_id == JobSourceBinding.source_job_key,
+                ),
+            )
+            .join(
+                ImportTaskItem,
+                and_(
+                    ImportTaskItem.workspace_id == RawJobPosting.workspace_id,
+                    ImportTaskItem.raw_posting_id == RawJobPosting.raw_posting_id,
+                    ImportTaskItem.status == ImportItemStatus.SUCCEEDED.value,
+                ),
+            )
+            .join(
+                ImportTask,
+                and_(
+                    ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                    ImportTask.task_id == ImportTaskItem.task_id,
+                    ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+                ),
+            )
+            .join(
+                JobCandidate,
+                and_(
+                    JobCandidate.workspace_id == ImportTaskItem.workspace_id,
+                    JobCandidate.candidate_id == ImportTaskItem.candidate_id,
+                ),
+            )
+            .join(
+                DataSourceEndpoint,
+                and_(
+                    DataSourceEndpoint.workspace_id == JobCandidate.workspace_id,
+                    DataSourceEndpoint.endpoint_id == JobCandidate.endpoint_id,
+                ),
+            )
+            .where(
+                JobSourceBinding.source_id == claim.source_id,
+                JobCandidate.endpoint_id.in_(tuple(endpoint_ids)),
+                ~observed_in_run,
+            )
+            .with_for_update(of=JobSourceBinding)
+        )
+        observations = [
+            DiscoveryListingObservation(
+                raw_posting_id=str(row.raw_posting_id),
+                source_id=claim.source_id,
+                source_job_key=row[0].source_job_key,
+                crawl_run_id=claim.run_id,
+                endpoint_id=str(row.endpoint_id),
+                observed_status="inactive",
+                observed_at=now,
+                listing_url=str(row.listing_url),
+                listing_scan_complete=True,
+            )
+            for row in rows.all()
+        ]
+        return await JobStatusRepository(self._session).record_discovery_observations(
+            workspace_id=claim.workspace_id,
+            observations=observations,
+            now=now,
         )
 
     async def complete_run(
@@ -1475,9 +1646,21 @@ class SourceDiscoveryRepository:
         run = await self._lock_active_run_claim(claim, now=now)
         if run is None:
             return False
+        completed_endpoint_ids = _fully_scanned_endpoint_ids(stats_json)
+        inactive_status_count = await self._record_missing_discovery_postings(
+            claim=claim,
+            endpoint_ids=completed_endpoint_ids,
+            now=now,
+        )
+        completed_stats = deepcopy(stats_json)
+        if isinstance(completed_stats.get("endpoints"), list):
+            completed_stats["listing_status"] = {
+                "fully_scanned_endpoint_ids": list(completed_endpoint_ids),
+                "inactive_observations": inactive_status_count,
+            }
         run.status = CrawlRunStatus.SUCCEEDED.value
         run.finished_at = now
-        run.stats_json = deepcopy(stats_json)
+        run.stats_json = completed_stats
         run.error_summary = None
         _clear_run_lease(run)
         source = await self.get_source(claim.source_id, for_update=True)
@@ -1715,6 +1898,7 @@ class SourceDiscoveryRepository:
             import_task_id=candidate.import_task_id,
             worker_id=worker_id,
             attempt_count=candidate.attempt_count,
+            listing_observed_at=candidate.first_discovered_at,
         )
 
     async def renew_candidate_claim(
@@ -2668,6 +2852,32 @@ def _page_commit_key(
         separators=(",", ":"),
     )
     return sha256(serialized.encode()).hexdigest()
+
+
+def _fully_scanned_endpoint_ids(stats_json: dict[str, Any]) -> tuple[str, ...]:
+    endpoint_stats = stats_json.get("endpoints")
+    if not isinstance(endpoint_stats, list):
+        return ()
+    endpoint_ids: list[str] = []
+    for stats in endpoint_stats:
+        if not isinstance(stats, dict):
+            continue
+        endpoint_id = _optional_str(stats.get("endpoint_id"))
+        if (
+            endpoint_id is None
+            or stats.get("status") != "succeeded"
+            or stats.get("listing_exhausted") is not True
+            or stats.get("repeated_page") is True
+            or stats.get("stopped_by_known_streak") is True
+            or _nonnegative_int(stats.get("invalid_items")) not in {0}
+        ):
+            continue
+        total_available = _nonnegative_int(stats.get("total_available"))
+        items = _nonnegative_int(stats.get("items"))
+        if total_available is not None and (items is None or items < total_available):
+            continue
+        endpoint_ids.append(endpoint_id)
+    return tuple(dict.fromkeys(endpoint_ids))
 
 
 def _clear_run_lease(run: CrawlRun) -> None:

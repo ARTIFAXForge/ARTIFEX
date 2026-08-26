@@ -376,14 +376,6 @@ export function DiscoveryRecordsPage() {
           </select>
         </label>
 
-        <label className="rw-control">
-          <span>数据源或执行说明</span>
-          <input
-            value={keywordInput}
-            onChange={(event) => setKeywordInput(event.target.value)}
-          />
-        </label>
-
         <div className="rw-inline-actions">
           {hasActiveFilters && (
             <button className="rw-button rw-button--quiet" type="button" onClick={clearFilters}>

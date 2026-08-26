@@ -35,6 +35,10 @@ from artifex.models.outbox import OutboxEventType
 from artifex.models.source_discovery import CandidateStatus, CrawlRunType
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
+from artifex.storage.postgres.job_status import (
+    DiscoveryListingObservation,
+    JobStatusRepository,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     CandidateClaim,
@@ -395,8 +399,10 @@ class SourceDiscoveryWorker:
         items = 0
         invalid_items = 0
         duplicate_items = 0
+        active_status_observations = 0
         total_available: int | None = None
         repeated_page = False
+        listing_exhausted = False
         maximum_pages = _maximum_pages(claim.run_type, profile)
         while state is not None and pages < maximum_pages:
             state_key = (state.url, state.page_no, state.cursor_token, state.offset)
@@ -497,12 +503,21 @@ class SourceDiscoveryWorker:
             )
             pages += 1
             items += len(observations)
+            active_status_observations += persistence.active_status_count
             boundary_observed = boundary_observed or persistence.boundary_observed
             if observations and persistence.known_count == len(observations):
                 known_page_streak += 1
             else:
                 known_page_streak = 0
-            if not observations or page.next_state is None:
+            if not observations:
+                listing_exhausted = (
+                    not page.items
+                    and page.total_items == 0
+                    and invalid_items == 0
+                )
+                break
+            if page.next_state is None:
+                listing_exhausted = True
                 break
             if (
                 claim.run_type == CrawlRunType.INCREMENTAL.value
@@ -519,7 +534,9 @@ class SourceDiscoveryWorker:
             "items": items,
             "invalid_items": invalid_items,
             "duplicate_items": duplicate_items,
+            "active_status_observations": active_status_observations,
             "repeated_page": repeated_page,
+            "listing_exhausted": listing_exhausted,
             "total_available": total_available,
             "page_size": profile.pagination.page_size,
             "pagination_type": profile.pagination.type,
@@ -622,7 +639,7 @@ class SourceDiscoveryWorker:
         async with self._session_factory() as session:
             set_workspace_scope(session, claim.workspace_id)
             try:
-                await ImportService(
+                raw_posting_id = await ImportService(
                     ImportTaskRepository(session),
                     session,
                     self._cleaner,
@@ -639,12 +656,31 @@ class SourceDiscoveryWorker:
                         published_at=claim.date_posted,
                     ),
                 )
+                now = datetime.now(UTC)
+                await JobStatusRepository(session).record_discovery_observations(
+                    workspace_id=claim.workspace_id,
+                    observations=(
+                        DiscoveryListingObservation(
+                            raw_posting_id=raw_posting_id,
+                            source_id=claim.source_id,
+                            source_job_key=claim.source_job_key,
+                            crawl_run_id=claim.crawl_run_id,
+                            endpoint_id=claim.endpoint_id,
+                            observed_status="active",
+                            observed_at=claim.listing_observed_at or now,
+                            listing_url=_optional_str(
+                                claim.discovery_context_json.get("listing_url")
+                            ),
+                        ),
+                    ),
+                    now=now,
+                )
                 queued = await SourceDiscoveryRepository(
                     session
                 ).queue_candidate_import(
                     claim,
                     import_task_id=claim.import_task_id,
-                    now=datetime.now(UTC),
+                    now=now,
                     check_after=self._import_check_after,
                 )
                 if not queued:

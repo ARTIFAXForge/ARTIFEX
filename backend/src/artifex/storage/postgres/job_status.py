@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from hashlib import sha256
+import json
+from typing import Literal, Sequence
 from uuid import uuid4
 
 from sqlalchemy import and_, or_, select, update
@@ -19,6 +22,10 @@ from artifex.models.job_comprehensive_quality import (
 from artifex.models.raw_job_posting import RawJobPosting
 
 
+DISCOVERY_LISTING_STATUS_POLICY_VERSION = "discovery-listing-status-v1"
+DISCOVERY_LISTING_MONITORED_REASON = "DISCOVERY_LISTING_MONITORED"
+
+
 @dataclass(frozen=True, slots=True)
 class JobTemporalContext:
     raw_posting_id: str
@@ -26,6 +33,19 @@ class JobTemporalContext:
     collected_at: datetime
     source_type: str
     latest_observation: JobStatusObservation | None
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveryListingObservation:
+    raw_posting_id: str
+    source_id: str
+    source_job_key: str
+    crawl_run_id: str
+    endpoint_id: str
+    observed_status: Literal["active", "inactive"]
+    observed_at: datetime
+    listing_url: str | None = None
+    listing_scan_complete: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +126,109 @@ class JobStatusRepository:
             ),
         )
 
+    async def record_discovery_observations(
+        self,
+        *,
+        workspace_id: str,
+        observations: Sequence[DiscoveryListingObservation],
+        now: datetime,
+    ) -> int:
+        if not observations:
+            return 0
+
+        values: list[dict[str, object]] = []
+        raw_posting_ids: set[str] = set()
+        for observation in observations:
+            if (
+                observation.observed_status == "inactive"
+                and not observation.listing_scan_complete
+            ):
+                raise ValueError("只有完整岗位列表扫描才能判定自动导入岗位不在招")
+            identity = "\x1f".join(
+                (
+                    workspace_id,
+                    observation.raw_posting_id,
+                    observation.crawl_run_id,
+                    observation.observed_status,
+                )
+            )
+            identity_digest = sha256(identity.encode()).hexdigest()
+            payload = {
+                "source_id": observation.source_id,
+                "source_job_key": observation.source_job_key[:1024],
+                "crawl_run_id": observation.crawl_run_id,
+                "endpoint_id": observation.endpoint_id,
+                "listing_url": (
+                    observation.listing_url[:2048]
+                    if observation.listing_url is not None
+                    else None
+                ),
+                "listing_presence": observation.observed_status == "active",
+                "listing_scan_complete": observation.listing_scan_complete,
+            }
+            evidence = json.dumps(
+                payload,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            values.append(
+                {
+                    "workspace_id": workspace_id,
+                    "observation_id": f"jobobs_{identity_digest[:24]}",
+                    "refresh_attempt_id": f"discovery_{identity_digest[:32]}",
+                    "raw_posting_id": observation.raw_posting_id,
+                    "observed_status": observation.observed_status,
+                    "observed_at": observation.observed_at,
+                    "evidence_type": "page_marker",
+                    "evidence_digest": sha256(evidence.encode()).hexdigest(),
+                    "evidence_payload": payload,
+                    "source_snapshot_ref": payload["listing_url"],
+                    "classification_policy_version": (
+                        DISCOVERY_LISTING_STATUS_POLICY_VERSION
+                    ),
+                    "confidence": Decimal(
+                        "1.0000"
+                        if observation.observed_status == "active"
+                        else "0.9500"
+                    ),
+                    "observation_origin": "realtime",
+                }
+            )
+            raw_posting_ids.add(observation.raw_posting_id)
+
+        result = await self._session.execute(
+            postgres_insert(JobStatusObservation)
+            .values(values)
+            .on_conflict_do_nothing(
+                constraint="uq_job_status_observations_refresh_attempt"
+            )
+            .returning(JobStatusObservation.observation_id)
+        )
+        inserted_count = len(result.scalars().all())
+        await self._session.execute(
+            update(JobStatusRefreshState)
+            .where(
+                JobStatusRefreshState.workspace_id == workspace_id,
+                JobStatusRefreshState.raw_posting_id.in_(raw_posting_ids),
+            )
+            .values(
+                refreshability="disabled",
+                normalized_source_url=None,
+                status="suspended",
+                next_refresh_at=None,
+                pending_status=None,
+                pending_status_count=0,
+                pending_status_first_seen_at=None,
+                locked_by=None,
+                locked_until=None,
+                refresh_attempt_id=None,
+                disabled_reason=DISCOVERY_LISTING_MONITORED_REASON,
+                updated_at=now,
+            )
+        )
+        return inserted_count
+
     async def upsert_refresh_state(
         self,
         *,
@@ -147,7 +270,13 @@ class JobStatusRepository:
             self._session.add(state)
             return state
 
-        if state.normalized_source_url == enrollment.normalized_source_url:
+        if (
+            state.normalized_source_url == enrollment.normalized_source_url
+            and (
+                enrollment.disabled_reason != DISCOVERY_LISTING_MONITORED_REASON
+                or state.disabled_reason == DISCOVERY_LISTING_MONITORED_REASON
+            )
+        ):
             return state
 
         state.refreshability = enrollment.refreshability
@@ -435,6 +564,9 @@ def observation_confidence(value: float | None) -> Decimal | None:
 
 
 __all__ = [
+    "DISCOVERY_LISTING_MONITORED_REASON",
+    "DISCOVERY_LISTING_STATUS_POLICY_VERSION",
+    "DiscoveryListingObservation",
     "JobStatusRepository",
     "JobTemporalContext",
     "StatusRefreshClaim",

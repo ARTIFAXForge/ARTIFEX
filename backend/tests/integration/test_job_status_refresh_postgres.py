@@ -35,6 +35,7 @@ from artifex.models.job_comprehensive_quality import (
     JobStatusRefreshState,
 )
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.models.source_discovery import CrawlProfile
 from artifex.storage.postgres import (
     create_postgres_engine,
     create_postgres_session_factory,
@@ -60,6 +61,7 @@ _TEST_TABLES = (
     Organization.__table__,
     Workspace.__table__,
     DataSource.__table__,
+    CrawlProfile.__table__,
     RawJobPosting.__table__,
     JobStatusObservation.__table__,
     JobStatusRefreshState.__table__,
@@ -442,7 +444,7 @@ def test_controlled_worker_e2e_updates_current_score_without_copying_snapshot() 
 
         def classify(self, **kwargs: object) -> JobStatusClassification:
             response = kwargs["response"]
-            body = response.body_bytes.decode("utf-8")  # type: ignore[union-attr]
+            body = response.content.decode("utf-8")  # type: ignore[union-attr]
             if "explicitly-closed" in body:
                 return JobStatusClassification(
                     observed_status="closed",

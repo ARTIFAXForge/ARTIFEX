@@ -401,19 +401,6 @@ function formatDateTime(value: string): string {
   })
 }
 
-function getDynamicAgentEventLabel(eventType: string, payload: JsonObject): string {
-  if (
-    eventType === 'run.progress'
-    || eventType === 'run.tool_called'
-    || eventType === 'run.tool_result'
-  ) {
-    const summary = readStringValue(payload.summary)
-    if (summary) return summary
-  }
-
-  return getAgentEventLabel(eventType)
-}
-
 function EventCard({
   event,
   compact = false,
@@ -422,7 +409,7 @@ function EventCard({
   compact?: boolean
 }) {
   const tone = getEventTone(event.event_type)
-  const title = getDynamicAgentEventLabel(event.event_type, event.payload)
+  const title = getAgentEventLabel(event.event_type, event.payload)
   const summary = getEventSummary(event)
   return (
     <article className={`agent-chat-event agent-chat-event--${tone}${compact ? ' agent-chat-event--compact' : ''}`}>
@@ -1386,7 +1373,7 @@ export function AgentTestPage({
       )
     : undefined
   const latestProgressSummary = latestProgressEvent
-    ? getDynamicAgentEventLabel(latestProgressEvent.event_type, latestProgressEvent.payload)
+    ? getAgentEventLabel(latestProgressEvent.event_type, latestProgressEvent.payload)
     : run?.status === 'queued'
       ? '任务已经进入队列，正在等待 Agent 开始处理'
       : 'Agent 已开始处理任务，正在等待第一条实时进度'

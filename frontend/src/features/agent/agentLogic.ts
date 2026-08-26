@@ -373,7 +373,18 @@ const eventLabels: Record<string, string> = {
  * the server may add types before the interface knows about them, and dropping
  * them would make the timeline silently incomplete.
  */
-export function getAgentEventLabel(eventType: string): string {
+export function getAgentEventLabel(
+  eventType: string,
+  payload?: Record<string, unknown> | null,
+): string {
+  if (
+    eventType === 'run.progress' ||
+    eventType === 'run.tool_called' ||
+    eventType === 'run.tool_result'
+  ) {
+    const summary = payload?.summary
+    if (typeof summary === 'string' && summary.trim()) return summary.trim()
+  }
   return eventLabels[eventType] ?? eventType
 }
 

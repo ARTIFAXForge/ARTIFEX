@@ -898,6 +898,7 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
     )
     repository.get_idempotency = AsyncMock(return_value=None)
     repository.get_current_revision = AsyncMock(return_value=current)
+    repository.get_latest_revision_no = AsyncMock(return_value=1)
     repository.add_revision = MagicMock()
     repository.add_idempotency = MagicMock()
     repository.upsert_graph_projection_state = AsyncMock()
@@ -955,3 +956,143 @@ def test_create_human_revision_persists_revision_projection_and_side_effects() -
     idempotency = repository.add_idempotency.call_args.args[0]
     assert idempotency.response["job_version_id"] == "jobv_2"
     assert repository.flush.await_count == 2
+
+
+def test_revision_allocation_uses_persisted_max_when_current_pointer_lags() -> None:
+    session = MagicMock()
+    repository = MagicMock()
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        normalized_name="python_engineer",
+        field="software_development",
+        level="senior",
+        status="published",
+        current_version=1,
+    )
+    repository.get_job_for_update = AsyncMock(return_value=job)
+    repository.get_current_job_version = AsyncMock(
+        return_value=JobVersion(
+            job_version_id="jobv_1",
+            job_id="job_1",
+            version=1,
+            job_name="旧岗位名称",
+            definition="旧定义",
+            confidence=0.8,
+            review_status="published",
+        )
+    )
+    current_payload = payload(title="旧岗位名称", skills=[])
+    current_payload["definition"]["evidence_ids"] = []  # type: ignore[index]
+    current = ExtractionRevision(
+        revision_id="exrev_3",
+        job_id="job_1",
+        resource_type="job",
+        resource_id="job_1",
+        revision_no=3,
+        source="ai",
+        payload=normalize_payload(current_payload),
+        payload_digest=payload_digest(current_payload),
+        schema_version=CURRENT_EXTRACTION_SCHEMA_VERSION,
+        normalizer_version="extraction-normalizer/1.0",
+        diff_version="extraction-diff/1.0",
+        diff_summary="AI 更新。",
+    )
+    repository.get_idempotency = AsyncMock(return_value=None)
+    repository.get_current_revision = AsyncMock(return_value=current)
+    repository.get_latest_revision_no = AsyncMock(return_value=4)
+    repository.add_revision = MagicMock()
+    repository.add_idempotency = MagicMock()
+    repository.upsert_graph_projection_state = AsyncMock()
+    repository.flush = AsyncMock()
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    service._apply_relational_projection = AsyncMock(return_value="jobv_4")
+    candidate = payload(title="新岗位名称", skills=[])
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+
+    result = asyncio.run(
+        service.create_human_revision(
+            job_id="job_1",
+            payload=candidate,
+            expected_revision_no=3,
+            idempotency_key="request-max-revision",
+            change_reason="人工修订",
+            actor_id="user_1",
+        )
+    )
+
+    revision = repository.add_revision.call_args.args[0]
+    assert result.changed is True
+    assert revision.revision_no == 5
+    assert revision.parent_revision_id == "exrev_3"
+    repository.get_latest_revision_no.assert_awaited_once_with("job_1")
+
+
+def test_revision_rolls_back_when_projection_validation_fails_after_flush() -> None:
+    session = MagicMock()
+    session.rollback = AsyncMock()
+    repository = MagicMock()
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        normalized_name="python_engineer",
+        field="software_development",
+        level="senior",
+        status="published",
+        current_version=1,
+    )
+    repository.get_job_for_update = AsyncMock(return_value=job)
+    repository.get_current_job_version = AsyncMock(return_value=None)
+    current_payload = payload(title="旧岗位名称", skills=[])
+    current_payload["definition"]["evidence_ids"] = []  # type: ignore[index]
+    current = ExtractionRevision(
+        revision_id="exrev_1",
+        job_id="job_1",
+        resource_type="job",
+        resource_id="job_1",
+        revision_no=1,
+        source="ai",
+        payload=normalize_payload(current_payload),
+        payload_digest=payload_digest(current_payload),
+        schema_version=CURRENT_EXTRACTION_SCHEMA_VERSION,
+        normalizer_version="extraction-normalizer/1.0",
+        diff_version="extraction-diff/1.0",
+        diff_summary="初始抽取。",
+    )
+    repository.get_idempotency = AsyncMock(return_value=None)
+    repository.get_current_revision = AsyncMock(return_value=current)
+    repository.get_latest_revision_no = AsyncMock(return_value=1)
+    repository.add_revision = MagicMock()
+    repository.upsert_graph_projection_state = AsyncMock()
+    repository.flush = AsyncMock()
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    service._apply_relational_projection = AsyncMock(
+        side_effect=ExtractionValidationError("技能已归档: skill_python")
+    )
+    candidate = payload(title="新岗位名称", skills=[])
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+
+    with pytest.raises(ExtractionValidationError, match="技能已归档"):
+        asyncio.run(
+            service.create_human_revision(
+                job_id="job_1",
+                payload=candidate,
+                expected_revision_no=1,
+                idempotency_key="request-validation-failure",
+                change_reason="人工修订",
+                actor_id="user_1",
+            )
+        )
+
+    session.rollback.assert_awaited_once_with()
+    repository.upsert_graph_projection_state.assert_not_awaited()

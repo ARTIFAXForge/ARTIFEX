@@ -1,43 +1,41 @@
 # JD 招聘状态定期刷新与时效评分设计
 
-> 文档状态：通用刷新基础设施与分类器已实施；真实来源准确率待验证
-> 适用范围：已有明确来源页面 URL 的 JD 状态刷新、状态证据留存和时效评分
+> 文档状态：人工页面刷新、自动招聘列表观察与分类器已实施；真实来源准确率待验证
+> 适用范围：按导入方式分流的 JD 状态观察、状态证据留存和时效评分
 > 关联 Rubric：`jd_comprehensive_rubric_v3.0`
-> 更新时间：2026-08-23
+> 更新时间：2026-08-26
 
 ## 1. 结论摘要
 
-本方案不依赖招聘网站官方 API，也不假设存在公开 JSON 接口。所有来源访问均已统一获得业务批准；系统对已经保存且通过公网安全校验的招聘页面 URL 周期性访问，先用确定性规则识别明确状态证据，仅对已确认岗位身份但规则无法判定的页面调用 Agent LLM 语义判定，并把通过原文回验的结果追加为不可变状态观察。
+本方案不依赖招聘网站官方 API，也不假设存在公开 JSON 接口。状态证据按 `import_tasks.origin` 分为两条链路：人工导入的岗位维持原有详情页面刷新与保守分类；自动发现导入的岗位以招聘列表是否再次出现为权威证据，不再重复抓取岗位详情页面。两类结论都追加到同一张 `job_status_observations`，并由既有评分组合器动态读取。
 
 最终链路如下：
 
 ~~~text
-JD 导入并保存来源 URL
-        ↓
-规范化 URL 并执行公网安全预检
-        ↓
-创建或更新状态刷新调度行
-        ↓
-StatusRefreshWorker 领取到期任务
-        ↓
-共享 WebSearchService 安全访问公开页面
-        ↓
-通用分类器输出 active / inactive / closed / unknown
-        ↓
-追加 job_status_observation
-        ↓
-查询时动态计算 market_freshness_score、temporal_score 和 jd_overall_score
+人工导入 origin=manual              自动发现导入 origin=discovery
+        ↓                                    ↓
+来源详情 URL 安全预检                  首次发现即追加 active
+        ↓                                    ↓
+StatusRefreshWorker 周期刷新           后续列表扫描按 source_job_key 匹配
+        ↓                                    ↓
+规则 / 有界 LLM 分类                  再次出现 → active
+        ↓                             完整扫描后缺失 → inactive
+        └────────────────┬───────────────────┘
+                         ↓
+             追加 job_status_observations
+                         ↓
+      查询时动态计算 temporal_score 和 jd_overall_score
 ~~~
 
 本方案的关键取舍是：
 
-1. 所有安全公网 URL 都可进入刷新队列，但分类器只接受明确、可审计的 HTTP、页面标记或可逐字回验的 LLM 页面证据；无法确认时返回 `unknown`。
-2. 网络失败和限流进入失败退避并保留旧观察；验证码和页面结构变化产出 `unknown`，任何一种都不能被解释为岗位关闭。
-3. 状态刷新不重新调用 JD 评分或抽取 LLM；只有规则返回 `unknown` 且岗位身份已匹配时，才复用 Agent LLM 做一次低 Token 状态判定。
-4. 周期刷新只追加状态证据，不每天复制一整条包含 LLM 原始输出的质量评测记录。
-5. `market_freshness_score` 和当前综合分在查询时由静态评分、状态观察、评分时点和版本化策略确定性组合。
-6. 服务端访问用户提供的 URL 前必须完成 SSRF 防护；这是上线阻断项。
-7. 没有来源 URL 的 JD 不可自动刷新，只能保持 `unknown` 或通过人工核验补充来源。
+1. 必须按真实导入任务的 `origin` 分流；`source_type`、是否存在来源绑定或是否带 URL 都不能代替导入方式，因为人工导入岗位也可能绑定自动爬取的数据源。
+2. 人工导入的安全公网 URL 仍进入页面刷新队列；分类器只接受明确、可审计的 HTTP、页面标记或可逐字回验的 LLM 页面证据，无法确认时返回 `unknown`。
+3. 自动导入岗位首次发现和后续列表再次发现均写入 `active`；只有同一所属 endpoint 成功完成全量覆盖且本轮确实未发现该岗位时，才写入 `inactive`。
+4. 增量提前停止、重复分页、页面截断、无效条目、请求失败或列表覆盖范围不完整时，保留旧状态，不能推断岗位关闭或停止招聘。
+5. 自动导入岗位不进入独立详情页刷新队列；既有刷新状态标记为 `disabled/suspended`，原因是 `DISCOVERY_LISTING_MONITORED`。
+6. 两条链路都只追加状态证据，不复制整条质量评测记录；`market_freshness_score` 和综合分仍在查询时确定性组合。
+7. 人工导入且没有来源 URL 时仍不可自动刷新；自动导入可以直接使用列表发现事实，不要求独立岗位详情 URL。
 
 ## 2. 背景与问题定义
 
@@ -61,7 +59,7 @@ temporal_score =
 - 没有可靠时间时，`temporal_score=null`；
 - 旧评测超过 `valid_until` 后可以投影为 `expired`，但不会自动获得新的状态证据。
 
-当前实现已经补齐登记、调度、抓取安全、明确证据分类、状态观察追加和查询重算闭环。所有安全公网来源都会自动进入刷新队列，不再经过来源类型匹配。真实页面 Gold 样本和准确率报告仍缺失，因此不能把“可访问”解释为“所有站点都能准确识别状态”。
+当前实现已经补齐人工页面刷新、自动列表发现观察、追加证据和查询重算闭环。人工岗位只按 URL 安全性决定是否进入页面刷新队列；自动岗位只根据真实招聘列表发现与完整扫描结果更新状态。真实页面 Gold 样本和准确率报告仍缺失，因此不能把“可访问”解释为“所有站点都能准确识别状态”。
 
 ## 3. 当前数据可行性证据
 
@@ -80,7 +78,7 @@ temporal_score =
 
 因此需要明确两个边界：
 
-1. 对新导入数据，只要业务希望获得持续时效评分，就必须保存准确的来源页面 URL；
+1. 对人工导入数据，希望获得持续状态观察时必须保存准确的来源页面 URL；自动发现导入则复用现有来源列表和岗位身份；
 2. 对历史无 URL 数据，只允许人工核验后回填来源，不能通过模糊搜索结果自动建立权威来源关系。
 
 没有 URL 的历史 JD 仍可作为高质量历史快照使用，其 `jd_snapshot_quality_score` 不受影响，但当前状态保持 `unknown`，时效分可以为 `null`。
@@ -89,7 +87,8 @@ temporal_score =
 
 ### 4.1 目标
 
-- 周期性确认带安全公网 URL 的岗位页面状态；
+- 周期性确认人工导入且带安全公网 URL 的岗位页面状态；
+- 以招聘列表重复发现和成功完整扫描确认自动导入岗位的在招状态；
 - 以追加事件保存每次状态证据和分类策略版本；
 - 失败时保留旧证据并明确过期，不误判关闭；
 - 让当前综合分更新保持确定性；状态刷新仅在规则无法判定时使用有界 Agent LLM；
@@ -125,9 +124,9 @@ temporal_score =
 
 ## 6. 核心设计原则
 
-### 6.1 来源 URL 是刷新前置条件
+### 6.1 人工导入的来源 URL 是详情页刷新前置条件
 
-`source_url` 为空时，刷新状态为 `unrefreshable`。系统不得自动猜测来源 URL。
+对 `origin=manual` 的岗位，`source_url` 为空时刷新状态为 `unrefreshable`。系统不得自动猜测来源 URL。`origin=discovery` 的岗位不依赖详情 URL，而是通过所属招聘列表、`source_job_key`、发现运行和 endpoint 保存真实状态观察。
 
 `source_url` 非空也不代表可立即刷新。系统还必须确认：
 
@@ -184,6 +183,21 @@ Worker 必须在短事务中领取任务并复制不可变 DTO，然后关闭事
 - 更新失败计数和下次重试时间；
 - 旧状态观察按照 SLA 自然变为 stale；
 - 当前综合分超过有效窗口后投影为 `expired` 或缺少当前依据。
+
+### 6.7 自动岗位以招聘列表发现事实为准
+
+自动导入由 `import_tasks.origin=discovery` 且存在对应 `candidate_id` 判定。首次候选导入时，以岗位实际首次发现时间追加 `active`；后续每次列表再次出现同一 `source_job_key`，追加本轮 `active` 观察。事件使用 `classification_policy_version=discovery-listing-status-v1`，证据保留 `source_id`、`source_job_key`、`crawl_run_id`、`endpoint_id`、招聘列表 URL、列表存在性和是否完成完整扫描。
+
+只有 endpoint 同时满足以下条件，才能对本轮没有再次出现的自动岗位追加 `inactive`：
+
+- 发现运行成功结束，所属 endpoint 状态为 `succeeded`；
+- 列表自然扫描到底，`listing_exhausted=true`；
+- 未因已知岗位连续命中而提前停止，且没有重复分页；
+- 不存在无效列表条目；
+- 来源返回总岗位数时，已扫描条目不少于该总数；
+- 当前发现运行的任一 endpoint 都没有再次观察到该岗位。
+
+不完整或失败的扫描不得改变缺失岗位状态；之后重新发现 `inactive` 岗位时，追加新的 `active` 事件。相同岗位、发现运行和状态使用确定性幂等键，页面重放不会重复写入。人工岗位即使存在同一来源绑定，也不参与列表状态判定。
 
 ## 7. 总体架构
 
@@ -262,17 +276,18 @@ disabled
 | `eligible` | 来源 URL 通过公网访问安全预检 |
 | `unrefreshable` | URL 缺失或不满足基本要求 |
 | `paused` | 因连续失败、限流或来源熔断而暂时停止 |
-| `disabled` | 业务、合规或安全策略明确禁止访问 |
+| `disabled` | 业务、合规或安全策略禁止详情访问，或自动岗位已由招聘列表监控 |
 
-所有来源均已获得业务访问批准，因此系统不再维护域名白名单或来源注册表。可刷新性只根据 URL 是否存在、是否通过公网安全预检以及运行失败状态计算，不要求导入方提交 `refresh_mode`。
+人工导入的详情页可刷新性只根据 URL 是否存在、是否通过公网安全预检以及运行失败状态计算，不要求导入方提交 `refresh_mode`。自动发现导入始终设置 `disabled/suspended` 与 `DISCOVERY_LISTING_MONITORED`，避免详情页刷新 Worker 覆盖列表发现事实。
 
 ### 8.2 新导入数据
 
-现有导入请求中的 `url` 可以继续保持可选，因为人工 JD 和历史数据集仍是合法输入。但是：
+现有导入请求中的 `url` 可以继续保持可选，因为人工 JD 和历史数据集仍是合法输入。按导入方式处理：
 
-- URL 为空：正常导入，状态刷新为 `unrefreshable`；
-- URL 非空且通过安全预检：导入成功后创建 `eligible` 刷新状态；
-- URL 安全校验失败：不得安排抓取，记录明确的安全原因。
+- `origin=manual` 且 URL 为空：正常导入，页面刷新为 `unrefreshable`；
+- `origin=manual` 且 URL 通过安全预检：导入成功后创建 `eligible` 页面刷新状态；
+- `origin=manual` 且 URL 安全校验失败：不得安排抓取，记录明确的安全原因；
+- `origin=discovery`：首次列表发现立即生成 `active` 观察，详情页面刷新状态为 `disabled/suspended`。
 
 ### 8.3 历史数据回填
 
@@ -596,8 +611,9 @@ workspace_id + raw_posting_id + extraction_id + rubric_version
 建议使用职责单一的 `StatusRefreshWorker`。它复用现有 Worker 基础设施和数据库 session factory，但不塞入 `ImportWorker`：
 
 - `ImportWorker` 负责一次性导入、清洗、抽取和初始评分；
-- `StatusRefreshWorker` 负责长期、周期性来源状态观察；
-- 两者共享状态规则和 Repository，不共享运行生命周期。
+- `StatusRefreshWorker` 负责人工导入岗位的长期、周期性详情页面观察；
+- `SourceDiscoveryWorker` 负责自动导入岗位的招聘列表再次发现和完整扫描缺失判定；
+- 三者共享状态规则和 Repository，不共享运行生命周期。
 
 ### 13.2 领取流程
 
@@ -777,7 +793,7 @@ market_freshness_score =
     round(100 × 2 ^ (-observation_age_days / source_half_life_days), 1)
 ~~~
 
-closed 或 inactive 的市场时效分为 0。没有可靠状态观察时，只允许使用 Rubric 中已经定义的发布时间或采集时间回退；缺少必要证据时为 `null`。
+closed 或 inactive 的市场时效分为 0。没有可靠状态观察时，只允许使用 Rubric 中已经定义的发布时间或采集时间回退；缺少必要证据时为 `null`。`temporal-policy-v2` 对发布时间估计使用 60 天半衰期和 80 分上限，对采集时间代理使用 21 天半衰期和 60 分上限；两种回退都不能赋予 `current_active_count_eligible` 资格。
 
 ### 15.2 查询时动态组合
 
@@ -1053,7 +1069,7 @@ status_refresh_active_observation_age_seconds
 
 约束：不引入浏览器；强规则优先，只有岗位身份已匹配的未决页面可调用有界 Agent LLM，且非 unknown 结论必须通过原文和置信度校验。
 
-当前进度：模型、迁移、Repository、共享 `WebSearchService` 抓取入口、`ExplicitPageStatusClassifier`、`AgentLLMPageStatusClassifier`、独立 `StatusRefreshWorker`、导入后登记、查询时动态组合、受控页面 fixture 和隔离 PostgreSQL 并发测试已完成。所有通过安全预检的公网 URL 均可进入刷新队列，不再需要来源注册。独立外网出口、来源级指标/熔断、LLM 状态 Gold 集和真实来源准确率试点尚未完成，因此仍不能把本地测试解释为任意真实来源的准确率证明。
+当前进度：模型、迁移、Repository、共享 `WebSearchService` 抓取入口、`ExplicitPageStatusClassifier`、`AgentLLMPageStatusClassifier`、人工岗位独立 `StatusRefreshWorker`、自动岗位列表发现状态、按导入来源分流、查询时动态组合、受控页面 fixture 和隔离 PostgreSQL 测试已完成。只有人工导入且通过安全预检的公网 URL 进入详情刷新队列；自动导入直接复用现有来源发现链路。独立外网出口、来源级指标/熔断、LLM 状态 Gold 集和真实来源准确率试点尚未完成，因此仍不能把本地测试解释为任意真实来源的准确率证明。
 
 ### Phase 2：来源扩展与浏览器兜底
 
@@ -1210,7 +1226,7 @@ status_refresh_active_observation_age_seconds
 - `job_quality_current_projections` 以及按当前综合分执行数据库级排序和筛选；
 - 真实来源试点报告。
 
-上述缺项不影响无来源 URL 的 JD 完成导入和静态评分；无 URL 或安全校验失败的记录只会被登记为不可刷新或禁用，不会被猜测为 active/closed，也不会补 0 分。
+上述缺项不影响无来源 URL 的 JD 完成导入和静态评分。人工导入且无 URL 或安全校验失败时，记录只会被登记为不可刷新或禁用，不会被猜测为 active/closed；自动导入则可以凭实际招聘列表发现确认 active，不依赖独立详情 URL。两种路径都不会给缺失维度补 0 分。
 
 ## 24. 实际代码落点
 
