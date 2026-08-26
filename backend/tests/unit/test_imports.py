@@ -188,6 +188,17 @@ def test_runtime_openapi_exposes_import_workload_limits() -> None:
     assert raw_properties["raw_jd"]["maxLength"] == 100_000
 
 
+def test_raw_job_posting_rejects_url_credentials() -> None:
+    with pytest.raises(ValidationError, match="cannot contain credentials"):
+        RawJobPostingInput.model_validate(
+            {
+                "external_id": "job_001",
+                "raw_jd": "Engineer\nBuild reliable services.",
+                "url": "https://user:secret@example.com/jobs/1",
+            }
+        )
+
+
 @pytest.mark.parametrize(
     "payload",
     [

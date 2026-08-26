@@ -247,6 +247,14 @@ class RawJobPostingInput(StrictRequestModel):
     url: AnyHttpUrl | None = None
     published_at: datetime | None = None
 
+    @model_validator(mode="after")
+    def reject_url_credentials(self) -> "RawJobPostingInput":
+        if self.url is not None and (
+            self.url.username is not None or self.url.password is not None
+        ):
+            raise ValueError("JD source URL cannot contain credentials")
+        return self
+
 
 class ImportJobPostingsRequest(StrictRequestModel):
     source_id: Annotated[
