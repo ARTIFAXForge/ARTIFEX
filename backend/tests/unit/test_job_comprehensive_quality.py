@@ -26,6 +26,7 @@ from artifex.evaluation.job_comprehensive_quality import (
 )
 from artifex.evaluation.job_quality import JobQualityEvaluationResult
 from artifex.storage.postgres.job_comprehensive_quality import (
+    EmbeddingProjectionResult,
     JobComprehensiveQualityRepository,
 )
 
@@ -670,3 +671,39 @@ def test_repository_writes_corpus_members_only_when_snapshot_is_new() -> None:
 
     assert session.scalar.await_count == 2
     session.execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("state_count", "expected_execute_count"),
+    [(0, 0), (3, 1), (501, 2)],
+)
+def test_repository_batches_embedding_projection_state_upserts(
+    state_count: int,
+    expected_execute_count: int,
+) -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+    repository = JobComprehensiveQualityRepository(session)
+    states = tuple(
+        EmbeddingProjectionResult(
+            raw_posting_id=f"raw_job_{index}",
+            projection_hash=f"hash_{index}",
+            projection_version="jd-content-projection-v1",
+            embedding_model="embedding-test",
+            embedding_dimension=3,
+            qdrant_collection="jd-content-test",
+            qdrant_point_id=f"point_{index}",
+            projection_status="indexed",
+            indexed_at=AS_OF,
+        )
+        for index in range(state_count)
+    )
+
+    asyncio.run(
+        repository.upsert_embedding_projection_states(
+            workspace_id="ws_default",
+            states=states,
+        )
+    )
+
+    assert session.execute.await_count == expected_execute_count

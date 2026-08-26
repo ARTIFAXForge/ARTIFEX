@@ -26,6 +26,9 @@ from artifex.models.job_comprehensive_quality import (
 from artifex.models.raw_job_posting import RawJobPosting
 
 
+_EMBEDDING_STATE_UPSERT_BATCH_SIZE = 500
+
+
 @dataclass(frozen=True, slots=True)
 class EmbeddingProjectionResult:
     raw_posting_id: str
@@ -240,6 +243,7 @@ class JobComprehensiveQualityRepository:
         workspace_id: str,
         states: tuple[EmbeddingProjectionResult, ...],
     ) -> None:
+        values_by_identity: dict[str, dict[str, Any]] = {}
         for state in states:
             state_identity = "\x1f".join(
                 (
@@ -250,7 +254,7 @@ class JobComprehensiveQualityRepository:
                     str(state.embedding_dimension),
                 )
             )
-            values: dict[str, Any] = {
+            values_by_identity[state_identity] = {
                 "workspace_id": workspace_id,
                 "projection_state_id": (
                     f"jdemb_{sha256(state_identity.encode()).hexdigest()[:24]}"
@@ -267,7 +271,12 @@ class JobComprehensiveQualityRepository:
                 "last_error_code": state.last_error_code,
                 "retry_count": 0,
             }
-            statement = postgres_insert(JobEmbeddingProjectionState).values(**values)
+        values = tuple(values_by_identity.values())
+        updated_at = datetime.now(UTC)
+        for offset in range(0, len(values), _EMBEDDING_STATE_UPSERT_BATCH_SIZE):
+            statement = postgres_insert(JobEmbeddingProjectionState).values(
+                values[offset : offset + _EMBEDDING_STATE_UPSERT_BATCH_SIZE]
+            )
             statement = statement.on_conflict_do_update(
                 constraint="uq_job_embedding_projection_states_projection",
                 set_={
@@ -277,7 +286,7 @@ class JobComprehensiveQualityRepository:
                     "projection_status": statement.excluded.projection_status,
                     "indexed_at": statement.excluded.indexed_at,
                     "last_error_code": statement.excluded.last_error_code,
-                    "updated_at": datetime.now(UTC),
+                    "updated_at": updated_at,
                 },
             )
             await self._session.execute(statement)
