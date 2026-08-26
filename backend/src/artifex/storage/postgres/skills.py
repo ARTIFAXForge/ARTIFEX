@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -391,8 +391,9 @@ class SkillRepository:
             relations_by_version[relation.job_version_id].append(relation)
 
         migrated_relation_count = 0
-        migrated_evidence_count = 0
         collapsed_relation_count = 0
+        evidence_moves: dict[str, list[str]] = defaultdict(list)
+        delete_relations: list[JobVersionSkill] = []
 
         for version_relations in relations_by_version.values():
             source_relations = [
@@ -421,20 +422,20 @@ class SkillRepository:
             keeper.weight = max(relation.weight for relation in candidates)
             keeper.confidence = max(relation.confidence for relation in candidates)
 
-            delete_relations = [
+            version_delete_relations = [
                 relation
                 for relation in source_relations
                 if relation.job_version_skill_id != keeper.job_version_skill_id
             ]
-            migrated_evidence_count += await self._move_evidences(
-                keeper_id=keeper.job_version_skill_id,
-                source_ids=[
-                    relation.job_version_skill_id for relation in delete_relations
-                ],
+            evidence_moves[keeper.job_version_skill_id].extend(
+                relation.job_version_skill_id for relation in version_delete_relations
             )
-            for relation in delete_relations:
-                await self._session.delete(relation)
-            collapsed_relation_count += len(delete_relations)
+            delete_relations.extend(version_delete_relations)
+            collapsed_relation_count += len(version_delete_relations)
+
+        migrated_evidence_count = await self._move_evidences_batch(evidence_moves)
+        for relation in delete_relations:
+            await self._session.delete(relation)
 
         await self._session.flush()
         return (
@@ -449,13 +450,25 @@ class SkillRepository:
         keeper_id: str,
         source_ids: list[str],
     ) -> int:
-        if not source_ids:
+        return await self._move_evidences_batch({keeper_id: source_ids})
+
+    async def _move_evidences_batch(
+        self,
+        moves: Mapping[str, Sequence[str]],
+    ) -> int:
+        source_to_keeper = {
+            source_id: keeper_id
+            for keeper_id, source_ids in moves.items()
+            for source_id in source_ids
+        }
+        if not source_to_keeper:
             return 0
-        evidence_ids = (
-            await self._session.scalars(
-                select(JobSkillEvidence.evidence_id).where(
-                    JobSkillEvidence.job_version_skill_id.in_(source_ids)
-                )
+        evidence_rows = (
+            await self._session.execute(
+                select(
+                    JobSkillEvidence.job_version_skill_id,
+                    JobSkillEvidence.evidence_id,
+                ).where(JobSkillEvidence.job_version_skill_id.in_(source_to_keeper))
             )
         ).all()
         workspace_id = get_workspace_scope(self._session)
@@ -465,7 +478,12 @@ class SkillRepository:
                 "evidence_id": evidence_id,
                 "workspace_id": workspace_id,
             }
-            for evidence_id in sorted(set(evidence_ids))
+            for keeper_id, evidence_id in sorted(
+                {
+                    (source_to_keeper[str(source_id)], str(evidence_id))
+                    for source_id, evidence_id in evidence_rows
+                }
+            )
         )
         migrated = 0
         for offset in range(0, len(values), _EVIDENCE_MOVE_BATCH_SIZE):

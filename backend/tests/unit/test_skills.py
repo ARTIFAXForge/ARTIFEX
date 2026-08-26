@@ -16,6 +16,7 @@ from artifex.api.schemas.skill import MergeSkillsRequest
 from artifex.identity.types import Principal
 from artifex.main import create_app
 from artifex.models.enums import ReviewStatus
+from artifex.models.job import JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
@@ -503,7 +504,11 @@ def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
 
 def test_repository_batches_evidence_moves_during_skill_merge() -> None:
     evidence_result = MagicMock()
-    evidence_result.all.return_value = ["ev_001", "ev_002", "ev_001"]
+    evidence_result.all.return_value = [
+        ("jobvs_source_1", "ev_001"),
+        ("jobvs_source_1", "ev_002"),
+        ("jobvs_source_2", "ev_001"),
+    ]
     insert_result = MagicMock()
     insert_result.all.return_value = [
         ("jobvs_keeper", "ev_001"),
@@ -511,8 +516,7 @@ def test_repository_batches_evidence_moves_during_skill_merge() -> None:
     ]
     session = MagicMock()
     session.info = {}
-    session.scalars = AsyncMock(return_value=evidence_result)
-    session.execute = AsyncMock(return_value=insert_result)
+    session.execute = AsyncMock(side_effect=[evidence_result, insert_result])
     set_workspace_scope(session, "ws_default")
 
     migrated = asyncio.run(
@@ -523,17 +527,19 @@ def test_repository_batches_evidence_moves_during_skill_merge() -> None:
     )
 
     assert migrated == 2
-    assert session.execute.await_count == 1
+    assert session.execute.await_count == 2
 
 
 def test_repository_chunks_large_evidence_moves() -> None:
     evidence_result = MagicMock()
-    evidence_result.all.return_value = [f"ev_{index:04d}" for index in range(501)]
+    evidence_result.all.return_value = [
+        ("jobvs_source", f"ev_{index:04d}") for index in range(501)
+    ]
     session = MagicMock()
     session.info = {}
-    session.scalars = AsyncMock(return_value=evidence_result)
     session.execute = AsyncMock(
         side_effect=[
+            evidence_result,
             MagicMock(all=MagicMock(return_value=[object()] * 500)),
             MagicMock(all=MagicMock(return_value=[object()])),
         ]
@@ -548,7 +554,68 @@ def test_repository_chunks_large_evidence_moves() -> None:
     )
 
     assert migrated == 501
+    assert session.execute.await_count == 3
+
+
+def test_repository_moves_evidence_for_many_versions_with_one_read() -> None:
+    relations = []
+    evidence_rows = []
+    for index in range(20):
+        version_id = f"jobv_{index:02d}"
+        target_relation_id = f"jobvs_target_{index:02d}"
+        source_relation_id = f"jobvs_source_{index:02d}"
+        relations.extend(
+            [
+                JobVersionSkill(
+                    job_version_skill_id=target_relation_id,
+                    job_version_id=version_id,
+                    skill_id="skill_target",
+                    requirement_type="preferred",
+                    weight=0.5,
+                    confidence=0.6,
+                ),
+                JobVersionSkill(
+                    job_version_skill_id=source_relation_id,
+                    job_version_id=version_id,
+                    skill_id="skill_source",
+                    requirement_type="required",
+                    weight=0.8,
+                    confidence=0.9,
+                ),
+            ]
+        )
+        evidence_rows.append((source_relation_id, f"ev_{index:02d}"))
+
+    relation_result = MagicMock()
+    relation_result.unique.return_value.all.return_value = relations
+    evidence_result = MagicMock()
+    evidence_result.all.return_value = evidence_rows
+    session = MagicMock()
+    session.info = {}
+    session.scalars = AsyncMock(return_value=relation_result)
+    session.execute = AsyncMock(
+        side_effect=[
+            evidence_result,
+            MagicMock(all=MagicMock(return_value=[object()] * len(evidence_rows))),
+        ]
+    )
+    session.delete = AsyncMock()
+    session.flush = AsyncMock()
+    set_workspace_scope(session, "ws_default")
+
+    migrated, evidence_count, collapsed = asyncio.run(
+        SkillRepository(session)._merge_relations(
+            target_skill_id="skill_target",
+            merged_skill_ids=["skill_source"],
+        )
+    )
+
+    assert migrated == 0
+    assert evidence_count == 20
+    assert collapsed == 20
+    assert session.scalars.await_count == 1
     assert session.execute.await_count == 2
+    assert session.delete.await_count == 20
 
 
 def _request_with_principal() -> MagicMock:
