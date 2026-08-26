@@ -299,6 +299,44 @@ def test_worker_recovers_failed_scoring_before_processing_pending_events() -> No
     worker.run_once.assert_awaited_once_with()
 
 
+def test_worker_cancels_scoring_after_lease_ownership_is_lost() -> None:
+    async def exercise() -> None:
+        event = _scoring_event()
+        claim = _claim(event)
+        session = _session()
+        repository = MagicMock()
+        repository.renew_claim = AsyncMock(return_value=False)
+        repository.release_claim = AsyncMock(return_value=False)
+        worker = _worker(session, repository=repository)
+        worker._lease_renew_interval = 0.01
+        worker._claim_next_event = AsyncMock(return_value=claim)
+        worker._mark_processed = AsyncMock(return_value=False)
+        worker._record_failure = AsyncMock()
+        scoring_started = asyncio.Event()
+        scoring_cancelled = asyncio.Event()
+
+        async def block_scoring(_claim: OutboxEventClaim) -> None:
+            scoring_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                scoring_cancelled.set()
+                raise
+
+        worker._process_event = block_scoring  # type: ignore[method-assign]
+
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(scoring_started.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert scoring_cancelled.is_set()
+        worker._mark_processed.assert_not_awaited()
+        worker._record_failure.assert_not_awaited()
+        repository.release_claim.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
 def test_explicitly_empty_skill_list_does_not_reuse_base_skills() -> None:
     outcome = _revision_extraction_outcome(
         _payload(skills=[]),
@@ -397,6 +435,9 @@ def test_persist_score_flushes_extraction_run_before_evidence(
         prompt_version="quality-prompt/1",
         evaluator_version="quality-evaluator/1",
     )
+    active_claim = _claim(_scoring_event())
+    outbox_repository = MagicMock()
+    outbox_repository.lock_active_claim = AsyncMock(return_value=object())
     worker = JobQualityScoringWorker(
         lambda: session,  # type: ignore[arg-type,return-value]
         quality_evaluator,  # type: ignore[arg-type]
@@ -408,6 +449,7 @@ def test_persist_score_flushes_extraction_run_before_evidence(
             job_quality_lexical_threshold=0.8,
             llm_concurrency=1,
         ),  # type: ignore[arg-type]
+        outbox_repository_factory=lambda _session: outbox_repository,
         worker_id="job-quality-test",
     )
     monkeypatch.setattr(
@@ -445,6 +487,7 @@ def test_persist_score_flushes_extraction_run_before_evidence(
 
     asyncio.run(
         worker._persist_score(
+            claim=active_claim,
             workspace_id="ws_001",
             job_version_id="jobv_001",
             revision_id="rev_001",
@@ -461,3 +504,33 @@ def test_persist_score_flushes_extraction_run_before_evidence(
         if isinstance(event, tuple) and event[0] == "add_all"
     )
     assert events[-1] == "commit"
+
+
+def test_persist_score_rejects_stale_claim_before_quality_writes() -> None:
+    session = _session()
+    repository = MagicMock()
+    repository.lock_active_claim = AsyncMock(return_value=None)
+    worker = _worker(session, repository=repository)
+    worker._quality_evaluator = SimpleNamespace(
+        model_name="quality-model",
+        prompt_version="quality-prompt/1",
+        evaluator_version="quality-evaluator/1",
+    )
+
+    persisted = asyncio.run(
+        worker._persist_score(
+            claim=_claim(_scoring_event()),
+            workspace_id="ws_001",
+            job_version_id="jobv_001",
+            revision_id="rev_001",
+            source=SimpleNamespace(raw_posting_id="raw_job_001"),  # type: ignore[arg-type]
+            extraction=SimpleNamespace(),  # type: ignore[arg-type]
+            static_quality=SimpleNamespace(),  # type: ignore[arg-type]
+            comprehensive=SimpleNamespace(),  # type: ignore[arg-type]
+        )
+    )
+
+    assert persisted is False
+    repository.lock_active_claim.assert_awaited_once()
+    session.rollback.assert_awaited_once_with()
+    session.commit.assert_not_awaited()

@@ -328,18 +328,38 @@ class JobQualityScoringWorker:
         if claim is None:
             return False
 
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_event_lease(claim),
+            self._maintain_event_lease(claim, lease_lost),
             name=f"artifex-job-quality-lease-{claim.event_id}",
         )
+        processing = asyncio.create_task(
+            self._process_event(claim),
+            name=f"artifex-job-quality-work-{claim.event_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            await self._process_event(claim)
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_tasks(processing, heartbeat, lost_waiter)
+                logger.warning(
+                    "Job quality scoring cancelled after lease ownership changed: "
+                    "event_id={}, worker_id={}, attempt_count={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return True
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._record_failure(claim, error)
             logger.warning(
                 "Job quality scoring event failed: event_id={}, retry_count={}, "
@@ -350,7 +370,7 @@ class JobQualityScoringWorker:
                 error,
             )
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(heartbeat, lost_waiter)
             processed = await self._mark_processed(claim)
             if not processed:
                 logger.warning(
@@ -408,7 +428,8 @@ class JobQualityScoringWorker:
 
         async with self._llm_semaphore:
             for source in sources:
-                await self._score_source(
+                persisted = await self._score_source(
+                    claim=event,
                     workspace_id=event.workspace_id,
                     job_id=job_id,
                     job_version_id=job_version_id,
@@ -416,6 +437,15 @@ class JobQualityScoringWorker:
                     revision_payload=revision_payload,
                     source=source,
                 )
+                if not persisted:
+                    logger.warning(
+                        "Job quality scoring write skipped after lease ownership "
+                        "changed: event_id={}, worker_id={}, attempt_count={}",
+                        event.event_id,
+                        self._worker_id,
+                        event.attempt_count,
+                    )
+                    return
 
     async def _load_event_snapshot(
         self,
@@ -532,13 +562,14 @@ class JobQualityScoringWorker:
     async def _score_source(
         self,
         *,
+        claim: OutboxEventClaim,
         workspace_id: str,
         job_id: str,
         job_version_id: str,
         revision_id: str,
         revision_payload: Mapping[str, Any],
         source: _SourceSnapshot,
-    ) -> None:
+    ) -> bool:
         extraction = _revision_extraction_outcome(
             revision_payload,
             source=source,
@@ -551,7 +582,7 @@ class JobQualityScoringWorker:
                 job_version_id,
                 source.raw_posting_id,
             )
-            return
+            return True
 
         context = JobQualityEvaluationContext(
             jd_id=job_id,
@@ -594,7 +625,8 @@ class JobQualityScoringWorker:
             source=source,
             static_quality=static_quality,
         )
-        await self._persist_score(
+        return await self._persist_score(
+            claim=claim,
             workspace_id=workspace_id,
             job_version_id=job_version_id,
             revision_id=revision_id,
@@ -718,6 +750,7 @@ class JobQualityScoringWorker:
     async def _persist_score(
         self,
         *,
+        claim: OutboxEventClaim,
         workspace_id: str,
         job_version_id: str,
         revision_id: str,
@@ -725,7 +758,7 @@ class JobQualityScoringWorker:
         extraction: JobExtractionOutcome,
         static_quality: JobQualityEvaluationOutcome,
         comprehensive: _ComprehensiveQualityOutcome,
-    ) -> None:
+    ) -> bool:
         extraction_id = _stable_id(
             "ext",
             "job-version-score",
@@ -742,6 +775,16 @@ class JobQualityScoringWorker:
         )
         async with self._session_factory() as session:
             set_workspace_scope(session, workspace_id)
+            outbox_repository = self._outbox_repository_factory(session)
+            active_event = await outbox_repository.lock_active_claim(
+                event_id=claim.event_id,
+                worker_id=self._worker_id,
+                attempt_count=claim.attempt_count,
+                now=datetime.now(UTC),
+            )
+            if active_event is None:
+                await session.rollback()
+                return False
             quality_repository = JobQualityEvaluationRepository(session)
             existing_run = await session.scalar(
                 select(ExtractionRun).where(
@@ -759,7 +802,7 @@ class JobQualityScoringWorker:
             )
             if existing_quality is not None:
                 await session.rollback()
-                return
+                return True
 
             if existing_run is None:
                 session.add(
@@ -844,6 +887,7 @@ class JobQualityScoringWorker:
                 )
             )
             await session.commit()
+            return True
 
     async def _persist_quality_evidence(
         self,
@@ -961,7 +1005,11 @@ class JobQualityScoringWorker:
                 await session.rollback()
                 raise
 
-    async def _maintain_event_lease(self, claim: OutboxEventClaim) -> None:
+    async def _maintain_event_lease(
+        self,
+        claim: OutboxEventClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             try:
@@ -969,7 +1017,7 @@ class JobQualityScoringWorker:
                     set_workspace_scope(session, claim.workspace_id)
                     repository = self._outbox_repository_factory(session)
                     now = datetime.now(UTC)
-                    await repository.renew_claim(
+                    renewed = await repository.renew_claim(
                         event_id=claim.event_id,
                         worker_id=self._worker_id,
                         attempt_count=claim.attempt_count,
@@ -984,11 +1032,31 @@ class JobQualityScoringWorker:
                     "Job quality scoring lease renewal failed: event_id={}",
                     claim.event_id,
                 )
+                continue
+            if not renewed:
+                lease_lost.set()
+                logger.warning(
+                    "Job quality scoring lease ownership lost: event_id={}, "
+                    "worker_id={}, attempt_count={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return
 
     @staticmethod
     async def _shield_cleanup(cleanup: Any) -> None:
         with suppress(TimeoutError):
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 def _exception_chain(error: BaseException) -> tuple[BaseException, ...]:
