@@ -40,6 +40,7 @@ from artifex.api.schemas.evolution import (
 )
 from artifex.evolution.errors import (
     JobEvolutionApprovalConflictError,
+    JobEvolutionAnalysisConflictError,
     JobEvolutionJobNotFoundError,
     JobEvolutionNotReadyError,
     JobEvolutionRunNotFoundError,
@@ -290,6 +291,11 @@ async def analyze_job_evolution(
                 "岗位演化数据尚未达到分析条件",
                 [{"readiness": error.readiness.to_dict()}],
             ),
+        )
+    except JobEvolutionAnalysisConflictError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("EVOLUTION_INPUT_CHANGED", str(error)),
         )
     except JobEvolutionSemanticReviewUnavailableError as error:
         return JSONResponse(

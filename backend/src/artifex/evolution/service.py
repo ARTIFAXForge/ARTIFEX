@@ -21,7 +21,10 @@ from artifex.evolution.capability_schema import (
     ExtractionCohort,
     ProfileItemCandidate,
 )
-from artifex.evolution.errors import JobEvolutionSemanticReviewUnavailableError
+from artifex.evolution.errors import (
+    JobEvolutionAnalysisConflictError,
+    JobEvolutionSemanticReviewUnavailableError,
+)
 from artifex.evolution.hybrid_engine import combine_ecosystem_with_jd_analysis
 from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
 from artifex.extraction import NORMALIZER_VERSION, PROMPT_VERSION, SCHEMA_VERSION
@@ -93,6 +96,15 @@ class JobEvolutionService:
         if source is None:
             return None
 
+        topic_signals = (
+            await self._ecosystem_repository.load_latest_signals()
+            if self._ecosystem_repository is not None
+            else ()
+        )
+        # Everything above is copied into immutable DTOs. Release the read
+        # transaction before CPU-heavy analysis and any provider wait.
+        await self._session.rollback()
+
         config = replace(
             CapabilityEvolutionConfig(),
             minimum_skill_confidence=min_confidence,
@@ -111,7 +123,6 @@ class JobEvolutionService:
             preferred_cohort=preferred_cohort,
         )
         if self._ecosystem_repository is not None:
-            topic_signals = await self._ecosystem_repository.load_latest_signals()
             analysis = combine_ecosystem_with_jd_analysis(
                 analysis,
                 topic_signals=topic_signals,
@@ -139,6 +150,7 @@ class JobEvolutionService:
                     review = await self._ecosystem_reviewer.review(
                         analysis,
                         repository=self._ecosystem_repository,
+                        release_before_model=self._session.rollback,
                     )
                 except asyncio.CancelledError:
                     raise
@@ -153,6 +165,13 @@ class JobEvolutionService:
                     ) from error
                 else:
                     analysis = review.analysis
+        if not await self._repository.lock_job_for_analysis(
+            job_id=source.job_id,
+            expected_version=source.base_job_version,
+        ):
+            raise JobEvolutionAnalysisConflictError(
+                "分析期间岗位版本已变化，请基于最新版本重试"
+            )
         existing = await self._repository.get_run_for_analysis(
             source_ids=source_ids,
             base_job_version=source.base_job_version,

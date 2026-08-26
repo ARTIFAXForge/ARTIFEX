@@ -25,6 +25,7 @@ from artifex.api.schemas.evolution import (
 )
 from artifex.evolution.errors import (
     JobEvolutionApprovalConflictError,
+    JobEvolutionAnalysisConflictError,
     JobEvolutionNotReadyError,
     JobEvolutionRunNotFoundError,
     JobEvolutionSemanticReviewUnavailableError,
@@ -83,6 +84,19 @@ def test_analyze_endpoint_returns_diagnostic_409_when_data_not_ready() -> None:
     readiness = payload["error"]["details"][0]["readiness"]
     assert readiness["published_at_coverage"] == 0
     assert readiness["missing_published_at_count"] == 1
+
+
+def test_analyze_endpoint_returns_409_when_input_changes_during_analysis() -> None:
+    service = MagicMock(spec=JobEvolutionService)
+    service.analyze = AsyncMock(
+        side_effect=JobEvolutionAnalysisConflictError("岗位版本已变化")
+    )
+
+    response = asyncio.run(analyze_job_evolution("job_1", _analyze_body(), service))
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+    assert json.loads(response.body)["error"]["code"] == "EVOLUTION_INPUT_CHANGED"
 
 
 def test_latest_endpoint_returns_404_instead_of_fabricated_empty_result() -> None:

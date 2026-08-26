@@ -175,6 +175,9 @@ class EmergingRoleService:
         listings = await self._repository.list_listings()
         # 动态能力信号：语料级技能需求趋势（可选；无时间数据时为 None，动态中性）
         skill_trends = await self._repository.list_skill_demand_trends()
+        # Repository 返回的均为不可变 DTO；在 O(n^2) 计算前结束只读事务，
+        # 避免 CPU 阶段长期占用 PostgreSQL 连接和 MVCC 快照。
+        await self._session.rollback()
         # 聚类为 O(n^2) CPU 密集计算（含 n^2/2 对的相似度与标题编辑距离），
         # 放线程池执行避免阻塞事件循环（千级 listing 时可达数十秒）
         result = await asyncio.to_thread(

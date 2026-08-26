@@ -6,6 +6,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from artifex.identity.types import WorkspaceContext
 from artifex.matching.service import (
     GetMatchDetailQuery,
@@ -264,16 +266,20 @@ class RecommendationService:
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
         planning_engine: CareerGrowthPlanningEngine | None = None,
+        session: AsyncSession | None = None,
     ) -> None:
         self._matching_repository = matching_repository
         self._matching_service = matching_service
         self._planning_engine = planning_engine or CareerGrowthPlanningEngine()
+        self._session = session
 
     async def create_recommendations(
         self, command: CreateRecommendationCommand
     ) -> RecommendationResult:
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
+        if self._session is not None:
+            await self._session.rollback()
         generated = await self._planning_engine.create_recommendation(
             match, max_items=command.max_items
         )
@@ -483,6 +489,8 @@ class RecommendationService:
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
         weekly_hours = command.weekly_hours or 10
+        if self._session is not None:
+            await self._session.rollback()
         generated = await self._planning_engine.create_learning_plan(
             match,
             time_budget_weeks=command.time_budget_weeks,

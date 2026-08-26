@@ -264,15 +264,15 @@ def test_skill_coverage_uses_jd_weights_and_never_reports_skill_as_both_states()
     skills = [
         SimpleNamespace(
             skill_id="skill_cpp",
-            skill=SimpleNamespace(name="C++"),
+            skill_name="C++",
             weight=Decimal("0.9"),
-            evidences=[],
+            evidence_ids=(),
         ),
         SimpleNamespace(
             skill_id="skill_arm",
-            skill=SimpleNamespace(name="ARM"),
+            skill_name="ARM",
             weight=Decimal("0.1"),
-            evidences=[],
+            evidence_ids=(),
         ),
     ]
     service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
@@ -296,21 +296,21 @@ def test_missing_skills_are_sorted_by_job_importance() -> None:
     skills = [
         SimpleNamespace(
             skill_id="skill_docs",
-            skill=SimpleNamespace(name="文档归档"),
+            skill_name="文档归档",
             weight=Decimal("0.3"),
-            evidences=[],
+            evidence_ids=(),
         ),
         SimpleNamespace(
             skill_id="skill_embedded",
-            skill=SimpleNamespace(name="嵌入式软件开发"),
+            skill_name="嵌入式软件开发",
             weight=Decimal("1.0"),
-            evidences=[],
+            evidence_ids=(),
         ),
         SimpleNamespace(
             skill_id="skill_driver",
-            skill=SimpleNamespace(name="外设驱动设计"),
+            skill_name="外设驱动设计",
             weight=Decimal("0.8"),
-            evidences=[],
+            evidence_ids=(),
         ),
     ]
 
@@ -340,9 +340,9 @@ def test_transferable_skill_counts_less_than_direct_job_experience() -> None:
     )
     skill = SimpleNamespace(
         skill_id="skill_automotive_protocol",
-        skill=SimpleNamespace(name="汽车通信协议"),
+        skill_name="汽车通信协议",
         weight=Decimal("1.0"),
-        evidences=[],
+        evidence_ids=(),
     )
     service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
 
@@ -881,7 +881,8 @@ def test_create_match_commits_actionable_failed_record_before_reraising(
     failed_record = match_repo.add_match_result.call_args.args[0]
     assert failed_record.status == MatchStatus.FAILED.value
     assert failed_record.error_message == expected_message
-    assert match_repo.flush.await_count == 2
+    assert match_repo.flush.await_count == 1
+    session.rollback.assert_awaited_once_with()
     session.commit.assert_awaited_once_with()
 
 

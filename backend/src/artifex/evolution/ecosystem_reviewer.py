@@ -9,6 +9,7 @@ them; it cannot promote an observation-only candidate or invent evidence.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from time import perf_counter
@@ -111,6 +112,7 @@ class EcosystemImpactReviewer:
         analysis: CapabilityProfileAnalysis,
         *,
         repository: EcosystemTrendRepository,
+        release_before_model: Callable[[], Awaitable[None]] | None = None,
     ) -> EcosystemImpactReviewResult:
         candidates = tuple(
             item
@@ -220,6 +222,8 @@ class EcosystemImpactReviewer:
                 metrics=EcosystemImpactReviewMetrics(cache_hits=1),
             )
 
+        if release_before_model is not None:
+            await release_before_model()
         started_at = perf_counter()
 
         def validate(

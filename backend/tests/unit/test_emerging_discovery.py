@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import artifex.discovery.cluster as cluster_module
+import artifex.discovery.service as discovery_service_module
 from artifex.discovery.cluster import (
     cluster_listings,
     cluster_similarity,
@@ -21,6 +26,7 @@ from artifex.discovery.novelty import (
 )
 from artifex.discovery.pipeline import run_discovery
 from artifex.discovery.schema import JobListing, ListingSkill
+from artifex.discovery.service import EmergingRoleService
 
 FIELD = "IT"
 
@@ -466,3 +472,31 @@ def test_mature_sized_cluster_is_capped_by_max_cluster_members() -> None:
         m.job_id for c in result.candidates for m in c.members
     }
     assert member_ids == set()
+
+
+def test_service_releases_read_transaction_before_pairwise_analysis(
+    monkeypatch,
+) -> None:
+    session = SimpleNamespace(
+        info={"artifex_workspace_id": "ws_1"},
+        rollback=AsyncMock(),
+    )
+    repository = SimpleNamespace(
+        list_listings=AsyncMock(return_value=_fixture()),
+        list_skill_demand_trends=AsyncMock(return_value=None),
+        add_run=AsyncMock(),
+        flush=AsyncMock(),
+    )
+    result = run_discovery(_fixture())
+
+    def guarded_discovery(*args, **kwargs):
+        assert session.rollback.await_count == 1
+        return result
+
+    monkeypatch.setattr(discovery_service_module, "run_discovery", guarded_discovery)
+
+    analyzed = asyncio.run(EmergingRoleService(repository, session).analyze())
+
+    assert analyzed.discovery_run_id
+    session.rollback.assert_awaited_once_with()
+    repository.add_run.assert_awaited_once()

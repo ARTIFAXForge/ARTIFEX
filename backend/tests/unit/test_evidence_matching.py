@@ -712,7 +712,7 @@ def test_project_and_scenario_scores_are_separate_observed_dimensions() -> None:
         MagicMock(spec=MatchingRepository),
         MagicMock(spec=JobRepository),
         MagicMock(spec=ResumeRepository),
-        MagicMock(),
+        SimpleNamespace(rollback=AsyncMock()),
     )
 
     result = asyncio.run(

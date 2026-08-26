@@ -113,11 +113,8 @@ class RoleCapabilityRepository:
         current_end: datetime,
         source_ids: Iterable[str] | None,
     ) -> CapabilityAnalysisInput | None:
-        # Serialize identical analyses for one role.  The unique input digest
-        # remains the database backstop, while this aggregate lock lets an
-        # idempotent replay observe the first run instead of surfacing a 500.
         job = await self._session.scalar(
-            select(Job).where(Job.job_id == job_id).with_for_update()
+            select(Job).where(Job.job_id == job_id)
         )
         if job is None:
             return None
@@ -214,6 +211,19 @@ class RoleCapabilityRepository:
             policies=policies,
             previous_items=previous_items,
         )
+
+    async def lock_job_for_analysis(
+        self,
+        *,
+        job_id: str,
+        expected_version: int,
+    ) -> bool:
+        """Fence persistence after expensive analysis without holding the lock during it."""
+
+        job = await self._session.scalar(
+            select(Job).where(Job.job_id == job_id).with_for_update()
+        )
+        return job is not None and job.current_version == expected_version
 
     def _eligible_runs_subquery(
         self,

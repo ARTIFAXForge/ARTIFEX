@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -108,6 +109,35 @@ def test_create_recommendation_persists_aggregate_when_items_are_empty() -> None
     assert aggregate.recommendation_id == result.recommendation_id
     assert aggregate.match_id == "match_1"
     repository.add_recommendation_items.assert_called_once_with([])
+
+
+@pytest.mark.parametrize("artifact", ["recommendation", "learning_path"])
+def test_generation_releases_match_read_transaction(artifact: str) -> None:
+    repository = MagicMock()
+    repository.flush = AsyncMock()
+    matching_service = MagicMock(spec=MatchingService)
+    matching_service.get_match_detail = AsyncMock(return_value=make_match_result())
+    session = SimpleNamespace(rollback=AsyncMock())
+    service = RecommendationService(
+        repository,
+        matching_service,
+        session=session,
+    )
+
+    if artifact == "recommendation":
+        asyncio.run(
+            service.create_recommendations(
+                CreateRecommendationCommand(workspace=make_workspace(), match_id="match_1")
+            )
+        )
+    else:
+        asyncio.run(
+            service.create_learning_path(
+                CreateLearningPathCommand(workspace=make_workspace(), match_id="match_1")
+            )
+        )
+
+    session.rollback.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize("artifact", ["recommendation", "learning_path"])

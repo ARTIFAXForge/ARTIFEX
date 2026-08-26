@@ -224,7 +224,7 @@ async def _set_search_path(
     bind: AsyncConnection | AsyncSession,
     quoted_schema: str,
 ) -> None:
-    await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
+    await bind.execute(text(f"SET LOCAL search_path TO {quoted_schema}, public"))
 
 
 async def _install_agent_event_stream_trigger(connection: AsyncConnection) -> None:
@@ -275,16 +275,22 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
     try:
         async with engine.begin() as connection:
             await connection.execute(text(f"CREATE SCHEMA {quoted_schema}"))
+            created = True
             await connection.execute(
                 text("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
             )
-            await _set_search_path(connection, quoted_schema)
+            # Keep public out of the create_all lookup: otherwise an already
+            # migrated public table makes SQLAlchemy skip the isolated copy.
+            await connection.execute(
+                text(f"SET LOCAL search_path TO {quoted_schema}")
+            )
             await connection.run_sync(
                 lambda sync_connection: Base.metadata.create_all(
                     sync_connection,
                     tables=list(_TEST_TABLES),
                 )
             )
+            await _set_search_path(connection, quoted_schema)
             await connection.execute(
                 Organization.__table__.insert().values(
                     organization_id=DEFAULT_ORGANIZATION_ID,
@@ -301,12 +307,13 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
                 )
             )
             await _install_agent_event_stream_trigger(connection)
-        created = True
         yield engine, quoted_schema
     finally:
         if created:
             async with engine.begin() as connection:
-                await connection.execute(text(f"DROP SCHEMA {quoted_schema} CASCADE"))
+                await connection.execute(
+                    text(f"DROP SCHEMA IF EXISTS {quoted_schema} CASCADE")
+                )
         await engine.dispose()
 
 
@@ -336,8 +343,19 @@ def _schema_bound_session_factory(factory, quoted_schema: str):
     @asynccontextmanager
     async def open_session() -> AsyncIterator[AsyncSession]:
         async with factory() as session:
-            await _set_search_path(session, quoted_schema)
-            yield session
+            # The Action runtime deliberately rolls back before provider/CPU
+            # waits. A session-level path keeps the isolated schema bound
+            # across those transaction boundaries; reset it before pooling.
+            await session.execute(
+                text(f"SET SESSION search_path TO {quoted_schema}, public")
+            )
+            await session.commit()
+            try:
+                yield session
+            finally:
+                await session.rollback()
+                await session.execute(text("RESET search_path"))
+                await session.commit()
 
     return open_session
 
