@@ -1889,6 +1889,44 @@ def test_import_worker_cancellation_releases_item_and_task_leases() -> None:
     assert all(session.is_closed for session in session_factory.sessions)
 
 
+def test_import_worker_cancels_batch_after_task_lease_is_lost() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    worker._lease_renew_interval = 0.005
+    import_repository.renew_task_lease = AsyncMock(return_value=False)
+
+    async def run_scenario() -> None:
+        processing_started = asyncio.Event()
+        processing_cancelled = asyncio.Event()
+
+        async def block_item(**_kwargs: object) -> None:
+            processing_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                processing_cancelled.set()
+                raise
+
+        worker._process_item = AsyncMock(side_effect=block_item)
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(processing_started.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert processing_cancelled.is_set()
+
+    asyncio.run(run_scenario())
+
+    import_repository.release_task_claim.assert_not_awaited()
+    import_repository.refresh_task_progress.assert_not_awaited()
+
+
 def test_import_worker_renews_long_llm_lease_with_short_sessions() -> None:
     cleaning_result = make_cleaning_result()
     outcome = JobExtractionOutcome(

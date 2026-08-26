@@ -290,34 +290,50 @@ class ImportWorker:
                 await self._refresh_task(task_id)
                 return True
 
+            lease_lost = asyncio.Event()
             task_lease_heartbeat = asyncio.create_task(
-                self._maintain_task_lease(task_claim),
+                self._maintain_task_lease(task_claim, lease_lost),
                 name=f"artifex-import-task-lease-{task_id}",
             )
-            task_semaphore = asyncio.Semaphore(self._concurrency)
-
-            async def process_with_limit(item: ImportWorkItem) -> None:
-                async with task_semaphore:
-                    self._active_tasks += 1
-                    try:
-                        await self._process_item(
-                            task_id=task_id,
-                            item=item,
-                            fields=field_catalog,
-                        )
-                    finally:
-                        self._active_tasks -= 1
-
+            processing = asyncio.create_task(
+                self._process_work_items(
+                    task_id=task_id,
+                    work_items=work_items,
+                    field_catalog=field_catalog,
+                ),
+                name=f"artifex-import-task-work-{task_id}",
+            )
+            lost_waiter = asyncio.create_task(lease_lost.wait())
             try:
-                results = await asyncio.gather(
-                    *(process_with_limit(item) for item in work_items),
-                    return_exceptions=True,
+                done, _ = await asyncio.wait(
+                    (processing, lost_waiter),
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
-                for result in results:
-                    if isinstance(result, BaseException):
-                        raise result
+                if (
+                    lost_waiter in done
+                    and lease_lost.is_set()
+                    and not processing.done()
+                ):
+                    await _cancel_tasks(
+                        processing,
+                        task_lease_heartbeat,
+                        lost_waiter,
+                    )
+                    logger.warning(
+                        "Import batch cancelled after task lease ownership changed: "
+                        "task_id={}, worker_id={}, attempt_count={}",
+                        task_id,
+                        self._worker_id,
+                        task_claim.attempt_count,
+                    )
+                    return True
+                await processing
             finally:
-                await cancel_and_wait(task_lease_heartbeat)
+                await _cancel_tasks(
+                    processing,
+                    task_lease_heartbeat,
+                    lost_waiter,
+                )
 
             await self._refresh_task(task_id)
             return True
@@ -329,6 +345,35 @@ class ImportWorker:
             raise
         finally:
             self._workspace_id.reset(workspace_token)
+
+    async def _process_work_items(
+        self,
+        *,
+        task_id: str,
+        work_items: list[ImportWorkItem],
+        field_catalog: tuple[FieldCatalogEntry, ...],
+    ) -> None:
+        task_semaphore = asyncio.Semaphore(self._concurrency)
+
+        async def process_with_limit(item: ImportWorkItem) -> None:
+            async with task_semaphore:
+                self._active_tasks += 1
+                try:
+                    await self._process_item(
+                        task_id=task_id,
+                        item=item,
+                        fields=field_catalog,
+                    )
+                finally:
+                    self._active_tasks -= 1
+
+        results = await asyncio.gather(
+            *(process_with_limit(item) for item in work_items),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     async def _process_item(
         self,
@@ -1380,7 +1425,11 @@ class ImportWorker:
             released,
         )
 
-    async def _maintain_task_lease(self, claim: ImportTaskClaim) -> None:
+    async def _maintain_task_lease(
+        self,
+        claim: ImportTaskClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             try:
@@ -1414,6 +1463,7 @@ class ImportWorker:
                 continue
             if not renewed:
                 self._lease_expirations += 1
+                lease_lost.set()
                 logger.warning(
                     "Import task lease ownership lost: task_id={}, job_id=batch, "
                     "worker_id={}, attempt_count={}, lease_expirations={}",
@@ -1816,6 +1866,15 @@ def _restore_extraction_outcome(
 
 def _elapsed_ms(started_at: float) -> float:
     return round((perf_counter() - started_at) * 1000, 2)
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 def _decimal_score(value: float | None) -> Decimal | None:
