@@ -208,12 +208,15 @@ class SourceDiscoveryWorker:
                 raise
 
     async def _process_run_with_lease(self, claim: CrawlRunClaim) -> None:
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_run_lease(claim),
+            self._maintain_run_lease(claim, lease_lost),
             name=f"source-discovery-run-lease-{claim.run_id}",
         )
         context: DiscoveryRunContext | None = None
-        try:
+
+        async def process() -> None:
+            nonlocal context
             context = await self._load_run_context(claim)
             if context is None:
                 raise RuntimeError("发现运行上下文不存在")
@@ -224,12 +227,34 @@ class SourceDiscoveryWorker:
                 await self._profile_source(claim, context)
             else:
                 await self._discover_source(claim, context)
+
+        processing = asyncio.create_task(
+            process(),
+            name=f"source-discovery-run-work-{claim.run_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
+        try:
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_tasks(processing, heartbeat, lost_waiter)
+                logger.warning(
+                    "Source discovery run cancelled after lease ownership changed: "
+                    "run_id={}, worker_id={}, attempt_count={}",
+                    claim.run_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release_run(claim))
             raise
         except SourceProfileError as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             source_status = _source_status(error.source_status)
             if context is not None and context.active_profile_id is not None:
                 # The previous active Profile remains usable when a new
@@ -241,10 +266,10 @@ class SourceDiscoveryWorker:
                 source_status=source_status,
             )
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail_run(claim, error)
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(heartbeat, lost_waiter)
 
     async def _load_run_context(
         self, claim: CrawlRunClaim
@@ -597,36 +622,59 @@ class SourceDiscoveryWorker:
                 raise
 
     async def _process_candidate_with_lease(self, claim: CandidateClaim) -> None:
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_candidate_lease(claim),
+            self._maintain_candidate_lease(claim, lease_lost),
             name=f"source-candidate-lease-{claim.candidate_id}",
         )
+        processing = asyncio.create_task(
+            self._process_candidate(claim),
+            name=f"source-candidate-work-{claim.candidate_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            if claim.previous_status == CandidateStatus.QUEUED.value:
-                await self._reconcile_candidate_import(claim)
-            else:
-                await self._queue_candidate_import(claim)
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_tasks(processing, heartbeat, lost_waiter)
+                logger.warning(
+                    "Source candidate work cancelled after lease ownership changed: "
+                    "candidate_id={}, worker_id={}, attempt_count={}",
+                    claim.candidate_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release_candidate(claim))
             raise
         except CandidateProcessingError as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail_candidate(claim, error, retryable=error.retryable)
         except DiscoveryImportPreparationError as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail_candidate(claim, error, retryable=False)
         except WebFetchError as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail_candidate(claim, error, retryable=error.retryable)
         except (InvalidWebUrlError, SSRFBlockedError) as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail_candidate(claim, error, retryable=False)
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail_candidate(claim, error, retryable=True)
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(heartbeat, lost_waiter)
+
+    async def _process_candidate(self, claim: CandidateClaim) -> None:
+        if claim.previous_status == CandidateStatus.QUEUED.value:
+            await self._reconcile_candidate_import(claim)
+        else:
+            await self._queue_candidate_import(claim)
 
     async def _queue_candidate_import(self, claim: CandidateClaim) -> None:
         if claim.import_task_id is None:
@@ -871,7 +919,11 @@ class SourceDiscoveryWorker:
                 await session.rollback()
                 raise
 
-    async def _maintain_run_lease(self, claim: CrawlRunClaim) -> None:
+    async def _maintain_run_lease(
+        self,
+        claim: CrawlRunClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             async with self._session_factory() as session:
@@ -894,9 +946,21 @@ class SourceDiscoveryWorker:
                     )
                     continue
             if not renewed:
+                lease_lost.set()
+                logger.warning(
+                    "Source discovery run lease ownership lost: run_id={}, "
+                    "worker_id={}, attempt_count={}",
+                    claim.run_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
                 return
 
-    async def _maintain_candidate_lease(self, claim: CandidateClaim) -> None:
+    async def _maintain_candidate_lease(
+        self,
+        claim: CandidateClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             async with self._session_factory() as session:
@@ -921,6 +985,14 @@ class SourceDiscoveryWorker:
                     )
                     continue
             if not renewed:
+                lease_lost.set()
+                logger.warning(
+                    "Source candidate lease ownership lost: candidate_id={}, "
+                    "worker_id={}, attempt_count={}",
+                    claim.candidate_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
                 return
 
     async def _release_run(self, claim: CrawlRunClaim) -> None:
@@ -953,6 +1025,15 @@ class SourceDiscoveryWorker:
     async def _shield_cleanup(cleanup: Any) -> None:
         with suppress(TimeoutError):
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 def _checkpoint_type(profile: EndpointProfile) -> str:

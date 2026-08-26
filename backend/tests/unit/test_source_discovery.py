@@ -3238,6 +3238,157 @@ def test_listing_absence_query_excludes_manual_and_rediscovered_postings() -> No
     assert "job_candidates.endpoint_id IN ('endpoint_001')" in sql
 
 
+def test_discovery_run_cancels_crawl_after_lease_ownership_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        lease_checked = asyncio.Event()
+        crawl_started = asyncio.Event()
+        crawl_cancelled = asyncio.Event()
+
+        class FakeSession:
+            def __init__(self) -> None:
+                self.info: dict[str, object] = {}
+                self.commit = AsyncMock()
+                self.rollback = AsyncMock()
+
+            async def __aenter__(self) -> "FakeSession":
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        class LosingLeaseRepository:
+            def __init__(self, _session: FakeSession) -> None:
+                return None
+
+            async def renew_run_claim(self, *_args: object, **_kwargs: object) -> bool:
+                lease_checked.set()
+                return False
+
+        monkeypatch.setattr(
+            "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
+            LosingLeaseRepository,
+        )
+        worker = object.__new__(SourceDiscoveryWorker)
+        worker._worker_id = "discovery-worker"
+        worker._lease_duration = timedelta(seconds=1)
+        worker._lease_renew_interval = 0.01
+        worker._session_factory = lambda: FakeSession()
+        worker._load_run_context = AsyncMock(
+            return_value=SimpleNamespace(active_profile_id="profile_001")
+        )
+        worker._fail_run = AsyncMock()
+        worker._release_run = AsyncMock()
+
+        async def block_crawl(*_args: object) -> None:
+            crawl_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                crawl_cancelled.set()
+                raise
+
+        worker._discover_source = block_crawl  # type: ignore[method-assign]
+        claim = CrawlRunClaim(
+            run_id="crawl_001",
+            workspace_id="ws_default",
+            source_id="src_001",
+            run_type=CrawlRunType.INCREMENTAL.value,
+            worker_id="discovery-worker",
+            attempt_count=1,
+            reclaimed=False,
+        )
+
+        task = asyncio.create_task(worker._process_run_with_lease(claim))
+        await asyncio.wait_for(crawl_started.wait(), timeout=1)
+        await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+        await asyncio.wait_for(task, timeout=0.5)
+
+        assert crawl_cancelled.is_set()
+        worker._fail_run.assert_not_awaited()
+        worker._release_run.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
+def test_discovery_candidate_cancels_fetch_after_lease_ownership_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        lease_checked = asyncio.Event()
+        fetch_started = asyncio.Event()
+        fetch_cancelled = asyncio.Event()
+
+        class FakeSession:
+            def __init__(self) -> None:
+                self.info: dict[str, object] = {}
+                self.commit = AsyncMock()
+                self.rollback = AsyncMock()
+
+            async def __aenter__(self) -> "FakeSession":
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        class LosingLeaseRepository:
+            def __init__(self, _session: FakeSession) -> None:
+                return None
+
+            async def renew_candidate_claim(
+                self,
+                *_args: object,
+                **_kwargs: object,
+            ) -> bool:
+                lease_checked.set()
+                return False
+
+        monkeypatch.setattr(
+            "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
+            LosingLeaseRepository,
+        )
+        worker = object.__new__(SourceDiscoveryWorker)
+        worker._worker_id = "discovery-worker"
+        worker._lease_duration = timedelta(seconds=1)
+        worker._lease_renew_interval = 0.01
+        worker._session_factory = lambda: FakeSession()
+        worker._fail_candidate = AsyncMock()
+        worker._release_candidate = AsyncMock()
+
+        async def block_fetch(_claim: object) -> None:
+            fetch_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                fetch_cancelled.set()
+                raise
+
+        worker._queue_candidate_import = block_fetch  # type: ignore[method-assign]
+        claim = SimpleNamespace(
+            candidate_id="candidate_001",
+            workspace_id="ws_default",
+            previous_status=CandidateStatus.APPROVED.value,
+            worker_id="discovery-worker",
+            attempt_count=1,
+        )
+
+        task = asyncio.create_task(
+            worker._process_candidate_with_lease(claim)  # type: ignore[arg-type]
+        )
+        await asyncio.wait_for(fetch_started.wait(), timeout=1)
+        await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+        await asyncio.wait_for(task, timeout=0.5)
+
+        assert fetch_cancelled.is_set()
+        worker._fail_candidate.assert_not_awaited()
+        worker._release_candidate.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("queued", [True, False])
 def test_initial_discovery_status_uses_listing_time_and_import_transaction(
     monkeypatch: pytest.MonkeyPatch,
