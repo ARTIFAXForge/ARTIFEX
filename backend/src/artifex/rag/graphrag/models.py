@@ -34,6 +34,23 @@ class GraphRAGDocument:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class GraphRAGContext:
+    """Vendor-neutral context passed from retrieval to answer generation."""
+
+    direct_evidence: tuple[dict[str, Any], ...] = ()
+    graph_entities: tuple[dict[str, Any], ...] = ()
+    graph_relationships: tuple[dict[str, Any], ...] = ()
+    communities: tuple[dict[str, Any], ...] = ()
+    provenance: tuple[dict[str, Any], ...] = ()
+    retrieval_metadata: dict[str, Any] = field(default_factory=dict)
+    timing: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.direct_evidence or self.graph_entities or self.graph_relationships or self.communities)
+
+
 def projection_hash(document: GraphRAGDocument) -> str:
     """Return a stable hash for the content and traceability of a document."""
     payload = {
@@ -48,4 +65,4 @@ def projection_hash(document: GraphRAGDocument) -> str:
     return sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-__all__ = ["GraphRAGDocument", "KnowledgeClass", "projection_hash"]
+__all__ = ["GraphRAGContext", "GraphRAGDocument", "KnowledgeClass", "projection_hash"]

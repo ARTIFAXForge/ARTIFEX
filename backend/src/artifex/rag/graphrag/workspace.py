@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 import yaml
@@ -114,8 +115,30 @@ basic_search:
         if not isinstance(settings, dict):
             raise ValueError(f"GraphRAG settings must be a YAML mapping: {self.settings_path}")
 
-        settings["concurrent_requests"] = 8
+        concurrent_requests = int(os.getenv("ARTIFEX_GRAPHRAG_CONCURRENT_REQUESTS", "8"))
+        requests_per_period = int(os.getenv("ARTIFEX_GRAPHRAG_REQUESTS_PER_PERIOD", "8"))
+        tokens_per_period = int(os.getenv("ARTIFEX_GRAPHRAG_TOKENS_PER_PERIOD", "12000"))
+        request_timeout_seconds = float(
+            os.getenv("ARTIFEX_GRAPHRAG_REQUEST_TIMEOUT_SECONDS", "120")
+        )
+        if min(concurrent_requests, requests_per_period, tokens_per_period) < 1:
+            raise ValueError("GraphRAG concurrency and rate limits must be positive")
+        if request_timeout_seconds <= 0:
+            raise ValueError("GraphRAG request timeout must be positive")
+        settings["concurrent_requests"] = concurrent_requests
         settings["file_pattern"] = r".*\.txt"
+        vector_store = settings.setdefault("vector_store", {})
+        if isinstance(vector_store, dict):
+            index_schema = vector_store.setdefault("index_schema", {})
+            if isinstance(index_schema, dict):
+                for field_name in (
+                    "text_unit_text",
+                    "entity_description",
+                    "community_full_content",
+                ):
+                    schema = index_schema.setdefault(field_name, {})
+                    if isinstance(schema, dict):
+                        schema.setdefault("vector_size", 1024)
         retry = {
             "type": "exponential_backoff",
             "max_retries": 6,
@@ -126,12 +149,17 @@ basic_search:
         rate_limit = {
             "type": "sliding_window",
             "period_in_seconds": 60,
-            "requests_per_period": 8,
-            "tokens_per_period": 12000,
+            "requests_per_period": requests_per_period,
+            "tokens_per_period": tokens_per_period,
         }
         completion_models = settings.setdefault("completion_models", {})
         if not isinstance(completion_models, dict):
             raise ValueError("GraphRAG completion_models must be a YAML mapping")
+        completion_type = os.getenv("ARTIFEX_GRAPHRAG_COMPLETION_TYPE")
+        if completion_type:
+            default_completion = completion_models.get("default_completion_model")
+            if isinstance(default_completion, dict):
+                default_completion["type"] = completion_type
         embedding_models = settings.setdefault("embedding_models", {})
         if not isinstance(embedding_models, dict):
             raise ValueError("GraphRAG embedding_models must be a YAML mapping")
@@ -139,6 +167,9 @@ basic_search:
             if isinstance(model, dict):
                 model["retry"] = dict(retry)
                 model["rate_limit"] = dict(rate_limit)
+                call_args = model.setdefault("call_args", {})
+                if isinstance(call_args, dict):
+                    call_args["timeout"] = request_timeout_seconds
 
         structured = completion_models.setdefault(
             "community_structured",
@@ -168,9 +199,18 @@ basic_search:
             # largest level-1 contexts. Keep the prompt bounded while leaving
             # the normal GraphRAG request concurrency at eight.
             community_reports["max_input_length"] = 4000
+        max_context_tokens = os.getenv("ARTIFEX_GRAPHRAG_LOCAL_MAX_CONTEXT_TOKENS")
+        if max_context_tokens:
+            settings.setdefault("local_search", {})["max_context_tokens"] = int(max_context_tokens)
         embed_text = settings.setdefault("embed_text", {})
         if isinstance(embed_text, dict):
             embed_text["batch_size"] = 10
+            requested_fields = os.getenv("ARTIFEX_GRAPHRAG_EMBED_FIELDS")
+            if requested_fields:
+                fields = [field.strip() for field in requested_fields.split(",") if field.strip()]
+                if not fields:
+                    raise ValueError("ARTIFEX_GRAPHRAG_EMBED_FIELDS must not be empty")
+                embed_text["names"] = fields
 
         self.settings_path.write_text(
             yaml.safe_dump(settings, sort_keys=False, allow_unicode=True),

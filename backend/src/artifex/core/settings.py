@@ -335,6 +335,13 @@ class Settings(BaseSettings):
     graph_projection_batch_size: int = Field(default=200, ge=1, le=1000)
     resume_storage_path: Path = Path("runtime/resumes")
     graphrag_storage_path: Path = Path("runtime/graphrag")
+    graphrag_query_backend: str = Field(default="artifex", pattern="^(artifex|microsoft)$")
+    graphrag_fallback_backend: str = Field(default="microsoft", pattern="^(artifex|microsoft)$")
+    graphrag_fallback_enabled: bool = True
+    graphrag_fallback_on_timeout: bool = True
+    graphrag_fallback_on_empty: bool = True
+    graphrag_fallback_on_error: bool = True
+    graphrag_query_timeout_seconds: float = Field(default=30.0, gt=0)
     resume_max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)

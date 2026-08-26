@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 
 import httpx2
 from dishka import FromComponent, Provider, Scope, provide
@@ -159,8 +159,10 @@ from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
 from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
 from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
 from artifex.rag.telemetry import RetrievalTelemetry
-from artifex.rag.graphrag.retriever import GraphRAGRetriever
+from artifex.rag.graphrag.retriever import GraphRAGAnswerGenerator, GraphRAGRetriever
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
+from artifex.rag.graphrag.artifex_adapter import ArtifexGraphRAGAdapter, Neo4jGraphExpander, PostgresProvenanceResolver
+from artifex.rag.graphrag.selector import GraphRAGBackendSelector, GraphRAGBackendSettings
 from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
 from artifex.rag.unified_retrieval import (
     EvidenceRetrieverAdapter,
@@ -195,6 +197,24 @@ from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import ResumeRepository
 from artifex.cleaning import ResumeCleaningService
 from artifex.websearch import WebSearchService, build_web_search_service
+
+
+class _MicrosoftBackendAdapter:
+    """Adapt the vendor adapter to the ARTIFEX backend protocol."""
+
+    def __init__(self, adapter: MicrosoftGraphRAGAdapter, workspace_factory: Any) -> None:
+        self._adapter = adapter
+        self._workspace_factory = workspace_factory
+
+    async def retrieve(self, *, workspace_id: str, query: str, top_k: int) -> Any:
+        from artifex.rag.graphrag.models import GraphRAGContext
+
+        result = await self._adapter.local_search(workspace=self._workspace_factory(workspace_id), query=query)
+        return GraphRAGContext(
+            direct_evidence=(),
+            communities=({"answer": result.answer},) if result.answer else (),
+            retrieval_metadata={**result.metadata, "backend": "microsoft", "top_k": top_k},
+        )
 
 
 def _observed_planner(planner: AgentTurnPlanner) -> AgentTurnPlanner:
@@ -305,10 +325,24 @@ class AppProvider(Provider):
     def provide_sql_retriever(self, session: AsyncSession) -> SQLRetriever:
         return SQLRetriever(session)
 
-    @provide(scope=Scope.APP)
-    def provide_graph_rag_retriever(self, settings: Settings) -> GraphRAGRetriever:
+    @provide(scope=Scope.REQUEST)
+    def provide_graph_rag_retriever(self, settings: Settings, hybrid_retriever: HybridEvidenceRetriever, evidence_retrieval_repository: EvidenceRetrievalRepository, neo4j_transaction: Neo4jAsyncTransaction, evidence_reranker: EvidenceReranker, agent_llm_runtime: Annotated[StructuredLLMRuntime, FromComponent(LLM_AGENT_PLANNER_COMPONENT)]) -> GraphRAGRetriever:
         service = GraphRAGVisualizationService(settings.graphrag_storage_path)
-        return GraphRAGRetriever(service._workspace, adapter=MicrosoftGraphRAGAdapter(settings=settings))
+        microsoft = _MicrosoftBackendAdapter(MicrosoftGraphRAGAdapter(settings=settings), service._workspace)
+        artifex = ArtifexGraphRAGAdapter(hybrid_retriever, graph_expander=Neo4jGraphExpander(neo4j_transaction), provenance_resolver=PostgresProvenanceResolver(evidence_retrieval_repository), reranker=evidence_reranker, rerank_enabled=settings.evidence_rerank_enabled)
+        selector = GraphRAGBackendSelector(
+            {"artifex": artifex, "microsoft": microsoft},
+            GraphRAGBackendSettings(
+                primary=settings.graphrag_query_backend,
+                fallback=settings.graphrag_fallback_backend,
+                fallback_enabled=settings.graphrag_fallback_enabled,
+                on_timeout=settings.graphrag_fallback_on_timeout,
+                on_empty=settings.graphrag_fallback_on_empty,
+                on_error=settings.graphrag_fallback_on_error,
+                timeout_seconds=settings.graphrag_query_timeout_seconds,
+            ),
+        )
+        return GraphRAGRetriever(service._workspace, selector=selector, answer_generator=GraphRAGAnswerGenerator(agent_llm_runtime))
 
     @provide(scope=Scope.REQUEST)
     def provide_retrieval_orchestrator(
@@ -1800,7 +1834,12 @@ class AppProvider(Provider):
             if exception is None:
                 await transaction.commit()
             else:
-                await transaction.rollback()
+                try:
+                    await transaction.rollback()
+                except Exception as error:
+                    # A timed-out Neo4j operation may already close the
+                    # transaction. Cleanup must not mask the primary error.
+                    logger.warning("Neo4j transaction rollback skipped after close: {}", error)
         finally:
             await transaction.close()
 

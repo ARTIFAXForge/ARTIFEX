@@ -78,11 +78,9 @@ async def get_graphrag_relationship_provenance(workspace_id: str, relationship_i
 
 @router.post("/{workspace_id}/query")
 @require_workspace(Permission.CATALOG_READ, path=True)
-async def query_graphrag(workspace_id: str, payload: GraphRAGQueryRequest, settings: FromDishka[Settings]):
+async def query_graphrag(workspace_id: str, payload: GraphRAGQueryRequest, settings: FromDishka[Settings], graph_rag_retriever: FromDishka[GraphRAGRetriever]):
     try:
-        service = _service(settings)
-        workspace = service._workspace(workspace_id)
-        result = await GraphRAGRetriever(lambda _: workspace).local_search(workspace_id, payload.query)
+        result = await graph_rag_retriever.local_search(workspace_id, payload.query)
         return api_success({"query": payload.query, "answer": result.answer, "context": result.context, "metadata": result.metadata})
     except GraphRAGError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
