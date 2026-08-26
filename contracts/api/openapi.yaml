@@ -8710,10 +8710,13 @@ components:
       properties:
         external_id:
           type: string
+          minLength: 1
+          maxLength: 300
           description: 来源系统的去重身份，不是 ARTIFEX 岗位编号
         raw_jd:
           type: string
           minLength: 1
+          maxLength: 100000
           description: 完整 JD 原文；岗位结构化字段由后端抽取
         company:
           type: string
@@ -8734,9 +8737,12 @@ components:
       properties:
         source_id:
           type: string
+          minLength: 1
+          maxLength: 200
         items:
           type: array
           minItems: 1
+          maxItems: 20
           items:
             $ref: "#/components/schemas/RawJobPostingInput"
 

@@ -147,6 +147,47 @@ def test_import_requests_reject_unknown_fields(
         model.model_validate(payload)
 
 
+def test_import_request_rejects_unbounded_workloads() -> None:
+    with pytest.raises(ValidationError, match="at most 20 items"):
+        ImportJobPostingsRequest.model_validate(
+            {
+                "source_id": "src_001",
+                "items": [
+                    {
+                        "external_id": f"job_{index:02d}",
+                        "raw_jd": "Engineer\nBuild reliable services.",
+                    }
+                    for index in range(21)
+                ],
+            }
+        )
+
+    with pytest.raises(ValidationError, match="at most 100000 characters"):
+        RawJobPostingInput.model_validate(
+            {
+                "external_id": "job_001",
+                "raw_jd": "x" * 100_001,
+            }
+        )
+
+    with pytest.raises(ValidationError, match="at most 300 characters"):
+        RawJobPostingInput.model_validate(
+            {
+                "external_id": "x" * 301,
+                "raw_jd": "Engineer\nBuild reliable services.",
+            }
+        )
+
+
+def test_runtime_openapi_exposes_import_workload_limits() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+
+    assert schemas["ImportJobPostingsRequest"]["properties"]["items"]["maxItems"] == 20
+    raw_properties = schemas["RawJobPostingInput"]["properties"]
+    assert raw_properties["external_id"]["maxLength"] == 300
+    assert raw_properties["raw_jd"]["maxLength"] == 100_000
+
+
 @pytest.mark.parametrize(
     "payload",
     [

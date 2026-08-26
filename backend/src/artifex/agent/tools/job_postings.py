@@ -27,6 +27,12 @@ from artifex.agent.tools.spec import (
     build_tool_spec,
 )
 from artifex.identity.permissions import Permission
+from artifex.ingestion.import_limits import (
+    MAX_IMPORT_EXTERNAL_ID_CHARS,
+    MAX_IMPORT_ITEMS,
+    MAX_IMPORT_SOURCE_ID_CHARS,
+    MAX_RAW_JOB_DESCRIPTION_CHARS,
+)
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
 from artifex.models.import_task import TaskStatus
 
@@ -38,17 +44,25 @@ BoundedIdentifier = Annotated[
     StringConstraints(
         strip_whitespace=True,
         min_length=1,
-        max_length=200,
+        max_length=MAX_IMPORT_SOURCE_ID_CHARS,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
     ),
 ]
 BoundedExternalId = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_IMPORT_EXTERNAL_ID_CHARS,
+    ),
 ]
 RawJobDescription = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=100_000),
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_RAW_JOB_DESCRIPTION_CHARS,
+    ),
 ]
 BoundedSourceName = Annotated[
     str,
@@ -84,7 +98,7 @@ class ImportJobPostingsToolInput(StrictContract):
     source_id: BoundedIdentifier
     items: tuple[JobPostingImportItemInput, ...] = Field(
         min_length=1,
-        max_length=20,
+        max_length=MAX_IMPORT_ITEMS,
     )
 
 

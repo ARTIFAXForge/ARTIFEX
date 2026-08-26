@@ -11,6 +11,12 @@ from pydantic import (
 )
 
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
+from artifex.ingestion.import_limits import (
+    MAX_IMPORT_EXTERNAL_ID_CHARS,
+    MAX_IMPORT_ITEMS,
+    MAX_IMPORT_SOURCE_ID_CHARS,
+    MAX_RAW_JOB_DESCRIPTION_CHARS,
+)
 from artifex.models.data_source import DataSourceStatus, SourceType, TrustLevel
 from artifex.models.import_task import (
     ImportItemStatus,
@@ -218,8 +224,22 @@ DataSourceRead = DataSource
 class RawJobPostingInput(StrictRequestModel):
     """One JD source record; external_id is source identity, not job_number."""
 
-    external_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    raw_jd: NonEmptyString
+    external_id: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_IMPORT_EXTERNAL_ID_CHARS,
+        ),
+    ]
+    raw_jd: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_RAW_JOB_DESCRIPTION_CHARS,
+        ),
+    ]
     company: Annotated[
         str | None,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
@@ -229,8 +249,18 @@ class RawJobPostingInput(StrictRequestModel):
 
 
 class ImportJobPostingsRequest(StrictRequestModel):
-    source_id: NonEmptyString
-    items: list[RawJobPostingInput] = Field(min_length=1)
+    source_id: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_IMPORT_SOURCE_ID_CHARS,
+        ),
+    ]
+    items: list[RawJobPostingInput] = Field(
+        min_length=1,
+        max_length=MAX_IMPORT_ITEMS,
+    )
 
 
 class ImportTaskAccepted(BaseModel):
