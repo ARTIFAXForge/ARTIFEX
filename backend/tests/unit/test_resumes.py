@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -36,6 +37,7 @@ from artifex.extraction.resume import (
     calculate_experience_months,
 )
 from artifex.ingestion.resume_service import (
+    InvalidResumeFileError,
     ResumeConflictError,
     ResumeDetailResult,
     ResumeFileTooLargeError,
@@ -1068,6 +1070,74 @@ def test_service_rejects_oversized_resume_before_storage_write() -> None:
         pass
     else:
         raise AssertionError("expected ResumeFileTooLargeError")
+
+    storage.save.assert_not_awaited()
+
+
+def test_service_rejects_docx_with_zip_bomb_compression_ratio() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types />")
+        archive.writestr("word/document.xml", "x" * (2 * 1024 * 1024))
+    content = buffer.getvalue()
+    service, _, storage, _ = make_service()
+    service.max_file_size_bytes = len(content) + 1
+
+    with pytest.raises(InvalidResumeFileError, match="压缩比"):
+        asyncio.run(
+            service.create(
+                file_name="candidate.docx",
+                declared_content_type=(
+                    "application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document"
+                ),
+                content=content,
+            )
+        )
+
+    storage.save.assert_not_awaited()
+
+
+def test_service_accepts_bounded_docx_archive() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types />")
+        archive.writestr("word/document.xml", "<document>Python</document>")
+    content = buffer.getvalue()
+    service, repository, storage, _ = make_service()
+
+    result = asyncio.run(
+        service.create(
+            file_name="candidate.docx",
+            declared_content_type=None,
+            content=content,
+        )
+    )
+
+    assert result.parse_status == "pending"
+    assert repository.add_resume.call_args.args[0].detected_content_type.endswith(
+        "wordprocessingml.document"
+    )
+    storage.save.assert_awaited_once()
+
+
+def test_service_rejects_docx_with_unsafe_archive_path() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types />")
+        archive.writestr("word/document.xml", "<document />")
+        archive.writestr("../outside.xml", "unsafe")
+    content = buffer.getvalue()
+    service, _, storage, _ = make_service()
+
+    with pytest.raises(InvalidResumeFileError, match="路径"):
+        asyncio.run(
+            service.create(
+                file_name="candidate.docx",
+                declared_content_type=None,
+                content=content,
+            )
+        )
 
     storage.save.assert_not_awaited()
 

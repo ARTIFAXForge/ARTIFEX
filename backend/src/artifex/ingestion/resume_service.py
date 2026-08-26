@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
@@ -25,6 +25,13 @@ from artifex.models.resume import (
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.post_commit import add_post_commit_callback
 from artifex.storage.postgres.resumes import ResumeRepository, ResumeSummaryRow
+
+
+_MAX_DOCX_ARCHIVE_ENTRIES = 2048
+_MAX_DOCX_MEMBER_BYTES = 32 * 1024 * 1024
+_MAX_DOCX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+_MAX_DOCX_COMPRESSION_RATIO = 200
+_DOCX_COMPRESSION_RATIO_MIN_BYTES = 1024 * 1024
 
 
 class ResumeNotFoundError(Exception):
@@ -377,7 +384,7 @@ def _detect_content_type(content: bytes, file_name: str) -> str:
     if content.startswith(b"PK"):
         try:
             with ZipFile(BytesIO(content)) as archive:
-                names = set(archive.namelist())
+                names = _validated_docx_names(archive)
         except BadZipFile as error:
             raise InvalidResumeFileError("DOCX 文件已损坏") from error
         if "word/document.xml" in names and "[Content_Types].xml" in names:
@@ -406,6 +413,47 @@ def _detect_content_type(content: bytes, file_name: str) -> str:
             raise InvalidResumeFileError("文本简历必须使用 UTF-8 编码") from error
         return "text/markdown" if extension == ".md" else "text/plain"
     raise UnsupportedResumeTypeError("仅支持 PDF、DOCX、TXT、Markdown 和图片简历")
+
+
+def _validated_docx_names(archive: ZipFile) -> set[str]:
+    entries = archive.infolist()
+    if len(entries) > _MAX_DOCX_ARCHIVE_ENTRIES:
+        raise InvalidResumeFileError("DOCX 压缩包条目数量超过安全限制")
+
+    names: set[str] = set()
+    total_uncompressed_bytes = 0
+    for entry in entries:
+        normalized_name = entry.filename.replace("\\", "/")
+        path = PurePosixPath(normalized_name)
+        if (
+            not normalized_name
+            or "\x00" in normalized_name
+            or path.is_absolute()
+            or ".." in path.parts
+        ):
+            raise InvalidResumeFileError("DOCX 压缩包包含不安全路径")
+        if normalized_name in names:
+            raise InvalidResumeFileError("DOCX 压缩包包含重复路径")
+        names.add(normalized_name)
+        if entry.flag_bits & 0x1:
+            raise InvalidResumeFileError("DOCX 压缩包不能包含加密条目")
+        unix_file_type = (entry.external_attr >> 16) & 0o170000
+        if unix_file_type == 0o120000:
+            raise InvalidResumeFileError("DOCX 压缩包不能包含符号链接")
+        if entry.is_dir():
+            continue
+        if entry.file_size > _MAX_DOCX_MEMBER_BYTES:
+            raise InvalidResumeFileError("DOCX 单个解压条目超过安全限制")
+        total_uncompressed_bytes += entry.file_size
+        if total_uncompressed_bytes > _MAX_DOCX_UNCOMPRESSED_BYTES:
+            raise InvalidResumeFileError("DOCX 解压后大小超过安全限制")
+        if (
+            entry.file_size >= _DOCX_COMPRESSION_RATIO_MIN_BYTES
+            and entry.file_size
+            > max(entry.compress_size, 1) * _MAX_DOCX_COMPRESSION_RATIO
+        ):
+            raise InvalidResumeFileError("DOCX 条目压缩比超过安全限制")
+    return names
 
 
 __all__ = [
