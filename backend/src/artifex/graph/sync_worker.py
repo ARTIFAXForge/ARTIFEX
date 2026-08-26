@@ -343,12 +343,7 @@ class GraphSyncWorker:
                 version_ids = await repository.list_published_job_version_ids_for_skill(
                     skill_id
                 )
-                projections: list[JobGraphProjection] = []
-                for version_id in version_ids:
-                    projections.append(
-                        await repository.get_published_job_projection(version_id)
-                    )
-                return tuple(projections)
+                return await repository.get_published_job_projections(version_ids)
             finally:
                 await session.rollback()
 

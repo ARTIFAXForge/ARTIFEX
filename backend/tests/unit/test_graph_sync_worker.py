@@ -366,15 +366,15 @@ def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:
     projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
         return_value=("jobv_001", "jobv_002")
     )
-    projection_repository.get_published_job_projection = AsyncMock(
-        side_effect=[
+    projection_repository.get_published_job_projections = AsyncMock(
+        return_value=(
             projection(),
             replace(
                 projection(),
                 job_id="job_002",
                 job_version_id="jobv_002",
             ),
-        ]
+        )
     )
     transaction = FakeTransaction()
     neo4j_session = FakeNeo4jSession(transaction, postgres_session)
@@ -397,6 +397,9 @@ def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:
     }
     list_versions = projection_repository.list_published_job_version_ids_for_skill
     list_versions.assert_awaited_once_with("skill_target")
+    projection_repository.get_published_job_projections.assert_awaited_once_with(
+        ("jobv_001", "jobv_002")
+    )
 
 
 def test_worker_rebuilds_affected_jobs_when_a_skill_is_published() -> None:
@@ -417,8 +420,8 @@ def test_worker_rebuilds_affected_jobs_when_a_skill_is_published() -> None:
     projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
         return_value=("jobv_001",)
     )
-    projection_repository.get_published_job_projection = AsyncMock(
-        return_value=projection()
+    projection_repository.get_published_job_projections = AsyncMock(
+        return_value=(projection(),)
     )
     transaction = FakeTransaction()
     neo4j_session = FakeNeo4jSession(transaction, postgres_session)
@@ -481,8 +484,8 @@ def test_worker_rebuilds_affected_jobs_when_a_skill_is_archived() -> None:
     projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
         return_value=("jobv_001",)
     )
-    projection_repository.get_published_job_projection = AsyncMock(
-        return_value=projection()
+    projection_repository.get_published_job_projections = AsyncMock(
+        return_value=(projection(),)
     )
     transaction = FakeTransaction()
     neo4j_session = FakeNeo4jSession(transaction, postgres_session)

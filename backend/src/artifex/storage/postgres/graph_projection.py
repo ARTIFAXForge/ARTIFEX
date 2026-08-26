@@ -101,15 +101,15 @@ class GraphProjectionRepository:
         self,
     ) -> tuple[JobGraphProjection, ...]:
         version_ids = await self.list_latest_published_job_version_ids()
-        return await self._get_published_job_projections(version_ids)
+        return await self.get_published_job_projections(version_ids)
 
     async def get_published_job_projection(
         self,
         job_version_id: str,
     ) -> JobGraphProjection:
-        return (await self._get_published_job_projections((job_version_id,)))[0]
+        return (await self.get_published_job_projections((job_version_id,)))[0]
 
-    async def _get_published_job_projections(
+    async def get_published_job_projections(
         self,
         job_version_ids: Sequence[str],
     ) -> tuple[JobGraphProjection, ...]:
