@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 from artifex.evolution.capability_schema import ExtractionCohort, PostingObservation
 from artifex.evolution.supplement_worker import (
@@ -17,8 +22,10 @@ from artifex.evolution.web_supplement import (
 )
 from artifex.storage.postgres.role_capability_supplement import (
     ImportOutcome,
+    RoleCapabilitySupplementRepository,
     SupplementClaim,
 )
+from artifex.websearch import SearchHit, SearchResponse
 
 
 def test_query_plan_is_bounded_and_records_window_year() -> None:
@@ -47,6 +54,53 @@ def test_query_plan_is_bounded_and_records_window_year() -> None:
     assert all("-校招" in item.query for item in queries)
     assert all("after:" in item.query and "before:" in item.query for item in queries)
     assert all("-应届" in item.query for item in queries)
+
+
+@pytest.mark.parametrize(
+    ("hit_count", "expected_execute_count"),
+    ((0, 0), (2, 1), (501, 2)),
+)
+def test_repository_batches_search_result_inserts(
+    hit_count: int,
+    expected_execute_count: int,
+) -> None:
+    session = MagicMock()
+    session.execute = AsyncMock()
+    repository = RoleCapabilitySupplementRepository(session)
+    run = SimpleNamespace(search_log=[], updated_at=None)
+    repository._required_claim = AsyncMock(return_value=run)  # type: ignore[method-assign]
+    claim = SimpleNamespace(
+        supplement_run_id="capsup_001",
+        workspace_id="ws_default",
+        attempt_count=1,
+    )
+    response = SearchResponse(
+        query="平台工程师",
+        provider="test",
+        results=tuple(
+            SearchHit(
+                title=f"平台工程师 {index}",
+                url=f"https://example.com/jobs/{index}",
+                snippet="岗位职责与任职要求",
+                source="example",
+                rank=index,
+            )
+            for index in range(1, hit_count + 1)
+        ),
+    )
+
+    inserted = asyncio.run(
+        repository.record_search(
+            claim,  # type: ignore[arg-type]
+            target_window="current",
+            query=response.query,
+            response=response,
+            now=datetime(2026, 8, 26, tzinfo=UTC),
+        )
+    )
+
+    assert inserted == hit_count
+    assert session.execute.await_count == expected_execute_count
 
 
 def test_parser_accepts_auditable_schema_org_job_posting() -> None:
