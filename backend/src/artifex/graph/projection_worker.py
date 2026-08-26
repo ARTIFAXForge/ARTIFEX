@@ -121,25 +121,38 @@ class GraphProjectionWorker:
         if any(claim.reclaimed for claim in claims):
             self._metrics["lease_reclaimed"] += sum(claim.reclaimed for claim in claims)
 
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_claim_lease(claims),
+            self._maintain_claim_lease(claims, lease_lost),
             name=f"artifex-graph-projection-lease-{self._worker_id}",
         )
+        processing = asyncio.create_task(
+            self._process_claims(claims),
+            name=f"artifex-graph-projection-work-{self._worker_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            loaded = await self._load_projections(claims)
-            writable = tuple(item for item in loaded if item.projection is not None)
-            if writable:
-                await self._write_batch(
-                    tuple(item.projection for item in writable if item.projection)
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_tasks(processing, heartbeat, lost_waiter)
+                await self._shield_cleanup(self._release_claims(claims))
+                logger.warning(
+                    "Graph projection work cancelled after lease ownership changed: "
+                    "worker_id={}, batch_size={}",
+                    self._worker_id,
+                    len(claims),
                 )
-                self._metrics["batches"] += 1
-            await self._finalize(loaded)
+                return True
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release_claims(claims))
             raise
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             logger.exception(
                 "Graph projection batch failed: worker_id={}, batch_size={}, error_type={}",
                 self._worker_id,
@@ -148,8 +161,21 @@ class GraphProjectionWorker:
             )
             await self._record_batch_failure(claims, error)
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(heartbeat, lost_waiter)
         return True
+
+    async def _process_claims(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+    ) -> None:
+        loaded = await self._load_projections(claims)
+        writable = tuple(item for item in loaded if item.projection is not None)
+        if writable:
+            await self._write_batch(
+                tuple(item.projection for item in writable if item.projection)
+            )
+            self._metrics["batches"] += 1
+        await self._finalize(loaded)
 
     async def _claim_states(self) -> tuple[GraphProjectionStateClaim, ...]:
         async with self._postgres_session_factory() as session:
@@ -340,6 +366,7 @@ class GraphProjectionWorker:
     async def _maintain_claim_lease(
         self,
         claims: tuple[GraphProjectionStateClaim, ...],
+        lease_lost: asyncio.Event,
     ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
@@ -352,10 +379,20 @@ class GraphProjectionWorker:
                         locked_until=datetime.now(UTC) + self._lease_duration,
                     )
                     await session.commit()
-                except BaseException:
+                except asyncio.CancelledError:
                     await session.rollback()
                     raise
+                except Exception:
+                    await session.rollback()
+                    logger.exception(
+                        "Graph projection lease renewal failed: worker_id={}, "
+                        "batch_size={}",
+                        self._worker_id,
+                        len(claims),
+                    )
+                    continue
             if renewed != len(claims):
+                lease_lost.set()
                 logger.warning(
                     "Graph projection lease ownership changed: worker_id={}, "
                     "claimed={}, renewed={}",
@@ -369,6 +406,15 @@ class GraphProjectionWorker:
     async def _shield_cleanup(cleanup: Any) -> None:
         with suppress(TimeoutError):
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 __all__ = ["GraphProjectionWorker"]

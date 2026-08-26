@@ -196,3 +196,73 @@ def test_worker_isolates_invalid_projection_after_batch_load_failure() -> None:
     assert loaded[1].projection is None
     assert isinstance(loaded[1].error, RuntimeError)
     assert session_factory.call_count == 3
+
+
+def test_worker_cancels_graph_write_after_batch_lease_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        lease_checked = asyncio.Event()
+
+        class LosingLeaseExtractionRepository:
+            def __init__(self, _session: FakePostgresSession) -> None:
+                return None
+
+            async def renew_graph_projection_claims(
+                self,
+                _claims: tuple[GraphProjectionStateClaim, ...],
+                *,
+                locked_until: datetime,
+            ) -> int:
+                del locked_until
+                lease_checked.set()
+                return 0
+
+            async def release_graph_projection_claim(
+                self,
+                _claim: GraphProjectionStateClaim,
+            ) -> bool:
+                return False
+
+        monkeypatch.setattr(
+            projection_worker_module,
+            "ExtractionRepository",
+            LosingLeaseExtractionRepository,
+        )
+        session = FakePostgresSession()
+        worker = GraphProjectionWorker(
+            lambda: session,  # type: ignore[arg-type,return-value]
+            MagicMock(),  # type: ignore[arg-type]
+            settings(),
+            worker_id="projection-worker-1",
+        )
+        worker._lease_renew_interval = 0.01
+        worker._claim_states = AsyncMock(return_value=(claim(),))
+        worker._load_projections = AsyncMock(
+            return_value=(MagicMock(projection=MagicMock()),)
+        )
+        worker._finalize = AsyncMock()
+        worker._record_batch_failure = AsyncMock()
+        write_started = asyncio.Event()
+        write_cancelled = asyncio.Event()
+
+        async def block_write(_projections: object) -> None:
+            write_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                write_cancelled.set()
+                raise
+
+        worker._write_batch = block_write  # type: ignore[method-assign]
+
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(write_started.wait(), timeout=1)
+        await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert write_cancelled.is_set()
+        worker._finalize.assert_not_awaited()
+        worker._record_batch_failure.assert_not_awaited()
+
+    asyncio.run(exercise())
