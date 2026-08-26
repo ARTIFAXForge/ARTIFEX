@@ -136,9 +136,7 @@ class SkillRepository:
 
     async def get_skill_for_update(self, skill_id: str) -> Skill | None:
         return await self._session.scalar(
-            select(Skill)
-            .where(Skill.skill_id == skill_id)
-            .with_for_update()
+            select(Skill).where(Skill.skill_id == skill_id).with_for_update()
         )
 
     async def lock_normalized_names(self, normalized_names: set[str]) -> None:
@@ -174,7 +172,9 @@ class SkillRepository:
         all_skill_ids = [target_skill_id, *merged_skill_ids]
         skills = await self.lock_merge_candidates(all_skill_ids)
         skill_by_id = {skill.skill_id: skill for skill in skills}
-        missing = [skill_id for skill_id in all_skill_ids if skill_id not in skill_by_id]
+        missing = [
+            skill_id for skill_id in all_skill_ids if skill_id not in skill_by_id
+        ]
         if missing:
             raise SkillNotFoundError(missing)
 
@@ -229,9 +229,7 @@ class SkillRepository:
         canonical_names = set(
             (
                 await self._session.scalars(
-                    select(Skill.normalized_name).where(
-                        Skill.skill_id.in_(skill_ids)
-                    )
+                    select(Skill.normalized_name).where(Skill.skill_id.in_(skill_ids))
                 )
             ).all()
         )
@@ -430,7 +428,9 @@ class SkillRepository:
             ]
             migrated_evidence_count += await self._move_evidences(
                 keeper_id=keeper.job_version_skill_id,
-                source_ids=[relation.job_version_skill_id for relation in delete_relations],
+                source_ids=[
+                    relation.job_version_skill_id for relation in delete_relations
+                ],
             )
             for relation in delete_relations:
                 await self._session.delete(relation)
@@ -473,8 +473,12 @@ class SkillRepository:
                 insert(JobSkillEvidence)
                 .values(values[offset : offset + _EVIDENCE_MOVE_BATCH_SIZE])
                 .on_conflict_do_nothing()
+                .returning(
+                    JobSkillEvidence.job_version_skill_id,
+                    JobSkillEvidence.evidence_id,
+                )
             )
-            migrated += int(result.rowcount or 0)
+            migrated += len(result.all())
         return migrated
 
 

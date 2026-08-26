@@ -317,9 +317,7 @@ def test_unarchive_endpoint_maps_transition_conflict() -> None:
         side_effect=SkillTransitionError("已合并的来源技能不能取消归档")
     )
 
-    response = asyncio.run(
-        unarchive_skill_endpoint("skill_source", service)
-    )
+    response = asyncio.run(unarchive_skill_endpoint("skill_source", service))
 
     assert response.status_code == 409
     payload = json.loads(response.body)
@@ -361,7 +359,7 @@ def test_create_skill_checks_canonical_and_alias_namespaces_together() -> None:
             service.create_skill(
                 CreateSkillCommand(
                     skill_name="Python",
-                category="software_development",
+                    category="software_development",
                     description=None,
                     aliases=["Py"],
                 )
@@ -381,20 +379,13 @@ def test_create_skill_request_rejects_exact_duplicate_aliases() -> None:
 def test_generated_openapi_marks_skill_arrays_unique() -> None:
     schemas = create_app().openapi()["components"]["schemas"]
 
+    assert schemas["CreateSkillRequest"]["properties"]["aliases"]["uniqueItems"] is True
     assert (
-        schemas["CreateSkillRequest"]["properties"]["aliases"]["uniqueItems"]
+        schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"]["uniqueItems"]
         is True
     )
     assert (
-        schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"][
-            "uniqueItems"
-        ]
-        is True
-    )
-    assert (
-        schemas["MergeSkillsData"]["properties"]["merged_skill_ids"][
-            "uniqueItems"
-        ]
+        schemas["MergeSkillsData"]["properties"]["merged_skill_ids"]["uniqueItems"]
         is True
     )
 
@@ -513,7 +504,11 @@ def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
 def test_repository_batches_evidence_moves_during_skill_merge() -> None:
     evidence_result = MagicMock()
     evidence_result.all.return_value = ["ev_001", "ev_002", "ev_001"]
-    insert_result = MagicMock(rowcount=2)
+    insert_result = MagicMock()
+    insert_result.all.return_value = [
+        ("jobvs_keeper", "ev_001"),
+        ("jobvs_keeper", "ev_002"),
+    ]
     session = MagicMock()
     session.info = {}
     session.scalars = AsyncMock(return_value=evidence_result)
@@ -538,7 +533,10 @@ def test_repository_chunks_large_evidence_moves() -> None:
     session.info = {}
     session.scalars = AsyncMock(return_value=evidence_result)
     session.execute = AsyncMock(
-        side_effect=[MagicMock(rowcount=500), MagicMock(rowcount=1)]
+        side_effect=[
+            MagicMock(all=MagicMock(return_value=[object()] * 500)),
+            MagicMock(all=MagicMock(return_value=[object()])),
+        ]
     )
     set_workspace_scope(session, "ws_default")
 
@@ -627,9 +625,7 @@ def test_repository_locks_merge_names_in_deterministic_order() -> None:
     aliases.all.return_value = ["py", "python dev"]
     locked_skills = MagicMock()
     locked_skills.unique.return_value.all.return_value = []
-    session.scalars = AsyncMock(
-        side_effect=[canonical_names, aliases, locked_skills]
-    )
+    session.scalars = AsyncMock(side_effect=[canonical_names, aliases, locked_skills])
     session.execute = AsyncMock()
 
     asyncio.run(
