@@ -707,3 +707,52 @@ def test_repository_batches_embedding_projection_state_upserts(
     )
 
     assert session.execute.await_count == expected_execute_count
+
+
+def test_repository_batches_content_relation_inserts() -> None:
+    text = "岗位职责：使用 Python 和 PostgreSQL 开发接口。任职要求：熟悉 Docker。"
+    source = _record(
+        "raw_job_source",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=2),
+    )
+    copy = _record(
+        "raw_job_copy",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=1),
+        canonical_raw_posting_id=source.raw_posting_id,
+    )
+    relation = assess_content_independence(
+        copy,
+        (source, copy),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_batch_relations",
+        assessed_at=AS_OF,
+    ).relations[0]
+    relations = tuple(
+        relation.model_copy(
+            update={
+                "relation_id": f"relation_{index}",
+                "right_raw_posting_id": f"raw_job_copy_{index}",
+            }
+        )
+        for index in range(3)
+    )
+    inserted_result = MagicMock()
+    inserted_result.scalars.return_value.all.return_value = [
+        item.relation_id for item in relations
+    ]
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(side_effect=[item.relation_id for item in relations])
+    session.execute = AsyncMock(return_value=inserted_result)
+    repository = JobComprehensiveQualityRepository(session)
+
+    inserted = asyncio.run(
+        repository.add_content_relations(
+            workspace_id="ws_default",
+            relations=relations,
+        )
+    )
+
+    assert inserted == 3
+    session.execute.assert_awaited_once()

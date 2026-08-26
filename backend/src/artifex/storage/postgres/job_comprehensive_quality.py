@@ -26,6 +26,7 @@ from artifex.models.job_comprehensive_quality import (
 from artifex.models.raw_job_posting import RawJobPosting
 
 
+_CONTENT_RELATION_INSERT_BATCH_SIZE = 200
 _EMBEDDING_STATE_UPSERT_BATCH_SIZE = 500
 
 
@@ -185,56 +186,65 @@ class JobComprehensiveQualityRepository:
         workspace_id: str,
         relations: tuple[ContentRelationAssessment, ...],
     ) -> int:
-        inserted = 0
+        values_by_identity: dict[tuple[str, ...], dict[str, Any]] = {}
         for relation in relations:
+            identity = (
+                workspace_id,
+                relation.left_raw_posting_id,
+                relation.right_raw_posting_id,
+                relation.detector_version,
+                relation.corpus_snapshot_id,
+            )
+            values_by_identity[identity] = {
+                "workspace_id": workspace_id,
+                "relation_id": relation.relation_id,
+                "left_raw_posting_id": relation.left_raw_posting_id,
+                "right_raw_posting_id": relation.right_raw_posting_id,
+                "relation_type": relation.relation_type,
+                "relation_direction": relation.relation_direction,
+                "candidate_source_raw_posting_id": (
+                    relation.candidate_source_raw_posting_id
+                ),
+                "lineage_root_id": relation.lineage_root_id,
+                "exact_hash_match": relation.exact_hash_match,
+                "copied_span_ratio": Decimal(str(relation.copied_span_ratio)),
+                "ngram_jaccard": Decimal(str(relation.ngram_jaccard)),
+                "semantic_similarity": (
+                    Decimal(str(relation.semantic_similarity))
+                    if relation.semantic_similarity is not None
+                    else None
+                ),
+                "template_overlap_ratio": Decimal(str(relation.template_overlap_ratio)),
+                "metadata_consistency": Decimal(str(relation.metadata_consistency)),
+                "chronology_confidence": Decimal(str(relation.chronology_confidence)),
+                "directional_derivation_risk_score": (
+                    Decimal(str(relation.directional_derivation_risk_score))
+                    if relation.directional_derivation_risk_score is not None
+                    else None
+                ),
+                "left_evidence_segment_ids": relation.left_evidence_segment_ids,
+                "right_evidence_segment_ids": relation.right_evidence_segment_ids,
+                "corpus_snapshot_id": relation.corpus_snapshot_id,
+                "candidate_recall_mode": relation.candidate_recall_mode,
+                "detector_version": relation.detector_version,
+                "embedding_model_version": relation.embedding_model_version,
+                "decision_source": relation.decision_source,
+                "review_status": relation.review_status,
+                "assessed_at": relation.assessed_at,
+            }
+        values = tuple(values_by_identity.values())
+        inserted = 0
+        for offset in range(0, len(values), _CONTENT_RELATION_INSERT_BATCH_SIZE):
             statement = (
                 postgres_insert(JobContentRelation)
-                .values(
-                    workspace_id=workspace_id,
-                    relation_id=relation.relation_id,
-                    left_raw_posting_id=relation.left_raw_posting_id,
-                    right_raw_posting_id=relation.right_raw_posting_id,
-                    relation_type=relation.relation_type,
-                    relation_direction=relation.relation_direction,
-                    candidate_source_raw_posting_id=(
-                        relation.candidate_source_raw_posting_id
-                    ),
-                    lineage_root_id=relation.lineage_root_id,
-                    exact_hash_match=relation.exact_hash_match,
-                    copied_span_ratio=Decimal(str(relation.copied_span_ratio)),
-                    ngram_jaccard=Decimal(str(relation.ngram_jaccard)),
-                    semantic_similarity=(
-                        Decimal(str(relation.semantic_similarity))
-                        if relation.semantic_similarity is not None
-                        else None
-                    ),
-                    template_overlap_ratio=Decimal(
-                        str(relation.template_overlap_ratio)
-                    ),
-                    metadata_consistency=Decimal(str(relation.metadata_consistency)),
-                    chronology_confidence=Decimal(str(relation.chronology_confidence)),
-                    directional_derivation_risk_score=(
-                        Decimal(str(relation.directional_derivation_risk_score))
-                        if relation.directional_derivation_risk_score is not None
-                        else None
-                    ),
-                    left_evidence_segment_ids=(relation.left_evidence_segment_ids),
-                    right_evidence_segment_ids=(relation.right_evidence_segment_ids),
-                    corpus_snapshot_id=relation.corpus_snapshot_id,
-                    candidate_recall_mode=relation.candidate_recall_mode,
-                    detector_version=relation.detector_version,
-                    embedding_model_version=relation.embedding_model_version,
-                    decision_source=relation.decision_source,
-                    review_status=relation.review_status,
-                    assessed_at=relation.assessed_at,
-                )
+                .values(values[offset : offset + _CONTENT_RELATION_INSERT_BATCH_SIZE])
                 .on_conflict_do_nothing(
                     constraint="uq_job_content_relations_pair_detector_corpus"
                 )
                 .returning(JobContentRelation.relation_id)
             )
-            if await self._session.scalar(statement) is not None:
-                inserted += 1
+            result = await self._session.execute(statement)
+            inserted += len(result.scalars().all())
         return inserted
 
     async def upsert_embedding_projection_states(
