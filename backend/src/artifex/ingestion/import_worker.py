@@ -118,6 +118,7 @@ JobStatusRepositoryFactory = Callable[[AsyncSession], JobStatusRepository]
 
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 _UNEXPECTED_PROCESSING_ERROR_CODE = "EXTRACTION_PROCESSING_FAILED"
+_ITEM_LEASE_LOST = object()
 _MAX_ERROR_MESSAGE_LENGTH = 4000
 
 
@@ -443,9 +444,25 @@ class ImportWorker:
                     self._task_retries,
                 )
 
+            current_task = asyncio.current_task()
+            if current_task is None:
+                raise RuntimeError("Import item processing task is unavailable")
+            lease_lost = asyncio.Event()
             item_lease_heartbeat = asyncio.create_task(
-                self._maintain_item_lease(claimed_item, job_id=job_id),
+                self._maintain_item_lease(
+                    claimed_item,
+                    job_id=job_id,
+                    lease_lost=lease_lost,
+                ),
                 name=f"artifex-import-item-lease-{claimed_item.item_id}",
+            )
+            lease_guard = asyncio.create_task(
+                _cancel_task_when_event_is_set(
+                    lease_lost,
+                    current_task,
+                    reason=_ITEM_LEASE_LOST,
+                ),
+                name=f"artifex-import-item-guard-{claimed_item.item_id}",
             )
             self._waiting_llm += 1
             waiting_registered = True
@@ -592,8 +609,18 @@ class ImportWorker:
                         task_started_at=task_started_at,
                     )
             finally:
-                await cancel_and_wait(item_lease_heartbeat)
-        except asyncio.CancelledError:
+                await _cancel_tasks(item_lease_heartbeat, lease_guard)
+        except asyncio.CancelledError as error:
+            if error.args and error.args[0] is _ITEM_LEASE_LOST:
+                logger.warning(
+                    "Import item work cancelled after lease ownership changed: "
+                    "task_id={}, job_id={}, worker_id={}, attempt_count={}",
+                    task_id,
+                    job_id,
+                    self._worker_id,
+                    claimed_item.attempt_count if claimed_item is not None else "unknown",
+                )
+                return
             if claimed_item is not None:
                 await self._shield_cleanup(
                     self._release_item_claim(claimed_item, job_id=job_id)
@@ -1479,6 +1506,7 @@ class ImportWorker:
         item: ClaimedImportWorkItem,
         *,
         job_id: str,
+        lease_lost: asyncio.Event,
     ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
@@ -1514,6 +1542,7 @@ class ImportWorker:
                 continue
             if not renewed:
                 self._lease_expirations += 1
+                lease_lost.set()
                 logger.warning(
                     "Import item lease ownership lost: task_id={}, job_id={}, "
                     "worker_id={}, attempt_count={}, lease_expirations={}",
@@ -1875,6 +1904,16 @@ async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
                 task.exception()
             continue
         await cancel_and_wait(task)
+
+
+async def _cancel_task_when_event_is_set(
+    event: asyncio.Event,
+    task: asyncio.Task[Any],
+    *,
+    reason: object,
+) -> None:
+    await event.wait()
+    task.cancel(reason)
 
 
 def _decimal_score(value: float | None) -> Decimal | None:

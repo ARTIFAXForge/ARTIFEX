@@ -1927,6 +1927,45 @@ def test_import_worker_cancels_batch_after_task_lease_is_lost() -> None:
     import_repository.refresh_task_progress.assert_not_awaited()
 
 
+def test_import_worker_cancels_llm_after_item_lease_is_lost() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    worker._lease_renew_interval = 0.005
+    import_repository.renew_item_lease = AsyncMock(return_value=False)
+
+    async def run_scenario() -> None:
+        extraction_started = asyncio.Event()
+        extraction_cancelled = asyncio.Event()
+
+        async def block_in_llm(*_args: object, **_kwargs: object) -> None:
+            extraction_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                extraction_cancelled.set()
+                raise
+
+        extractor.extract.side_effect = block_in_llm
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(extraction_started.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert extraction_cancelled.is_set()
+
+    asyncio.run(run_scenario())
+
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.release_item_claim.assert_not_awaited()
+    import_repository.release_task_claim.assert_not_awaited()
+
+
 def test_import_worker_renews_long_llm_lease_with_short_sessions() -> None:
     cleaning_result = make_cleaning_result()
     outcome = JobExtractionOutcome(
@@ -2084,8 +2123,10 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
         _item: ClaimedImportWorkItem,
         *,
         job_id: str,
+        lease_lost: asyncio.Event,
     ) -> None:
         assert job_id
+        assert not lease_lost.is_set()
         await asyncio.Event().wait()
 
     monkeypatch.setattr(worker, "_claim_and_load_item", fake_claim)
