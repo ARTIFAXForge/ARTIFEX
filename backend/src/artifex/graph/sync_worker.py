@@ -123,18 +123,44 @@ class GraphSyncWorker:
                 claim.attempt_count,
             )
 
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_event_lease(claim),
+            self._maintain_event_lease(claim, lease_lost),
             name=f"artifex-graph-sync-lease-{claim.event_id}",
         )
+        processing = asyncio.create_task(
+            self._process_event(claim),
+            name=f"artifex-graph-sync-work-{claim.event_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            await self._process_event(claim)
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_task(processing)
+                await _cancel_task(heartbeat)
+                await _cancel_task(lost_waiter)
+                logger.warning(
+                    "Graph sync work cancelled after lease ownership changed: "
+                    "event_id={}, worker_id={}, attempt_count={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return True
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_task(processing)
+            await _cancel_task(heartbeat)
+            await _cancel_task(lost_waiter)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_task(processing)
+            await _cancel_task(heartbeat)
+            await _cancel_task(lost_waiter)
             finalized = await self._record_failure(claim, error)
             if finalized is None:
                 logger.warning(
@@ -157,7 +183,8 @@ class GraphSyncWorker:
                     error,
                 )
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_task(heartbeat)
+            await _cancel_task(lost_waiter)
             processed = await self._mark_processed(claim)
             if processed:
                 logger.info(
@@ -439,7 +466,11 @@ class GraphSyncWorker:
             released,
         )
 
-    async def _maintain_event_lease(self, claim: OutboxEventClaim) -> None:
+    async def _maintain_event_lease(
+        self,
+        claim: OutboxEventClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             try:
@@ -468,6 +499,7 @@ class GraphSyncWorker:
                 )
                 continue
             if not renewed:
+                lease_lost.set()
                 logger.warning(
                     "Graph sync lease ownership lost: event_id={}, worker_id={}, "
                     "attempt_count={}",
@@ -518,6 +550,14 @@ class GraphSyncWorker:
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
+
+
+async def _cancel_task(task: asyncio.Task[Any]) -> None:
+    if task.done():
+        with suppress(asyncio.CancelledError, Exception):
+            task.result()
+        return
+    await cancel_and_wait(task)
 
 
 def _required_string(payload: dict[str, Any], key: str) -> str:

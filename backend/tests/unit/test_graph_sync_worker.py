@@ -76,6 +76,12 @@ class FakePostgresSession:
         return None
 
 
+class LosingLeasePostgresSession(FakePostgresSession):
+    async def _execute(self, _statement: Any) -> MagicMock:
+        self.lease_renewed.set()
+        return MagicMock(rowcount=0)
+
+
 class FakeTransaction:
     def __init__(self, error: BaseException | None = None) -> None:
         self.error = error
@@ -318,6 +324,37 @@ def test_worker_renews_lease_while_neo4j_write_is_in_flight() -> None:
         transaction.release.set()
         assert await asyncio.wait_for(task, timeout=1) is True
         assert outbox_event.status == "processed"
+
+    asyncio.run(exercise())
+
+
+def test_worker_cancels_neo4j_write_after_lease_ownership_is_lost() -> None:
+    async def exercise() -> None:
+        outbox_event = event()
+        postgres_session = LosingLeasePostgresSession(outbox_event)
+        projection_repository = MagicMock()
+        projection_repository.get_published_job_projection = AsyncMock(
+            return_value=projection()
+        )
+        transaction = BlockingTransaction()
+        worker = GraphSyncWorker(
+            lambda: postgres_session,  # type: ignore[arg-type,return-value]
+            lambda: FakeNeo4jSession(  # type: ignore[arg-type,return-value]
+                transaction,
+                postgres_session,
+            ),
+            settings(lease_seconds=1, renew_interval_seconds=0.01),
+            projection_repository_factory=lambda _session: projection_repository,
+            worker_id="graph-worker-1",
+        )
+
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(transaction.started.wait(), timeout=1)
+        await asyncio.wait_for(postgres_session.lease_renewed.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert outbox_event.status == "pending"
+        assert transaction.calls == []
 
     asyncio.run(exercise())
 
