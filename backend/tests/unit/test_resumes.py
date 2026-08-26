@@ -463,6 +463,79 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     assert process_calls == 2
 
 
+def test_resume_worker_cancels_extraction_after_lease_ownership_is_lost() -> None:
+    async def exercise() -> None:
+        worker = object.__new__(ResumeWorker)
+        worker._worker_id = "worker_001"
+        worker._lease_seconds = 0.03
+        worker._llm_semaphore = asyncio.Semaphore(1)
+        worker._file_storage = MagicMock()
+        worker._file_storage.read = AsyncMock(return_value=b"resume")
+        worker._cleaner = MagicMock()
+        worker._cleaner.clean = AsyncMock(return_value=MagicMock())
+        worker._recall_candidates = AsyncMock(return_value=[])
+        worker._save_success = AsyncMock(return_value=False)
+        worker._save_failure = AsyncMock()
+        worker._release_claim = AsyncMock()
+        extraction_started = asyncio.Event()
+        extraction_cancelled = asyncio.Event()
+        lease_checked = asyncio.Event()
+
+        async def block_extraction(*_args: object) -> None:
+            extraction_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                extraction_cancelled.set()
+                raise
+
+        worker._extractor = MagicMock()
+        worker._extractor.extract = AsyncMock(side_effect=block_extraction)
+
+        session = MagicMock(spec=AsyncSession)
+        session_context = MagicMock()
+        session_context.__aenter__ = AsyncMock(return_value=session)
+        session_context.__aexit__ = AsyncMock(return_value=False)
+        transaction_context = MagicMock()
+        transaction_context.__aenter__ = AsyncMock(return_value=None)
+        transaction_context.__aexit__ = AsyncMock(return_value=False)
+        session.begin.return_value = transaction_context
+        worker._session_factory = MagicMock(return_value=session_context)
+
+        repository = MagicMock(spec=ResumeRepository)
+
+        async def lose_claim(**_kwargs: object) -> bool:
+            lease_checked.set()
+            return False
+
+        repository.renew_claim = AsyncMock(side_effect=lose_claim)
+        claim = ResumeParseClaim(
+            parse_run_id="rprun_001",
+            resume_id="resume_001",
+            attempt_count=1,
+            object_key="resumes/resume_001/source.txt",
+            file_name="resume.txt",
+            media_type="text/plain",
+        )
+
+        with patch(
+            "artifex.ingestion.resume_worker.ResumeRepository",
+            return_value=repository,
+        ):
+            task = asyncio.create_task(worker._process(claim))
+            await asyncio.wait_for(extraction_started.wait(), timeout=1)
+            await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+            await asyncio.wait_for(task, timeout=0.5)
+
+        assert extraction_cancelled.is_set()
+        worker._save_success.assert_not_awaited()
+        worker._save_failure.assert_not_awaited()
+        worker._release_claim.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
 def test_resume_worker_preserves_extraction_failure_details() -> None:
     worker = object.__new__(ResumeWorker)
     worker._worker_id = "worker_001"
