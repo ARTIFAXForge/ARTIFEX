@@ -22,6 +22,7 @@ from artifex.matching.service import (
     CreateMatchCommand,
     DuplicateCandidateSkillError,
     GetMatchDetailQuery,
+    InvalidCandidateInputError,
     InvalidCandidateSourceError,
     JobNotFoundError,
     MatchAnalysisUnavailableError,
@@ -30,6 +31,16 @@ from artifex.matching.service import (
     MatchNotFoundError,
     MatchingService,
     ResumeNotFoundError,
+)
+from artifex.matching.limits import (
+    MAX_CANDIDATE_EVIDENCE_CHARS,
+    MAX_CANDIDATE_NAME_CHARS,
+    MAX_CANDIDATE_PROFICIENCY_CHARS,
+    MAX_CANDIDATE_SKILL_NAME_CHARS,
+    MAX_CANDIDATE_YEARS_EXPERIENCE,
+    MAX_MANUAL_CANDIDATE_SKILLS,
+    MAX_MATCH_IDENTIFIER_CHARS,
+    MAX_RESUME_IDENTIFIER_CHARS,
 )
 from artifex.matching.evidence_engine import RequirementAssessment
 from artifex.models.enums import RequirementType
@@ -151,6 +162,97 @@ def test_create_match_request_rejects_invalid_manual_skill(
                 "candidate_skills": [candidate_skill],
             }
         )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "target_job_id": "j" * (MAX_MATCH_IDENTIFIER_CHARS + 1),
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+        {
+            "target_job_id": "job_1",
+            "resume_id": "r" * (MAX_RESUME_IDENTIFIER_CHARS + 1),
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_name": "候" * (MAX_CANDIDATE_NAME_CHARS + 1),
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {"skill_id": f"skill_{index}"}
+                for index in range(MAX_MANUAL_CANDIDATE_SKILLS + 1)
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {"skill_name": "技" * (MAX_CANDIDATE_SKILL_NAME_CHARS + 1)}
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {
+                    "skill_id": "skill_python",
+                    "proficiency_level": "高"
+                    * (MAX_CANDIDATE_PROFICIENCY_CHARS + 1),
+                }
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {
+                    "skill_id": "skill_python",
+                    "evidence": "证" * (MAX_CANDIDATE_EVIDENCE_CHARS + 1),
+                }
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {
+                    "skill_id": "skill_python",
+                    "years_experience": MAX_CANDIDATE_YEARS_EXPERIENCE + 1,
+                }
+            ],
+        },
+    ],
+)
+def test_create_match_request_rejects_oversized_manual_inputs(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        CreateMatchRequest.model_validate(payload)
+
+
+def test_matching_service_rejects_oversized_input_before_database_reads() -> None:
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock()
+    service = MatchingService(
+        MagicMock(spec=MatchingRepository),
+        job_repo,
+        MagicMock(spec=ResumeRepository),
+        MagicMock(spec=AsyncSession),
+    )
+
+    with pytest.raises(InvalidCandidateInputError, match="candidate_name"):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_name="候" * (MAX_CANDIDATE_NAME_CHARS + 1),
+                    candidate_skills=[CandidateSkillInput(skill_id="skill_python")],
+                )
+            )
+        )
+
+    job_repo.get_by_id_with_version.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
+from math import isfinite
 from typing import Any
 from uuid import uuid4
 
@@ -23,6 +24,16 @@ from artifex.matching.evidence_engine import (
     RequirementAssessment,
     build_job_success_profile,
     evidence_coverage,
+)
+from artifex.matching.limits import (
+    MAX_CANDIDATE_EVIDENCE_CHARS,
+    MAX_CANDIDATE_NAME_CHARS,
+    MAX_CANDIDATE_PROFICIENCY_CHARS,
+    MAX_CANDIDATE_SKILL_NAME_CHARS,
+    MAX_CANDIDATE_YEARS_EXPERIENCE,
+    MAX_MANUAL_CANDIDATE_SKILLS,
+    MAX_MATCH_IDENTIFIER_CHARS,
+    MAX_RESUME_IDENTIFIER_CHARS,
 )
 from artifex.models.enums import RequirementType, ReviewStatus
 from artifex.models.matching import (
@@ -219,6 +230,10 @@ class InvalidCandidateSourceError(ValueError):
     pass
 
 
+class InvalidCandidateInputError(ValueError):
+    pass
+
+
 class CandidateSkillNotFoundError(LookupError):
     def __init__(self, skill_names: list[str]) -> None:
         self.skill_names = tuple(skill_names)
@@ -233,6 +248,77 @@ class DuplicateCandidateSkillError(ValueError):
 
 class BoundMatchConflictError(RuntimeError):
     """An Agent Action was rebound to a different persisted match result."""
+
+
+def _validate_bounded_text(
+    value: str | None,
+    *,
+    field_name: str,
+    max_length: int,
+) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > max_length:
+        raise InvalidCandidateInputError(
+            f"{field_name} 必须为 1-{max_length} 个字符"
+        )
+
+
+def _validate_create_match_input(command: CreateMatchCommand) -> None:
+    _validate_bounded_text(
+        command.target_job_id,
+        field_name="target_job_id",
+        max_length=MAX_MATCH_IDENTIFIER_CHARS,
+    )
+    _validate_bounded_text(
+        command.resume_id,
+        field_name="resume_id",
+        max_length=MAX_RESUME_IDENTIFIER_CHARS,
+    )
+    _validate_bounded_text(
+        command.candidate_name,
+        field_name="candidate_name",
+        max_length=MAX_CANDIDATE_NAME_CHARS,
+    )
+    if len(command.candidate_skills) > MAX_MANUAL_CANDIDATE_SKILLS:
+        raise InvalidCandidateInputError(
+            f"candidate_skills 最多允许 {MAX_MANUAL_CANDIDATE_SKILLS} 项"
+        )
+    for index, item in enumerate(command.candidate_skills):
+        if item.skill_id is None and item.skill_name is None:
+            raise InvalidCandidateSourceError("候选技能必须提供 skill_id 或 skill_name")
+        prefix = f"candidate_skills[{index}]"
+        _validate_bounded_text(
+            item.skill_id,
+            field_name=f"{prefix}.skill_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
+        _validate_bounded_text(
+            item.skill_name,
+            field_name=f"{prefix}.skill_name",
+            max_length=MAX_CANDIDATE_SKILL_NAME_CHARS,
+        )
+        _validate_bounded_text(
+            item.proficiency_level,
+            field_name=f"{prefix}.proficiency_level",
+            max_length=MAX_CANDIDATE_PROFICIENCY_CHARS,
+        )
+        _validate_bounded_text(
+            item.evidence,
+            field_name=f"{prefix}.evidence",
+            max_length=MAX_CANDIDATE_EVIDENCE_CHARS,
+        )
+        years = item.years_experience
+        if years is not None and (
+            isinstance(years, bool)
+            or not isinstance(years, (int, float))
+            or not isfinite(years)
+            or not 0 <= years <= MAX_CANDIDATE_YEARS_EXPERIENCE
+        ):
+            raise InvalidCandidateInputError(
+                f"{prefix}.years_experience 必须在 "
+                f"0-{MAX_CANDIDATE_YEARS_EXPERIENCE} 之间"
+            )
 
 
 class MatchingService:
@@ -251,6 +337,8 @@ class MatchingService:
         self._evidence_engine = evidence_engine or EvidenceMatchingEngine()
 
     async def create_match(self, command: CreateMatchCommand) -> MatchDetailResult:
+        _validate_create_match_input(command)
+
         job_detail = await self._job_repository.get_by_id_with_version(
             command.target_job_id
         )

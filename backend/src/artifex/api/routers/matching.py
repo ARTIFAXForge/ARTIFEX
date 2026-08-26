@@ -31,6 +31,7 @@ from artifex.matching import (
     CreateMatchCommand,
     DuplicateCandidateSkillError,
     GetMatchDetailQuery,
+    InvalidCandidateInputError,
     JobNotFoundError,
     InvalidCandidateSourceError,
     ListMatchesQuery,
@@ -230,6 +231,11 @@ async def create_match(
                 "INVALID_CANDIDATE_SOURCE",
                 "简历与人工候选技能必须且只能提供一种",
             ),
+        )
+    except InvalidCandidateInputError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_CANDIDATE_INPUT", str(error)),
         )
     except CandidateSkillNotFoundError as error:
         return JSONResponse(

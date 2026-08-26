@@ -12,6 +12,16 @@ from pydantic import (
 from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.matching.evidence_engine import EvidenceMatchReport
+from artifex.matching.limits import (
+    MAX_CANDIDATE_EVIDENCE_CHARS,
+    MAX_CANDIDATE_NAME_CHARS,
+    MAX_CANDIDATE_PROFICIENCY_CHARS,
+    MAX_CANDIDATE_SKILL_NAME_CHARS,
+    MAX_CANDIDATE_YEARS_EXPERIENCE,
+    MAX_MANUAL_CANDIDATE_SKILLS,
+    MAX_MATCH_IDENTIFIER_CHARS,
+    MAX_RESUME_IDENTIFIER_CHARS,
+)
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
     LearningPathScoreKind,
@@ -116,13 +126,67 @@ class MatchResponse(BaseModel):
     meta: ApiMeta
 
 
+MatchIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_MATCH_IDENTIFIER_CHARS,
+    ),
+]
+ResumeIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_RESUME_IDENTIFIER_CHARS,
+    ),
+]
+CandidateName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CANDIDATE_NAME_CHARS,
+    ),
+]
+CandidateSkillName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CANDIDATE_SKILL_NAME_CHARS,
+    ),
+]
+CandidateProficiency = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CANDIDATE_PROFICIENCY_CHARS,
+    ),
+]
+CandidateEvidence = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CANDIDATE_EVIDENCE_CHARS,
+    ),
+]
+
+
 class CandidateSkillInput(StrictRequestModel):
-    skill_id: NonEmptyString | None = None
-    skill_name: NonEmptyString | None = None
-    proficiency_level: NonEmptyString | None = None
-    years_experience: float | None = Field(default=None, ge=0)
+    skill_id: MatchIdentifier | None = None
+    skill_name: CandidateSkillName | None = None
+    proficiency_level: CandidateProficiency | None = None
+    years_experience: float | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_CANDIDATE_YEARS_EXPERIENCE,
+    )
     source: CandidateSkillEvidenceSource | None = None
-    evidence: str | None = None
+    evidence: CandidateEvidence | None = None
 
     @model_validator(mode="after")
     def require_skill_identity(self) -> "CandidateSkillInput":
@@ -137,10 +201,13 @@ class MatchOptions(StrictRequestModel):
 
 
 class CreateMatchRequest(StrictRequestModel):
-    target_job_id: NonEmptyString
-    resume_id: NonEmptyString | None = None
-    candidate_name: str | None = None
-    candidate_skills: list[CandidateSkillInput] = Field(default_factory=list)
+    target_job_id: MatchIdentifier
+    resume_id: ResumeIdentifier | None = None
+    candidate_name: CandidateName | None = None
+    candidate_skills: list[CandidateSkillInput] = Field(
+        default_factory=list,
+        max_length=MAX_MANUAL_CANDIDATE_SKILLS,
+    )
     options: MatchOptions | None = None
 
     @model_validator(mode="after")
