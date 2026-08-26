@@ -35,17 +35,9 @@ class GraphRebuilder:
         async with self._postgres_session_factory() as postgres_session:
             set_workspace_scope(postgres_session, self._workspace_id)
             projection_repository = GraphProjectionRepository(postgres_session)
-            version_ids = (
-                await projection_repository.list_latest_published_job_version_ids()
+            projections = (
+                await projection_repository.list_latest_published_job_projections()
             )
-            projection_items: list[JobGraphProjection] = []
-            for version_id in version_ids:
-                projection_items.append(
-                    await projection_repository.get_published_job_projection(
-                        version_id
-                    )
-                )
-            projections = tuple(projection_items)
 
         async with self._neo4j_session_factory() as neo4j_session:
             await neo4j_session.execute_write(
@@ -56,7 +48,7 @@ class GraphRebuilder:
             )
 
         return GraphRebuildResult(
-            discovered_jobs=len(version_ids),
+            discovered_jobs=len(projections),
             projected_jobs=len(projections),
             replaced_graph=replace,
         )
@@ -71,8 +63,7 @@ class GraphRebuilder:
         graph_repository = Neo4jGraphRepository(transaction)
         if replace:
             await graph_repository.clear_business_graph(workspace_id=workspace_id)
-        for projection in projections:
-            await graph_repository.replace_job_projection(projection)
+        await graph_repository.replace_job_projections_batch(projections)
 
 
 __all__ = ["GraphRebuilder", "GraphRebuildResult"]

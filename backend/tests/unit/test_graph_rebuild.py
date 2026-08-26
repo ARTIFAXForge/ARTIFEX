@@ -48,19 +48,18 @@ def test_rebuilder_optionally_clears_then_projects_all_latest_jobs() -> None:
     postgres_session = FakeSessionContext()
     neo4j_session = FakeNeo4jSession()
     projection_repository = MagicMock()
-    projection_repository.list_latest_published_job_version_ids = AsyncMock(
-        return_value=("jobv_1", "jobv_2")
-    )
-    projection_repository.get_published_job_projection = AsyncMock(
-        side_effect=[projection(1), projection(2)]
+    projection_repository.list_latest_published_job_projections = AsyncMock(
+        return_value=(projection(1), projection(2))
     )
     operation_order: list[str] = []
     graph_repository = MagicMock()
     graph_repository.clear_business_graph = AsyncMock(
         side_effect=lambda **_kwargs: operation_order.append("clear")
     )
-    graph_repository.replace_job_projection = AsyncMock(
-        side_effect=lambda item: operation_order.append(item.job_id)
+    graph_repository.replace_job_projections_batch = AsyncMock(
+        side_effect=lambda items: operation_order.extend(
+            [f"batch:{item.job_id}" for item in items]
+        )
     )
 
     with (
@@ -86,8 +85,10 @@ def test_rebuilder_optionally_clears_then_projects_all_latest_jobs() -> None:
     graph_repository.clear_business_graph.assert_awaited_once_with(
         workspace_id="ws_default"
     )
-    assert graph_repository.replace_job_projection.await_count == 2
-    assert operation_order == ["clear", "job_1", "job_2"]
+    graph_repository.replace_job_projections_batch.assert_awaited_once_with(
+        (projection(1), projection(2))
+    )
+    assert operation_order == ["clear", "batch:job_1", "batch:job_2"]
     assert len(neo4j_session.callbacks) == 1
 
 
@@ -95,16 +96,13 @@ def test_rebuilder_uses_one_transaction_when_projection_write_fails() -> None:
     postgres_session = FakeSessionContext()
     neo4j_session = FakeNeo4jSession()
     projection_repository = MagicMock()
-    projection_repository.list_latest_published_job_version_ids = AsyncMock(
-        return_value=("jobv_1", "jobv_2")
-    )
-    projection_repository.get_published_job_projection = AsyncMock(
-        side_effect=[projection(1), projection(2)]
+    projection_repository.list_latest_published_job_projections = AsyncMock(
+        return_value=(projection(1), projection(2))
     )
     graph_repository = MagicMock()
     graph_repository.clear_business_graph = AsyncMock()
-    graph_repository.replace_job_projection = AsyncMock(
-        side_effect=[None, RuntimeError("projection failed")]
+    graph_repository.replace_job_projections_batch = AsyncMock(
+        side_effect=RuntimeError("projection failed")
     )
 
     with (
@@ -129,4 +127,6 @@ def test_rebuilder_uses_one_transaction_when_projection_write_fails() -> None:
     graph_repository.clear_business_graph.assert_awaited_once_with(
         workspace_id="ws_default"
     )
-    assert graph_repository.replace_job_projection.await_count == 2
+    graph_repository.replace_job_projections_batch.assert_awaited_once_with(
+        (projection(1), projection(2))
+    )
