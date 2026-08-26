@@ -108,6 +108,7 @@ describe('evidence quality API', () => {
       required_skills: [],
       preferred_skills: [],
       quality_scores: evidenceQualityReportFixture.jd_quality ?? null,
+      generated_quality: null,
       created_at: '2026-08-01T00:00:00Z',
       updated_at: '2026-08-11T00:00:00Z',
     }
@@ -162,6 +163,7 @@ describe('evidence quality API', () => {
       }],
       preferred_skills: [],
       quality_scores: null,
+      generated_quality: null,
       created_at: '2026-08-01T00:00:00Z',
       updated_at: '2026-08-11T00:00:00Z',
     }

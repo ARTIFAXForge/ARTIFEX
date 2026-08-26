@@ -59,6 +59,7 @@ from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
@@ -428,12 +429,18 @@ async def run_case(
             start_calls = runtime.calls
             jobs = JobRepository(session)
             outbox = OutboxRepository(session)
+            quality_evaluations = JobQualityEvaluationRepository(session)
             data_sources = DataSourceRepository(session)
             service = DirectedJobGenerationService(
                 session=session,
                 discovery=EmergingRoleDiscoveryRepository(session),
                 jobs=jobs,
-                job_service=JobService(jobs, session, outbox),
+                job_service=JobService(
+                    jobs,
+                    session,
+                    outbox,
+                    quality_evaluation_repository=quality_evaluations,
+                ),
                 data_source_service=DataSourceService(
                     data_sources,
                     session,
@@ -452,6 +459,7 @@ async def run_case(
                     settings.llm_profile("evolution_context"),
                 ),
                 web_search=SimpleNamespace(search=None),  # type: ignore[arg-type]
+                quality_evaluations=quality_evaluations,
             )
             result = None
             rejected = False
@@ -466,6 +474,10 @@ async def run_case(
                     request_id=f"directed-eval-{case.case_id}",
                 )
                 result = asdict(generated)
+                if generated.generated_quality is not None:
+                    result["generated_quality"] = (
+                        generated.generated_quality.model_dump(mode="json")
+                    )
                 report["result"] = result
                 report["issues"].extend(
                     await verify_generated_evidence(session, generated.skills)

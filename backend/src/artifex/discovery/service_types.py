@@ -104,6 +104,8 @@ class GenerationReplayRecord:
     revision_id: str
     revision_no: int
     payload: dict[str, object]
+    generated_quality_evaluation_id: str | None = None
+    generated_quality: dict[str, object] | None = None
 
 
 __all__ = [

@@ -98,6 +98,48 @@ export type JobQualityScores = {
   embedding_model_version: string | null
 }
 
+export type GeneratedJobQualityWeights = {
+  content_detail: number
+  skill_profile: number
+  direction_alignment: number
+}
+
+export type GeneratedJobQualityMetrics = {
+  definition_char_count: number
+  responsibility_count: number
+  responsibility_average_char_count: number
+  scenario_count: number
+  scenario_average_char_count: number
+  skill_count: number
+  required_skill_count: number
+  preferred_skill_count: number
+  skill_category_count: number
+  direction_term_count: number
+  covered_direction_term_count: number
+  direction_term_coverage: number
+  title_direction_aligned: boolean
+  direction_aligned_skill_ratio: number
+}
+
+export type GeneratedJobQualityScores = {
+  evaluation_id: string
+  rubric_version: 'generated_role_quality_v1.0'
+  schema_version: '1.0.0'
+  evaluator_version: 'generated-role-quality/1.0.0'
+  score_scope: 'generated_role'
+  score_status: 'scored'
+  overall_score: number
+  content_detail_score: number
+  skill_profile_score: number
+  direction_alignment_score: number
+  scored_at: string
+  excluded_dimensions: Array<'temporal' | 'extraction_evidence'>
+  weights: GeneratedJobQualityWeights
+  metrics: GeneratedJobQualityMetrics
+  findings: string[]
+  limitations: string[]
+}
+
 export type JobDetail = JobSummary & {
   job_version_id: string
   field_name: string
@@ -110,6 +152,7 @@ export type JobDetail = JobSummary & {
   required_skills: JobSkill[]
   preferred_skills: JobSkill[]
   quality_scores: JobQualityScores | null
+  generated_quality: GeneratedJobQualityScores | null
   created_at: string
   updated_at: string
 }
@@ -197,6 +240,7 @@ export type GeneratedJobResult = {
   skills: GeneratedJobSkill[]
   direction: string
   generation_summary: string
+  generated_quality: GeneratedJobQualityScores | null
   reference_jobs: Array<{
     job_id: string
     job_version_id: string

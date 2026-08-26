@@ -31,6 +31,7 @@ from artifex.models.emerging_role import (
 from artifex.models.enums import ReviewStatus
 from artifex.models.extraction import ExtractionRevision, ExtractionRevisionIdempotency
 from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
+from artifex.models.job_quality import GeneratedJobQualityEvaluation
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
 
@@ -194,6 +195,18 @@ class EmergingRoleDiscoveryRepository:
         job_version_id = request.response.get("job_version_id")
         if not isinstance(job_version_id, str) or not job_version_id:
             return None
+        generated_quality = await self._session.scalar(
+            select(GeneratedJobQualityEvaluation)
+            .where(
+                GeneratedJobQualityEvaluation.job_version_id == job_version_id,
+                GeneratedJobQualityEvaluation.score_scope == "generated_role",
+            )
+            .order_by(
+                GeneratedJobQualityEvaluation.created_at.desc(),
+                GeneratedJobQualityEvaluation.evaluation_id.desc(),
+            )
+            .limit(1)
+        )
         return GenerationReplayRecord(
             job_id=job.job_id,
             job_number=job.job_number,
@@ -201,6 +214,16 @@ class EmergingRoleDiscoveryRepository:
             revision_id=revision.revision_id,
             revision_no=revision.revision_no,
             payload=dict(revision.payload),
+            generated_quality_evaluation_id=(
+                generated_quality.evaluation_id
+                if generated_quality is not None
+                else None
+            ),
+            generated_quality=(
+                dict(generated_quality.evaluation_result)
+                if generated_quality is not None
+                else None
+            ),
         )
 
     async def list_skill_demand_trends(

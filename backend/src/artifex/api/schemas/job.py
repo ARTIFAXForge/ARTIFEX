@@ -7,6 +7,7 @@ from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta, ImportTaskItemQualityScores
 from artifex.api.schemas.extraction import ExtractionPayload
 from artifex.api.schemas.field import FieldCode
+from artifex.evaluation.generated_job_quality import GeneratedJobQualitySummary
 from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 
 
@@ -59,6 +60,12 @@ class JobSkill(BaseModel):
     evidence_ids: list[str]
 
 
+class GeneratedJobQualityScores(GeneratedJobQualitySummary):
+    """Quality of a generated occupation concept, not of a recruiting JD."""
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
 class JobDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -85,6 +92,7 @@ class JobDetail(BaseModel):
     updated_at: datetime
     published_at: datetime | None = None
     quality_scores: ImportTaskItemQualityScores | None
+    generated_quality: GeneratedJobQualityScores | None
 
 
 class JobDetailResponse(BaseModel):
@@ -191,6 +199,7 @@ __all__ = [
     "JobNoteMutationResult",
     "JobPage",
     "JobSkill",
+    "GeneratedJobQualityScores",
     "JobSkillInput",
     "JobSummary",
     "UpdateJobRequest",

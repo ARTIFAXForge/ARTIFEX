@@ -885,6 +885,7 @@ class AppProvider(Provider):
         revisions: ExtractionRevisionService,
         generator: DirectedJobGenerator,
         web_search: WebSearchService,
+        quality_evaluations: JobQualityEvaluationRepository,
     ) -> DirectedJobGenerationService:
         return DirectedJobGenerationService(
             session=session,
@@ -896,6 +897,7 @@ class AppProvider(Provider):
             revisions=revisions,
             generator=generator,
             web_search=web_search,
+            quality_evaluations=quality_evaluations,
         )
 
     @provide(scope=Scope.REQUEST)

@@ -429,6 +429,14 @@ AI 结果已经前进 Current 时，旧 AI 结果不能覆盖新版本。恢复�
 
 该表保存岗位抽取完成后的不可变 v3 质量快照。A/B/C 静态评分、初始 D/E、两个总分、LLM 审计信息和完整评测 JSON 都保存在同一行。状态刷新不得覆盖或按周期复制该表；当前 D 和 `jd_overall_score` 由查询服务结合最新状态观察重新计算。
 
+### `generated_job_quality_evaluations`
+
+该表保存定向生成职业概念的不可变质量快照，并通过 `job_version_id` 与
+`revision_id` 绑定本次直接发布结果。它只评估内容细节、技能画像和用户方向一致性；
+生成职业不是招聘快照，也没有原始 JD 抽取过程，因此招聘时效和抽取证据两个维度固定
+标记为不适用，不能用零分或猜测值参与总分。评分由生成服务在发布前确定性计算、通过门槛
+后与岗位写入同一事务持久化。Migration `20260826_0073` 创建该表。
+
 ### `job_status_observations`
 
 该表是岗位招聘状态事件历史的 PostgreSQL 权威。每次成功刷新追加一行，`workspace_id + refresh_attempt_id` 保证同一刷新尝试幂等；相同页面内容在新的刷新周期可以形成新的 `observed_at`。`evidence_payload` 只保存清理后的 URL、摘要、匹配标记和短摘录，并由数据库限制为最多 8192 字节，不保存完整 HTML。
@@ -440,9 +448,11 @@ AI 结果已经前进 Current 时，旧 AI 结果不能覆盖新版本。恢复�
 权威边界如下：
 
 - `job_quality_evaluations`：不可变评分快照；
+- `generated_job_quality_evaluations`：生成职业概念的三维不可变评分快照；
 - `job_status_observations`：追加式状态证据；
 - `job_status_refresh_states`：可变调度与租约状态；
 - API `quality_scores`：查询时组合视图，不是新的持久化评分行；
+- API `generated_quality`：生成职业评分视图，与 JD `quality_scores` 明确分离；
 - Neo4j/Qdrant：可重建投影，不是状态或评分权威。
 
 ## 岗位及版本

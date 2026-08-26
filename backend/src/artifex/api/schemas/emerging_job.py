@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
+from artifex.api.schemas.job import GeneratedJobQualityScores
 from artifex.models.enums import JobLevel, RequirementType, SkillCategory
 
 
@@ -86,6 +87,7 @@ class EmergingRoleGenerateData(BaseModel):
     skills: list[GeneratedJobSkill]
     direction: str
     generation_summary: str
+    generated_quality: GeneratedJobQualityScores | None
     reference_jobs: list[GeneratedJobReference]
     matched_topics: list[GeneratedJobTopic]
     web_sources: list[GeneratedJobWebSource]

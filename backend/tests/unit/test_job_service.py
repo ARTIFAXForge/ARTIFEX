@@ -361,6 +361,9 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
             evaluation_result=COMPREHENSIVE_RESULT,
         )
     )
+    quality_repository.get_latest_generated_for_job_version = AsyncMock(
+        return_value=None
+    )
     status_repository = MagicMock(spec=JobStatusRepository)
     status_repository.get_temporal_context = AsyncMock(
         return_value=JobTemporalContext(
@@ -463,6 +466,9 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
         temporal_policy_version=TEMPORAL_POLICY_VERSION,
     )
     quality_repository.get_latest_for_job_version.assert_awaited_once_with(
+        "jv_ai_platform_2"
+    )
+    quality_repository.get_latest_generated_for_job_version.assert_awaited_once_with(
         "jv_ai_platform_2"
     )
     status_repository.get_temporal_context.assert_awaited_once()
@@ -633,7 +639,9 @@ def test_service_creates_complete_draft_graph() -> None:
     assert result.status == ReviewStatus.PUBLISHED.value
     assert result.version == 1
     assert result.change_log_id.startswith("cl_")
-    assert persisted_job.job_id.startswith("job_ai_平台工程师_")
+    assert persisted_job.job_id.startswith("job_")
+    assert len(persisted_job.job_id) == 36
+    assert persisted_job.job_id.isascii()
     assert persisted_job.job_number == "JOB-000999"
     assert result.job_number == "JOB-000999"
     assert result.note is None

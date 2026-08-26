@@ -68,7 +68,10 @@ from artifex.models.job_comprehensive_quality import (
     JobStatusObservation,
     JobStatusRefreshState,
 )
-from artifex.models.job_quality import JobQualityEvaluation
+from artifex.models.job_quality import (
+    GeneratedJobQualityEvaluation,
+    JobQualityEvaluation,
+)
 from artifex.models.import_task import (
     CleanedJobPosting,
     ImportItemStatus,
@@ -276,6 +279,7 @@ __all__ = [
     "JobContentCorpusSnapshot",
     "JobContentRelation",
     "JobEmbeddingProjectionState",
+    "GeneratedJobQualityEvaluation",
     "JobQualityEvaluation",
     "JobStatusObservation",
     "JobStatusRefreshState",

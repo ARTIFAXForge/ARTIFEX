@@ -107,6 +107,7 @@ const jobDetail: JobDetail = {
   }],
   preferred_skills: [],
   quality_scores: null,
+  generated_quality: null,
   created_at: '2026-07-09T02:30:00Z',
   published_at: '2026-07-09T02:00:00Z',
   updated_at: '2026-07-09T02:30:00Z',
@@ -266,6 +267,46 @@ const generationResult: GeneratedJobResult = {
   }],
   direction: '生成企业知识库检索与智能体编排岗位',
   generation_summary: '复用真实岗位、技能和热点生成。',
+  generated_quality: {
+    evaluation_id: 'gjqe_generated',
+    rubric_version: 'generated_role_quality_v1.0',
+    schema_version: '1.0.0',
+    evaluator_version: 'generated-role-quality/1.0.0',
+    score_scope: 'generated_role',
+    score_status: 'scored',
+    overall_score: 91.4,
+    content_detail_score: 92,
+    skill_profile_score: 90,
+    direction_alignment_score: 92,
+    scored_at: '2026-08-26T08:00:00Z',
+    excluded_dimensions: ['temporal', 'extraction_evidence'],
+    weights: {
+      content_detail: 0.45,
+      skill_profile: 0.35,
+      direction_alignment: 0.2,
+    },
+    metrics: {
+      definition_char_count: 240,
+      responsibility_count: 5,
+      responsibility_average_char_count: 48,
+      scenario_count: 3,
+      scenario_average_char_count: 42,
+      skill_count: 10,
+      required_skill_count: 6,
+      preferred_skill_count: 4,
+      skill_category_count: 3,
+      direction_term_count: 12,
+      covered_direction_term_count: 9,
+      direction_term_coverage: 0.75,
+      title_direction_aligned: true,
+      direction_aligned_skill_ratio: 0.4,
+    },
+    findings: [],
+    limitations: [
+      '招聘时效不适用且不参与评分。',
+      '抽取证据分不适用且不参与评分。',
+    ],
+  },
   reference_jobs: [{
     job_id: jobDetail.job_id,
     job_version_id: jobDetail.job_version_id,
@@ -541,6 +582,7 @@ describe('JobsPage detail actions', () => {
     expect(onJobSelected).toHaveBeenCalledWith(generationResult.job_id)
     expect(await screen.findByText(/企业知识智能体工程师.*直接发布/)).toBeVisible()
     expect(screen.getByText(/已归入“AI 新岗位发现”数据源/)).toBeVisible()
+    expect(screen.getByText(/生成质量 91\.4 分/)).toBeVisible()
     expect(screen.queryByRole('dialog', { name: '生成并发布新岗位' })).toBeNull()
   })
 
@@ -587,6 +629,27 @@ describe('JobsPage detail actions', () => {
       '已发布',
       '归档',
     ])
+  })
+
+  it('shows generated-role quality separately from JD quality', async () => {
+    mockedGetJob.mockResolvedValue({
+      ...jobDetail,
+      generated_quality: generationResult.generated_quality,
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+        onOpenEvidenceQuality={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(within(detailDialog).getByRole('heading', { name: '生成岗位质量' })).toBeVisible()
+    expect(within(detailDialog).getByText(/招聘时效与 JD 抽取证据不适用于职业概念/)).toBeVisible()
+    expect(within(detailDialog).queryByRole('button', { name: '查看 JD 评分' })).toBeNull()
   })
 
   it('automatically uses job-relevant cached hotspots to publish a complete LLM-reviewed version', async () => {
