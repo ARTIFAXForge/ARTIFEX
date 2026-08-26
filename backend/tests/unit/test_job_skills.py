@@ -266,9 +266,11 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
     target = make_skill(skill_id="skill_target", status="approved")
     session.execute = AsyncMock()
     session.scalars = AsyncMock(
-        return_value=MagicMock(all=MagicMock(return_value=[archived]))
+        side_effect=[
+            MagicMock(all=MagicMock(return_value=[archived])),
+            MagicMock(all=MagicMock(return_value=[target])),
+        ]
     )
-    session.get = AsyncMock(return_value=target)
 
     result = asyncio.run(
         JobSkillRepository(session).ensure_skill(
@@ -281,6 +283,115 @@ def test_repository_resolves_archived_skill_to_merge_target() -> None:
 
     assert result is target
     assert target.status == "published"
+    assert session.scalars.await_count == 2
+
+
+def test_repository_resolves_archived_skill_batch_with_one_query_per_depth() -> None:
+    session = MagicMock()
+    set_workspace_scope(session, "ws_default")
+    first = make_skill(
+        skill_id="skill_first",
+        status="archived",
+        merged_into_skill_id="skill_first_target",
+    )
+    first.normalized_name = "first"
+    second = make_skill(
+        skill_id="skill_second",
+        status="archived",
+        merged_into_skill_id="skill_second_target",
+    )
+    second.normalized_name = "second"
+    first_target = make_skill(skill_id="skill_first_target", status="published")
+    second_target = make_skill(skill_id="skill_second_target", status="approved")
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(
+        side_effect=[
+            MagicMock(all=MagicMock(return_value=[first, second])),
+            MagicMock(all=MagicMock(return_value=[first_target, second_target])),
+        ]
+    )
+
+    result = asyncio.run(
+        JobSkillRepository(session).ensure_skills(
+            (
+                SkillProposal(
+                    proposed_skill_id=first.skill_id,
+                    name="First",
+                    normalized_name="first",
+                    category=first.category,
+                ),
+                SkillProposal(
+                    proposed_skill_id=second.skill_id,
+                    name="Second",
+                    normalized_name="second",
+                    category=second.category,
+                ),
+            )
+        )
+    )
+
+    assert result == {"first": first_target, "second": second_target}
+    assert second_target.status == "published"
+    assert session.scalars.await_count == 2
+
+
+def test_repository_rejects_missing_archived_skill_merge_target() -> None:
+    session = MagicMock()
+    set_workspace_scope(session, "ws_default")
+    archived = make_skill(
+        skill_id="skill_old",
+        status="archived",
+        merged_into_skill_id="skill_missing",
+    )
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(
+        side_effect=[
+            MagicMock(all=MagicMock(return_value=[archived])),
+            MagicMock(all=MagicMock(return_value=[])),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="合并目标无效"):
+        asyncio.run(
+            JobSkillRepository(session).ensure_skill(
+                proposed_skill_id=archived.skill_id,
+                name=archived.name,
+                normalized_name=archived.normalized_name,
+                category=archived.category,
+            )
+        )
+
+
+def test_repository_rejects_archived_skill_merge_cycle() -> None:
+    session = MagicMock()
+    set_workspace_scope(session, "ws_default")
+    first = make_skill(
+        skill_id="skill_first",
+        status="archived",
+        merged_into_skill_id="skill_second",
+    )
+    second = make_skill(
+        skill_id="skill_second",
+        status="archived",
+        merged_into_skill_id="skill_first",
+    )
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(
+        side_effect=[
+            MagicMock(all=MagicMock(return_value=[first])),
+            MagicMock(all=MagicMock(return_value=[second])),
+        ]
+    )
+
+    with pytest.raises(ValueError, match="合并链存在循环"):
+        asyncio.run(
+            JobSkillRepository(session).ensure_skill(
+                proposed_skill_id=first.skill_id,
+                name=first.name,
+                normalized_name=first.normalized_name,
+                category=first.category,
+            )
+        )
 
 
 def test_repository_rejects_archived_skill_without_merge_target() -> None:

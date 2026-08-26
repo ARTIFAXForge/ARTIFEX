@@ -124,35 +124,69 @@ class JobSkillRepository:
         if unresolved_names:
             raise LookupError("技能不存在且无法创建: " + ", ".join(unresolved_names))
 
-        resolved_by_skill_id: dict[str, Skill] = {}
+        resolved_by_skill_id = await self._resolve_usable_skills(
+            tuple({skill.skill_id: skill for skill in skills_by_name.values()}.values())
+        )
         resolved_by_name: dict[str, Skill] = {}
         for normalized_name in normalized_names:
             skill = skills_by_name[normalized_name]
-            resolved = resolved_by_skill_id.get(skill.skill_id)
-            if resolved is None:
-                resolved = await self._resolve_usable_skill(skill)
-                resolved_by_skill_id[skill.skill_id] = resolved
-            resolved_by_name[normalized_name] = resolved
+            resolved_by_name[normalized_name] = resolved_by_skill_id[skill.skill_id]
         return resolved_by_name
 
-    async def _resolve_usable_skill(self, skill: Skill) -> Skill:
-        visited: set[str] = set()
-        while skill.status == ReviewStatus.ARCHIVED.value:
-            if skill.skill_id in visited:
-                raise ValueError("抽取技能的合并链存在循环")
-            visited.add(skill.skill_id)
-            if skill.merged_into_skill_id is None:
-                raise ValueError("抽取技能已归档，不能建立岗位技能关系")
-            merged_target = await self._session.get(
-                Skill,
-                skill.merged_into_skill_id,
+    async def _resolve_usable_skills(
+        self,
+        skills: Sequence[Skill],
+    ) -> dict[str, Skill]:
+        """Resolve archived merge chains with one query per chain depth."""
+
+        current_by_origin = {skill.skill_id: skill for skill in skills}
+        loaded_by_id = dict(current_by_origin)
+        visited_by_origin = {skill_id: set() for skill_id in current_by_origin}
+
+        while True:
+            archived = {
+                origin_id: skill
+                for origin_id, skill in current_by_origin.items()
+                if skill.status == ReviewStatus.ARCHIVED.value
+            }
+            if not archived:
+                break
+
+            missing_target_ids: set[str] = set()
+            for origin_id, skill in archived.items():
+                visited = visited_by_origin[origin_id]
+                if skill.skill_id in visited:
+                    raise ValueError("抽取技能的合并链存在循环")
+                visited.add(skill.skill_id)
+                if skill.merged_into_skill_id is None:
+                    raise ValueError("抽取技能已归档，不能建立岗位技能关系")
+                if skill.merged_into_skill_id not in loaded_by_id:
+                    missing_target_ids.add(skill.merged_into_skill_id)
+
+            if missing_target_ids:
+                targets = (
+                    await self._session.scalars(
+                        select(Skill).where(
+                            Skill.skill_id.in_(tuple(sorted(missing_target_ids)))
+                        )
+                    )
+                ).all()
+                loaded_by_id.update({target.skill_id: target for target in targets})
+                if missing_target_ids - loaded_by_id.keys():
+                    raise ValueError("抽取技能的合并目标无效")
+
+            current_by_origin.update(
+                {
+                    origin_id: loaded_by_id[skill.merged_into_skill_id]
+                    for origin_id, skill in archived.items()
+                    if skill.merged_into_skill_id is not None
+                }
             )
-            if merged_target is None:
-                raise ValueError("抽取技能的合并目标无效")
-            skill = merged_target
-        if skill.status != ReviewStatus.PUBLISHED.value:
-            skill.status = ReviewStatus.PUBLISHED.value
-        return skill
+
+        for skill in current_by_origin.values():
+            if skill.status != ReviewStatus.PUBLISHED.value:
+                skill.status = ReviewStatus.PUBLISHED.value
+        return current_by_origin
 
     async def add_job_version_source(
         self,
