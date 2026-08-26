@@ -8,6 +8,14 @@ from sqlalchemy.exc import IntegrityError
 from artifex.models.enums import ReviewStatus
 from artifex.models.skill import Skill, SkillAlias
 from artifex.ontology.skill import normalize_ontology_name
+from artifex.ontology.skill_limits import (
+    MAX_SKILL_ALIASES,
+    MAX_SKILL_DESCRIPTION_CHARS,
+    MAX_SKILL_IDENTIFIER_CHARS,
+    MAX_SKILL_MERGE_REASON_CHARS,
+    MAX_SKILL_MERGE_SOURCES,
+    MAX_SKILL_NAME_CHARS,
+)
 from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skills import (
@@ -110,6 +118,7 @@ class SkillService:
         )
 
     async def create_skill(self, command: CreateSkillCommand) -> CreateSkillResult:
+        _validate_create_skill_command(command)
         normalized_name = normalize_ontology_name(command.skill_name)
         normalized_aliases = [
             normalize_ontology_name(alias) for alias in command.aliases
@@ -189,6 +198,7 @@ class SkillService:
         *,
         resolution_run_lock_held: bool = False,
     ) -> MergeSkillsResult:
+        _validate_merge_skills_command(command)
         if command.target_skill_id in command.merged_skill_ids:
             raise SkillValidationError("目标技能不能出现在待合并技能列表中")
         if len(set(command.merged_skill_ids)) != len(command.merged_skill_ids):
@@ -231,6 +241,68 @@ class SkillService:
             migrated_evidence_count=stats.migrated_evidence_count,
             collapsed_relation_count=stats.collapsed_relation_count,
         )
+
+
+def _require_bounded_text(
+    value: str | None,
+    *,
+    field_name: str,
+    max_length: int,
+) -> None:
+    if value is None:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > max_length
+    ):
+        raise SkillValidationError(f"{field_name} 必须为 1-{max_length} 个字符")
+
+
+def _validate_create_skill_command(command: CreateSkillCommand) -> None:
+    _require_bounded_text(
+        command.skill_name,
+        field_name="skill_name",
+        max_length=MAX_SKILL_NAME_CHARS,
+    )
+    _require_bounded_text(
+        command.description,
+        field_name="description",
+        max_length=MAX_SKILL_DESCRIPTION_CHARS,
+    )
+    if len(command.aliases) > MAX_SKILL_ALIASES:
+        raise SkillValidationError(f"aliases 最多允许 {MAX_SKILL_ALIASES} 项")
+    for index, alias in enumerate(command.aliases):
+        _require_bounded_text(
+            alias,
+            field_name=f"aliases[{index}]",
+            max_length=MAX_SKILL_NAME_CHARS,
+        )
+
+
+def _validate_merge_skills_command(command: MergeSkillsCommand) -> None:
+    _require_bounded_text(
+        command.target_skill_id,
+        field_name="target_skill_id",
+        max_length=MAX_SKILL_IDENTIFIER_CHARS,
+    )
+    if not command.merged_skill_ids:
+        raise SkillValidationError("merged_skill_ids 至少需要 1 项")
+    if len(command.merged_skill_ids) > MAX_SKILL_MERGE_SOURCES:
+        raise SkillValidationError(
+            f"merged_skill_ids 最多允许 {MAX_SKILL_MERGE_SOURCES} 项"
+        )
+    for index, skill_id in enumerate(command.merged_skill_ids):
+        _require_bounded_text(
+            skill_id,
+            field_name=f"merged_skill_ids[{index}]",
+            max_length=MAX_SKILL_IDENTIFIER_CHARS,
+        )
+    _require_bounded_text(
+        command.reason,
+        field_name="reason",
+        max_length=MAX_SKILL_MERGE_REASON_CHARS,
+    )
 
 
 __all__ = [

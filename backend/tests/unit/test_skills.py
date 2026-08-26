@@ -18,6 +18,13 @@ from artifex.main import create_app
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
+from artifex.ontology.skill_limits import (
+    MAX_SKILL_ALIASES,
+    MAX_SKILL_DESCRIPTION_CHARS,
+    MAX_SKILL_IDENTIFIER_CHARS,
+    MAX_SKILL_MERGE_REASON_CHARS,
+    MAX_SKILL_MERGE_SOURCES,
+)
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
     MergeSkillsCommand,
@@ -377,13 +384,65 @@ def test_create_skill_request_rejects_exact_duplicate_aliases() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("overrides", "field_name"),
+    [
+        (
+            {"aliases": [f"alias-{index}" for index in range(MAX_SKILL_ALIASES + 1)]},
+            "aliases",
+        ),
+        ({"description": "d" * (MAX_SKILL_DESCRIPTION_CHARS + 1)}, "description"),
+    ],
+)
+def test_create_skill_request_rejects_oversized_mutation_inputs(
+    overrides: dict[str, object],
+    field_name: str,
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        CreateSkillRequest(
+            skill_name="Python",
+            category="software_development",
+            **overrides,
+        )
+
+    assert field_name in str(exc_info.value)
+
+
+def test_create_skill_service_rejects_too_many_aliases_before_repository_work() -> None:
+    service, repository, _, _ = make_service()
+
+    with pytest.raises(SkillValidationError, match="aliases"):
+        asyncio.run(
+            service.create_skill(
+                CreateSkillCommand(
+                    skill_name="Python",
+                    category="software_development",
+                    description=None,
+                    aliases=[
+                        f"alias-{index}" for index in range(MAX_SKILL_ALIASES + 1)
+                    ],
+                )
+            )
+        )
+
+    assert repository.locked_names is None
+
+
 def test_generated_openapi_marks_skill_arrays_unique() -> None:
     schemas = create_app().openapi()["components"]["schemas"]
 
     assert schemas["CreateSkillRequest"]["properties"]["aliases"]["uniqueItems"] is True
     assert (
+        schemas["CreateSkillRequest"]["properties"]["aliases"]["maxItems"]
+        == MAX_SKILL_ALIASES
+    )
+    assert (
         schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"]["uniqueItems"]
         is True
+    )
+    assert (
+        schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"]["maxItems"]
+        == MAX_SKILL_MERGE_SOURCES
     )
     assert (
         schemas["MergeSkillsData"]["properties"]["merged_skill_ids"]["uniqueItems"]
@@ -404,6 +463,72 @@ def test_merge_skills_rejects_target_in_sources() -> None:
                 )
             )
         )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field_name"),
+    [
+        (
+            {"target_skill_id": "t" * (MAX_SKILL_IDENTIFIER_CHARS + 1)},
+            "target_skill_id",
+        ),
+        (
+            {
+                "merged_skill_ids": [
+                    f"skill-{index}" for index in range(MAX_SKILL_MERGE_SOURCES + 1)
+                ]
+            },
+            "merged_skill_ids",
+        ),
+        (
+            {"merged_skill_ids": ["s" * (MAX_SKILL_IDENTIFIER_CHARS + 1)]},
+            "merged_skill_ids",
+        ),
+        ({"reason": "r" * (MAX_SKILL_MERGE_REASON_CHARS + 1)}, "reason"),
+    ],
+)
+def test_merge_skill_request_rejects_oversized_mutation_inputs(
+    overrides: dict[str, object],
+    field_name: str,
+) -> None:
+    payload: dict[str, object] = {
+        "target_skill_id": "skill_python",
+        "merged_skill_ids": ["skill_py_dev"],
+        "reason": "synonym",
+    }
+    payload.update(overrides)
+
+    with pytest.raises(ValidationError) as exc_info:
+        MergeSkillsRequest(**payload)
+
+    assert field_name in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "merged_skill_ids",
+    [
+        [],
+        [f"skill-{index}" for index in range(MAX_SKILL_MERGE_SOURCES + 1)],
+    ],
+)
+def test_merge_skill_service_rejects_invalid_source_count_before_locking(
+    merged_skill_ids: list[str],
+) -> None:
+    service, repository, _, _ = make_service()
+
+    with pytest.raises(SkillValidationError, match="merged_skill_ids"):
+        asyncio.run(
+            service.merge_skills(
+                MergeSkillsCommand(
+                    target_skill_id="skill_python",
+                    merged_skill_ids=merged_skill_ids,
+                    reason="synonym",
+                )
+            )
+        )
+
+    assert repository.resolution_run_lock_attempts == 0
+    assert repository.merged is None
 
 
 def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
