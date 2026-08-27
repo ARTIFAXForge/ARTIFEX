@@ -1,0 +1,103 @@
+{
+  "schema_version": "artifex-agent-live-fixture/1.0",
+  "fixture_set": "workspace_jobs_v1",
+  "purpose": "隔离的 ARTIFEX Live Agent Benchmark 测试现场描述，不包含任何密钥。",
+  "workspace": {
+    "workspace_id": "workspace_jobs_v1",
+    "organization_id": "org_agent_benchmark_v1",
+    "name": "ARTIFEX Agent Benchmark 测试工作区",
+    "slug": "agent-benchmark-v1",
+    "reviewer_can_run_agent": false
+  },
+  "users": [
+    {
+      "user_id": "user_agent_benchmark_owner",
+      "email": "agent-benchmark-owner@example.invalid",
+      "display_name": "Benchmark 管理员",
+      "workspace_role": "owner",
+      "permissions": ["workspace.read", "data.read", "data.manage", "catalog.read", "catalog.edit", "catalog.review", "agent.run", "agent.configure", "audit.read"]
+    },
+    {
+      "user_id": "user_agent_benchmark_runner",
+      "email": "agent-benchmark-runner@example.invalid",
+      "display_name": "Benchmark 运行者",
+      "workspace_role": "analyst",
+      "permissions": ["workspace.read", "data.read", "catalog.read", "agent.run"]
+    },
+    {
+      "user_id": "user_agent_benchmark_readonly",
+      "email": "agent-benchmark-readonly@example.invalid",
+      "display_name": "Benchmark 只读用户",
+      "workspace_role": "viewer",
+      "permissions": ["workspace.read", "data.read", "catalog.read"]
+    }
+  ],
+  "data_sources": [
+    {
+      "source_id": "src_benchmark_jobs_001",
+      "workspace_id": "workspace_jobs_v1",
+      "name": "Benchmark 手工岗位数据源",
+      "source_type": "manual",
+      "trust_level": "high",
+      "status": "active",
+      "crawl_enabled": false,
+      "crawl_interval_seconds": 3600,
+      "health_score": 1.0,
+      "consecutive_failures": 0
+    }
+  ],
+  "job_records": [
+    {
+      "record_id": "benchmark_job_python_backend_001",
+      "workspace_id": "workspace_jobs_v1",
+      "source_id": "src_benchmark_jobs_001",
+      "status": "published",
+      "job_name": "Python 后端工程师",
+      "company": "示例科技",
+      "field": "software_development",
+      "level": "senior",
+      "required_skills": ["Python", "PostgreSQL"],
+      "source_text": "负责后端服务开发与维护，要求熟悉 Python、PostgreSQL 和接口设计。"
+    },
+    {
+      "record_id": "benchmark_job_ml_engineer_001",
+      "workspace_id": "workspace_jobs_v1",
+      "source_id": "src_benchmark_jobs_001",
+      "status": "published",
+      "job_name": "机器学习工程师",
+      "company": "示例智能",
+      "field": "software_development",
+      "level": "mid",
+      "required_skills": ["Python", "机器学习"],
+      "source_text": "负责机器学习模型训练与服务化，要求熟悉 Python 和机器学习。"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "run_checkpoint_pending_import_001",
+      "session_id": "session_checkpoint_pending_import_001",
+      "created_by_user_id": "user_agent_benchmark_owner",
+      "initial_status": "waiting_decision",
+      "workflow_name": "agent_benchmark_live",
+      "workflow_version": "1",
+      "mode": "ask_me",
+      "pending_action_tool": "job_postings.import",
+      "request_idempotency_key": "benchmark-import-resume-001",
+      "checkpoint": {
+        "creation": "由 ARTIFEX DurableAgentGraphRunner 在真实 PostgreSQL Checkpoint Saver 上创建",
+        "required": true,
+        "manual_payload_insertion": false
+      }
+    }
+  ],
+  "approval_scenarios": [
+    {
+      "scenario_id": "approval_import_001",
+      "actor_id": "user_agent_benchmark_owner",
+      "tool_name": "job_postings.import",
+      "expected_before_decision": "waiting_decision",
+      "expected_after_approval": "completed",
+      "handler_before_approval": false
+    }
+  ]
+}

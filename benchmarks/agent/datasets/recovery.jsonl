@@ -1,0 +1,1 @@
+{"task_id":"recovery_timeout_001","category":"recovery","description":"retry a tool timeout then stop","input":{"message":"search jobs"},"environment":{"workspace_fixture":"workspace_jobs_v1","network":"offline","llm_mode":"replay","tool_mode":"replay","seed":42},"expected":{"final_state":"failed","error_code":"TOOL_TIMEOUT"},"metadata":{"domain":"jobs","language":"en"}}
