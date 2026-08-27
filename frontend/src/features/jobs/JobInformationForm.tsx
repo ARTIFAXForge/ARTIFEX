@@ -81,7 +81,6 @@ function EvidenceEditor({
       <div className="jobs-form__evidence-heading">
         <div>
           <span>证据原文（可选）</span>
-          <small>填写支持这条内容的原始句子，不需要填写证据编号。</small>
         </div>
         <button className="rw-button rw-button--quiet" type="button" onClick={onAdd}>
           <Plus size={15} aria-hidden="true" />添加证据原文
@@ -90,7 +89,6 @@ function EvidenceEditor({
       {linkedItems.length > 0 && (
         <details className="jobs-form__linked-evidence">
           <summary>已关联证据 {linkedItems.length} 条（只读）</summary>
-          <p>这些原文来自现有 evidence ID，仅供核对，保存时不会复制为人工证据。</p>
           <ul>
             {linkedItems.map((text, index) => (
               <li key={`${label}-linked-${index}`}>{text}</li>
@@ -264,7 +262,7 @@ function SkillListEditor({
                 >
                   <option value="">选择已发布技能</option>
                   {item.skill_id && !currentOption && (
-                    <option key={item.skill_id} value={item.skill_id}>{item.name || item.skill_id}（当前技能）</option>
+                    <option key={item.skill_id} value={item.skill_id}>{item.name || '当前技能'}（当前技能）</option>
                   )}
                   {skills.map((skill) => (
                     <option
@@ -482,7 +480,7 @@ export function JobInformationForm({
           <span className="rw-eyebrow">Structured editor</span>
           <h3>{mode === 'create' ? '创建岗位信息' : '修改岗位信息'}</h3>
         </div>
-        <p>使用表单维护岗位字段。置信度可以直接调整，证据填写原文即可，证据不是必填项。</p>
+        <p>维护岗位信息、置信度与证据原文。</p>
       </div>
 
       {(error || localError) && (
@@ -587,7 +585,7 @@ export function JobInformationForm({
 
       <TextListEditor
         label="核心职责"
-        hint="每一项职责单独维护，置信度和证据原文都可以按项调整。"
+        hint="每项职责可单独调整。"
         items={draft.responsibilities}
         onChange={(index, value) => updateTextList('responsibilities', index, value)}
         onEvidenceChange={(index, value) => updateTextEvidence('responsibilities', index, value)}
@@ -608,7 +606,7 @@ export function JobInformationForm({
         <div className="jobs-form__section-heading">
           <div>
             <h4 id="jobs-form-skills">能力要求</h4>
-            <p>技能关系的权重和置信度可调整；证据只填写原文，可不添加。</p>
+            <p>调整技能权重、置信度和证据原文。</p>
           </div>
         </div>
         {skills.length === 0 && (

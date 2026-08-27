@@ -1,4 +1,8 @@
-import type { SkillCategory, SkillReviewStatus } from './types'
+import type {
+  SkillCategory,
+  SkillLibraryStatus,
+  SkillReviewStatus,
+} from './types'
 
 export const skillCategoryOrder: SkillCategory[] = [
   'software_development',
@@ -24,13 +28,18 @@ export const skillCategoryOrder: SkillCategory[] = [
   'physical_practical',
 ]
 
-export const skillStatusOrder: SkillReviewStatus[] = [
+const knownSkillStatuses: SkillReviewStatus[] = [
   'draft',
   'needs_review',
   'approved',
   'rejected',
   'published',
   'archived',
+]
+
+export const skillStatusOrder: SkillLibraryStatus[] = [
+  'archived',
+  'published',
 ]
 
 const categoryLabels: Record<SkillCategory, string> = {
@@ -67,21 +76,25 @@ const statusLabels: Record<SkillReviewStatus, string> = {
 }
 
 export function getSkillCategoryLabel(category: string): string {
-  return (
-    categoryLabels[category as SkillCategory] ??
-    `未知分类（${category || '空值'}）`
-  )
+  return categoryLabels[category as SkillCategory] ?? '未知分类'
 }
 
 export function getSkillStatusLabel(status: string): string {
-  return (
-    statusLabels[status as SkillReviewStatus] ??
-    `未知状态（${status || '空值'}）`
-  )
+  return statusLabels[status as SkillReviewStatus] ?? '未知状态'
 }
 
 export function getSkillStatusClassName(status: string): string {
-  return skillStatusOrder.includes(status as SkillReviewStatus)
+  return knownSkillStatuses.includes(status as SkillReviewStatus)
     ? status
     : 'unknown'
+}
+
+export function sortSkillsByLifecycle<T extends { status: string }>(
+  items: readonly T[],
+): T[] {
+  return [...items].sort(
+    (left, right) =>
+      Number(left.status === 'archived') -
+      Number(right.status === 'archived'),
+  )
 }

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { OccupationFieldsPage } from './OccupationFieldsPage'
 import {
+  archiveOccupationField,
   getOccupationFields,
   type OccupationField,
   type OccupationFieldPage,
@@ -14,6 +15,7 @@ vi.mock('./api', async () => {
 
   return {
     ...actual,
+    archiveOccupationField: vi.fn(),
     getOccupationFields: vi.fn(),
   }
 })
@@ -66,7 +68,23 @@ function fieldPage(
 
 describe('OccupationFieldsPage', () => {
   beforeEach(() => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute('open', '')
+      },
+    })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute('open')
+      },
+    })
     vi.mocked(getOccupationFields).mockResolvedValue(fieldPage())
+    vi.mocked(archiveOccupationField).mockResolvedValue({
+      code: 'artificial_intelligence',
+      status: 'archived',
+    })
   })
 
   it('renders a lifecycle-sorted governance directory without repeated metadata', async () => {
@@ -80,7 +98,7 @@ describe('OccupationFieldsPage', () => {
     expect(
       rows.map((row) => within(row).getAllByRole('cell')[0].textContent),
     ).toEqual(['人工智能', '数据工程', '软件工程'])
-    expect(screen.getByText('尚未补充领域说明。')).toBeVisible()
+    expect(screen.getByText('—')).toBeVisible()
     expect(screen.queryByText('生效范围')).not.toBeInTheDocument()
     expect(screen.queryByText('稳定代码不可编辑')).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '领域分页' })).toBeNull()
@@ -100,6 +118,9 @@ describe('OccupationFieldsPage', () => {
 
     await screen.findByRole('table', { name: '领域清单' })
     const filters = screen.getByRole('group', { name: '生命周期筛选' })
+    expect(
+      within(filters).getAllByRole('button').map((button) => button.textContent),
+    ).toEqual(['全部', '已归档', '已发布'])
     const allButton = within(filters).getByRole('button', { name: '全部' })
     const publishedButton = within(filters).getByRole('button', {
       name: '已发布',
@@ -121,6 +142,37 @@ describe('OccupationFieldsPage', () => {
     expect(getOccupationFields).toHaveBeenCalledTimes(2)
   })
 
+  it('switches the active status filter after a lifecycle change', async () => {
+    const user = userEvent.setup()
+    render(<OccupationFieldsPage />)
+
+    await screen.findByRole('table', { name: '领域清单' })
+    const filters = screen.getByRole('group', { name: '生命周期筛选' })
+    await user.click(within(filters).getByRole('button', { name: '已发布' }))
+
+    await waitFor(() => {
+      expect(getOccupationFields).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, status: 'published' }),
+      )
+    })
+
+    const aiRow = within(screen.getByRole('table', { name: '领域清单' }))
+      .getAllByRole('row')
+      .find((row) => row.textContent?.includes('人工智能'))
+    expect(aiRow).toBeDefined()
+    await user.click(within(aiRow as HTMLElement).getByRole('button', { name: '归档' }))
+    await user.click(screen.getByRole('button', { name: '确认归档' }))
+
+    await waitFor(() => {
+      expect(
+        within(filters).getByRole('button', { name: '已归档' }),
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(getOccupationFields).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, status: 'archived' }),
+      )
+    })
+  })
+
   it('shows pagination only when another page can be reached', async () => {
     vi.mocked(getOccupationFields).mockResolvedValue(
       fieldPage({ page: 2, total: 23, has_next: false }),
@@ -132,7 +184,7 @@ describe('OccupationFieldsPage', () => {
     ).toBeVisible()
   })
 
-  it('keeps unknown contract states visible with the shared warning tone', async () => {
+  it('keeps unknown contract states human-readable with the shared warning tone', async () => {
     const unknownField = {
       code: 'future_field',
       display_name: '未来领域',
@@ -144,11 +196,12 @@ describe('OccupationFieldsPage', () => {
     )
     render(<OccupationFieldsPage />)
 
-    const status = await screen.findByText('unknown_stage')
+    const status = await screen.findByText('未知状态')
     expect(status).toHaveClass('rw-pill', 'rw-pill--warning')
+    expect(screen.queryByText('unknown_stage')).not.toBeInTheDocument()
   })
 
-  it('renders a full page of long values without hiding stable codes', async () => {
+  it('renders a full page of long values with user-visible field codes', async () => {
     const statuses = [
       'published',
       'archived',
@@ -203,7 +256,7 @@ describe('OccupationFieldsPage', () => {
     await user.click(refreshButton)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '无法连接领域服务，请确认真实后端服务已启动',
+      '领域服务暂不可用，请稍后重试',
     )
     expect(refreshButton).toBeVisible()
   })

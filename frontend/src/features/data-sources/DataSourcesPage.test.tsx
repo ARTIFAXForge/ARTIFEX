@@ -164,6 +164,31 @@ describe('DataSourcesPage discovery controls', () => {
     expect(screen.queryByText('采集配置已激活')).not.toBeInTheDocument()
   })
 
+  it('does not present an unconfigured source as collectible or healthy', async () => {
+    vi.mocked(getDataSources).mockResolvedValue({
+      items: [{
+        ...source,
+        endpoints: [],
+        active_profile_id: null,
+        health_score: 1,
+        crawl_interval_seconds: 3600,
+      }],
+      page: 1,
+      page_size: 20,
+      total: 1,
+      has_next: false,
+    })
+
+    render(<DataSourcesPage onManageImports={() => undefined} />)
+
+    await screen.findByText('腾讯招聘')
+    expect(screen.getByText('未配置入口')).toBeVisible()
+    expect(screen.getByText('自动发现不可用')).toBeVisible()
+    expect(screen.queryByText('可采集')).not.toBeInTheDocument()
+    expect(screen.queryByText('100% 健康')).not.toBeInTheDocument()
+    expect(screen.queryByText(/频率|1 小时/)).not.toBeInTheDocument()
+  })
+
   it('starts an incremental discovery and reports the completed counters', async () => {
     vi.mocked(startDataSourceDiscovery).mockResolvedValue({
       run_id: completedRun.run_id,
@@ -186,9 +211,7 @@ describe('DataSourcesPage discovery controls', () => {
         },
       )
     })
-    expect(
-      await screen.findByText(/人工确认并落库 3 个岗位/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/已导入 3 个岗位/)).toBeInTheDocument()
   })
 
   it('keeps manual import available regardless of source status', async () => {

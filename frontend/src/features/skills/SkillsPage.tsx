@@ -29,6 +29,7 @@ import {
   getSkillStatusLabel,
   skillCategoryOrder,
   skillStatusOrder,
+  sortSkillsByLifecycle,
 } from './skillPresentation'
 import type {
   MergeSkillsResult,
@@ -37,7 +38,7 @@ import type {
   SkillPage,
   SkillRequestErrorHandler,
   SkillItem,
-  SkillReviewStatus,
+  SkillLibraryStatus,
 } from './types'
 import './SkillsPage.css'
 
@@ -51,7 +52,7 @@ type SkillsPageState =
 type SkillFilters = {
   keyword: string
   category: SkillCategory | ''
-  status: SkillReviewStatus | ''
+  status: SkillLibraryStatus | ''
 }
 
 type ArchiveTarget = Pick<SkillItem, 'skill_id' | 'skill_name' | 'status'>
@@ -197,7 +198,20 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
       setCreatedSkill(null)
       setMergeResult(null)
       setArchiveTarget(null)
-      startReload({ fromFirstPage: true })
+      const nextStatus: SkillLibraryStatus =
+        archiveTarget.status === 'archived' ? 'published' : 'archived'
+
+      if (
+        activeFilters.status &&
+        activeFilters.status !== nextStatus
+      ) {
+        setState({ status: 'loading' })
+        setPage(1)
+        setFilterForm((current) => ({ ...current, status: nextStatus }))
+        setActiveFilters((current) => ({ ...current, status: nextStatus }))
+      } else {
+        startReload({ fromFirstPage: true })
+      }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
         setArchiveError(
@@ -218,7 +232,9 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
   const hasActiveFilters = Boolean(
     activeFilters.keyword || activeFilters.category || activeFilters.status,
   )
-  const visibleSkills = state.status === 'success' ? state.data.items : []
+  const visibleSkills = state.status === 'success'
+    ? sortSkillsByLifecycle(state.data.items)
+    : []
   const mergeEligibleSkills = visibleSkills.filter(
     (skill) =>
       skill.status !== 'rejected' &&
@@ -234,7 +250,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
       <ResourcePageHeader
         icon={Tags}
         headingId="skills-page-heading"
-        eyebrow="Capability atlas"
+        eyebrow="标准与治理"
         title="技能库"
         actions={
           canEdit ? (
@@ -264,7 +280,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
           title="技能创建成功"
           action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setCreatedSkill(null)}>关闭</button>}
         >
-          编号 <code>{createdSkill.skill_id}</code>，当前状态：{getSkillStatusLabel(createdSkill.status)}。
+          当前状态：{getSkillStatusLabel(createdSkill.status)}。
         </ResourceFeedback>
       )}
 
@@ -279,7 +295,6 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
               <h3 id="skill-merge-result-heading">
                 {mergeResult.merged_skill_ids.length} 个技能已迁移到保留技能
               </h3>
-              <code>{mergeResult.target_skill_id}</code>
             </div>
             <button className="rw-button rw-button--quiet" type="button" onClick={() => setMergeResult(null)}>
               关闭
@@ -303,14 +318,6 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
               <dd>{mergeResult.collapsed_relation_count}</dd>
             </div>
           </dl>
-          <div className="skill-merge-result__sources">
-            <span>已归档技能</span>
-            <div>
-              {mergeResult.merged_skill_ids.map((skillId) => (
-                <code key={skillId}>{skillId}</code>
-              ))}
-            </div>
-          </div>
         </section>
       )}
 
@@ -333,7 +340,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 keyword: event.target.value,
               }))
             }}
-            placeholder="名称、规范名或别名"
+            placeholder="名称或别名"
           />
         </label>
 
@@ -364,11 +371,11 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
             onChange={(event) => {
               setFilterForm((current) => ({
                 ...current,
-                status: event.target.value as SkillReviewStatus | '',
+                status: event.target.value as SkillLibraryStatus | '',
               }))
             }}
           >
-            <option value="">全部状态</option>
+            <option value="">全部</option>
             {skillStatusOrder.map((status) => (
               <option key={status} value={status}>
                 {getSkillStatusLabel(status)}
@@ -416,10 +423,10 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
             title={hasActiveFilters ? '没有匹配的技能' : '技能库暂时为空'}
             description={
               hasActiveFilters
-                ? '调整或清除筛选条件后重试。'
+                ? '调整筛选条件后重试。'
                 : canEdit
-                  ? '创建第一个规范技能，开始沉淀技能知识。'
-                  : '技能库还没有内容，请等待数据管理员创建。'
+                  ? '创建第一个技能。'
+                  : '技能库还没有内容。'
             }
             action={hasActiveFilters ? (
               <button
@@ -441,12 +448,11 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
           />
         ) : (
           <div className="rw-card-grid rw-skill-grid" aria-live="polite">
-            {state.data.items.map((skill) => (
+            {visibleSkills.map((skill) => (
               <article className="rw-skill-card" key={skill.skill_id}>
                 <div className="rw-skill-card__top">
                   <div className="rw-skill-card__identity">
                     <strong>{skill.skill_name}</strong>
-                    <code title={skill.skill_id}>{skill.skill_id}</code>
                   </div>
                   <span className={`rw-pill rw-pill--${skill.status}`}>
                     {getSkillStatusLabel(skill.status)}
@@ -454,7 +460,6 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 </div>
                 <div className="rw-skill-card__meta">
                   <span>{getSkillCategoryLabel(skill.category)}</span>
-                  {skill.normalized_name !== skill.skill_name && <span>规范名：{skill.normalized_name}</span>}
                 </div>
                 <p className="rw-skill-card__description">{skill.description || '暂无技能说明。'}</p>
                 <footer className="rw-skill-card__footer">
@@ -463,7 +468,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                     {skill.aliases.length > 3 && <span>+{skill.aliases.length - 3}</span>}
                   </div>
                   <div className="skills-page__card-actions">
-                    {skill.merged_into_skill_id ? <code title={skill.merged_into_skill_id}>已合并</code> : <span>规范项</span>}
+                    <span>{skill.merged_into_skill_id ? '已合并' : '规范技能'}</span>
                     {canEdit && (
                       <button className="rw-button rw-button--quiet" type="button" onClick={() => requestArchive(skill)}>
                         {skill.status === 'archived' ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
@@ -521,7 +526,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
           onClose={() => { if (!isArchiving) setArchiveTarget(null) }}
         >
           <div className="skills-page__archive-confirm">
-            <p><strong>{archiveTarget.skill_name}</strong>（<code>{archiveTarget.skill_id}</code>）</p>
+            <p><strong>{archiveTarget.skill_name}</strong></p>
             {archiveError && <ResourceFeedback tone="error" title="操作失败">{archiveError}</ResourceFeedback>}
             <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>取消</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? '处理中……' : archiveTarget.status === 'archived' ? '确认取消归档' : '确认归档'}</button></footer>
           </div>

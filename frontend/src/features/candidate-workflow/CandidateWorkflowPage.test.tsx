@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '../../api/client.ts'
@@ -11,9 +11,15 @@ import {
   getMatch,
   getMatches,
   getPublishedJobs,
+  getResume,
+  getResumes,
 } from './api.ts'
 import { CandidateWorkflowPage } from './CandidateWorkflowPage.tsx'
-import type { MatchDetail, Recommendation } from './types.ts'
+import type {
+  MatchDetail,
+  Recommendation,
+  ResumeDetail,
+} from './types.ts'
 
 vi.mock('./api.ts', () => ({
   archiveMatch: vi.fn(),
@@ -111,9 +117,132 @@ function growthRecommendation(): Recommendation {
   }
 }
 
+describe('CandidateWorkflowPage resume parsing status', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('updates the record after the opened resume finishes parsing', async () => {
+    const resumeId = 'resume_status_sync'
+    const runningSummary = {
+      resume_id: resumeId,
+      file_name: '候选人简历.pdf',
+      parse_status: 'running' as const,
+      created_at: '2026-08-27T00:00:00Z',
+      updated_at: '2026-08-27T00:00:00Z',
+    }
+    const succeededSummary = {
+      ...runningSummary,
+      parse_status: 'succeeded' as const,
+      updated_at: '2026-08-27T00:01:00Z',
+    }
+    const runningDetail: ResumeDetail = {
+      resume_id: resumeId,
+      file_name: runningSummary.file_name,
+      parse_status: 'running',
+      candidate_profile: null,
+      warnings: [],
+      failure: null,
+    }
+    const succeededDetail: ResumeDetail = {
+      ...runningDetail,
+      parse_status: 'succeeded',
+      candidate_profile: {
+        schema_version: '1.0.0',
+        education: [],
+        work_experience_years: 0,
+        work_experiences: [],
+        project_experiences: [],
+        evidence_profile: null,
+        skills: [],
+        overall_confidence: 0.9,
+        warnings: [],
+      },
+    }
+
+    vi.mocked(getResumes)
+      .mockResolvedValueOnce({
+        items: [runningSummary],
+        page: 1,
+        page_size: 30,
+        total: 1,
+        has_next: false,
+      })
+      .mockResolvedValue({
+        items: [succeededSummary],
+        page: 1,
+        page_size: 30,
+        total: 1,
+        has_next: false,
+      })
+    vi.mocked(getResume)
+      .mockResolvedValueOnce(runningDetail)
+      .mockResolvedValue(succeededDetail)
+
+    render(
+      <CandidateWorkflowPage
+        surface="resumes"
+        initialResumeId={resumeId}
+        canManageResumes
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    const record = await screen.findByRole('button', {
+      name: /候选人简历\.pdf/,
+    })
+    expect(within(record).getByText('处理中')).toBeVisible()
+
+    await waitFor(() => {
+      expect(within(record).getByText('已完成')).toBeVisible()
+    }, { timeout: 3_000 })
+    await waitFor(() => {
+      expect(getResumes).toHaveBeenCalledTimes(2)
+    })
+  })
+})
+
 describe('CandidateWorkflowPage evidence-grounded matching', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('keeps analysis records and filters in a left rail', async () => {
+    vi.mocked(getMatches).mockResolvedValue({
+      items: [],
+      page: 1,
+      page_size: 20,
+      total: 0,
+      has_next: false,
+    })
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    const rail = await screen.findByRole('complementary', { name: '匹配记录' })
+    expect(within(rail).getByRole('heading', { name: '最近分析' })).toBeVisible()
+    expect(within(rail).getByRole('textbox', { name: '搜索匹配记录' })).toBeVisible()
+    expect(within(rail).getByRole('combobox', { name: '筛选匹配状态' })).toBeVisible()
+    expect(await within(rail).findByText('暂无匹配记录')).toBeVisible()
+
+    const main = screen.getByRole('region', { name: '匹配工作区' })
+    expect(within(main).getByRole('heading', { name: '人岗匹配' })).toBeVisible()
+    expect(within(main).queryByText('最近分析')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收起记录' })).not.toBeInTheDocument()
   })
 
   it('does not request analysis data when the current role cannot run matches', async () => {
@@ -245,7 +374,7 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     expect(screen.getAllByText('核心职责')[0]).toBeVisible()
     expect(screen.getAllByText('可迁移')[0]).toBeVisible()
     expect(screen.getAllByText(/可靠异步任务处理机制可迁移到 Celery/)[0]).toBeVisible()
-    expect(screen.getByText('seg_0123456789abcdef')).not.toBeVisible()
+    expect(screen.queryByText('seg_0123456789abcdef')).not.toBeInTheDocument()
     expect(
       screen.getByText('如何将 PostgreSQL Worker 重试机制迁移到 Celery？'),
     ).toBeVisible()
@@ -454,7 +583,7 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     expect(screen.getByText('62%')).toBeVisible()
     expect(screen.getByRole('heading', { name: '岗位定位' })).toBeVisible()
     expect(screen.queryByRole('heading', { name: '人岗匹配' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: '匹配记录' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: '匹配记录' })).not.toBeInTheDocument()
     expect(screen.queryByText('high')).not.toBeInTheDocument()
     expect(screen.queryByText(/seg_0123456789abcdef/)).not.toBeInTheDocument()
     expect(screen.queryByText('学习路径')).not.toBeInTheDocument()

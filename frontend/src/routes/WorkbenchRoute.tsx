@@ -46,6 +46,7 @@ const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFie
 const GraphsPage = lazy(() => import('../features/graphs/GraphsPage').then((module) => ({ default: module.GraphsPage })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
+const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
 const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
 const WorkspaceAdminPage = lazy(() => import('../features/workspace-admin/WorkspaceAdminPage').then((module) => ({ default: module.WorkspaceAdminPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
@@ -56,7 +57,7 @@ const NoWorkspacePage = lazy(() => import('./NoWorkspacePage'))
 type NavigationPanel = 'global' | 'recent'
 
 const resumeUploadPendingMessage =
-  '简历文件仍在上传。收到解析编号后才能离开本页，以免原文件失去可恢复入口。'
+  '简历文件仍在上传，请等待上传完成后再离开本页。'
 
 const versionTimestamp = import.meta.env.VITE_ARTIFEX_VERSION_TIME as string
 const versionTimestampLabel =
@@ -409,6 +410,18 @@ function WorkbenchApp({
           />
         )
       case 'jobs':
+        if (route.jobVersions && route.jobId) {
+          return (
+            <JobVersionManagementPage
+              key={route.jobId}
+              jobId={route.jobId}
+              canEdit={can('catalog.edit')}
+              onBack={() =>
+                commitRoute({ section: 'jobs', jobId: route.jobId })
+              }
+            />
+          )
+        }
         if (route.jobEvidenceQuality && route.jobId) {
           return (
             <EvidenceQualityPage
@@ -436,6 +449,9 @@ function WorkbenchApp({
                 jobId,
                 jobEvidenceQuality: true,
               })
+            }
+            onOpenVersionManagement={(jobId) =>
+              commitRoute({ section: 'jobs', jobId, jobVersions: true })
             }
           />
         )

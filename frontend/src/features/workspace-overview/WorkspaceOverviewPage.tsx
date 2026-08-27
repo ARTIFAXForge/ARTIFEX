@@ -556,8 +556,8 @@ export function WorkspaceOverviewPage({
               <i />
               <i />
             </span>
-            <strong>动态采集尚未接入</strong>
-            <p>招聘网站数据源、定时采集与 AI 搜索将在接口落地后开放</p>
+            <strong>暂无动态采集数据</strong>
+            <p>配置数据源后在这里查看岗位变化。</p>
           </div>
           <div className="workspace-overview__trend-meta">
             <dl>

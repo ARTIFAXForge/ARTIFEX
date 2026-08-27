@@ -225,7 +225,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'audit',
         label: '审计记录',
-        description: '按资源追踪变更前后数据与请求编号',
+        description: '按资源追踪关键变更',
         icon: 'history',
         status: 'available',
         section: 'audit',

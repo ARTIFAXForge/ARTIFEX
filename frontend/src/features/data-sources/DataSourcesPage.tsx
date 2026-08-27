@@ -79,6 +79,45 @@ const statusLabels: Record<DataSource['status'], string> = {
   archived: '已归档',
 }
 
+function getAutomaticCollectionLabel(
+  source: DataSource,
+  endpointCount: number,
+  activeEndpointCount: number,
+): string {
+  if (source.status !== 'active') return statusLabels[source.status]
+  if (source.crawl_enabled === false) return '不可采集'
+  if (endpointCount === 0) return '未配置入口'
+  if (activeEndpointCount === 0) return '无可用入口'
+  if (!source.active_profile_id) return '待识别入口'
+  return '可采集'
+}
+
+function isAutomaticCollectionReady(
+  source: DataSource,
+  activeEndpointCount: number,
+): boolean {
+  return source.status === 'active'
+    && source.crawl_enabled !== false
+    && Boolean(source.active_profile_id)
+    && activeEndpointCount > 0
+}
+
+function getDiscoverySummary(
+  source: DataSource,
+  endpointCount: number,
+  activeEndpointCount: number,
+): string {
+  if (source.last_discovery_at) {
+    return `上次发现 ${formatTimestamp(source.last_discovery_at)}`
+  }
+  if (source.status !== 'active') return '自动发现不可用'
+  if (source.crawl_enabled === false) return '自动发现不可用'
+  if (endpointCount === 0) return '自动发现不可用'
+  if (activeEndpointCount === 0) return '等待可用入口'
+  if (!source.active_profile_id) return '等待入口识别'
+  return `尚未发现岗位 · 每 ${formatCrawlInterval(source.crawl_interval_seconds)}运行`
+}
+
 const runStatusLabels: Record<CrawlRunStatus, string> = {
   pending: '排队中',
   running: '执行中',
@@ -132,15 +171,15 @@ function getErrorMessage(error: unknown): string {
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '数据服务暂不可用，请确认后端服务已启动'
+    return '数据服务暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接数据服务，请确认后端服务已启动'
+    return '数据服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -219,7 +258,7 @@ function completedRunFeedback(
     return {
       tone: 'success',
       title: '岗位发现完成',
-      message: `数据源“${sourceName}”发现 ${run.items_discovered} 个岗位项，新增 ${run.new_candidates} 个候选；同一次发现运行的候选会生成一个待确认导入任务，默认不会导入。当前已由人工确认并落库 ${run.new_jobs_created} 个岗位。`,
+      message: `数据源“${sourceName}”发现 ${run.items_discovered} 个岗位，新增 ${run.new_candidates} 个候选，已导入 ${run.new_jobs_created} 个岗位。`,
     }
   }
 
@@ -600,7 +639,7 @@ export function DataSourcesPage({
           {state.data.items.length === 0 ? (
             <ResourceEmpty
               title="当前视图没有数据源"
-              description={canManage ? '调整来源类型，或登记一个新的真实来源。' : '调整来源类型后重试。'}
+              description={canManage ? '调整来源类型，或登记新来源。' : '调整来源类型后重试。'}
               action={
                 canManage ? (
                   <button
@@ -617,10 +656,7 @@ export function DataSourcesPage({
           ) : (
             <div className="rw-collection rw-directory">
               <div className="rw-collection__titlebar">
-                <div className="data-sources-page__collection-heading">
-                  <h2>已登记来源</h2>
-                  <p>入口状态、采集健康度与岗位发现配置</p>
-                </div>
+                <div className="data-sources-page__collection-heading"><h2>已登记来源</h2></div>
                 <div className="rw-directory__tools">
                   <label className="rw-control rw-control--inline" htmlFor="data-source-type-filter">
                     <span>来源类型</span>
@@ -655,6 +691,10 @@ export function DataSourcesPage({
                 const enabledEndpoints = endpoints.filter(
                   (endpoint) => endpoint.enabled && endpoint.endpoint_status === 'active',
                 )
+                const automaticCollectionReady = isAutomaticCollectionReady(
+                  source,
+                  enabledEndpoints.length,
+                )
                 const activeRun = activeRuns[source.source_id]
                 const actionIsPending = pendingAction?.sourceId === source.source_id
                 const canProbe =
@@ -665,20 +705,20 @@ export function DataSourcesPage({
                   source.status !== 'archived'
                 const canDiscover =
                   canManage &&
-                  source.crawl_enabled !== false &&
-                  source.status === 'active' &&
-                  Boolean(source.active_profile_id) &&
-                  enabledEndpoints.length > 0 &&
+                  automaticCollectionReady &&
                   !activeRun
                 const canReprofile =
                   canManage &&
                   endpoints.length > 0 &&
                   (source.status === 'active' || source.status === 'degraded') &&
                   !activeRun
-                const health =
-                  typeof source.health_score === 'number'
+                const health = automaticCollectionReady
+                  ? typeof source.health_score === 'number'
                     ? `${Math.round(Math.min(1, Math.max(0, source.health_score)) * 100)}% 健康`
                     : '健康度待评估'
+                  : endpoints.length > 0
+                    ? '采集不可用'
+                    : null
                 const endpointSummary =
                   endpoints.length > 0
                     ? `${enabledEndpoints.length}/${endpoints.length} 个入口`
@@ -688,7 +728,7 @@ export function DataSourcesPage({
                   <article className="rw-source-row" key={source.source_id}>
                     <div className="rw-source-row__identity">
                       <strong>{source.name}</strong>
-                      <p>{source.description ?? '尚未补充来源说明'}</p>
+                      {source.description && <p>{source.description}</p>}
                     </div>
                     <span className="rw-source-row__type">
                       {sourceTypeLabels[source.source_type]}
@@ -696,7 +736,11 @@ export function DataSourcesPage({
                     <div className="rw-source-row__state">
                       <div className="rw-source-row__status">
                         <span className={`rw-pill rw-pill--${source.status}`}>
-                          {statusLabels[source.status]}
+                          {getAutomaticCollectionLabel(
+                            source,
+                            endpoints.length,
+                            enabledEndpoints.length,
+                          )}
                         </span>
                         <span className={`rw-pill rw-pill--${source.trust_level}`}>
                           {trustLevelLabels[source.trust_level]}可信
@@ -723,17 +767,17 @@ export function DataSourcesPage({
                       ) : (
                         <span>无外部地址</span>
                       )}
-                      <small className="rw-source-row__license">
-                        {source.license ?? '授权信息未填写'}
-                      </small>
+                      {source.license && <small className="rw-source-row__license">{source.license}</small>}
                       <div className="rw-source-row__meta">
-                        <span><Database size={12} aria-hidden="true" /> {endpointSummary}</span>
-                        <span>{health}</span>
+                        {endpoints.length > 0 && <span><Database size={12} aria-hidden="true" /> {endpointSummary}</span>}
+                        {health && <span>{health}</span>}
                       </div>
                       <small className="rw-source-row__last-run">
-                        {source.last_discovery_at
-                          ? `上次发现 ${formatTimestamp(source.last_discovery_at)}`
-                          : `尚未发现岗位 · 频率 ${formatCrawlInterval(source.crawl_interval_seconds)}`}
+                        {getDiscoverySummary(
+                          source,
+                          endpoints.length,
+                          enabledEndpoints.length,
+                        )}
                       </small>
                     </div>
                     <div className="rw-source-row__actions">

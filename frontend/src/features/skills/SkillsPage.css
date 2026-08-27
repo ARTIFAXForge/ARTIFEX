@@ -151,11 +151,6 @@
   margin: 0 0 5px;
 }
 
-.skill-merge-result__header code {
-  color: var(--artifex-text-secondary);
-  font-size: 12px;
-}
-
 .skill-merge-result__stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -186,26 +181,10 @@
   font-weight: 600;
 }
 
-.skill-merge-result__sources {
-  display: grid;
-  gap: 6px;
-}
-
-.skill-merge-result__sources > div,
 .skill-merge-confirm dd {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.skill-merge-result__sources code,
-.skill-merge-confirm code {
-  padding: 3px 7px;
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-subtle);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 2px;
-  font-size: 11px;
 }
 
 @keyframes skills-loading-spin {
@@ -313,6 +292,81 @@
 .skill-form__field {
   display: grid;
   gap: 7px;
+}
+
+.skill-merge-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.skill-merge-options {
+  max-height: 260px;
+  display: grid;
+  gap: 1px;
+  overflow-y: auto;
+  background: var(--artifex-divider);
+  border: 1px solid var(--artifex-border);
+  border-radius: 4px;
+}
+
+.skill-merge-options > p {
+  margin: 0;
+  padding: 18px;
+  color: var(--artifex-text-secondary);
+  background: var(--artifex-bg-container);
+  text-align: center;
+}
+
+.skill-merge-option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--artifex-bg-container);
+  cursor: pointer;
+}
+
+.skill-merge-option:hover {
+  background: var(--artifex-bg-subtle);
+}
+
+.skill-merge-option:has(input:checked) {
+  background: var(--artifex-brand-light);
+}
+
+.skill-merge-option:has(input:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.skill-form .skill-merge-option input {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--artifex-brand);
+}
+
+.skill-merge-option > span {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.skill-merge-option strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-merge-option small {
+  flex: 0 0 auto;
 }
 
 .skill-form__field > span {

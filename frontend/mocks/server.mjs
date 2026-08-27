@@ -69,7 +69,7 @@ const discoveryRunRecordSeeds = discoveryRunRecordExample.data.items.map((item) 
 const fields = [
   { code: 'artificial_intelligence', display_name: '人工智能', description: '面向智能系统与大模型应用的岗位领域。', status: 'published' },
   { code: 'software_engineering', display_name: '软件工程', description: '覆盖后端、平台与工程效率岗位。', status: 'published' },
-  { code: 'data_engineering', display_name: '数据工程', description: '数据平台、治理与分析工程。', status: 'needs_review' },
+  { code: 'data_engineering', display_name: '数据工程', description: '数据平台、治理与分析工程。', status: 'published' },
 ]
 const jobs = [...jobExample.data.items]
 const extractionRuns = [
@@ -3445,12 +3445,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (method === 'GET' && parts.length === 1) {
       const status = requestUrl.searchParams.get('status')
       const filtered = status ? fields.filter((item) => item.status === status) : fields
-      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_fields') }
+      const ordered = [...filtered].sort((left, right) => Number(left.status === 'archived') - Number(right.status === 'archived'))
+      return { status: 200, body: ok(pageData(ordered, requestUrl), 'req_preview_fields') }
     }
     if (method === 'POST' && parts.length === 1) {
       if (!body.code || !body.display_name) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       if (fields.some((item) => item.code === body.code)) return fail(409, 'OCCUPATION_FIELD_ALREADY_EXISTS', '领域代码已存在')
-      const field = { code: body.code, display_name: body.display_name, description: body.description ?? null, status: 'draft' }
+      const field = { code: body.code, display_name: body.display_name, description: body.description ?? null, status: 'published' }
       fields.unshift(field)
       return { status: 201, body: ok(field, 'req_preview_field_created') }
     }
@@ -3649,7 +3650,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (keyword) filtered = filtered.filter((item) => `${item.skill_name} ${item.normalized_name} ${(item.aliases ?? []).join(' ')}`.toLowerCase().includes(keyword))
       if (category) filtered = filtered.filter((item) => item.category === category)
       if (status) filtered = filtered.filter((item) => item.status === status)
-      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_skills') }
+      const ordered = [...filtered].sort((left, right) => Number(left.status === 'archived') - Number(right.status === 'archived'))
+      return { status: 200, body: ok(pageData(ordered, requestUrl), 'req_preview_skills') }
     }
     if (method === 'POST' && parts[1] === 'merge') {
       const target = skills.find((item) => item.skill_id === body.target_skill_id)
@@ -3661,7 +3663,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return { status: 200, body: ok({ target_skill_id: target.skill_id, merged_skill_ids: merged.map((item) => item.skill_id), migrated_alias_count: migratedAliases.length, migrated_relation_count: 0, migrated_evidence_count: 0, collapsed_relation_count: 0, status: 'succeeded' }, 'req_preview_skill_merge') }
     }
     if (method === 'POST' && parts.length === 1) {
-      const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'draft', merged_into_skill_id: null }
+      const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'published', merged_into_skill_id: null }
       skills.unshift(item)
       return { status: 201, body: ok({ skill_id: item.skill_id, status: item.status }, 'req_preview_skill_created') }
     }

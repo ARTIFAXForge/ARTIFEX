@@ -57,12 +57,7 @@ export class AppErrorBoundary extends Component<
     return (
       <div className="app-error-boundary" role="alert">
         <h1>这个界面加载失败了</h1>
-        <p>
-          页面渲染时发生异常，其余功能仍然可用。你可以重试当前视图，或重新加载整个应用。
-        </p>
-        <p className="app-error-boundary__detail">
-          <code>{error.message || error.name || '未知渲染错误'}</code>
-        </p>
+        <p>当前界面暂时无法显示。请重试，或重新加载应用。</p>
         <div className="app-error-boundary__actions">
           <button type="button" onClick={this.handleRetry}>重试当前视图</button>
           <button type="button" onClick={this.handleReload}>重新加载应用</button>

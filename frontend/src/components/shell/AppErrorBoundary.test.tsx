@@ -39,7 +39,7 @@ describe('AppErrorBoundary', () => {
     const alert = screen.getByRole('alert')
     expect(alert).toBeInTheDocument()
     expect(screen.getByText('这个界面加载失败了')).toBeInTheDocument()
-    expect(screen.getByText('渲染炸了')).toBeInTheDocument()
+    expect(screen.queryByText('渲染炸了')).not.toBeInTheDocument()
   })
 
   it('reports the caught error to the caller', () => {

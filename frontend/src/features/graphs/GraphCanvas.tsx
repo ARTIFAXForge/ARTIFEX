@@ -21,7 +21,7 @@ import {
   getGraphEdgePresentation,
   getGraphNodeRadius,
   graphNodeKindLabels,
-  graphRelationLabels,
+  getGraphRelationLabel,
   layoutEgoGraph,
   layoutGraph,
   layoutLayeredGraph,
@@ -291,7 +291,7 @@ function drawCanvasGraph(
     context.stroke()
 
     if (isSelected || (isConnected && state.viewport.scale > 0.95)) {
-      const label = graphRelationLabels[edge.relType] ?? edge.relType
+      const label = getGraphRelationLabel(edge.relType)
       context.font = `10px ${colors.mono}`
       const labelWidth = Math.ceil(context.measureText(label).width)
       const labelX = (sourceScreen.x + targetScreen.x) / 2
@@ -1766,7 +1766,7 @@ export function GraphCanvas({
                 onChange={() => setFilters({ ...filters, relTypes: toggleInSet(filters.relTypes, relType) })}
               />
               <span className="graph-canvas__checkbox-mark" aria-hidden="true">✓</span>
-              <span>{graphRelationLabels[relType] ?? relType}</span>
+              <span>{getGraphRelationLabel(relType)}</span>
               <span className="graph-canvas__count">
                 {model.edges.filter((edge) => edge.relType === relType).length}
               </span>
@@ -1852,8 +1852,7 @@ export function GraphCanvas({
 
       {model.danglingEdgeCount > 0 && (
         <p className="graph-canvas__warning" role="status">
-          有 {model.danglingEdgeCount} 条关系的端点不在节点列表中，无法绘制。
-          服务端未随节点返回 element_id 时会出现这种情况，此处不补画推测的连线。
+          有 {model.danglingEdgeCount} 条关系缺少必要信息，暂未显示。
         </p>
       )}
 
@@ -2098,18 +2097,16 @@ export function GraphCanvas({
                 <col className="graph-canvas__table-col graph-canvas__table-col--source" />
                 <col className="graph-canvas__table-col graph-canvas__table-col--relation" />
                 <col className="graph-canvas__table-col graph-canvas__table-col--target" />
-                <col className="graph-canvas__table-col graph-canvas__table-col--properties" />
               </colgroup>
               <thead>
-                <tr><th scope="col">起点</th><th scope="col">关系</th><th scope="col">终点</th><th scope="col">属性</th></tr>
+                <tr><th scope="col">起点</th><th scope="col">关系</th><th scope="col">终点</th></tr>
               </thead>
               <tbody>
                 {tableEdges.map((edge) => (
                   <tr key={edge.id}>
                     <td>{nodeById.get(edge.source)?.label ?? edge.source}</td>
-                    <td>{graphRelationLabels[edge.relType] ?? edge.relType}</td>
+                    <td>{getGraphRelationLabel(edge.relType)}</td>
                     <td>{nodeById.get(edge.target)?.label ?? edge.target}</td>
-                    <td><code>{JSON.stringify(edge.properties)}</code></td>
                   </tr>
                 ))}
               </tbody>
@@ -2226,7 +2223,7 @@ export function GraphCanvas({
                     return (
                       <li key={edge.id}>
                         <span aria-hidden="true">{isOutgoing ? '→' : '←'}</span>
-                        <strong>{graphRelationLabels[edge.relType] ?? edge.relType}</strong>
+                        <strong>{getGraphRelationLabel(edge.relType)}</strong>
                         <button
                           type="button"
                           onClick={() => {
@@ -2261,7 +2258,7 @@ export function GraphCanvas({
               <div>
                 <p>关系</p>
                 <h4 id="graph-edge-inspector-title">
-                  {graphRelationLabels[detailEdge.relType] ?? detailEdge.relType}
+                  {getGraphRelationLabel(detailEdge.relType)}
                 </h4>
               </div>
               <button type="button" aria-label="关闭关系详情" onClick={closeDetail}>
@@ -2274,21 +2271,6 @@ export function GraphCanvas({
               {' → '}
               {modelNodeById.get(detailEdge.target)?.label ?? detailEdge.target}
             </p>
-
-            <dl>
-              <div>
-                <dt>关系标识</dt>
-                <dd>{detailEdge.id}</dd>
-              </div>
-              <div>
-                <dt>关系类型</dt>
-                <dd>{detailEdge.relType}</dd>
-              </div>
-              <div>
-                <dt>关系属性</dt>
-                <dd><code>{JSON.stringify(detailEdge.properties)}</code></dd>
-              </div>
-            </dl>
 
             <section>
               <h5>关系节点</h5>
@@ -2308,7 +2290,7 @@ export function GraphCanvas({
                           onActiveNodeChange?.(node ?? null)
                         }}
                       >
-                        {node ? `${graphNodeKindLabels[node.kind]} · ${node.label}` : nodeId}
+                        {node ? `${graphNodeKindLabels[node.kind]} · ${node.label}` : '未知节点'}
                       </button>
                     </li>
                   )

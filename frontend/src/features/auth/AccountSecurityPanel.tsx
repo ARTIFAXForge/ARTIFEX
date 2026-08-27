@@ -129,7 +129,7 @@ export function AccountSecurityPanel({
           provider: callbackVerificationProvider,
           message: verifiedIdentity?.bound
             ? `${providerName}账号已绑定。`
-            : `服务端尚未确认${providerName}账号已绑定，请刷新后重试。`,
+            : `${providerName}账号尚未绑定，请刷新后重试。`,
         })
       }
       setLoadState('ready')
@@ -421,7 +421,7 @@ export function AccountSecurityPanel({
                           <span className="account-security-panel__identity">
                             {identity.enabled
                               ? '尚未关联第三方身份'
-                              : '需要管理员先完成服务端配置'}
+                              : '暂不可用'}
                           </span>
                         )}
                       </span>

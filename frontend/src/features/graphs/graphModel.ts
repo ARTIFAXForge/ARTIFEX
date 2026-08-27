@@ -32,6 +32,10 @@ export const graphRelationLabels: Record<string, string> = {
   FROM_SOURCE: '来自来源',
 }
 
+export function getGraphRelationLabel(relationType: string): string {
+  return graphRelationLabels[relationType] ?? '其他关系'
+}
+
 export type GraphViewNode = {
   id: string
   kind: GraphNodeKind
@@ -74,12 +78,11 @@ function nodeKindOf(labels: string[]): GraphNodeKind {
   return 'Unknown'
 }
 
-/** 每类节点的展示名取自不同属性；取不到就退回标识，绝不编造名称。 */
+/** 每类节点的展示名取自业务属性；取不到时不暴露内部标识。 */
 function nodeLabelOf(kind: GraphNodeKind, properties: JsonObject): string {
   switch (kind) {
     case 'Job':
       return readString(properties, 'name')
-        ?? readString(properties, 'job_id')
         ?? '未命名岗位'
     case 'Field':
       return readString(properties, 'display_name')
@@ -87,15 +90,12 @@ function nodeLabelOf(kind: GraphNodeKind, properties: JsonObject): string {
         ?? '未命名领域'
     case 'Skill':
       return readString(properties, 'name')
-        ?? readString(properties, 'skill_id')
         ?? '未命名技能'
     case 'Evidence':
       return readString(properties, 'text_span')
-        ?? readString(properties, 'evidence_id')
         ?? '未命名证据'
     case 'Source':
       return readString(properties, 'name')
-        ?? readString(properties, 'source_id')
         ?? '未命名来源'
     default:
       return '未标注节点'

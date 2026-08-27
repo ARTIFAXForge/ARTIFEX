@@ -457,8 +457,8 @@ describe('评测面板', () => {
     expect(await within(panel).findByText('93.4%')).toBeInTheDocument()
     expect(within(panel).getByText('187 / 200')).toBeInTheDocument()
     expect(within(panel).getByText('jd-parser-2026.08')).toBeInTheDocument()
-    expect(within(panel).getByText('ds_jd_v1')).toBeInTheDocument()
-    expect(within(panel).getByText('run_jd_001')).toBeInTheDocument()
+    expect(within(panel).queryByText('ds_jd_v1')).not.toBeInTheDocument()
+    expect(within(panel).queryByText('run_jd_001')).not.toBeInTheDocument()
     expect(within(panel).getByText('已达阈值')).toBeInTheDocument()
   })
 })
@@ -537,12 +537,12 @@ describe('岗位增长面板', () => {
     expect(within(panel).queryByText(/Infinity|∞/)).toBeNull()
   })
 
-  test('没有达到最小样本量时显示诚实空状态', async () => {
+  test('没有可比较数据时显示简洁空状态', async () => {
     renderPage()
 
     const panel = await screen.findByRole('region', { name: '岗位增长排行' })
     expect(
-      await within(panel).findByText(/没有达到最小样本量/),
+      await within(panel).findByText('该时间范围内暂无可比较的岗位变化。'),
     ).toBeInTheDocument()
   })
 })
@@ -659,9 +659,9 @@ describe('面板隔离', () => {
     expect(within(evaluationPanel).getByText('简历抽取')).toBeInTheDocument()
     expect(within(evaluationPanel).getByText('人岗匹配')).toBeInTheDocument()
     expect(
-      within(evaluationPanel).getAllByText('接口暂不可读'),
+      within(evaluationPanel).getAllByText('暂不可用'),
     ).toHaveLength(3)
-    // 服务端的 unavailable 与「接口读不到」是两回事，不能混用同一句文案。
+    // 读取失败时保留结构，不展示任何伪造数值。
     expect(within(evaluationPanel).queryByText('尚无可复算评测')).toBeNull()
     expect(within(evaluationPanel).queryByText(/%/)).toBeNull()
 

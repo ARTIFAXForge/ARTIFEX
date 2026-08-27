@@ -145,7 +145,7 @@ describe('WorkspaceOverviewPage', () => {
     )
 
     await screen.findByText('1,248')
-    expect(screen.getByText('动态采集尚未接入')).toBeInTheDocument()
+    expect(screen.getByText('暂无动态采集数据')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '招聘网站' })).toBeDisabled()
     expect(screen.getByRole('textbox', { name: '岗位关键词' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /配置数据源/ })).toBeDisabled()

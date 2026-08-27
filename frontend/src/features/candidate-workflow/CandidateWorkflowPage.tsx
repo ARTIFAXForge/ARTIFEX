@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  Clock3,
   FileSearch,
   FileText,
   Info,
@@ -38,6 +37,7 @@ import {
 import { ApiRequestError } from '../../api/client.ts'
 import type { DevelopmentPlanView } from '../../components/navigation/workspaceLocation.ts'
 import type { JobDetail, JobSummary } from '../jobs/api.ts'
+import { getSkillCategoryLabel } from '../skills/skillPresentation.ts'
 import {
   archiveMatch,
   archiveResume,
@@ -177,9 +177,53 @@ function shortId(value: string): string {
   return value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value
 }
 
+function getResumeLabel(resume: ResumeSummary, options: ResumeSummary[]): string {
+  const sameName = options.filter((item) => item.file_name === resume.file_name)
+  return sameName.length > 1
+    ? `${resume.file_name} · ${shortId(resume.resume_id)}`
+    : resume.file_name
+}
+
+function getJobLabel(job: JobSummary, options: JobSummary[]): string {
+  const sameName = options.filter((item) => item.job_name === job.job_name)
+  if (sameName.length === 1) return job.job_name
+
+  const sameLevel = sameName.filter((item) => item.level === job.level)
+  return sameLevel.length > 1
+    ? `${job.job_name} · ${job.level} · ${shortId(job.job_id)}`
+    : `${job.job_name} · ${job.level}`
+}
+
+const resolutionStatusLabels: Record<CandidateResumeSkill['resolution_status'], string> = {
+  resolved: '已识别',
+  needs_review: '待复核',
+  unresolved: '未识别',
+  ambiguous: '存在歧义',
+}
+
+const resolutionMethodLabels: Record<NonNullable<CandidateResumeSkill['resolution_method']>, string> = {
+  exact_name: '名称匹配',
+  alias: '别名匹配',
+  normalized_name: '规范名称匹配',
+  fuzzy: '相似匹配',
+  manual_review: '人工确认',
+  auto_created: '自动创建',
+}
+
+const episodeTypeLabels: Record<string, string> = {
+  work: '工作经历',
+  internship: '实习经历',
+  project: '项目经历',
+  research: '研究经历',
+  competition: '竞赛经历',
+  open_source: '开源经历',
+  freelance: '自由职业',
+  academic_course: '课程经历',
+}
+
 function errorText(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return error.message || `${error.code}（${error.status}）`
+    return error.message || '请求失败'
   }
   if (error instanceof Error) return error.message
   return '服务暂时不可用，请稍后重试。'
@@ -492,6 +536,7 @@ function ResumeWorkspace({
       return () => window.clearTimeout(timer)
     }
     let cancelled = false
+    let terminalListSynced = false
     let pollTimer: number | undefined
     const controller = new AbortController()
     async function load() {
@@ -501,11 +546,27 @@ function ResumeWorkspace({
         const result = await getResume(initialResumeId as string, controller.signal)
         if (cancelled) return
         setDetail(result)
+        setItems((current) => {
+          let changed = false
+          const next = current.map((item) => {
+            if (item.resume_id !== result.resume_id || item.parse_status === result.parse_status) return item
+            changed = true
+            return { ...item, parse_status: result.parse_status }
+          })
+          return changed ? next : current
+        })
         setSelectedSkillId((current) => {
           if (current && result.candidate_profile?.skills.some((skill) => (skill.resume_skill_id ?? skill.skill_name) === current)) return current
           return result.candidate_profile?.skills[0]?.resume_skill_id ?? result.candidate_profile?.skills[0]?.skill_name ?? null
         })
-        if (!terminalResumeStatuses.has(result.parse_status)) pollTimer = window.setTimeout(load, 1600)
+        if (terminalResumeStatuses.has(result.parse_status)) {
+          if (!terminalListSynced) {
+            terminalListSynced = true
+            setListVersion((current) => current + 1)
+          }
+        } else {
+          pollTimer = window.setTimeout(load, 1600)
+        }
       } catch (error) {
         if (!cancelled && !isAbortError(error)) setDetailError(error)
       } finally {
@@ -575,7 +636,7 @@ function ResumeWorkspace({
     <>
       <RailHeader eyebrow="候选人材料" title="解析记录" count={total} action={<button type="button" className="cw-rail-add" onClick={openUpload} disabled={!canManageResumes}><Plus size={15} />上传</button>} />
       <div className="cw-rail-filters">
-        <label className="cw-search-field"><Search size={14} aria-hidden="true" /><input value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1) }} placeholder="文件名或编号" aria-label="搜索简历记录" /></label>
+        <label className="cw-search-field"><Search size={14} aria-hidden="true" /><input value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1) }} placeholder="文件名" aria-label="搜索简历记录" /></label>
         <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as ResumeParseStatus | ''); setPage(1) }} aria-label="筛选解析状态">
           <option value="">全部状态</option><option value="pending">排队中</option><option value="running">处理中</option><option value="succeeded">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option>
         </select>
@@ -585,7 +646,7 @@ function ResumeWorkspace({
         {items.map((item) => (
           <button type="button" key={item.resume_id} className={`cw-record${initialResumeId === item.resume_id && view === 'detail' ? ' is-selected' : ''}`} onClick={() => selectResume(item.resume_id)}>
             <span className="cw-record__topline"><StatusBadge status={item.parse_status} /><time dateTime={item.updated_at}>{formatDate(item.updated_at)}</time></span>
-            <strong>{item.file_name}</strong><code>{shortId(item.resume_id)}</code>
+            <strong>{getResumeLabel(item, items)}</strong>
           </button>
         ))}
         {listLoading && !items.length ? <LoadingLine label="读取解析记录" /> : null}
@@ -612,7 +673,7 @@ function ResumeWorkspace({
   )
 
   return (
-    <CandidateWorkspaceFrame records={records} mobilePane={mobilePane} onMobilePaneChange={setMobilePane} inspector={<ResumeInspector detail={detail} selectedSkill={selectedSkill} tab={inspectorTab} disposition={disposition} mutation={mutation} canManageResumes={canManageResumes} onTabChange={setInspectorTab} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} />} status={<><span><span className="cw-live-dot" />真实 API · /resumes</span><span>{detail && !terminalResumeStatuses.has(detail.parse_status) ? '每 1.6 秒刷新当前状态' : '按服务端返回值展示'}</span></>}>
+    <CandidateWorkspaceFrame records={records} mobilePane={mobilePane} onMobilePaneChange={setMobilePane} inspector={<ResumeInspector detail={detail} selectedSkill={selectedSkill} tab={inspectorTab} disposition={disposition} mutation={mutation} canManageResumes={canManageResumes} onTabChange={setInspectorTab} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} />} status={<span>{detail ? statusLabels[detail.parse_status] : `${total} 条记录`}</span>}>
       {canvas}
     </CandidateWorkspaceFrame>
   )
@@ -640,7 +701,7 @@ function ResumeUploadCanvas({
   function stageFile(nextFile: File | null) {
     setError(null)
     if (!nextFile) { setFile(null); return }
-    if (nextFile.size > 10 * 1024 * 1024) { setFile(null); setError('文件超过 10 MB，服务端不会接受该文件。'); return }
+    if (nextFile.size > 10 * 1024 * 1024) { setFile(null); setError('文件超过 10 MB，请选择更小的文件。'); return }
     setFile(nextFile)
   }
 
@@ -659,7 +720,7 @@ function ResumeUploadCanvas({
 
   return (
     <form className="cw-upload" onSubmit={handleSubmit}>
-      <header className="cw-canvas-header cw-canvas-header--upload"><div><span className="cw-eyebrow">新建解析</span><h1>上传一份简历</h1><p>文件会提交到真实解析接口，受理后自动进入状态跟踪。</p></div><button type="button" className="cw-icon-button" onClick={onCancel} aria-label="关闭上传"><X size={16} /></button></header>
+      <header className="cw-canvas-header cw-canvas-header--upload"><div><span className="cw-eyebrow">新建解析</span><h1>上传一份简历</h1></div><button type="button" className="cw-icon-button" onClick={onCancel} aria-label="关闭上传"><X size={16} /></button></header>
       <div className={`cw-dropzone${dragging ? ' is-dragging' : ''}${file ? ' has-file' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true) }} onDragOver={(event) => event.preventDefault()} onDragLeave={() => setDragging(false)} onDrop={handleDrop}>
         <input ref={inputRef} type="file" accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.tif,.tiff,.webp" onChange={(event) => stageFile(event.target.files?.[0] ?? null)} aria-label="选择简历文件" />
         <span className="cw-dropzone__icon" aria-hidden="true"><Upload size={21} /></span>
@@ -667,13 +728,7 @@ function ResumeUploadCanvas({
         <small>单个文件不超过 10 MB</small>
       </div>
       {error ? <Notice tone="danger">{error}</Notice> : null}
-      <section className="cw-upload-notes" aria-label="解析说明">
-        <div><span>01</span><strong>解析会做什么</strong><p>提取候选人结构、技能、证据文本与技能映射。</p></div>
-        <div><span>02</span><strong>扫描件</strong><p>图片与扫描 PDF 由服务端识别，准确度取决于原始清晰度。</p></div>
-        <div><span>03</span><strong>个人数据</strong><p>文件直接进入当前工作区，不在浏览器端生成虚构预览。</p></div>
-        <div><span>04</span><strong>解析中</strong><p>受理后按真实状态轮询；当前接口没有取消解析能力。</p></div>
-      </section>
-      <footer className="cw-form-footer"><span>{canManageResumes ? '上传前不会创建服务端记录。' : '当前角色没有 data.manage 权限。'}</span><div><Button variant="quiet" onClick={onCancel}>取消</Button><Button type="submit" variant="primary" disabled={!file || !canManageResumes || uploading || isSessionTransitionPending}>{uploading ? <><LoaderCircle className="cw-spin" size={14} />正在上传</> : <>开始解析<ArrowRight size={14} /></>}</Button></div></footer>
+      <footer className="cw-form-footer"><div><Button variant="quiet" onClick={onCancel}>取消</Button><Button type="submit" variant="primary" disabled={!file || !canManageResumes || uploading || isSessionTransitionPending}>{uploading ? <><LoaderCircle className="cw-spin" size={14} />正在上传</> : <>开始解析<ArrowRight size={14} /></>}</Button></div></footer>
     </form>
   )
 }
@@ -704,20 +759,19 @@ function ResumeDetailCanvas({
   const stageState = detail.parse_status
   return (
     <div className="cw-detail-canvas">
-      <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} /><code>{detail.resume_id}</code>{disposition !== 'unknown' ? <span>{disposition === 'archived' ? '已归档' : '活跃'}</span> : null}</div><h1>{detail.file_name}</h1><p>解析结果仅展示服务端返回的结构与证据。</p></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="secondary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? '归档中' : '归档'}</Button><Button variant="primary" disabled={!canAnalyze || detail.parse_status !== 'succeeded'} onClick={onStartMatch}>开始匹配<ArrowRight size={14} /></Button></div></header>
+      <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} />{disposition !== 'unknown' ? <span>{disposition === 'archived' ? '已归档' : '活跃'}</span> : null}</div><h1>{detail.file_name}</h1></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="secondary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? '归档中' : '归档'}</Button><Button variant="primary" disabled={!canAnalyze || detail.parse_status !== 'succeeded'} onClick={onStartMatch}>开始匹配<ArrowRight size={14} /></Button></div></header>
       {error ? <Notice tone="danger">{errorText(error)}</Notice> : null}
       {confirmDelete ? <Notice tone="danger" action={<div className="cw-inline-actions"><button type="button" onClick={onCancelDelete}>取消</button><button type="button" onClick={onDelete} disabled={mutation === 'delete'}>{mutation === 'delete' ? '删除中' : '确认删除'}</button></div>}>删除后这条解析记录无法从当前界面恢复。确认删除“{detail.file_name}”？</Notice> : null}
-      <section className="cw-metric-row" aria-label="解析摘要"><div><span>技能</span><strong>{skills.length}</strong><small>服务端提取</small></div><div><span>工作年限</span><strong>{profile ? profile.work_experience_years.toFixed(1) : '暂无'}</strong><small>年</small></div><div><span>项目</span><strong>{profile?.project_experiences.length ?? '暂无'}</strong><small>条经历</small></div><div><span>整体置信度</span><strong>{formatScore(profile?.overall_confidence)}</strong><small>结构化提取</small></div><div><span>警告</span><strong>{warnings.length}</strong><small>需关注</small></div></section>
+      <section className="cw-metric-row" aria-label="解析摘要"><div><span>技能</span><strong>{skills.length}</strong><small>已提取</small></div><div><span>工作年限</span><strong>{profile ? profile.work_experience_years.toFixed(1) : '暂无'}</strong><small>年</small></div><div><span>项目</span><strong>{profile?.project_experiences.length ?? '暂无'}</strong><small>条经历</small></div><div><span>整体置信度</span><strong>{formatScore(profile?.overall_confidence)}</strong><small>结构化提取</small></div><div><span>警告</span><strong>{warnings.length}</strong><small>需关注</small></div></section>
       <section className="cw-process-band">
-        <div className="cw-section-title"><div><span>处理状态</span><h2>解析管线</h2></div><small>接口未返回步骤事件与耗时</small></div>
-        <div className="cw-stages"><div className="is-complete"><span><Check size={13} /></span><strong>上传受理</strong><small>已获得解析编号</small></div><div className={stageState === 'pending' ? 'is-pending' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-complete'}><span>{stageState === 'pending' ? '2' : stageState === 'failed' || stageState === 'cancelled' ? '!' : <Check size={13} />}</span><strong>结构提取</strong><small>未返回独立耗时</small></div><div className={stageState === 'succeeded' ? 'is-complete' : stageState === 'running' ? 'is-current' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-pending'}><span>{stageState === 'succeeded' ? <Check size={13} /> : '3'}</span><strong>技能解析</strong><small>{stageState === 'running' ? '服务端处理中' : '未返回独立耗时'}</small></div></div>
-        <div className="cw-runtime-note"><Clock3 size={14} /><p>当前详情接口只提供总状态、候选结构、技能证据、警告和失败信息，因此这里不补写 v2 示例中的事件名称或时间线。</p></div>
+        <div className="cw-section-title"><div><span>处理状态</span><h2>解析进度</h2></div></div>
+        <div className="cw-stages"><div className="is-complete"><span><Check size={13} /></span><strong>上传受理</strong><small>已受理</small></div><div className={stageState === 'pending' ? 'is-pending' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-complete'}><span>{stageState === 'pending' ? '2' : stageState === 'failed' || stageState === 'cancelled' ? '!' : <Check size={13} />}</span><strong>结构提取</strong><small>提取简历结构</small></div><div className={stageState === 'succeeded' ? 'is-complete' : stageState === 'running' ? 'is-current' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-pending'}><span>{stageState === 'succeeded' ? <Check size={13} /> : '3'}</span><strong>技能解析</strong><small>{stageState === 'running' ? '处理中' : '识别技能证据'}</small></div></div>
       </section>
       <section className="cw-data-section"><div className="cw-section-title"><div><span>技能与证据</span><h2>解析技能表</h2></div><small>点击一行查看右侧证据</small></div>
-        {skills.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>技能</th><th>分类</th><th>水平</th><th>经验</th><th>解析状态</th><th>置信度</th></tr></thead><tbody>{skills.map((skill) => { const key = skill.resume_skill_id ?? skill.skill_name; return <tr key={key} className={selectedSkillId === key ? 'is-selected' : undefined} onClick={() => onSelectSkill(key)}><td><button type="button" onClick={() => onSelectSkill(key)}><strong>{skill.skill_name}</strong><small>{skill.resume_skill_id ?? '未返回技能编号'}</small></button></td><td>{skill.category ?? '未分类'}</td><td>{skill.level ?? '未提供'}</td><td>{formatMonths(skill.experience_months)}</td><td><span className={`cw-resolution cw-resolution--${skill.resolution_status}`}>{skill.resolution_status}</span></td><td><strong>{formatScore(skill.confidence)}</strong></td></tr>})}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={detail.parse_status === 'succeeded' ? '没有提取到技能' : '等待解析结果'} description={detail.parse_status === 'succeeded' ? '服务端已完成解析，但没有返回技能条目。' : '解析完成后，服务端技能条目会显示在这里。'} />}
+        {skills.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>技能</th><th>分类</th><th>水平</th><th>经验</th><th>解析状态</th><th>置信度</th></tr></thead><tbody>{skills.map((skill) => { const key = skill.resume_skill_id ?? skill.skill_name; return <tr key={key} className={selectedSkillId === key ? 'is-selected' : undefined} onClick={() => onSelectSkill(key)}><td><button type="button" onClick={() => onSelectSkill(key)}><strong>{skill.skill_name}</strong></button></td><td>{skill.category ? getSkillCategoryLabel(skill.category) : '未分类'}</td><td>{skill.level ?? '未提供'}</td><td>{formatMonths(skill.experience_months)}</td><td><span className={`cw-resolution cw-resolution--${skill.resolution_status}`}>{resolutionStatusLabels[skill.resolution_status]}</span></td><td><strong>{formatScore(skill.confidence)}</strong></td></tr>})}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={detail.parse_status === 'succeeded' ? '没有提取到技能' : '等待解析结果'} description={detail.parse_status === 'succeeded' ? '解析完成，但没有发现技能。' : '解析完成后显示在这里。'} />}
       </section>
-      {profile?.evidence_profile?.episodes.length ? <section className="cw-data-section"><div className="cw-section-title"><div><span>项目、实习与工作经历</span><h2>真实交付经历与能力声明</h2></div><small>{profile.evidence_profile.capability_claims.length} 条证据支持的能力声明</small></div><div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>经历</th><th>个人动作与责任</th><th>技术使用方式</th><th>证据片段</th></tr></thead><tbody>{profile.evidence_profile.episodes.map((episode) => <tr key={episode.episode_id}><td><strong>{episode.title}</strong><small>{episode.episode_type} · {episode.ownership}</small></td><td>{episode.actions.length ? episode.actions.join('；') : '材料未明确说明个人动作'}</td><td>{episode.technology_usage.length ? episode.technology_usage.map((item) => `${item.technology}（${item.usage_mode}）`).join('；') : '未识别到可核实的技术使用方式'}</td><td><div className="cw-id-list">{episode.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div></td></tr>)}</tbody></table></div></section> : null}
-      <footer className="cw-detail-actions"><span>文件管理操作直接调用服务端，不在浏览器内伪造状态。</span><div><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button><Button variant="danger" disabled={!canManageResumes || mutation !== null} onClick={onRequestDelete}><Trash2 size={14} />删除</Button></div></footer>
+      {profile?.evidence_profile?.episodes.length ? <section className="cw-data-section"><div className="cw-section-title"><div><span>项目、实习与工作经历</span><h2>真实交付经历与能力声明</h2></div><small>{profile.evidence_profile.capability_claims.length} 条证据支持的能力声明</small></div><div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>经历</th><th>个人动作与责任</th><th>技术使用方式</th><th>证据</th></tr></thead><tbody>{profile.evidence_profile.episodes.map((episode) => <tr key={episode.episode_id}><td><strong>{episode.title}</strong><small>{episodeTypeLabels[episode.episode_type] ?? '其他经历'}</small></td><td>{episode.actions.length ? episode.actions.join('；') : '材料未明确说明个人动作'}</td><td>{episode.technology_usage.length ? episode.technology_usage.map((item) => item.technology).join('、') : '未识别到可核实的技术使用方式'}</td><td>{episode.evidence_segment_ids.length} 段原文</td></tr>)}</tbody></table></div></section> : null}
+      <footer className="cw-detail-actions"><div><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button><Button variant="danger" disabled={!canManageResumes || mutation !== null} onClick={onRequestDelete}><Trash2 size={14} />删除</Button></div></footer>
     </div>
   )
 }
@@ -736,10 +790,10 @@ function ResumeInspector({ detail, selectedSkill, tab, disposition, mutation, ca
   if (!detail) return <><InspectorHeader eyebrow="检查器" title="解析证据" /><EmptyPanel title="没有选中记录" description="选择解析记录后，这里显示真实证据与文件信息。" /></>
   const profile = detail.candidate_profile
   return (
-    <><InspectorHeader eyebrow={shortId(detail.resume_id)} title={selectedSkill?.skill_name ?? detail.file_name} /><SegmentedTabs value={tab} onChange={onTabChange} label="简历检查器" items={[{ value: 'evidence', label: '证据' }, { value: 'structure', label: '结构' }, { value: 'file', label: '文件' }]} /><div className="cw-inspector-scroll">
-      {tab === 'evidence' ? selectedSkill ? <><dl className="cw-inspector-facts"><div><dt>解析状态</dt><dd>{selectedSkill.resolution_status}</dd></div><div><dt>解析方法</dt><dd>{selectedSkill.resolution_method ?? '未返回'}</dd></div><div><dt>置信度</dt><dd>{formatScore(selectedSkill.confidence)}</dd></div><div><dt>岗位映射</dt><dd>{selectedSkill.mapped_job_skills.length} 条</dd></div></dl><section className="cw-evidence-block"><span>候选原文证据</span><p>{selectedSkill.evidence_text || '接口没有返回这项技能的证据文本。'}</p></section><section className="cw-evidence-block"><span>证据分段编号</span>{selectedSkill.evidence_segment_ids.length ? <div className="cw-id-list">{selectedSkill.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div> : <p>接口没有返回分段编号。</p>}</section><Notice>详情接口没有返回完整原文分段正文，仅显示技能项自带的 evidence_text。</Notice></> : <EmptyPanel title="没有技能证据" description="这条解析记录暂未返回技能项。" /> : null}
-      {tab === 'structure' ? <><dl className="cw-inspector-facts"><div><dt>Schema</dt><dd>{profile?.schema_version ?? '未返回'}</dd></div><div><dt>教育经历</dt><dd>{profile?.education.length ?? 0} 条</dd></div><div><dt>工作经历</dt><dd>{profile?.work_experiences.length ?? 0} 条</dd></div><div><dt>项目经历</dt><dd>{profile?.project_experiences.length ?? 0} 条</dd></div><div><dt>可核验经历</dt><dd>{profile?.evidence_profile?.episodes.length ?? 0} 条</dd></div><div><dt>能力声明</dt><dd>{profile?.evidence_profile?.capability_claims.length ?? 0} 条</dd></div><div><dt>技能</dt><dd>{profile?.skills.length ?? 0} 条</dd></div></dl><Notice>只展示具备原文证据编号的真实经历；未说明的责任、成果和生产规模保持未知。</Notice></> : null}
-      {tab === 'file' ? <><dl className="cw-inspector-facts"><div><dt>文件名</dt><dd>{detail.file_name}</dd></div><div><dt>解析编号</dt><dd><code>{detail.resume_id}</code></dd></div><div><dt>服务状态</dt><dd>{statusLabels[detail.parse_status]}</dd></div><div><dt>归档状态</dt><dd>{disposition === 'unknown' ? '详情接口未返回' : disposition === 'archived' ? '已归档' : '活跃'}</dd></div></dl>{detail.failure ? <Notice tone="danger">{detail.failure.code}：{detail.failure.message}</Notice> : null}{detail.warnings.map((warning, index) => <Notice key={`${warning}-${index}`} tone="warning">{warning}</Notice>)}<div className="cw-inspector-actions"><Button disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />归档</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button></div></> : null}
+    <><InspectorHeader eyebrow="简历详情" title={selectedSkill?.skill_name ?? detail.file_name} /><SegmentedTabs value={tab} onChange={onTabChange} label="简历检查器" items={[{ value: 'evidence', label: '证据' }, { value: 'structure', label: '结构' }, { value: 'file', label: '文件' }]} /><div className="cw-inspector-scroll">
+      {tab === 'evidence' ? selectedSkill ? <><dl className="cw-inspector-facts"><div><dt>解析状态</dt><dd>{resolutionStatusLabels[selectedSkill.resolution_status]}</dd></div><div><dt>解析方法</dt><dd>{selectedSkill.resolution_method ? resolutionMethodLabels[selectedSkill.resolution_method] : '未返回'}</dd></div><div><dt>置信度</dt><dd>{formatScore(selectedSkill.confidence)}</dd></div><div><dt>岗位映射</dt><dd>{selectedSkill.mapped_job_skills.length} 条</dd></div></dl><section className="cw-evidence-block"><span>候选原文证据</span><p>{selectedSkill.evidence_text || '未返回这项技能的证据文本。'}</p></section></> : <EmptyPanel title="没有技能证据" description="这条解析记录暂未返回技能项。" /> : null}
+      {tab === 'structure' ? <dl className="cw-inspector-facts"><div><dt>教育经历</dt><dd>{profile?.education.length ?? 0} 条</dd></div><div><dt>工作经历</dt><dd>{profile?.work_experiences.length ?? 0} 条</dd></div><div><dt>项目经历</dt><dd>{profile?.project_experiences.length ?? 0} 条</dd></div><div><dt>可核验经历</dt><dd>{profile?.evidence_profile?.episodes.length ?? 0} 条</dd></div><div><dt>能力声明</dt><dd>{profile?.evidence_profile?.capability_claims.length ?? 0} 条</dd></div><div><dt>技能</dt><dd>{profile?.skills.length ?? 0} 条</dd></div></dl> : null}
+      {tab === 'file' ? <><dl className="cw-inspector-facts"><div><dt>文件名</dt><dd>{detail.file_name}</dd></div><div><dt>服务状态</dt><dd>{statusLabels[detail.parse_status]}</dd></div><div><dt>归档状态</dt><dd>{disposition === 'unknown' ? '未返回' : disposition === 'archived' ? '已归档' : '活跃'}</dd></div></dl>{detail.failure ? <Notice tone="danger">{detail.failure.message}</Notice> : null}{detail.warnings.map((warning, index) => <Notice key={`${warning}-${index}`} tone="warning">{warning}</Notice>)}<div className="cw-inspector-actions"><Button disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />归档</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button></div></> : null}
     </div></>
   )
 }
@@ -768,7 +822,6 @@ function MatchingWorkspace({
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState<MatchStatus | ''>('')
   const [archiveView, setArchiveView] = useState(false)
-  const [historyExpanded, setHistoryExpanded] = useState(!initialMatchId)
   const [listLoading, setListLoading] = useState(canAnalyze)
   const [listError, setListError] = useState<unknown>(null)
   const [listVersion, setListVersion] = useState(0)
@@ -810,7 +863,7 @@ function MatchingWorkspace({
   const visibleItems = useMemo(() => {
     const term = keyword.trim().toLowerCase()
     if (!term) return items
-    return items.filter((item) => [item.match_id, item.target_job_id, item.target_job_title ?? '', item.resume_id ?? '', item.candidate_name ?? ''].some((value) => value.toLowerCase().includes(term)))
+    return items.filter((item) => [item.target_job_title ?? '', item.candidate_name ?? ''].some((value) => value.toLowerCase().includes(term)))
   }, [items, keyword])
 
   useEffect(() => {
@@ -889,7 +942,13 @@ function MatchingWorkspace({
   } else if (detailLoading && !match) {
     content = <LoadingLine label="正在整理候选人与岗位的证据报告" />
   } else if (!match || !initialMatchId) {
-    content = <EmptyPanel icon={<BriefcaseBusiness size={19} />} title={archiveView ? '选择一条已归档记录' : '还没有打开匹配报告'} description={archiveView ? '归档记录保留原始结论，可以随时恢复。' : '选择上方已有分析，或使用真实简历和已发布岗位创建一次匹配。'} action={archiveView ? undefined : <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={14} />创建人岗匹配</Button>} />
+    const isFirstMatch = total === 0 && !statusFilter
+    content = <EmptyPanel
+      icon={<BriefcaseBusiness size={19} />}
+      title={archiveView ? '选择一条归档记录' : isFirstMatch ? '创建第一次匹配' : '选择一条分析记录'}
+      description={archiveView ? '从左侧打开记录，或返回最近分析。' : isFirstMatch ? '选择简历和已发布岗位开始分析。' : '从左侧打开已有结果。'}
+      action={!archiveView && isFirstMatch ? <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={14} />创建人岗匹配</Button> : undefined}
+    />
   } else if (activeView === 'diagnosis') {
     content = <MatchDiagnosisCanvas
       match={match}
@@ -911,39 +970,37 @@ function MatchingWorkspace({
 
   return <section className={`match-workspace${focusedDevelopment ? ' match-workspace--development' : ''}`} aria-label="人岗匹配工作台">
     <div className="match-workspace__content">
-      {!focusedDevelopment ? <header className="match-page-header">
-        <div><h1>人岗匹配</h1><p>从真实经历判断岗位胜任力，明确优势、风险和下一步面试问题。</p></div>
-        <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={15} />新建匹配</Button>
-      </header> : null}
-
-      {!focusedDevelopment ? <section className="match-history" aria-label="匹配记录">
+      {!focusedDevelopment ? <aside className="match-history" aria-label="匹配记录">
         <div className="match-history__heading">
           <div className="match-history__title"><h2>{archiveView ? '已归档记录' : '最近分析'}</h2><span>{total === null ? '正在读取' : `${total} 条`}</span></div>
-          <div className="match-history__actions">
-            <button type="button" className={`match-inline-action${archiveView ? ' is-active' : ''}`} onClick={() => { setArchiveView((current) => !current); setHistoryExpanded(true); setPage(1) }}><Archive size={14} />{archiveView ? '返回当前记录' : '归档箱'}</button>
-            <button type="button" className="match-inline-action" aria-expanded={historyExpanded} onClick={() => setHistoryExpanded((current) => !current)}>{historyExpanded ? '收起记录' : '查看记录'}</button>
-          </div>
+          <button type="button" className={`match-inline-action${archiveView ? ' is-active' : ''}`} aria-pressed={archiveView} onClick={() => { setArchiveView((current) => !current); setPage(1) }}>{archiveView ? <RotateCcw size={14} /> : <Archive size={14} />}{archiveView ? '最近分析' : '归档'}</button>
         </div>
-        {historyExpanded ? <>
-          <div className="match-history__filters"><label className="match-search"><Search size={15} aria-hidden="true" /><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索岗位或候选人" aria-label="搜索匹配记录" /></label><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as MatchStatus | ''); setPage(1) }} aria-label="筛选匹配状态"><option value="">全部状态</option><option value="succeeded">已完成</option><option value="failed">失败</option><option value="running">处理中</option><option value="pending">排队中</option></select></div>
-          {listError ? <Notice tone="warning" action={<button type="button" onClick={() => setListVersion((value) => value + 1)}>重试</button>}>匹配记录暂时无法读取：{errorText(listError)}</Notice> : null}
-          <div className="match-history__list" role="list" aria-busy={listLoading || undefined}>
-            {visibleItems.map((item) => <article key={item.match_id} role="listitem" className={`match-history-row${initialMatchId === item.match_id && !initialNewAnalysis ? ' is-selected' : ''}`}>
-              <button type="button" className="match-history-row__open" onClick={() => { setHistoryExpanded(false); onMatchSelected(item.match_id) }}>
-                <span className="match-history-row__identity"><strong>{item.target_job_title ?? '岗位名称暂未返回'}</strong><small>{item.candidate_name ?? '已解析候选材料'} · {formatDate(item.created_at)}</small></span>
-                <span className="match-history-row__outcome">{item.status === 'succeeded' ? <strong>{formatPercent(item.overall_score)}</strong> : null}<StatusBadge status={item.status} /></span>
-              </button>
-              <button type="button" className="match-history-row__archive" disabled={!canAnalyze || mutationId !== null || activeMatchStatuses.has(item.status)} aria-label={`${archiveView ? '恢复' : '归档'}${item.target_job_title ?? item.match_id}`} title={archiveView ? '恢复记录' : '归档记录'} onClick={() => void changeArchiveState(item)}>{archiveView ? <RotateCcw size={15} /> : <Archive size={15} />}</button>
-            </article>)}
-            {listLoading && !items.length ? <LoadingLine label="读取匹配记录" /> : null}
-            {!listLoading && !visibleItems.length && !listError ? <p className="match-history__empty">{archiveView ? '目前没有已归档的匹配记录。' : '还没有符合条件的匹配记录。'}</p> : null}
-          </div>
-          <RecordPager page={page} hasNext={hasNext} onChange={setPage} />
-        </> : null}
-      </section> : null}
+        <div className="match-history__filters"><label className="match-search"><Search size={15} aria-hidden="true" /><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="岗位或候选人" aria-label="搜索匹配记录" /></label><select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as MatchStatus | ''); setPage(1) }} aria-label="筛选匹配状态"><option value="">全部状态</option><option value="pending">排队中</option><option value="running">处理中</option><option value="succeeded">已完成</option><option value="failed">失败</option></select></div>
+        {listError ? <Notice tone="warning" action={<button type="button" onClick={() => setListVersion((value) => value + 1)}>重试</button>}>匹配记录读取失败：{errorText(listError)}</Notice> : null}
+        <div className="match-history__list" role="list" aria-busy={listLoading || undefined}>
+          {visibleItems.map((item) => <article key={item.match_id} role="listitem" className={`match-history-row${initialMatchId === item.match_id && !initialNewAnalysis ? ' is-selected' : ''}`}>
+            <button type="button" className="match-history-row__open" onClick={() => onMatchSelected(item.match_id)}>
+              <span className="match-history-row__identity"><strong>{item.target_job_title ?? '岗位名称暂未返回'}</strong><small>{item.candidate_name ?? '已解析候选材料'} · {formatDate(item.created_at)}</small></span>
+              <span className="match-history-row__outcome">{item.status === 'succeeded' ? <strong>{formatPercent(item.overall_score)}</strong> : null}<StatusBadge status={item.status} /></span>
+            </button>
+            <button type="button" className="match-history-row__archive" disabled={!canAnalyze || mutationId !== null || activeMatchStatuses.has(item.status)} aria-label={`${archiveView ? '恢复' : '归档'}${item.target_job_title ?? '匹配记录'}`} title={archiveView ? '恢复记录' : '归档记录'} onClick={() => void changeArchiveState(item)}>{archiveView ? <RotateCcw size={15} /> : <Archive size={15} />}</button>
+          </article>)}
+          {listLoading && !items.length ? <LoadingLine label="读取匹配记录" /> : null}
+          {!listLoading && !visibleItems.length && !listError ? <p className="match-history__empty">{archiveView ? '暂无归档记录' : '暂无匹配记录'}</p> : null}
+        </div>
+        <RecordPager page={page} hasNext={hasNext} onChange={setPage} />
+      </aside> : null}
 
-      {mutationError ? <Notice tone="danger">记录操作失败：{errorText(mutationError)}</Notice> : null}
-      <section className="match-report" aria-live="polite">{content}</section>
+      <section className="match-workspace__main" aria-label="匹配工作区">
+        <div className="match-workspace__main-inner">
+          {!focusedDevelopment ? <header className="match-page-header">
+            <div><h1>人岗匹配</h1><p>基于简历证据评估岗位胜任力。</p></div>
+            <Button variant="primary" disabled={!canAnalyze} onClick={startNew}><Plus size={15} />新建匹配</Button>
+          </header> : null}
+          {mutationError ? <Notice tone="danger">记录操作失败：{errorText(mutationError)}</Notice> : null}
+          <section className="match-report" aria-live="polite">{content}</section>
+        </div>
+      </section>
     </div>
   </section>
 }
@@ -979,12 +1036,12 @@ function MatchDiagnosisCanvas({ match, job, resume, error, canAnalyze, archivePe
     </header>
 
     {error ? <Notice tone="warning">关联材料暂时无法完整读取：{errorText(error)}</Notice> : null}
-    {match.status === 'failed' ? <section className="match-failure" role="alert"><CircleAlert size={18} /><div><h3>这次匹配没有生成有效结论</h3><p>{match.error_message?.trim() || '服务端未记录具体失败原因。请检查模型调用日志后重新创建匹配。'}</p><small>失败记录不会显示成 0% 匹配，也不代表候选人不符合岗位。</small></div></section> : null}
+    {match.status === 'failed' ? <section className="match-failure" role="alert"><CircleAlert size={18} /><div><h3>这次匹配没有生成有效结论</h3><p>{match.error_message?.trim() || '暂未生成结果，请稍后重试。'}</p><small>失败记录不会显示成 0% 匹配，也不代表候选人不符合岗位。</small></div></section> : null}
     {activeMatchStatuses.has(match.status) ? <Notice>正在等待真实模型分析结果，当前页面每 1.6 秒刷新一次。</Notice> : null}
 
     {successful ? <>
       <section className={`match-decision match-decision--${recommendation ?? 'pending'}`} aria-label="匹配结论">
-        <div className="match-decision__copy"><span>面试判断</span><h3>{recommendation ? recommendationLabel(recommendation) : '等待服务端给出判断'}</h3><p>{report?.decision_reasons[0] ?? '请结合实际经历、岗位职责和待核实信息进行判断。'}</p></div>
+        <div className="match-decision__copy"><span>面试判断</span><h3>{recommendation ? recommendationLabel(recommendation) : '等待分析结果'}</h3><p>{report?.decision_reasons[0] ?? '请结合实际经历、岗位职责和待核实信息进行判断。'}</p></div>
         <div className="match-decision__score"><strong>{formatPercent(match.overall_score)}</strong><span>岗位综合证据覆盖</span></div>
       </section>
 
@@ -994,7 +1051,7 @@ function MatchDiagnosisCanvas({ match, job, resume, error, canAnalyze, archivePe
       <WorkspaceTabs value="diagnosis" onChange={onViewChange} />
       {report ? <EvidenceReviewSection report={report} match={match} resume={resume} onOpenResume={onOpenResume} /> : <Notice tone="warning">这条历史记录没有结构化经历证据报告，建议重新创建匹配。</Notice>}
 
-      <details className="match-run-details"><summary>查看分析依据与运行信息</summary><dl><div><dt>模型</dt><dd>{report?.model_name ?? '未返回'}</dd></div><div><dt>算法</dt><dd>{report?.algorithm_version ?? '未返回'}</dd></div><div><dt>记录编号</dt><dd><code>{match.match_id}</code></dd></div><div><dt>分析时间</dt><dd>{formatDate(match.created_at)}</dd></div></dl></details>
+      <p className="match-run-details">分析时间：{formatDate(match.created_at)}</p>
     </> : null}
   </div>
 }
@@ -1070,7 +1127,7 @@ function EvidenceReviewSection({ report, match, resume, onOpenResume }: {
       <section className="match-section" aria-label="面试追问"><div className="match-section__heading"><div><h3>建议这样追问</h3><p>问题直接围绕职责边界、迁移条件和缺失证据。</p></div></div>{report.interview_questions.length ? <ol className="match-question-list">{report.interview_questions.slice(0, 6).map((question) => <li key={question}>{question}</li>)}</ol> : <p className="match-section__empty">当前没有额外的定向追问。</p>}</section></div>
 
     {report.warnings.map((warning) => <Notice key={warning} tone="warning">{warning}</Notice>)}
-    <details className="match-all-assessments"><summary>查看全部 {report.assessments.length} 项要求及证据编号</summary><div className="match-assessment-list">{report.assessments.map((assessment) => <article key={assessment.requirement_id}><div><span>{categoryLabels[assessment.category]}</span><span className={`match-verdict match-verdict--${assessment.verdict}`}>{assessmentVerdictLabel(assessment.verdict)}</span><span>{formatPercent(assessment.confidence)}</span></div><h4>{assessment.statement}</h4><p>{assessment.proven_facts.join('；') || assessment.unknowns.join('；') || '材料没有提供可核验的经历证据。'}</p>{assessment.transfer_reason ? <p>{assessment.transfer_reason}</p> : null}{assessment.evidence_segment_ids.length ? <details><summary>查看 {assessment.evidence_segment_ids.length} 条来源编号</summary><div className="cw-id-list">{assessment.evidence_segment_ids.map((id) => <code key={id}>{id}</code>)}</div></details> : null}</article>)}</div></details>
+    <details className="match-all-assessments"><summary>查看全部 {report.assessments.length} 项要求与证据</summary><div className="match-assessment-list">{report.assessments.map((assessment) => <article key={assessment.requirement_id}><div><span>{categoryLabels[assessment.category]}</span><span className={`match-verdict match-verdict--${assessment.verdict}`}>{assessmentVerdictLabel(assessment.verdict)}</span><span>{formatPercent(assessment.confidence)}</span></div><h4>{assessment.statement}</h4><p>{assessment.proven_facts.join('；') || assessment.unknowns.join('；') || '材料没有提供可核验的经历证据。'}</p>{assessment.transfer_reason ? <p>{assessment.transfer_reason}</p> : null}</article>)}</div></details>
   </>
 }
 
@@ -1132,7 +1189,7 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
     }
   }, [jobKeyword])
 
-  const visibleJobs = useMemo(() => { const term = jobKeyword.trim().toLowerCase(); if (!term) return jobs; return jobs.filter((item) => [item.job_name, item.job_number, item.job_id].some((value) => value.toLowerCase().includes(term))) }, [jobKeyword, jobs])
+  const visibleJobs = useMemo(() => { const term = jobKeyword.trim().toLowerCase(); if (!term) return jobs; return jobs.filter((item) => item.job_name.toLowerCase().includes(term)) }, [jobKeyword, jobs])
   const selectedResume = resumes.find((item) => item.resume_id === selectedResumeId)
   const resumeReady = selectedResume?.parse_status === 'succeeded' || (initialResume?.resume_id === selectedResumeId && initialResume.parse_status === 'succeeded')
 
@@ -1160,8 +1217,8 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
   }
 
   return <form className="cw-new-match" onSubmit={handleSubmit}><header className="cw-canvas-header"><div><span className="cw-eyebrow">新建分析</span><h1>创建人岗匹配</h1><p>绑定一个候选来源和一个已发布岗位，生成新的只读结论。</p></div><Button variant="quiet" onClick={onCancel}><ArrowLeft size={14} />返回</Button></header>{error ? <Notice tone="danger">{errorText(error)}</Notice> : null}{loading ? <LoadingLine label="读取候选材料与已发布岗位" /> : null}<div className="cw-new-match__grid">
-    <section className="cw-form-section"><div className="cw-step-title"><span>01</span><div><h2>候选来源</h2><small>Resume or manual skills</small></div></div><div className="cw-source-toggle" role="tablist" aria-label="候选来源"><button type="button" className={source === 'resume' ? 'is-active' : undefined} disabled={!canManageResumes} onClick={() => setSource('resume')}>解析简历</button><button type="button" className={source === 'manual' ? 'is-active' : undefined} onClick={() => setSource('manual')}>手动技能</button></div>{source === 'resume' ? <><label className="cw-field"><span>解析完成的简历</span><select value={selectedResumeId} onChange={(event) => setSelectedResumeId(event.target.value)}><option value="">选择简历</option>{initialResume && !resumes.some((item) => item.resume_id === initialResume.resume_id) ? <option value={initialResume.resume_id}>{initialResume.file_name}</option> : null}{resumes.map((item) => <option key={item.resume_id} value={item.resume_id}>{item.file_name} · {shortId(item.resume_id)}</option>)}</select></label>{resumeError ? <Notice tone="warning">简历列表不可用：{errorText(resumeError)}。仍可切换到手动技能。</Notice> : null}{selectedResumeId ? <div className="cw-selection-summary"><FileText size={16} /><div><strong>{selectedResume?.file_name ?? initialResume?.file_name ?? selectedResumeId}</strong><small>{selectedResumeId}</small></div><span>{resumeReady ? '可匹配' : '状态不可用'}</span></div> : null}</> : <><label className="cw-field"><span>候选人姓名 <small>可选</small></span><input value={candidateName} onChange={(event) => setCandidateName(event.target.value)} placeholder="例如：候选人 01" /></label><label className="cw-field"><span>候选技能</span><textarea rows={8} value={manualSkills} onChange={(event) => setManualSkills(event.target.value)} placeholder={'每行一项，例如：\nPython\n数据建模\nFlink'} /></label><small className="cw-field-help">这些内容作为 candidate_skills 提交，不会被描述成简历原文证据。</small></>}</section>
-    <section className="cw-form-section"><div className="cw-step-title"><span>02</span><div><h2>目标岗位</h2><small>Published job</small></div></div><label className="cw-search-field cw-search-field--large"><Search size={14} /><input value={jobKeyword} onChange={(event) => setJobKeyword(event.target.value)} placeholder="检索已发布岗位" /></label><div className="cw-job-picker">{visibleJobs.map((item) => <button type="button" key={item.job_id} className={selectedJob?.job_id === item.job_id ? 'is-selected' : undefined} onClick={() => void selectJob(item.job_id)}><div><strong>{item.job_name}</strong><small>{item.job_number} · {item.level}</small></div><ChevronRight size={15} /></button>)}{!loading && !visibleJobs.length ? <p>当前接口没有返回可选的已发布岗位。</p> : null}</div>{jobLoading ? <LoadingLine label="读取岗位详情" /> : null}{selectedJob ? <div className="cw-job-summary"><div><strong>{selectedJob.job_name}</strong><code>{selectedJob.job_id}</code></div><span>v{selectedJob.version}</span><p>{selectedJob.definition || '岗位没有返回定义文本。'}</p><small>必备 {selectedJob.required_skills.length} 项 · 加分 {selectedJob.preferred_skills.length} 项</small></div> : null}</section>
+    <section className="cw-form-section"><div className="cw-step-title"><span>01</span><div><h2>候选来源</h2></div></div><div className="cw-source-toggle" role="tablist" aria-label="候选来源"><button type="button" className={source === 'resume' ? 'is-active' : undefined} disabled={!canManageResumes} onClick={() => setSource('resume')}>解析简历</button><button type="button" className={source === 'manual' ? 'is-active' : undefined} onClick={() => setSource('manual')}>手动技能</button></div>{source === 'resume' ? <><label className="cw-field"><span>解析完成的简历</span><select value={selectedResumeId} onChange={(event) => setSelectedResumeId(event.target.value)}><option value="">选择简历</option>{initialResume && !resumes.some((item) => item.resume_id === initialResume.resume_id) ? <option value={initialResume.resume_id}>{initialResume.file_name}</option> : null}{resumes.map((item) => <option key={item.resume_id} value={item.resume_id}>{getResumeLabel(item, resumes)}</option>)}</select></label>{resumeError ? <Notice tone="warning">简历列表不可用：{errorText(resumeError)}。仍可切换到手动技能。</Notice> : null}{selectedResumeId ? <div className="cw-selection-summary"><FileText size={16} /><div><strong>{selectedResume ? getResumeLabel(selectedResume, resumes) : initialResume?.file_name ?? '所选简历'}</strong></div><span>{resumeReady ? '可匹配' : '状态不可用'}</span></div> : null}</> : <><label className="cw-field"><span>候选人姓名 <small>可选</small></span><input value={candidateName} onChange={(event) => setCandidateName(event.target.value)} placeholder="例如：候选人 01" /></label><label className="cw-field"><span>候选技能</span><textarea rows={8} value={manualSkills} onChange={(event) => setManualSkills(event.target.value)} placeholder={'每行一项，例如：\nPython\n数据建模\nFlink'} /></label></>}</section>
+    <section className="cw-form-section"><div className="cw-step-title"><span>02</span><div><h2>目标岗位</h2></div></div><label className="cw-search-field cw-search-field--large"><Search size={14} /><input value={jobKeyword} onChange={(event) => setJobKeyword(event.target.value)} placeholder="检索已发布岗位" /></label><div className="cw-job-picker">{visibleJobs.map((item) => <button type="button" key={item.job_id} className={selectedJob?.job_id === item.job_id ? 'is-selected' : undefined} onClick={() => void selectJob(item.job_id)}><div><strong>{getJobLabel(item, jobs)}</strong><small>{item.level}</small></div><ChevronRight size={15} /></button>)}{!loading && !visibleJobs.length ? <p>没有可选的已发布岗位。</p> : null}</div>{jobLoading ? <LoadingLine label="读取岗位详情" /> : null}{selectedJob ? <div className="cw-job-summary"><div><strong>{selectedJob.job_name}</strong></div><span>版本 {selectedJob.version}</span><p>{selectedJob.definition || '岗位没有返回定义文本。'}</p><small>必备 {selectedJob.required_skills.length} 项 · 加分 {selectedJob.preferred_skills.length} 项</small></div> : null}</section>
   </div><footer className="cw-form-footer"><span>{selectedJob ? `将绑定岗位版本 v${selectedJob.version} 创建新结论。` : '先选择一个已发布岗位。'}</span><div><Button variant="quiet" onClick={onCancel}>取消</Button><Button type="submit" variant="primary" disabled={!canAnalyze || creating || !selectedJob || (source === 'resume' && !resumeReady)}>{creating ? <><LoaderCircle className="cw-spin" size={14} />正在计算</> : <>创建匹配<ArrowRight size={14} /></>}</Button></div></footer></form>
 }
 

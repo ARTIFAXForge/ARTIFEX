@@ -49,12 +49,19 @@ function getFormErrorMessage(error: unknown): string {
     return '领域状态已经变化，当前状态不允许编辑，请刷新列表后重试'
   }
 
+  if (
+    error instanceof ApiRequestError &&
+    error.code === 'FIELD_CODE_CONFLICT'
+  ) {
+    return '该领域代码已经存在，请更换后重试'
+  }
+
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接领域服务，请确认真实后端服务已启动'
+    return '领域服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -226,17 +233,9 @@ export function OccupationFieldFormDrawer(
         </header>
 
         <div className="occupation-field-form__notice">
-          {mode === 'create' ? (
-            <>
-              <strong>新领域将直接以已发布状态创建</strong>
-              <span>如暂时不用于新任务，可在领域清单中归档。</span>
-            </>
-          ) : (
-            <>
-              <strong>领域代码不可修改</strong>
-              <span>编辑仅更新名称和说明；已归档领域需要先取消归档。</span>
-            </>
-          )}
+          <strong>
+            {mode === 'create' ? '创建后直接发布' : '领域代码不可修改'}
+          </strong>
         </div>
 
         <div className="occupation-field-form__body">
@@ -253,7 +252,7 @@ export function OccupationFieldFormDrawer(
               autoFocus={mode === 'create'}
             />
             <small id="occupation-field-code-help">
-              小写字母开头，仅使用小写字母、数字和下划线，创建后不可修改。
+              小写字母开头，仅使用小写字母、数字和下划线。
             </small>
             {errors.code && <em role="alert">{errors.code}</em>}
           </label>
@@ -264,13 +263,13 @@ export function OccupationFieldFormDrawer(
               type="text"
               value={values.displayName}
               maxLength={100}
+              autoFocus={mode === 'edit'}
               aria-invalid={Boolean(errors.displayName)}
               onChange={(event) =>
                 updateValue('displayName', event.target.value)
               }
               placeholder="例如 数据工程"
             />
-            <small>用于列表、筛选和业务页面展示，最多 100 个字符。</small>
             {errors.displayName && (
               <em role="alert">{errors.displayName}</em>
             )}
@@ -287,7 +286,6 @@ export function OccupationFieldFormDrawer(
               placeholder="说明该领域覆盖的岗位方向和使用边界"
               rows={7}
             />
-            <small>编辑时清空内容会移除现有说明。</small>
             {errors.description && (
               <em role="alert">{errors.description}</em>
             )}

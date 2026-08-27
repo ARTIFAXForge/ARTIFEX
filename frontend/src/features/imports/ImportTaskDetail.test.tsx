@@ -198,10 +198,10 @@ describe('ImportTaskDetail discovery review', () => {
     )
 
     expect(
-      await screen.findByRole('heading', { name: '人工决定导入范围' }),
+      await screen.findByRole('heading', { name: '选择导入岗位' }),
     ).toBeVisible()
     expect(screen.getAllByText('待人工确认')).toHaveLength(2)
-    expect(screen.getByText(/默认不导入。勾选岗位后确认导入/)).toBeVisible()
+    expect(screen.queryByText(/默认不导入/)).not.toBeInTheDocument()
     expect(screen.queryByText(task.task_id)).not.toBeInTheDocument()
     expect(screen.queryByText(task.discovery_run_id as string)).not.toBeInTheDocument()
     expect(screen.queryByText('source:external:1')).not.toBeInTheDocument()

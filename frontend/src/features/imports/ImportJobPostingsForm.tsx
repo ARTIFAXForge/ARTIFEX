@@ -31,14 +31,6 @@ type AcceptedResult = {
   mode: ImportMode
 }
 
-const BATCH_TEMPLATE = `[
-  {
-    "raw_jd": "岗位名称：AI 应用工程师\n岗位职责和任职要求",
-    "url": "https://example.com/jobs/1",
-    "published_at": "2026-07-20T09:00:00+08:00"
-  }
-]`
-
 type CalendarCell = {
   date: Date
   isCurrentMonth: boolean
@@ -346,11 +338,11 @@ function getErrorMessage(
   fallbackMessage: string,
 ): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接数据服务，请确认真实后端服务已启动'
+    return '数据服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -415,7 +407,7 @@ export function ImportJobPostingsForm({
 
     if (!file.name.toLowerCase().endsWith('.json')) {
       setBatchFileName('')
-      setBatchFileError('请选择扩展名为 .json 的文件')
+      setBatchFileError('请选择有效的批量数据文件')
 
       if (batchFileInputRef.current) {
         batchFileInputRef.current.value = ''
@@ -435,7 +427,7 @@ export function ImportJobPostingsForm({
       setSubmitError('')
     } catch {
       setBatchFileName('')
-      setBatchFileError('无法读取该文件，请重新选择或直接粘贴 JSON')
+      setBatchFileError('无法读取该文件，请重新选择')
     } finally {
       setIsReadingFile(false)
     }
@@ -478,7 +470,7 @@ export function ImportJobPostingsForm({
     } else {
       if (!batchText.trim()) {
         setSubmitState('error')
-        setSubmitError('请粘贴 JSON 数组或选择 JSON 文件')
+        setSubmitError('请选择批量数据文件')
         return
       }
 
@@ -673,7 +665,7 @@ export function ImportJobPostingsForm({
           >
             <div className="batch-import-panel__heading">
               <div>
-                <strong>批量数据（JSON）</strong>
+                <strong>批量导入</strong>
                 <p>
                   每条数据必须包含岗位描述；来源地址和发布时间可选。
                 </p>
@@ -683,11 +675,11 @@ export function ImportJobPostingsForm({
                   isFormDisabled || isReadingFile ? ' is-disabled' : ''
                 }`}
               >
-                {isReadingFile ? '正在读取……' : '选择 JSON 文件'}
+                {isReadingFile ? '正在读取……' : '选择数据文件'}
                 <input
                   ref={batchFileInputRef}
                   type="file"
-                  aria-label="选择 JSON 文件"
+                  aria-label="选择批量数据文件"
                   accept=".json,application/json"
                   disabled={isFormDisabled || isReadingFile}
                   onChange={(event) => {
@@ -705,38 +697,9 @@ export function ImportJobPostingsForm({
 
             {batchFileError && <p role="alert">{batchFileError}</p>}
 
-            <label htmlFor="import-job-batch-json">岗位 JSON</label>
-            <textarea
-              id="import-job-batch-json"
-              value={batchText}
-              onChange={(event) => {
-                setBatchText(event.target.value)
-                setBatchFileName('')
-                setBatchFileError('')
-                setAcceptedResult(null)
-                setSubmitState('idle')
-                setSubmitError('')
-
-                if (batchFileInputRef.current) {
-                  batchFileInputRef.current.value = ''
-                }
-              }}
-              disabled={isFormDisabled || isReadingFile}
-              rows={12}
-              spellCheck={false}
-              aria-describedby="batch-import-help"
-              placeholder={BATCH_TEMPLATE}
-              required
-            />
-
-            <details className="batch-import-template">
-              <summary>查看 JSON 格式示例</summary>
-              <pre>{BATCH_TEMPLATE}</pre>
-            </details>
-
             <div id="batch-import-help" className="batch-import-validation">
               {!batchText.trim() ? (
-                <p>等待输入批量岗位数据。</p>
+                <p>请选择批量数据文件。</p>
               ) : batchResult.issues.length > 0 ? (
                 <div role="alert">
                   <strong>

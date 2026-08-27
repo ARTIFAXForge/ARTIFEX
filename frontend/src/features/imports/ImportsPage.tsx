@@ -103,15 +103,15 @@ function getErrorMessage(error: unknown): string {
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '导入任务服务返回了无法识别的数据，请联系后端确认接口格式'
+    return '导入任务数据暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接导入任务服务，请确认真实后端服务已启动'
+    return '导入任务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -126,15 +126,15 @@ function getDataSourceCatalogErrorMessage(error: unknown): string {
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '数据源服务返回了无法识别的数据，请联系后端确认接口格式'
+    return '数据源暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接数据源服务，请确认真实后端服务已启动'
+    return '数据源暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -593,7 +593,7 @@ export function ImportsPage({
               tone="notice"
               title={`${pendingReviewCount} 个岗位发现批次等待人工确认`}
             >
-              默认不导入。勾选岗位后确认导入，或放弃整批。
+              请确认导入范围。
             </ResourceFeedback>
           )}
           {hasActiveTasks && (

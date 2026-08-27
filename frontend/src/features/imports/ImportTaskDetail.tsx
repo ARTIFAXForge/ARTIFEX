@@ -74,15 +74,15 @@ function getErrorMessage(error: unknown): string {
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '服务返回了无法识别的数据，请联系后端确认接口格式'
+    return '导入任务数据暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接导入任务服务，请确认真实后端服务已启动'
+    return '导入任务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -431,10 +431,7 @@ export function ImportTaskDetail({
               {isAwaitingReview && (
                 <section className="import-task-detail-dialog__review" aria-label="岗位发现人工确认">
                   <div>
-                    <h3>人工决定导入范围</h3>
-                    <p>
-                      默认不导入。勾选岗位后确认导入，也可以放弃整批。
-                    </p>
+                    <h3>选择导入岗位</h3>
                   </div>
                   {canManage ? (
                     <div className="import-task-detail-dialog__review-actions">

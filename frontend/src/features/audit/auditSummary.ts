@@ -66,18 +66,30 @@ function readOutcome(item: AuditLogItem): string {
       return '已记录'
   }
 }
+
+const statusLabels: Record<string, string> = {
+  approved: '已通过',
+  archived: '已归档',
+  draft: '草稿',
+  needs_review: '待审核',
+  published: '已发布',
+  rejected: '已驳回',
+}
+
+const authenticationResultLabels: Record<string, string> = {
+  failed: '失败',
+  failure: '失败',
+  success: '成功',
+  succeeded: '成功',
+}
+
+function formatStatus(value: string): string {
+  return statusLabels[value] ?? '已更新'
+}
 function readUnknownFieldSummary(item: AuditLogItem): string {
-  const afterKeys = item.after_data ? Object.keys(item.after_data).slice(0, 3) : []
-
-  if (afterKeys.length > 0) {
-    return `记录 ${item.resource_type}，字段：${afterKeys.join('、')}`
-  }
-
-  if (item.before_data !== null || item.after_data !== null) {
-    return `记录 ${item.resource_type} 的变更`
-  }
-
-  return `记录 ${item.resource_type}`
+  return item.before_data !== null || item.after_data !== null
+    ? '记录了一项系统变更'
+    : '记录了一项系统操作'
 }
 
 export function getAuditSummary(item: AuditLogItem): AuditSummary {
@@ -105,7 +117,7 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
       const toStatus = readString(item.after_data, 'status')
       const description =
         fromStatus && toStatus
-          ? `审核状态从 ${fromStatus} 更新为 ${toStatus}`
+          ? `审核状态从${formatStatus(fromStatus)}更新为${formatStatus(toStatus)}`
           : '审核通过'
 
       return {
@@ -138,7 +150,7 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
       return {
         label: '批量更新审核状态',
         description: targetStatus
-          ? `批量设置审核状态为 ${targetStatus}`
+          ? `批量设置审核状态为${formatStatus(targetStatus)}`
           : '批量更新审核状态',
         outcome,
         tone: getTone(outcome),
@@ -152,8 +164,8 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
         return {
           label: '认证事件',
           description: result
-            ? `认证结果为 ${result}`
-            : `记录认证事件 ${item.action}`,
+            ? `认证${authenticationResultLabels[result.toLowerCase()] ?? '结果已记录'}`
+            : '记录一次认证事件',
           outcome,
           tone: getTone(outcome),
           reason: null,
@@ -161,7 +173,7 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
       }
 
       return {
-        label: item.action,
+        label: '系统变更',
         description: readUnknownFieldSummary(item),
         outcome,
         tone: getTone(outcome),

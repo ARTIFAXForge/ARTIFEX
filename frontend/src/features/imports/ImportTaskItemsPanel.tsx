@@ -48,7 +48,7 @@ const emptySelectedItemIds = new Set<number>()
 
 function getItemsErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
@@ -174,11 +174,7 @@ export function ImportTaskItemsPanel({
       <div className="import-task-detail-dialog__section-heading">
         <div>
           <h3>条目明细</h3>
-          <p>
-            {selectable
-              ? '默认不导入；勾选需要导入的岗位。'
-              : '查看每条岗位数据的处理状态和失败原因。'}
-          </p>
+          {!selectable && <p>处理状态和失败原因</p>}
         </div>
         {selectable && canManage ? (
           <button
@@ -262,7 +258,7 @@ export function ImportTaskItemsPanel({
                   </span>
                   {(item.error_code || item.error_message) && (
                     <p>
-                      {item.error_message ?? '处理失败，后端未返回详细原因'}
+                      {item.error_message ?? '处理失败，暂无详细原因'}
                     </p>
                   )}
                   {(item.location || item.published_at || item.source_url) && (

@@ -28,7 +28,7 @@ export function getSkillRequestErrorMessage(
         return '没有找到请求的技能资源，请刷新列表后重试'
       }
       return operation === 'merge'
-        ? '未找到保留技能或待合并技能，请刷新列表后核对技能编号'
+        ? '未找到保留技能或待合并技能，请刷新列表后核对'
         : '没有找到请求的技能资源'
     }
 
@@ -41,11 +41,11 @@ export function getSkillRequestErrorMessage(
         : '技能当前状态、别名或关系存在冲突，暂时无法完成合并'
     }
 
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接技能服务，请确认后端服务已启动'
+    return '技能服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {

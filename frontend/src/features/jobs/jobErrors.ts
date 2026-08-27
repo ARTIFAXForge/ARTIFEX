@@ -10,12 +10,12 @@ export function isJobConflict(error: unknown): boolean {
 export function getJobErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === 'JOB_CONFLICT') {
-      return '岗位状态已发生变化，本次备注没有覆盖服务端内容。请刷新后重试。'
+      return '岗位状态已发生变化，本次备注未保存。请刷新后重试。'
     }
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
-  if (error instanceof TypeError) return '无法连接岗位服务，请确认后端服务已启动'
+  if (error instanceof TypeError) return '岗位服务暂不可用，请稍后重试'
   if (error instanceof Error) return error.message
   return '岗位服务发生未知错误'
 }

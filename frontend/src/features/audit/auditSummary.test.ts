@@ -57,12 +57,12 @@ describe('audit log human-readable summaries', () => {
     assert.equal(summary.label, '审核通过')
     assert.equal(
       summary.description,
-      '审核状态从 needs_review 更新为 approved',
+      '审核状态从待审核更新为已通过',
     )
     assert.equal(summary.outcome, 'approved')
   })
 
-  it('keeps unknown actions raw and falls back to a short field summary', () => {
+  it('keeps unknown actions human-readable without exposing internal codes', () => {
     const summary = getAuditSummary(
       makeAuditItem({
         action: 'policy.rule.rotated',
@@ -75,8 +75,8 @@ describe('audit log human-readable summaries', () => {
       }),
     )
 
-    assert.equal(summary.label, 'policy.rule.rotated')
-    assert.equal(summary.description, '记录 policy，字段：version、owner')
+    assert.equal(summary.label, '系统变更')
+    assert.equal(summary.description, '记录了一项系统变更')
   })
 
   it('maps the open auth action family without filtering on action', () => {
@@ -93,7 +93,7 @@ describe('audit log human-readable summaries', () => {
     )
 
     assert.equal(summary.label, '认证事件')
-    assert.equal(summary.description, '认证结果为 failure')
+    assert.equal(summary.description, '认证失败')
     assert.equal(summary.outcome, 'failure')
     assert.equal(summary.tone, 'danger')
   })

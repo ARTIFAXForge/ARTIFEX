@@ -13,8 +13,8 @@ import {
   getOccupationFields,
   unarchiveOccupationField,
   type OccupationField,
+  type OccupationFieldLifecycleStatus,
   type OccupationFieldPage,
-  type OccupationFieldStatus,
 } from './api'
 import {
   getOccupationFieldStatusMeta,
@@ -38,11 +38,11 @@ type ArchiveTarget = OccupationField
 
 function getListErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接领域服务，请确认真实后端服务已启动'
+    return '领域服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -61,7 +61,7 @@ export function OccupationFieldsPage({
   canEdit = true,
 }: OccupationFieldsPageProps = {}) {
   const [statusFilter, setStatusFilter] = useState<
-    OccupationFieldStatus | ''
+    OccupationFieldLifecycleStatus | ''
   >('')
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
@@ -116,7 +116,7 @@ export function OccupationFieldsPage({
     setRequestVersion((version) => version + 1)
   }
 
-  function applyStatusFilter(next: OccupationFieldStatus | '') {
+  function applyStatusFilter(next: OccupationFieldLifecycleStatus | '') {
     if (next === statusFilter) {
       return
     }
@@ -133,7 +133,7 @@ export function OccupationFieldsPage({
     if (statusFilter && statusFilter !== field.status) {
       setState({ status: 'loading' })
       setPage(1)
-      setStatusFilter('')
+      setStatusFilter(field.status === 'archived' ? 'archived' : 'published')
       return
     }
 
@@ -181,13 +181,22 @@ export function OccupationFieldsPage({
           ? `领域“${archiveTarget.display_name}”已恢复发布`
           : `领域“${archiveTarget.display_name}”已归档`,
       )
+      const nextStatus =
+        archiveTarget.status === 'archived' ? 'published' : 'archived'
       setArchiveTarget(null)
-      reloadFields()
+
+      if (statusFilter && statusFilter !== nextStatus) {
+        setState({ status: 'loading' })
+        setPage(1)
+        setStatusFilter(nextStatus)
+      } else {
+        reloadFields()
+      }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
         setArchiveError(
           error instanceof ApiRequestError
-            ? `${error.message}（${error.code}）`
+            ? error.message
             : error instanceof Error
               ? error.message
               : '领域归档操作失败',
@@ -353,7 +362,7 @@ export function OccupationFieldsPage({
                   role="row"
                 >
                   <span role="columnheader">领域</span>
-                  <span role="columnheader">稳定代码</span>
+                  <span role="columnheader">领域代码</span>
                   <span role="columnheader">领域说明</span>
                   <span role="columnheader">生命周期</span>
                   <span role="columnheader" aria-label="操作" />
@@ -364,7 +373,7 @@ export function OccupationFieldsPage({
                 {sortFieldsByLifecycle(state.data.items).map((field) => {
                   const statusMeta = getOccupationFieldStatusMeta(field.status)
                   const pillTone =
-                    statusMeta.tone === 'unknown' ? 'warning' : field.status
+                    statusMeta.tone === 'unknown' ? 'warning' : statusMeta.tone
 
                   return (
                     <div
@@ -403,9 +412,9 @@ export function OccupationFieldsPage({
                       <span
                         className="field-row__description"
                         role="cell"
-                        title={field.description ?? '尚未补充领域说明。'}
+                        title={field.description ?? '暂无说明'}
                       >
-                        {field.description ?? '尚未补充领域说明。'}
+                        {field.description ?? '—'}
                       </span>
                       <span className="field-row__status" role="cell">
                         <span className={`rw-pill rw-pill--${pillTone}`}>
@@ -500,7 +509,7 @@ export function OccupationFieldsPage({
           eyebrow="确认领域操作"
           title={archiveTarget.status === 'archived' ? '取消归档领域' : '归档领域'}
           labelledBy="field-archive-heading"
-          description={archiveTarget.status === 'archived' ? '领域将恢复为已发布状态，可继续用于岗位抽取和领域归类。' : '归档后领域不再用于新任务，但历史引用会保留。'}
+          description={archiveTarget.status === 'archived' ? '恢复后可用于新任务。' : '归档后不再用于新任务，历史引用仍会保留。'}
           onClose={() => { if (!isArchiving) setArchiveTarget(null) }}
         >
           <div className="occupation-fields-page__archive-confirm">

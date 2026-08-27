@@ -7,6 +7,7 @@ export type WorkspaceRoute = {
   sourceId?: string
   jobId?: string
   jobEvidenceQuality?: boolean
+  jobVersions?: boolean
   importTaskId?: string
   resumeId?: string
   matchId?: string
@@ -94,6 +95,9 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
       if (segments.length === 4) return { section: 'jobs', jobId }
       if (segments.length === 5 && segments[4] === 'evidence-quality') {
         return { section: 'jobs', jobId, jobEvidenceQuality: true }
+      }
+      if (segments.length === 5 && segments[4] === 'versions') {
+        return { section: 'jobs', jobId, jobVersions: true }
       }
       return notFound()
     }
@@ -241,9 +245,9 @@ export function getWorkspaceRouteHref(
   } else if (route.section === 'imports' && route.importTaskId) {
     pathname = getImportTaskHref(route.importTaskId)
   } else if (route.section === 'jobs' && route.jobId) {
-    pathname = route.jobEvidenceQuality
-      ? getJobEvidenceQualityHref(route.jobId)
-      : getJobHref(route.jobId)
+    if (route.jobEvidenceQuality) pathname = getJobEvidenceQualityHref(route.jobId)
+    else if (route.jobVersions) pathname = getJobVersionsHref(route.jobId)
+    else pathname = getJobHref(route.jobId)
   } else if (route.section === 'resumes' && route.resumeId) {
     pathname = getResumeHref(route.resumeId)
   } else if (route.section === 'matching' && route.matchId) {
@@ -303,6 +307,10 @@ export function getGraphJobHref(jobId: string): string {
 
 export function getJobEvidenceQualityHref(jobId: string): string {
   return `${getJobHref(jobId)}/evidence-quality`
+}
+
+export function getJobVersionsHref(jobId: string): string {
+  return `${getJobHref(jobId)}/versions`
 }
 
 function getDevelopmentPlanView(search: string): DevelopmentPlanView | undefined {

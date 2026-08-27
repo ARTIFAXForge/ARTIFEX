@@ -10,6 +10,7 @@ import {
   getGraphSnapshotHref,
   getJobEvidenceQualityHref,
   getJobHref,
+  getJobVersionsHref,
   getMatchDevelopmentHref,
   getMatchHref,
   getMatchRecommendationHref,
@@ -85,6 +86,14 @@ describe('workspace location helpers', () => {
         '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/evidence-quality',
       ),
       { section: 'jobs', jobId: '岗位/01', jobEvidenceQuality: true },
+    )
+    assert.equal(
+      getJobVersionsHref('岗位/01'),
+      '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/versions',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/versions'),
+      { section: 'jobs', jobId: '岗位/01', jobVersions: true },
     )
     assert.equal(getImportTaskHref('task 01'), '/app/runs/imports/task%2001')
     assert.equal(
@@ -222,6 +231,14 @@ describe('workspace location helpers', () => {
         jobEvidenceQuality: true,
       }),
       '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/evidence-quality',
+    )
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'jobs',
+        jobId: '岗位/01',
+        jobVersions: true,
+      }),
+      '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/versions',
     )
     assert.equal(
       getWorkspaceRouteHref({ section: 'resumes', resumeId: '简历/01' }),

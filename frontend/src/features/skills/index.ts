@@ -12,6 +12,7 @@ export type {
   MergeSkillsResult,
   SkillCategory,
   SkillItem,
+  SkillLibraryStatus,
   SkillMutationResult,
   SkillPage,
   SkillRequestErrorHandler,

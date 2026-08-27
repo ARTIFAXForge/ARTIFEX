@@ -120,7 +120,7 @@ export function parseJobPostingsBatch(
   if (!trimmedValue) {
     return {
       items: [],
-      issues: ['请粘贴 JSON 数组或选择 JSON 文件'],
+      issues: ['请选择批量数据文件'],
     }
   }
 
@@ -131,7 +131,7 @@ export function parseJobPostingsBatch(
   } catch {
     return {
       items: [],
-      issues: ['JSON 格式错误，请检查引号、逗号和括号'],
+      issues: ['数据文件格式错误'],
     }
   }
 
@@ -144,7 +144,7 @@ export function parseJobPostingsBatch(
   if (!rows) {
     return {
       items: [],
-      issues: ['批量内容必须是 JSON 数组，或包含 items 数组的对象'],
+      issues: ['数据文件结构不符合批量导入要求'],
     }
   }
 
@@ -173,7 +173,7 @@ export function parseJobPostingsBatch(
     const rowNumber = index + 1
 
     if (!isRecord(row)) {
-      issues.push(`第 ${rowNumber} 条：岗位数据必须是 JSON 对象`)
+      issues.push(`第 ${rowNumber} 条：岗位数据结构不正确`)
       return
     }
 

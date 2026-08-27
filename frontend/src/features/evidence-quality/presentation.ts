@@ -8,6 +8,7 @@ import type {
   EvidenceQualityFinding,
   EvidenceQualityReport,
   EvidenceRequirementType,
+  EvidenceSourceType,
   EvidenceTrustLevel,
   JobQualityReasonDimensionKey,
 } from './types'
@@ -75,6 +76,20 @@ export const duplicateClassificationLabels: Record<DuplicateClassification, stri
   same_origin: '同源文档',
   exact_duplicate: '完全相同',
   near_duplicate: '近重复或疑似转载',
+}
+
+const evidenceSourceTypeLabels: Record<EvidenceSourceType, string> = {
+  job_board: '招聘平台',
+  company_site: '企业官网',
+  public_dataset: '公开数据集',
+  industry_report: '行业报告',
+  technical_community: '技术社区',
+  manual: '人工录入',
+  resume_sample: '简历样本',
+}
+
+export function formatEvidenceSourceType(value: EvidenceSourceType): string {
+  return evidenceSourceTypeLabels[value]
 }
 
 const evidenceFieldLabels: Record<string, string> = {
@@ -327,7 +342,7 @@ export function presentEvidenceDimensions(
         key: 'grounding',
         label: '引用与幻觉控制',
         status: 'not_assessed',
-        keyValue: `${referencedClaimCount} 项带编号`,
+        keyValue: `${referencedClaimCount} 项待核验`,
         summary: grounding.statement,
         metrics: [
           { label: '声明总数', value: String(grounding.total_claim_count) },
@@ -473,7 +488,7 @@ const findingDimensionLabels: Record<string, string> = {
 const findingGuidance: Record<string, string> = {
   NO_SOURCE_DOCUMENTS: '关联真实来源文档后重新读取该成果。',
   SINGLE_INDEPENDENT_SOURCE: '补充不同独立来源，并由人工核对其是否真实独立。',
-  COMPARISON_TRUNCATED: '缩小岗位范围或提高后端策略上限后重新评估。',
+  COMPARISON_TRUNCATED: '缩小岗位范围后重新评估。',
   COMPARISON_TEXT_TRUNCATED: '核对被截断文档，必要时离线使用完整文本复核近重复结果。',
   TARGET_SKILLS_NOT_AVAILABLE: '先建立带真实证据关系的目标技能，再重新执行交叉佐证。',
   LOW_TRUST_ONLY: '补充配置等级为中或高的独立来源，并人工核对来源真实性。',
@@ -481,8 +496,8 @@ const findingGuidance: Record<string, string> = {
   PUBLISHED_AT_UNKNOWN: '补充真实发布时间，不使用采集时间代替。',
   STALE_SOURCE_DOCUMENTS: '补充近期来源并保留陈旧来源作为历史对照。',
   FUTURE_PUBLISHED_AT: '复核未来发布时间的时区、录入与来源真实性。',
-  CLEANING_NOISE_PRESENT: '复核清洗 warning 与被移除的重复片段。',
-  MISSING_CLEANING_RESULT: '先完成清洗并保存 cleaning_result，再评估噪声质量。',
+  CLEANING_NOISE_PRESENT: '复核清洗警告与被移除的重复片段。',
+  MISSING_CLEANING_RESULT: '先完成清洗，再评估噪声质量。',
   EXTRACTION_NOT_AVAILABLE: '先完成可追溯抽取，再检查引用完整性。',
   CITATION_INCOMPLETE: '逐条补齐或移除无法回到有效片段的原子事实。',
   SKILL_REQUIREMENT_CONFLICT: '人工确认技能应为必需还是优选，并保留决策记录。',
@@ -531,7 +546,7 @@ export function presentEvidenceQualityError(
     }
     return {
       title: 'JD 评分读取失败',
-      message: `${error.message}（${error.code}）`,
+      message: error.message,
       retryable: true,
     }
   }

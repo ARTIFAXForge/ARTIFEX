@@ -324,9 +324,7 @@ function hasComputableRatio(
 
 function describeApiError(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return error.code
-      ? `${error.message}（${error.code}）`
-      : error.message
+    return error.message
   }
   if (error instanceof Error) return error.message
   return '面板加载失败'
@@ -496,7 +494,6 @@ type PanelProps = {
 function Panel({
   title,
   headingId,
-  source,
   meta,
   status,
   error,
@@ -524,7 +521,6 @@ function Panel({
         </>
       )}
       {status === 'ready' && children}
-      <p className="insight-board__source">数据来源：{source}</p>
     </section>
   )
 }
@@ -912,14 +908,6 @@ function EvaluationCard({ item }: { item: DashboardEvaluationItem }) {
           <dd>{textOrDash(item.model_version)}</dd>
         </div>
         <div>
-          <dt>数据集</dt>
-          <dd className="insight-board__mono">{textOrDash(item.dataset_id)}</dd>
-        </div>
-        <div>
-          <dt>运行编号</dt>
-          <dd className="insight-board__mono">{textOrDash(item.run_id)}</dd>
-        </div>
-        <div>
           <dt>评测时间</dt>
           <dd>{formatDateTime(item.evaluated_at)}</dd>
         </div>
@@ -1258,11 +1246,11 @@ export function DashboardPanoramaPage({
           </p>
           <p className="insight-board__stamp">
             <span>
-              服务端时间 {serverAsOf ? formatDateTime(serverAsOf) : EM_DASH}
+              数据时间 {serverAsOf ? formatDateTime(serverAsOf) : EM_DASH}
             </span>
             <span>
               统计窗口 {formatDayLabel(timeWindow.from)} –{' '}
-              {formatDayLabel(timeWindow.to)}（最近 {windowDays} 天，半开区间）
+              {formatDayLabel(timeWindow.to)}（最近 {windowDays} 天）
             </span>
             <span>时区 Asia/Shanghai</span>
           </p>
@@ -1506,7 +1494,7 @@ export function DashboardPanoramaPage({
                 <li key={type} className="insight-board__evaluation">
                   <div className="insight-board__evaluation-head">
                     <strong>{EVALUATION_LABELS[type]}</strong>
-                    <StatusPill tone="idle">接口暂不可读</StatusPill>
+                    <StatusPill tone="idle">暂不可用</StatusPill>
                   </div>
                 </li>
               ))}
@@ -1515,14 +1503,14 @@ export function DashboardPanoramaPage({
           meta={
             evaluation.data && (
               <span className="insight-board__panel-stats">
-                服务端时间 {formatDateTime(evaluation.data.as_of)}
+                数据时间 {formatDateTime(evaluation.data.as_of)}
               </span>
             )
           }
         >
           {evaluationItems.length === 0 ? (
             <p className="insight-board__empty">
-              服务端未返回评测条目。
+              暂无评测结果。
             </p>
           ) : (
             <ul className="insight-board__evaluations">
@@ -1897,9 +1885,7 @@ export function DashboardPanoramaPage({
               </p>
               {growth.data.items.length === 0 ? (
                 <p className="insight-board__empty">
-                  该窗口内没有达到最小样本量（
-                  {formatInteger(growth.data.minimum_window_sample)}
-                  ）的岗位变化，服务端未返回可比较的条目。
+                  该时间范围内暂无可比较的岗位变化。
                 </p>
               ) : (
                 <div className="insight-board__scroller">
@@ -2004,7 +1990,7 @@ export function DashboardPanoramaPage({
               </p>
               {qualityDimensions.length === 0 ? (
                 <p className="insight-board__empty">
-                  服务端未返回质量维度明细。
+                  暂无质量维度数据。
                 </p>
               ) : (
                 <ul className="insight-board__bars">
@@ -2041,9 +2027,7 @@ export function DashboardPanoramaPage({
                 </ul>
               )}
               <p className="insight-board__source">
-                统计口径 {quality.data.population_definition} ·{' '}
-                {quality.data.score_policy_version} · 过期{' '}
-                {formatInteger(quality.data.population.expired)} 份 · 缺评估{' '}
+                过期 {formatInteger(quality.data.population.expired)} 份 · 缺少评估{' '}
                 {formatInteger(quality.data.population.missing_evaluation)} 份
               </p>
             </>
@@ -2152,10 +2136,6 @@ export function DashboardPanoramaPage({
                     {item.remediation}
                   </p>
                   <div className="insight-board__attention-foot">
-                    <span className="insight-board__mono">
-                      {item.rule_code} · {item.resource_type}:
-                      {item.resource_id}
-                    </span>
                     <span>影响 {formatInteger(item.affected_count)} 项</span>
                     {attentionAction(item)}
                   </div>

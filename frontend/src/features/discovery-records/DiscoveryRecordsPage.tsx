@@ -120,7 +120,7 @@ function formatTokens(record: DiscoveryRunRecord): string {
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
   if (error instanceof Error) return error.message
   return '加载岗位发现运行记录时发生未知错误'

@@ -118,7 +118,7 @@ function initialEndpointDrafts(source?: DataSource): EndpointDraft[] {
 
 function getErrorMessage(error: unknown, editing: boolean): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
   if (error instanceof Error) {
     return error.message
@@ -168,10 +168,10 @@ function parseEndpointDrafts(
       try {
         scope = JSON.parse(draft.scope || '{}')
       } catch {
-        throw new Error(`第 ${index + 1} 个入口的 Scope 不是有效 JSON`)
+        throw new Error(`第 ${index + 1} 个入口配置无效`)
       }
       if (!scope || Array.isArray(scope) || typeof scope !== 'object') {
-        throw new Error(`第 ${index + 1} 个入口的 Scope 必须是 JSON 对象`)
+        throw new Error(`第 ${index + 1} 个入口配置无效`)
       }
       return {
         endpoint_id: draft.endpointId,
@@ -407,7 +407,6 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             />
             <span>
               启用自动岗位发现
-              <small>关闭不会删除已有岗位入口。</small>
             </span>
           </label>
 
@@ -533,18 +532,6 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                         value={endpoint.priority}
                         onChange={(event) => updateEndpoint(endpoint.key, {
                           priority: Number(event.target.value),
-                        })}
-                        disabled={isSubmitting}
-                      />
-                    </div>
-                    <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-scope`}>范围规则（JSON）</label>
-                      <textarea
-                        id={`${prefix}-scope`}
-                        rows={3}
-                        value={endpoint.scope}
-                        onChange={(event) => updateEndpoint(endpoint.key, {
-                          scope: event.target.value,
                         })}
                         disabled={isSubmitting}
                       />

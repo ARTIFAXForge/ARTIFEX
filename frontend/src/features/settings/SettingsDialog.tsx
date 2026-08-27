@@ -403,7 +403,6 @@ export function SettingsDialog({
             <Icon size={20} strokeWidth={1.8} />
           </span>
           <strong>此分区已预留</strong>
-          <p>第一版先完成界面和入口，具体能力将在后续接入真实配置。</p>
         </section>
       </>
     )

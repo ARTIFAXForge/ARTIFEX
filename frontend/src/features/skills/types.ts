@@ -35,6 +35,11 @@ export type SkillReviewStatus =
   | 'published'
   | 'archived'
 
+export type SkillLibraryStatus = Extract<
+  SkillReviewStatus,
+  'published' | 'archived'
+>
+
 export type SkillItem = {
   skill_id: string
   skill_name: string

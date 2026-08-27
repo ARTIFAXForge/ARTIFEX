@@ -64,17 +64,17 @@ export type GraphExplorerProps = {
 
 function getErrorMessage(error: unknown, resource: string): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
   if (error instanceof TypeError) {
-    return `无法连接${resource}服务，请确认后端服务已启动`
+    return `${resource}服务暂不可用，请稍后重试`
   }
   if (error instanceof Error) return error.message
   return `加载${resource}时发生未知错误`
 }
 
 function jobTitle(job: JobSummary): string {
-  return job.job_name || job.normalized_name || job.job_id
+  return job.job_name || '未命名岗位'
 }
 
 function jobMeta(job: JobSummary): string {
@@ -141,7 +141,6 @@ export function GraphExplorer({
     status: 'loading',
   })
   const [jobsRetry, setJobsRetry] = useState(0)
-  const [manualKind, setManualKind] = useState<GraphExplorerQueryKind>('job')
   const [manualIdentifier, setManualIdentifier] = useState('')
   const [manualError, setManualError] = useState('')
 
@@ -266,7 +265,7 @@ export function GraphExplorer({
     ?? resolvedFieldCode
   const resolvedJobName = selectedJob?.job_id === selectedJobId
     ? jobTitle(selectedJob)
-    : readRecordString(jobRecord, ['name', 'job_name', 'normalized_name', 'job_id'])
+    : readRecordString(jobRecord, ['name', 'job_name'])
       ?? selectedJobId
 
   function handleFieldChange(value: string) {
@@ -303,11 +302,11 @@ export function GraphExplorer({
     event.preventDefault()
     const identifier = manualIdentifier.trim()
     if (!identifier) {
-      setManualError(manualKind === 'job' ? '请输入岗位 ID' : '请输入领域代码')
+      setManualError('请输入领域代码')
       return
     }
     setManualError('')
-    onManualQuery(manualKind, identifier)
+    onManualQuery('field', identifier)
   }
 
   function handleNodeDrillDown(node: GraphViewNode): boolean {
@@ -399,9 +398,6 @@ export function GraphExplorer({
           </h2>
           <p>沿领域、岗位和技能逐层下钻，图谱轴与呈现方式在每一层保持可切换。</p>
         </div>
-        <span className="graph-explorer__source-note">
-          {graphSource === 'job' ? 'GET /graphs/jobs/{jobId}' : 'GET /graphs/fields/{field}'}
-        </span>
       </header>
 
       <div className="graph-explorer__layout">
@@ -548,27 +544,13 @@ export function GraphExplorer({
             )}
 
             <details className="graph-explorer__advanced">
-              <summary>按真实 ID 直达</summary>
-              <p>知道岗位 ID 或领域代码时可跳过上层目录，直接打开对应实时切片。</p>
+              <summary>按领域代码直达</summary>
               <form onSubmit={handleManualSubmit}>
                 <label>
-                  <span>查询对象</span>
-                  <select
-                    value={manualKind}
-                    onChange={(event) => {
-                      setManualKind(event.target.value as GraphExplorerQueryKind)
-                      setManualError('')
-                    }}
-                  >
-                    <option value="job">岗位切片</option>
-                    <option value="field">领域切片</option>
-                  </select>
-                </label>
-                <label>
-                  <span>{manualKind === 'job' ? '岗位 ID' : '领域代码'}</span>
+                  <span>领域代码</span>
                   <input
                     value={manualIdentifier}
-                    placeholder={manualKind === 'job' ? '例如 job_ai_engineer' : '例如 artificial_intelligence'}
+                    placeholder="例如 artificial_intelligence"
                     onChange={(event) => {
                       setManualIdentifier(event.target.value)
                       setManualError('')
