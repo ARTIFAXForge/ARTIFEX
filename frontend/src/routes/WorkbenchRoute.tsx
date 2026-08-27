@@ -382,7 +382,6 @@ function WorkbenchApp({
             initialNewAnalysis={route.newAnalysis}
             initialResumeId={route.matchId ? undefined : route.resumeId}
             initialRecommendationId={route.recommendationId}
-            initialLearningPathId={route.learningPathId}
             initialDevelopmentView={route.developmentView}
             canAnalyze={can('analysis.run')}
             canManageResumes={can('data.manage')}
@@ -395,13 +394,9 @@ function WorkbenchApp({
                 ? (resumeId) => commitRoute({ section: 'resumes', resumeId })
                 : undefined
             }
-            onOpenArtifact={(view, artifactId) => {
+            onOpenArtifact={(artifactId) => {
               if (!route.matchId) return
-              commitRoute(
-                view === 'recommendations'
-                  ? { section: 'matching', matchId: route.matchId, recommendationId: artifactId }
-                  : { section: 'matching', matchId: route.matchId, learningPathId: artifactId },
-              )
+              commitRoute({ section: 'matching', matchId: route.matchId, recommendationId: artifactId })
             }}
             onOpenMatch={(matchId) => commitRoute({ section: 'matching', matchId })}
             onStartMatching={() => commitRoute({ section: 'matching', newAnalysis: true })}

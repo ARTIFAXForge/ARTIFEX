@@ -7,26 +7,22 @@ import {
   createRecommendation,
   createMatch,
   getJob,
-  getMatchLearningPath,
   getMatchRecommendation,
   getMatch,
   getMatches,
   getPublishedJobs,
 } from './api.ts'
 import { CandidateWorkflowPage } from './CandidateWorkflowPage.tsx'
-import type { LearningPath, MatchDetail, Recommendation } from './types.ts'
+import type { MatchDetail, Recommendation } from './types.ts'
 
 vi.mock('./api.ts', () => ({
   archiveMatch: vi.fn(),
   archiveResume: vi.fn(),
-  createLearningPath: vi.fn(),
   createMatch: vi.fn(),
   createRecommendation: vi.fn(),
   deleteResume: vi.fn(),
   getJob: vi.fn(),
-  getLearningPath: vi.fn(),
   getMatch: vi.fn(),
-  getMatchLearningPath: vi.fn(),
   getMatchRecommendation: vi.fn(),
   getMatches: vi.fn(),
   getPublishedJobs: vi.fn(),
@@ -102,12 +98,14 @@ function growthRecommendation(): Recommendation {
       priority: 'high',
       reason: '岗位要求驱动开发，现有材料只证明上位机通信。',
       evidence_ids: ['seg_0123456789abcdef'],
-      suggested_actions: ['实现 UART 收发与超时恢复'],
       dimension: 'hands_on_delivery',
       current_state: '已有 C++ 仪器通信项目',
       target_state: '完成驱动板到上位机的通信闭环',
+      learning_topics: ['UART 中断、环形缓冲区与超时恢复机制'],
+      practice_tasks: ['实现 UART 收发并复现断线与缓冲区溢出故障'],
+      deliverable: '可运行的 UART 驱动、联调日志与故障复盘',
       success_criteria: ['现场演示数据收发及断线恢复'],
-      estimated_hours: 18,
+      evidence_to_collect: ['驱动代码、联调日志、测试记录'],
       related_requirement_ids: ['requirement_0123456789abcdef01234567'],
     }],
   }
@@ -444,7 +442,13 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     expect(screen.getAllByText('优先处理')[0]).toBeVisible()
     expect(screen.getByText('已有 C++ 仪器通信项目')).toBeVisible()
     expect(screen.getByText('完成驱动板到上位机的通信闭环')).toBeVisible()
+    expect(screen.getByText('岗位要求驱动开发，现有材料只证明上位机通信。')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '应该学什么' })).toBeVisible()
+    expect(screen.getByText('UART 中断、环形缓冲区与超时恢复机制')).toBeVisible()
+    expect(screen.getByText('实现 UART 收发并复现断线与缓冲区溢出故障')).toBeVisible()
+    expect(screen.getByText('可运行的 UART 驱动、联调日志与故障复盘')).toBeVisible()
     expect(screen.getByText('现场演示数据收发及断线恢复')).toBeVisible()
+    expect(screen.getByText('驱动代码、联调日志、测试记录')).toBeVisible()
     expect(screen.getByText('在光学测试系统中完成 80 项系统测试')).toBeVisible()
     expect(screen.getByText('如何把串口通信经验迁移到 ARM 驱动板？')).toBeVisible()
     expect(screen.getByText('62%')).toBeVisible()
@@ -452,77 +456,10 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     expect(screen.queryByRole('heading', { name: '人岗匹配' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '匹配记录' })).not.toBeInTheDocument()
     expect(screen.queryByText('high')).not.toBeInTheDocument()
-    expect(screen.getByText(/seg_0123456789abcdef/)).not.toBeVisible()
+    expect(screen.queryByText(/seg_0123456789abcdef/)).not.toBeInTheDocument()
+    expect(screen.queryByText('学习路径')).not.toBeInTheDocument()
+    expect(screen.queryByText(/小时|第\s*\d+.*周|学习周期|每周投入/)).not.toBeInTheDocument()
     expect(container.querySelector('.cw-workbench')).toBeNull()
-  })
-
-  it('shows week-by-week practice, deliverables, checkpoints and evidence collection', async () => {
-    mockGrowthMatch()
-    const path: LearningPath = {
-      learning_path_id: 'path_growth',
-      match_id: 'match_growth',
-      target_job_id: 'job_optical',
-      target_job_title: '光电嵌入式工程师',
-      requested_time_budget_weeks: 8,
-      weekly_hours: 12,
-      total_weeks: 8,
-      total_hours: 96,
-      expected_duration: '约8周（每周12小时）',
-      summary: '从 C++ 通信项目逐步完成光电驱动板作品',
-      starting_point: '已经完成光学设备通信与 80 项系统测试。',
-      target_outcome: '完成可以演示的驱动板与上位机联调作品。',
-      strengths_to_leverage: ['真实的 C++ 通信和系统测试经历'],
-      risk_flags: ['尚未证明 ARM 芯片生产环境经验'],
-      generator: 'structured_llm',
-      model_name: 'stealth/ox-alpha',
-      generation_warning: null,
-      created_at: '2026-08-25T00:00:00Z',
-      steps: [{
-        order: 1,
-        title: '建立 ARM UART 驱动基础',
-        target_skills: ['ARM芯片开发'],
-        estimated_weeks: 3,
-        weekly_hours: 12,
-        deliverable: '可运行的 UART 驱动与异常恢复测试',
-        resources: ['开发板芯片手册与 UART 章节'],
-        phase_type: 'foundation',
-        objective: '掌握驱动板通信所需的真实操作。',
-        learning_tasks: ['理解 GPIO、时钟和 UART 初始化'],
-        practice_tasks: ['亲手实现 UART 数据收发'],
-        checkpoints: ['现场演示串口收发与错误恢复'],
-        evidence_to_collect: ['驱动代码、联调日志、测试记录'],
-        related_requirement_ids: [],
-        start_week: 1,
-        end_week: 3,
-      }],
-    }
-    vi.mocked(getMatchLearningPath).mockResolvedValue(path)
-
-    render(
-      <CandidateWorkflowPage
-        surface="matching"
-        initialMatchId="match_growth"
-        initialDevelopmentView="learning-path"
-        canAnalyze
-        onResumeSelected={() => undefined}
-        onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
-        onMatchSelected={() => undefined}
-        onMatchClosed={() => undefined}
-      />,
-    )
-
-    expect(await screen.findByText('建立 ARM UART 驱动基础')).toBeVisible()
-    expect(screen.getByText('第 1—3 周')).toBeVisible()
-    expect(screen.getByText('理解 GPIO、时钟和 UART 初始化')).toBeVisible()
-    expect(screen.getByText('亲手实现 UART 数据收发')).toBeVisible()
-    expect(screen.getByText('可运行的 UART 驱动与异常恢复测试')).toBeVisible()
-    expect(screen.getByText('现场演示串口收发与错误恢复')).toBeVisible()
-    expect(screen.getByText(/驱动代码、联调日志、测试记录/)).toBeVisible()
-    expect(screen.getByText('96 小时')).toBeVisible()
-    expect(screen.getByRole('heading', { name: '8 周学习计划' })).toBeVisible()
-    expect(screen.queryByRole('heading', { name: '人岗匹配' })).not.toBeInTheDocument()
-    expect(screen.queryByText('项目整合官方文档')).not.toBeInTheDocument()
   })
 
   it('treats missing server-side development plans as a clean generation state', async () => {
@@ -546,7 +483,7 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
       />,
     )
 
-    const generate = await screen.findByRole('button', { name: '生成改进建议' })
+    const generate = await screen.findByRole('button', { name: '生成成长方案' })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     fireEvent.click(generate)
 
@@ -554,7 +491,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     expect(createRecommendation).toHaveBeenCalledWith({
       match_id: 'match_growth',
       target_job_id: 'job_optical',
-      max_items: 5,
     })
   })
 })

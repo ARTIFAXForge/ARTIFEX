@@ -2757,7 +2757,7 @@
   }
 }
 
-/* Evidence-grounded recommendations and learning plans share the matching canvas. */
+/* One evidence-grounded growth plan connects each pain point to learning and proof. */
 .growth-workspace {
   display: grid;
   gap: 22px;
@@ -2766,7 +2766,6 @@
 .growth-page-header,
 .growth-overview__heading,
 .growth-action-card__heading,
-.growth-phase__heading,
 .growth-section-heading {
   display: flex;
   align-items: center;
@@ -2794,19 +2793,11 @@
 
 .growth-page-header p,
 .growth-overview > p,
-.growth-empty > p,
-.growth-starting-point p {
+.growth-empty > p {
   margin: 9px 0 0;
   color: var(--cw-copy);
   font-size: var(--text-sm);
   line-height: 1.75;
-}
-
-.growth-eyebrow {
-  color: var(--cw-copy);
-  font-size: var(--text-2xs);
-  font-weight: 620;
-  letter-spacing: 0.055em;
 }
 
 .growth-empty {
@@ -2835,41 +2826,6 @@
 .growth-empty .cw-button {
   min-height: 40px;
   margin-top: 7px;
-}
-
-.growth-generation__controls {
-  display: grid;
-  width: min(100%, 420px);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 14px 0 4px;
-}
-
-.growth-generation__controls > .cw-field:only-child {
-  grid-column: span 2;
-}
-
-.growth-input-unit {
-  display: flex;
-  min-height: 37px;
-  align-items: center;
-  padding-right: 9px;
-  background: var(--cw-face);
-  border: 1px solid var(--cw-line);
-  border-radius: 7px;
-}
-
-.growth-input-unit input {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  background: transparent;
-}
-
-.growth-input-unit > span {
-  color: var(--cw-copy);
-  font-size: var(--text-2xs);
-  white-space: nowrap;
 }
 
 .growth-generation-status {
@@ -2923,8 +2879,7 @@
 
 .growth-generator,
 .growth-dimension,
-.growth-priority,
-.growth-effort {
+.growth-priority {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -2950,10 +2905,6 @@
   margin-top: 24px;
   padding-top: 19px;
   border-top: 1px solid var(--cw-line);
-}
-
-.growth-overview--path .growth-overview__metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .growth-overview__metrics > div {
@@ -2997,8 +2948,7 @@
 
 .growth-insight h3,
 .growth-action-content h4,
-.growth-phase__tasks h4,
-.growth-phase__checks h4 {
+.growth-validation-grid h4 {
   margin: 0 0 9px;
   color: var(--cw-title);
   font-size: var(--text-xs);
@@ -3006,9 +2956,8 @@
 }
 
 .growth-insight ul,
-.growth-action-content ol,
-.growth-phase__tasks ul,
-.growth-evidence-details ul,
+.growth-action-content ul,
+.growth-validation-grid ul,
 .growth-interview-focus ol {
   margin: 0;
   padding-left: 19px;
@@ -3017,8 +2966,7 @@
   line-height: 1.72;
 }
 
-.growth-action-section,
-.growth-roadmap {
+.growth-action-section {
   display: grid;
   gap: 15px;
 }
@@ -3033,8 +2981,7 @@
   gap: 14px;
 }
 
-.growth-action-card,
-.growth-phase__card {
+.growth-action-card {
   min-width: 0;
   padding: 20px 21px;
   background: var(--cw-face);
@@ -3073,13 +3020,11 @@
   color: #876533;
 }
 
-.growth-priority--low,
-.growth-effort {
+.growth-priority--low {
   color: var(--cw-copy);
 }
 
-.growth-action-card h3,
-.growth-phase__card h3 {
+.growth-action-card h3 {
   margin: 15px 0 5px;
   color: var(--cw-title);
   font-size: var(--text-md);
@@ -3087,8 +3032,21 @@
   text-wrap: balance;
 }
 
-.growth-action-reason,
-.growth-phase__objective {
+.growth-pain-point {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  padding-left: 12px;
+  border-left: 2px solid #d39b54;
+}
+
+.growth-pain-point span {
+  color: var(--cw-copy);
+  font-size: var(--text-2xs);
+  font-weight: 620;
+}
+
+.growth-pain-point p {
   margin: 0;
   color: var(--cw-copy);
   font-size: var(--text-xs);
@@ -3115,7 +3073,7 @@
 }
 
 .growth-action-content,
-.growth-phase__tasks {
+.growth-validation-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
@@ -3145,32 +3103,7 @@
   color: #438463;
 }
 
-.growth-evidence-details,
-.growth-budget-adjust {
-  color: var(--cw-copy);
-  font-size: var(--text-2xs);
-}
-
-.growth-evidence-details {
-  margin-top: 14px;
-}
-
-.growth-evidence-details summary,
-.growth-budget-adjust summary {
-  cursor: pointer;
-}
-
-.growth-evidence-details p {
-  margin: 7px 0 0;
-  overflow-wrap: anywhere;
-}
-
-.growth-evidence-details ul {
-  margin-top: 8px;
-}
-
-.growth-interview-focus,
-.growth-starting-point {
+.growth-interview-focus {
   padding: 19px 21px;
   background: #f7f8fb;
   border: 1px solid var(--cw-line);
@@ -3179,75 +3112,6 @@
 
 .growth-interview-focus ol {
   margin-top: 12px;
-}
-
-.growth-budget-adjust {
-  justify-self: start;
-}
-
-.growth-roadmap__list {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.growth-phase {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 12px;
-}
-
-.growth-phase__timeline {
-  display: grid;
-  justify-items: center;
-  grid-template-rows: 33px minmax(20px, 1fr);
-}
-
-.growth-phase__number {
-  display: grid;
-  width: 29px;
-  height: 29px;
-  place-items: center;
-  color: #415b97;
-  background: #eef2fb;
-  border: 1px solid #dce4f4;
-  border-radius: 50%;
-  font: 620 var(--text-2xs)/1.3 var(--artifex-font-mono);
-}
-
-.growth-phase__line {
-  width: 1px;
-  background: var(--cw-line);
-}
-
-.growth-phase:last-child .growth-phase__line {
-  background: transparent;
-}
-
-.growth-phase__card {
-  margin-bottom: 16px;
-}
-
-.growth-phase__weeks {
-  color: var(--cw-copy);
-  font-size: var(--text-2xs);
-}
-
-.growth-skill-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
-}
-
-.growth-skill-tags > span {
-  padding: 4px 8px;
-  color: #496189;
-  background: #f1f4fa;
-  border-radius: 5px;
-  font-size: var(--text-2xs);
 }
 
 .growth-deliverable {
@@ -3266,30 +3130,10 @@
   line-height: 1.6;
 }
 
-.growth-phase__checks {
-  margin-top: 16px;
-}
-
-.growth-phase__evidence {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 15px 0 0;
-  color: var(--cw-copy);
-  font-size: var(--text-2xs);
-  line-height: 1.7;
-}
-
-.growth-phase__evidence svg {
-  flex: 0 0 auto;
-  margin-top: 3px;
-}
-
 @media (max-width: 760px) {
   .growth-page-header,
   .growth-overview__heading,
-  .growth-action-card__heading,
-  .growth-phase__heading {
+  .growth-action-card__heading {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -3298,14 +3142,13 @@
     min-height: 44px;
   }
 
-  .growth-overview__metrics,
-  .growth-overview--path .growth-overview__metrics {
+  .growth-overview__metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .growth-insight-grid,
   .growth-action-content,
-  .growth-phase__tasks {
+  .growth-validation-grid {
     grid-template-columns: 1fr;
     gap: 13px;
   }
@@ -3319,13 +3162,7 @@
     transform: rotate(90deg);
   }
 
-  .growth-action-card,
-  .growth-phase__card {
+  .growth-action-card {
     padding: 16px;
-  }
-
-  .growth-phase {
-    grid-template-columns: 28px minmax(0, 1fr);
-    gap: 8px;
   }
 }

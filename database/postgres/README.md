@@ -778,9 +778,10 @@ Neo4j 中的 `Skill` 节点和岗位技能关系。
 
 ## 人岗匹配与发展建议
 
-`match_results` 保存一次匹配计算及其技能差距。`recommendations` 和
-`learning_paths` 是可独立读取的聚合根；子项表不再承担聚合是否存在的判定，因而
-“没有缺失技能”的建议仍会持久化为空建议，而不是在创建后立即变成 404。
+`match_results` 保存一次匹配计算及其技能差距。新的成长方案统一持久化在
+`recommendations` 聚合根中，每个子项同时描述痛点、应学内容、岗位化实践、交付物、
+验收标准和应留存证据。`learning_paths` 只保留为历史记录和进度事件的兼容聚合根，
+不再承担独立的时间化课程计划。
 
 匹配归档使用可空的 `match_results.archived_at`，与计算状态 `pending`、`running`、
 `succeeded`、`failed` 相互独立：归档不会覆盖诊断结果、证据、失败原因、建议或学习
@@ -801,8 +802,10 @@ Workspace 隔离，并由 `(workspace_id, archived_at, created_at)` 索引支持
 `recommendation_items` 通过 `(workspace_id, recommendation_id)` 外键关联父记录，
 父记录删除时级联删除子项。查询建议必须先按 Workspace 定位父记录，再加载按
 `sort_order` 排序的子项；不能通过“是否至少有一条子项”判断建议是否存在。
-子项 `planning_details` 保存建议维度、当前状态、目标状态、验收标准、预计投入
-和关联岗位要求。历史记录以空 JSON 对象兼容，不得虚构不存在的经历证据。
+子项 `planning_details` 保存建议维度、当前状态、目标状态、具体学习主题、实践任务、
+交付物、验收标准、应留存证据和关联岗位要求。数组顺序表示痛点优先级，不保存或推导
+周数、小时数、日期等学习时间安排。历史记录以空 JSON 对象兼容，不得虚构不存在的
+经历证据。
 
 ### `learning_paths` 与 `learning_path_steps`
 
@@ -811,25 +814,21 @@ Workspace 隔离，并由 `(workspace_id, archived_at, created_at)` 索引支持
 | `learning_path_id` | `varchar(64)` PK | 学习路径版本 ID，例如 `path_*` |
 | `workspace_id` | `text` FK | Workspace 隔离边界 |
 | `match_id` | `varchar(64)` FK | 来源匹配记录 |
-| `requested_time_budget_weeks` | `integer` | 调用方指定的周数预算，可空 |
-| `total_weeks` | `integer` | 创建响应采用的总周数 |
-| `weekly_hours` | `integer` | 创建响应采用的每周工时 |
 | `planning_metadata` | `jsonb` | 路线摘要、当前起点、预期成果、可复用经历及模型信息 |
 | `created_at` | `timestamptz` | 聚合创建时间 |
 
 `learning_path_steps` 通过 `(workspace_id, learning_path_id)` 外键关联父记录。
-读取学习路径时，`total_hours` 和 `expected_duration` 必须由父记录持久化的
-`total_weeks` 与 `weekly_hours` 计算，不能再次累加步骤默认值覆盖调用方预算。
-`requested_time_budget_weeks`、`total_weeks` 和 `weekly_hours` 均要求为正数。
 步骤 `planning_details` 保存阶段类型、学习任务、动手实践、验收检查项、应保留的
-证据及关联岗位要求；周范围由持久化步骤顺序和周数计算，不能重新生成。
+证据及关联岗位要求；`step_order` 只表达优先顺序，不映射到日历或学习时长。
 
 `20260825_0071` 为两类聚合根及子项增加非空 JSONB 规划字段，默认值为 `{}`，
 支持已存在记录无损升级和回滚。按匹配读取最近一版发展规划时，仍必须同时校验
 Workspace 与来源匹配记录，不能依赖浏览器本地缓存或暴露其他 Workspace 数据。
+`20260827_0076` 删除学习路径父项和步骤中的周数、每周工时字段及对应约束；升级会
+丢弃旧的时间预算值，降级只能恢复为兼容占位值，不能还原已删除的历史安排。
 
 以上父表和历史子项回填由 migration `20260819_0041` 完成。目标岗位若与匹配记录
-中的 `target_job_id` 不一致，生成建议或学习路径必须返回 409
+中的 `target_job_id` 不一致，生成成长方案或兼容学习步骤必须返回 409
 `TARGET_JOB_MISMATCH`，且不产生任何聚合或子项写入。
 
 ## 审计和 Neo4j 同步
@@ -1040,8 +1039,8 @@ CREATE INDEX ix_graph_snapshots_created_at
 未来人岗匹配通过
 `resume_job_skill_mappings` 显式映射到岗位 `skills`。
 
-匹配、推荐和学习路径表由 `20260809_0028` 创建基础子项结构，并由
-`20260819_0041` 增加可持久化的建议与学习路径聚合根。其余岗位演化表在相关功能
+匹配、推荐和兼容学习路径表由 `20260809_0028` 创建基础子项结构，并由
+`20260819_0041` 增加可持久化的聚合根，`20260827_0076` 删除时间预算字段。其余岗位演化表在相关功能
 进入开发时再单独设计和迁移。
 
 ## 验证要求
