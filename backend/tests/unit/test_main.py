@@ -85,6 +85,15 @@ def test_health_endpoint_matches_api_contract() -> None:
     assert_response_meta(body["meta"])
 
 
+def test_dependency_health_endpoint_requires_authentication() -> None:
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/health/dependencies")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "HTTP_401"
+
+
 def test_dependency_health_endpoint_matches_api_contract() -> None:
     service = MagicMock(spec=HealthCheckService)
     service.check_dependencies = AsyncMock(
@@ -802,7 +811,12 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
     dependency_responses = response.json()["paths"]["/api/v1/health/dependencies"][
         "get"
     ]["responses"]
-    assert set(dependency_responses) == {"200", "503"}
+    assert set(dependency_responses) == {"200", "401", "403", "503"}
+    dependency_operation = response.json()["paths"][
+        "/api/v1/health/dependencies"
+    ]["get"]
+    assert dependency_operation["security"] == [{"SessionCookie": []}]
+    assert response.json()["paths"]["/api/v1/health"]["get"].get("security", []) == []
 
 
 def test_agent_workspace_event_websocket_is_registered() -> None:

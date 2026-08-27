@@ -38,6 +38,9 @@ class _FakeRepository:
     async def get_run_for_analysis(self, **kwargs):
         return None
 
+    async def lock_job_for_analysis(self, **kwargs) -> bool:
+        return True
+
     async def get_latest_run(self, job_id: str):
         return None
 
@@ -70,7 +73,12 @@ class _FakeRepository:
 
 
 class _FakeSession:
-    info = {"artifex_workspace_id": "ws_1"}
+    def __init__(self) -> None:
+        self.info = {"artifex_workspace_id": "ws_1"}
+        self.rollback_count = 0
+
+    async def rollback(self) -> None:
+        self.rollback_count += 1
 
 
 class _FakeEcosystemRepository:
@@ -85,14 +93,16 @@ class _FakeEcosystemReviewer:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def review(self, analysis, *, repository):
+    async def review(self, analysis, *, repository, release_before_model):
         self.calls += 1
         assert repository is not None
+        await release_before_model()
         return SimpleNamespace(analysis=analysis)
 
 
 class _FailingEcosystemReviewer:
-    async def review(self, analysis, *, repository):
+    async def review(self, analysis, *, repository, release_before_model):
+        await release_before_model()
         raise RuntimeError("provider rate limited")
 
 
@@ -150,7 +160,8 @@ def _source() -> CapabilityAnalysisInput:
 
 def test_service_analyzes_and_saves_separate_capability_run() -> None:
     repository = _FakeRepository(_source())
-    service = JobEvolutionService(repository, _FakeSession())
+    session = _FakeSession()
+    service = JobEvolutionService(repository, session)
 
     result = asyncio.run(
         service.analyze(
@@ -171,6 +182,7 @@ def test_service_analyzes_and_saves_separate_capability_run() -> None:
     assert analysis.diagnostics.ready is True
     python = next(item for item in analysis.items if item.item_id == "skill_python")
     assert python.publishable is True
+    assert session.rollback_count == 1
 
 
 def test_service_replays_identical_analysis_without_duplicate_run() -> None:

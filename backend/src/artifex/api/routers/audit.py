@@ -1,11 +1,9 @@
-from typing import Annotated
-
 from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Query, status
-from pydantic import StringConstraints
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_success
+from artifex.api.schemas.common import AuditResourceTypeFilter, BoundedQueryText
 from artifex.api.schemas.audit import (
     AuditLogItem,
     AuditLogListResponse,
@@ -15,11 +13,6 @@ from artifex.api.schemas.data_source import ErrorResponse
 from artifex.ontology.audit_service import AuditLogService
 from artifex.identity.permissions import Permission
 
-
-OptionalNonEmptyString = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1),
-]
 
 router = APIRouter(
     prefix="/audit-logs",
@@ -44,8 +37,8 @@ async def list_audit_logs(
     service: FromDishka[AuditLogService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    resource_type: OptionalNonEmptyString | None = Query(default=None),
-    resource_id: OptionalNonEmptyString | None = Query(default=None),
+    resource_type: AuditResourceTypeFilter | None = Query(default=None),
+    resource_id: BoundedQueryText | None = Query(default=None),
 ) -> dict[str, object]:
     result = await service.list(
         page=page,

@@ -72,10 +72,10 @@ function getErrorMessage(error: unknown): string {
     if (error.status === 503) {
       return 'Agent 暂停接收新的运行，请稍后重试。'
     }
-    return `${error.message}（${error.code}）`
+    return error.message
   }
   if (error instanceof TypeError) {
-    return '无法连接 Agent 服务，请确认后端服务已启动'
+    return '任务服务暂不可用，请稍后重试'
   }
   if (error instanceof Error) return error.message
   return '发生未知错误'

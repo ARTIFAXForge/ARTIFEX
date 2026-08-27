@@ -392,6 +392,13 @@ class JobCandidate(WorkspaceScoped, Base):
             "locked_until",
             "first_discovered_at",
         ),
+        Index(
+            "ix_job_candidates_workspace_run_first",
+            "workspace_id",
+            "crawl_run_id",
+            "first_discovered_at",
+            "candidate_id",
+        ),
     )
 
     candidate_id: Mapped[str] = mapped_column(String, primary_key=True)

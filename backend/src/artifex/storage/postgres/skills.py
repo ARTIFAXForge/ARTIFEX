@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ _LOCK_SKILL_MERGE = text(
 _TRY_LOCK_SKILL_RESOLUTION_RUN = text(
     "SELECT pg_try_advisory_xact_lock(hashtextextended('skill-resolution-run', 0))"
 )
+_EVIDENCE_MOVE_BATCH_SIZE = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +95,17 @@ class SkillRepository:
                 await self._session.scalars(
                     select(Skill)
                     .where(*conditions)
-                    .order_by(Skill.normalized_name, Skill.skill_id)
+                    .order_by(
+                        case(
+                            (
+                                Skill.status == ReviewStatus.ARCHIVED.value,
+                                1,
+                            ),
+                            else_=0,
+                        ),
+                        Skill.normalized_name,
+                        Skill.skill_id,
+                    )
                     .offset((page - 1) * page_size)
                     .limit(page_size)
                 )
@@ -135,9 +146,7 @@ class SkillRepository:
 
     async def get_skill_for_update(self, skill_id: str) -> Skill | None:
         return await self._session.scalar(
-            select(Skill)
-            .where(Skill.skill_id == skill_id)
-            .with_for_update()
+            select(Skill).where(Skill.skill_id == skill_id).with_for_update()
         )
 
     async def lock_normalized_names(self, normalized_names: set[str]) -> None:
@@ -173,7 +182,9 @@ class SkillRepository:
         all_skill_ids = [target_skill_id, *merged_skill_ids]
         skills = await self.lock_merge_candidates(all_skill_ids)
         skill_by_id = {skill.skill_id: skill for skill in skills}
-        missing = [skill_id for skill_id in all_skill_ids if skill_id not in skill_by_id]
+        missing = [
+            skill_id for skill_id in all_skill_ids if skill_id not in skill_by_id
+        ]
         if missing:
             raise SkillNotFoundError(missing)
 
@@ -228,9 +239,7 @@ class SkillRepository:
         canonical_names = set(
             (
                 await self._session.scalars(
-                    select(Skill.normalized_name).where(
-                        Skill.skill_id.in_(skill_ids)
-                    )
+                    select(Skill.normalized_name).where(Skill.skill_id.in_(skill_ids))
                 )
             ).all()
         )
@@ -392,8 +401,9 @@ class SkillRepository:
             relations_by_version[relation.job_version_id].append(relation)
 
         migrated_relation_count = 0
-        migrated_evidence_count = 0
         collapsed_relation_count = 0
+        evidence_moves: dict[str, list[str]] = defaultdict(list)
+        delete_relations: list[JobVersionSkill] = []
 
         for version_relations in relations_by_version.values():
             source_relations = [
@@ -422,18 +432,20 @@ class SkillRepository:
             keeper.weight = max(relation.weight for relation in candidates)
             keeper.confidence = max(relation.confidence for relation in candidates)
 
-            delete_relations = [
+            version_delete_relations = [
                 relation
                 for relation in source_relations
                 if relation.job_version_skill_id != keeper.job_version_skill_id
             ]
-            migrated_evidence_count += await self._move_evidences(
-                keeper_id=keeper.job_version_skill_id,
-                source_ids=[relation.job_version_skill_id for relation in delete_relations],
+            evidence_moves[keeper.job_version_skill_id].extend(
+                relation.job_version_skill_id for relation in version_delete_relations
             )
-            for relation in delete_relations:
-                await self._session.delete(relation)
-            collapsed_relation_count += len(delete_relations)
+            delete_relations.extend(version_delete_relations)
+            collapsed_relation_count += len(version_delete_relations)
+
+        migrated_evidence_count = await self._move_evidences_batch(evidence_moves)
+        for relation in delete_relations:
+            await self._session.delete(relation)
 
         await self._session.flush()
         return (
@@ -448,28 +460,53 @@ class SkillRepository:
         keeper_id: str,
         source_ids: list[str],
     ) -> int:
-        if not source_ids:
+        return await self._move_evidences_batch({keeper_id: source_ids})
+
+    async def _move_evidences_batch(
+        self,
+        moves: Mapping[str, Sequence[str]],
+    ) -> int:
+        source_to_keeper = {
+            source_id: keeper_id
+            for keeper_id, source_ids in moves.items()
+            for source_id in source_ids
+        }
+        if not source_to_keeper:
             return 0
-        evidence_ids = (
-            await self._session.scalars(
-                select(JobSkillEvidence.evidence_id).where(
-                    JobSkillEvidence.job_version_skill_id.in_(source_ids)
-                )
+        evidence_rows = (
+            await self._session.execute(
+                select(
+                    JobSkillEvidence.job_version_skill_id,
+                    JobSkillEvidence.evidence_id,
+                ).where(JobSkillEvidence.job_version_skill_id.in_(source_to_keeper))
             )
         ).all()
-        migrated = 0
         workspace_id = get_workspace_scope(self._session)
-        for evidence_id in set(evidence_ids):
+        values = tuple(
+            {
+                "job_version_skill_id": keeper_id,
+                "evidence_id": evidence_id,
+                "workspace_id": workspace_id,
+            }
+            for keeper_id, evidence_id in sorted(
+                {
+                    (source_to_keeper[str(source_id)], str(evidence_id))
+                    for source_id, evidence_id in evidence_rows
+                }
+            )
+        )
+        migrated = 0
+        for offset in range(0, len(values), _EVIDENCE_MOVE_BATCH_SIZE):
             result = await self._session.execute(
                 insert(JobSkillEvidence)
-                .values(
-                    job_version_skill_id=keeper_id,
-                    evidence_id=evidence_id,
-                    workspace_id=workspace_id,
-                )
+                .values(values[offset : offset + _EVIDENCE_MOVE_BATCH_SIZE])
                 .on_conflict_do_nothing()
+                .returning(
+                    JobSkillEvidence.job_version_skill_id,
+                    JobSkillEvidence.evidence_id,
+                )
             )
-            migrated += int(result.rowcount or 0)
+            migrated += len(result.all())
         return migrated
 
 

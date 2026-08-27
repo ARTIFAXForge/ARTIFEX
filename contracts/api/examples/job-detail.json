@@ -16,6 +16,13 @@
       "接入向量数据库",
       "评估模型输出质量"
     ],
+    "sources": [
+      {
+        "source_id": "source_example_jobs",
+        "source_name": "示例招聘平台",
+        "source_type": "job_board"
+      }
+    ],
     "required_skills": [
       {
         "skill_id": "skill_python",

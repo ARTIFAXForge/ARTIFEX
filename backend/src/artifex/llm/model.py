@@ -640,6 +640,10 @@ def build_llm_model_settings(
         backend == "zai" and resolved_temperature == 0
     ):
         model_settings["temperature"] = resolved_temperature
+    if config.seed is not None:
+        model_settings["seed"] = config.seed
+    if config.request_max_output_tokens is not None:
+        model_settings["max_tokens"] = config.request_max_output_tokens
 
     effective_reasoning_effort = (
         config.reasoning_effort
@@ -708,6 +712,7 @@ def create_llm_runtime(
         endpoint_hostname=endpoint_hostname,
         base_url=config.base_url,
         timeout_seconds=config.timeout_seconds,
+        route_config_version=config.route_config_version,
         output_strategy=structured_output_strategy(
             backend,
             config.model,

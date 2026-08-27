@@ -157,7 +157,7 @@ describe('AccountSecurityPanel', () => {
     )
 
     expect(
-      await screen.findByText('服务端尚未确认钉钉账号已绑定，请刷新后重试。'),
+      await screen.findByText('钉钉账号尚未绑定，请刷新后重试。'),
     ).toBeVisible()
     expect(screen.getByText('绑定未完成')).toBeVisible()
   })

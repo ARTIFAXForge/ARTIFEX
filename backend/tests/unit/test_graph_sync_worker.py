@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -73,6 +74,12 @@ class FakePostgresSession:
         if self.execute.await_count:
             self.lease_renewed.set()
         return None
+
+
+class LosingLeasePostgresSession(FakePostgresSession):
+    async def _execute(self, _statement: Any) -> MagicMock:
+        self.lease_renewed.set()
+        return MagicMock(rowcount=0)
 
 
 class FakeTransaction:
@@ -194,9 +201,7 @@ def make_worker(
         lambda: postgres_session,  # type: ignore[arg-type,return-value]
         lambda: neo4j_session,  # type: ignore[arg-type,return-value]
         settings(max_retries=max_retries),
-        projection_repository_factory=lambda _session: (
-            graph_projection_repository
-        ),
+        projection_repository_factory=lambda _session: graph_projection_repository,
         worker_id="graph-worker-1",
     )
     return worker, postgres_session, transaction
@@ -268,9 +273,7 @@ def test_worker_cancellation_releases_only_its_durable_claim() -> None:
             lambda: postgres_session,  # type: ignore[arg-type,return-value]
             lambda: neo4j_session,  # type: ignore[arg-type,return-value]
             settings(),
-            projection_repository_factory=lambda _session: (
-                projection_repository
-            ),
+            projection_repository_factory=lambda _session: projection_repository,
             worker_id="graph-worker-1",
         )
 
@@ -307,9 +310,7 @@ def test_worker_renews_lease_while_neo4j_write_is_in_flight() -> None:
                 postgres_session,
             ),
             settings(lease_seconds=1, renew_interval_seconds=0.01),
-            projection_repository_factory=lambda _session: (
-                projection_repository
-            ),
+            projection_repository_factory=lambda _session: projection_repository,
             worker_id="graph-worker-1",
         )
 
@@ -323,6 +324,37 @@ def test_worker_renews_lease_while_neo4j_write_is_in_flight() -> None:
         transaction.release.set()
         assert await asyncio.wait_for(task, timeout=1) is True
         assert outbox_event.status == "processed"
+
+    asyncio.run(exercise())
+
+
+def test_worker_cancels_neo4j_write_after_lease_ownership_is_lost() -> None:
+    async def exercise() -> None:
+        outbox_event = event()
+        postgres_session = LosingLeasePostgresSession(outbox_event)
+        projection_repository = MagicMock()
+        projection_repository.get_published_job_projection = AsyncMock(
+            return_value=projection()
+        )
+        transaction = BlockingTransaction()
+        worker = GraphSyncWorker(
+            lambda: postgres_session,  # type: ignore[arg-type,return-value]
+            lambda: FakeNeo4jSession(  # type: ignore[arg-type,return-value]
+                transaction,
+                postgres_session,
+            ),
+            settings(lease_seconds=1, renew_interval_seconds=0.01),
+            projection_repository_factory=lambda _session: projection_repository,
+            worker_id="graph-worker-1",
+        )
+
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(transaction.started.wait(), timeout=1)
+        await asyncio.wait_for(postgres_session.lease_renewed.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert outbox_event.status == "pending"
+        assert transaction.calls == []
 
     asyncio.run(exercise())
 
@@ -369,10 +401,17 @@ def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:
     postgres_session = FakePostgresSession(outbox_event)
     projection_repository = MagicMock()
     projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
-        return_value=("jobv_001",)
+        return_value=("jobv_001", "jobv_002")
     )
-    projection_repository.get_published_job_projection = AsyncMock(
-        return_value=projection()
+    projection_repository.get_published_job_projections = AsyncMock(
+        return_value=(
+            projection(),
+            replace(
+                projection(),
+                job_id="job_002",
+                job_version_id="jobv_002",
+            ),
+        )
     )
     transaction = FakeTransaction()
     neo4j_session = FakeNeo4jSession(transaction, postgres_session)
@@ -388,14 +427,16 @@ def test_worker_rebuilds_affected_jobs_and_removes_merged_skills() -> None:
 
     assert outbox_event.status == "processed"
     assert len(transaction.calls) == 2
+    assert len(transaction.calls[0][1]["jobs"]) == 2
     assert transaction.calls[1][1] == {
         "skill_ids": ["skill_old_1", "skill_old_2"],
         "workspace_id": "ws_default",
     }
-    list_versions = (
-        projection_repository.list_published_job_version_ids_for_skill
-    )
+    list_versions = projection_repository.list_published_job_version_ids_for_skill
     list_versions.assert_awaited_once_with("skill_target")
+    projection_repository.get_published_job_projections.assert_awaited_once_with(
+        ("jobv_001", "jobv_002")
+    )
 
 
 def test_worker_rebuilds_affected_jobs_when_a_skill_is_published() -> None:
@@ -416,8 +457,8 @@ def test_worker_rebuilds_affected_jobs_when_a_skill_is_published() -> None:
     projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
         return_value=("jobv_001",)
     )
-    projection_repository.get_published_job_projection = AsyncMock(
-        return_value=projection()
+    projection_repository.get_published_job_projections = AsyncMock(
+        return_value=(projection(),)
     )
     transaction = FakeTransaction()
     neo4j_session = FakeNeo4jSession(transaction, postgres_session)
@@ -433,9 +474,7 @@ def test_worker_rebuilds_affected_jobs_when_a_skill_is_published() -> None:
 
     assert outbox_event.status == "processed"
     assert len(transaction.calls) == 1
-    list_versions = (
-        projection_repository.list_published_job_version_ids_for_skill
-    )
+    list_versions = projection_repository.list_published_job_version_ids_for_skill
     list_versions.assert_awaited_once_with("skill_python")
 
 
@@ -460,6 +499,7 @@ def test_worker_deletes_a_job_projection_when_its_publication_is_archived() -> N
     assert len(transaction.calls) == 1
     assert transaction.calls[0][1] == {
         "job_id": "job_001",
+        "job_version_id": "jobv_001",
         "workspace_id": "ws_default",
     }
 
@@ -482,8 +522,8 @@ def test_worker_rebuilds_affected_jobs_when_a_skill_is_archived() -> None:
     projection_repository.list_published_job_version_ids_for_skill = AsyncMock(
         return_value=("jobv_001",)
     )
-    projection_repository.get_published_job_projection = AsyncMock(
-        return_value=projection()
+    projection_repository.get_published_job_projections = AsyncMock(
+        return_value=(projection(),)
     )
     transaction = FakeTransaction()
     neo4j_session = FakeNeo4jSession(transaction, postgres_session)

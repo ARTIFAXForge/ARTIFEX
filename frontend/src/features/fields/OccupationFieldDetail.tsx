@@ -21,15 +21,15 @@ type DetailState =
 
 function getDetailErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError && error.status === 404) {
-    return '没有找到该领域，它可能已被移除或领域代码已经失效'
+    return '没有找到该领域，它可能已被移除'
   }
 
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接领域服务，请确认真实后端服务已启动'
+    return '领域服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -175,9 +175,7 @@ export function OccupationFieldDetail({
             <section aria-labelledby="occupation-field-scope-heading">
               <h3 id="occupation-field-scope-heading">生效范围</h3>
               <p>{statusMeta.scope}</p>
-              <small>
-                领域代码是岗位、抽取结果和图谱使用的稳定标识，创建后不可修改。
-              </small>
+              <small>领域代码创建后不可修改。</small>
             </section>
 
             <section
@@ -186,9 +184,7 @@ export function OccupationFieldDetail({
             >
               <div>
                 <h3 id="occupation-field-actions-heading">领域操作</h3>
-                <p>
-                  基本信息可在已发布状态编辑；归档与取消归档会影响领域是否参与新任务。
-                </p>
+                <p>编辑名称与说明，或在领域清单中调整发布状态。</p>
               </div>
 
               {onEdit && canEditOccupationField(visibleState.data.status) && (

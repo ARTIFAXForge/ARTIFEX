@@ -16,7 +16,6 @@ import {
   PanelRightOpen,
   Plus,
   Radar,
-  Search,
   UsersRound,
   WandSparkles,
   Workflow,
@@ -354,7 +353,7 @@ export function TaskWorkbenchPage({
           <span
             className={`task-workbench__service task-workbench__service--${serviceState}`}
             role="status"
-            title={serviceState === 'unavailable' ? '健康接口暂不可用' : '状态来自 GET /health'}
+            title={serviceState === 'unavailable' ? '服务状态暂不可用' : undefined}
           >
             <span aria-hidden="true" />
             {serviceLabel}
@@ -365,8 +364,8 @@ export function TaskWorkbenchPage({
           className="task-workbench__inspector-trigger"
           type="button"
           disabled
-          title="选择真实对象后才会开放检查器"
-          aria-label="检查器：尚未选择真实对象"
+          title="选择对象后查看详情"
+          aria-label="检查器：尚未选择对象"
         >
           <PanelRightOpen aria-hidden="true" size={15} strokeWidth={1.8} />
           <span>检查器</span>
@@ -386,8 +385,7 @@ export function TaskWorkbenchPage({
               <span className="task-workbench__workspace-mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
               <span className="task-workbench__workspace-name">岗位研究</span>
             </div>
-            <div className="task-workbench__rail-tools" aria-label="暂不可用的工作区工具">
-              <button className="task-workbench__rail-tool" type="button" disabled title="命令搜索待契约接入"><Search aria-hidden="true" size={15} /></button>
+            <div className="task-workbench__rail-tools">
               <button
                 className="task-workbench__rail-tool"
                 type="button"
@@ -463,10 +461,8 @@ export function TaskWorkbenchPage({
                 <span>Agent 工作台</span>
                 <em>预览</em>
               </div>
-              <h1 id="task-workbench-title">在明确边界内发起 Agent 任务</h1>
-              <p>
-                当前只接入固定的 <code>job_research v1</code> 工作流。它可以创建并监督真实运行，但还不能选择工作流、绑定真实资源上下文或恢复稳定会话历史。
-              </p>
+              <h1 id="task-workbench-title">发起岗位研究任务</h1>
+              <p>描述目标后提交，运行过程中可暂停、恢复或取消。</p>
               <div className="task-workbench__agent-scope" aria-label="Agent 当前能力范围">
                 <span><strong>运行模式</strong> Ask me</span>
                 <span><strong>监督能力</strong> 暂停、恢复、取消、追问</span>
@@ -502,7 +498,6 @@ export function TaskWorkbenchPage({
                 }}
               />
               <div className="task-workbench__composer-bottom">
-                <button className="task-workbench__context-button" type="button" disabled title="真实上下文选择器待资源引用契约接入"><Plus aria-hidden="true" size={14} />添加真实上下文</button>
                 <button
                   className="task-workbench__send-button"
                   type="submit"
@@ -535,13 +530,7 @@ export function TaskWorkbenchPage({
                 onControl={(action) => void agent.control(action)}
                 onAnswer={(answers) => void agent.answer(answers)}
               />
-            ) : (
-              <p className="task-workbench__composer-note">
-                {canRunAgent
-                  ? '发起后这里会按服务端真实事件展开运行时间线；不会生成伪会话、伪运行或伪成果。'
-                  : '当前仅开放真实资源与治理流程；不会生成伪会话、伪运行或伪成果。'}
-              </p>
-            )}
+            ) : null}
           </div>
         </MainElement>
       </div>

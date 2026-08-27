@@ -69,7 +69,7 @@ const discoveryRunRecordSeeds = discoveryRunRecordExample.data.items.map((item) 
 const fields = [
   { code: 'artificial_intelligence', display_name: '人工智能', description: '面向智能系统与大模型应用的岗位领域。', status: 'published' },
   { code: 'software_engineering', display_name: '软件工程', description: '覆盖后端、平台与工程效率岗位。', status: 'published' },
-  { code: 'data_engineering', display_name: '数据工程', description: '数据平台、治理与分析工程。', status: 'needs_review' },
+  { code: 'data_engineering', display_name: '数据工程', description: '数据平台、治理与分析工程。', status: 'published' },
 ]
 const jobs = [...jobExample.data.items]
 const extractionRuns = [
@@ -724,8 +724,6 @@ const recommendationRequestFields = new Set([
 const learningPathRequestFields = new Set([
   'match_id',
   'target_job_id',
-  'time_budget_weeks',
-  'weekly_hours',
 ])
 const reviewRoles = new Set(['owner', 'admin', 'reviewer'])
 // Mirrors the SkillCategory schema in contracts/api/openapi.yaml.
@@ -2276,11 +2274,24 @@ function createMockRecommendation(match, maxItems = 5) {
     priority: skill.importance >= 0.7 ? 'high' : skill.importance >= 0.4 ? 'medium' : 'low',
     reason: skill.reason,
     evidence_ids: [...(skill.job_evidence_ids ?? [])],
-    suggested_actions: [
-      `梳理${skill.skill_name}核心概念与岗位要求`,
-      `完成一项可核验的${skill.skill_name}实践`,
-      `补充项目证据并重新运行匹配`,
+    dimension: 'technical_foundation',
+    current_state: `现有材料尚未证明${skill.skill_name}的岗位级实现与诊断能力。`,
+    target_state: `能够独立实现、验证并解释${skill.skill_name}在目标岗位场景中的关键取舍。`,
+    learning_topics: [
+      `${skill.skill_name}的核心机制、关键接口与常见失败模式`,
+      `${skill.skill_name}的质量指标、诊断信号与定位方法`,
     ],
+    practice_tasks: [
+      `在目标岗位场景中实现一项可运行的${skill.skill_name}功能`,
+      `构造一个真实故障或错误样例，记录诊断过程并验证修正结果`,
+    ],
+    deliverable: `${skill.skill_name}实现代码、验证脚本与故障复盘`,
+    success_criteria: [
+      `能够解释${skill.skill_name}实现中的关键技术取舍`,
+      '可以复现问题并用测试或指标证明修正有效',
+    ],
+    evidence_to_collect: ['代码仓库、测试结果、运行日志和故障复盘'],
+    related_requirement_ids: [],
   }))
   const highCount = items.filter((item) => item.priority === 'high').length
   const data = {
@@ -2292,6 +2303,16 @@ function createMockRecommendation(match, maxItems = 5) {
     summary: items.length
       ? `当前匹配度为${Math.round(match.overall_score * 100)}%，建议优先处理 ${highCount} 项核心差距。`
       : '当前结构化证据未发现明确技能缺口，建议继续补充项目成果并定期复核。',
+    target_job_title: jobs.find((job) => job.job_id === match.target_job_id)?.job_name ?? null,
+    positioning_summary: items.length
+      ? '现有经历可以作为起点，但关键岗位能力仍缺少可运行实现、质量验证和问题诊断证据。'
+      : '现有证据已覆盖主要岗位要求，下一步应继续提高成果的可复现性与表达质量。',
+    strengths: match.matched_skills.slice(0, 3).map((skill) => `已有${skill.skill_name}相关经历`),
+    risk_flags: items.slice(0, 3).map((item) => item.reason),
+    interview_focus: items.slice(0, 3).map((item) => `请说明你如何验证${item.title.replace(/^补齐/, '').replace(/能力$/, '')}。`),
+    generator: 'evidence_fallback',
+    model_name: null,
+    generation_warning: null,
     items,
     created_at: now(),
   }
@@ -2300,17 +2321,7 @@ function createMockRecommendation(match, maxItems = 5) {
   return data
 }
 
-function allocateMockWeeks(stepCount, requestedWeeks) {
-  if (stepCount <= 0) return []
-  const total = Math.max(stepCount, requestedWeeks ?? stepCount * 2)
-  const weeks = Array.from({ length: stepCount }, () => 1)
-  for (let remaining = total - stepCount, index = 0; remaining > 0; remaining -= 1, index += 1) {
-    weeks[index % stepCount] += 1
-  }
-  return weeks
-}
-
-function createMockLearningPath(match, options = {}) {
+function createMockLearningPath(match) {
   const learningPathId = nextId('path')
   const previousLearningPathId = learningPathIdByMatch.get(`${match.workspace_id}:${match.match_id}`)
   const previousGeneration = previousLearningPathId
@@ -2319,32 +2330,40 @@ function createMockLearningPath(match, options = {}) {
   const missing = match.missing_skills.length
     ? match.missing_skills.slice(0, 3)
     : [{ skill_id: null, skill_name: '综合项目实践' }]
-  const requestedWeeks = Number(options.time_budget_weeks) || null
-  const weeklyHours = Number(options.weekly_hours) || 10
-  const grouped = requestedWeeks && requestedWeeks < missing.length
-    ? [{ skill_id: null, skill_name: missing.map((skill) => skill.skill_name).join('、') }]
-    : missing
-  const allocatedWeeks = allocateMockWeeks(grouped.length, requestedWeeks)
-  const steps = grouped.map((skill, index) => ({
+  const steps = missing.map((skill, index) => ({
     order: index + 1,
-    title: skill.skill_id ? `掌握 ${skill.skill_name}` : `集中补齐：${skill.skill_name}`,
-    target_skills: skill.skill_id ? [skill.skill_name] : missing.map((item) => item.skill_name),
-    estimated_weeks: allocatedWeeks[index],
-    weekly_hours: weeklyHours,
-    deliverable: `提交一份可核验的${skill.skill_name}实践成果`,
-    resources: [`${skill.skill_name}官方文档`, '岗位场景练习', '项目复盘清单'],
+    title: `补齐${skill.skill_name}的实现与诊断证据`,
+    target_skills: [skill.skill_name],
+    deliverable: `${skill.skill_name}实现代码、验证脚本与故障复盘`,
+    resources: [],
+    phase_type: 'practice',
+    objective: `能够在目标岗位场景中实现、验证并解释${skill.skill_name}。`,
+    learning_tasks: [
+      `${skill.skill_name}的核心机制、关键接口与失败模式`,
+      `${skill.skill_name}的质量指标和诊断方法`,
+    ],
+    practice_tasks: [
+      `实现可运行的${skill.skill_name}功能并构造故障样例`,
+      '记录诊断过程并用测试或指标证明修正有效',
+    ],
+    checkpoints: [`能够解释${skill.skill_name}实现中的关键技术取舍`],
+    evidence_to_collect: ['代码仓库、测试结果、运行日志和故障复盘'],
+    related_requirement_ids: [],
   }))
-  const totalWeeks = steps.reduce((total, step) => total + step.estimated_weeks, 0)
   const data = {
     learning_path_id: learningPathId,
     match_id: match.match_id,
     target_job_id: match.target_job_id,
     generation: previousGeneration + 1,
-    requested_time_budget_weeks: requestedWeeks,
-    weekly_hours: weeklyHours,
-    total_weeks: totalWeeks,
-    total_hours: totalWeeks * weeklyHours,
-    expected_duration: `约${totalWeeks}周（每周${weeklyHours}小时）`,
+    target_job_title: jobs.find((job) => job.job_id === match.target_job_id)?.job_name ?? null,
+    summary: '兼容接口返回与成长方案一致的学习重点、实践、交付物和验收证据。',
+    starting_point: '从已有岗位证据出发，优先补齐尚未证明的关键能力。',
+    target_outcome: '形成可运行、可验证、可解释的岗位能力证据。',
+    strengths_to_leverage: match.matched_skills.slice(0, 3).map((skill) => `已有${skill.skill_name}相关经历`),
+    risk_flags: match.missing_skills.slice(0, 3).map((skill) => skill.reason),
+    generator: 'evidence_fallback',
+    model_name: null,
+    generation_warning: null,
     steps,
     created_at: now(),
   }
@@ -2862,9 +2881,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         Object.keys(body).some((field) => !learningPathRequestFields.has(field)) ||
         typeof body.match_id !== 'string' ||
         !body.match_id.trim() ||
-        !isOptionalNonEmptyString(body.target_job_id) ||
-        !isOptionalIntegerInRange(body.time_budget_weeks, 1, 52) ||
-        !isOptionalIntegerInRange(body.weekly_hours, 1, 60)
+        !isOptionalNonEmptyString(body.target_job_id)
       ) {
         return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_path_validation')
       }
@@ -2879,12 +2896,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (targetJobId !== null && targetJobId !== match.target_job_id) {
         return fail(409, 'TARGET_JOB_MISMATCH', '目标岗位与匹配记录不一致', 'req_preview_path_job_mismatch')
       }
-      const timeBudget = body.time_budget_weeks ?? null
-      const weeklyHours = body.weekly_hours ?? null
-      const data = createMockLearningPath(match, {
-        time_budget_weeks: timeBudget,
-        weekly_hours: weeklyHours,
-      })
+      const data = createMockLearningPath(match)
       match.learning_path_id = data.learning_path_id
       match.updated_at = now()
       return { status: 201, body: ok(data, 'req_preview_path_created') }
@@ -3433,12 +3445,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (method === 'GET' && parts.length === 1) {
       const status = requestUrl.searchParams.get('status')
       const filtered = status ? fields.filter((item) => item.status === status) : fields
-      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_fields') }
+      const ordered = [...filtered].sort((left, right) => Number(left.status === 'archived') - Number(right.status === 'archived'))
+      return { status: 200, body: ok(pageData(ordered, requestUrl), 'req_preview_fields') }
     }
     if (method === 'POST' && parts.length === 1) {
       if (!body.code || !body.display_name) return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       if (fields.some((item) => item.code === body.code)) return fail(409, 'OCCUPATION_FIELD_ALREADY_EXISTS', '领域代码已存在')
-      const field = { code: body.code, display_name: body.display_name, description: body.description ?? null, status: 'draft' }
+      const field = { code: body.code, display_name: body.display_name, description: body.description ?? null, status: 'published' }
       fields.unshift(field)
       return { status: 201, body: ok(field, 'req_preview_field_created') }
     }
@@ -3637,7 +3650,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (keyword) filtered = filtered.filter((item) => `${item.skill_name} ${item.normalized_name} ${(item.aliases ?? []).join(' ')}`.toLowerCase().includes(keyword))
       if (category) filtered = filtered.filter((item) => item.category === category)
       if (status) filtered = filtered.filter((item) => item.status === status)
-      return { status: 200, body: ok(pageData(filtered, requestUrl), 'req_preview_skills') }
+      const ordered = [...filtered].sort((left, right) => Number(left.status === 'archived') - Number(right.status === 'archived'))
+      return { status: 200, body: ok(pageData(ordered, requestUrl), 'req_preview_skills') }
     }
     if (method === 'POST' && parts[1] === 'merge') {
       const target = skills.find((item) => item.skill_id === body.target_skill_id)
@@ -3649,7 +3663,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return { status: 200, body: ok({ target_skill_id: target.skill_id, merged_skill_ids: merged.map((item) => item.skill_id), migrated_alias_count: migratedAliases.length, migrated_relation_count: 0, migrated_evidence_count: 0, collapsed_relation_count: 0, status: 'succeeded' }, 'req_preview_skill_merge') }
     }
     if (method === 'POST' && parts.length === 1) {
-      const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'draft', merged_into_skill_id: null }
+      const item = { skill_id: nextId('skill'), skill_name: body.skill_name ?? '新技能', normalized_name: body.normalized_name ?? String(body.skill_name ?? 'new_skill').toLowerCase().replace(/\s+/g, '_'), category: body.category ?? 'other', description: body.description ?? null, aliases: body.aliases ?? [], status: 'published', merged_into_skill_id: null }
       skills.unshift(item)
       return { status: 201, body: ok({ skill_id: item.skill_id, status: item.status }, 'req_preview_skill_created') }
     }

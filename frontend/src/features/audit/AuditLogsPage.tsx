@@ -16,7 +16,6 @@ import {
 import { ApiRequestError } from '../../api/client'
 import {
   getAuditLogs,
-  type AuditJsonObject,
   type AuditLogItem,
   type AuditLogPage,
 } from './api'
@@ -30,24 +29,48 @@ type AuditLogsState =
 
 type AppliedFilters = {
   resourceType: string
-  resourceId: string
 }
 
 type AuditEventProps = {
   item: AuditLogItem
   expanded: boolean
-  rawDataOpen: boolean
   onToggle: () => void
-  onToggleRawData: () => void
+}
+
+const resourceTypeLabels: Record<string, string> = {
+  agent_action: '智能助手操作',
+  authentication: '登录与认证',
+  data_source: '数据源',
+  extraction_revision: '岗位修订',
+  job: '岗位',
+  job_version: '岗位版本',
+  match: '匹配分析',
+  occupation_field: '岗位领域',
+  resume: '简历',
+  resume_skill: '简历技能',
+  review_status: '审核状态',
+  skill: '技能',
+}
+
+const outcomeLabels: Record<string, string> = {
+  approved: '已通过',
+  completed: '已完成',
+  created: '已创建',
+  failed: '失败',
+  failure: '失败',
+  published: '已发布',
+  rejected: '已驳回',
+  success: '成功',
+  succeeded: '成功',
 }
 
 function getAuditErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接审计服务，请确认后端服务已启动'
+    return '审计服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
@@ -75,16 +98,14 @@ function formatDateTime(value: string): string {
   }).format(date)
 }
 
-function formatRawJson(data: AuditJsonObject | null): string {
-  return data === null ? 'null' : JSON.stringify(data, null, 2) ?? 'null'
-}
-
 function getActorType(item: AuditLogItem): string {
-  return item.actor_type ?? '未知类型'
+  if (item.actor_type === 'system' || item.actor_type === 'service') return '系统'
+  return '用户'
 }
 
 function getActorId(item: AuditLogItem): string {
-  return item.actor_id ?? '未记录身份'
+  if (item.actor_id?.includes('@')) return item.actor_id
+  return getActorType(item)
 }
 
 function getPaginationLabel(data: AuditLogPage): string {
@@ -97,30 +118,10 @@ function getPaginationLabel(data: AuditLogPage): string {
   return `显示 ${start}-${end} 条 · 共 ${data.total} 条`
 }
 
-function AuditJsonPane({
-  label,
-  data,
-}: {
-  label: string
-  data: AuditJsonObject | null
-}) {
-  return (
-    <div className="audit-json-pane">
-      <div className="audit-json-pane__header">
-        <span>{label}</span>
-        <span className="audit-json-pane__type">JSON</span>
-      </div>
-      <pre>{formatRawJson(data)}</pre>
-    </div>
-  )
-}
-
 function AuditEvent({
   item,
   expanded,
-  rawDataOpen,
   onToggle,
-  onToggleRawData,
 }: AuditEventProps) {
   const summary = getAuditSummary(item)
 
@@ -143,22 +144,20 @@ function AuditEvent({
         <span className="audit-event__cell audit-event__actor">
           <span className="audit-event__mobile-label">操作者</span>
           <strong>{getActorId(item)}</strong>
-          <code>{getActorType(item)}</code>
+          {item.actor_id?.includes('@') && <span>{getActorType(item)}</span>}
         </span>
         <span className="audit-event__cell audit-event__action">
           <span className="audit-event__mobile-label">动作</span>
           <strong>{summary.label}</strong>
-          <code>{item.action}</code>
         </span>
         <span className="audit-event__cell audit-event__resource">
           <span className="audit-event__mobile-label">资源</span>
-          <strong>{item.resource_type}</strong>
-          <code title={item.resource_id}>{item.resource_id}</code>
+          <strong>{resourceTypeLabels[item.resource_type] ?? '系统资源'}</strong>
         </span>
         <span className={`audit-event__cell audit-event__outcome audit-event__outcome--${summary.tone}`}>
           <span className="audit-event__mobile-label">结果</span>
           <span className="audit-event__outcome-value">
-            {summary.outcome}
+            {outcomeLabels[summary.outcome.toLowerCase()] ?? summary.outcome}
             {summary.tone === 'success' && <Check size={15} aria-hidden="true" />}
           </span>
         </span>
@@ -178,45 +177,12 @@ function AuditEvent({
               <p>{summary.description}</p>
             </div>
 
-            <dl className="audit-event__facts">
+            {summary.reason && <dl className="audit-event__facts">
               <div>
                 <dt>变更原因</dt>
-                <dd>{summary.reason ?? '未提供'}</dd>
+                <dd>{summary.reason}</dd>
               </div>
-              <div>
-                <dt>请求编号</dt>
-                <dd>{item.request_id ?? '未记录'}</dd>
-              </div>
-              <div>
-                <dt>审计 ID</dt>
-                <dd>{item.audit_id}</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="audit-raw-data">
-            <div className="audit-raw-data__header">
-              <div>
-                <span className="audit-detail-label">原始变更数据</span>
-                <span className="audit-raw-data__helper">仅用于管理员排查</span>
-              </div>
-              <button
-                className="audit-raw-data__toggle"
-                type="button"
-                aria-expanded={rawDataOpen}
-                onClick={onToggleRawData}
-              >
-                {rawDataOpen ? '收起原始变更数据' : '查看原始变更数据'}
-                {rawDataOpen ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
-              </button>
-            </div>
-
-            {rawDataOpen && (
-              <div className="audit-json-grid">
-                <AuditJsonPane label="变更前" data={item.before_data} />
-                <AuditJsonPane label="变更后" data={item.after_data} />
-              </div>
-            )}
+            </dl>}
           </div>
         </div>
       )}
@@ -242,15 +208,12 @@ function AuditLogsSkeleton() {
 
 export function AuditLogsPage() {
   const [resourceTypeInput, setResourceTypeInput] = useState('')
-  const [resourceIdInput, setResourceIdInput] = useState('')
   const [filters, setFilters] = useState<AppliedFilters>({
     resourceType: '',
-    resourceId: '',
   })
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null)
-  const [rawDataOpen, setRawDataOpen] = useState(false)
   const [state, setState] = useState<AuditLogsState>({
     status: 'loading',
   })
@@ -261,7 +224,6 @@ export function AuditLogsPage() {
     void getAuditLogs({
       page,
       resourceType: filters.resourceType || undefined,
-      resourceId: filters.resourceId || undefined,
       signal: controller.signal,
     })
       .then((data) => {
@@ -283,7 +245,6 @@ export function AuditLogsPage() {
 
   function resetExpandedState() {
     setExpandedAuditId(null)
-    setRawDataOpen(false)
   }
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
@@ -291,11 +252,9 @@ export function AuditLogsPage() {
 
     const nextFilters = {
       resourceType: resourceTypeInput.trim(),
-      resourceId: resourceIdInput.trim(),
     }
     const filtersUnchanged =
-      nextFilters.resourceType === filters.resourceType &&
-      nextFilters.resourceId === filters.resourceId
+      nextFilters.resourceType === filters.resourceType
 
     resetExpandedState()
     setState({ status: 'loading' })
@@ -310,13 +269,12 @@ export function AuditLogsPage() {
 
   function clearFilters() {
     const filtersAlreadyClear =
-      filters.resourceType === '' && filters.resourceId === ''
+      filters.resourceType === ''
 
     setResourceTypeInput('')
-    setResourceIdInput('')
     resetExpandedState()
     setState({ status: 'loading' })
-    setFilters({ resourceType: '', resourceId: '' })
+    setFilters({ resourceType: '' })
 
     if (page !== 1) {
       setPage(1)
@@ -354,7 +312,7 @@ export function AuditLogsPage() {
       <div className="audit-page__inner">
         <header className="audit-page__header">
           <div>
-            <p className="audit-page__eyebrow">GOVERNANCE / TRACE</p>
+            <p className="audit-page__eyebrow">治理</p>
             <div className="audit-page__title-row">
               <h1 id="audit-logs-heading" className="audit-page__title">
                 <span className="audit-page__title-icon" aria-hidden="true">
@@ -374,20 +332,15 @@ export function AuditLogsPage() {
         <form className="audit-filter" onSubmit={applyFilters}>
           <label className="audit-field">
             <span>资源类型</span>
-            <input
+            <select
               value={resourceTypeInput}
-              placeholder="如 skill / extraction_revision"
               onChange={(event) => setResourceTypeInput(event.target.value)}
-            />
-          </label>
-
-          <label className="audit-field">
-            <span>资源 ID</span>
-            <input
-              value={resourceIdInput}
-              placeholder="输入完整资源 ID"
-              onChange={(event) => setResourceIdInput(event.target.value)}
-            />
+            >
+              <option value="">全部资源</option>
+              {Object.entries(resourceTypeLabels).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
           </label>
 
           <div className="audit-filter__actions">
@@ -431,7 +384,7 @@ export function AuditLogsPage() {
             <div className="audit-state audit-state--empty">
               <div>
                 <h3>没有找到审计记录</h3>
-                <p>尝试清除资源筛选，或输入完整资源 ID。</p>
+                <p>可清除筛选后重试。</p>
               </div>
               <button className="audit-button audit-button--quiet" type="button" onClick={clearFilters}>
                 清除筛选
@@ -454,13 +407,10 @@ export function AuditLogsPage() {
                   key={item.audit_id}
                   item={item}
                   expanded={expandedAuditId === item.audit_id}
-                  rawDataOpen={expandedAuditId === item.audit_id && rawDataOpen}
                   onToggle={() => {
                     const nextExpanded = expandedAuditId === item.audit_id ? null : item.audit_id
                     setExpandedAuditId(nextExpanded)
-                    setRawDataOpen(false)
                   }}
-                  onToggleRawData={() => setRawDataOpen((open) => !open)}
                 />
               ))}
             </div>

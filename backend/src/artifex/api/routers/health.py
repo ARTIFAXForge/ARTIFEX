@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from dishka.integrations.fastapi import DishkaRoute, FromDishka
+from dishka.integrations.fastapi import FromDishka
 from fastapi import APIRouter, Response, status
 
+from artifex.api.access import AccessControlledRoute, require_access
 from artifex.api.responses import api_success
 from artifex.api.schemas.health import (
     DependencyHealthResponse,
@@ -14,7 +15,7 @@ from artifex.core.health import HealthCheckService
 router = APIRouter(
     prefix="/health",
     tags=["health"],
-    route_class=DishkaRoute,
+    route_class=AccessControlledRoute,
 )
 
 
@@ -46,6 +47,7 @@ async def health_check() -> dict[str, object]:
         }
     },
 )
+@require_access(allow_development=True)
 async def dependency_health_check(
     response: Response,
     health_service: FromDishka[HealthCheckService],

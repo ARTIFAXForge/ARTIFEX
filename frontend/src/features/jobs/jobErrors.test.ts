@@ -20,11 +20,11 @@ describe('job request error mapping', () => {
   it('explains a job conflict without implying the update was applied', () => {
     assert.equal(
       getJobErrorMessage(new ApiRequestError(409, 'JOB_CONFLICT', '服务端原文')),
-      '岗位状态已发生变化，本次备注没有覆盖服务端内容。请刷新后重试。',
+      '岗位状态已发生变化，本次备注未保存。请刷新后重试。',
     )
     assert.equal(
       getJobErrorMessage(new ApiRequestError(400, 'BAD_REQUEST', '参数错误')),
-      '参数错误（BAD_REQUEST）',
+      '参数错误',
     )
   })
 })

@@ -1,4 +1,4 @@
-"""Produce evidence-grounded development advice and executable learning plans."""
+"""Produce one evidence-grounded, pain-point-first candidate growth plan."""
 
 from __future__ import annotations
 
@@ -67,9 +67,11 @@ class RecommendationDraftItem(_StrictPlanModel):
     reason: BoundedSummary
     current_state: BoundedSummary
     target_state: BoundedSummary
-    suggested_actions: list[BoundedText] = Field(min_length=1, max_length=4)
+    learning_topics: list[BoundedText] = Field(min_length=1, max_length=5)
+    practice_tasks: list[BoundedText] = Field(min_length=1, max_length=4)
+    deliverable: BoundedSummary
     success_criteria: list[BoundedText] = Field(min_length=1, max_length=3)
-    estimated_hours: int = Field(ge=1, le=240)
+    evidence_to_collect: list[BoundedText] = Field(min_length=1, max_length=3)
     requirement_ids: list[str] = Field(default_factory=list, max_length=3)
 
     @field_validator("skill_name")
@@ -113,69 +115,12 @@ class RecommendationDraft(_StrictPlanModel):
         return self
 
 
-class LearningPhaseDraft(_StrictPlanModel):
-    phase_type: LearningPhaseType
-    title: BoundedText
-    objective: BoundedSummary
-    target_skills: list[BoundedText] = Field(default_factory=list, max_length=4)
-    suggested_weeks: int = Field(ge=1, le=52)
-    learning_tasks: list[BoundedText] = Field(min_length=1, max_length=4)
-    practice_tasks: list[BoundedText] = Field(min_length=1, max_length=4)
-    deliverable: BoundedSummary
-    checkpoints: list[BoundedText] = Field(min_length=1, max_length=3)
-    evidence_to_collect: list[BoundedText] = Field(min_length=1, max_length=3)
-    resources: list[BoundedText] = Field(default_factory=list, max_length=3)
-    requirement_ids: list[str] = Field(default_factory=list, max_length=3)
-
-    @field_validator("target_skills")
-    @classmethod
-    def validate_target_skills(
-        cls, values: list[str], info: ValidationInfo
-    ) -> list[str]:
-        if not isinstance(info.context, Mapping):
-            return values
-        allowed = info.context.get("allowed_skills")
-        if isinstance(allowed, set) and not set(values) <= allowed:
-            raise ValueError("学习阶段不能虚构岗位未要求的目标技能")
-        return values
-
-    @field_validator("requirement_ids")
-    @classmethod
-    def validate_requirement_ids(
-        cls, values: list[str], info: ValidationInfo
-    ) -> list[str]:
-        if not isinstance(info.context, Mapping):
-            return values
-        allowed = info.context.get("requirement_ids")
-        if isinstance(allowed, set) and not set(values) <= allowed:
-            raise ValueError("学习阶段不能引用不存在的岗位要求")
-        return values
-
-
-class LearningPlanDraft(_StrictPlanModel):
-    summary: BoundedSummary
-    starting_point: BoundedSummary
-    target_outcome: BoundedSummary
-    strengths_to_leverage: list[BoundedText] = Field(default_factory=list, max_length=4)
-    risk_flags: list[BoundedText] = Field(default_factory=list, max_length=5)
-    phases: list[LearningPhaseDraft] = Field(min_length=1, max_length=5)
-
-
 class GeneratedRecommendation(_StrictPlanModel):
     draft: RecommendationDraft
     generator: Literal["structured_llm", "evidence_fallback"]
     model_name: str | None = None
     warning: str | None = None
     prompt_version: str = CAREER_GROWTH_PROMPT_VERSION
-
-
-class GeneratedLearningPlan(_StrictPlanModel):
-    draft: LearningPlanDraft
-    generator: Literal["structured_llm", "evidence_fallback"]
-    model_name: str | None = None
-    warning: str | None = None
-    prompt_version: str = CAREER_GROWTH_PROMPT_VERSION
-
 
 _GENERIC_COMPETENCIES = frozenset(
     {
@@ -291,10 +236,7 @@ def _technical_gaps(match: MatchDetailResult) -> list[MissingSkillDetail]:
 def _planning_context(
     match: MatchDetailResult,
     *,
-    task: Literal["recommendations", "learning_path"],
-    max_items: int | None = None,
-    time_budget_weeks: int | None = None,
-    weekly_hours: int | None = None,
+    max_items: int,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     profile = _job_profile(match)
     requirements = _job_requirements(match)
@@ -327,7 +269,7 @@ def _planning_context(
     )
     allowed_skills.difference_update(_GENERIC_COMPETENCIES)
     payload: dict[str, Any] = {
-        "task": task,
+        "task": "development_plan",
         "job": {
             "title": profile.get("job_title", "目标岗位"),
             "mission": str(profile.get("mission", ""))[:280],
@@ -381,15 +323,16 @@ def _planning_context(
             for requirement_id, requirement in requirements.items()
             if requirement_id in selected_requirements
         ][:16],
+        "max_items": min(max_items, 8),
+        "dimensions": [item.value for item in GrowthDimension],
+        "required_item_sections": [
+            "learning_topics",
+            "practice_tasks",
+            "deliverable",
+            "success_criteria",
+            "evidence_to_collect",
+        ],
     }
-    if task == "recommendations":
-        payload["max_items"] = min(max_items or 5, 8)
-        payload["dimensions"] = [item.value for item in GrowthDimension]
-    else:
-        payload["time_budget_weeks"] = time_budget_weeks
-        payload["weekly_hours"] = weekly_hours or 10
-        payload["max_phases"] = min(time_budget_weeks or 4, 4)
-        payload["phase_types"] = [item.value for item in LearningPhaseType]
 
     referenced_requirements = {
         item["id"] for item in payload["requirements"] if isinstance(item, Mapping)
@@ -397,7 +340,7 @@ def _planning_context(
     context = {
         "allowed_skills": allowed_skills,
         "requirement_ids": referenced_requirements,
-        "max_items": min(max_items or 5, 8),
+        "max_items": min(max_items, 8),
     }
     return payload, context
 
@@ -432,16 +375,20 @@ def _fallback_recommendation(
                 reason=gap.reason,
                 current_state=f"当前可复用的起点：{source}",
                 target_state=f"能够独立完成与岗位相关的{gap.skill_name}最小交付",
-                suggested_actions=[
-                    f"拆解岗位对{gap.skill_name}的具体输入、操作与验收要求",
-                    f"实现一个可运行的{gap.skill_name}最小练习并记录关键决策",
-                    "保留代码、运行截图、测试结果和已知限制",
+                learning_topics=[
+                    f"{gap.skill_name}在目标岗位中的输入、核心机制与输出",
+                    f"{gap.skill_name}常见失败模式、诊断信号与验证方法",
                 ],
+                practice_tasks=[
+                    f"实现一个覆盖正常流程与失败场景的{gap.skill_name}最小闭环",
+                    "记录关键配置、实现取舍、故障定位过程和测试结果",
+                ],
+                deliverable=f"可复现的{gap.skill_name}练习、说明文档和测试记录",
                 success_criteria=[
                     f"能够现场复现{gap.skill_name}练习并解释实现取舍",
                     "练习结果可以对应至少一项真实岗位要求",
                 ],
-                estimated_hours=12,
+                evidence_to_collect=["代码提交、运行结果、失败案例和修复记录"],
                 requirement_ids=_skill_requirement_ids(match, gap.skill_id),
             )
         )
@@ -463,16 +410,20 @@ def _fallback_recommendation(
                 reason=f"岗位要求“{statement}”，现有材料尚不能证明同环境交付",
                 current_state=strengths[0] if strengths else "目前缺少对应项目证据",
                 target_state=f"用一个可运行作品演示：{statement}",
-                suggested_actions=[
-                    "选取最接近的既有项目经历，列出已完成部分与目标环境差异",
-                    "针对缺失环节补做最小闭环，并记录设计、调试与测试过程",
-                    "把项目成果整理为可演示的仓库、说明文档和验收记录",
+                learning_topics=[
+                    f"“{statement}”涉及的模块边界、输入输出和验收口径",
+                    "现有项目与目标环境之间的接口、约束和失败模式差异",
                 ],
+                practice_tasks=[
+                    "选取最接近的既有项目，补齐目标职责缺失的关键环节",
+                    "执行端到端验证和异常场景测试，并记录设计与调试决策",
+                ],
+                deliverable="可运行的岗位职责最小作品、设计说明和验收记录",
                 success_criteria=[
                     "作品覆盖真实职责中的输入、处理与输出",
                     "可以区分已完成内容与仍待验证内容",
                 ],
-                estimated_hours=18,
+                evidence_to_collect=["项目仓库、测试结果、调试记录和边界说明"],
                 requirement_ids=[str(item["requirement_id"])]
                 if isinstance(item.get("requirement_id"), str)
                 else [],
@@ -504,16 +455,20 @@ def _fallback_recommendation(
                 reason=f"需要把已有经历放到“{scenario}”场景下重新验证",
                 current_state="已有经历可以提供部分技术基础，但目标业务约束尚未被证实",
                 target_state="能说明目标场景的关键输入、限制、风险与验收口径",
-                suggested_actions=[
-                    "整理岗位场景涉及的设备、数据流、性能约束和失败模式",
-                    "选择一个最小场景完成模拟、联调或故障复盘",
-                    "明确真实工作经验与自建练习之间的差异",
+                learning_topics=[
+                    f"“{scenario}”中的数据流、外部依赖、性能约束和失败模式",
+                    "该场景的观测指标、故障定位路径与验收边界",
                 ],
+                practice_tasks=[
+                    "构造一个覆盖关键约束的最小场景并完成联调",
+                    "注入至少一个失败条件，完成定位、修复和复盘",
+                ],
+                deliverable="场景化演示、故障复盘和验收边界说明",
                 success_criteria=[
                     "能够解释三个关键业务约束及其验证方式",
                     "不把练习描述成已经拥有真实行业经验",
                 ],
-                estimated_hours=10,
+                evidence_to_collect=["联调日志、故障复盘、测试结果和限制清单"],
                 requirement_ids=[str(scenario_assessment["requirement_id"])]
                 if isinstance(scenario_assessment, Mapping)
                 and isinstance(scenario_assessment.get("requirement_id"), str)
@@ -530,16 +485,20 @@ def _fallback_recommendation(
                 reason=risks[0],
                 current_state="当前材料没有完整说明责任范围、目标环境或验收结果",
                 target_state="让每项核心经历都有责任、动作、结果与限制说明",
-                suggested_actions=[
-                    "将项目经历改写为个人负责内容、实现过程、结果和限制四部分",
-                    "仅保留可以通过代码、测试记录或项目材料核对的事实",
-                    "对无法证明的生产规模、业务场景和技术经验明确标注待验证",
+                learning_topics=[
+                    "技术成果的证据链：个人责任、关键动作、验证结果与适用边界",
+                    "直接经验、可迁移经验和未验证能力的区分方法",
                 ],
+                practice_tasks=[
+                    "为核心经历补齐个人动作、实现取舍、结果和限制",
+                    "删除无法通过代码、测试记录或项目材料核对的表述",
+                ],
+                deliverable="与岗位要求逐项对应的项目证据清单",
                 success_criteria=[
                     "每条经历至少对应一个可核验证据",
                     "未证明事项没有被包装为已掌握能力",
                 ],
-                estimated_hours=4,
+                evidence_to_collect=["提交记录、测试报告、项目文档和责任边界说明"],
             )
         )
 
@@ -552,16 +511,20 @@ def _fallback_recommendation(
                 reason="需要把可迁移能力与仍未验证的目标技术分开说明",
                 current_state=interview_questions[0],
                 target_state="可以用真实项目回答追问，并主动说明未覆盖部分",
-                suggested_actions=[
-                    "为每个高优先级追问准备一个真实项目案例和可展示证据",
-                    "分别说明自己的具体动作、失败排查、实现取舍与验证方式",
-                    "对尚未接触的工具或行业协议直接说明补齐计划",
+                learning_topics=[
+                    "围绕真实项目解释问题、个人动作、实现取舍和验证结果",
+                    "回答中区分直接经验、迁移依据和仍待验证部分",
                 ],
+                practice_tasks=[
+                    "为高优先级追问准备一个真实案例和可展示证据",
+                    "进行一次带故障追问的作品演示并记录回答缺口",
+                ],
+                deliverable="岗位定向问答清单和可演示的项目证据包",
                 success_criteria=[
                     "回答能够追溯到真实项目动作",
                     "能清楚区分直接经验和可迁移经验",
                 ],
-                estimated_hours=3,
+                evidence_to_collect=["演示材料、问答复盘和对应项目证据"],
             )
         )
 
@@ -577,12 +540,17 @@ def _fallback_recommendation(
                 reason=gap.reason,
                 current_state="当前材料没有对应技术的可核验项目动作",
                 target_state=f"完成可以复现和解释的{gap.skill_name}练习",
-                suggested_actions=[
-                    f"围绕岗位场景实现一个{gap.skill_name}最小练习",
-                    "记录关键实现、测试结果与剩余风险",
+                learning_topics=[
+                    f"{gap.skill_name}在岗位场景中的核心机制、接口与边界",
+                    f"{gap.skill_name}的验证指标、故障现象与定位方法",
                 ],
+                practice_tasks=[
+                    f"围绕岗位场景实现一个{gap.skill_name}最小闭环",
+                    "覆盖正常流程和一个失败场景，并记录修复过程",
+                ],
+                deliverable=f"可复现的{gap.skill_name}实现与验证说明",
                 success_criteria=[f"能够演示{gap.skill_name}的真实操作和结果"],
-                estimated_hours=8,
+                evidence_to_collect=["实现代码、测试结果和故障定位记录"],
                 requirement_ids=_skill_requirement_ids(match, gap.skill_id),
             )
         )
@@ -599,113 +567,6 @@ def _fallback_recommendation(
         risk_flags=risks,
         interview_focus=interview_questions,
         items=selected,
-    )
-
-
-def _fallback_learning_plan(match: MatchDetailResult) -> LearningPlanDraft:
-    gaps = _technical_gaps(match)
-    strengths = _candidate_strengths(match)
-    profile = _job_profile(match)
-    role = str(profile.get("job_title", "目标岗位"))
-    if not gaps:
-        return LearningPlanDraft(
-            summary="用现有经历完成岗位对齐、成果整理和针对性验证。",
-            starting_point=strengths[0]
-            if strengths
-            else "当前匹配没有列出具体技术缺口。",
-            target_outcome="整理一份能够支撑岗位沟通的可核验证据与演示材料。",
-            strengths_to_leverage=strengths,
-            risk_flags=_risk_flags(match),
-            phases=[
-                LearningPhaseDraft(
-                    phase_type=LearningPhaseType.VALIDATION,
-                    title="巩固现有技能并验证岗位适配",
-                    objective="梳理现有项目成果并逐项对齐岗位要求。",
-                    target_skills=[],
-                    suggested_weeks=2,
-                    learning_tasks=["梳理目标岗位的核心职责、限制和验收方式"],
-                    practice_tasks=["整理一个可演示的既有项目并补充必要测试"],
-                    deliverable="岗位职责与项目证据对照说明",
-                    checkpoints=["每项核心经历能够解释个人责任与验证结果"],
-                    evidence_to_collect=["代码片段、测试记录和项目说明"],
-                    resources=["目标岗位职责与个人项目材料"],
-                )
-            ],
-        )
-
-    first_skills = [item.skill_name for item in gaps[:2]]
-    next_skills = [item.skill_name for item in gaps[2:4]] or first_skills[:1]
-    combined_skills = _unique(first_skills + next_skills, limit=4)
-    requirement_ids = _skill_requirement_ids(match, gaps[0].skill_id)
-    scenario = next(
-        (str(item) for item in profile.get("application_scenarios", []) if item),
-        str(profile.get("mission", "目标岗位的真实交付场景")),
-    )[:160]
-    phases = [
-        LearningPhaseDraft(
-            phase_type=LearningPhaseType.FOUNDATION,
-            title=f"建立{'、'.join(first_skills)}的岗位实操基础",
-            objective="明确最重要技术缺口对应的输入、关键概念和基本操作。",
-            target_skills=first_skills,
-            suggested_weeks=2,
-            learning_tasks=[f"整理{'、'.join(first_skills)}在目标岗位中的具体使用方式"],
-            practice_tasks=["搭建最小可运行环境并完成一个能够复现的基础练习"],
-            deliverable="可运行的基础练习、环境说明和自测记录",
-            checkpoints=["能够从空环境复现运行过程并解释关键配置"],
-            evidence_to_collect=["练习代码、运行截图和失败排查记录"],
-            resources=["目标技术的权威参考资料与设备或平台手册"],
-            requirement_ids=requirement_ids,
-        ),
-        LearningPhaseDraft(
-            phase_type=LearningPhaseType.PRACTICE,
-            title=f"把{'、'.join(next_skills)}落到真实练习",
-            objective="将基础练习扩展为可以验证职责要求的具体操作。",
-            target_skills=next_skills,
-            suggested_weeks=3,
-            learning_tasks=["拆解核心职责中的模块边界、接口和常见故障"],
-            practice_tasks=["完成模块实现、联调和至少一轮异常场景测试"],
-            deliverable="岗位相关功能模块及测试、调试记录",
-            checkpoints=["正常流程和至少一个失败场景均可复现"],
-            evidence_to_collect=["提交记录、联调日志和测试结果"],
-            resources=["岗位所涉接口规范、芯片资料或行业技术手册"],
-        ),
-        LearningPhaseDraft(
-            phase_type=LearningPhaseType.INTEGRATION,
-            title="完成与岗位场景对应的综合作品",
-            objective=f"围绕“{scenario}”完成一个诚实标注边界的最小交付。",
-            target_skills=combined_skills,
-            suggested_weeks=3,
-            learning_tasks=["梳理场景输入、处理流程、验收标准与剩余限制"],
-            practice_tasks=["串联核心模块完成端到端演示，并执行针对性测试"],
-            deliverable="完整演示作品、设计说明、测试报告和限制清单",
-            checkpoints=["作品可从输入运行到结果，并能解释核心技术取舍"],
-            evidence_to_collect=["演示录屏、项目仓库、测试报告和架构说明"],
-            resources=["目标岗位职责、真实场景约束与个人已有项目材料"],
-            requirement_ids=requirement_ids,
-        ),
-        LearningPhaseDraft(
-            phase_type=LearningPhaseType.PRESENTATION,
-            title="整理证据并准备岗位定向面试",
-            objective="将新增实践与原有经历分别说明，不夸大行业或生产经验。",
-            target_skills=first_skills[:1],
-            suggested_weeks=1,
-            learning_tasks=["按岗位职责整理个人负责内容、项目动作和未验证部分"],
-            practice_tasks=["针对真实面试追问进行一次作品演示和故障复盘"],
-            deliverable="岗位定制项目说明、作品演示和面试问答清单",
-            checkpoints=["每个能力判断都有项目事实或明确的待验证说明"],
-            evidence_to_collect=["项目说明、演示材料与面试复盘笔记"],
-            resources=["当前匹配报告中的职责证据、风险和面试追问"],
-        ),
-    ]
-    return LearningPlanDraft(
-        summary=f"围绕{role}按基础、实操、岗位作品和证据表达逐步推进。",
-        starting_point=strengths[0]
-        if strengths
-        else "现有材料提供有限相关经历，需要从可验证练习开始。",
-        target_outcome=f"完成一份对齐{role}核心职责的可运行作品与证据包。",
-        strengths_to_leverage=strengths,
-        risk_flags=_risk_flags(match),
-        phases=phases,
     )
 
 
@@ -736,7 +597,7 @@ class CareerGrowthPlanningEngine:
             self._retries = min(profile.max_retries, 1)
             self._timeout_seconds = profile.timeout_seconds * max(self._retries + 1, 1)
 
-    async def create_recommendation(
+    async def create_development_plan(
         self, match: MatchDetailResult, *, max_items: int
     ) -> GeneratedRecommendation:
         fallback = _fallback_recommendation(match, max_items)
@@ -745,9 +606,7 @@ class CareerGrowthPlanningEngine:
                 draft=fallback, generator="evidence_fallback"
             )
 
-        payload, validation = _planning_context(
-            match, task="recommendations", max_items=max_items
-        )
+        payload, validation = _planning_context(match, max_items=max_items)
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 result = await self._runtime.run(
@@ -762,7 +621,7 @@ class CareerGrowthPlanningEngine:
                 result.output.model_dump(mode="json"), context=validation
             )
             logger.info(
-                "Generated evidence-grounded recommendations: match={} model={} items={}",
+                "Generated evidence-grounded development plan: match={} model={} items={}",
                 match.match_id,
                 result.model_name,
                 len(draft.items),
@@ -774,78 +633,22 @@ class CareerGrowthPlanningEngine:
             )
         except Exception as error:
             logger.warning(
-                "Career recommendation model unavailable: match={} error_type={}",
+                "Career development-plan model unavailable: match={} error_type={}",
                 match.match_id,
                 type(error).__name__,
             )
             return GeneratedRecommendation(
                 draft=fallback,
                 generator="evidence_fallback",
-                warning="模型暂时不可用，已根据现有岗位和经历证据生成保守建议。",
-            )
-
-    async def create_learning_plan(
-        self,
-        match: MatchDetailResult,
-        *,
-        time_budget_weeks: int | None,
-        weekly_hours: int,
-    ) -> GeneratedLearningPlan:
-        fallback = _fallback_learning_plan(match)
-        if self._runtime is None or not match.evidence_report:
-            return GeneratedLearningPlan(draft=fallback, generator="evidence_fallback")
-
-        payload, validation = _planning_context(
-            match,
-            task="learning_path",
-            time_budget_weeks=time_budget_weeks,
-            weekly_hours=weekly_hours,
-        )
-        try:
-            async with asyncio.timeout(self._timeout_seconds):
-                result = await self._runtime.run(
-                    output_type=LearningPlanDraft,
-                    instructions=CAREER_GROWTH_INSTRUCTIONS,
-                    prompt=render_career_growth_prompt(payload),
-                    validation_context=validation,
-                    retries=self._retries,
-                    model_settings=self._model_settings,
-                )
-            draft = LearningPlanDraft.model_validate(
-                result.output.model_dump(mode="json"), context=validation
-            )
-            logger.info(
-                "Generated evidence-grounded learning path: match={} model={} phases={}",
-                match.match_id,
-                result.model_name,
-                len(draft.phases),
-            )
-            return GeneratedLearningPlan(
-                draft=draft,
-                generator="structured_llm",
-                model_name=result.model_name,
-            )
-        except Exception as error:
-            logger.warning(
-                "Career learning-plan model unavailable: match={} error_type={}",
-                match.match_id,
-                type(error).__name__,
-            )
-            return GeneratedLearningPlan(
-                draft=fallback,
-                generator="evidence_fallback",
-                warning="模型暂时不可用，已根据现有岗位和经历证据生成保守学习规划。",
+                warning="模型暂时不可用，已根据现有岗位和经历证据生成保守成长方案。",
             )
 
 
 __all__ = [
     "CareerGrowthPlanningEngine",
-    "GeneratedLearningPlan",
     "GeneratedRecommendation",
     "GrowthDimension",
-    "LearningPhaseDraft",
     "LearningPhaseType",
-    "LearningPlanDraft",
     "RecommendationDraft",
     "RecommendationDraftItem",
 ]

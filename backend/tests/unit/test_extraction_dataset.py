@@ -184,6 +184,7 @@ class FakeExtractor:
     model_name = "test-model"
     runtime_provider = "test"
     endpoint_hostname = "test.local"
+    route_config_version = "test-route/1.0"
     output_strategy = "prompted_json"
     runtime_version = "test-runtime/1.0"
     graph_version = "test-graph/1.0"
@@ -278,6 +279,7 @@ def test_builder_uses_full_runtime_identity_for_history_lookup(tmp_path: Path) -
             model_name=extractor.model_name,
             runtime_provider=extractor.runtime_provider,
             endpoint_hostname=extractor.endpoint_hostname,
+            route_config_version=extractor.route_config_version,
             output_strategy=extractor.output_strategy,
             runtime_version=extractor.runtime_version,
             graph_version=extractor.graph_version,

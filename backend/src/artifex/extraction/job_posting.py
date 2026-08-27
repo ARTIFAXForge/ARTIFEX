@@ -33,6 +33,18 @@ from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
     render_job_posting_extraction_prompt,
 )
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_IDENTIFIER_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
+    MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
+    MAX_EXTRACTION_TITLE_CHARS,
+    MAX_EXTRACTION_WARNING_CHARS,
+    MAX_EXTRACTION_WARNINGS,
+)
 from artifex.models.enums import (
     JobLevel,
     RequirementType,
@@ -82,16 +94,12 @@ _TRAIT_QUALITY_TERMS = tuple(
         reverse=True,
     )
 )
-_TRAIT_QUALITY_PATTERN = "|".join(
-    re.escape(term) for term in _TRAIT_QUALITY_TERMS
-)
+_TRAIT_QUALITY_PATTERN = "|".join(re.escape(term) for term in _TRAIT_QUALITY_TERMS)
 _QUALIFIED_TRAIT_PREFIX = re.compile(
     rf"^(?:(?:具备|具有|拥有))?(?:{_TRAIT_QUALITY_PATTERN})的?(?P<base>.+)$"
 )
 _TRAIT_WRAPPER_PREFIX = re.compile(r"^(?:具备|具有|拥有)(?P<base>.+)$")
-_QUALIFIED_TRAIT_SUFFIX = re.compile(
-    rf"^(?P<base>.+?)(?:{_TRAIT_QUALITY_PATTERN})$"
-)
+_QUALIFIED_TRAIT_SUFFIX = re.compile(rf"^(?P<base>.+?)(?:{_TRAIT_QUALITY_PATTERN})$")
 _CANONICAL_SOFT_SKILL_NAMES = {
     "上进心": "进取心",
     "有上进心": "进取心",
@@ -104,7 +112,10 @@ _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 Confidence = Annotated[float, Field(ge=0, le=1)]
 EvidenceSegmentId = Annotated[
     str,
-    StringConstraints(pattern=r"^seg_[A-Za-z0-9_-]+$"),
+    StringConstraints(
+        pattern=r"^seg_[A-Za-z0-9_-]+$",
+        max_length=MAX_EXTRACTION_IDENTIFIER_CHARS,
+    ),
 ]
 FieldCode = Annotated[
     str,
@@ -117,9 +128,15 @@ class _StrictModel(BaseModel):
 
 
 class SupportedText(_StrictModel):
-    text: Annotated[str, StringConstraints(min_length=1)]
+    text: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_EXTRACTION_TEXT_CHARS),
+    ]
     confidence: Confidence
-    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
 
     @field_validator("evidence_segment_ids")
     @classmethod
@@ -130,12 +147,18 @@ class SupportedText(_StrictModel):
 
 
 class ExtractedSkill(_StrictModel):
-    name: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    name: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_EXTRACTION_SKILL_NAME_CHARS),
+    ]
     category: SkillCategory
     requirement_type: RequirementType
     weight: Confidence
     confidence: Confidence
-    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
 
     @field_validator("evidence_segment_ids")
     @classmethod
@@ -238,23 +261,53 @@ def _canonicalize_extracted_skills(
 
 class JobExtractionResult(_StrictModel):
     schema_version: Literal["1.3.0"]
-    normalized_title: Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    normalized_title: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=MAX_EXTRACTION_TITLE_CHARS),
+    ]
     normalized_title_confidence: Confidence
     normalized_title_evidence_segment_ids: Annotated[
-        list[EvidenceSegmentId], Field(min_length=1)
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
     ]
     field: FieldCode
     field_confidence: Confidence
-    field_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    field_evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
     level: JobLevel
     level_confidence: Confidence
-    level_evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    level_evidence_segment_ids: Annotated[
+        list[EvidenceSegmentId],
+        Field(min_length=1, max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES),
+    ]
     definition: SupportedText
-    responsibilities: Annotated[list[SupportedText], Field(min_length=1)]
-    skills: Annotated[list[ExtractedSkill], Field(min_length=1)]
-    application_scenarios: list[SupportedText]
+    responsibilities: Annotated[
+        list[SupportedText],
+        Field(min_length=1, max_length=MAX_EXTRACTION_RESPONSIBILITIES),
+    ]
+    skills: Annotated[
+        list[ExtractedSkill],
+        Field(min_length=1, max_length=MAX_EXTRACTION_SKILLS),
+    ]
+    application_scenarios: Annotated[
+        list[SupportedText],
+        Field(max_length=MAX_EXTRACTION_SCENARIOS),
+    ]
     overall_confidence: Confidence
-    warnings: list[Annotated[str, StringConstraints(min_length=1)]]
+    warnings: Annotated[
+        list[
+            Annotated[
+                str,
+                StringConstraints(
+                    min_length=1,
+                    max_length=MAX_EXTRACTION_WARNING_CHARS,
+                ),
+            ]
+        ],
+        Field(max_length=MAX_EXTRACTION_WARNINGS),
+    ]
 
     @field_validator(
         "normalized_title_evidence_segment_ids",
@@ -360,6 +413,7 @@ class JobPostingExtractor:
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname
+        self.route_config_version = runtime.route_config_version
         self.output_strategy = runtime.output_strategy
         self.runtime_version = RUNTIME_VERSION
         self.graph_version = GRAPH_VERSION
@@ -485,6 +539,7 @@ def build_extraction_fingerprint(
     schema_version: str,
     normalizer_version: str,
     extractor_version: str,
+    route_config_version: str | None = None,
 ) -> str:
     """Build the stable cache key shared by production and dataset extraction."""
     value = "\x1f".join(
@@ -493,6 +548,7 @@ def build_extraction_fingerprint(
             model_name,
             runtime_provider,
             endpoint_hostname,
+            route_config_version or "",
             output_strategy,
             runtime_version,
             graph_version,

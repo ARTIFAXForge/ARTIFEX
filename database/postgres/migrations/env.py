@@ -24,6 +24,38 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
+_LEGACY_UNMAPPED_TABLES = frozenset(
+    {
+        "knowledge_documents",
+        "knowledge_entities",
+        "knowledge_entity_evidence",
+        "knowledge_extraction_cache",
+        "knowledge_ingestion_jobs",
+        "knowledge_relations",
+        "knowledge_versions",
+    }
+)
+
+
+def include_object(
+    object_: object,
+    name: str | None,
+    type_: str,
+    reflected: bool,
+    compare_to: object | None,
+) -> bool:
+    """Retain the read-only legacy knowledge store outside ORM ownership."""
+
+    del compare_to
+    table = getattr(object_, "table", None)
+    table_name = getattr(table, "name", None)
+    return not (
+        reflected
+        and (
+            (type_ == "table" and name in _LEGACY_UNMAPPED_TABLES)
+            or table_name in _LEGACY_UNMAPPED_TABLES
+        )
+    )
 
 
 def database_url() -> str:
@@ -39,6 +71,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -50,6 +83,7 @@ def do_run_migrations(connection: object) -> None:
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
+        include_object=include_object,
     )
 
     with context.begin_transaction():

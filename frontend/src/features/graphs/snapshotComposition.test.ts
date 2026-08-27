@@ -118,7 +118,7 @@ describe('snapshot composition', () => {
       2,
     )
     assert.equal(
-      composition.relationTypes.items.find((item) => item.label === 'CUSTOM_RELATION')?.count,
+      composition.relationTypes.items.find((item) => item.label === '其他关系')?.count,
       1,
     )
     assert.equal(

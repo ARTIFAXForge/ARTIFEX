@@ -176,7 +176,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'matching',
         label: '人岗匹配',
-        description: '诊断岗位适配度、能力差距与学习路径',
+        description: '诊断岗位适配度、能力差距与成长方案',
         icon: 'matching',
         status: 'available',
         section: 'matching',
@@ -225,7 +225,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'audit',
         label: '审计记录',
-        description: '按资源追踪变更前后数据与请求编号',
+        description: '按资源追踪关键变更',
         icon: 'history',
         status: 'available',
         section: 'audit',

@@ -1359,6 +1359,21 @@ uv run python tools/evaluate_source_discovery_live.py \
 ImportWorker 完成首次导入，或进入不可重试的失败终态。`new_jobs_created` 只统计
 真实落库并建立 `job_source_binding` 的岗位，不把 queued 当作完成。
 
+调度器除日常增量扫描外，默认每 24 小时为每个启用来源安排一次完整扫描，周期由
+`ARTIFEX_SOURCE_DISCOVERY_FULL_SCAN_INTERVAL_SECONDS` 调整。只有自然扫描到底且没有
+重复页、无效条目或提前停止的 endpoint，才允许把本轮缺失的自动导入岗位追加为
+`inactive`。旧数据可先 dry-run 再补登记状态观察方式；该工具不会伪造岗位状态：
+
+```bash
+uv run python tools/reconcile_job_status_refresh_states.py
+uv run python tools/reconcile_job_status_refresh_states.py --apply
+```
+
+人工导入的详情页分类优先使用已匹配目标身份的 JSON-LD `JobPosting`。每次成功探测会
+记录正文指纹；同请求 URL、同最终 URL、同分类策略且正文指纹不变时，Worker 追加一条
+`PAGE_CONTENT_UNCHANGED` 继承观测并跳过 LLM。页面变化、规则升级、关闭确认进行中或
+上次 LLM 暂时不可用时仍会重新分类。
+
 浏览器动态列表页、详情页和定位验证走 `WebSearchService.crawl_page()` 包装的
 Crawl4AI；已验证公开 GET/POST 列表接口、robots.txt 读取及既有状态刷新使用安全 HTTP
 fetcher。两条路径都执行

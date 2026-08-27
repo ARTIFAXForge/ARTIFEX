@@ -688,7 +688,8 @@ paths:
       tags: [health]
       summary: 查询依赖服务健康状态
       operationId: getDependencyHealth
-      security: []
+      security:
+        - SessionCookie: []
       responses:
         "200":
           description: 依赖状态
@@ -699,6 +700,10 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/dependency-health.json
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           description: 至少一个依赖不可用
           content:
@@ -3939,7 +3944,10 @@ paths:
   /recommendations:
     post:
       tags: [recommendations]
-      summary: 生成改进建议
+      summary: 生成痛点驱动的成长方案
+      description: >-
+        将改进建议与学习内容合并为一个按痛点优先级排序的结果；每项直接给出应学内容、
+        岗位化实践、交付物、验收标准和应留存证据，不接收或返回学习时间安排。
       operationId: createRecommendation
       requestBody:
         required: true
@@ -3949,7 +3957,7 @@ paths:
               $ref: "#/components/schemas/CreateRecommendationRequest"
       responses:
         "201":
-          description: 改进建议
+          description: 合并后的成长方案
           content:
             application/json:
               schema:
@@ -4020,7 +4028,8 @@ paths:
   /learning-paths:
     post:
       tags: [recommendations]
-      summary: 生成学习路径
+      summary: 兼容生成无时间安排的成长步骤
+      deprecated: true
       operationId: createLearningPath
       requestBody:
         required: true
@@ -4053,6 +4062,7 @@ paths:
     get:
       tags: [recommendations]
       summary: 查询学习路径详情
+      deprecated: true
       operationId: getLearningPath
       parameters:
         - $ref: "#/components/parameters/LearningPathId"
@@ -4079,6 +4089,7 @@ paths:
     get:
       tags: [recommendations]
       summary: 查询匹配记录最近一次生成的学习路径
+      deprecated: true
       operationId: getLatestMatchLearningPath
       parameters:
         - $ref: "#/components/parameters/MatchId"
@@ -6735,6 +6746,7 @@ components:
     TimeWindow:
       type: object
       required: [start, end]
+      description: 闭区间，end 不得早于 start，单个窗口最多 366 天
       properties:
         start:
           type: string
@@ -8704,10 +8716,13 @@ components:
       properties:
         external_id:
           type: string
+          minLength: 1
+          maxLength: 300
           description: 来源系统的去重身份，不是 ARTIFEX 岗位编号
         raw_jd:
           type: string
           minLength: 1
+          maxLength: 100000
           description: 完整 JD 原文；岗位结构化字段由后端抽取
         company:
           type: string
@@ -8728,9 +8743,12 @@ components:
       properties:
         source_id:
           type: string
+          minLength: 1
+          maxLength: 200
         items:
           type: array
           minItems: 1
+          maxItems: 20
           items:
             $ref: "#/components/schemas/RawJobPostingInput"
 
@@ -8807,7 +8825,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores, generated_quality]
+          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, sources, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores, generated_quality]
           properties:
             job_version_id:
               type: string
@@ -8826,6 +8844,11 @@ components:
               type: array
               items:
                 type: string
+            sources:
+              type: array
+              description: 当前岗位版本关联的数据来源
+              items:
+                $ref: "#/components/schemas/JobSource"
             required_skills:
               type: array
               items:
@@ -8854,6 +8877,20 @@ components:
               anyOf:
                 - $ref: "#/components/schemas/GeneratedJobQualityScores"
                 - type: "null"
+
+    JobSource:
+      type: object
+      additionalProperties: false
+      required: [source_id, source_name, source_type]
+      properties:
+        source_id:
+          type: string
+          minLength: 1
+        source_name:
+          type: string
+          minLength: 1
+        source_type:
+          $ref: "#/components/schemas/SourceType"
 
     JobSkillInput:
       type: object
@@ -8984,6 +9021,7 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 200
         required:
           type: boolean
         weight:
@@ -9021,6 +9059,7 @@ components:
         title:
           type: string
           minLength: 1
+          maxLength: 300
         field:
           $ref: "#/components/schemas/Field"
         level:
@@ -9406,6 +9445,7 @@ components:
     AnalyzeEvolutionRequest:
       type: object
       additionalProperties: false
+      description: 两个窗口不得重叠，且从基准开始到当前结束最多 1096 天
       required: [baseline_window, current_window, source_ids]
       properties:
         baseline_window:
@@ -11775,7 +11815,7 @@ components:
     RecommendationItem:
       type: object
       additionalProperties: false
-      required: [item_id, skill_id, title, priority, reason, evidence_ids, suggested_actions]
+      required: [item_id, skill_id, title, priority, reason, evidence_ids]
       properties:
         item_id:
           type: string
@@ -11791,10 +11831,19 @@ components:
           type: array
           items:
             type: string
-        suggested_actions:
+        learning_topics:
           type: array
           items:
             type: string
+          description: 直接点明需要掌握的概念、机制、接口、协议、诊断方法或质量指标。
+        practice_tasks:
+          type: array
+          items:
+            type: string
+          description: 与真实岗位职责对应的实现、调试和验证任务。
+        deliverable:
+          type: string
+          description: 可检查的代码、配置、测试、设计说明、故障复盘或演示成果。
         dimension:
           $ref: "#/components/schemas/GrowthDimension"
         current_state:
@@ -11805,10 +11854,10 @@ components:
           type: array
           items:
             type: string
-        estimated_hours:
-          type: [integer, "null"]
-          minimum: 1
-          maximum: 240
+        evidence_to_collect:
+          type: array
+          items:
+            type: string
         related_requirement_ids:
           type: array
           items:
@@ -11865,7 +11914,7 @@ components:
     LearningPathStep:
       type: object
       additionalProperties: false
-      required: [order, title, target_skills, estimated_weeks, weekly_hours, deliverable, resources]
+      required: [order, title, target_skills, deliverable, resources]
       properties:
         order:
           type: integer
@@ -11876,13 +11925,6 @@ components:
           type: array
           items:
             type: string
-        estimated_weeks:
-          type: integer
-          minimum: 1
-        weekly_hours:
-          type: integer
-          minimum: 1
-          maximum: 60
         deliverable:
           type: string
         resources:
@@ -11913,39 +11955,17 @@ components:
           type: array
           items:
             type: string
-        start_week:
-          type: integer
-          minimum: 1
-        end_week:
-          type: integer
-          minimum: 1
 
     LearningPath:
       type: object
       additionalProperties: false
-      required: [learning_path_id, match_id, target_job_id, requested_time_budget_weeks, weekly_hours, total_weeks, total_hours, expected_duration, steps, created_at]
+      required: [learning_path_id, match_id, target_job_id, steps, created_at]
       properties:
         learning_path_id:
           type: string
         match_id:
           type: string
         target_job_id:
-          type: string
-        requested_time_budget_weeks:
-          type: [integer, "null"]
-          minimum: 1
-          maximum: 52
-        weekly_hours:
-          type: integer
-          minimum: 1
-          maximum: 60
-        total_weeks:
-          type: integer
-          minimum: 1
-        total_hours:
-          type: integer
-          minimum: 0
-        expected_duration:
           type: string
         steps:
           type: array
@@ -12086,14 +12106,6 @@ components:
         target_job_id:
           type: [string, "null"]
           minLength: 1
-        time_budget_weeks:
-          type: [integer, "null"]
-          minimum: 1
-          maximum: 52
-        weekly_hours:
-          type: [integer, "null"]
-          minimum: 1
-          maximum: 60
 
     CreateLearningPathProgressEventRequest:
       type: object

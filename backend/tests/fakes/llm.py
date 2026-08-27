@@ -24,6 +24,7 @@ class FakeStructuredLLMRuntime:
     provider = "test"
     endpoint_hostname = "test.local"
     output_strategy = "prompted_json"
+    route_config_version = "test-route/1.0"
 
     def __init__(
         self,

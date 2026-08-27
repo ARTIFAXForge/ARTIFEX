@@ -6,7 +6,6 @@ import {
   archiveResume,
   createMatch,
   getMatches,
-  getMatchLearningPath,
   getMatchRecommendation,
   getPublishedJobs,
   getResumes,
@@ -216,24 +215,18 @@ describe('candidate workflow API', () => {
     ])
   })
 
-  it('restores the latest development artifacts from workspace-scoped match routes', async () => {
+  it('restores the latest growth plan from the workspace-scoped match route', async () => {
     const requests: string[] = []
     globalThis.fetch = (async (input) => {
       const url = String(input)
       requests.push(url)
-      return responseEnvelope(
-        url.endsWith('/recommendation')
-          ? { recommendation_id: 'rec_latest', match_id: 'match/01' }
-          : { learning_path_id: 'path_latest', match_id: 'match/01' },
-      )
+      return responseEnvelope({ recommendation_id: 'rec_latest', match_id: 'match/01' })
     }) as typeof fetch
 
     await getMatchRecommendation('match/01')
-    await getMatchLearningPath('match/01')
 
     assert.deepEqual(requests, [
       '/api/v1/matches/match%2F01/recommendation',
-      '/api/v1/matches/match%2F01/learning-path',
     ])
   })
 })

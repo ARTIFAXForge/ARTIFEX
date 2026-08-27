@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, true, update
+from sqlalchemy import String, and_, column, func, or_, select, true, update, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.evaluation.job_comprehensive_quality import (
@@ -36,6 +36,7 @@ _TERMINAL_TASK_STATUSES = {
     TaskStatus.FAILED.value,
     TaskStatus.CANCELLED.value,
 }
+_CONTENT_HASH_LOCK_BATCH_SIZE = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,10 +155,31 @@ class ImportTaskRepository:
         return set(result.all())
 
     async def lock_content_hashes(self, content_hashes: list[str]) -> None:
-        for content_hash in sorted(set(content_hashes)):
-            lock_name = f"artifex:cleaned-content:{content_hash}"
+        lock_names = tuple(
+            f"artifex:cleaned-content:{content_hash}"
+            for content_hash in sorted(set(content_hashes))
+        )
+        for offset in range(0, len(lock_names), _CONTENT_HASH_LOCK_BATCH_SIZE):
+            lock_rows = values(
+                column("lock_name", String),
+                name="content_hash_locks",
+            ).data(
+                (lock_name,)
+                for lock_name in lock_names[
+                    offset : offset + _CONTENT_HASH_LOCK_BATCH_SIZE
+                ]
+            )
+            ordered_locks = (
+                select(lock_rows.c.lock_name)
+                .order_by(lock_rows.c.lock_name)
+                .subquery()
+            )
             await self._session.execute(
-                select(func.pg_advisory_xact_lock(func.hashtextextended(lock_name, 0)))
+                select(
+                    func.pg_advisory_xact_lock(
+                        func.hashtextextended(ordered_locks.c.lock_name, 0)
+                    )
+                ).select_from(ordered_locks)
             )
 
     async def canonical_raw_posting_ids_by_content_hashes(
@@ -341,8 +363,7 @@ class ImportTaskRepository:
                 JobStatusObservation.confidence,
             )
             .where(
-                JobStatusObservation.raw_posting_id
-                == RawJobPosting.raw_posting_id,
+                JobStatusObservation.raw_posting_id == RawJobPosting.raw_posting_id,
                 JobStatusObservation.workspace_id == RawJobPosting.workspace_id,
                 JobStatusObservation.observed_at <= query_as_of,
             )
@@ -609,6 +630,9 @@ class ImportTaskRepository:
             .with_for_update()
         )
         items = list(result.all())
+        raw_posting_ids = {
+            item.raw_posting_id for item in items if item.raw_posting_id is not None
+        }
         for item in items:
             item.status = ImportItemStatus.ACCEPTED.value
             item.error_code = None
@@ -617,13 +641,12 @@ class ImportTaskRepository:
             item.locked_until = None
             item.finished_at = None
             item.updated_at = now
-            if item.raw_posting_id is not None:
-                raw_posting = await self._session.get(
-                    RawJobPosting,
-                    item.raw_posting_id,
-                )
-                if raw_posting is not None:
-                    raw_posting.processing_status = TaskStatus.PENDING.value
+        if raw_posting_ids:
+            await self._session.execute(
+                update(RawJobPosting)
+                .where(RawJobPosting.raw_posting_id.in_(raw_posting_ids))
+                .values(processing_status=TaskStatus.PENDING.value)
+            )
         return len(items)
 
     async def claim_item(
@@ -1009,8 +1032,7 @@ class ImportTaskRepository:
             .group_by(ImportTaskItem.task_id)
         )
         return {
-            str(task_id): int(pending_count)
-            for task_id, pending_count in rows.all()
+            str(task_id): int(pending_count) for task_id, pending_count in rows.all()
         }
 
 

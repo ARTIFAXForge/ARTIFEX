@@ -232,8 +232,6 @@ class LearningPathSummaryStep(StrictContract):
     step_order: int = Field(ge=1)
     title: BoundedLabel
     target_skills: tuple[BoundedLabel, ...] = Field(max_length=8)
-    estimated_weeks: int = Field(ge=1)
-    weekly_hours: int = Field(ge=1)
     status: LearningPathStepStatus
 
 
@@ -241,8 +239,6 @@ class GetLearningPathToolOutput(StrictContract):
     found: bool
     learning_path_id: BoundedIdentifier | None = None
     match_id: BoundedIdentifier | None = None
-    total_weeks: int | None = Field(default=None, ge=1)
-    weekly_hours: int | None = Field(default=None, ge=1)
     steps: tuple[LearningPathSummaryStep, ...] = Field(default=(), max_length=15)
     total_steps: int = Field(default=0, ge=0)
     steps_truncated: bool = False
@@ -291,8 +287,6 @@ class LearningPathGetHandler(
                     for skill in (step.target_skills or ())[:8]
                     if str(skill).strip()
                 ),
-                estimated_weeks=step.estimated_weeks,
-                weekly_hours=step.weekly_hours,
                 status=statuses.get(
                     step.step_order,
                     LearningPathStepStatus.NOT_STARTED,
@@ -304,8 +298,6 @@ class LearningPathGetHandler(
             found=True,
             learning_path_id=path.learning_path_id,
             match_id=path.match_id,
-            total_weeks=path.total_weeks,
-            weekly_hours=path.weekly_hours,
             steps=steps,
             total_steps=len(path.steps),
             steps_truncated=len(path.steps) > len(steps),
@@ -415,7 +407,7 @@ RECOMMENDATION_GET_TOOL = build_read_tool(
 LEARNING_PATH_GET_TOOL = build_read_tool(
     name="learning_paths.get",
     description=(
-        "只读查看已有学习路径、目标技能、每周投入和真实步骤完成状态。"
+        "只读查看已有成长步骤、目标技能和真实步骤完成状态。"
         "通过真实 learning_path_id 或 matching.search 返回的 match_id 查询；"
         "不会生成路径、修改进度或返回候选人私密笔记。"
     ),

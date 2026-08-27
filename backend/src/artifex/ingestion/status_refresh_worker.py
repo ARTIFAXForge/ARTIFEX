@@ -13,7 +13,7 @@ import os
 import re
 import socket
 from time import perf_counter
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -26,6 +26,7 @@ from artifex.ingestion.job_status import (
     JobStatusClassification,
     JobStatusClassifier,
     JobStatusPostingContext,
+    ObservedJobStatus,
     PermanentStatusFetchError,
     RetryableStatusFetchError,
     StatusRefreshPolicy,
@@ -69,6 +70,8 @@ _WHITESPACE_RE = re.compile(r"\s+")
 _MAX_EVIDENCE_EXCERPT_CHARS = 500
 _MAX_EVIDENCE_PAYLOAD_BYTES = 8192
 _RETRYABLE_HTTP_STATUSES = frozenset({401, 403, 407, 408, 425, 429})
+_INHERITABLE_STATUSES = frozenset({"active", "inactive", "closed", "unknown"})
+_NON_CACHEABLE_REASON_CODES = frozenset({"LLM_STATUS_UNAVAILABLE"})
 
 
 class StatusRefreshWorker:
@@ -193,16 +196,62 @@ class StatusRefreshWorker:
                 total_timeout_seconds=self._fetch_total_timeout,
             )
         )
-        classification = await self._classify(
-            classifier=self._classifier,
-            claim=claim,
-            fetched=fetched,
-        )
+        classification = self._inherit_unchanged_page(claim, fetched)
+        if classification is None:
+            classification = await self._classify(
+                classifier=self._classifier,
+                claim=claim,
+                fetched=fetched,
+            )
+        if (
+            classification.machine_reason_code == "SOURCE_NOT_MODIFIED"
+            and claim.previous_observation_id is not None
+        ):
+            classification = replace(
+                classification,
+                matched_posting_identity=(
+                    claim.previous_matched_posting_identity
+                    or classification.matched_posting_identity
+                ),
+                confidence=claim.previous_confidence,
+                inherited_from_observation_id=claim.previous_observation_id,
+                inherited_machine_reason_code=claim.previous_machine_reason_code,
+            )
         await self._persist_success(
             claim,
             fetched,
             classification,
             latency_ms=_elapsed_ms(started_at),
+        )
+
+    def _inherit_unchanged_page(
+        self,
+        claim: StatusRefreshClaim,
+        fetched: WebFetchResponse,
+    ) -> JobStatusClassification | None:
+        if (
+            not 200 <= fetched.status_code <= 299
+            or claim.pending_status is not None
+            or claim.previous_observation_id is None
+            or claim.previous_status not in _INHERITABLE_STATUSES
+            or claim.previous_body_digest is None
+            or fetched.content_digest != claim.previous_body_digest
+            or claim.previous_classification_policy_version != self._classifier.version
+            or claim.previous_machine_reason_code in _NON_CACHEABLE_REASON_CODES
+            or claim.previous_requested_url != redact_url(claim.source_url)
+            or claim.previous_final_url != redact_url(fetched.final_url)
+        ):
+            return None
+        return JobStatusClassification(
+            observed_status=cast(ObservedJobStatus, claim.previous_status),
+            evidence_type="http_state",
+            machine_reason_code="PAGE_CONTENT_UNCHANGED",
+            matched_marker_ids=("body-digest-unchanged",),
+            matched_posting_identity=claim.previous_matched_posting_identity,
+            confidence=claim.previous_confidence,
+            limitations=("页面正文指纹未变化，继承上一条同策略状态观测",),
+            inherited_from_observation_id=claim.previous_observation_id,
+            inherited_machine_reason_code=claim.previous_machine_reason_code,
         )
 
     async def _fetch_page(self, request: WebFetchRequest) -> WebFetchResponse:
@@ -314,7 +363,17 @@ class StatusRefreshWorker:
             classification,
             now=fetched.fetched_at,
         )
-        evidence_payload = _evidence_payload(fetched, effective, self._policy.version)
+        body_digest = (
+            claim.previous_body_digest
+            if fetched.status_code == 304 and claim.previous_body_digest is not None
+            else fetched.content_digest
+        )
+        evidence_payload = _evidence_payload(
+            fetched,
+            effective,
+            self._policy.version,
+            body_digest=body_digest,
+        )
         evidence_digest = sha256(
             json.dumps(
                 evidence_payload,
@@ -598,13 +657,15 @@ def _evidence_payload(
     fetched: WebFetchResponse,
     classification: JobStatusClassification,
     policy_version: str,
+    *,
+    body_digest: str,
 ) -> dict[str, Any]:
     excerpt = _sanitize_evidence_excerpt(classification.evidence_excerpt)
     payload: dict[str, Any] = {
         "requested_url": redact_url(fetched.requested_url),
         "final_url": redact_url(fetched.final_url),
         "http_status": fetched.status_code,
-        "body_digest": fetched.content_digest,
+        "body_digest": body_digest,
         "matched_marker_ids": list(classification.matched_marker_ids),
         "matched_posting_identity": classification.matched_posting_identity,
         "evidence_excerpt": excerpt,
@@ -612,6 +673,14 @@ def _evidence_payload(
         "machine_reason_code": classification.machine_reason_code,
         "policy_version": policy_version,
         "limitations": list(classification.limitations),
+        "inheritance": (
+            {
+                "observation_id": classification.inherited_from_observation_id,
+                "machine_reason_code": (classification.inherited_machine_reason_code),
+            }
+            if classification.inherited_from_observation_id is not None
+            else None
+        ),
         "llm": (
             {
                 "model_name": classification.llm_model_name,

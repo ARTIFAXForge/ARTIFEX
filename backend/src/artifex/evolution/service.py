@@ -12,7 +12,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 from loguru import logger
 
-from artifex.api.schemas.evolution import TimeWindow
+from artifex.api.schemas.evolution import MAX_EVOLUTION_SPAN_DAYS, TimeWindow
 from artifex.core.settings import Settings
 from artifex.evolution.capability_engine import analyze_role_capabilities
 from artifex.evolution.capability_schema import (
@@ -21,7 +21,10 @@ from artifex.evolution.capability_schema import (
     ExtractionCohort,
     ProfileItemCandidate,
 )
-from artifex.evolution.errors import JobEvolutionSemanticReviewUnavailableError
+from artifex.evolution.errors import (
+    JobEvolutionAnalysisConflictError,
+    JobEvolutionSemanticReviewUnavailableError,
+)
 from artifex.evolution.hybrid_engine import combine_ecosystem_with_jd_analysis
 from artifex.evolution.ecosystem_reviewer import EcosystemImpactReviewer
 from artifex.extraction import NORMALIZER_VERSION, PROMPT_VERSION, SCHEMA_VERSION
@@ -77,6 +80,12 @@ class JobEvolutionService:
         current_start, current_end = _datetime_window(current_window)
         if baseline_end >= current_start:
             raise ValueError("基准窗口必须早于且不得重叠当前窗口")
+        if (
+            current_window.end - baseline_window.start
+        ).days + 1 > MAX_EVOLUTION_SPAN_DAYS:
+            raise ValueError(
+                f"基准开始到当前结束不得超过 {MAX_EVOLUTION_SPAN_DAYS} 天"
+            )
 
         source = await self._repository.load_analysis_input(
             job_id=job_id,
@@ -86,6 +95,15 @@ class JobEvolutionService:
         )
         if source is None:
             return None
+
+        topic_signals = (
+            await self._ecosystem_repository.load_latest_signals()
+            if self._ecosystem_repository is not None
+            else ()
+        )
+        # Everything above is copied into immutable DTOs. Release the read
+        # transaction before CPU-heavy analysis and any provider wait.
+        await self._session.rollback()
 
         config = replace(
             CapabilityEvolutionConfig(),
@@ -105,7 +123,6 @@ class JobEvolutionService:
             preferred_cohort=preferred_cohort,
         )
         if self._ecosystem_repository is not None:
-            topic_signals = await self._ecosystem_repository.load_latest_signals()
             analysis = combine_ecosystem_with_jd_analysis(
                 analysis,
                 topic_signals=topic_signals,
@@ -133,6 +150,7 @@ class JobEvolutionService:
                     review = await self._ecosystem_reviewer.review(
                         analysis,
                         repository=self._ecosystem_repository,
+                        release_before_model=self._session.rollback,
                     )
                 except asyncio.CancelledError:
                     raise
@@ -147,6 +165,13 @@ class JobEvolutionService:
                     ) from error
                 else:
                     analysis = review.analysis
+        if not await self._repository.lock_job_for_analysis(
+            job_id=source.job_id,
+            expected_version=source.base_job_version,
+        ):
+            raise JobEvolutionAnalysisConflictError(
+                "分析期间岗位版本已变化，请基于最新版本重试"
+            )
         existing = await self._repository.get_run_for_analysis(
             source_ids=source_ids,
             base_job_version=source.base_job_version,

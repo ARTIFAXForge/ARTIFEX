@@ -13,9 +13,9 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 
 
-RUNTIME_VERSION = "structured-llm-langgraph/1.0.0"
+RUNTIME_VERSION = "structured-llm-langgraph/1.1.0"
 GRAPH_VERSION = "structured-output-graph/1.0.0"
-RAW_RESPONSE_SCHEMA_VERSION = "artifex-llm-response/1.0.0"
+RAW_RESPONSE_SCHEMA_VERSION = "artifex-llm-response/1.1.0"
 
 OutputStrategy = Literal["json_object", "prompted_json"]
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -154,6 +154,7 @@ class StructuredLLMRuntime(Protocol):
     endpoint_hostname: str
     base_url: str
     timeout_seconds: float
+    route_config_version: str | None
     output_strategy: OutputStrategy
 
     async def run(
@@ -237,6 +238,7 @@ class OpenAICompatibleRuntime:
         endpoint_hostname: str,
         base_url: str | None = None,
         timeout_seconds: float | None = None,
+        route_config_version: str | None = None,
         output_strategy: OutputStrategy,
         request_capabilities: ModelRequestCapabilities | None = None,
     ) -> None:
@@ -251,6 +253,7 @@ class OpenAICompatibleRuntime:
         self.endpoint_hostname = endpoint_hostname
         self.base_url = base_url or f"https://{endpoint_hostname}"
         self.timeout_seconds = timeout_seconds or 0.0
+        self.route_config_version = route_config_version
         self.output_strategy = output_strategy
         self.request_capabilities = request_capabilities or ModelRequestCapabilities()
         self._structured_graph = self._build_structured_graph()
@@ -366,10 +369,14 @@ class OpenAICompatibleRuntime:
     ) -> TextLLMResult:
         accumulator = usage or LLMUsageAccumulator()
         accumulator.record_request()
+        request_options = self._request_options(
+            model_settings or {},
+            structured=False,
+        )
         completion = await self._client.chat.completions.create(
             model=self.model_name,
             messages=[{"role": "user", "content": prompt}],
-            **self._request_options(model_settings or {}, structured=False),
+            **request_options,
         )
         raw_completion = completion.model_dump(mode="json")
         accumulator.record_response(_raw_usage(raw_completion))
@@ -380,6 +387,7 @@ class OpenAICompatibleRuntime:
             raw_completion,
             attempt=1,
             output_strategy=None,
+            request_options=request_options,
         )
         return TextLLMResult(
             content=content,
@@ -462,6 +470,7 @@ class OpenAICompatibleRuntime:
                 raw_completion,
                 attempt=attempt,
                 output_strategy=self.output_strategy,
+                request_options=request_options,
             ),
             "actual_model_name": str(completion.model),
             "validation_error": None,
@@ -605,6 +614,7 @@ class OpenAICompatibleRuntime:
         *,
         attempt: int,
         output_strategy: OutputStrategy | None,
+        request_options: Mapping[str, Any],
     ) -> dict[str, Any]:
         return {
             "kind": "response",
@@ -616,10 +626,44 @@ class OpenAICompatibleRuntime:
             "configured_model": self.model_name,
             "actual_model": raw_completion.get("model", self.model_name),
             "request_id": raw_completion.get("id"),
+            "route_config_version": self.route_config_version,
+            "request_settings": _request_settings_trace(request_options),
             "output_strategy": output_strategy,
             "attempt": attempt,
             "response": raw_completion,
         }
+
+
+def _request_settings_trace(request_options: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a secret-free snapshot of the effective generation controls."""
+    trace: dict[str, Any] = {}
+    for key in (
+        "temperature",
+        "top_p",
+        "seed",
+        "max_tokens",
+        "max_completion_tokens",
+        "reasoning_effort",
+        "response_format",
+    ):
+        if key in request_options:
+            trace[key] = deepcopy(request_options[key])
+
+    extra_body = request_options.get("extra_body")
+    if isinstance(extra_body, Mapping):
+        provider_overrides = {
+            key: deepcopy(extra_body[key])
+            for key in (
+                "enable_thinking",
+                "thinking",
+                "reasoning",
+                "reasoning_effort",
+            )
+            if key in extra_body
+        }
+        if provider_overrides:
+            trace["provider_overrides"] = provider_overrides
+    return trace
 
 
 def _render_schema(output_type: type[BaseModel]) -> str:

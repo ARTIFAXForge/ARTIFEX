@@ -1081,9 +1081,13 @@ class AppProvider(Provider):
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
         planning_engine: CareerGrowthPlanningEngine,
+        session: AsyncSession,
     ) -> RecommendationService:
         return RecommendationService(
-            matching_repository, matching_service, planning_engine
+            matching_repository,
+            matching_service,
+            planning_engine,
+            session=session,
         )
 
     @provide(scope=Scope.REQUEST)

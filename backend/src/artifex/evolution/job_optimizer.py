@@ -41,6 +41,7 @@ from artifex.llm.prompts.job_optimization import (
 )
 from artifex.llm.runtime import StructuredOutputRetry
 from artifex.models.enums import RequirementType, SkillCategory
+from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.ontology import normalize_ontology_name
 from artifex.ontology.extraction_revision import (
     ExtractionNotFoundError,
@@ -552,6 +553,7 @@ class _JobSnapshot:
     source_revision_id: str | None
     source_content_digest: str | None
     ecosystem_signals: tuple[dict[str, Any], ...]
+    workspace_id: str = DEFAULT_WORKSPACE_ID
     job_evidence: tuple[dict[str, str], ...] = ()
     relevant_trends: tuple[JobRelevantTrend, ...] = ()
 
@@ -950,6 +952,9 @@ class JobOptimizationService:
         signal_payloads = tuple(item.optimization_payload() for item in relevant)
         return _JobSnapshot(
             job_id=job_id,
+            workspace_id=(
+                getattr(detail.job, "workspace_id", None) or DEFAULT_WORKSPACE_ID
+            ),
             job_name=version.job_name,
             job_version_id=version.job_version_id,
             version=version.version,
@@ -1001,7 +1006,7 @@ class JobOptimizationService:
                 if resolved is not None
                 else str(current["skill_id"])
                 if current is not None
-                else _stable_skill_id(normalized_name)
+                else _stable_skill_id(snapshot.workspace_id, normalized_name)
             )
             category = (
                 resolved.category if resolved is not None else item.category.value
@@ -1388,8 +1393,9 @@ def _text_payload(
     }
 
 
-def _stable_skill_id(normalized_name: str) -> str:
-    return f"skill_{sha256(normalized_name.encode()).hexdigest()[:32]}"
+def _stable_skill_id(workspace_id: str, normalized_name: str) -> str:
+    identity = f"{workspace_id}\x1f{normalized_name}".encode()
+    return f"skill_{sha256(identity).hexdigest()[:32]}"
 
 
 def _normalize(value: str) -> str:

@@ -20,9 +20,11 @@ from artifex.api.schemas.matching import (
     MatchDetail,
     MatchListItem,
     MatchListResponse,
+    MatchIdentifier,
     MatchResponse,
     MatchedSkill,
     MissingSkill,
+    ResumeIdentifier,
 )
 from artifex.identity.permissions import Permission
 from artifex.matching import (
@@ -31,6 +33,7 @@ from artifex.matching import (
     CreateMatchCommand,
     DuplicateCandidateSkillError,
     GetMatchDetailQuery,
+    InvalidCandidateInputError,
     JobNotFoundError,
     InvalidCandidateSourceError,
     ListMatchesQuery,
@@ -118,8 +121,8 @@ async def list_matches(
     service: FromDishka[MatchingService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    job_id: str | None = Query(default=None),
-    resume_id: str | None = Query(default=None),
+    job_id: MatchIdentifier | None = Query(default=None),
+    resume_id: ResumeIdentifier | None = Query(default=None),
     status_filter: MatchStatus | None = Query(default=None, alias="status"),
     archived: bool = Query(default=False),
 ) -> Any:
@@ -231,6 +234,11 @@ async def create_match(
                 "简历与人工候选技能必须且只能提供一种",
             ),
         )
+    except InvalidCandidateInputError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error("INVALID_CANDIDATE_INPUT", str(error)),
+        )
     except CandidateSkillNotFoundError as error:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -286,7 +294,7 @@ async def create_match(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def get_match(
     request: Request,
-    match_id: str,
+    match_id: MatchIdentifier,
     service: FromDishka[MatchingService],
 ) -> Any:
     workspace = request.state.workspace_context
@@ -314,7 +322,7 @@ async def get_match(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def archive_match(
     request: Request,
-    match_id: str,
+    match_id: MatchIdentifier,
     service: FromDishka[MatchingService],
 ) -> Any:
     try:
@@ -346,7 +354,7 @@ async def archive_match(
 @require_workspace(Permission.ANALYSIS_RUN)
 async def unarchive_match(
     request: Request,
-    match_id: str,
+    match_id: MatchIdentifier,
     service: FromDishka[MatchingService],
 ) -> Any:
     try:

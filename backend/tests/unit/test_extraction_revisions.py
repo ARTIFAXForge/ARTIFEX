@@ -7,6 +7,15 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_MUTATION_REASON_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
+    MAX_EXTRACTION_WARNINGS,
+)
 from artifex.extraction.revisions import (
     CURRENT_EXTRACTION_SCHEMA_VERSION,
     build_diff,
@@ -39,7 +48,9 @@ from artifex.ontology.extraction_revision import (
 )
 
 
-def payload(*, title: str = "Python 工程师", skills: list[dict[str, object]] | None = None) -> dict[str, object]:
+def payload(
+    *, title: str = "Python 工程师", skills: list[dict[str, object]] | None = None
+) -> dict[str, object]:
     return {
         "title": title,
         "field": "software_development",
@@ -122,6 +133,138 @@ def test_normalization_is_canonical_and_digest_stable() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "candidate",
+    (
+        payload(title="x" * 301),
+        payload(
+            skills=[
+                {
+                    "skill_id": "skill_oversized",
+                    "name": "x" * 201,
+                    "required": True,
+                    "weight": 0.9,
+                    "confidence": 0.9,
+                    "evidence_ids": [],
+                }
+            ]
+        ),
+    ),
+)
+def test_normalization_rejects_values_that_cannot_be_projected(
+    candidate: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="too_long"):
+        normalize_payload(candidate)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "limit"),
+    [
+        ("responsibilities", MAX_EXTRACTION_RESPONSIBILITIES),
+        ("application_scenarios", MAX_EXTRACTION_SCENARIOS),
+        ("skills", MAX_EXTRACTION_SKILLS),
+        ("warnings", MAX_EXTRACTION_WARNINGS),
+    ],
+)
+def test_normalization_rejects_oversized_payload_collections(
+    field_name: str,
+    limit: int,
+) -> None:
+    candidate = payload()
+    samples: dict[str, object] = {
+        "responsibilities": {
+            "text": "开发服务",
+            "confidence": 0.9,
+            "evidence_ids": [],
+        },
+        "application_scenarios": {
+            "text": "生产系统",
+            "confidence": 0.9,
+            "evidence_ids": [],
+        },
+        "skills": candidate["skills"][0],  # type: ignore[index]
+        "warnings": "需要人工复核",
+    }
+    candidate[field_name] = [samples[field_name]] * (limit + 1)
+
+    with pytest.raises(ValueError, match="too_long"):
+        normalize_payload(candidate)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("text", "定" * (MAX_EXTRACTION_TEXT_CHARS + 1)),
+        (
+            "evidence_ids",
+            [f"ev_{index}" for index in range(MAX_EXTRACTION_EVIDENCE_REFERENCES + 1)],
+        ),
+    ],
+)
+def test_normalization_rejects_oversized_nested_evidence_inputs(
+    field_name: str,
+    value: object,
+) -> None:
+    candidate = payload()
+    candidate["definition"][field_name] = value  # type: ignore[index]
+
+    with pytest.raises(ValueError, match="too_long"):
+        normalize_payload(candidate)
+
+
+def test_revision_service_rejects_oversized_payload_before_database_read() -> None:
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock()
+    service = ExtractionRevisionService(
+        MagicMock(),
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload()
+    candidate["definition"]["text"] = "定" * (MAX_EXTRACTION_TEXT_CHARS + 1)  # type: ignore[index]
+
+    with pytest.raises(ExtractionValidationError, match="too_long"):
+        asyncio.run(
+            service.create_human_revision(
+                job_id="job_1",
+                payload=candidate,
+                expected_revision_no=1,
+                idempotency_key="request-1",
+                change_reason="人工修订",
+                actor_id="user_1",
+            )
+        )
+
+    repository.get_job_for_update.assert_not_awaited()
+
+
+def test_revision_service_rejects_oversized_reason_before_database_read() -> None:
+    repository = MagicMock()
+    repository.get_job_for_update = AsyncMock()
+    service = ExtractionRevisionService(
+        MagicMock(),
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+
+    with pytest.raises(ExtractionValidationError, match="change_reason"):
+        asyncio.run(
+            service.create_human_revision(
+                job_id="job_1",
+                payload=payload(),
+                expected_revision_no=1,
+                idempotency_key="request-1",
+                change_reason="修" * (MAX_EXTRACTION_MUTATION_REASON_CHARS + 1),
+                actor_id="user_1",
+            )
+        )
+
+    repository.get_job_for_update.assert_not_awaited()
+
+
 def test_normalization_deduplicates_skill_identity_and_merges_evidence() -> None:
     normalized = normalize_payload(
         payload(
@@ -176,6 +319,85 @@ def test_normalization_keeps_optional_manual_evidence_texts() -> None:
     assert normalized["definition"]["evidence_texts"] == ["负责后端服务。"]  # type: ignore[index]
     assert normalized["skills"][0]["evidence_ids"] == []  # type: ignore[index]
     assert normalized["skills"][0]["evidence_texts"] == ["熟悉 Python 后端开发。"]  # type: ignore[index]
+
+
+def test_evidence_validation_rejects_ids_not_owned_by_the_job() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    service = ExtractionRevisionService(
+        session,
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload(skills=[])
+    candidate["definition"]["evidence_ids"] = ["ev_other_job"]  # type: ignore[index]
+
+    with pytest.raises(
+        ExtractionValidationError,
+        match="Evidence 不存在或不属于当前岗位: ev_other_job",
+    ):
+        asyncio.run(
+            service._validate_evidence_references(
+                candidate,
+                job_id="job_1",
+            )
+        )
+
+    statement = session.scalars.await_args.args[0]
+    assert "job_versions.job_id" in str(statement)
+    assert "job_version_sources" in str(statement)
+    assert "job_skill_evidences" in str(statement)
+    assert "job_1" in statement.compile().params.values()
+
+
+def test_evidence_validation_accepts_ids_from_the_job_sources() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=["ev_own_job"]))
+    )
+    service = ExtractionRevisionService(
+        session,
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload(skills=[])
+    candidate["definition"]["evidence_ids"] = ["ev_own_job"]  # type: ignore[index]
+
+    asyncio.run(
+        service._validate_evidence_references(
+            candidate,
+            job_id="job_1",
+        )
+    )
+
+
+def test_evidence_validation_accepts_ids_linked_to_the_job_skills() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=["ev_linked_skill"]))
+    )
+    service = ExtractionRevisionService(
+        session,
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload()
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+    candidate["skills"][0]["evidence_ids"] = ["ev_linked_skill"]  # type: ignore[index]
+
+    asyncio.run(
+        service._validate_evidence_references(
+            candidate,
+            job_id="job_1",
+        )
+    )
+
+    statement = session.scalars.await_args.args[0]
+    assert "job_skill_evidences" in str(statement)
+    assert "job_version_skills" in str(statement)
 
 
 def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
@@ -342,9 +564,7 @@ def test_idempotency_replay_returns_original_job_version_snapshot() -> None:
         diff_version="extraction-diff/1.0",
         diff_summary="人工修改。",
     )
-    session.scalar = AsyncMock(
-        side_effect=[original_revision, original_revision]
-    )
+    session.scalar = AsyncMock(side_effect=[original_revision, original_revision])
     repository = MagicMock()
     repository.get_job_for_update = AsyncMock(
         return_value=Job(
@@ -487,20 +707,26 @@ def test_relational_projection_rejects_archived_catalog_skill() -> None:
     session.add = MagicMock()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(
-        side_effect=[
-            OccupationField(
-                code="software_development",
-                display_name="软件开发",
-                status="published",
-            ),
-            Skill(
-                skill_id="skill_python",
-                name="Python",
-                normalized_name="python",
-                category="software_development",
-                status="archived",
-            ),
-        ]
+        return_value=OccupationField(
+            code="software_development",
+            display_name="软件开发",
+            status="published",
+        )
+    )
+    session.scalars = AsyncMock(
+        return_value=MagicMock(
+            all=MagicMock(
+                return_value=[
+                    Skill(
+                        skill_id="skill_python",
+                        name="Python",
+                        normalized_name="python",
+                        category="software_development",
+                        status="archived",
+                    )
+                ]
+            )
+        )
     )
     repository = MagicMock()
     repository.get_current_job_version = AsyncMock(return_value=None)
@@ -652,9 +878,6 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
         raw_posting_id="raw_1",
         contribution_weight=None,
     )
-    session.scalars = AsyncMock(
-        return_value=MagicMock(all=MagicMock(return_value=[source_row]))
-    )
     skill = Skill(
         skill_id="skill_python",
         name="Python",
@@ -662,15 +885,18 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
         category="software_development",
         status="draft",
     )
-    session.scalar = AsyncMock(
+    session.scalars = AsyncMock(
         side_effect=[
-            OccupationField(
-                code="software_development",
-                display_name="软件开发",
-                status="published",
-            ),
-            skill,
+            MagicMock(all=MagicMock(return_value=[skill])),
+            MagicMock(all=MagicMock(return_value=[source_row])),
         ]
+    )
+    session.scalar = AsyncMock(
+        return_value=OccupationField(
+            code="software_development",
+            display_name="软件开发",
+            status="published",
+        )
     )
     repository = MagicMock()
     repository.get_current_job_version = AsyncMock(
@@ -728,9 +954,7 @@ def test_relational_projection_persists_complete_job_version_snapshot() -> None:
     source = next(item for item in added if isinstance(item, JobVersionSource))
     relation = next(item for item in added if isinstance(item, JobVersionSkill))
     evidences = [item for item in added if isinstance(item, JobSkillEvidence)]
-    responsibility = next(
-        item for item in added if isinstance(item, JobResponsibility)
-    )
+    responsibility = next(item for item in added if isinstance(item, JobResponsibility))
     scenario = next(item for item in added if isinstance(item, JobScenario))
     assert job_version_id == version.job_version_id
     assert version.version == 2
@@ -758,15 +982,13 @@ def test_relational_projection_creates_missing_ai_skill() -> None:
     session.add = MagicMock()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(
-        side_effect=[
-            OccupationField(
-                code="software_development",
-                display_name="软件开发",
-                status="published",
-            ),
-            None,
-        ]
+        return_value=OccupationField(
+            code="software_development",
+            display_name="软件开发",
+            status="published",
+        )
     )
+    session.scalars = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
     repository = MagicMock()
     repository.get_current_job_version = AsyncMock(return_value=None)
     repository.flush = AsyncMock()
@@ -802,7 +1024,84 @@ def test_relational_projection_creates_missing_ai_skill() -> None:
     assert created_skill.normalized_name == "python"
     assert created_skill.status == ReviewStatus.PUBLISHED.value
     assert relation.skill_id == created_skill.skill_id
-    assert repository.flush.await_count == 3
+    assert repository.flush.await_count == 2
+
+
+def test_relational_projection_locks_catalog_skills_in_one_query() -> None:
+    session = MagicMock()
+    session.add = MagicMock()
+    session.execute = AsyncMock()
+    session.scalar = AsyncMock(
+        return_value=OccupationField(
+            code="software_development",
+            display_name="软件开发",
+            status="published",
+        )
+    )
+    skill_rows = [
+        Skill(
+            skill_id=f"skill_{index:02d}",
+            name=f"Skill {index:02d}",
+            normalized_name=f"skill {index:02d}",
+            category="software_development",
+            status="published",
+        )
+        for index in range(20)
+    ]
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=skill_rows))
+    )
+    repository = MagicMock()
+    repository.get_current_job_version = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    service = ExtractionRevisionService(
+        session,
+        repository,
+        MagicMock(),
+        MagicMock(),
+    )
+    job = Job(
+        job_id="job_1",
+        job_number="JOB-000001",
+        normalized_name="python_engineer",
+        field="software_development",
+        level="senior",
+        status="published",
+        current_version=0,
+    )
+    candidate = payload(
+        skills=[
+            {
+                "skill_id": skill.skill_id,
+                "name": skill.name,
+                "required": True,
+                "weight": 0.9,
+                "confidence": 0.9,
+                "evidence_ids": [],
+                "category": skill.category,
+            }
+            for skill in skill_rows
+        ]
+    )
+
+    asyncio.run(
+        service._apply_relational_projection(
+            job=job,
+            payload=candidate,
+            change_reason=None,
+            source="human",
+        )
+    )
+
+    assert session.scalars.await_count == 1
+    skill_query = session.scalars.await_args.args[0]
+    assert skill_query._for_update_arg is not None
+    relations = [
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], JobVersionSkill)
+    ]
+    assert len(relations) == 20
 
 
 def test_relational_projection_rejects_missing_human_skill_before_writing() -> None:
@@ -810,15 +1109,13 @@ def test_relational_projection_rejects_missing_human_skill_before_writing() -> N
     session.add = MagicMock()
     session.execute = AsyncMock()
     session.scalar = AsyncMock(
-        side_effect=[
-            OccupationField(
-                code="software_development",
-                display_name="软件开发",
-                status="published",
-            ),
-            None,
-        ]
+        return_value=OccupationField(
+            code="software_development",
+            display_name="软件开发",
+            status="published",
+        )
     )
+    session.scalars = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
     repository = MagicMock()
     repository.get_current_job_version = AsyncMock()
     repository.flush = AsyncMock()

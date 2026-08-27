@@ -10,12 +10,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from hashlib import sha256
 import json
 from typing import Any, Iterable
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -113,11 +113,8 @@ class RoleCapabilityRepository:
         current_end: datetime,
         source_ids: Iterable[str] | None,
     ) -> CapabilityAnalysisInput | None:
-        # Serialize identical analyses for one role.  The unique input digest
-        # remains the database backstop, while this aggregate lock lets an
-        # idempotent replay observe the first run instead of surfacing a 500.
         job = await self._session.scalar(
-            select(Job).where(Job.job_id == job_id).with_for_update()
+            select(Job).where(Job.job_id == job_id)
         )
         if job is None:
             return None
@@ -134,7 +131,7 @@ class RoleCapabilityRepository:
         child_ids = tuple(sorted(set(child_rows)))
         is_leaf_role = not child_ids
         role_ids = (job_id, *child_ids)
-        earliest = min(baseline_start, current_end - timedelta(days=365))
+        earliest = baseline_start
         eligible = self._eligible_runs_subquery(
             role_ids=role_ids,
             earliest=earliest,
@@ -215,6 +212,19 @@ class RoleCapabilityRepository:
             previous_items=previous_items,
         )
 
+    async def lock_job_for_analysis(
+        self,
+        *,
+        job_id: str,
+        expected_version: int,
+    ) -> bool:
+        """Fence persistence after expensive analysis without holding the lock during it."""
+
+        job = await self._session.scalar(
+            select(Job).where(Job.job_id == job_id).with_for_update()
+        )
+        return job is not None and job.current_version == expected_version
+
     def _eligible_runs_subquery(
         self,
         *,
@@ -272,13 +282,10 @@ class RoleCapabilityRepository:
                 ExtractionRun.status == ExtractionStatus.SUCCEEDED.value,
                 JobVersion.review_status.in_(_CURATED_STATUSES),
                 or_(*role_filters),
-                or_(
-                    RawJobPosting.published_at.is_(None),
-                    and_(
-                        RawJobPosting.published_at >= earliest,
-                        RawJobPosting.published_at <= current_end,
-                    ),
-                ),
+                func.coalesce(
+                    RawJobPosting.published_at,
+                    RawJobPosting.collected_at,
+                ).between(earliest, current_end),
             )
         )
         normalized_sources = tuple(sorted(set(source_ids or ())))

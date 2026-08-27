@@ -11,48 +11,141 @@ from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import JobLevel
 from artifex.models.extraction import ExtractionRevisionSource
 from artifex.models.extraction import ExtractionStatus
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_CATEGORY_CHARS,
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_EVIDENCE_TEXT_CHARS,
+    MAX_EXTRACTION_IDENTIFIER_CHARS,
+    MAX_EXTRACTION_MUTATION_REASON_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
+    MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
+    MAX_EXTRACTION_TITLE_CHARS,
+    MAX_EXTRACTION_WARNING_CHARS,
+    MAX_EXTRACTION_WARNINGS,
+)
 
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
+ExtractionIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_IDENTIFIER_CHARS,
+    ),
+]
+ExtractionContentText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_TEXT_CHARS,
+    ),
+]
+ExtractionEvidenceText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_EVIDENCE_TEXT_CHARS,
+    ),
+]
+ExtractionCategory = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_CATEGORY_CHARS,
+    ),
+]
+ExtractionWarning = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_WARNING_CHARS,
+    ),
+]
+ExtractionMutationReason = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_MUTATION_REASON_CHARS,
+    ),
+]
 
 
 class ExtractionText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    text: NonEmptyString
+    text: ExtractionContentText
     confidence: Confidence
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
+    evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    evidence_texts: list[ExtractionEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
 
 
 class ExtractionSkill(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    skill_id: NonEmptyString
-    name: NonEmptyString
+    skill_id: ExtractionIdentifier
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_EXTRACTION_SKILL_NAME_CHARS,
+        ),
+    ]
     required: bool
     weight: Confidence
     confidence: Confidence
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
-    category: NonEmptyString | None = None
+    evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    evidence_texts: list[ExtractionEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    category: ExtractionCategory | None = None
 
 
 class ExtractionPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: NonEmptyString
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_EXTRACTION_TITLE_CHARS,
+        ),
+    ]
     field: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
     ]
     level: JobLevel
     definition: ExtractionText
-    responsibilities: list[ExtractionText]
-    application_scenarios: list[ExtractionText]
-    skills: list[ExtractionSkill]
+    responsibilities: list[ExtractionText] = Field(
+        max_length=MAX_EXTRACTION_RESPONSIBILITIES
+    )
+    application_scenarios: list[ExtractionText] = Field(
+        max_length=MAX_EXTRACTION_SCENARIOS
+    )
+    skills: list[ExtractionSkill] = Field(max_length=MAX_EXTRACTION_SKILLS)
     overall_confidence: Confidence
-    warnings: list[NonEmptyString]
+    warnings: list[ExtractionWarning] = Field(max_length=MAX_EXTRACTION_WARNINGS)
 
 
 class ExtractionRevisionData(BaseModel):
@@ -221,7 +314,7 @@ class ExtractionRunClearResponse(BaseModel):
 
 class ExtractionMutationRequest(StrictRequestModel):
     payload: ExtractionPayload
-    reason: NonEmptyString
+    reason: ExtractionMutationReason
 
 
 class ExtractionMutationData(BaseModel):
@@ -238,7 +331,7 @@ class ExtractionMutationResponse(BaseModel):
 
 
 class ExtractionRestoreRequest(StrictRequestModel):
-    reason: NonEmptyString | None = None
+    reason: ExtractionMutationReason | None = None
 
 
 __all__ = [

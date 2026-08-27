@@ -314,7 +314,7 @@ describe('graph node details', () => {
     const job = getGraphNodeDetail(nodeById(model.nodes, 'job-sparse'), model)
     if (job.kind !== 'Job') throw new Error('expected Job detail')
     assert.equal(job.jobHref, null)
-    assert.equal(entryValue(job, 'jobNumber'), '该字段不在图谱投影中')
+    assert.equal(job.entries.some((item) => item.key === 'jobNumber'), false)
     assert.equal(entryValue(job, 'field'), '未提供')
 
     const field = getGraphNodeDetail(nodeById(model.nodes, 'field-sparse'), model)

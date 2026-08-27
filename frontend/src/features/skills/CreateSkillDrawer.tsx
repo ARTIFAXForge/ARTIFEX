@@ -115,7 +115,6 @@ export function CreateSkillDrawer({
           <div>
             <p>技能库</p>
             <h2 id="create-skill-heading">新建技能</h2>
-            <span>创建后由服务端直接发布，可继续在技能库中治理。</span>
           </div>
           <button
             type="button"

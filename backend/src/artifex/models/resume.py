@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -33,6 +33,32 @@ class ResumeParseStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+class ResumeParseStage(StrEnum):
+    QUEUED = "queued"
+    SOURCE_LOADING = "source_loading"
+    TEXT_EXTRACTION = "text_extraction"
+    CLEANING = "cleaning"
+    SKILL_RECALL = "skill_recall"
+    LLM_EXTRACTION = "llm_extraction"
+    POST_PROCESSING = "post_processing"
+    PERSISTING = "persisting"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+
+RESUME_PARSE_PROCESSING_STAGES = (
+    ResumeParseStage.QUEUED.value,
+    ResumeParseStage.SOURCE_LOADING.value,
+    ResumeParseStage.TEXT_EXTRACTION.value,
+    ResumeParseStage.CLEANING.value,
+    ResumeParseStage.SKILL_RECALL.value,
+    ResumeParseStage.LLM_EXTRACTION.value,
+    ResumeParseStage.POST_PROCESSING.value,
+    ResumeParseStage.PERSISTING.value,
+)
 
 
 class ResumeSkillReviewMode(StrEnum):
@@ -157,6 +183,34 @@ class ResumeParseRun(WorkspaceScoped, Base):
             "(locked_by IS NULL) = (locked_until IS NULL)",
             name="ck_resume_parse_runs_lease_pair",
         ),
+        CheckConstraint(
+            "stage IN ("
+            "'queued', 'source_loading', 'text_extraction', 'cleaning', "
+            "'skill_recall', 'llm_extraction', 'post_processing', "
+            "'persisting', 'completed', 'cancelled', 'failed'"
+            ")",
+            name="ck_resume_parse_runs_stage",
+        ),
+        CheckConstraint(
+            "progress >= 0 AND progress <= 1",
+            name="ck_resume_parse_runs_progress",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(completed_stages) = 'array'",
+            name="ck_resume_parse_runs_completed_stages",
+        ),
+        CheckConstraint(
+            "state_version >= 0",
+            name="ck_resume_parse_runs_state_version",
+        ),
+        CheckConstraint(
+            "(status = 'succeeded' AND stage = 'completed' AND progress = 1) OR "
+            "(status = 'failed' AND stage = 'failed') OR "
+            "(status = 'cancelled' AND stage = 'cancelled') OR "
+            "(status IN ('pending', 'running') AND "
+            "stage NOT IN ('completed', 'cancelled', 'failed'))",
+            name="ck_resume_parse_runs_status_stage",
+        ),
         Index("ix_resume_parse_latest", "resume_id", text("run_no DESC")),
         Index(
             "ix_resume_parse_pending",
@@ -186,6 +240,36 @@ class ResumeParseRun(WorkspaceScoped, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     attempt_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
+    )
+    stage: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=ResumeParseStage.QUEUED.value,
+        server_default=text("'queued'"),
+    )
+    progress: Mapped[Decimal] = mapped_column(
+        Numeric(5, 4),
+        nullable=False,
+        default=Decimal("0"),
+        server_default=text("0"),
+    )
+    completed_stages: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    stage_updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )
+    state_version: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
     )
     skill_review_mode: Mapped[str] = mapped_column(
         String(20), nullable=False, default="auto", server_default=text("'auto'")
@@ -221,6 +305,46 @@ class ResumeParseRun(WorkspaceScoped, Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+def transition_resume_parse_run(
+    run: ResumeParseRun,
+    *,
+    status: ResumeParseStatus,
+    stage: ResumeParseStage,
+    progress: Decimal,
+    completed_stages: list[str] | None = None,
+    changed_at: datetime | None = None,
+) -> datetime:
+    if progress < 0 or progress > 1:
+        raise ValueError("resume parse progress must be between 0 and 1")
+    if status is ResumeParseStatus.SUCCEEDED:
+        if stage is not ResumeParseStage.COMPLETED or progress != 1:
+            raise ValueError(
+                "succeeded resume parse runs must be completed at progress 1"
+            )
+    elif status is ResumeParseStatus.FAILED:
+        if stage is not ResumeParseStage.FAILED:
+            raise ValueError("failed resume parse runs must use the failed stage")
+    elif status is ResumeParseStatus.CANCELLED:
+        if stage is not ResumeParseStage.CANCELLED:
+            raise ValueError("cancelled resume parse runs must use the cancelled stage")
+    elif stage in {
+        ResumeParseStage.COMPLETED,
+        ResumeParseStage.CANCELLED,
+        ResumeParseStage.FAILED,
+    }:
+        raise ValueError("active resume parse runs cannot use a terminal stage")
+
+    timestamp = changed_at or datetime.now(UTC)
+    run.status = status.value
+    run.stage = stage.value
+    run.progress = progress
+    if completed_stages is not None:
+        run.completed_stages = list(completed_stages)
+    run.stage_updated_at = timestamp
+    run.state_version = (run.state_version or 0) + 1
+    return timestamp
 
 
 class ResumeSkill(WorkspaceScoped, Base):
@@ -538,7 +662,9 @@ __all__ = [
     "ResumeJobSkillMapping",
     "ResumeJobSkillMappingType",
     "ResumeParseRun",
+    "ResumeParseStage",
     "ResumeParseStatus",
+    "RESUME_PARSE_PROCESSING_STAGES",
     "ResumeRunSkill",
     "ResumeSkill",
     "ResumeSkillAlias",
@@ -549,4 +675,5 @@ __all__ = [
     "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
+    "transition_resume_parse_run",
 ]

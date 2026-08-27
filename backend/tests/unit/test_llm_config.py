@@ -92,7 +92,12 @@ def test_open_code_provider_model_variant_overlays_are_merged(tmp_path: Path) ->
             "profiles": {
                 "scene": {
                     "model": "acme/catalog-id#fast",
-                    "settings": {"maxRetries": 3},
+                    "settings": {
+                        "maxRetries": 3,
+                        "seed": 42,
+                        "requestMaxOutputTokens": 2048,
+                        "routeConfigVersion": "scene-route-v3",
+                    },
                     "headers": {"X-Profile": "scene"},
                     "body": {"provider": {"profile": True}},
                 }
@@ -116,8 +121,49 @@ def test_open_code_provider_model_variant_overlays_are_merged(tmp_path: Path) ->
     assert resolved.timeout_seconds == 10
     assert resolved.max_retries == 3
     assert resolved.temperature == 0.1
+    assert resolved.seed == 42
+    assert resolved.request_max_output_tokens == 2048
+    assert resolved.route_config_version == "scene-route-v3"
     assert resolved.context_window == 65536
     assert resolved.max_output_tokens == 4096
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"seed": True}, "seed 必须是非负整数"),
+        ({"seed": 2**31}, "seed 必须在 0 到 2147483647 之间"),
+        (
+            {"requestMaxOutputTokens": 4097},
+            "requestMaxOutputTokens 不能超过模型上限 4096",
+        ),
+        ({"routeConfigVersion": "x" * 101}, "最长为 100 个字符"),
+    ],
+)
+def test_rejects_invalid_frozen_generation_settings(
+    tmp_path: Path,
+    settings: dict[str, object],
+    message: str,
+) -> None:
+    path = _write(
+        tmp_path / "llm.json",
+        {
+            "providers": {
+                "acme": _provider(
+                    models=[{"id": "model-a", "limit": {"output": 4096}}]
+                )
+            },
+            "profiles": {
+                "scene": {
+                    "model": "acme/model-a",
+                    "settings": settings,
+                }
+            },
+        },
+    )
+
+    with pytest.raises(LLMConfigurationError, match=message):
+        load_llm_catalog(path).resolve("scene")
 
 
 def test_open_code_options_and_direct_variant_options_are_supported(

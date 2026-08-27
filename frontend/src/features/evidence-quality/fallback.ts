@@ -228,10 +228,10 @@ export function buildVisibleEvidenceReport(
       headline: '岗位详情已读取，证据审计数据缺失。',
       source_statement: hasOriginalText
         ? `当前岗位有 ${skillCount} 项技能关系，已展示 ${evidenceExcerpts.length} 个证据原文片段；完整来源台账和清洗结果未返回。`
-        : `当前岗位有 ${skillCount} 项技能关系，其中 ${referencedClaims.length} 项含 evidence_id；证据原文和完整来源台账未返回。`,
+        : `当前岗位有 ${skillCount} 项技能关系，其中 ${referencedClaims.length} 项待核验；证据原文和完整来源台账未返回。`,
       grounding_statement: hasOriginalText
         ? '已展示证据原文，但尚未执行语义支持核验，原文存在不等于声明成立。'
-        : 'evidence_id 尚未核验，不能据此判断引用完整或事实正确。',
+        : '证据尚未核验，不能据此判断引用完整或事实正确。',
     },
     scope: {
       normalized_name: job.normalized_name,
@@ -279,7 +279,7 @@ export function buildVisibleEvidenceReport(
         near_duplicate_document_count: 0,
         same_origin_document_count: 0,
         collapsed_document_count: 0,
-        statement: '后端未暴露原始文档，当前未执行重复或疑似转载比较。',
+        statement: '暂无可比较原文。',
       },
       grounding: {
         assessment: evidenceExcerpts.length > 0 ? 'partial' : 'not_available',
@@ -291,7 +291,7 @@ export function buildVisibleEvidenceReport(
         semantic_verification: 'not_assessed',
         statement: hasOriginalText
           ? '已读取图谱返回的证据原文；尚未验证原文是否足以支持对应声明。'
-          : '仅保留岗位详情返回的 evidence_id 数量；无法验证对应片段是否存在或是否支持声明。',
+          : '未取得对应证据片段，暂无法验证声明。',
       },
     },
     claim_support: claims,
@@ -311,8 +311,8 @@ export function buildVisibleEvidenceReport(
       ...(referencedClaims.length > 0 && !hasOriginalText ? [{
         code: 'EVIDENCE_IDS_UNVERIFIED',
         severity: 'warning' as const,
-        title: '证据编号尚未核验',
-        detail: `${referencedClaims.length} 项声明含 evidence_id，但未返回片段和来源，暂不能判定引用完整性。`,
+        title: '证据尚未核验',
+        detail: `${referencedClaims.length} 项声明缺少证据片段和来源，暂不能判定引用完整性。`,
         claim_ids: referencedClaims.map((claim) => claim.claim_id),
         raw_posting_ids: [],
       }] : []),
@@ -330,7 +330,7 @@ export function buildVisibleEvidenceReport(
       reliable_min_independent_sources: 0,
       reliable_trust_levels: [],
       non_penalized_cleaning_warnings: [],
-      score_interpretation: '未运行服务端证据质量策略，因此不提供分数。',
+      score_interpretation: '当前没有可用的证据质量评分。',
       noise_interpretation: '未取得清洗结果，不把缺失数据解释为无噪声。',
       trust_level_interpretation: '未取得来源可信度，不进行来源评级。',
       missing_cleaning_result_interpretation: '清洗结果不可见，所有噪声结论均保持未评估。',

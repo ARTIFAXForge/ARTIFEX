@@ -65,9 +65,7 @@ class GraphProjectionWorker:
         self._poll_interval = settings.graph_projection_poll_interval_seconds
         self._batch_size = settings.graph_projection_batch_size
         self._lease_duration = timedelta(seconds=settings.graph_sync_lease_seconds)
-        self._lease_renew_interval = (
-            settings.graph_sync_lease_renew_interval_seconds
-        )
+        self._lease_renew_interval = settings.graph_sync_lease_renew_interval_seconds
         self._max_retries = settings.graph_sync_max_retries
         self._retry_base = settings.graph_sync_retry_base_seconds
         self._retry_max = settings.graph_sync_retry_max_seconds
@@ -121,31 +119,40 @@ class GraphProjectionWorker:
             return False
         self._metrics["claimed"] += len(claims)
         if any(claim.reclaimed for claim in claims):
-            self._metrics["lease_reclaimed"] += sum(
-                claim.reclaimed for claim in claims
-            )
+            self._metrics["lease_reclaimed"] += sum(claim.reclaimed for claim in claims)
 
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_claim_lease(claims),
+            self._maintain_claim_lease(claims, lease_lost),
             name=f"artifex-graph-projection-lease-{self._worker_id}",
         )
+        processing = asyncio.create_task(
+            self._process_claims(claims),
+            name=f"artifex-graph-projection-work-{self._worker_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            loaded = await self._load_projections(claims)
-            writable = tuple(
-                item for item in loaded if item.projection is not None
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
             )
-            if writable:
-                await self._write_batch(
-                    tuple(item.projection for item in writable if item.projection)
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_tasks(processing, heartbeat, lost_waiter)
+                await self._shield_cleanup(self._release_claims(claims))
+                logger.warning(
+                    "Graph projection work cancelled after lease ownership changed: "
+                    "worker_id={}, batch_size={}",
+                    self._worker_id,
+                    len(claims),
                 )
-                self._metrics["batches"] += 1
-            await self._finalize(loaded)
+                return True
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release_claims(claims))
             raise
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             logger.exception(
                 "Graph projection batch failed: worker_id={}, batch_size={}, error_type={}",
                 self._worker_id,
@@ -154,8 +161,21 @@ class GraphProjectionWorker:
             )
             await self._record_batch_failure(claims, error)
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(heartbeat, lost_waiter)
         return True
+
+    async def _process_claims(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+    ) -> None:
+        loaded = await self._load_projections(claims)
+        writable = tuple(item for item in loaded if item.projection is not None)
+        if writable:
+            await self._write_batch(
+                tuple(item.projection for item in writable if item.projection)
+            )
+            self._metrics["batches"] += 1
+        await self._finalize(loaded)
 
     async def _claim_states(self) -> tuple[GraphProjectionStateClaim, ...]:
         async with self._postgres_session_factory() as session:
@@ -182,22 +202,59 @@ class GraphProjectionWorker:
         self,
         claims: tuple[GraphProjectionStateClaim, ...],
     ) -> tuple[_LoadedProjection, ...]:
-        loaded: list[_LoadedProjection] = []
+        grouped: dict[str, list[GraphProjectionStateClaim]] = defaultdict(list)
         for claim in claims:
-            workspace_id = claim.workspace_id or DEFAULT_WORKSPACE_ID
+            grouped[claim.workspace_id or DEFAULT_WORKSPACE_ID].append(claim)
+
+        loaded_by_state_id: dict[str, _LoadedProjection] = {}
+        for workspace_id, workspace_claims in grouped.items():
             try:
                 async with self._postgres_session_factory() as session:
                     set_workspace_scope(session, workspace_id)
+                    try:
+                        projections = await self._projection_repository_factory(
+                            session
+                        ).get_current_job_projections(
+                            tuple(claim.resource_id for claim in workspace_claims)
+                        )
+                    finally:
+                        await session.rollback()
+                projection_by_job_id = {
+                    projection.job_id: projection for projection in projections
+                }
+                for claim in workspace_claims:
+                    loaded_by_state_id[claim.state_id] = _LoadedProjection(
+                        claim,
+                        projection_by_job_id[claim.resource_id],
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                for claim in workspace_claims:
+                    loaded_by_state_id[
+                        claim.state_id
+                    ] = await self._load_projection_individually(claim)
+        return tuple(loaded_by_state_id[claim.state_id] for claim in claims)
+
+    async def _load_projection_individually(
+        self,
+        claim: GraphProjectionStateClaim,
+    ) -> _LoadedProjection:
+        workspace_id = claim.workspace_id or DEFAULT_WORKSPACE_ID
+        try:
+            async with self._postgres_session_factory() as session:
+                set_workspace_scope(session, workspace_id)
+                try:
                     projection = await self._projection_repository_factory(
                         session
                     ).get_current_job_projection(claim.resource_id)
+                finally:
                     await session.rollback()
-                loaded.append(_LoadedProjection(claim, projection))
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                loaded.append(_LoadedProjection(claim, None, error))
-        return tuple(loaded)
+            return _LoadedProjection(claim, projection)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            return _LoadedProjection(claim, None, error)
 
     async def _write_batch(
         self,
@@ -221,34 +278,46 @@ class GraphProjectionWorker:
                 set_workspace_scope(session, workspace_id)
                 repository = ExtractionRepository(session)
                 try:
+                    failures: list[
+                        tuple[GraphProjectionStateClaim, BaseException, datetime]
+                    ] = []
+                    completions: list[tuple[GraphProjectionStateClaim, int | None]] = []
                     for item in items:
                         if item.error is not None:
-                            await repository.mark_graph_projection_failure(
-                                item.claim,
-                                error=item.error,
-                                max_retries=self._max_retries,
-                                next_retry_at=now
-                                + capped_exponential_backoff(
-                                    base_seconds=self._retry_base,
-                                    maximum_seconds=self._retry_max,
-                                    retry_count=item.claim.retry_count,
-                                ),
-                                now=now,
+                            failures.append(
+                                (
+                                    item.claim,
+                                    item.error,
+                                    now
+                                    + capped_exponential_backoff(
+                                        base_seconds=self._retry_base,
+                                        maximum_seconds=self._retry_max,
+                                        retry_count=item.claim.retry_count,
+                                    ),
+                                )
                             )
-                            self._metrics["failed"] += 1
                             continue
-                        projection_revision = (
-                            item.projection.projection_revision
-                            if item.projection is not None
-                            else None
+                        completions.append(
+                            (
+                                item.claim,
+                                item.projection.projection_revision
+                                if item.projection is not None
+                                else None,
+                            )
                         )
-                        synced = await repository.mark_graph_projection_synced(
-                            item.claim,
-                            synced_revision_no=projection_revision,
-                            now=now,
-                        )
-                        if synced:
-                            self._metrics["succeeded"] += 1
+                    self._metrics[
+                        "failed"
+                    ] += await repository.mark_graph_projection_failures(
+                        tuple(failures),
+                        max_retries=self._max_retries,
+                        now=now,
+                    )
+                    self._metrics[
+                        "succeeded"
+                    ] += await repository.mark_graph_projections_synced(
+                        tuple(completions),
+                        now=now,
+                    )
                     await session.commit()
                 except BaseException:
                     await session.rollback()
@@ -268,20 +337,25 @@ class GraphProjectionWorker:
                 set_workspace_scope(session, workspace_id)
                 repository = ExtractionRepository(session)
                 try:
-                    for claim in workspace_claims:
-                        await repository.mark_graph_projection_failure(
-                            claim,
-                            error=error,
-                            max_retries=self._max_retries,
-                            next_retry_at=now
-                            + capped_exponential_backoff(
-                                base_seconds=self._retry_base,
-                                maximum_seconds=self._retry_max,
-                                retry_count=claim.retry_count,
-                            ),
-                            now=now,
-                        )
-                        self._metrics["failed"] += 1
+                    self._metrics[
+                        "failed"
+                    ] += await repository.mark_graph_projection_failures(
+                        tuple(
+                            (
+                                claim,
+                                error,
+                                now
+                                + capped_exponential_backoff(
+                                    base_seconds=self._retry_base,
+                                    maximum_seconds=self._retry_max,
+                                    retry_count=claim.retry_count,
+                                ),
+                            )
+                            for claim in workspace_claims
+                        ),
+                        max_retries=self._max_retries,
+                        now=now,
+                    )
                     await session.commit()
                 except BaseException:
                     await session.rollback()
@@ -299,8 +373,9 @@ class GraphProjectionWorker:
                 set_workspace_scope(session, workspace_id)
                 repository = ExtractionRepository(session)
                 try:
-                    for claim in workspace_claims:
-                        await repository.release_graph_projection_claim(claim)
+                    await repository.release_graph_projection_claims(
+                        tuple(workspace_claims)
+                    )
                     await session.commit()
                 except BaseException:
                     await session.rollback()
@@ -309,6 +384,7 @@ class GraphProjectionWorker:
     async def _maintain_claim_lease(
         self,
         claims: tuple[GraphProjectionStateClaim, ...],
+        lease_lost: asyncio.Event,
     ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
@@ -321,10 +397,20 @@ class GraphProjectionWorker:
                         locked_until=datetime.now(UTC) + self._lease_duration,
                     )
                     await session.commit()
-                except BaseException:
+                except asyncio.CancelledError:
                     await session.rollback()
                     raise
+                except Exception:
+                    await session.rollback()
+                    logger.exception(
+                        "Graph projection lease renewal failed: worker_id={}, "
+                        "batch_size={}",
+                        self._worker_id,
+                        len(claims),
+                    )
+                    continue
             if renewed != len(claims):
+                lease_lost.set()
                 logger.warning(
                     "Graph projection lease ownership changed: worker_id={}, "
                     "claimed={}, renewed={}",
@@ -338,6 +424,15 @@ class GraphProjectionWorker:
     async def _shield_cleanup(cleanup: Any) -> None:
         with suppress(TimeoutError):
             await asyncio.shield(asyncio.wait_for(cleanup, timeout=5))
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 __all__ = ["GraphProjectionWorker"]

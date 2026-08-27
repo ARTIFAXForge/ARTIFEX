@@ -105,6 +105,7 @@ describe('evidence quality API', () => {
       change_reason: null,
       core_responsibilities: ['构建 RAG 应用'],
       application_scenarios: ['企业知识库'],
+      sources: [],
       required_skills: [],
       preferred_skills: [],
       quality_scores: evidenceQualityReportFixture.jd_quality ?? null,
@@ -152,6 +153,7 @@ describe('evidence quality API', () => {
       change_reason: null,
       core_responsibilities: ['构建 RAG 应用'],
       application_scenarios: ['企业知识库'],
+      sources: [],
       required_skills: [{
         skill_id: 'skill_python',
         skill_name: 'Python',

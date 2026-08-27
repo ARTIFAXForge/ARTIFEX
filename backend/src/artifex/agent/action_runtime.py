@@ -164,6 +164,18 @@ class _LiveAuthorization:
     epoch: int
 
 
+@dataclass(slots=True)
+class _RelockedApprovedExecution:
+    locked: _LockedAttempt
+    live: _LiveAuthorization
+    repository: AgentActionRepository
+    invocation: AgentToolInvocation
+    action: AgentActionRequest
+    decision: AgentActionDecision
+    replay: ToolObservation | None = None
+    error_code: str | None = None
+
+
 class _MatchingResourceChangedError(RuntimeError):
     pass
 
@@ -237,12 +249,57 @@ class PostgresToolActionPort:
                     await session.rollback()
                     return _pending_action(existing, action)
 
+                workspace_id = locked.run.workspace_id
+                # Proposal review may perform model or O(n^2) work. Release
+                # the Run, lease, and authorization locks first; all proposal
+                # inputs are rebound below before immutable records are saved.
+                await session.rollback()
                 safe_summary, resource_bindings = await self._proposal_review(
                     session,
                     tool=tool,
                     value=value,
-                    workspace_id=locked.run.workspace_id,
+                    workspace_id=workspace_id,
                 )
+                await session.rollback()
+
+                # A duplicate proposal or authorization change may have won
+                # while review ran. Re-establish the complete fence and replay
+                # the durable proposal before attempting a new insert.
+                locked = await self._lock_attempt(session, context=context)
+                live = await self._lock_live_authorization(
+                    session,
+                    locked.run,
+                    required=(
+                        Permission.AGENT_RUN,
+                        *tool.spec.contract.required_permissions,
+                    ),
+                )
+                repository = AgentActionRepository(session)
+                existing = await repository.get_invocation_for_call(
+                    workspace_id=locked.run.workspace_id,
+                    run_id=locked.run.run_id,
+                    call_id=call.call_id,
+                    for_update=True,
+                )
+                if existing is not None:
+                    action = await repository.get_action_for_invocation(
+                        workspace_id=locked.run.workspace_id,
+                        invocation_id=existing.invocation_id,
+                        for_update=True,
+                    )
+                    if action is None:
+                        raise RuntimeError("Agent invocation has no ActionRequest")
+                    self._validate_replayed_proposal(
+                        existing,
+                        action,
+                        tool=tool,
+                        context=context,
+                        canonical_input=canonical_input,
+                        input_digest=input_digest,
+                    )
+                    pending = _pending_action(existing, action)
+                    await session.rollback()
+                    return pending
 
                 invocation_id = _new_id("aginv")
                 action_id = _new_id("agact")
@@ -363,6 +420,7 @@ class PostgresToolActionPort:
         ) and isinstance(value, EmergingAnalyzeToolInput):
             repository = EmergingRoleDiscoveryRepository(session)
             listings = await repository.list_listings()
+            await session.rollback()
             # O(n^2) CPU 密集计算，放线程池避免阻塞事件循环
             result = await asyncio.to_thread(
                 run_discovery,
@@ -567,6 +625,8 @@ class PostgresToolActionPort:
                 ):
                     return await self._execute_matching_create(
                         session,
+                        pending=pending,
+                        decision_resume=decision_resume,
                         locked=locked,
                         repository=repository,
                         invocation=invocation,
@@ -581,6 +641,8 @@ class PostgresToolActionPort:
                 ):
                     return await self._execute_emerging_analyze(
                         session,
+                        pending=pending,
+                        decision_resume=decision_resume,
                         locked=locked,
                         repository=repository,
                         invocation=invocation,
@@ -714,6 +776,8 @@ class PostgresToolActionPort:
         self,
         session,
         *,
+        pending: AgentPendingAction,
+        decision_resume: AgentDecisionResume,
         locked: _LockedAttempt,
         repository: AgentActionRepository,
         invocation: AgentToolInvocation,
@@ -726,35 +790,94 @@ class PostgresToolActionPort:
         if action.status != AgentActionStatus.APPROVED.value:
             raise RuntimeError("Approved Agent Decision has invalid Action state")
 
-        action.status = AgentActionStatus.EXECUTING.value
-        action.row_version += 1
-        action.updated_at = locked.now
         service = MatchingService(
             MatchingRepository(session),
             JobRepository(session),
             ResumeRepository(session),
             session,
         )
+        preparation = None
+        preparation_error: str | None = None
         try:
-            async with session.begin_nested():
-                preparation = await service.prepare_bound_resume_match(
-                    workspace_id=locked.run.workspace_id,
-                    target_job_id=value.target_job_id,
-                    resume_id=value.resume_id,
-                    job_version_id=resources.job_version_id,
-                    resume_parse_run_id=resources.resume_parse_run_id,
-                    for_update=True,
-                )
-                summary = matching_create_safe_summary(preparation)
-                if not validate_preparation_against_resources(
+            preparation = await service.prepare_bound_resume_match(
+                workspace_id=locked.run.workspace_id,
+                target_job_id=value.target_job_id,
+                resume_id=value.resume_id,
+                job_version_id=resources.job_version_id,
+                resume_parse_run_id=resources.resume_parse_run_id,
+                for_update=False,
+            )
+        except (JobNotFoundError, ResumeNotFoundError):
+            preparation_error = "MATCH_RESOURCE_CHANGED"
+        except (TypeError, ValueError):
+            preparation_error = "TOOL_OUTPUT_INVALID"
+        finally:
+            # ``prepare_bound_resume_match`` also rolls back immediately before
+            # its model call. This covers failures raised during the read phase.
+            await session.rollback()
+
+        reloaded = await self._relock_approved_execution(
+            session,
+            pending=pending,
+            decision_resume=decision_resume,
+            context=context,
+        )
+        if reloaded.replay is not None:
+            await session.rollback()
+            return reloaded.replay
+        if reloaded.error_code is not None:
+            return await self._fail_execution(
+                session,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
+                context=context,
+                live=reloaded.live,
+                error_code=reloaded.error_code,
+            )
+        if preparation_error is not None or preparation is None:
+            return await self._fail_execution(
+                session,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
+                context=context,
+                live=reloaded.live,
+                error_code=preparation_error or "TOOL_OUTPUT_INVALID",
+            )
+
+        try:
+            current_value, _, current_resources = validate_matching_create_action(
+                reloaded.invocation,
+                reloaded.action,
+            )
+            summary = matching_create_safe_summary(preparation)
+            inputs_unchanged = await service.bound_resume_match_inputs_unchanged(
+                preparation
+            )
+            if (
+                current_value != value
+                or current_resources != resources
+                or not inputs_unchanged
+                or not validate_preparation_against_resources(
                     preparation,
                     resources,
                     summary,
-                ):
-                    raise _MatchingResourceChangedError
+                )
+            ):
+                raise _MatchingResourceChangedError
+
+            reloaded.action.status = AgentActionStatus.EXECUTING.value
+            reloaded.action.row_version += 1
+            reloaded.action.updated_at = reloaded.locked.now
+            async with session.begin_nested():
                 result = await service.persist_bound_resume_match(
                     preparation,
-                    agent_action_id=action.action_id,
+                    agent_action_id=reloaded.action.action_id,
                     origin_tool_name=MATCHING_CREATE_TOOL.spec.name,
                     origin_tool_version=MATCHING_CREATE_TOOL.spec.version,
                 )
@@ -763,61 +886,61 @@ class PostgresToolActionPort:
         except (JobNotFoundError, ResumeNotFoundError, _MatchingResourceChangedError):
             return await self._fail_execution(
                 session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
                 context=context,
-                live=live,
+                live=reloaded.live,
                 error_code="MATCH_RESOURCE_CHANGED",
             )
         except BoundMatchConflictError:
             return await self._fail_execution(
                 session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
                 context=context,
-                live=live,
+                live=reloaded.live,
                 error_code="MATCH_RESULT_CONFLICT",
             )
         except IntegrityError:
             return await self._fail_execution(
                 session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
                 context=context,
-                live=live,
+                live=reloaded.live,
                 error_code="MATCH_RESULT_CONFLICT",
             )
         except (TypeError, ValueError):
             return await self._fail_execution(
                 session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
                 context=context,
-                live=live,
+                live=reloaded.live,
                 error_code="TOOL_OUTPUT_INVALID",
             )
 
         return await self._succeed_execution(
             session,
-            locked=locked,
-            repository=repository,
-            invocation=invocation,
-            action=action,
-            decision=decision,
+            locked=reloaded.locked,
+            repository=reloaded.repository,
+            invocation=reloaded.invocation,
+            action=reloaded.action,
+            decision=reloaded.decision,
             context=context,
-            live=live,
+            live=reloaded.live,
             output=output,
         )
 
@@ -825,6 +948,8 @@ class PostgresToolActionPort:
         self,
         session,
         *,
+        pending: AgentPendingAction,
+        decision_resume: AgentDecisionResume,
         locked: _LockedAttempt,
         repository: AgentActionRepository,
         invocation: AgentToolInvocation,
@@ -843,18 +968,25 @@ class PostgresToolActionPort:
         if action.status != AgentActionStatus.APPROVED.value:
             raise RuntimeError("Approved Agent Decision has invalid Action state")
 
-        action.status = AgentActionStatus.EXECUTING.value
-        action.row_version += 1
-        action.updated_at = locked.now
+        workspace_id = locked.run.workspace_id
         emerging_repository = EmergingRoleDiscoveryRepository(session)
+        record = None
+        output: dict[str, Any] | None = None
+        analysis_error: str | None = None
         try:
-            async with session.begin_nested():
-                listings = await emerging_repository.list_listings()
-                if (
-                    emerging_listed_snapshot_digest(listings)
-                    != resources.listed_content_hash
-                ):
-                    raise _EmergingInputChangedError
+            listings = await emerging_repository.list_listings()
+            if (
+                emerging_listed_snapshot_digest(listings)
+                != resources.listed_content_hash
+            ):
+                analysis_error = "EMERGING_INPUT_CHANGED"
+        finally:
+            # ``listings`` is an immutable DTO snapshot. End every Run/Action,
+            # authorization, and listing read lock before O(n^2) clustering.
+            await session.rollback()
+
+        if analysis_error is None:
+            try:
                 result = await asyncio.to_thread(
                     run_discovery,
                     listings,
@@ -869,57 +1001,100 @@ class PostgresToolActionPort:
                     or result.candidate_count != resources.candidate_count
                 ):
                     raise _EmergingInputChangedError
-                record = build_run_record(locked.run.workspace_id, result)
-                await emerging_repository.add_run(record)
-                await emerging_repository.flush()
+                record = build_run_record(workspace_id, result)
                 output_model = emerging_analyze_output(record)
                 output = output_model.model_dump(mode="json")
+            except _EmergingInputChangedError:
+                analysis_error = "EMERGING_INPUT_CHANGED"
+            except (TypeError, ValueError):
+                analysis_error = "TOOL_OUTPUT_INVALID"
+
+        reloaded = await self._relock_approved_execution(
+            session,
+            pending=pending,
+            decision_resume=decision_resume,
+            context=context,
+        )
+        if reloaded.replay is not None:
+            await session.rollback()
+            return reloaded.replay
+        if reloaded.error_code is not None:
+            return await self._fail_execution(
+                session,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
+                context=context,
+                live=reloaded.live,
+                error_code=reloaded.error_code,
+            )
+        if analysis_error is not None or record is None or output is None:
+            return await self._fail_execution(
+                session,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
+                context=context,
+                live=reloaded.live,
+                error_code=analysis_error or "TOOL_OUTPUT_INVALID",
+            )
+
+        try:
+            _, _, current_resources = validate_emerging_analyze_action(
+                reloaded.invocation,
+                reloaded.action,
+            )
+            current_listings = await emerging_repository.list_listings()
+            if (
+                current_resources != resources
+                or emerging_listed_snapshot_digest(current_listings)
+                != resources.listed_content_hash
+            ):
+                raise _EmergingInputChangedError
+            reloaded.action.status = AgentActionStatus.EXECUTING.value
+            reloaded.action.row_version += 1
+            reloaded.action.updated_at = reloaded.locked.now
+            async with session.begin_nested():
+                await emerging_repository.add_run(record)
+                await emerging_repository.flush()
         except _EmergingInputChangedError:
             return await self._fail_execution(
                 session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
                 context=context,
-                live=live,
+                live=reloaded.live,
                 error_code="EMERGING_INPUT_CHANGED",
             )
         except IntegrityError:
             return await self._fail_execution(
                 session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
+                locked=reloaded.locked,
+                repository=reloaded.repository,
+                invocation=reloaded.invocation,
+                action=reloaded.action,
+                decision=reloaded.decision,
                 context=context,
-                live=live,
+                live=reloaded.live,
                 error_code="EMERGING_RESULT_CONFLICT",
-            )
-        except (TypeError, ValueError):
-            return await self._fail_execution(
-                session,
-                locked=locked,
-                repository=repository,
-                invocation=invocation,
-                action=action,
-                decision=decision,
-                context=context,
-                live=live,
-                error_code="TOOL_OUTPUT_INVALID",
             )
 
         return await self._succeed_execution(
             session,
-            locked=locked,
-            repository=repository,
-            invocation=invocation,
-            action=action,
-            decision=decision,
+            locked=reloaded.locked,
+            repository=reloaded.repository,
+            invocation=reloaded.invocation,
+            action=reloaded.action,
+            decision=reloaded.decision,
             context=context,
-            live=live,
+            live=reloaded.live,
             output=output,
         )
 
@@ -1391,6 +1566,110 @@ class PostgresToolActionPort:
                 "Current actor lacks the exact Tool permissions",
             )
         return _LiveAuthorization(permissions=permissions, epoch=epoch)
+
+    async def _relock_approved_execution(
+        self,
+        session,
+        *,
+        pending: AgentPendingAction,
+        decision_resume: AgentDecisionResume,
+        context: ToolExecutionContext,
+    ) -> _RelockedApprovedExecution:
+        """Re-establish every execution fence after an external or CPU wait."""
+
+        locked = await self._lock_attempt(session, context=context)
+        live = await self._lock_live_authorization(
+            session,
+            locked.run,
+            required=(),
+        )
+        repository = AgentActionRepository(session)
+        action = await repository.get_action(
+            workspace_id=context.workspace_id,
+            action_id=pending.action_id,
+            for_update=True,
+        )
+        if action is None:
+            raise RuntimeError("Pending Agent ActionRequest is unavailable")
+        invocation = await repository.get_invocation(
+            workspace_id=context.workspace_id,
+            invocation_id=action.invocation_id,
+            for_update=True,
+        )
+        decision = await repository.get_current_decision(
+            workspace_id=context.workspace_id,
+            action_id=action.action_id,
+            for_update=True,
+        )
+        if invocation is None or decision is None:
+            raise RuntimeError("Approved Agent Action is incomplete")
+        _, payload = validate_persisted_tool_action(invocation, action)
+        self._validate_execution_binding(
+            pending,
+            decision_resume,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+        )
+        receipt = await repository.get_receipt(
+            workspace_id=context.workspace_id,
+            action_id=action.action_id,
+            for_update=True,
+        )
+        if receipt is not None:
+            _validate_receipt_action_status(action, receipt)
+            return _RelockedApprovedExecution(
+                locked=locked,
+                live=live,
+                repository=repository,
+                invocation=invocation,
+                action=action,
+                decision=decision,
+                replay=_receipt_observation(invocation, receipt),
+            )
+        if action.status != AgentActionStatus.APPROVED.value:
+            raise RuntimeError("Approved Agent Decision has invalid Action state")
+
+        error_code: str | None = None
+        missing = {
+            Permission.AGENT_RUN,
+            *payload.required_permissions,
+        }.difference(live.permissions)
+        if missing:
+            error_code = "TOOL_PERMISSION_MISSING"
+        else:
+            try:
+                contract = _validated_decision_contract(decision, action)
+                authorized = decision_authorizes_execution(
+                    contract,
+                    DecisionCapabilities(enabled_sources=(DecisionSource.HUMAN,)),
+                    expected_action_id=action.action_id,
+                    expected_action_digest=action.action_digest,
+                    current_workspace_authz_epoch=live.epoch,
+                    current_time=locked.now,
+                    live_validator=lambda candidate: (
+                        decision.status == AgentDecisionStatus.CURRENT.value
+                        and action.current_decision_id == candidate.decision_id
+                        and locked.supervision.command_sequence
+                        == candidate.supervision_ref.revision
+                        and candidate.policy_ref.id == "agent_policy_ask_me"
+                        and candidate.policy_ref.revision == 1
+                    ),
+                )
+            except (AgentFoundationError, TypeError, ValueError):
+                authorized = False
+            if not authorized:
+                error_code = "ACTION_DECISION_INVALID"
+
+        return _RelockedApprovedExecution(
+            locked=locked,
+            live=live,
+            repository=repository,
+            invocation=invocation,
+            action=action,
+            decision=decision,
+            error_code=error_code,
+        )
 
     def _validate_context(self, context: ToolExecutionContext) -> None:
         if (

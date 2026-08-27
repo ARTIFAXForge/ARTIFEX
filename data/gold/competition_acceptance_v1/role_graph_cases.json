@@ -1,0 +1,563 @@
+{
+  "cases": [
+    {
+      "case_id": "role_graph_new_001",
+      "case_type": "new_role_discovery",
+      "expected_output": {
+        "classification": "new_role",
+        "graph": {
+          "edges": [
+            {
+              "edge_id": "edge_new_skill_0",
+              "edge_type": "requires_skill",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_2",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_skill_agent_evaluation"
+            },
+            {
+              "edge_id": "edge_new_skill_1",
+              "edge_type": "requires_skill",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_2"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_skill_fault_injection"
+            },
+            {
+              "edge_id": "edge_new_skill_2",
+              "edge_type": "requires_skill",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_skill_ai_guardrails"
+            },
+            {
+              "edge_id": "edge_new_skill_3",
+              "edge_type": "requires_skill",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_skill_llm"
+            },
+            {
+              "edge_id": "edge_new_skill_4",
+              "edge_type": "prefers_skill",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_skill_langgraph"
+            },
+            {
+              "edge_id": "edge_new_skill_5",
+              "edge_type": "prefers_skill",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_2",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_skill_opentelemetry"
+            },
+            {
+              "edge_id": "edge_new_resp_0",
+              "edge_type": "has_responsibility",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_resp_agent_reliability"
+            },
+            {
+              "edge_id": "edge_new_resp_1",
+              "edge_type": "has_responsibility",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_resp_guardrail"
+            },
+            {
+              "edge_id": "edge_new_resp_2",
+              "edge_type": "has_responsibility",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_2",
+                  "src_new_3"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_resp_eval_platform"
+            },
+            {
+              "edge_id": "edge_new_scenario",
+              "edge_type": "used_in_scenario",
+              "properties": {
+                "evidence_source_ids": [
+                  "src_new_1",
+                  "src_new_2"
+                ]
+              },
+              "source": "job_role_ai_agent_reliability",
+              "target": "node_scenario_agent_production"
+            }
+          ],
+          "field": "artificial_intelligence",
+          "graph_id": "graph_role_ai_agent_reliability",
+          "graph_version": "1.0.0",
+          "job_id": "job_role_ai_agent_reliability",
+          "legend": {
+            "job": "岗位",
+            "responsibility": "职责",
+            "skill": "技能"
+          },
+          "level": "intermediate",
+          "nodes": [
+            {
+              "label": "AI智能体可靠性工程师",
+              "node_id": "job_role_ai_agent_reliability",
+              "node_type": "job",
+              "properties": {
+                "field": "artificial_intelligence",
+                "level": "intermediate",
+                "role_status": "new"
+              }
+            },
+            {
+              "label": "智能体评测",
+              "node_id": "node_skill_agent_evaluation",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_agent_evaluation"
+              }
+            },
+            {
+              "label": "故障注入",
+              "node_id": "node_skill_fault_injection",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_fault_injection"
+              }
+            },
+            {
+              "label": "AI安全护栏",
+              "node_id": "node_skill_ai_guardrails",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_ai_guardrails"
+              }
+            },
+            {
+              "label": "大语言模型",
+              "node_id": "node_skill_llm",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_llm"
+              }
+            },
+            {
+              "label": "LangGraph",
+              "node_id": "node_skill_langgraph",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_langgraph"
+              }
+            },
+            {
+              "label": "OpenTelemetry",
+              "node_id": "node_skill_opentelemetry",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_opentelemetry"
+              }
+            },
+            {
+              "label": "验证智能体在长链路任务中的可靠性",
+              "node_id": "node_resp_agent_reliability",
+              "node_type": "responsibility",
+              "properties": {
+                "canonical_responsibility_id": "resp_agent_reliability"
+              }
+            },
+            {
+              "label": "设计智能体安全护栏与失败降级",
+              "node_id": "node_resp_guardrail",
+              "node_type": "responsibility",
+              "properties": {
+                "canonical_responsibility_id": "resp_guardrail"
+              }
+            },
+            {
+              "label": "建设可复现的智能体评测平台",
+              "node_id": "node_resp_eval_platform",
+              "node_type": "responsibility",
+              "properties": {
+                "canonical_responsibility_id": "resp_eval_platform"
+              }
+            },
+            {
+              "label": "生产级AI智能体",
+              "node_id": "node_scenario_agent_production",
+              "node_type": "application_scenario",
+              "properties": {
+                "canonical_scenario_id": "scenario_agent_production"
+              }
+            }
+          ],
+          "schema_version": "1.0.0",
+          "snapshot_id": "snapshot_2026H1",
+          "view": "skill"
+        },
+        "role_definition": {
+          "application_scenario_ids": [
+            "scenario_agent_production"
+          ],
+          "automatic_gate_status": "accepted",
+          "core_responsibility_ids": [
+            "resp_agent_reliability",
+            "resp_guardrail",
+            "resp_eval_platform"
+          ],
+          "name": "AI智能体可靠性工程师",
+          "preferred_skill_ids": [
+            "skill_langgraph",
+            "skill_opentelemetry"
+          ],
+          "required_skill_ids": [
+            "skill_agent_evaluation",
+            "skill_fault_injection",
+            "skill_ai_guardrails",
+            "skill_llm"
+          ],
+          "role_id": "role_ai_agent_reliability",
+          "source_ids": [
+            "src_new_1",
+            "src_new_2",
+            "src_new_3"
+          ]
+        }
+      },
+      "input": {
+        "cross_source_rule": "至少两个独立来源支持核心职责与技能，未知项不得补全",
+        "known_role_ids": [
+          "role_ml_engineer",
+          "role_sre",
+          "role_llm_app_engineer"
+        ],
+        "sources": [
+          {
+            "collected_at": "2026-02-10T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "招聘Agent可靠性工程师，负责长链路智能体评测、故障注入和安全护栏；要求LLM与LangGraph经验。",
+            "source_id": "src_new_1",
+            "source_name": "企业招聘页A",
+            "source_type": "synthetic_employer_career_page",
+            "trust_level": "high",
+            "uri": "urn:artifex:synthetic:new-role-source:1"
+          },
+          {
+            "collected_at": "2026-03-10T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "AI智能体可靠性岗位：建设可复现评测平台，监控生产Agent，要求智能体评测、OpenTelemetry和故障注入。",
+            "source_id": "src_new_2",
+            "source_name": "企业招聘页B",
+            "source_type": "synthetic_employer_career_page",
+            "trust_level": "high",
+            "uri": "urn:artifex:synthetic:new-role-source:2"
+          },
+          {
+            "collected_at": "2026-04-10T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "多家企业开始设置AI Agent Reliability Engineer，职责集中在LLM评测、护栏、OpenTelemetry可观测性与失败降级。",
+            "source_id": "src_new_3",
+            "source_name": "行业需求观察",
+            "source_type": "synthetic_industry_report",
+            "trust_level": "medium",
+            "uri": "urn:artifex:synthetic:new-role-source:3"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "role_graph_existing_001",
+      "case_type": "existing_role_update",
+      "expected_output": {
+        "changes": {
+          "added_skill_ids": [
+            "skill_kubernetes",
+            "skill_opentelemetry"
+          ],
+          "automatic_gate_status": "accepted",
+          "modified_responsibility_ids": [
+            "resp_system_design"
+          ],
+          "removed_skill_ids": [
+            "skill_struts"
+          ],
+          "source_ids": [
+            "src_java_current_1",
+            "src_java_current_2",
+            "src_java_current_3"
+          ],
+          "strengthened_skill_ids": [
+            "skill_kafka"
+          ],
+          "weakened_skill_ids": [
+            "skill_soap",
+            "skill_xml"
+          ]
+        },
+        "classification": "existing_role_update",
+        "graph": {
+          "edges": [
+            {
+              "edge_id": "edge_java_skill_0",
+              "edge_type": "requires_skill",
+              "properties": {
+                "change": "stable"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_skill_java"
+            },
+            {
+              "edge_id": "edge_java_skill_1",
+              "edge_type": "requires_skill",
+              "properties": {
+                "change": "stable"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_skill_spring_boot"
+            },
+            {
+              "edge_id": "edge_java_skill_2",
+              "edge_type": "requires_skill",
+              "properties": {
+                "change": "stable"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_skill_mysql"
+            },
+            {
+              "edge_id": "edge_java_skill_3",
+              "edge_type": "requires_skill",
+              "properties": {
+                "change": "stable"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_skill_kafka"
+            },
+            {
+              "edge_id": "edge_java_skill_4",
+              "edge_type": "prefers_skill",
+              "properties": {
+                "change": "added"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_skill_kubernetes"
+            },
+            {
+              "edge_id": "edge_java_skill_5",
+              "edge_type": "prefers_skill",
+              "properties": {
+                "change": "added"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_skill_opentelemetry"
+            },
+            {
+              "edge_id": "edge_java_resp",
+              "edge_type": "has_responsibility",
+              "properties": {
+                "change": "strengthened"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_resp_system_design"
+            },
+            {
+              "edge_id": "edge_java_scenario",
+              "edge_type": "used_in_scenario",
+              "properties": {
+                "change": "stable"
+              },
+              "source": "job_role_java_backend",
+              "target": "node_scenario_high_concurrency"
+            }
+          ],
+          "field": "software_development",
+          "graph_id": "graph_role_java_backend",
+          "graph_version": "2.0.0",
+          "job_id": "job_role_java_backend",
+          "legend": {
+            "added": "新增",
+            "stable": "稳定",
+            "strengthened": "增强"
+          },
+          "level": "senior",
+          "nodes": [
+            {
+              "label": "Java后端开发工程师",
+              "node_id": "job_role_java_backend",
+              "node_type": "job",
+              "properties": {
+                "field": "software_development",
+                "level": "senior",
+                "role_status": "existing",
+                "snapshot": "2026H1"
+              }
+            },
+            {
+              "label": "Java",
+              "node_id": "node_skill_java",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_java"
+              }
+            },
+            {
+              "label": "Spring Boot",
+              "node_id": "node_skill_spring_boot",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_spring_boot"
+              }
+            },
+            {
+              "label": "MySQL",
+              "node_id": "node_skill_mysql",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_mysql"
+              }
+            },
+            {
+              "label": "Kafka",
+              "node_id": "node_skill_kafka",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_kafka"
+              }
+            },
+            {
+              "label": "Kubernetes",
+              "node_id": "node_skill_kubernetes",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_kubernetes"
+              }
+            },
+            {
+              "label": "OpenTelemetry",
+              "node_id": "node_skill_opentelemetry",
+              "node_type": "skill",
+              "properties": {
+                "canonical_skill_id": "skill_opentelemetry"
+              }
+            },
+            {
+              "label": "参与服务架构与系统设计",
+              "node_id": "node_resp_system_design",
+              "node_type": "responsibility",
+              "properties": {
+                "canonical_responsibility_id": "resp_system_design"
+              }
+            },
+            {
+              "label": "高并发互联网服务",
+              "node_id": "node_scenario_high_concurrency",
+              "node_type": "application_scenario",
+              "properties": {
+                "canonical_scenario_id": "scenario_high_concurrency_service"
+              }
+            }
+          ],
+          "schema_version": "1.0.0",
+          "snapshot_id": "snapshot_2026H1",
+          "view": "skill"
+        },
+        "role_id": "role_java_backend"
+      },
+      "input": {
+        "baseline_sources": [
+          {
+            "collected_at": "2025-03-15T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "Java后端岗位，要求Spring Boot、MySQL、SOAP、XML，熟悉Struts者优先。",
+            "source_id": "src_java_base_1",
+            "source_type": "synthetic_employer_career_page",
+            "uri": "urn:artifex:synthetic:java:baseline:1",
+            "window": "2025H1"
+          },
+          {
+            "collected_at": "2025-05-20T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "高级Java工程师，负责服务架构；要求Java、Spring Boot、MySQL与XML接口。",
+            "source_id": "src_java_base_2",
+            "source_type": "synthetic_job_board",
+            "uri": "urn:artifex:synthetic:java:baseline:2",
+            "window": "2025H1"
+          }
+        ],
+        "baseline_window": "2025H1",
+        "cross_source_rule": "变化项至少由两个独立来源支持，否则自动拒绝发布",
+        "current_sources": [
+          {
+            "collected_at": "2026-03-15T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "高级Java后端工程师，要求Spring Boot、MySQL、Kafka与Kubernetes，建设OpenTelemetry可观测链路。",
+            "source_id": "src_java_current_1",
+            "source_type": "synthetic_employer_career_page",
+            "uri": "urn:artifex:synthetic:java:current:1",
+            "window": "2026H1"
+          },
+          {
+            "collected_at": "2026-05-20T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "Java Backend Engineer：负责高并发微服务架构，必备Kafka，优先K8s和OTel；不再要求Struts。",
+            "source_id": "src_java_current_2",
+            "source_type": "synthetic_job_board",
+            "uri": "urn:artifex:synthetic:java:current:2",
+            "window": "2026H1"
+          },
+          {
+            "collected_at": "2026-06-30T08:00:00Z",
+            "license": "CC0-1.0",
+            "raw_text": "Java后端需求从传统SOAP/XML栈转向云原生交付，可观测性、Kafka和Kubernetes出现频率上升。",
+            "source_id": "src_java_current_3",
+            "source_type": "synthetic_industry_report",
+            "uri": "urn:artifex:synthetic:java:current:3",
+            "window": "2026H1"
+          }
+        ],
+        "current_window": "2026H1",
+        "role_id": "role_java_backend"
+      }
+    }
+  ],
+  "schema_version": "role-graph-acceptance/1.0.0"
+}

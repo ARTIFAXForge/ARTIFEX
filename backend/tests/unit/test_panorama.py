@@ -5,6 +5,12 @@
 
 from __future__ import annotations
 
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from artifex.core.query_limits import MAX_QUERY_CODE_CHARS, QueryInputValidationError
 from artifex.panorama.schema import (
     ScanRow,
     build_job_items,
@@ -154,8 +160,6 @@ class _FakeRepo:
 
 
 def test_service_overview_orchestrates_repository() -> None:
-    import asyncio
-
     service = PanoramaService(_FakeRepo(_sample_rows()))
     view = asyncio.run(service.overview())
     assert view.total_jobs == 3
@@ -163,6 +167,22 @@ def test_service_overview_orchestrates_repository() -> None:
     assert view.top_skills[0].skill_id == "s_py"
     # 领域/级别分布从扫描行派生，与 de-facto 口径一致
     assert {item.field for item in view.by_field} == {"IT", "AI"}
+
+
+def test_panorama_rejects_oversized_filter_before_cache_or_repository() -> None:
+    repository = MagicMock()
+    repository.scan = AsyncMock()
+    cache = MagicMock()
+    cache.get_or_load = AsyncMock()
+    service = PanoramaService(repository, cache=cache, workspace_id="ws_1")
+
+    with pytest.raises(QueryInputValidationError, match="field"):
+        asyncio.run(
+            service.overview(field="f" * (MAX_QUERY_CODE_CHARS + 1))
+        )
+
+    cache.get_or_load.assert_not_awaited()
+    repository.scan.assert_not_awaited()
 
 
 def test_repository_scan_queries_compile_without_autocorrelation_error() -> None:

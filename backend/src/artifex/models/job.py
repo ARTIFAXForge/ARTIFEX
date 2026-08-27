@@ -61,6 +61,10 @@ class Job(WorkspaceScoped, Base):
             postgresql_where=text("identity_type = 'concept'"),
         ),
         Index("ix_jobs_status_updated_at", "status", "updated_at"),
+        Index(
+            "ix_jobs_current_extraction_revision_id",
+            "current_extraction_revision_id",
+        ),
         Index("idx_jobs_field_level_status", "field", "level", "status"),
         Index(
             "ix_jobs_workspace_published_search",
@@ -153,7 +157,7 @@ class JobVersion(WorkspaceScoped, Base):
             name="ck_job_versions_review_status",
         ),
         Index(
-            "idx_job_versions_job_review_status",
+            "ix_job_versions_job_review_status",
             "job_id",
             "review_status",
         ),

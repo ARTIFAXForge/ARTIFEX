@@ -37,6 +37,9 @@ from artifex.models.job import Job, JobVersion, JobVersionSource
 from artifex.websearch import SearchResponse
 
 
+_SEARCH_RETRIEVAL_INSERT_BATCH_SIZE = 500
+
+
 @dataclass(frozen=True, slots=True)
 class SupplementClaim:
     supplement_run_id: str
@@ -210,33 +213,46 @@ class RoleCapabilitySupplementRepository:
         }
         run.search_log = [*run.search_log, log_entry]
         run.updated_at = now
+        retrieval_values: list[dict[str, object]] = []
         for hit in results:
             domain = (urlsplit(hit.url).hostname or "").casefold().rstrip(".")
-            await self._session.execute(
-                postgres_insert(RoleCapabilityWebRetrieval)
-                .values(
-                    retrieval_id=_stable_id(
+            retrieval_values.append(
+                {
+                    "retrieval_id": _stable_id(
                         "capret",
                         claim.supplement_run_id,
                         target_window,
                         query,
                         hit.url,
                     ),
-                    workspace_id=claim.workspace_id,
-                    supplement_run_id=claim.supplement_run_id,
-                    target_window=target_window,
-                    origin="websearch",
-                    query=query,
-                    provider=provider,
-                    search_rank=hit.rank,
-                    result_title=hit.title,
-                    result_snippet=hit.snippet,
-                    result_source=hit.source,
-                    requested_url=hit.url,
-                    source_domain=domain,
-                    status=CapabilityRetrievalStatus.DISCOVERED.value,
-                    decision_reason_codes=[],
-                    searched_at=now,
+                    "workspace_id": claim.workspace_id,
+                    "supplement_run_id": claim.supplement_run_id,
+                    "target_window": target_window,
+                    "origin": "websearch",
+                    "query": query,
+                    "provider": provider,
+                    "search_rank": hit.rank,
+                    "result_title": hit.title,
+                    "result_snippet": hit.snippet,
+                    "result_source": hit.source,
+                    "requested_url": hit.url,
+                    "source_domain": domain,
+                    "status": CapabilityRetrievalStatus.DISCOVERED.value,
+                    "decision_reason_codes": [],
+                    "searched_at": now,
+                }
+            )
+        for offset in range(
+            0,
+            len(retrieval_values),
+            _SEARCH_RETRIEVAL_INSERT_BATCH_SIZE,
+        ):
+            await self._session.execute(
+                postgres_insert(RoleCapabilityWebRetrieval)
+                .values(
+                    retrieval_values[
+                        offset : offset + _SEARCH_RETRIEVAL_INSERT_BATCH_SIZE
+                    ]
                 )
                 .on_conflict_do_nothing(
                     constraint="uq_role_capability_web_retrievals_run_query_url"

@@ -18,6 +18,11 @@ from artifex.api.schemas.evaluation import (
     CreateEvaluationRunRequest,
     EvaluationCaseInput,
 )
+from artifex.evaluation.input_limits import (
+    MAX_EVALUATION_CASE_JSON_BYTES,
+    MAX_EVALUATION_JSON_DEPTH,
+    MAX_EVALUATION_THRESHOLDS,
+)
 from artifex.evaluation.service import (
     CreateEvaluationDatasetCommand,
     CreateEvaluationRunCommand,
@@ -169,6 +174,136 @@ def test_dataset_registration_rejects_duplicate_external_case_ids() -> None:
             )
         )
     repository.add_dataset.assert_not_called()
+
+
+def test_evaluation_case_request_rejects_oversized_json() -> None:
+    with pytest.raises(ValueError, match="不得超过"):
+        EvaluationCaseInput(
+            case_id="case_large",
+            input_summary="超大 case",
+            expected={"content": "x" * MAX_EVALUATION_CASE_JSON_BYTES},
+            actual={},
+        )
+
+
+def test_evaluation_case_request_rejects_excessive_json_depth() -> None:
+    nested: dict[str, object] = {}
+    current = nested
+    for _ in range(MAX_EVALUATION_JSON_DEPTH + 1):
+        child: dict[str, object] = {}
+        current["child"] = child
+        current = child
+
+    with pytest.raises(ValueError, match="嵌套"):
+        EvaluationCaseInput(
+            case_id="case_deep",
+            input_summary="深层 case",
+            expected=nested,
+            actual={},
+        )
+
+
+def test_dataset_service_rejects_oversized_case_before_repository_read() -> None:
+    repository = _repository()
+    service = EvaluationService(repository)
+
+    with pytest.raises(InvalidEvaluationContentError, match="不得超过"):
+        asyncio.run(
+            service.create_dataset(
+                CreateEvaluationDatasetCommand(
+                    workspace=_workspace(),
+                    dataset_name="超大数据集",
+                    evaluation_type="jd_parsing",
+                    dataset_version="v1",
+                    prediction_model_version="extractor-v1",
+                    description=None,
+                    cases=(
+                        EvaluationCaseInputData(
+                            case_id="case_large",
+                            input_summary="超大 case",
+                            expected={
+                                "content": "x" * MAX_EVALUATION_CASE_JSON_BYTES
+                            },
+                            actual={},
+                        ),
+                    ),
+                )
+            )
+        )
+
+    repository.find_dataset_by_identity.assert_not_awaited()
+    repository.add_dataset.assert_not_called()
+
+
+def test_dataset_service_rejects_oversized_total_before_repository_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "artifex.evaluation.service.MAX_EVALUATION_DATASET_JSON_BYTES",
+        64,
+    )
+    repository = _repository()
+    service = EvaluationService(repository)
+
+    with pytest.raises(InvalidEvaluationContentError, match="数据集"):
+        asyncio.run(
+            service.create_dataset(
+                CreateEvaluationDatasetCommand(
+                    workspace=_workspace(),
+                    dataset_name="总量超限数据集",
+                    evaluation_type="jd_parsing",
+                    dataset_version="v1",
+                    prediction_model_version="extractor-v1",
+                    description=None,
+                    cases=(
+                        EvaluationCaseInputData(
+                            case_id="case_1",
+                            input_summary="case",
+                            expected={"content": "x" * 64},
+                            actual={},
+                        ),
+                    ),
+                )
+            )
+        )
+
+    repository.find_dataset_by_identity.assert_not_awaited()
+
+
+def test_evaluation_run_request_rejects_too_many_thresholds() -> None:
+    with pytest.raises(ValueError, match="thresholds"):
+        CreateEvaluationRunRequest(
+            dataset_id="eval_ds_1",
+            evaluation_type="jd_parsing",
+            model_version="extractor-v1",
+            thresholds={
+                f"metric_{index}": 0.5
+                for index in range(MAX_EVALUATION_THRESHOLDS + 1)
+            },
+        )
+
+
+def test_evaluation_run_service_rejects_too_many_thresholds_before_read() -> None:
+    repository = _repository()
+    repository.get_dataset = AsyncMock()
+
+    with pytest.raises(InvalidEvaluationContentError, match="thresholds"):
+        asyncio.run(
+            EvaluationService(repository).create_run(
+                CreateEvaluationRunCommand(
+                    workspace=_workspace(),
+                    dataset_id="eval_ds_1",
+                    evaluation_type="jd_parsing",
+                    model_version="extractor-v1",
+                    thresholds={
+                        f"metric_{index}": 0.5
+                        for index in range(MAX_EVALUATION_THRESHOLDS + 1)
+                    },
+                )
+            )
+        )
+
+    repository.get_dataset.assert_not_awaited()
 
 
 def test_run_computes_traceable_fact_metrics_failures_and_repeat_consistency() -> None:

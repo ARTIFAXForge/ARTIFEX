@@ -25,12 +25,9 @@ import type {
 import {
   getCurrentExtraction,
   getCurrentExtractionEvidence,
-  getExtractionRevision,
-  getExtractionRevisions,
-  restoreExtractionRevision,
   updateCurrentExtraction,
 } from './extractionApi'
-import type { ExtractionRevisionData, ExtractionRevisionPage } from './extractionApi'
+import type { ExtractionRevisionData } from './extractionApi'
 import { JobsPage } from './JobsPage'
 
 vi.mock('../fields/api', async (importOriginal) => {
@@ -71,9 +68,6 @@ vi.mock('./extractionApi', async (importOriginal) => {
     ...original,
     getCurrentExtraction: vi.fn(),
     getCurrentExtractionEvidence: vi.fn(),
-    getExtractionRevision: vi.fn(),
-    getExtractionRevisions: vi.fn(),
-    restoreExtractionRevision: vi.fn(),
     updateCurrentExtraction: vi.fn(),
   }
 })
@@ -96,6 +90,11 @@ const jobDetail: JobDetail = {
   change_reason: '补充证据质量入口',
   core_responsibilities: ['构建 RAG 应用'],
   application_scenarios: ['企业知识库'],
+  sources: [{
+    source_id: 'source_example_jobs',
+    source_name: '示例招聘平台',
+    source_type: 'job_board',
+  }],
   required_skills: [{
     skill_id: 'skill_python',
     skill_name: 'Python',
@@ -345,9 +344,6 @@ const mockedGetSkills = vi.mocked(getSkills)
 const mockedUpdateJob = vi.mocked(updateJob)
 const mockedGetCurrentExtraction = vi.mocked(getCurrentExtraction)
 const mockedGetCurrentExtractionEvidence = vi.mocked(getCurrentExtractionEvidence)
-const mockedGetExtractionRevision = vi.mocked(getExtractionRevision)
-const mockedGetExtractionRevisions = vi.mocked(getExtractionRevisions)
-const mockedRestoreExtractionRevision = vi.mocked(restoreExtractionRevision)
 const mockedUpdateCurrentExtraction = vi.mocked(updateCurrentExtraction)
 
 const currentExtraction: ExtractionRevisionData = {
@@ -390,15 +386,6 @@ const currentExtraction: ExtractionRevisionData = {
   diff_summary: 'current',
 }
 
-const currentMetadata = { ...currentExtraction } as Partial<ExtractionRevisionData>
-delete currentMetadata.payload
-const extractionHistory: ExtractionRevisionPage = {
-  items: [currentMetadata as Omit<ExtractionRevisionData, 'payload'>],
-  page: 1,
-  page_size: 50,
-  total: 1,
-  has_next: false,
-}
 const showModalDescriptor = Object.getOwnPropertyDescriptor(
   HTMLDialogElement.prototype,
   'showModal',
@@ -505,13 +492,6 @@ beforeEach(() => {
     has_next: false,
   })
   mockedGetCurrentExtraction.mockResolvedValue(currentExtraction)
-  mockedGetExtractionRevisions.mockResolvedValue(extractionHistory)
-  mockedGetExtractionRevision.mockResolvedValue(currentExtraction)
-  mockedRestoreExtractionRevision.mockResolvedValue({
-    changed: true,
-    current: currentExtraction,
-    revision: currentExtraction,
-  })
   mockedGetCurrentExtractionEvidence.mockResolvedValue({
     claims: [{
       claim_type: 'skill',
@@ -580,8 +560,8 @@ describe('JobsPage detail actions', () => {
       signal: expect.any(AbortSignal),
     })
     expect(onJobSelected).toHaveBeenCalledWith(generationResult.job_id)
-    expect(await screen.findByText(/企业知识智能体工程师.*直接发布/)).toBeVisible()
-    expect(screen.getByText(/已归入“AI 新岗位发现”数据源/)).toBeVisible()
+    expect(await screen.findByText(/企业知识智能体工程师.*已生成并发布/)).toBeVisible()
+    expect(screen.getByText(/数据源：AI 新岗位发现/)).toBeVisible()
     expect(screen.getByText(/生成质量 91\.4 分/)).toBeVisible()
     expect(screen.queryByRole('dialog', { name: '生成并发布新岗位' })).toBeNull()
   })
@@ -627,7 +607,7 @@ describe('JobsPage detail actions', () => {
     expect(within(statusFilter).getAllByRole('option').map((option) => option.textContent)).toEqual([
       '全部状态',
       '已发布',
-      '归档',
+      '已归档',
     ])
   })
 
@@ -672,16 +652,6 @@ describe('JobsPage detail actions', () => {
       }],
     }
     mockedGetJob.mockResolvedValueOnce(jobDetail).mockResolvedValue(updatedJobDetail)
-    mockedGetExtractionRevisions.mockResolvedValueOnce(extractionHistory).mockResolvedValue({
-      ...extractionHistory,
-      items: [{
-        ...(currentMetadata as Omit<ExtractionRevisionData, 'payload'>),
-        revision_id: 'revision_04',
-        revision_no: 4,
-        diff_summary: optimizationResult.change_summary,
-      }, ...(extractionHistory.items)],
-      total: 2,
-    })
 
     render(
       <JobsPage
@@ -711,14 +681,13 @@ describe('JobsPage detail actions', () => {
       jobDetail.job_id,
       expect.any(AbortSignal),
     )
-    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
 
     await waitFor(() => expect(mockedOptimizeJob).toHaveBeenCalledWith(
       jobDetail.job_id,
       expect.objectContaining({ idempotencyKey: expect.any(String), signal: expect.any(AbortSignal) }),
     ))
     await waitFor(() => expect(mockedGetJob).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(mockedGetExtractionRevisions).toHaveBeenCalledTimes(2))
     expect(mockedGetLatestEcosystemTrends).toHaveBeenCalledTimes(1)
 
     const resultPanel = (await within(detailDialog).findByRole('heading', {
@@ -733,7 +702,6 @@ describe('JobsPage detail actions', () => {
     expect(within(resultPanel).getByText('设计智能体工作流')).toBeVisible()
     expect(within(resultPanel).getByText('自动化业务审批')).toBeVisible()
     expect(within(detailDialog).getAllByText('LangGraph')).toHaveLength(2)
-    expect(within(detailDialog).getByText('抽取修订 r4')).toBeVisible()
   })
 
   it('shows ecosystem hotspots and their sources as compact Chinese-only labels', async () => {
@@ -973,13 +941,13 @@ describe('JobsPage detail actions', () => {
     const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
     await within(detailDialog).findByRole('list', { name: '技术热点' })
-    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
 
     expect(await within(detailDialog).findByText(
-      '真实 LLM 审核不可用，未发布任何新版本：审核模型连接失败',
+      '能力更新暂不可用，未发布新版本：审核模型连接失败',
     )).toBeVisible()
     expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
-    expect(within(detailDialog).getByRole('button', { name: '开始' })).toBeEnabled()
+    expect(within(detailDialog).getByRole('button', { name: '确认更新' })).toBeEnabled()
     expect(within(detailDialog).queryByRole('heading', { name: '能力更新结果' })).toBeNull()
     expect(mockedOptimizeJob).toHaveBeenCalledTimes(1)
     expect(mockedGetJob).toHaveBeenCalledTimes(1)
@@ -1003,11 +971,11 @@ describe('JobsPage detail actions', () => {
     const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
     await within(detailDialog).findByRole('list', { name: '技术热点' })
-    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
-    expect(await within(detailDialog).findByText(/真实 LLM 审核不可用/)).toBeVisible()
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
+    expect(await within(detailDialog).findByText(/能力更新暂不可用/)).toBeVisible()
     expect(mockedOptimizeJob).toHaveBeenCalledTimes(1)
 
-    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
     await waitFor(() => expect(mockedOptimizeJob).toHaveBeenCalledTimes(2))
     const firstRequestKey = mockedOptimizeJob.mock.calls[0]?.[1].idempotencyKey
     const secondRequestKey = mockedOptimizeJob.mock.calls[1]?.[1].idempotencyKey
@@ -1035,9 +1003,9 @@ describe('JobsPage detail actions', () => {
     const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
     await within(detailDialog).findByRole('list', { name: '技术热点' })
-    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
 
-    expect(await within(detailDialog).findByText(/岗位版本已被其他操作更新/)).toBeVisible()
+    expect(await within(detailDialog).findByText(/岗位已更新/)).toBeVisible()
     await user.click(within(detailDialog).getByRole('button', { name: '刷新岗位' }))
     await waitFor(() => expect(mockedGetJob).toHaveBeenCalledTimes(2))
     expect(await within(detailDialog).findByRole('list', { name: '技术热点' })).toBeVisible()
@@ -1065,7 +1033,7 @@ describe('JobsPage detail actions', () => {
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
 
     expect(await within(detailDialog).findByText('暂无热榜数据。')).toBeVisible()
-    const submitButton = within(detailDialog).getByRole('button', { name: '开始' })
+    const submitButton = within(detailDialog).getByRole('button', { name: '确认更新' })
     expect(submitButton).toBeDisabled()
     expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
     expect(mockedOptimizeJob).not.toHaveBeenCalled()
@@ -1091,7 +1059,7 @@ describe('JobsPage detail actions', () => {
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
 
     expect(await within(detailDialog).findByText('暂无与当前岗位相关的热点。')).toBeVisible()
-    expect(within(detailDialog).getByRole('button', { name: '开始' })).toBeDisabled()
+    expect(within(detailDialog).getByRole('button', { name: '确认更新' })).toBeDisabled()
     expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
     expect(mockedOptimizeJob).not.toHaveBeenCalled()
   })
@@ -1114,12 +1082,12 @@ describe('JobsPage detail actions', () => {
     const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
     await within(detailDialog).findByRole('list', { name: '技术热点' })
-    await user.click(within(detailDialog).getByRole('button', { name: '开始' }))
+    await user.click(within(detailDialog).getByRole('button', { name: '确认更新' }))
 
-    expect(within(detailDialog).getByRole('button', { name: '模型审核中……' })).toBeDisabled()
+    expect(within(detailDialog).getByRole('button', { name: '更新中……' })).toBeDisabled()
     expect(within(detailDialog).getByRole('button', { name: '更新岗位能力' })).toBeDisabled()
     expect(within(detailDialog).getByRole('button', { name: '编辑岗位信息' })).toBeDisabled()
-    expect(within(detailDialog).getByText('模型审核中，请稍候……')).toBeVisible()
+    expect(within(detailDialog).getByText('正在更新岗位能力……')).toBeVisible()
 
     await user.click(within(detailDialog).getByRole('button', { name: '关闭' }))
     expect(detailDialog).toBeVisible()
@@ -1212,63 +1180,6 @@ describe('JobsPage detail actions', () => {
     ))
   })
 
-  it('审计岗位修订并把旧修订恢复为新的岗位版本', async () => {
-    const user = userEvent.setup()
-    const olderMetadata = {
-      ...currentMetadata,
-      revision_id: 'revision_02',
-      revision_no: 2,
-      created_at: '2026-07-08T02:30:00Z',
-      diff_summary: '补充岗位定义',
-    } as Omit<ExtractionRevisionData, 'payload'>
-    mockedGetExtractionRevisions.mockResolvedValueOnce({
-      ...extractionHistory,
-      items: [currentMetadata as Omit<ExtractionRevisionData, 'payload'>, olderMetadata],
-      total: 2,
-    })
-    mockedGetExtractionRevision.mockResolvedValueOnce({
-      ...currentExtraction,
-      revision_id: 'revision_02',
-      revision_no: 2,
-      diff_summary: '补充岗位定义',
-    })
-
-    render(
-      <JobsPage
-        initialJobId={jobDetail.job_id}
-        onJobSelected={vi.fn()}
-        onJobClosed={vi.fn()}
-      />,
-    )
-
-    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
-    expect(await within(detailDialog).findByText('抽取修订 r2')).toBeVisible()
-    const revisionActions = within(detailDialog).getAllByRole('button', { name: '查看内容' })
-    await user.click(revisionActions[1] as HTMLElement)
-    const preview = await within(detailDialog).findByRole('region', { name: '抽取修订 r2 内容' })
-    expect(preview).toBeVisible()
-    const collapseButton = within(detailDialog).getByRole('button', { name: '收起内容' })
-    expect(collapseButton).toHaveAttribute('aria-expanded', 'true')
-    await user.click(collapseButton)
-    expect(within(detailDialog).queryByRole('region', { name: '抽取修订 r2 内容' })).toBeNull()
-    expect(mockedGetExtractionRevision).toHaveBeenCalledWith(
-      jobDetail.job_id,
-      2,
-      expect.any(AbortSignal),
-    )
-
-    await user.click(within(detailDialog).getByRole('button', { name: '恢复并发布' }))
-    const restoreDialog = await screen.findByRole('dialog', { name: '恢复并发布抽取修订 r2' })
-    await user.click(within(restoreDialog).getByRole('button', { name: '确认恢复并发布' }))
-
-    await waitFor(() => expect(mockedRestoreExtractionRevision).toHaveBeenCalledWith(
-      jobDetail.job_id,
-      2,
-      { reason: '恢复抽取修订 r2' },
-      expect.objectContaining({ revisionNo: 3, idempotencyKey: expect.any(String) }),
-    ))
-  })
-
   it('uses the same structured form when creating a job', async () => {
     const user = userEvent.setup()
     render(<JobsPage onJobSelected={vi.fn()} onJobClosed={vi.fn()} />)
@@ -1300,6 +1211,7 @@ describe('JobsPage detail actions', () => {
   it('keeps one drawer close control and exposes the JD score action', async () => {
     const user = userEvent.setup()
     const onOpenEvidenceQuality = vi.fn()
+    const onOpenVersionManagement = vi.fn()
 
     render(
       <JobsPage
@@ -1307,6 +1219,7 @@ describe('JobsPage detail actions', () => {
         onJobSelected={vi.fn()}
         onJobClosed={vi.fn()}
         onOpenEvidenceQuality={onOpenEvidenceQuality}
+        onOpenVersionManagement={onOpenVersionManagement}
       />,
     )
 
@@ -1329,7 +1242,13 @@ describe('JobsPage detail actions', () => {
       name: '查看 JD 评分',
     })
     expect(evidenceAction).toBeVisible()
-    expect(within(dialog).getByText(jobDetail.job_number)).toBeVisible()
+    const versionAction = within(actions as HTMLElement).getByRole('button', {
+      name: '版本管理',
+    })
+    expect(versionAction).toBeVisible()
+    expect(within(dialog).getByText('示例招聘平台')).toBeVisible()
+    expect(within(dialog).queryByText(jobDetail.job_number)).toBeNull()
+    expect(within(dialog).queryByText(jobDetail.job_id)).toBeNull()
     expect(within(dialog).getByText(jobDetail.note as string)).toBeVisible()
     expect(within(dialog).getByText('发布时间')).toBeVisible()
     expect(within(dialog).queryByText('artificial_intelligence')).toBeNull()
@@ -1337,6 +1256,28 @@ describe('JobsPage detail actions', () => {
 
     await user.click(evidenceAction)
     expect(onOpenEvidenceQuality).toHaveBeenCalledWith(jobDetail.job_id)
+    await user.click(versionAction)
+    expect(onOpenVersionManagement).toHaveBeenCalledWith(jobDetail.job_id)
+  })
+
+  it('keeps a legacy job detail without sources loadable', async () => {
+    mockedGetJob.mockResolvedValueOnce({
+      ...jobDetail,
+      sources: undefined,
+    } as unknown as JobDetail)
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog', {
+      name: jobDetail.job_name,
+    })
+    expect(within(dialog).getByText('人工维护')).toBeVisible()
   })
 
   it('opens a job when the card body is clicked and keeps the explicit button', async () => {

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
 
 from artifex.api.routers.skills import (
     merge_skills as merge_skills_endpoint,
@@ -16,7 +17,15 @@ from artifex.api.schemas.skill import MergeSkillsRequest
 from artifex.identity.types import Principal
 from artifex.main import create_app
 from artifex.models.enums import ReviewStatus
+from artifex.models.job import JobVersionSkill
 from artifex.models.skill import Skill, SkillAlias
+from artifex.ontology.skill_limits import (
+    MAX_SKILL_ALIASES,
+    MAX_SKILL_DESCRIPTION_CHARS,
+    MAX_SKILL_IDENTIFIER_CHARS,
+    MAX_SKILL_MERGE_REASON_CHARS,
+    MAX_SKILL_MERGE_SOURCES,
+)
 from artifex.ontology.skill_service import (
     CreateSkillCommand,
     MergeSkillsCommand,
@@ -317,9 +326,7 @@ def test_unarchive_endpoint_maps_transition_conflict() -> None:
         side_effect=SkillTransitionError("已合并的来源技能不能取消归档")
     )
 
-    response = asyncio.run(
-        unarchive_skill_endpoint("skill_source", service)
-    )
+    response = asyncio.run(unarchive_skill_endpoint("skill_source", service))
 
     assert response.status_code == 409
     payload = json.loads(response.body)
@@ -361,7 +368,7 @@ def test_create_skill_checks_canonical_and_alias_namespaces_together() -> None:
             service.create_skill(
                 CreateSkillCommand(
                     skill_name="Python",
-                category="software_development",
+                    category="software_development",
                     description=None,
                     aliases=["Py"],
                 )
@@ -378,23 +385,68 @@ def test_create_skill_request_rejects_exact_duplicate_aliases() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("overrides", "field_name"),
+    [
+        (
+            {"aliases": [f"alias-{index}" for index in range(MAX_SKILL_ALIASES + 1)]},
+            "aliases",
+        ),
+        ({"description": "d" * (MAX_SKILL_DESCRIPTION_CHARS + 1)}, "description"),
+    ],
+)
+def test_create_skill_request_rejects_oversized_mutation_inputs(
+    overrides: dict[str, object],
+    field_name: str,
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        CreateSkillRequest(
+            skill_name="Python",
+            category="software_development",
+            **overrides,
+        )
+
+    assert field_name in str(exc_info.value)
+
+
+def test_create_skill_service_rejects_too_many_aliases_before_repository_work() -> None:
+    service, repository, _, _ = make_service()
+
+    with pytest.raises(SkillValidationError, match="aliases"):
+        asyncio.run(
+            service.create_skill(
+                CreateSkillCommand(
+                    skill_name="Python",
+                    category="software_development",
+                    description=None,
+                    aliases=[
+                        f"alias-{index}" for index in range(MAX_SKILL_ALIASES + 1)
+                    ],
+                )
+            )
+        )
+
+    assert repository.locked_names is None
+
+
 def test_generated_openapi_marks_skill_arrays_unique() -> None:
     schemas = create_app().openapi()["components"]["schemas"]
 
+    assert schemas["CreateSkillRequest"]["properties"]["aliases"]["uniqueItems"] is True
     assert (
-        schemas["CreateSkillRequest"]["properties"]["aliases"]["uniqueItems"]
+        schemas["CreateSkillRequest"]["properties"]["aliases"]["maxItems"]
+        == MAX_SKILL_ALIASES
+    )
+    assert (
+        schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"]["uniqueItems"]
         is True
     )
     assert (
-        schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"][
-            "uniqueItems"
-        ]
-        is True
+        schemas["MergeSkillsRequest"]["properties"]["merged_skill_ids"]["maxItems"]
+        == MAX_SKILL_MERGE_SOURCES
     )
     assert (
-        schemas["MergeSkillsData"]["properties"]["merged_skill_ids"][
-            "uniqueItems"
-        ]
+        schemas["MergeSkillsData"]["properties"]["merged_skill_ids"]["uniqueItems"]
         is True
     )
 
@@ -412,6 +464,72 @@ def test_merge_skills_rejects_target_in_sources() -> None:
                 )
             )
         )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field_name"),
+    [
+        (
+            {"target_skill_id": "t" * (MAX_SKILL_IDENTIFIER_CHARS + 1)},
+            "target_skill_id",
+        ),
+        (
+            {
+                "merged_skill_ids": [
+                    f"skill-{index}" for index in range(MAX_SKILL_MERGE_SOURCES + 1)
+                ]
+            },
+            "merged_skill_ids",
+        ),
+        (
+            {"merged_skill_ids": ["s" * (MAX_SKILL_IDENTIFIER_CHARS + 1)]},
+            "merged_skill_ids",
+        ),
+        ({"reason": "r" * (MAX_SKILL_MERGE_REASON_CHARS + 1)}, "reason"),
+    ],
+)
+def test_merge_skill_request_rejects_oversized_mutation_inputs(
+    overrides: dict[str, object],
+    field_name: str,
+) -> None:
+    payload: dict[str, object] = {
+        "target_skill_id": "skill_python",
+        "merged_skill_ids": ["skill_py_dev"],
+        "reason": "synonym",
+    }
+    payload.update(overrides)
+
+    with pytest.raises(ValidationError) as exc_info:
+        MergeSkillsRequest(**payload)
+
+    assert field_name in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "merged_skill_ids",
+    [
+        [],
+        [f"skill-{index}" for index in range(MAX_SKILL_MERGE_SOURCES + 1)],
+    ],
+)
+def test_merge_skill_service_rejects_invalid_source_count_before_locking(
+    merged_skill_ids: list[str],
+) -> None:
+    service, repository, _, _ = make_service()
+
+    with pytest.raises(SkillValidationError, match="merged_skill_ids"):
+        asyncio.run(
+            service.merge_skills(
+                MergeSkillsCommand(
+                    target_skill_id="skill_python",
+                    merged_skill_ids=merged_skill_ids,
+                    reason="synonym",
+                )
+            )
+        )
+
+    assert repository.resolution_run_lock_attempts == 0
+    assert repository.merged is None
 
 
 def test_merge_skills_records_reason_in_audit_and_outbox() -> None:
@@ -510,6 +628,122 @@ def test_merge_endpoint_returns_conflict_while_resolution_is_running() -> None:
     assert payload["error"]["code"] == "SKILL_MERGE_IN_PROGRESS"
 
 
+def test_repository_batches_evidence_moves_during_skill_merge() -> None:
+    evidence_result = MagicMock()
+    evidence_result.all.return_value = [
+        ("jobvs_source_1", "ev_001"),
+        ("jobvs_source_1", "ev_002"),
+        ("jobvs_source_2", "ev_001"),
+    ]
+    insert_result = MagicMock()
+    insert_result.all.return_value = [
+        ("jobvs_keeper", "ev_001"),
+        ("jobvs_keeper", "ev_002"),
+    ]
+    session = MagicMock()
+    session.info = {}
+    session.execute = AsyncMock(side_effect=[evidence_result, insert_result])
+    set_workspace_scope(session, "ws_default")
+
+    migrated = asyncio.run(
+        SkillRepository(session)._move_evidences(
+            keeper_id="jobvs_keeper",
+            source_ids=["jobvs_source_1", "jobvs_source_2"],
+        )
+    )
+
+    assert migrated == 2
+    assert session.execute.await_count == 2
+
+
+def test_repository_chunks_large_evidence_moves() -> None:
+    evidence_result = MagicMock()
+    evidence_result.all.return_value = [
+        ("jobvs_source", f"ev_{index:04d}") for index in range(501)
+    ]
+    session = MagicMock()
+    session.info = {}
+    session.execute = AsyncMock(
+        side_effect=[
+            evidence_result,
+            MagicMock(all=MagicMock(return_value=[object()] * 500)),
+            MagicMock(all=MagicMock(return_value=[object()])),
+        ]
+    )
+    set_workspace_scope(session, "ws_default")
+
+    migrated = asyncio.run(
+        SkillRepository(session)._move_evidences(
+            keeper_id="jobvs_keeper",
+            source_ids=["jobvs_source"],
+        )
+    )
+
+    assert migrated == 501
+    assert session.execute.await_count == 3
+
+
+def test_repository_moves_evidence_for_many_versions_with_one_read() -> None:
+    relations = []
+    evidence_rows = []
+    for index in range(20):
+        version_id = f"jobv_{index:02d}"
+        target_relation_id = f"jobvs_target_{index:02d}"
+        source_relation_id = f"jobvs_source_{index:02d}"
+        relations.extend(
+            [
+                JobVersionSkill(
+                    job_version_skill_id=target_relation_id,
+                    job_version_id=version_id,
+                    skill_id="skill_target",
+                    requirement_type="preferred",
+                    weight=0.5,
+                    confidence=0.6,
+                ),
+                JobVersionSkill(
+                    job_version_skill_id=source_relation_id,
+                    job_version_id=version_id,
+                    skill_id="skill_source",
+                    requirement_type="required",
+                    weight=0.8,
+                    confidence=0.9,
+                ),
+            ]
+        )
+        evidence_rows.append((source_relation_id, f"ev_{index:02d}"))
+
+    relation_result = MagicMock()
+    relation_result.unique.return_value.all.return_value = relations
+    evidence_result = MagicMock()
+    evidence_result.all.return_value = evidence_rows
+    session = MagicMock()
+    session.info = {}
+    session.scalars = AsyncMock(return_value=relation_result)
+    session.execute = AsyncMock(
+        side_effect=[
+            evidence_result,
+            MagicMock(all=MagicMock(return_value=[object()] * len(evidence_rows))),
+        ]
+    )
+    session.delete = AsyncMock()
+    session.flush = AsyncMock()
+    set_workspace_scope(session, "ws_default")
+
+    migrated, evidence_count, collapsed = asyncio.run(
+        SkillRepository(session)._merge_relations(
+            target_skill_id="skill_target",
+            merged_skill_ids=["skill_source"],
+        )
+    )
+
+    assert migrated == 0
+    assert evidence_count == 20
+    assert collapsed == 20
+    assert session.scalars.await_count == 1
+    assert session.execute.await_count == 2
+    assert session.delete.await_count == 20
+
+
 def _request_with_principal() -> MagicMock:
     request = MagicMock()
     request.state.principal = Principal(
@@ -527,6 +761,33 @@ def test_skill_repository_flush_delegates_to_session() -> None:
     asyncio.run(SkillRepository(session).flush())
 
     session.flush.assert_awaited_once_with()
+
+
+def test_skill_repository_lists_archived_skills_last_before_pagination() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=0)
+    scalar_result = MagicMock()
+    scalar_result.unique.return_value.all.return_value = []
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    result = asyncio.run(
+        SkillRepository(session).list_skills(
+            page=1,
+            page_size=20,
+            keyword=None,
+            category=None,
+            status=None,
+        )
+    )
+
+    assert result.items == ()
+    assert result.total == 0
+    statement = session.scalars.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    sql = " ".join(str(compiled).split())
+    assert "ORDER BY CASE WHEN" in sql
+    assert sql.index("ORDER BY CASE WHEN") < sql.index("LIMIT")
+    assert ReviewStatus.ARCHIVED.value in compiled.params.values()
 
 
 def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> None:
@@ -584,9 +845,7 @@ def test_repository_locks_merge_names_in_deterministic_order() -> None:
     aliases.all.return_value = ["py", "python dev"]
     locked_skills = MagicMock()
     locked_skills.unique.return_value.all.return_value = []
-    session.scalars = AsyncMock(
-        side_effect=[canonical_names, aliases, locked_skills]
-    )
+    session.scalars = AsyncMock(side_effect=[canonical_names, aliases, locked_skills])
     session.execute = AsyncMock()
 
     asyncio.run(
@@ -596,21 +855,29 @@ def test_repository_locks_merge_names_in_deterministic_order() -> None:
     )
 
     assert "skill-merge" in str(session.execute.await_args_list[0].args[0])
-    assert [
-        call.args[1]["normalized_name"]
-        for call in session.execute.await_args_list[1:]
-    ] == [
-        "ws_default:py",
-        "ws_default:python",
-        "ws_default:python dev",
-        "ws_default:python development",
-    ]
-    assert all(
-        "pg_advisory_xact_lock" in str(call.args[0])
-        for call in session.execute.await_args_list[1:]
+    assert session.execute.await_count == 2
+    name_lock_statement = session.execute.await_args_list[1].args[0]
+    assert "pg_advisory_xact_lock" in str(name_lock_statement)
+    assert "ORDER BY skill_name_locks.normalized_name" in " ".join(
+        str(name_lock_statement).split()
     )
     locked_skill_query = session.scalars.await_args_list[2].args[0]
     assert locked_skill_query._for_update_arg is not None
+
+
+def test_repository_chunks_large_skill_name_lock_sets() -> None:
+    session = MagicMock()
+    session.info = {}
+    session.execute = AsyncMock()
+    set_workspace_scope(session, "ws_default")
+
+    asyncio.run(
+        SkillRepository(session).lock_normalized_names(
+            {f"skill name {index:04d}" for index in range(1001)}
+        )
+    )
+
+    assert session.execute.await_count == 2
 
 
 def test_repository_uses_global_resolution_lock_for_manual_merge() -> None:

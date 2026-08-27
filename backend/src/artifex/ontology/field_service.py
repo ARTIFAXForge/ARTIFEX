@@ -7,6 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.enums import ReviewStatus
 from artifex.models.occupation_field import OccupationField
+from artifex.ontology.field_limits import (
+    MAX_FIELD_CODE_CHARS,
+    MAX_FIELD_DESCRIPTION_CHARS,
+    MAX_FIELD_DISPLAY_NAME_CHARS,
+)
 from artifex.storage.postgres.fields import OccupationFieldRepository
 
 
@@ -19,6 +24,10 @@ class OccupationFieldNotFoundError(LookupError):
 
 
 class OccupationFieldTransitionError(ValueError):
+    pass
+
+
+class OccupationFieldValidationError(ValueError):
     pass
 
 
@@ -86,6 +95,7 @@ class OccupationFieldService:
     async def create(
         self, command: CreateOccupationFieldCommand
     ) -> OccupationFieldResult:
+        _validate_create_command(command)
         field = OccupationField(
             code=command.code,
             display_name=command.display_name,
@@ -140,6 +150,7 @@ class OccupationFieldService:
         code: str,
         command: UpdateOccupationFieldCommand,
     ) -> OccupationFieldResult:
+        _validate_update_command(command)
         field = await self._repository.get_for_update(code)
         if field is None:
             raise OccupationFieldNotFoundError(code)
@@ -183,6 +194,61 @@ class OccupationFieldService:
             status=field.status,
         )
 
+
+def _require_bounded_text(
+    value: str | None,
+    *,
+    field_name: str,
+    max_length: int,
+    allow_none: bool = False,
+) -> None:
+    if value is None and allow_none:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > max_length
+    ):
+        raise OccupationFieldValidationError(
+            f"{field_name} 必须为 1-{max_length} 个字符"
+        )
+
+
+def _validate_create_command(command: CreateOccupationFieldCommand) -> None:
+    _require_bounded_text(
+        command.code,
+        field_name="code",
+        max_length=MAX_FIELD_CODE_CHARS,
+    )
+    _require_bounded_text(
+        command.display_name,
+        field_name="display_name",
+        max_length=MAX_FIELD_DISPLAY_NAME_CHARS,
+    )
+    _require_bounded_text(
+        command.description,
+        field_name="description",
+        max_length=MAX_FIELD_DESCRIPTION_CHARS,
+        allow_none=True,
+    )
+
+
+def _validate_update_command(command: UpdateOccupationFieldCommand) -> None:
+    if command.display_name is None and not command.description_provided:
+        raise OccupationFieldValidationError("至少提供一个要修改的字段")
+    if command.display_name is not None:
+        _require_bounded_text(
+            command.display_name,
+            field_name="display_name",
+            max_length=MAX_FIELD_DISPLAY_NAME_CHARS,
+        )
+    if command.description_provided and command.description is not None:
+        _require_bounded_text(
+            command.description,
+            field_name="description",
+            max_length=MAX_FIELD_DESCRIPTION_CHARS,
+        )
+
 __all__ = [
     "CreateOccupationFieldCommand",
     "OccupationFieldAlreadyExistsError",
@@ -193,5 +259,6 @@ __all__ = [
     "OccupationFieldService",
     "OccupationFieldTransitionError",
     "OccupationFieldUnarchiveResult",
+    "OccupationFieldValidationError",
     "UpdateOccupationFieldCommand",
 ]

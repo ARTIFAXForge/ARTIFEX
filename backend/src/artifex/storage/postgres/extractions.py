@@ -3,7 +3,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, literal, or_, select, update
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    String,
+    case,
+    column,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    update,
+    values,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.extraction import (
@@ -175,7 +188,10 @@ class ExtractionRepository:
     async def get_current_revision(self, job_id: str) -> ExtractionRevision | None:
         return await self._session.scalar(
             select(ExtractionRevision)
-            .join(Job, Job.current_extraction_revision_id == ExtractionRevision.revision_id)
+            .join(
+                Job,
+                Job.current_extraction_revision_id == ExtractionRevision.revision_id,
+            )
             .where(Job.job_id == job_id)
         )
 
@@ -372,25 +388,55 @@ class ExtractionRepository:
         synced_revision_no: int | None = None,
         now: datetime,
     ) -> bool:
-        target_synced_revision_no = (
-            synced_revision_no
-            if synced_revision_no is not None
-            else claim.desired_revision_no
+        return (
+            await self.mark_graph_projections_synced(
+                ((claim, synced_revision_no),),
+                now=now,
+            )
+            == 1
+        )
+
+    async def mark_graph_projections_synced(
+        self,
+        completions: tuple[
+            tuple[GraphProjectionStateClaim, int | None],
+            ...,
+        ],
+        *,
+        now: datetime,
+    ) -> int:
+        if not completions:
+            return 0
+        completion_rows = values(
+            column("state_id", String),
+            column("worker_id", String),
+            column("attempt_count", Integer),
+            column("target_revision_no", Integer),
+            name="projection_completions",
+        ).data(
+            (
+                claim.state_id,
+                claim.worker_id,
+                claim.attempt_count,
+                synced_revision_no
+                if synced_revision_no is not None
+                else claim.desired_revision_no,
+            )
+            for claim, synced_revision_no in completions
         )
         effective_synced_revision_no = func.greatest(
             GraphProjectionState.synced_revision_no,
-            target_synced_revision_no,
+            completion_rows.c.target_revision_no,
         )
         newer_revision_pending = (
-            GraphProjectionState.desired_revision_no
-            > effective_synced_revision_no
+            GraphProjectionState.desired_revision_no > effective_synced_revision_no
         )
         result = await self._session.execute(
             update(GraphProjectionState)
             .where(
-                GraphProjectionState.state_id == claim.state_id,
-                GraphProjectionState.locked_by == claim.worker_id,
-                GraphProjectionState.attempt_count == claim.attempt_count,
+                GraphProjectionState.state_id == completion_rows.c.state_id,
+                GraphProjectionState.locked_by == completion_rows.c.worker_id,
+                GraphProjectionState.attempt_count == completion_rows.c.attempt_count,
             )
             .values(
                 synced_revision_no=effective_synced_revision_no,
@@ -409,8 +455,9 @@ class ExtractionRepository:
                 locked_until=None,
                 updated_at=now,
             )
+            .returning(GraphProjectionState.state_id)
         )
-        return result.rowcount == 1
+        return len(result.scalars().all())
 
     async def renew_graph_projection_claims(
         self,
@@ -418,20 +465,24 @@ class ExtractionRepository:
         *,
         locked_until: datetime,
     ) -> int:
-        renewed = 0
-        for claim in claims:
-            result = await self._session.execute(
-                update(GraphProjectionState)
-                .where(
-                    GraphProjectionState.state_id == claim.state_id,
-                    GraphProjectionState.locked_by == claim.worker_id,
-                    GraphProjectionState.attempt_count == claim.attempt_count,
-                )
-                .values(locked_until=locked_until)
+        if not claims:
+            return 0
+        ownership = tuple(
+            (claim.state_id, claim.worker_id, claim.attempt_count) for claim in claims
+        )
+        result = await self._session.execute(
+            update(GraphProjectionState)
+            .where(
+                tuple_(
+                    GraphProjectionState.state_id,
+                    GraphProjectionState.locked_by,
+                    GraphProjectionState.attempt_count,
+                ).in_(ownership)
             )
-            renewed += result.rowcount
+            .values(locked_until=locked_until)
+        )
         await self._session.flush()
-        return renewed
+        return int(result.rowcount or 0)
 
     async def mark_graph_projection_failure(
         self,
@@ -442,20 +493,60 @@ class ExtractionRepository:
         next_retry_at: datetime,
         now: datetime,
     ) -> bool:
+        return (
+            await self.mark_graph_projection_failures(
+                ((claim, error, next_retry_at),),
+                max_retries=max_retries,
+                now=now,
+            )
+            == 1
+        )
+
+    async def mark_graph_projection_failures(
+        self,
+        failures: tuple[
+            tuple[GraphProjectionStateClaim, BaseException, datetime],
+            ...,
+        ],
+        *,
+        max_retries: int,
+        now: datetime,
+    ) -> int:
         if max_retries < 1:
             raise ValueError("graph projection max_retries must be positive")
+        if not failures:
+            return 0
+        failure_rows = values(
+            column("state_id", String),
+            column("worker_id", String),
+            column("attempt_count", Integer),
+            column("desired_revision_no", Integer),
+            column("next_retry_at", DateTime(timezone=True)),
+            column("error_message", String(4000)),
+            name="projection_failures",
+        ).data(
+            (
+                claim.state_id,
+                claim.worker_id,
+                claim.attempt_count,
+                claim.desired_revision_no,
+                next_retry_at,
+                f"{type(error).__name__}: {error}"[:4000],
+            )
+            for claim, error, next_retry_at in failures
+        )
         newer_revision_pending = (
-            GraphProjectionState.desired_revision_no > claim.desired_revision_no
+            GraphProjectionState.desired_revision_no
+            > failure_rows.c.desired_revision_no
         )
         next_retry_count = GraphProjectionState.retry_count + 1
         retry_limit_reached = next_retry_count >= max_retries
-        error_message = f"{type(error).__name__}: {error}"[:4000]
         result = await self._session.execute(
             update(GraphProjectionState)
             .where(
-                GraphProjectionState.state_id == claim.state_id,
-                GraphProjectionState.locked_by == claim.worker_id,
-                GraphProjectionState.attempt_count == claim.attempt_count,
+                GraphProjectionState.state_id == failure_rows.c.state_id,
+                GraphProjectionState.locked_by == failure_rows.c.worker_id,
+                GraphProjectionState.attempt_count == failure_rows.c.attempt_count,
             )
             .values(
                 status=case(
@@ -476,18 +567,19 @@ class ExtractionRepository:
                 next_retry_at=case(
                     (newer_revision_pending, None),
                     (retry_limit_reached, None),
-                    else_=next_retry_at,
+                    else_=failure_rows.c.next_retry_at,
                 ),
                 last_error=case(
                     (newer_revision_pending, None),
-                    else_=error_message,
+                    else_=failure_rows.c.error_message,
                 ),
                 locked_by=None,
                 locked_until=None,
                 updated_at=now,
             )
+            .returning(GraphProjectionState.state_id)
         )
-        return result.rowcount == 1
+        return len(result.scalars().all())
 
     async def fail_exhausted_graph_projection_states(
         self,
@@ -556,16 +648,29 @@ class ExtractionRepository:
         self,
         claim: GraphProjectionStateClaim,
     ) -> bool:
+        return await self.release_graph_projection_claims((claim,)) == 1
+
+    async def release_graph_projection_claims(
+        self,
+        claims: tuple[GraphProjectionStateClaim, ...],
+    ) -> int:
+        if not claims:
+            return 0
+        ownership = tuple(
+            (claim.state_id, claim.worker_id, claim.attempt_count) for claim in claims
+        )
         result = await self._session.execute(
             update(GraphProjectionState)
             .where(
-                GraphProjectionState.state_id == claim.state_id,
-                GraphProjectionState.locked_by == claim.worker_id,
-                GraphProjectionState.attempt_count == claim.attempt_count,
+                tuple_(
+                    GraphProjectionState.state_id,
+                    GraphProjectionState.locked_by,
+                    GraphProjectionState.attempt_count,
+                ).in_(ownership)
             )
             .values(locked_by=None, locked_until=None)
         )
-        return result.rowcount == 1
+        return int(result.rowcount or 0)
 
     async def flush(self) -> None:
         await self._session.flush()

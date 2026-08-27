@@ -11,6 +11,14 @@ from uuid import uuid4
 
 from sqlalchemy.exc import IntegrityError
 
+from artifex.evaluation.input_limits import (
+    EvaluationInputLimitError,
+    MAX_EVALUATION_CASES,
+    MAX_EVALUATION_DATASET_JSON_BYTES,
+    MAX_EVALUATION_METRIC_NAME_CHARS,
+    MAX_EVALUATION_THRESHOLDS,
+    validate_evaluation_case_json,
+)
 from artifex.identity.types import WorkspaceContext
 from artifex.models.evaluation import (
     EvaluationCase,
@@ -236,6 +244,109 @@ def _dataset_digest(command: CreateEvaluationDatasetCommand) -> str:
     return sha256(encoded).hexdigest()
 
 
+def _require_bounded_text(
+    value: str | None,
+    *,
+    field_name: str,
+    max_length: int,
+    allow_none: bool = False,
+) -> None:
+    if value is None and allow_none:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > max_length
+    ):
+        raise InvalidEvaluationContentError(
+            f"{field_name} 必须为 1-{max_length} 个字符"
+        )
+
+
+def _validate_dataset_workload(command: CreateEvaluationDatasetCommand) -> None:
+    if not 1 <= len(command.cases) <= MAX_EVALUATION_CASES:
+        raise InvalidEvaluationContentError(
+            f"cases 必须为 1-{MAX_EVALUATION_CASES} 项"
+        )
+    _require_bounded_text(
+        command.dataset_name,
+        field_name="dataset_name",
+        max_length=300,
+    )
+    _require_bounded_text(
+        command.dataset_version,
+        field_name="dataset_version",
+        max_length=100,
+    )
+    _require_bounded_text(
+        command.prediction_model_version,
+        field_name="prediction_model_version",
+        max_length=200,
+    )
+    _require_bounded_text(
+        command.description,
+        field_name="description",
+        max_length=2_000,
+        allow_none=True,
+    )
+    total_bytes = 0
+    try:
+        for index, case in enumerate(command.cases):
+            _require_bounded_text(
+                case.case_id,
+                field_name=f"cases[{index}].case_id",
+                max_length=100,
+            )
+            _require_bounded_text(
+                case.input_summary,
+                field_name=f"cases[{index}].input_summary",
+                max_length=1_000,
+            )
+            total_bytes += validate_evaluation_case_json(
+                expected=case.expected,
+                actual=case.actual,
+                metadata=case.metadata,
+            )
+            if total_bytes > MAX_EVALUATION_DATASET_JSON_BYTES:
+                raise EvaluationInputLimitError(
+                    "评测数据集的 expected/actual/metadata 合计不得超过 "
+                    f"{MAX_EVALUATION_DATASET_JSON_BYTES} 字节"
+                )
+    except EvaluationInputLimitError as error:
+        raise InvalidEvaluationContentError(str(error)) from error
+
+
+def _validate_run_workload(command: CreateEvaluationRunCommand) -> None:
+    _require_bounded_text(
+        command.dataset_id,
+        field_name="dataset_id",
+        max_length=64,
+    )
+    _require_bounded_text(
+        command.model_version,
+        field_name="model_version",
+        max_length=200,
+    )
+    _require_bounded_text(
+        command.notes,
+        field_name="notes",
+        max_length=2_000,
+        allow_none=True,
+    )
+    if len(command.thresholds) > MAX_EVALUATION_THRESHOLDS:
+        raise InvalidEvaluationContentError(
+            f"thresholds 最多允许 {MAX_EVALUATION_THRESHOLDS} 项"
+        )
+    for metric_name, threshold in command.thresholds.items():
+        _require_bounded_text(
+            metric_name,
+            field_name="threshold metric name",
+            max_length=MAX_EVALUATION_METRIC_NAME_CHARS,
+        )
+        if not math.isfinite(threshold) or not 0 <= threshold <= 1:
+            raise InvalidEvaluationContentError("threshold 必须在 0-1 之间")
+
+
 @dataclass(frozen=True, slots=True)
 class _MetricResult:
     metrics: dict[str, float]
@@ -317,6 +428,7 @@ class EvaluationService:
         self,
         command: CreateEvaluationDatasetCommand,
     ) -> EvaluationDataset:
+        _validate_dataset_workload(command)
         external_ids = [case.case_id for case in command.cases]
         if len(set(external_ids)) != len(external_ids):
             raise DuplicateEvaluationCaseError("同一数据集内 case_id 必须唯一")
@@ -402,6 +514,7 @@ class EvaluationService:
         self,
         command: CreateEvaluationRunCommand,
     ) -> EvaluationRun:
+        _validate_run_workload(command)
         dataset = await self._repository.get_dataset(
             workspace_id=command.workspace.workspace_id,
             dataset_id=command.dataset_id,

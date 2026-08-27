@@ -74,7 +74,7 @@ function getUnavailable(error: unknown): AuthUnavailable {
     if (error.status === 404) {
       return {
         reason: 'not-supported',
-        message: '当前后端版本尚未提供身份服务，不能建立真实登录会话。',
+        message: '当前环境暂不支持登录。',
       }
     }
   }

@@ -10,9 +10,9 @@ import {
   getGraphSnapshotHref,
   getJobEvidenceQualityHref,
   getJobHref,
+  getJobVersionsHref,
   getMatchDevelopmentHref,
   getMatchHref,
-  getMatchLearningPathHref,
   getMatchRecommendationHref,
   getResumeHref,
   getWorkspaceHref,
@@ -87,6 +87,14 @@ describe('workspace location helpers', () => {
       ),
       { section: 'jobs', jobId: '岗位/01', jobEvidenceQuality: true },
     )
+    assert.equal(
+      getJobVersionsHref('岗位/01'),
+      '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/versions',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/versions'),
+      { section: 'jobs', jobId: '岗位/01', jobVersions: true },
+    )
     assert.equal(getImportTaskHref('task 01'), '/app/runs/imports/task%2001')
     assert.equal(
       getResumeHref('简历/01'),
@@ -146,7 +154,7 @@ describe('workspace location helpers', () => {
     )
   })
 
-  it('round-trips match development and versioned artifact deep links', () => {
+  it('round-trips growth-plan links and folds legacy learning paths into them', () => {
     assert.equal(
       getMatchDevelopmentHref('匹配/01', 'recommendations'),
       '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/development?view=recommendations',
@@ -162,10 +170,6 @@ describe('workspace location helpers', () => {
         developmentView: 'recommendations',
       },
     )
-    assert.equal(
-      getMatchDevelopmentHref('匹配/01', 'learning-path'),
-      '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/development?view=learning-path',
-    )
     assert.deepEqual(
       getWorkspaceRoute(
         '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/development',
@@ -174,7 +178,7 @@ describe('workspace location helpers', () => {
       {
         section: 'matching',
         matchId: '匹配/01',
-        developmentView: 'learning-path',
+        developmentView: 'recommendations',
       },
     )
     assert.equal(
@@ -191,10 +195,6 @@ describe('workspace location helpers', () => {
         recommendationId: '建议/01',
       },
     )
-    assert.equal(
-      getMatchLearningPathHref('匹配/01', '路径/01'),
-      '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/learning-paths/%E8%B7%AF%E5%BE%84%2F01',
-    )
     assert.deepEqual(
       getWorkspaceRoute(
         '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/learning-paths/%E8%B7%AF%E5%BE%84%2F01',
@@ -202,7 +202,7 @@ describe('workspace location helpers', () => {
       {
         section: 'matching',
         matchId: '匹配/01',
-        learningPathId: '路径/01',
+        developmentView: 'recommendations',
       },
     )
   })
@@ -233,6 +233,14 @@ describe('workspace location helpers', () => {
       '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/evidence-quality',
     )
     assert.equal(
+      getWorkspaceRouteHref({
+        section: 'jobs',
+        jobId: '岗位/01',
+        jobVersions: true,
+      }),
+      '/app/resources/jobs/%E5%B2%97%E4%BD%8D%2F01/versions',
+    )
+    assert.equal(
       getWorkspaceRouteHref({ section: 'resumes', resumeId: '简历/01' }),
       '/app/resources/resumes/%E7%AE%80%E5%8E%86%2F01',
     )
@@ -244,9 +252,9 @@ describe('workspace location helpers', () => {
       getWorkspaceRouteHref({
         section: 'matching',
         matchId: '匹配/01',
-        developmentView: 'learning-path',
+        developmentView: 'recommendations',
       }),
-      '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/development?view=learning-path',
+      '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/development?view=recommendations',
     )
     assert.equal(
       getWorkspaceRouteHref({
@@ -255,14 +263,6 @@ describe('workspace location helpers', () => {
         recommendationId: '建议/01',
       }),
       '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/recommendations/%E5%BB%BA%E8%AE%AE%2F01',
-    )
-    assert.equal(
-      getWorkspaceRouteHref({
-        section: 'matching',
-        matchId: '匹配/01',
-        learningPathId: '路径/01',
-      }),
-      '/app/analysis/matches/%E5%8C%B9%E9%85%8D%2F01/learning-paths/%E8%B7%AF%E5%BE%84%2F01',
     )
     assert.equal(
       getWorkspaceRouteHref({ section: 'matching', resumeId: '简历/01' }),

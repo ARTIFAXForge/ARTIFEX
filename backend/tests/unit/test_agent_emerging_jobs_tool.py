@@ -479,6 +479,8 @@ def test_execute_emerging_analyze_fails_closed_when_input_changed(
     observation = asyncio.run(
         port._execute_emerging_analyze(
             _FakeSession(),
+            pending=object(),
+            decision_resume=object(),
             locked=_locked(),
             repository=object(),
             invocation=_invocation(),
@@ -538,6 +540,8 @@ def test_execute_emerging_analyze_fails_closed_when_result_diverges(
     observation = asyncio.run(
         port._execute_emerging_analyze(
             _FakeSession(),
+            pending=object(),
+            decision_resume=object(),
             locked=_locked(),
             repository=object(),
             invocation=_invocation(),
@@ -619,6 +623,8 @@ def test_execute_emerging_analyze_persists_and_succeeds(
     observation = asyncio.run(
         port._execute_emerging_analyze(
             _FakeSession(),
+            pending=object(),
+            decision_resume=object(),
             locked=_locked(),
             repository=object(),
             invocation=_invocation(),
@@ -654,6 +660,18 @@ def _build_execution_port(monkeypatch: pytest.MonkeyPatch) -> PostgresToolAction
     port._succeed_execution = AsyncMock(
         return_value=SimpleNamespace(
             status=ObservationStatus.SUCCEEDED,
+            error_code=None,
+        )
+    )
+    port._relock_approved_execution = AsyncMock(
+        return_value=SimpleNamespace(
+            locked=_locked(),
+            live=SimpleNamespace(permissions=()),
+            repository=object(),
+            invocation=_invocation(),
+            action=_action(),
+            decision=SimpleNamespace(),
+            replay=None,
             error_code=None,
         )
     )
@@ -723,6 +741,7 @@ def _action():
 class _FakeSession:
     def __init__(self) -> None:
         self._nested = _Nested()
+        self.rollback = AsyncMock()
 
     def begin_nested(self):
         return self._nested

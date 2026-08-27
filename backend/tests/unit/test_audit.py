@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 from artifex.api.routers.audit import list_audit_logs
+from artifex.core.query_limits import MAX_QUERY_TEXT_CHARS, QueryInputValidationError
 from artifex.models.audit import AuditLog
 from artifex.models import Base
 from artifex.ontology.audit_service import AuditLogPageResult, AuditLogService
@@ -195,3 +196,24 @@ def test_audit_endpoint_returns_filterable_history_page() -> None:
         resource_type="job_version",
         resource_id="jv_001",
     )
+
+
+def test_audit_service_rejects_oversized_filter_before_repository() -> None:
+    repository = MagicMock(spec=AuditLogRepository)
+    repository.list = AsyncMock()
+
+    try:
+        asyncio.run(
+            AuditLogService(repository).list(
+                page=1,
+                page_size=20,
+                resource_type=None,
+                resource_id="r" * (MAX_QUERY_TEXT_CHARS + 1),
+            )
+        )
+    except QueryInputValidationError as error:
+        assert "resource_id" in str(error)
+    else:
+        raise AssertionError("oversized audit filter must be rejected")
+
+    repository.list.assert_not_awaited()

@@ -461,6 +461,25 @@ def test_build_llm_model_settings_handles_kimi_constraints() -> None:
     }
 
 
+def test_build_llm_model_settings_includes_frozen_generation_controls() -> None:
+    settings = make_settings(
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "qwen3.8-27b",
+        llm_temperature=0.0,
+        llm_seed=42,
+        llm_request_max_output_tokens=16384,
+        llm_route_config_version="job-extraction-qwen3.8-27b-seed42-v1",
+        llm_thinking_enabled=False,
+    )
+
+    assert build_llm_model_settings(settings) == {
+        "temperature": 0.0,
+        "seed": 42,
+        "max_tokens": 16384,
+        "extra_body": {"enable_thinking": False},
+    }
+
+
 def test_build_llm_model_settings_handles_always_thinking_kimi() -> None:
     k27_settings = make_settings(
         "https://api.moonshot.ai/v1",
@@ -1540,6 +1559,69 @@ def test_runtime_text_completion_supports_health_check(
     assert result.model_name == "actual-model"
     assert request_payload["max_tokens"] == 16
     assert "response_format" not in request_payload
+
+
+def test_runtime_sends_and_audits_frozen_generation_controls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("actual-qwen3.8-27b", {"value": "ok"})
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "configured-qwen3.8-27b",
+            llm_seed=42,
+            llm_request_max_output_tokens=16384,
+            llm_route_config_version="job-extraction-qwen3.8-27b-seed42-v1",
+            llm_thinking_enabled=False,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert request_payload["model"] == "configured-qwen3.8-27b"
+    assert request_payload["temperature"] == 0.0
+    assert request_payload["seed"] == 42
+    assert request_payload["max_tokens"] == 16384
+    assert request_payload["enable_thinking"] is False
+    assert "top_p" not in request_payload
+    assert result.raw_response["configured_model"] == "configured-qwen3.8-27b"
+    assert result.raw_response["actual_model"] == "actual-qwen3.8-27b"
+    assert result.raw_response["request_id"] == "chatcmpl-test"
+    assert result.raw_response["route_config_version"] == (
+        "job-extraction-qwen3.8-27b-seed42-v1"
+    )
+    assert result.raw_response["request_settings"] == {
+        "temperature": 0.0,
+        "seed": 42,
+        "max_tokens": 16384,
+        "provider_overrides": {"enable_thinking": False},
+    }
+    assert "secret-key" not in json.dumps(result.raw_response)
 
 
 def _reject_unless_allowed(output: ContextOutput) -> ContextOutput:

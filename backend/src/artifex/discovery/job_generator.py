@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
+from math import ceil
 import re
 from time import perf_counter
 from typing import Annotated, Any, Literal
@@ -33,8 +34,10 @@ from artifex.evaluation.generated_job_quality import (
     GeneratedJobQualityAssessment,
     GeneratedJobQualitySkillInput,
     GeneratedJobQualitySummary,
+    MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO,
     evaluate_generated_job_quality,
     generated_job_quality_gate_failures,
+    generated_job_skill_is_direction_aligned,
     summarize_generated_job_quality,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
@@ -48,6 +51,7 @@ from artifex.ingestion.data_source_service import (
 from artifex.llm import (
     LLMCapacityLimiter,
     StructuredLLMRuntime,
+    StructuredOutputError,
     StructuredOutputRetry,
     build_llm_model_settings,
     detect_llm_backend,
@@ -435,9 +439,26 @@ class DirectedJobGenerator:
             else:
                 async with self._semaphore:
                     response = await invoke()
-        except Exception as error:
+        except StructuredOutputError as error:
+            reason = _structured_output_failure_reason(error)
+            logger.warning(
+                "岗位生成模型输出未通过发布校验: model={}, prompt_version={}, reason={}",
+                self._profile.model,
+                JOB_GENERATION_PROMPT_VERSION,
+                reason,
+            )
             raise JobGenerationLLMUnavailableError(
-                "岗位生成 LLM 不可用，或输出未通过真实技能与来源校验；未创建岗位"
+                f"岗位生成输出未通过发布校验：{reason}；未创建岗位"
+            ) from error
+        except Exception as error:
+            logger.warning(
+                "岗位生成模型调用失败: model={}, prompt_version={}, error_type={}",
+                self._profile.model,
+                JOB_GENERATION_PROMPT_VERSION,
+                type(error).__name__,
+            )
+            raise JobGenerationLLMUnavailableError(
+                "岗位生成 LLM 暂时不可用；未创建岗位"
             ) from error
 
         cost = None
@@ -578,11 +599,11 @@ class DirectedJobGenerationService:
         }
 
         discovery_pool = tuple(field_ranked[:MAX_REFERENCE_POOL])
-        discovery_result = await asyncio.to_thread(run_discovery, discovery_pool)
-
-        # Do not hold an open read transaction while querying public search or
-        # waiting for a model. Reference heads are checked again before writing.
+        # All inputs below are immutable DTO snapshots. Release the connection
+        # before CPU clustering, public search and model inference; reference
+        # heads are checked again after acquiring the write lock.
         await self._session.rollback()
+        discovery_result = await asyncio.to_thread(run_discovery, discovery_pool)
         web_sources: tuple[dict[str, str], ...] = ()
         if allow_web_search and not any(
             signal.robust_cross_source for signal in filtered_topics
@@ -1119,6 +1140,10 @@ def _build_prompt_package(
     context: DirectedJobContext,
     catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
 ) -> dict[str, Any]:
+    direction_aligned_skill_ids = _direction_aligned_skill_ids(
+        context.direction,
+        catalog,
+    )
     return {
         "user_direction": context.direction,
         "required_technology_terms": sorted(
@@ -1156,9 +1181,22 @@ def _build_prompt_package(
                 "name": values[0][1].name,
                 "category": values[0][1].category,
                 "source_job_version_ids": [version_id for version_id, _ in values],
+                "direction_aligned": skill_id in direction_aligned_skill_ids,
             }
             for skill_id, values in catalog.items()
         ],
+        "publication_quality_gate": {
+            "minimum_direction_aligned_skill_ratio": (
+                MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO
+            ),
+            "minimum_direction_aligned_skill_counts": {
+                str(skill_count): _minimum_direction_aligned_skill_count(skill_count)
+                for skill_count in range(MIN_GENERATED_SKILLS, 15)
+            },
+            "direction_aligned_allowed_skill_ids": list(
+                direction_aligned_skill_ids
+            ),
+        },
         "direction_relevant_topics": [
             {
                 "topic_id": topic.topic_id,
@@ -1269,10 +1307,67 @@ def _validate_proposal(
     )
     quality_failures = generated_job_quality_gate_failures(assessment)
     if quality_failures:
+        alignment_guidance = _direction_alignment_repair_guidance(
+            proposal,
+            direction=context.direction,
+            allowed_skills=allowed_skills,
+        )
         raise StructuredOutputRetry(
-            "生成岗位未达到发布质量门槛：" + "；".join(quality_failures)
+            "生成岗位未达到发布质量门槛："
+            + "；".join(quality_failures)
+            + (f"；{alignment_guidance}" if alignment_guidance else "")
         )
     return proposal
+
+
+def _direction_aligned_skill_ids(
+    direction: str,
+    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+) -> tuple[str, ...]:
+    return tuple(
+        skill_id
+        for skill_id, sources in catalog.items()
+        if generated_job_skill_is_direction_aligned(
+            direction=direction,
+            skill_name=sources[0][1].name,
+        )
+    )
+
+
+def _minimum_direction_aligned_skill_count(skill_count: int) -> int:
+    return ceil(skill_count * MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO)
+
+
+def _direction_alignment_repair_guidance(
+    proposal: DirectedJobProposal,
+    *,
+    direction: str,
+    allowed_skills: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+) -> str | None:
+    aligned_ids = _direction_aligned_skill_ids(direction, allowed_skills)
+    selected_ids = {skill.skill_id for skill in proposal.skills}
+    selected_aligned_ids = selected_ids.intersection(aligned_ids)
+    minimum_count = _minimum_direction_aligned_skill_count(len(proposal.skills))
+    if len(selected_aligned_ids) >= minimum_count:
+        return None
+    candidates = [
+        f"{skill_id}({allowed_skills[skill_id][0][1].name})"
+        for skill_id in aligned_ids
+        if skill_id not in selected_ids
+    ][:12]
+    candidate_text = "、".join(candidates) or "无可补充候选"
+    return (
+        f"当前 {len(proposal.skills)} 项技能中只有 {len(selected_aligned_ids)} 项直接对应"
+        f"用户方向，至少需要 {minimum_count} 项；请从 direction_aligned=true 的真实技能"
+        f"中增选或替换，候选：{candidate_text}"
+    )
+
+
+def _structured_output_failure_reason(error: StructuredOutputError) -> str:
+    cause = error.__cause__
+    if isinstance(cause, StructuredOutputRetry):
+        return " ".join(str(cause).split())[:800]
+    return "结构化内容不符合岗位生成契约"
 
 
 def _validate_generated_job_name(job_name: str) -> None:

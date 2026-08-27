@@ -35,6 +35,8 @@ ReviewNote = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=10_000),
 ]
+MAX_EVOLUTION_WINDOW_DAYS = 366
+MAX_EVOLUTION_SPAN_DAYS = 1096
 
 
 class TimeWindow(BaseModel):
@@ -45,6 +47,10 @@ class TimeWindow(BaseModel):
     def _ordered(self) -> TimeWindow:
         if self.end < self.start:
             raise ValueError("时间窗口 end 不得早于 start")
+        if (self.end - self.start).days + 1 > MAX_EVOLUTION_WINDOW_DAYS:
+            raise ValueError(
+                f"单个时间窗口不得超过 {MAX_EVOLUTION_WINDOW_DAYS} 天"
+            )
         return self
 
 
@@ -58,6 +64,12 @@ class AnalyzeEvolutionRequest(StrictRequestModel):
     def _non_overlapping(self) -> AnalyzeEvolutionRequest:
         if self.baseline_window.end >= self.current_window.start:
             raise ValueError("基准窗口必须早于且不得重叠当前窗口")
+        if (
+            self.current_window.end - self.baseline_window.start
+        ).days + 1 > MAX_EVOLUTION_SPAN_DAYS:
+            raise ValueError(
+                f"基准开始到当前结束不得超过 {MAX_EVOLUTION_SPAN_DAYS} 天"
+            )
         if len(set(self.source_ids)) != len(self.source_ids):
             raise ValueError("source_ids 不得重复")
         return self

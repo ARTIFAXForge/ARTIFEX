@@ -105,7 +105,7 @@ describe('ExtractionRunsPage', () => {
     render(<ExtractionRunsPage onOpenJob={onOpenJob} />)
 
     expect(await screen.findByText('机器学习工程师')).toBeVisible()
-    expect(screen.getByText('JOB-2026-001')).toBeVisible()
+    expect(screen.queryByText('JOB-2026-001')).not.toBeInTheDocument()
     expect(screen.getByText('示例招聘官网')).toBeVisible()
     expect(screen.getByText('qwen-example')).toBeVisible()
     expect(screen.queryByText('extract_internal_001')).not.toBeInTheDocument()

@@ -60,7 +60,9 @@
       "settings": {
         "timeoutSeconds": 60,
         "maxRetries": 2,
-        "temperature": 0
+        "temperature": 0,
+        "requestMaxOutputTokens": 16384,
+        "routeConfigVersion": "job-extraction-kimi-k2.7-v1"
       }
     },
     "job-field-relabel": {

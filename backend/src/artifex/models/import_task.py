@@ -198,6 +198,11 @@ class CleanedJobPosting(WorkspaceScoped, Base):
             unique=True,
             postgresql_where=text("canonical_raw_posting_id IS NULL"),
         ),
+        Index(
+            "ix_cleaned_job_postings_hash_canonical",
+            "content_hash",
+            "canonical_raw_posting_id",
+        ),
     )
 
     cleaned_posting_id: Mapped[str] = mapped_column(String, primary_key=True)

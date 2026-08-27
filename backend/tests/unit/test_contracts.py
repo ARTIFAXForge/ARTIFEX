@@ -2143,6 +2143,16 @@ def test_extraction_mutation_rejects_missing_contract_fields(
         ExtractionMutationRequest.model_validate(payload)
 
 
+def test_extraction_contract_limits_match_relational_projection_columns() -> None:
+    from artifex.main import create_app
+
+    documents = (load_openapi_document(), create_app().openapi())
+    for document in documents:
+        schemas = document["components"]["schemas"]
+        assert schemas["ExtractionPayload"]["properties"]["title"]["maxLength"] == 300
+        assert schemas["ExtractionSkill"]["properties"]["name"]["maxLength"] == 200
+
+
 def test_graph_examples_match_runtime_models() -> None:
     from artifex.api.schemas.graph import (
         FieldGraphResponse,

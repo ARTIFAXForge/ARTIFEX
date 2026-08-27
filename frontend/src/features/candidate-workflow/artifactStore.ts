@@ -1,8 +1,5 @@
-import type { ArtifactView } from './types.ts'
-
 type ArtifactRecord = {
   recommendationId?: string
-  learningPathId?: string
 }
 
 type ArtifactStore = Record<string, ArtifactRecord>
@@ -30,24 +27,17 @@ function writeStore(store: ArtifactStore): void {
 
 export function rememberArtifact(
   matchId: string,
-  view: ArtifactView,
   artifactId: string,
 ): void {
   const store = readStore()
   const record = store[matchId] ?? {}
-  if (view === 'recommendations') record.recommendationId = artifactId
-  else record.learningPathId = artifactId
+  record.recommendationId = artifactId
   store[matchId] = record
   writeStore(store)
 }
 
-export function getRememberedArtifact(
-  matchId: string,
-  view: ArtifactView,
-): string | null {
+export function getRememberedArtifact(matchId: string): string | null {
   const record = readStore()[matchId]
   if (!record) return null
-  return view === 'recommendations'
-    ? record.recommendationId ?? null
-    : record.learningPathId ?? null
+  return record.recommendationId ?? null
 }

@@ -1,16 +1,12 @@
 from collections.abc import Iterable
 
-from sqlalchemy import text
+from sqlalchemy import String, column, func, literal, select, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
-_LOCK_SKILL_NAME = text(
-    "SELECT pg_advisory_xact_lock("
-    "hashtextextended('skill-name:' || :normalized_name, 0)"
-    ")"
-)
+_SKILL_NAME_LOCK_BATCH_SIZE = 1000
 
 
 async def lock_skill_names(
@@ -19,10 +15,34 @@ async def lock_skill_names(
 ) -> None:
     """Serialize writes that share a canonical skill name or alias."""
     workspace_id = get_workspace_scope(session)
-    for normalized_name in sorted(set(normalized_names)):
+    scoped_names = tuple(
+        f"{workspace_id}:{normalized_name}"
+        for normalized_name in sorted(set(normalized_names))
+    )
+    for offset in range(0, len(scoped_names), _SKILL_NAME_LOCK_BATCH_SIZE):
+        lock_rows = values(
+            column("normalized_name", String),
+            name="skill_name_locks",
+        ).data(
+            (normalized_name,)
+            for normalized_name in scoped_names[
+                offset : offset + _SKILL_NAME_LOCK_BATCH_SIZE
+            ]
+        )
+        ordered_locks = (
+            select(lock_rows.c.normalized_name)
+            .order_by(lock_rows.c.normalized_name)
+            .subquery()
+        )
         await session.execute(
-            _LOCK_SKILL_NAME,
-            {"normalized_name": f"{workspace_id}:{normalized_name}"},
+            select(
+                func.pg_advisory_xact_lock(
+                    func.hashtextextended(
+                        literal("skill-name:") + ordered_locks.c.normalized_name,
+                        0,
+                    )
+                )
+            ).select_from(ordered_locks)
         )
 
 

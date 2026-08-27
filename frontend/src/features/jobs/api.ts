@@ -1,5 +1,6 @@
 import { apiRequest } from '../../api/client.ts'
 import type { SkillCategory } from '../skills/types.ts'
+import type { SourceType } from '../data-sources/api.ts'
 import { buildJobsPath } from './jobQuery.ts'
 import type { ExtractionPayload } from './extractionApi.ts'
 
@@ -42,6 +43,12 @@ export type JobSkill = {
   weight: number
   confidence: number
   evidence_ids: string[]
+}
+
+export type JobSource = {
+  source_id: string
+  source_name: string
+  source_type: SourceType
 }
 
 export type JobQualityScoreStatus =
@@ -149,12 +156,17 @@ export type JobDetail = JobSummary & {
   change_reason: string | null
   core_responsibilities: string[]
   application_scenarios: string[]
+  sources: JobSource[]
   required_skills: JobSkill[]
   preferred_skills: JobSkill[]
   quality_scores: JobQualityScores | null
   generated_quality: GeneratedJobQualityScores | null
   created_at: string
   updated_at: string
+}
+
+type JobDetailResponse = Omit<JobDetail, 'sources'> & {
+  sources?: JobSource[] | null
 }
 
 export type JobOptimizationSkill = {
@@ -460,10 +472,21 @@ export function getJobs(options: GetJobsOptions = {}): Promise<JobPage> {
   })
 }
 
-export function getJob(jobId: string, signal?: AbortSignal): Promise<JobDetail> {
-  return apiRequest<JobDetail>(`${jobsPath}/${encodeURIComponent(jobId)}`, {
-    signal,
-  })
+export async function getJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<JobDetail> {
+  const detail = await apiRequest<JobDetailResponse>(
+    `${jobsPath}/${encodeURIComponent(jobId)}`,
+    {
+      signal,
+    },
+  )
+
+  return {
+    ...detail,
+    sources: Array.isArray(detail.sources) ? detail.sources : [],
+  }
 }
 
 export function getLatestEcosystemTrends(

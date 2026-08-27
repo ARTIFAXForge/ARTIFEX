@@ -78,10 +78,7 @@ describe('skill category taxonomy', () => {
   })
 
   it('still reports unknown values honestly', () => {
-    assert.equal(
-      getSkillCategoryLabel('programming_language'),
-      '未知分类（programming_language）',
-    )
-    assert.equal(getSkillCategoryLabel(''), '未知分类（空值）')
+    assert.equal(getSkillCategoryLabel('programming_language'), '未知分类')
+    assert.equal(getSkillCategoryLabel(''), '未知分类')
   })
 })

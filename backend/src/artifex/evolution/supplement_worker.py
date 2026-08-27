@@ -10,6 +10,7 @@ from hashlib import sha256
 import os
 import re
 import socket
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -189,32 +190,55 @@ class RoleCapabilitySupplementWorker:
                 raise
 
     async def _process_with_lease(self, claim: SupplementClaim) -> None:
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_lease(claim),
+            self._maintain_lease(claim, lease_lost),
             name=f"capability-supplement-lease-{claim.supplement_run_id}",
         )
+        processing = asyncio.create_task(
+            self._process_claim(claim),
+            name=f"capability-supplement-work-{claim.supplement_run_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            corpus_replay_count = await self._queue_corpus_replays(claim)
-            if claim.previous_status == "waiting_imports" or corpus_replay_count:
-                await self._reconcile_imports(claim)
-            else:
-                await self._discover_fetch_and_queue(claim)
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_tasks(processing, heartbeat, lost_waiter)
+                logger.warning(
+                    "Capability supplement work cancelled after lease ownership "
+                    "changed: run_id={}, worker_id={}, attempt_count={}",
+                    claim.supplement_run_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._shield_cleanup(self._release(claim))
             raise
         except SupplementProcessingError as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail(claim, code=error.code, message=str(error))
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             await self._fail(
                 claim,
                 code=type(error).__name__.upper(),
                 message=str(error) or type(error).__name__,
             )
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_tasks(heartbeat, lost_waiter)
+
+    async def _process_claim(self, claim: SupplementClaim) -> None:
+        corpus_replay_count = await self._queue_corpus_replays(claim)
+        if claim.previous_status == "waiting_imports" or corpus_replay_count:
+            await self._reconcile_imports(claim)
+        else:
+            await self._discover_fetch_and_queue(claim)
 
     async def _discover_fetch_and_queue(self, claim: SupplementClaim) -> None:
         queries = build_supplement_queries(
@@ -1044,7 +1068,11 @@ class RoleCapabilitySupplementWorker:
                 await session.rollback()
                 raise
 
-    async def _maintain_lease(self, claim: SupplementClaim) -> None:
+    async def _maintain_lease(
+        self,
+        claim: SupplementClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             async with self._session_factory() as session:
@@ -1069,6 +1097,14 @@ class RoleCapabilitySupplementWorker:
                     )
                     continue
             if not renewed:
+                lease_lost.set()
+                logger.warning(
+                    "Capability supplement lease ownership lost: run_id={}, "
+                    "worker_id={}, attempt_count={}",
+                    claim.supplement_run_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
                 return
 
     async def _release(self, claim: SupplementClaim) -> None:
@@ -1282,6 +1318,15 @@ def _earliest_delay(
 ) -> timedelta:
     bounded = max(candidate, timedelta(milliseconds=100))
     return bounded if current is None else min(current, bounded)
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 __all__ = ["RoleCapabilitySupplementWorker", "SupplementProcessingError"]

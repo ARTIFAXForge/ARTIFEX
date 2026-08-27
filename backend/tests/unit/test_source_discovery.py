@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from artifex.core.settings import LLMProfileSettings
 from artifex.ingestion.source_discovery.identity import (
@@ -58,7 +59,12 @@ from artifex.models.import_task import (
     ImportTaskOrigin,
     TaskStatus,
 )
-from artifex.models.source_discovery import CandidateStatus, CrawlRunType
+from artifex.models.source_discovery import (
+    CandidateStatus,
+    CrawlRunType,
+    JobLocator,
+    LocatorType,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.source_discovery import (
     BindingLocatorContext,
@@ -68,6 +74,7 @@ from artifex.storage.postgres.source_discovery import (
     LocatorRecord,
     SourceDiscoveryRepository,
     _fully_scanned_endpoint_ids,
+    _locator_fingerprint,
 )
 from artifex.websearch import (
     InvalidWebUrlError,
@@ -2903,6 +2910,76 @@ def test_source_profiler_falls_back_when_ai_selector_misses_sample() -> None:
     assert report["sample_items"] == 2
 
 
+def test_repository_batches_scheduled_crawl_run_inserts() -> None:
+    now = datetime(2026, 8, 26, tzinfo=UTC)
+    sources = [
+        SimpleNamespace(
+            workspace_id="ws_1",
+            source_id=f"source_{index}",
+            active_profile_id=f"profile_{index}",
+            crawl_interval_seconds=3600,
+            next_discovery_at=now,
+        )
+        for index in range(2)
+    ]
+    scheduled_rows = MagicMock()
+    scheduled_rows.all.return_value = [
+        (sources[0], None),
+        (sources[1], now),
+    ]
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=[scheduled_rows, MagicMock()])
+
+    scheduled = asyncio.run(
+        SourceDiscoveryRepository(session).schedule_due_runs(now=now)
+    )
+
+    assert scheduled == 2
+    assert session.execute.await_count == 2
+    assert all(
+        source.next_discovery_at == now + timedelta(hours=1) for source in sources
+    )
+    schedule_query = session.execute.await_args_list[0].args[0]
+    schedule_sql = str(schedule_query.compile(dialect=postgresql.dialect()))
+    assert "crawl_runs.profile_id" in schedule_sql
+    assert "data_sources.active_profile_id" in schedule_sql
+    insert = session.execute.await_args_list[1].args[0]
+    params = insert.compile(dialect=postgresql.dialect()).params
+    assert params["run_type_m0"] == CrawlRunType.FULL.value
+    assert params["reason_m0"] == "scheduled_full_reconciliation"
+    assert params["run_type_m1"] == CrawlRunType.INCREMENTAL.value
+    assert params["reason_m1"] == "scheduled_interval"
+
+
+def test_repository_schedules_overdue_full_scan_without_delaying_incremental() -> None:
+    now = datetime(2026, 8, 26, tzinfo=UTC)
+    next_discovery_at = now + timedelta(hours=6)
+    source = SimpleNamespace(
+        workspace_id="ws_1",
+        source_id="source_1",
+        active_profile_id="profile_1",
+        crawl_interval_seconds=86400,
+        next_discovery_at=next_discovery_at,
+    )
+    scheduled_rows = MagicMock()
+    scheduled_rows.all.return_value = [(source, now - timedelta(days=2))]
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=[scheduled_rows, MagicMock()])
+
+    scheduled = asyncio.run(
+        SourceDiscoveryRepository(session).schedule_due_runs(
+            now=now,
+            full_scan_interval=timedelta(days=1),
+        )
+    )
+
+    assert scheduled == 1
+    assert source.next_discovery_at == next_discovery_at
+    insert = session.execute.await_args_list[1].args[0]
+    params = insert.compile(dialect=postgresql.dialect()).params
+    assert params["run_type_m0"] == CrawlRunType.FULL.value
+
+
 def test_repository_packages_all_candidates_from_one_run_in_one_task() -> None:
     now = datetime.now(UTC)
     candidates = [
@@ -3209,6 +3286,157 @@ def test_listing_absence_query_excludes_manual_and_rediscovered_postings() -> No
     assert "job_candidates.endpoint_id IN ('endpoint_001')" in sql
 
 
+def test_discovery_run_cancels_crawl_after_lease_ownership_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        lease_checked = asyncio.Event()
+        crawl_started = asyncio.Event()
+        crawl_cancelled = asyncio.Event()
+
+        class FakeSession:
+            def __init__(self) -> None:
+                self.info: dict[str, object] = {}
+                self.commit = AsyncMock()
+                self.rollback = AsyncMock()
+
+            async def __aenter__(self) -> "FakeSession":
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        class LosingLeaseRepository:
+            def __init__(self, _session: FakeSession) -> None:
+                return None
+
+            async def renew_run_claim(self, *_args: object, **_kwargs: object) -> bool:
+                lease_checked.set()
+                return False
+
+        monkeypatch.setattr(
+            "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
+            LosingLeaseRepository,
+        )
+        worker = object.__new__(SourceDiscoveryWorker)
+        worker._worker_id = "discovery-worker"
+        worker._lease_duration = timedelta(seconds=1)
+        worker._lease_renew_interval = 0.01
+        worker._session_factory = lambda: FakeSession()
+        worker._load_run_context = AsyncMock(
+            return_value=SimpleNamespace(active_profile_id="profile_001")
+        )
+        worker._fail_run = AsyncMock()
+        worker._release_run = AsyncMock()
+
+        async def block_crawl(*_args: object) -> None:
+            crawl_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                crawl_cancelled.set()
+                raise
+
+        worker._discover_source = block_crawl  # type: ignore[method-assign]
+        claim = CrawlRunClaim(
+            run_id="crawl_001",
+            workspace_id="ws_default",
+            source_id="src_001",
+            run_type=CrawlRunType.INCREMENTAL.value,
+            worker_id="discovery-worker",
+            attempt_count=1,
+            reclaimed=False,
+        )
+
+        task = asyncio.create_task(worker._process_run_with_lease(claim))
+        await asyncio.wait_for(crawl_started.wait(), timeout=1)
+        await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+        await asyncio.wait_for(task, timeout=0.5)
+
+        assert crawl_cancelled.is_set()
+        worker._fail_run.assert_not_awaited()
+        worker._release_run.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
+def test_discovery_candidate_cancels_fetch_after_lease_ownership_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        lease_checked = asyncio.Event()
+        fetch_started = asyncio.Event()
+        fetch_cancelled = asyncio.Event()
+
+        class FakeSession:
+            def __init__(self) -> None:
+                self.info: dict[str, object] = {}
+                self.commit = AsyncMock()
+                self.rollback = AsyncMock()
+
+            async def __aenter__(self) -> "FakeSession":
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+        class LosingLeaseRepository:
+            def __init__(self, _session: FakeSession) -> None:
+                return None
+
+            async def renew_candidate_claim(
+                self,
+                *_args: object,
+                **_kwargs: object,
+            ) -> bool:
+                lease_checked.set()
+                return False
+
+        monkeypatch.setattr(
+            "artifex.ingestion.source_discovery.worker.SourceDiscoveryRepository",
+            LosingLeaseRepository,
+        )
+        worker = object.__new__(SourceDiscoveryWorker)
+        worker._worker_id = "discovery-worker"
+        worker._lease_duration = timedelta(seconds=1)
+        worker._lease_renew_interval = 0.01
+        worker._session_factory = lambda: FakeSession()
+        worker._fail_candidate = AsyncMock()
+        worker._release_candidate = AsyncMock()
+
+        async def block_fetch(_claim: object) -> None:
+            fetch_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                fetch_cancelled.set()
+                raise
+
+        worker._queue_candidate_import = block_fetch  # type: ignore[method-assign]
+        claim = SimpleNamespace(
+            candidate_id="candidate_001",
+            workspace_id="ws_default",
+            previous_status=CandidateStatus.APPROVED.value,
+            worker_id="discovery-worker",
+            attempt_count=1,
+        )
+
+        task = asyncio.create_task(
+            worker._process_candidate_with_lease(claim)  # type: ignore[arg-type]
+        )
+        await asyncio.wait_for(fetch_started.wait(), timeout=1)
+        await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+        await asyncio.wait_for(task, timeout=0.5)
+
+        assert fetch_cancelled.is_set()
+        worker._fail_candidate.assert_not_awaited()
+        worker._release_candidate.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("queued", [True, False])
 def test_initial_discovery_status_uses_listing_time_and_import_transaction(
     monkeypatch: pytest.MonkeyPatch,
@@ -3298,6 +3526,75 @@ def test_initial_discovery_status_uses_listing_time_and_import_transaction(
     else:
         session.commit.assert_not_awaited()
         session.rollback.assert_awaited_once()
+
+
+def test_candidate_locators_are_upserted_in_one_batch() -> None:
+    session = MagicMock()
+    detail_url = "https://jobs.example.com/jobs/REQ-42"
+    listing_url = "https://jobs.example.com/openings?page=1"
+    detail_fingerprint = _locator_fingerprint(
+        {"url": detail_url, "normalized_url": detail_url}
+    )
+    listing_fingerprint = _locator_fingerprint(
+        {
+            "endpoint_id": "endpoint_1",
+            "listing_url": listing_url,
+            "filters": {},
+            "page_no": 1,
+            "cursor_token": None,
+            "item_index": 0,
+            "item_key": "source_1:external_id:REQ-42",
+            "page_param": None,
+            "cursor_param": None,
+        }
+    )
+    detail_locator = JobLocator(
+        locator_id="locator_detail",
+        binding_id="binding_1",
+        locator_type=LocatorType.DETAIL_URL.value,
+        locator_fingerprint=detail_fingerprint,
+        priority=10,
+    )
+    listing_locator = JobLocator(
+        locator_id="locator_listing",
+        binding_id="binding_1",
+        locator_type=LocatorType.LISTING_POSITION.value,
+        locator_fingerprint=listing_fingerprint,
+        priority=60,
+    )
+    session.scalars = AsyncMock(
+        return_value=MagicMock(
+            all=MagicMock(return_value=[listing_locator, detail_locator])
+        )
+    )
+    binding = SimpleNamespace(binding_id="binding_1", current_locator_id=None)
+    candidate = SimpleNamespace(
+        workspace_id="ws_1",
+        source_job_key="source_1:external_id:REQ-42",
+        identity_kind="external_id",
+        external_job_id="REQ-42",
+        observed_detail_url=detail_url,
+        observed_title="AI Engineer",
+        observed_location="Shanghai",
+        observed_date_posted=None,
+        endpoint_id="endpoint_1",
+        discovery_context_json={"listing_url": listing_url},
+    )
+
+    locator_ids = asyncio.run(
+        SourceDiscoveryRepository(session)._upsert_candidate_locators(
+            candidate=candidate,
+            binding=binding,
+            now=datetime.now(UTC),
+        )
+    )
+
+    assert locator_ids == ["locator_detail", "locator_listing"]
+    assert binding.current_locator_id == "locator_detail"
+    session.scalars.assert_awaited_once()
+    assert "ON CONFLICT" in str(session.scalars.await_args.args[0])
+    session.scalar.assert_not_called()
+    session.flush.assert_not_called()
 
 
 def test_candidate_browser_detail_waits_for_rendered_text() -> None:

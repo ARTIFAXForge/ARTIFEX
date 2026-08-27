@@ -290,6 +290,14 @@ def test_automatic_tool_decision_blocks_implicit_data_source_write() -> None:
         event_type is not AgentRunEventType.RUN_TOOL_CALLED
         for event_type, _, _ in progress.events
     )
+    denied_events = [
+        payload
+        for event_type, payload, _ in progress.events
+        if event_type is AgentRunEventType.RUN_TOOL_RESULT
+    ]
+    assert len(denied_events) == 1
+    assert denied_events[0]["status"] == "denied"
+    assert denied_events[0]["error_code"] == "TOOL_INTENT_NOT_EXPLICIT"
 
 
 def test_automatic_tool_decision_allows_explicit_data_source_write_proposal() -> None:
@@ -817,17 +825,30 @@ def test_query_does_not_mask_programming_errors_as_planner_failures() -> None:
 def test_query_stops_repeated_exact_action_before_second_execution() -> None:
     handler = ReadHandler()
     planner = SequencePlanner([_tool_turn("call-1"), _tool_turn("call-2")])
+    progress = RecordingProgressSink()
+    registry = ToolRegistry([_read_tool(handler)])
     result = asyncio.run(
-        AgentRunEngine(planner, ToolRegistry([_read_tool(handler)])).run(
-            _request(budget=AgentBudget(max_repeated_action=1)),
-            _authorization(),
-        )
+        AgentQueryGraph(
+            planner,
+            registry,
+            ToolCallPipeline(registry, ToolAdmissionService()),
+            AgentRuntimeCapabilities(),
+            progress_sink=progress,
+        ).ainvoke(_request(budget=AgentBudget(max_repeated_action=1)), _authorization())
     )
 
-    assert result.terminal_reason is TerminalReason.BUDGET_EXHAUSTED
-    assert result.error_code == "AGENT_BUDGET_REPEATED_ACTION"
+    assert result["terminal_reason"] == TerminalReason.BUDGET_EXHAUSTED.value
+    assert result["error_code"] == "AGENT_BUDGET_REPEATED_ACTION"
     assert handler.calls == 1
-    assert result.observations[-1].error_code == "AGENT_BUDGET_EXHAUSTED"
+    assert result["observations"][-1]["error_code"] == "AGENT_BUDGET_EXHAUSTED"
+    denied_events = [
+        payload
+        for event_type, payload, _ in progress.events
+        if event_type is AgentRunEventType.RUN_TOOL_RESULT
+        and payload["status"] == "denied"
+    ]
+    assert len(denied_events) == 1
+    assert denied_events[0]["error_code"] == "AGENT_BUDGET_EXHAUSTED"
 
 
 def test_r2_tool_ends_at_human_decision_boundary_without_side_effect() -> None:

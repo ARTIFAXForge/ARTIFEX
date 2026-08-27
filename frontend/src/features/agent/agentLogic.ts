@@ -41,7 +41,7 @@ const activeStatuses = new Set<AgentRunStatus>([
 export function getAgentRunStatusLabel(status: string): string {
   return (
     statusLabels[status as AgentRunStatus] ??
-    `未知状态（${status || '空值'}）`
+    '未知状态'
   )
 }
 

@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
 import os
 import socket
+from typing import Any
 from uuid import uuid4
 
 from loguru import logger
 
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
-from artifex.core.async_wait import wait_for_event
+from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
 from artifex.extraction.candidate_evidence import (
     CANDIDATE_EVIDENCE_BUILDER_VERSION,
@@ -26,8 +26,11 @@ from artifex.extraction.resume import (
 )
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.resume import (
+    RESUME_PARSE_PROCESSING_STAGES,
+    ResumeParseStage,
     ResumeParseStatus,
     ResumeRunSkill,
+    transition_resume_parse_run,
 )
 from artifex.models.matching_evidence import (
     CandidateCapabilityClaim,
@@ -44,6 +47,7 @@ from artifex.ontology.resume_skill import (
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.resumes import (
+    ResumeAutoSkillProposal,
     ResumeParseClaim,
     ResumeRepository,
     _owns_claim,
@@ -109,26 +113,33 @@ class ResumeWorker:
                 )
 
     async def _process(self, claim: ResumeParseClaim) -> None:
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._heartbeat(claim), name=f"resume-heartbeat:{claim.parse_run_id}"
+            self._heartbeat(claim, lease_lost),
+            name=f"resume-heartbeat:{claim.parse_run_id}",
         )
+        processing = asyncio.create_task(
+            self._parse_claim(claim),
+            name=f"resume-processing:{claim.parse_run_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            content = await self._file_storage.read(claim.object_key)
-            cleaning = await self._cleaner.clean(
-                content=content,
-                media_type=claim.media_type,
-                filename=claim.file_name,
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
             )
-            candidates = await self._recall_candidates(cleaning, claim.workspace_id)
-            async with self._llm_semaphore:
-                outcome = await self._extractor.extract(cleaning, candidates)
-            saved = await self._save_success(claim, cleaning, outcome)
-            if not saved:
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
                 logger.warning(
-                    "Resume parse claim lost before success save: {}",
+                    "Resume parsing cancelled after lease ownership changed: "
+                    "parse_run_id={}, worker_id={}, attempt_count={}",
                     claim.parse_run_id,
+                    self._worker_id,
+                    claim.attempt_count,
                 )
+                return
+            await processing
         except asyncio.CancelledError:
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
             with suppress(TimeoutError):
                 await asyncio.shield(
                     asyncio.wait_for(self._release_claim(claim), timeout=5)
@@ -140,9 +151,24 @@ class ResumeWorker:
             )
             await self._save_failure(claim, error)
         finally:
-            heartbeat.cancel()
-            with suppress(asyncio.CancelledError):
-                await heartbeat
+            await _cancel_tasks(processing, heartbeat, lost_waiter)
+
+    async def _parse_claim(self, claim: ResumeParseClaim) -> None:
+        content = await self._file_storage.read(claim.object_key)
+        cleaning = await self._cleaner.clean(
+            content=content,
+            media_type=claim.media_type,
+            filename=claim.file_name,
+        )
+        candidates = await self._recall_candidates(cleaning, claim.workspace_id)
+        async with self._llm_semaphore:
+            outcome = await self._extractor.extract(cleaning, candidates)
+        saved = await self._save_success(claim, cleaning, outcome)
+        if not saved:
+            logger.warning(
+                "Resume parse claim lost before success save: {}",
+                claim.parse_run_id,
+            )
 
     async def _recall_candidates(
         self,
@@ -156,20 +182,44 @@ class ResumeWorker:
             relations = await repository.list_skill_relations()
         return recall_resume_skill_candidates(cleaning, catalog, relations)
 
-    async def _heartbeat(self, claim: ResumeParseClaim) -> None:
+    async def _heartbeat(
+        self,
+        claim: ResumeParseClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         interval = min(self._lease_seconds / 3, 60.0)
         while True:
             await asyncio.sleep(interval)
-            async with self._session_factory() as session:
-                set_workspace_scope(session, claim.workspace_id)
-                async with session.begin():
-                    renewed = await ResumeRepository(session).renew_claim(
-                        parse_run_id=claim.parse_run_id,
-                        worker_id=self._worker_id,
-                        attempt_count=claim.attempt_count,
-                        lease_seconds=self._lease_seconds,
-                    )
+            try:
+                async with self._session_factory() as session:
+                    set_workspace_scope(session, claim.workspace_id)
+                    async with session.begin():
+                        renewed = await ResumeRepository(session).renew_claim(
+                            parse_run_id=claim.parse_run_id,
+                            worker_id=self._worker_id,
+                            attempt_count=claim.attempt_count,
+                            lease_seconds=self._lease_seconds,
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "Resume parsing lease renewal failed: parse_run_id={}, "
+                    "worker_id={}, attempt_count={}",
+                    claim.parse_run_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                continue
             if not renewed:
+                lease_lost.set()
+                logger.warning(
+                    "Resume parsing lease ownership lost: parse_run_id={}, "
+                    "worker_id={}, attempt_count={}",
+                    claim.parse_run_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
                 return
 
     async def _save_success(self, claim, cleaning, outcome) -> bool:
@@ -190,6 +240,20 @@ class ResumeWorker:
                 )
                 if not isinstance(canonical_skills, dict):
                     canonical_skills = {}
+                auto_skill_proposals = tuple(
+                    ResumeAutoSkillProposal(
+                        resume_skill_id=f"rskill_{uuid4().hex}",
+                        name=skill.name,
+                        normalized_name=normalize_resume_skill_name(skill.name),
+                        category=skill.category or "other",
+                    )
+                    for skill in outcome.result.skills
+                    if skill.resolution_status == "needs_review"
+                    and skill.resume_skill_id is None
+                )
+                auto_skills = await repository.get_or_create_auto_skills(
+                    auto_skill_proposals
+                )
                 rows: list[ResumeRunSkill] = []
                 for index, skill in enumerate(outcome.result.skills):
                     normalized = normalize_resume_skill_name(skill.name)
@@ -201,12 +265,7 @@ class ResumeWorker:
                     resolution_method = skill.resolution_method
                     if resolution_status == "needs_review":
                         if resume_skill_id is None:
-                            created = await repository.get_or_create_auto_skill(
-                                resume_skill_id=f"rskill_{uuid4().hex}",
-                                name=skill.name,
-                                normalized_name=normalized,
-                                category=skill.category or "other",
-                            )
+                            created = auto_skills[normalized]
                             resume_skill_id = created.resume_skill_id
                             resolution_method = "auto_created"
                         resolution_status = "resolved"
@@ -301,8 +360,13 @@ class ResumeWorker:
                 run.input_tokens = outcome.input_tokens
                 run.output_tokens = outcome.output_tokens
                 run.latency_ms = outcome.latency_ms
-                run.status = ResumeParseStatus.SUCCEEDED.value
-                run.finished_at = datetime.now(UTC)
+                run.finished_at = transition_resume_parse_run(
+                    run,
+                    status=ResumeParseStatus.SUCCEEDED,
+                    stage=ResumeParseStage.COMPLETED,
+                    progress=Decimal("1"),
+                    completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+                )
                 run.locked_by = None
                 run.locked_until = None
                 run.error_code = None
@@ -374,10 +438,14 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return
-                run.status = ResumeParseStatus.FAILED.value
+                run.finished_at = transition_resume_parse_run(
+                    run,
+                    status=ResumeParseStatus.FAILED,
+                    stage=ResumeParseStage.FAILED,
+                    progress=run.progress or Decimal("0"),
+                )
                 run.error_code = "RESUME_PARSE_FAILED"
                 run.error_message = f"简历解析失败：{type(error).__name__}: {error}"
-                run.finished_at = datetime.now(UTC)
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()
@@ -390,10 +458,25 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return
-                run.status = ResumeParseStatus.PENDING.value
+                transition_resume_parse_run(
+                    run,
+                    status=ResumeParseStatus.PENDING,
+                    stage=ResumeParseStage.QUEUED,
+                    progress=Decimal("0"),
+                    completed_stages=[],
+                )
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()
+
+
+async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
+    for task in tasks:
+        if task.done():
+            if not task.cancelled():
+                task.exception()
+            continue
+        await cancel_and_wait(task)
 
 
 __all__ = ["ResumeWorker"]

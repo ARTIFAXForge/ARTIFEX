@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import replace
 import json
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,10 @@ from artifex.extraction import (
     build_extraction_fingerprint,
     canonicalize_extracted_skill_name,
 )
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_SKILLS,
+)
 from artifex.evaluation import JobQualityEvaluationError, JobQualityEvaluator
 from artifex.evaluation.job_comprehensive_quality import ContentCorpusRecord
 from artifex.ingestion.import_worker import ImportWorker
@@ -48,7 +53,10 @@ from artifex.models.import_task import (
 )
 from artifex.models.skill import Skill
 from artifex.ontology.job_service import JobService
-from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.extractions import (
+    ExtractionRepository,
+    GraphProjectionStateClaim,
+)
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import (
     ClaimedImportWorkItem,
@@ -56,7 +64,7 @@ from artifex.storage.postgres.import_tasks import (
     ImportTaskRepository,
     ImportWorkItem,
 )
-from artifex.storage.postgres.job_skills import JobSkillRepository
+from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_comprehensive_quality import (
     JobComprehensiveQualityRepository,
@@ -222,6 +230,50 @@ def extraction_result_for(
     )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        (
+            "skills",
+            [
+                {
+                    "name": f"Skill {index}",
+                    "category": "software_development",
+                    "requirement_type": "required",
+                    "weight": 0.8,
+                    "confidence": 0.8,
+                    "evidence_segment_ids": ["seg_body"],
+                }
+                for index in range(MAX_EXTRACTION_SKILLS + 1)
+            ],
+        ),
+        (
+            "definition",
+            {
+                "text": "负责平台建设",
+                "confidence": 0.9,
+                "evidence_segment_ids": [
+                    f"seg_{index}"
+                    for index in range(MAX_EXTRACTION_EVIDENCE_REFERENCES + 1)
+                ],
+            },
+        ),
+    ],
+)
+def test_job_extraction_contract_rejects_oversized_model_outputs(
+    field_name: str,
+    value: object,
+) -> None:
+    candidate = make_extraction_data(
+        title_segment_id="seg_title",
+        body_segment_ids=["seg_body"],
+    )
+    candidate[field_name] = value
+
+    with pytest.raises(ValueError, match="too_long"):
+        JobExtractionResult.model_validate(candidate)
+
+
 def test_extractor_returns_contract_valid_result_and_usage() -> None:
     cleaning_result = make_cleaning_result()
     expected = extraction_result_for(cleaning_result)
@@ -284,6 +336,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
         "model_name": "test-model",
         "runtime_provider": "openai",
         "endpoint_hostname": "api.openai.com",
+        "route_config_version": "job-extraction-openai-v1",
         "output_strategy": "prompted_json",
         "runtime_version": "test-runtime/1.0",
         "graph_version": "test-graph/1.0",
@@ -297,6 +350,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
     for field, changed_value in {
         "runtime_provider": "alibaba",
         "endpoint_hostname": "dashscope.aliyuncs.com",
+        "route_config_version": "job-extraction-openai-v2",
         "output_strategy": "json_object",
         "runtime_version": "test-runtime/2.0",
         "graph_version": "test-graph/2.0",
@@ -1139,15 +1193,20 @@ def make_worker_components(
         )
     )
     job_skill_repository = MagicMock(spec=JobSkillRepository)
-    job_skill_repository.ensure_skill = AsyncMock(
-        return_value=Skill(
-            skill_id="skill_python",
-            name="Python",
-            normalized_name="python",
-            category="software_development",
-            status="published",
-        )
+    resolved_skill = Skill(
+        skill_id="skill_python",
+        name="Python",
+        normalized_name="python",
+        category="software_development",
+        status="published",
     )
+
+    async def ensure_skills(
+        proposals: Sequence[SkillProposal],
+    ) -> dict[str, Skill]:
+        return {proposal.normalized_name: resolved_skill for proposal in proposals}
+
+    job_skill_repository.ensure_skills = AsyncMock(side_effect=ensure_skills)
     job_skill_repository.attach_mock(AsyncMock(), "flush")
     field_repository = MagicMock(spec=OccupationFieldRepository)
     field_repository.list_published = AsyncMock(
@@ -1166,6 +1225,7 @@ def make_worker_components(
     extractor.model_name = "example-model"
     extractor.runtime_provider = "test"
     extractor.endpoint_hostname = "test.local"
+    extractor.route_config_version = "test-route/1.0"
     extractor.output_strategy = "prompted_json"
     extractor.runtime_version = "test-runtime/1.0"
     extractor.graph_version = "test-graph/1.0"
@@ -1254,6 +1314,7 @@ def test_import_worker_fingerprint_separates_runtime_identity() -> None:
     for attribute, changed_value in {
         "runtime_provider": "alibaba",
         "endpoint_hostname": "dashscope.aliyuncs.com",
+        "route_config_version": "test-route/2.0",
         "output_strategy": "json_object",
         "runtime_version": "test-runtime/2.0",
         "graph_version": "test-graph/2.0",
@@ -1346,11 +1407,16 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     job_args = job_service.create_extracted_job_version.await_args.kwargs
     identity_value = f"{item.source_id}\x1f{item.external_id}".encode("utf-8")
     assert job_args["job_id"] == (f"job_{sha256(identity_value).hexdigest()[:32]}")
-    job_skill_repository.ensure_skill.assert_awaited_once()
-    skill_args = job_skill_repository.ensure_skill.await_args.kwargs
-    assert skill_args["name"] == "Python"
-    assert skill_args["normalized_name"] == "python"
-    assert skill_args["category"] == "software_development"
+    job_skill_repository.ensure_skills.assert_awaited_once()
+    skill_proposals = job_skill_repository.ensure_skills.await_args.args[0]
+    assert len(skill_proposals) == 1
+    assert skill_proposals[0].name == "Python"
+    assert skill_proposals[0].normalized_name == "python"
+    assert skill_proposals[0].category == "software_development"
+    expected_skill_identity = "ws_default\x1fpython".encode("utf-8")
+    assert skill_proposals[0].proposed_skill_id == (
+        f"skill_{sha256(expected_skill_identity).hexdigest()[:32]}"
+    )
     relations = job_skill_repository.add_job_version_skills.call_args.args[0]
     assert len(relations) == 1
     assert isinstance(relations[0], JobVersionSkill)
@@ -1421,9 +1487,7 @@ def test_discovery_import_uses_listing_status_and_disables_page_refresh() -> Non
     quality = quality_repository.add.call_args.args[0]
     assert quality.evaluation_result["status"]["observed_status"] == "active"
     assert quality.evaluation_result["status"]["current_active_count_eligible"]
-    enrollment = status_repository.upsert_refresh_state.await_args.kwargs[
-        "enrollment"
-    ]
+    enrollment = status_repository.upsert_refresh_state.await_args.kwargs["enrollment"]
     assert enrollment.refreshability == "disabled"
     assert enrollment.status == "suspended"
     assert enrollment.next_refresh_at is None
@@ -1888,6 +1952,83 @@ def test_import_worker_cancellation_releases_item_and_task_leases() -> None:
     assert all(session.is_closed for session in session_factory.sessions)
 
 
+def test_import_worker_cancels_batch_after_task_lease_is_lost() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        _extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    worker._lease_renew_interval = 0.005
+    import_repository.renew_task_lease = AsyncMock(return_value=False)
+
+    async def run_scenario() -> None:
+        processing_started = asyncio.Event()
+        processing_cancelled = asyncio.Event()
+
+        async def block_item(**_kwargs: object) -> None:
+            processing_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                processing_cancelled.set()
+                raise
+
+        worker._process_item = AsyncMock(side_effect=block_item)
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(processing_started.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert processing_cancelled.is_set()
+
+    asyncio.run(run_scenario())
+
+    import_repository.release_task_claim.assert_not_awaited()
+    import_repository.refresh_task_progress.assert_not_awaited()
+
+
+def test_import_worker_cancels_llm_after_item_lease_is_lost() -> None:
+    (
+        worker,
+        import_repository,
+        _extraction_repository,
+        _job_skill_repository,
+        extractor,
+        _item,
+        _session_factory,
+    ) = make_worker_components(JobExtractionError("unused"))
+    worker._lease_renew_interval = 0.005
+    import_repository.renew_item_lease = AsyncMock(return_value=False)
+
+    async def run_scenario() -> None:
+        extraction_started = asyncio.Event()
+        extraction_cancelled = asyncio.Event()
+
+        async def block_in_llm(*_args: object, **_kwargs: object) -> None:
+            extraction_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                extraction_cancelled.set()
+                raise
+
+        extractor.extract.side_effect = block_in_llm
+        task = asyncio.create_task(worker.run_once())
+        await asyncio.wait_for(extraction_started.wait(), timeout=1)
+
+        assert await asyncio.wait_for(task, timeout=0.5) is True
+        assert extraction_cancelled.is_set()
+
+    asyncio.run(run_scenario())
+
+    import_repository.record_item_outcome.assert_not_awaited()
+    import_repository.release_item_claim.assert_not_awaited()
+    import_repository.release_task_claim.assert_not_awaited()
+
+
 def test_import_worker_renews_long_llm_lease_with_short_sessions() -> None:
     cleaning_result = make_cleaning_result()
     outcome = JobExtractionOutcome(
@@ -2045,8 +2186,10 @@ def test_import_worker_200_items_separates_llm_and_database_concurrency(
         _item: ClaimedImportWorkItem,
         *,
         job_id: str,
+        lease_lost: asyncio.Event,
     ) -> None:
         assert job_id
+        assert not lease_lost.is_set()
         await asyncio.Event().wait()
 
     monkeypatch.setattr(worker, "_claim_and_load_item", fake_claim)
@@ -2140,7 +2283,8 @@ def test_import_worker_collapses_skills_resolved_to_same_dictionary_entry() -> N
     processed = asyncio.run(worker.run_once())
 
     assert processed is True
-    assert job_skill_repository.ensure_skill.await_count == 2
+    job_skill_repository.ensure_skills.assert_awaited_once()
+    assert len(job_skill_repository.ensure_skills.await_args.args[0]) == 2
     relations = job_skill_repository.add_job_version_skills.call_args.args[0]
     assert len(relations) == 1
     assert relations[0].requirement_type == "required"
@@ -2193,9 +2337,10 @@ def test_import_worker_ensures_skills_in_normalized_name_order() -> None:
 
     assert asyncio.run(worker.run_once()) is True
 
+    job_skill_repository.ensure_skills.assert_awaited_once()
     assert [
-        call.kwargs["normalized_name"]
-        for call in job_skill_repository.ensure_skill.await_args_list
+        proposal.normalized_name
+        for proposal in job_skill_repository.ensure_skills.await_args.args[0]
     ] == ["apache spark", "microsoft excel", "zsh"]
 
 
@@ -2689,19 +2834,22 @@ def test_repository_requeues_expired_processing_items() -> None:
         attempt_count=1,
         updated_at=now - timedelta(hours=1),
     )
-    raw_posting = RawJobPosting(
-        raw_posting_id="raw_job_001",
-        source_id="src_test_001",
-        external_id="job_001",
-        title="测试岗位",
-        raw_text="测试岗位描述",
-        content_hash="a" * 64,
-        processing_status=TaskStatus.RUNNING.value,
+    second_item = ImportTaskItem(
+        item_id=2,
+        task_id=item.task_id,
+        raw_posting_id="raw_job_002",
+        external_id="job_002",
+        status="processing",
+        locked_by="dead-worker",
+        locked_until=now - timedelta(seconds=1),
+        attempt_count=1,
+        updated_at=now - timedelta(hours=1),
     )
     locked_items = MagicMock()
-    locked_items.all.return_value = [item]
+    locked_items.all.return_value = [item, second_item]
     session.scalars = AsyncMock(return_value=locked_items)
-    session.get = AsyncMock(return_value=raw_posting)
+    session.get = AsyncMock()
+    session.execute = AsyncMock()
 
     count = asyncio.run(
         ImportTaskRepository(session).requeue_expired_processing_items(
@@ -2710,20 +2858,60 @@ def test_repository_requeues_expired_processing_items() -> None:
         )
     )
 
-    assert count == 1
-    assert item.status == "accepted"
-    assert item.error_code is None
-    assert item.error_message is None
-    assert item.locked_by is None
-    assert item.locked_until is None
-    assert item.updated_at == now
-    assert raw_posting.processing_status == TaskStatus.PENDING.value
+    assert count == 2
+    for requeued in (item, second_item):
+        assert requeued.status == "accepted"
+        assert requeued.error_code is None
+        assert requeued.error_message is None
+        assert requeued.locked_by is None
+        assert requeued.locked_until is None
+        assert requeued.updated_at == now
+    session.get.assert_not_awaited()
+    session.execute.assert_awaited_once()
+    update_statement = session.execute.await_args.args[0]
+    compiled_update = str(
+        update_statement.compile(compile_kwargs={"literal_binds": True})
+    )
+    assert "raw_job_001" in compiled_update
+    assert "raw_job_002" in compiled_update
+    assert TaskStatus.PENDING.value in compiled_update
     query = session.scalars.await_args.args[0]
     assert query._for_update_arg is not None
     params = query.compile().params.values()
     assert item.task_id in params
     assert "processing" in params
     assert now in params
+
+
+def test_repository_renews_graph_projection_claims_in_one_update() -> None:
+    claims = tuple(
+        GraphProjectionStateClaim(
+            state_id=f"graph_state_{index}",
+            workspace_id="ws_default",
+            resource_type="job",
+            resource_id=f"job_{index}",
+            desired_revision_no=1,
+            desired_revision_id=f"revision_{index}",
+            worker_id="graph-worker-1",
+            attempt_count=index + 1,
+            retry_count=0,
+            reclaimed=False,
+        )
+        for index in range(2)
+    )
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(rowcount=2))
+    session.flush = AsyncMock()
+
+    renewed = asyncio.run(
+        ExtractionRepository(session).renew_graph_projection_claims(
+            claims,
+            locked_until=datetime(2026, 7, 19, 2, tzinfo=UTC),
+        )
+    )
+
+    assert renewed == 2
+    session.execute.assert_awaited_once()
 
 
 def test_repository_claims_expired_item_with_short_lease_and_skip_locked() -> None:

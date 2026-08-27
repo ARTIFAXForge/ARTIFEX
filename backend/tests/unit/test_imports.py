@@ -147,6 +147,58 @@ def test_import_requests_reject_unknown_fields(
         model.model_validate(payload)
 
 
+def test_import_request_rejects_unbounded_workloads() -> None:
+    with pytest.raises(ValidationError, match="at most 20 items"):
+        ImportJobPostingsRequest.model_validate(
+            {
+                "source_id": "src_001",
+                "items": [
+                    {
+                        "external_id": f"job_{index:02d}",
+                        "raw_jd": "Engineer\nBuild reliable services.",
+                    }
+                    for index in range(21)
+                ],
+            }
+        )
+
+    with pytest.raises(ValidationError, match="at most 100000 characters"):
+        RawJobPostingInput.model_validate(
+            {
+                "external_id": "job_001",
+                "raw_jd": "x" * 100_001,
+            }
+        )
+
+    with pytest.raises(ValidationError, match="at most 300 characters"):
+        RawJobPostingInput.model_validate(
+            {
+                "external_id": "x" * 301,
+                "raw_jd": "Engineer\nBuild reliable services.",
+            }
+        )
+
+
+def test_runtime_openapi_exposes_import_workload_limits() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+
+    assert schemas["ImportJobPostingsRequest"]["properties"]["items"]["maxItems"] == 20
+    raw_properties = schemas["RawJobPostingInput"]["properties"]
+    assert raw_properties["external_id"]["maxLength"] == 300
+    assert raw_properties["raw_jd"]["maxLength"] == 100_000
+
+
+def test_raw_job_posting_rejects_url_credentials() -> None:
+    with pytest.raises(ValidationError, match="cannot contain credentials"):
+        RawJobPostingInput.model_validate(
+            {
+                "external_id": "job_001",
+                "raw_jd": "Engineer\nBuild reliable services.",
+                "url": "https://user:secret@example.com/jobs/1",
+            }
+        )
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -166,9 +218,7 @@ def test_discovery_import_review_request_accepts_partial_or_whole_rejection() ->
     approved = ReviewDiscoveryImportTaskRequest.model_validate(
         {"decision": "approve", "selected_item_ids": [3, 8]}
     )
-    rejected = ReviewDiscoveryImportTaskRequest.model_validate(
-        {"decision": "reject"}
-    )
+    rejected = ReviewDiscoveryImportTaskRequest.model_validate({"decision": "reject"})
 
     assert approved.selected_item_ids == [3, 8]
     assert rejected.selected_item_ids == []
@@ -278,9 +328,7 @@ def test_service_stages_selected_discovery_candidate_in_existing_task() -> None:
     repository.get_discovery_item_for_update = AsyncMock(return_value=(task, item))
     repository.existing_external_ids = AsyncMock(return_value=set())
     repository.lock_content_hashes = AsyncMock()
-    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(
-        return_value={}
-    )
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(return_value={})
     repository.flush = AsyncMock()
 
     raw_posting_id = asyncio.run(
@@ -305,7 +353,9 @@ def test_service_stages_selected_discovery_candidate_in_existing_task() -> None:
     assert item.raw_posting_id == raw_posting_id
     assert item.status == ImportItemStatus.ACCEPTED.value
     repository.add_task.assert_not_called()
-    assert repository.add_raw_postings.call_args.args[0][0].external_id == item.external_id
+    assert (
+        repository.add_raw_postings.call_args.args[0][0].external_id == item.external_id
+    )
     assert repository.flush.await_count == 3
 
 
@@ -412,9 +462,9 @@ def test_service_rejects_duplicate_cleaned_content_without_reprocessing() -> Non
     )
 
     result = asyncio.run(
-        ImportService(repository, session, JobPostingCleaner()).create_job_postings_import(
-            command
-        )
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).create_job_postings_import(command)
     )
 
     assert result.accepted_count == 1
@@ -519,6 +569,61 @@ def test_composable_import_creation_leaves_rollback_to_outer_transaction() -> No
         )
 
     session.rollback.assert_not_awaited()
+
+
+def test_repository_batches_content_hash_advisory_locks() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+
+    asyncio.run(
+        ImportTaskRepository(session).lock_content_hashes(
+            ["b" * 64, "a" * 64, "b" * 64]
+        )
+    )
+
+    assert session.execute.await_count == 1
+    statement = session.execute.await_args.args[0]
+    compiled = " ".join(str(statement).split())
+    assert "ORDER BY content_hash_locks.lock_name" in compiled
+
+
+def test_service_batches_content_hash_checks_for_many_postings() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.source_exists = AsyncMock(return_value=True)
+    repository.existing_external_ids = AsyncMock(return_value=set())
+    repository.lock_content_hashes = AsyncMock()
+    repository.canonical_raw_posting_ids_by_content_hashes = AsyncMock(return_value={})
+    repository.flush = AsyncMock()
+    command = ImportJobPostingsCommand(
+        source_id="src_test_001",
+        items=[
+            RawJobPostingCommand(
+                external_id=f"job_{index:02d}",
+                title=f"Engineer {index:02d}",
+                company=None,
+                location=None,
+                raw_text=f"Engineer {index:02d}\nBuild service {index:02d}.",
+                url=None,
+                published_at=None,
+            )
+            for index in range(20)
+        ],
+    )
+
+    result = asyncio.run(
+        ImportService(
+            repository, session, JobPostingCleaner()
+        ).create_job_postings_import(command)
+    )
+
+    assert result.accepted_count == 20
+    repository.lock_content_hashes.assert_awaited_once()
+    locked_hashes = repository.lock_content_hashes.await_args.args[0]
+    assert len(set(locked_hashes)) == 20
+    repository.canonical_raw_posting_ids_by_content_hashes.assert_awaited_once_with(
+        locked_hashes
+    )
 
 
 def test_repository_lists_filtered_import_tasks() -> None:
@@ -694,9 +799,7 @@ def test_service_lists_import_task_page() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=ImportTaskRepository)
     repository.list = AsyncMock(return_value=([make_import_task()], 3))
-    repository.pending_item_counts = AsyncMock(
-        return_value={"task_import_001": 1}
-    )
+    repository.pending_item_counts = AsyncMock(return_value={"task_import_001": 1})
 
     result = asyncio.run(
         ImportService(repository, session, JobPostingCleaner()).list_tasks(
@@ -893,9 +996,7 @@ def test_service_rejects_rerun_for_non_terminal_task(
 ) -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=ImportTaskRepository)
-    repository.get = AsyncMock(
-        return_value=make_import_task(status=task_status.value)
-    )
+    repository.get = AsyncMock(return_value=make_import_task(status=task_status.value))
     repository.list_rerunnable_items = AsyncMock()
 
     with pytest.raises(ImportTaskNotRerunnableError):
@@ -940,9 +1041,9 @@ def test_service_rejects_retry_when_source_task_has_no_retryable_failures() -> N
         match="没有可重试的失败岗位数据",
     ):
         asyncio.run(
-            ImportService(
-                repository, session, JobPostingCleaner()
-            ).retry_failed_task("task_import_001")
+            ImportService(repository, session, JobPostingCleaner()).retry_failed_task(
+                "task_import_001"
+            )
         )
 
     repository.list_rerunnable_items.assert_awaited_once_with(
@@ -1264,9 +1365,7 @@ def test_retry_failed_import_endpoint_returns_new_accepted_task() -> None:
 def test_retry_failed_import_endpoint_returns_409_without_failed_items() -> None:
     service = MagicMock(spec=ImportService)
     service.retry_failed_task = AsyncMock(
-        side_effect=ImportTaskNotRerunnableError(
-            "导入任务没有可重试的失败岗位数据"
-        )
+        side_effect=ImportTaskNotRerunnableError("导入任务没有可重试的失败岗位数据")
     )
 
     result = asyncio.run(retry_failed_import_task("task_import_old", service))
@@ -1281,9 +1380,7 @@ def test_retry_failed_import_endpoint_returns_409_without_failed_items() -> None
 
 def test_rerun_import_endpoint_returns_404_when_task_is_missing() -> None:
     service = MagicMock(spec=ImportService)
-    service.rerun_task = AsyncMock(
-        side_effect=ImportTaskNotFoundError("task_missing")
-    )
+    service.rerun_task = AsyncMock(side_effect=ImportTaskNotFoundError("task_missing"))
 
     result = asyncio.run(rerun_import_task("task_missing", service))
 
@@ -1379,9 +1476,7 @@ def test_unauthenticated_import_list_is_rejected_before_validation() -> None:
 def test_unauthenticated_import_items_are_rejected_before_validation() -> None:
     client = TestClient(create_app())
 
-    response = client.get(
-        "/api/v1/imports/task_import_001/items?page=0&status=unknown"
-    )
+    response = client.get("/api/v1/imports/task_import_001/items?page=0&status=unknown")
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "HTTP_401"
@@ -1395,9 +1490,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
     items_operation = schema["paths"]["/api/v1/imports/{task_id}/items"]["get"]
     rerun_operation = schema["paths"]["/api/v1/imports/{task_id}/rerun"]["post"]
-    retry_failed_operation = schema["paths"][
-        "/api/v1/imports/{task_id}/retry-failed"
-    ]["post"]
+    retry_failed_operation = schema["paths"]["/api/v1/imports/{task_id}/retry-failed"][
+        "post"
+    ]
 
     assert create_operation["responses"]["202"]["content"]["application/json"][
         "schema"
@@ -1417,9 +1512,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert items_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskItemListResponse"}
-    assert retry_failed_operation["responses"]["202"]["content"][
-        "application/json"
-    ]["schema"] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
+    assert retry_failed_operation["responses"]["202"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
     assert "422" not in list_operation["responses"]
     assert "422" not in clear_operation["responses"]
     assert "422" not in create_operation["responses"]
@@ -1437,9 +1532,7 @@ def test_import_openapi_matches_contract_response_models() -> None:
     runtime_review_result = runtime_schemas["ImportTaskReviewResult"]
     assert "pending_count" in runtime_summary["required"]
     assert "pending_count" in runtime_summary["properties"]
-    assert "maxItems" not in runtime_review_request["properties"][
-        "selected_item_ids"
-    ]
+    assert "maxItems" not in runtime_review_request["properties"]["selected_item_ids"]
     assert "maximum" not in runtime_review_result["properties"]["selected_count"]
     assert "maximum" not in runtime_review_result["properties"]["rejected_count"]
 
@@ -1452,9 +1545,7 @@ def test_import_openapi_matches_contract_response_models() -> None:
     static_review_result = static_schemas["ImportTaskReviewResult"]
     assert "pending_count" in static_summary["required"]
     assert "pending_count" in static_summary["properties"]
-    assert "maxItems" not in static_review_request["properties"][
-        "selected_item_ids"
-    ]
+    assert "maxItems" not in static_review_request["properties"]["selected_item_ids"]
     assert "maximum" not in static_review_result["properties"]["selected_count"]
     assert "maximum" not in static_review_result["properties"]["rejected_count"]
     static_clear = static_schema["paths"]["/imports"]["delete"]
@@ -1472,11 +1563,12 @@ def test_import_openapi_matches_contract_response_models() -> None:
     static_items = static_schema["paths"]["/imports/{task_id}/items"]["get"]
     assert static_items["operationId"] == "listImportTaskItems"
     assert set(static_items["responses"]) == {"200", "400", "404"}
-    static_retry_failed = static_schema["paths"][
-        "/imports/{task_id}/retry-failed"
-    ]["post"]
+    static_retry_failed = static_schema["paths"]["/imports/{task_id}/retry-failed"][
+        "post"
+    ]
     assert static_retry_failed["operationId"] == "retryFailedImportTask"
     assert set(static_retry_failed["responses"]) == {"202", "404", "409"}
-    assert static_schema["components"]["schemas"]["ImportItemStatus"][
-        "enum"
-    ] == expected_item_statuses
+    assert (
+        static_schema["components"]["schemas"]["ImportItemStatus"]["enum"]
+        == expected_item_statuses
+    )

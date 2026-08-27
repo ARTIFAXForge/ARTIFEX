@@ -1237,9 +1237,8 @@ def _score_data_record(
             20 if context.source_name else 0,
             20 if context.source_url or context.external_id else 0,
             20 if context.external_id else 0,
-            15 if context.company else 0,
-            15 if context.title else 0,
-            10 if context.source_type else 0,
+            25 if context.title else 0,
+            15 if context.source_type else 0,
         )
     )
     a3 = sum(
@@ -1301,19 +1300,6 @@ def _score_data_record(
             source="rule",
         ),
     ]
-    if not context.company:
-        findings.append(
-            JobQualityFinding(
-                dimension="A2_source_metadata",
-                severity="minor",
-                message="来源记录缺少企业原始名称。",
-                evidence_segment_ids=[],
-                evidence_not_available=True,
-                machine_reason_code="SOURCE_COMPANY_MISSING",
-                remediation="采集或导入时保存来源中的企业原始名称。",
-                source="rule",
-            )
-        )
     if not raw_hash_valid:
         findings.append(
             JobQualityFinding(

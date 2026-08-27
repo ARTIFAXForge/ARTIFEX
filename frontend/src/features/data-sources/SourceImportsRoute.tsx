@@ -62,7 +62,7 @@ export function SourceImportsRoute({
           status: 'error',
           message:
             error instanceof ApiRequestError
-              ? `${error.message}（${error.code}）`
+              ? error.message
               : '无法连接数据源服务',
         })
       })

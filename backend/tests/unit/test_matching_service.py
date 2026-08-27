@@ -22,14 +22,26 @@ from artifex.matching.service import (
     CreateMatchCommand,
     DuplicateCandidateSkillError,
     GetMatchDetailQuery,
+    InvalidCandidateInputError,
     InvalidCandidateSourceError,
     JobNotFoundError,
+    ListMatchesQuery,
     MatchAnalysisUnavailableError,
     MatchArchiveConflictError,
     MatchDetailResult,
     MatchNotFoundError,
     MatchingService,
     ResumeNotFoundError,
+)
+from artifex.matching.limits import (
+    MAX_CANDIDATE_EVIDENCE_CHARS,
+    MAX_CANDIDATE_NAME_CHARS,
+    MAX_CANDIDATE_PROFICIENCY_CHARS,
+    MAX_CANDIDATE_SKILL_NAME_CHARS,
+    MAX_CANDIDATE_YEARS_EXPERIENCE,
+    MAX_MANUAL_CANDIDATE_SKILLS,
+    MAX_MATCH_IDENTIFIER_CHARS,
+    MAX_RESUME_IDENTIFIER_CHARS,
 )
 from artifex.matching.evidence_engine import RequirementAssessment
 from artifex.models.enums import RequirementType
@@ -154,6 +166,97 @@ def test_create_match_request_rejects_invalid_manual_skill(
 
 
 @pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "target_job_id": "j" * (MAX_MATCH_IDENTIFIER_CHARS + 1),
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+        {
+            "target_job_id": "job_1",
+            "resume_id": "r" * (MAX_RESUME_IDENTIFIER_CHARS + 1),
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_name": "候" * (MAX_CANDIDATE_NAME_CHARS + 1),
+            "candidate_skills": [{"skill_id": "skill_python"}],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {"skill_id": f"skill_{index}"}
+                for index in range(MAX_MANUAL_CANDIDATE_SKILLS + 1)
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {"skill_name": "技" * (MAX_CANDIDATE_SKILL_NAME_CHARS + 1)}
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {
+                    "skill_id": "skill_python",
+                    "proficiency_level": "高"
+                    * (MAX_CANDIDATE_PROFICIENCY_CHARS + 1),
+                }
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {
+                    "skill_id": "skill_python",
+                    "evidence": "证" * (MAX_CANDIDATE_EVIDENCE_CHARS + 1),
+                }
+            ],
+        },
+        {
+            "target_job_id": "job_1",
+            "candidate_skills": [
+                {
+                    "skill_id": "skill_python",
+                    "years_experience": MAX_CANDIDATE_YEARS_EXPERIENCE + 1,
+                }
+            ],
+        },
+    ],
+)
+def test_create_match_request_rejects_oversized_manual_inputs(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        CreateMatchRequest.model_validate(payload)
+
+
+def test_matching_service_rejects_oversized_input_before_database_reads() -> None:
+    job_repo = MagicMock(spec=JobRepository)
+    job_repo.get_by_id_with_version = AsyncMock()
+    service = MatchingService(
+        MagicMock(spec=MatchingRepository),
+        job_repo,
+        MagicMock(spec=ResumeRepository),
+        MagicMock(spec=AsyncSession),
+    )
+
+    with pytest.raises(InvalidCandidateInputError, match="candidate_name"):
+        asyncio.run(
+            service.create_match(
+                CreateMatchCommand(
+                    workspace=make_workspace(),
+                    target_job_id="job_1",
+                    candidate_name="候" * (MAX_CANDIDATE_NAME_CHARS + 1),
+                    candidate_skills=[CandidateSkillInput(skill_id="skill_python")],
+                )
+            )
+        )
+
+    job_repo.get_by_id_with_version.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
     "option_name",
     ["include_recommendations", "include_learning_path"],
 )
@@ -198,6 +301,35 @@ def test_get_match_detail_scopes_query_by_workspace() -> None:
 
     assert result is None
     repo.get_match_by_id.assert_awaited_once_with("match_1", workspace_id="ws_b")
+
+
+def test_matching_service_rejects_oversized_read_filters_before_database() -> None:
+    repo = MagicMock(spec=MatchingRepository)
+    repo.get_match_by_id = AsyncMock()
+    repo.list_matches = AsyncMock()
+    service = MatchingService(repo, MagicMock(), MagicMock(), MagicMock())
+
+    with pytest.raises(InvalidCandidateInputError, match="match_id"):
+        asyncio.run(
+            service.get_match_detail(
+                GetMatchDetailQuery(
+                    workspace=make_workspace(),
+                    match_id="m" * (MAX_MATCH_IDENTIFIER_CHARS + 1),
+                )
+            )
+        )
+    with pytest.raises(InvalidCandidateInputError, match="resume_id"):
+        asyncio.run(
+            service.list_matches(
+                ListMatchesQuery(
+                    workspace=make_workspace(),
+                    resume_id="r" * (MAX_RESUME_IDENTIFIER_CHARS + 1),
+                )
+            )
+        )
+
+    repo.get_match_by_id.assert_not_awaited()
+    repo.list_matches.assert_not_awaited()
 
 
 def test_get_match_detail_defaults_empty_dimension_scores() -> None:
@@ -264,15 +396,15 @@ def test_skill_coverage_uses_jd_weights_and_never_reports_skill_as_both_states()
     skills = [
         SimpleNamespace(
             skill_id="skill_cpp",
-            skill=SimpleNamespace(name="C++"),
+            skill_name="C++",
             weight=Decimal("0.9"),
-            evidences=[],
+            evidence_ids=(),
         ),
         SimpleNamespace(
             skill_id="skill_arm",
-            skill=SimpleNamespace(name="ARM"),
+            skill_name="ARM",
             weight=Decimal("0.1"),
-            evidences=[],
+            evidence_ids=(),
         ),
     ]
     service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
@@ -296,21 +428,21 @@ def test_missing_skills_are_sorted_by_job_importance() -> None:
     skills = [
         SimpleNamespace(
             skill_id="skill_docs",
-            skill=SimpleNamespace(name="文档归档"),
+            skill_name="文档归档",
             weight=Decimal("0.3"),
-            evidences=[],
+            evidence_ids=(),
         ),
         SimpleNamespace(
             skill_id="skill_embedded",
-            skill=SimpleNamespace(name="嵌入式软件开发"),
+            skill_name="嵌入式软件开发",
             weight=Decimal("1.0"),
-            evidences=[],
+            evidence_ids=(),
         ),
         SimpleNamespace(
             skill_id="skill_driver",
-            skill=SimpleNamespace(name="外设驱动设计"),
+            skill_name="外设驱动设计",
             weight=Decimal("0.8"),
-            evidences=[],
+            evidence_ids=(),
         ),
     ]
 
@@ -340,9 +472,9 @@ def test_transferable_skill_counts_less_than_direct_job_experience() -> None:
     )
     skill = SimpleNamespace(
         skill_id="skill_automotive_protocol",
-        skill=SimpleNamespace(name="汽车通信协议"),
+        skill_name="汽车通信协议",
         weight=Decimal("1.0"),
-        evidences=[],
+        evidence_ids=(),
     )
     service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
 
@@ -881,7 +1013,8 @@ def test_create_match_commits_actionable_failed_record_before_reraising(
     failed_record = match_repo.add_match_result.call_args.args[0]
     assert failed_record.status == MatchStatus.FAILED.value
     assert failed_record.error_message == expected_message
-    assert match_repo.flush.await_count == 2
+    assert match_repo.flush.await_count == 1
+    session.rollback.assert_awaited_once_with()
     session.commit.assert_awaited_once_with()
 
 
@@ -1116,12 +1249,12 @@ def test_create_match_rejects_archived_resume_before_persisting() -> None:
 
 def test_list_matches_uses_job_version_name_as_title() -> None:
     match = make_match_record()
-    match.target_job = SimpleNamespace(versions=[SimpleNamespace(job_name="AI 工程师")])
-    scalars_result = MagicMock()
-    scalars_result.all.return_value = [match]
+    match.job_version_id = "jobv_1"
+    row_result = MagicMock()
+    row_result.all.return_value = [(match, "AI 工程师")]
     session = MagicMock(spec=AsyncSession)
     session.scalar = AsyncMock(return_value=1)
-    session.scalars = AsyncMock(return_value=scalars_result)
+    session.execute = AsyncMock(return_value=row_result)
 
     repository = MatchingRepository(session)
     result = asyncio.run(
@@ -1133,9 +1266,65 @@ def test_list_matches_uses_job_version_name_as_title() -> None:
     )
 
     assert result.items[0].job_title == "AI 工程师"
+    statement = session.execute.await_args.args[0]
+    compiled = " ".join(
+        str(statement.compile(compile_kwargs={"literal_binds": True})).split()
+    )
+    assert "match_results.job_version_id" in compiled
+    assert "coalesce(" in compiled.lower()
 
 
-def test_get_learning_path_uses_persisted_weekly_hours() -> None:
+def test_repository_batches_evidence_report_children() -> None:
+    requirements = [
+        SimpleNamespace(
+            requirement_id=f"requirement_{index}",
+            category=SimpleNamespace(value="skill"),
+            necessity=SimpleNamespace(value="required"),
+            priority=index,
+            statement=f"requirement {index}",
+            canonical_skill_id=f"skill_{index}",
+            model_dump=lambda *, mode, index=index: {  # noqa: ARG005
+                "requirement_id": f"requirement_{index}"
+            },
+        )
+        for index in range(2)
+    ]
+    assessments = [
+        SimpleNamespace(
+            requirement_id=f"requirement_{index}",
+            verdict=SimpleNamespace(value="supported"),
+            confidence=0.9,
+            model_dump=lambda *, mode, index=index: {  # noqa: ARG005
+                "requirement_id": f"requirement_{index}"
+            },
+        )
+        for index in range(2)
+    ]
+    profile = SimpleNamespace(
+        job_profile_run_id="job_profile_run_1",
+        job_id="job_1",
+        job_version_id="jobv_1",
+        builder_version="evidence-builder-v1",
+        requirements=requirements,
+        model_dump=lambda *, mode: {"requirements": []},  # noqa: ARG005
+    )
+    report = SimpleNamespace(job_profile=profile, assessments=assessments)
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+
+    asyncio.run(
+        MatchingRepository(session).persist_evidence_report(
+            workspace_id="ws_a",
+            match_id="match_1",
+            report=report,
+            evidence_run_id="evidence_run_1",
+        )
+    )
+
+    assert session.execute.await_count == 3
+
+
+def test_get_learning_path_uses_persisted_step_order_without_time() -> None:
     step = LearningPathStep(
         learning_path_step_id="step_1",
         learning_path_id="path_1",
@@ -1143,16 +1332,11 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
         step_order=1,
         title="掌握核心技能",
         target_skills=["skill_python"],
-        estimated_weeks=3,
-        weekly_hours=20,
         deliverable="完成综合 Demo",
     )
     row = LearningPathRow(
         learning_path_id="path_1",
         match_id="match_1",
-        requested_time_budget_weeks=None,
-        total_weeks=3,
-        weekly_hours=20,
         created_at=NOW,
         steps=[step],
     )
@@ -1172,8 +1356,5 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
     )
 
     assert result is not None
-    assert result.requested_time_budget_weeks is None
-    assert result.total_weeks == 3
-    assert result.weekly_hours == 20
-    assert result.total_hours == 60
-    assert result.expected_duration == "约3周（每周20小时）"
+    assert [item.order for item in result.steps] == [1]
+    assert result.steps[0].deliverable == "完成综合 Demo"

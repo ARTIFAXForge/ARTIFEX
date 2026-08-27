@@ -184,8 +184,6 @@ export function AgentRunTimeline({
         <div>
           <p className="agent-run__purpose">{run.purpose}</p>
           <p className="agent-run__meta">
-            <code>{run.run_id}</code>
-            <span>{run.workflow_name} v{run.workflow_version}</span>
             <span>{formatBudgetUsage(run)}</span>
           </p>
         </div>
@@ -198,7 +196,7 @@ export function AgentRunTimeline({
 
       {run.status === 'waiting_decision' && (
         <p className="agent-run__notice" role="status">
-          该运行正在等待人工决策。服务端尚未开放提交决策的接口，目前只能暂停或取消。
+          正在等待人工决策。
         </p>
       )}
 
@@ -211,7 +209,6 @@ export function AgentRunTimeline({
       {isAgentRunTerminal(run.status) && run.terminal_reason && (
         <p className="agent-run__notice" role="status">
           结束原因：{run.terminal_reason}
-          {run.error_code ? `（${run.error_code}）` : ''}
         </p>
       )}
 
@@ -286,9 +283,6 @@ export function AgentRunTimeline({
         })}
       </ol>
 
-      <p className="agent-run__footnote">
-        时间线只呈现服务端真实下发的进度、工具调用和运行事件，不展示隐藏推理或敏感业务原文。
-      </p>
     </section>
   )
 }

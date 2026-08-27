@@ -20,6 +20,7 @@
     "confidence",
     "definition",
     "core_responsibilities",
+    "sources",
     "required_skills",
     "preferred_skills",
     "application_scenarios",
@@ -132,6 +133,12 @@
         "type": "string"
       }
     },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/job_source"
+      }
+    },
     "required_skills": {
       "type": "array",
       "items": {
@@ -175,6 +182,37 @@
     }
   },
   "$defs": {
+    "job_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "source_name",
+        "source_type"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_type": {
+          "type": "string",
+          "enum": [
+            "job_board",
+            "company_site",
+            "public_dataset",
+            "industry_report",
+            "technical_community",
+            "manual",
+            "resume_sample"
+          ]
+        }
+      }
+    },
     "job_quality_scores": {
       "type": "object",
       "additionalProperties": false,

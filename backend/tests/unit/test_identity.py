@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from starlette.requests import Request
@@ -1507,6 +1507,69 @@ def test_workspace_scope_filters_reads_and_rejects_cross_scope_writes() -> None:
         foreign.description = "cross-workspace mutation"
         with pytest.raises(WorkspaceScopeViolation):
             session.flush()
+
+
+def test_workspace_scope_rejects_cross_scope_core_writes() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(
+        engine,
+        tables=[
+            Organization.__table__,
+            Workspace.__table__,
+            DataSource.__table__,
+        ],
+    )
+    with Session(engine) as session:
+        set_workspace_scope_bypass(session)
+        session.add(Organization(organization_id="org_1", name="Org", slug="org"))
+        session.add_all(
+            [
+                Workspace(
+                    workspace_id="ws_1",
+                    organization_id="org_1",
+                    name="One",
+                    slug="one",
+                ),
+                Workspace(
+                    workspace_id="ws_2",
+                    organization_id="org_1",
+                    name="Two",
+                    slug="two",
+                ),
+            ]
+        )
+        session.commit()
+
+    values = {
+        "source_id": "source_1",
+        "name": "source_1",
+        "source_type": "manual",
+        "trust_level": "medium",
+    }
+    with Session(engine) as session:
+        set_workspace_scope(session, "ws_1")
+        with pytest.raises(WorkspaceScopeViolation, match="Core INSERT"):
+            session.execute(insert(DataSource).values(**values))
+        with pytest.raises(WorkspaceScopeViolation, match="Core INSERT"):
+            session.execute(
+                insert(DataSource).values(**values, workspace_id="ws_2")
+            )
+        session.execute(
+            insert(DataSource).values(**values, workspace_id="ws_1")
+        )
+        with pytest.raises(WorkspaceScopeViolation, match="Core UPDATE"):
+            session.execute(
+                update(DataSource)
+                .where(DataSource.source_id == "source_1")
+                .values(workspace_id="ws_2")
+            )
+        session.commit()
+
+    with Session(engine) as session:
+        set_workspace_scope_bypass(session)
+        source = session.get(DataSource, "source_1")
+        assert source is not None
+        assert source.workspace_id == "ws_1"
 
 
 def test_new_organization_clones_published_default_field_catalog() -> None:

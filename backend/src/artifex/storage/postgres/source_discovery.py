@@ -879,59 +879,116 @@ class SourceDiscoveryRepository:
             int(total or 0),
         )
 
-    async def schedule_due_runs(self, *, now: datetime, limit: int = 20) -> int:
-        sources = list(
-            (
-                await self._session.scalars(
-                    select(DataSource)
-                    .where(
-                        DataSource.crawl_enabled.is_(True),
-                        DataSource.status.in_(
-                            (
-                                DataSourceStatus.ACTIVE.value,
-                                DataSourceStatus.DEGRADED.value,
-                            )
-                        ),
-                        DataSource.active_profile_id.is_not(None),
-                        or_(
-                            DataSource.next_discovery_at.is_(None),
-                            DataSource.next_discovery_at <= now,
-                        ),
-                    )
-                    .order_by(
-                        DataSource.next_discovery_at.asc().nullsfirst(),
-                        DataSource.source_id.asc(),
-                    )
-                    .with_for_update(skip_locked=True)
-                    .limit(limit)
-                )
-            ).all()
+    async def schedule_due_runs(
+        self,
+        *,
+        now: datetime,
+        limit: int = 50,
+        full_scan_interval: timedelta = timedelta(days=1),
+    ) -> int:
+        if full_scan_interval <= timedelta(0):
+            raise ValueError("full_scan_interval 必须为正数")
+        last_full_runs = (
+            select(
+                CrawlRun.workspace_id.label("workspace_id"),
+                CrawlRun.source_id.label("source_id"),
+                CrawlRun.profile_id.label("profile_id"),
+                func.max(CrawlRun.created_at).label("last_full_attempt_at"),
+            )
+            .where(CrawlRun.run_type == CrawlRunType.FULL.value)
+            .group_by(
+                CrawlRun.workspace_id,
+                CrawlRun.source_id,
+                CrawlRun.profile_id,
+            )
+            .subquery()
         )
-        for source in sources:
-            window = int(now.timestamp()) // max(source.crawl_interval_seconds, 300)
+        full_scan_cutoff = now - full_scan_interval
+        rows = (
+            await self._session.execute(
+                select(DataSource, last_full_runs.c.last_full_attempt_at)
+                .outerjoin(
+                    last_full_runs,
+                    and_(
+                        last_full_runs.c.workspace_id == DataSource.workspace_id,
+                        last_full_runs.c.source_id == DataSource.source_id,
+                        last_full_runs.c.profile_id == DataSource.active_profile_id,
+                    ),
+                )
+                .where(
+                    DataSource.crawl_enabled.is_(True),
+                    DataSource.status.in_(
+                        (
+                            DataSourceStatus.ACTIVE.value,
+                            DataSourceStatus.DEGRADED.value,
+                        )
+                    ),
+                    DataSource.active_profile_id.is_not(None),
+                    or_(
+                        DataSource.next_discovery_at.is_(None),
+                        DataSource.next_discovery_at <= now,
+                        last_full_runs.c.last_full_attempt_at.is_(None),
+                        last_full_runs.c.last_full_attempt_at <= full_scan_cutoff,
+                    ),
+                )
+                .order_by(
+                    last_full_runs.c.last_full_attempt_at.asc().nullsfirst(),
+                    DataSource.next_discovery_at.asc().nullsfirst(),
+                    DataSource.source_id.asc(),
+                )
+                .with_for_update(of=DataSource, skip_locked=True)
+                .limit(limit)
+            )
+        ).all()
+        run_values: list[dict[str, object]] = []
+        for source, last_full_attempt_at in rows:
+            full_scan_due = (
+                last_full_attempt_at is None or last_full_attempt_at <= full_scan_cutoff
+            )
+            incremental_due = (
+                source.next_discovery_at is None or source.next_discovery_at <= now
+            )
+            run_type = CrawlRunType.FULL if full_scan_due else CrawlRunType.INCREMENTAL
+            interval_seconds = (
+                int(full_scan_interval.total_seconds())
+                if full_scan_due
+                else source.crawl_interval_seconds
+            )
+            window = int(now.timestamp()) // max(interval_seconds, 300)
             profile_id = source.active_profile_id
-            dedupe_key = f"scheduled:{source.source_id}:{profile_id}:{window}"
+            dedupe_key = (
+                f"scheduled:{run_type.value}:{source.source_id}:{profile_id}:{window}"
+            )
+            run_values.append(
+                {
+                    "workspace_id": source.workspace_id,
+                    "run_id": f"crawl_{uuid4().hex}",
+                    "source_id": source.source_id,
+                    "profile_id": profile_id,
+                    "run_type": run_type.value,
+                    "trigger_type": CrawlTriggerType.SCHEDULED.value,
+                    "status": CrawlRunStatus.PENDING.value,
+                    "requested_endpoint_ids": None,
+                    "reason": (
+                        "scheduled_full_reconciliation"
+                        if full_scan_due
+                        else "scheduled_interval"
+                    ),
+                    "dedupe_key": dedupe_key,
+                    "stats_json": {},
+                }
+            )
+            if incremental_due:
+                source.next_discovery_at = now + timedelta(
+                    seconds=source.crawl_interval_seconds
+                )
+        if run_values:
             await self._session.execute(
                 postgres_insert(CrawlRun)
-                .values(
-                    workspace_id=source.workspace_id,
-                    run_id=f"crawl_{uuid4().hex}",
-                    source_id=source.source_id,
-                    profile_id=profile_id,
-                    run_type=CrawlRunType.INCREMENTAL.value,
-                    trigger_type=CrawlTriggerType.SCHEDULED.value,
-                    status=CrawlRunStatus.PENDING.value,
-                    requested_endpoint_ids=None,
-                    reason="scheduled_interval",
-                    dedupe_key=dedupe_key,
-                    stats_json={},
-                )
+                .values(run_values)
                 .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
             )
-            source.next_discovery_at = now + timedelta(
-                seconds=source.crawl_interval_seconds
-            )
-        return len(sources)
+        return len(rows)
 
     async def package_discovered_candidates(
         self,
@@ -2466,6 +2523,20 @@ class SourceDiscoveryRepository:
             for binding_id, locator_type, fingerprint in existing_rows
         }
         created_count = len(set(values_by_key) - existing_keys)
+        await self._upsert_locator_values_batch(
+            values_by_key=values_by_key,
+            binding_by_id=binding_by_id,
+            now=now,
+        )
+        return created_count
+
+    async def _upsert_locator_values_batch(
+        self,
+        *,
+        values_by_key: dict[tuple[str, str, str], dict[str, Any]],
+        binding_by_id: dict[str, JobSourceBinding],
+        now: datetime,
+    ) -> dict[tuple[str, str, str], JobLocator]:
         insert = postgres_insert(JobLocator).values(list(values_by_key.values()))
         result = await self._session.scalars(
             insert.on_conflict_do_update(
@@ -2480,8 +2551,16 @@ class SourceDiscoveryRepository:
                 },
             ).returning(JobLocator)
         )
+        locator_by_key: dict[tuple[str, str, str], JobLocator] = {}
         detail_by_binding: dict[str, JobLocator] = {}
         for locator in result.all():
+            locator_by_key[
+                (
+                    locator.binding_id,
+                    locator.locator_type,
+                    locator.locator_fingerprint,
+                )
+            ] = locator
             if locator.locator_type != LocatorType.DETAIL_URL.value:
                 continue
             current = detail_by_binding.get(locator.binding_id)
@@ -2492,7 +2571,7 @@ class SourceDiscoveryRepository:
                 detail_by_binding[locator.binding_id] = locator
         for binding_id, locator in detail_by_binding.items():
             binding_by_id[binding_id].current_locator_id = locator.locator_id
-        return created_count
+        return locator_by_key
 
     async def _upsert_candidate_locators(
         self,
@@ -2527,78 +2606,35 @@ class SourceDiscoveryRepository:
             page_param=_optional_str(context.get("page_param")),
             cursor_param=_optional_str(context.get("cursor_param")),
         )
-        locator_ids: list[str] = []
+        values_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+        ordered_keys: list[tuple[str, str, str]] = []
         for locator_type, locator_json, priority in _locator_payloads(
             observation, endpoint_id=candidate.endpoint_id
         ):
-            locator = await self._upsert_locator(
-                workspace_id=candidate.workspace_id,
-                binding=binding,
-                locator_type=locator_type,
-                locator_json=locator_json,
-                priority=priority,
-                profile_id=_optional_str(context.get("profile_id")),
-                now=now,
-            )
-            locator_ids.append(locator.locator_id)
-            if locator_type == LocatorType.DETAIL_URL.value:
-                binding.current_locator_id = locator.locator_id
-        return locator_ids
-
-    async def _find_locator(
-        self,
-        *,
-        binding_id: str,
-        locator_type: str,
-        locator_json: dict[str, Any],
-    ) -> JobLocator | None:
-        fingerprint = _locator_fingerprint(locator_json)
-        return await self._session.scalar(
-            select(JobLocator).where(
-                JobLocator.binding_id == binding_id,
-                JobLocator.locator_type == locator_type,
-                JobLocator.locator_fingerprint == fingerprint,
-            )
+            fingerprint = _locator_fingerprint(locator_json)
+            key = (binding.binding_id, locator_type, fingerprint)
+            ordered_keys.append(key)
+            values_by_key[key] = {
+                "workspace_id": candidate.workspace_id,
+                "locator_id": f"locator_{uuid4().hex}",
+                "binding_id": binding.binding_id,
+                "locator_type": locator_type,
+                "locator_json": deepcopy(locator_json),
+                "locator_fingerprint": fingerprint,
+                "priority": priority,
+                "health_score": Decimal("1" if priority <= 20 else "0.7"),
+                "locator_status": LocatorStatus.HEALTHY.value,
+                "profile_id": _optional_str(context.get("profile_id")),
+                "last_success_at": now if priority <= 20 else None,
+                "consecutive_failures": 0,
+                "updated_at": now,
+            }
+        locator_by_key = await self._upsert_locator_values_batch(
+            values_by_key=values_by_key,
+            binding_by_id={binding.binding_id: binding},
+            now=now,
         )
-
-    async def _upsert_locator(
-        self,
-        *,
-        workspace_id: str,
-        binding: JobSourceBinding,
-        locator_type: str,
-        locator_json: dict[str, Any],
-        priority: int,
-        profile_id: str | None,
-        now: datetime,
-    ) -> JobLocator:
-        existing = await self._find_locator(
-            binding_id=binding.binding_id,
-            locator_type=locator_type,
-            locator_json=locator_json,
-        )
-        if existing is not None:
-            existing.priority = min(existing.priority, priority)
-            existing.profile_id = profile_id or existing.profile_id
-            existing.updated_at = now
-            return existing
-        locator = JobLocator(
-            workspace_id=workspace_id,
-            locator_id=f"locator_{uuid4().hex}",
-            binding_id=binding.binding_id,
-            locator_type=locator_type,
-            locator_json=deepcopy(locator_json),
-            locator_fingerprint=_locator_fingerprint(locator_json),
-            priority=priority,
-            health_score=Decimal("1" if priority <= 20 else "0.7"),
-            locator_status=LocatorStatus.HEALTHY.value,
-            profile_id=profile_id,
-            last_success_at=now if priority <= 20 else None,
-            consecutive_failures=0,
-        )
-        self._session.add(locator)
-        await self._session.flush()
-        return locator
+        return [locator_by_key[key].locator_id for key in ordered_keys]
 
     def _add_occurrence(
         self,

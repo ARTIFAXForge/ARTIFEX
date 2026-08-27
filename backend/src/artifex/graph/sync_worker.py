@@ -35,9 +35,7 @@ from artifex.storage.postgres.workspace_scope import (
 
 
 OutboxRepositoryFactory = Callable[[AsyncSession], OutboxRepository]
-GraphProjectionRepositoryFactory = Callable[
-    [AsyncSession], GraphProjectionRepository
-]
+GraphProjectionRepositoryFactory = Callable[[AsyncSession], GraphProjectionRepository]
 Neo4jGraphRepositoryFactory = Callable[[AsyncTransaction], Neo4jGraphRepository]
 
 _GRAPH_SYNC_EVENT_TYPES = (
@@ -70,18 +68,14 @@ class GraphSyncWorker:
         projection_repository_factory: GraphProjectionRepositoryFactory = (
             GraphProjectionRepository
         ),
-        graph_repository_factory: Neo4jGraphRepositoryFactory = (
-            Neo4jGraphRepository
-        ),
+        graph_repository_factory: Neo4jGraphRepositoryFactory = (Neo4jGraphRepository),
         worker_id: str | None = None,
     ) -> None:
         self._postgres_session_factory = postgres_session_factory
         self._neo4j_session_factory = neo4j_session_factory
         self._poll_interval = settings.graph_sync_poll_interval_seconds
         self._lease_duration = timedelta(seconds=settings.graph_sync_lease_seconds)
-        self._lease_renew_interval = (
-            settings.graph_sync_lease_renew_interval_seconds
-        )
+        self._lease_renew_interval = settings.graph_sync_lease_renew_interval_seconds
         self._max_retries = settings.graph_sync_max_retries
         self._retry_base = settings.graph_sync_retry_base_seconds
         self._retry_max = settings.graph_sync_retry_max_seconds
@@ -129,18 +123,44 @@ class GraphSyncWorker:
                 claim.attempt_count,
             )
 
+        lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._maintain_event_lease(claim),
+            self._maintain_event_lease(claim, lease_lost),
             name=f"artifex-graph-sync-lease-{claim.event_id}",
         )
+        processing = asyncio.create_task(
+            self._process_event(claim),
+            name=f"artifex-graph-sync-work-{claim.event_id}",
+        )
+        lost_waiter = asyncio.create_task(lease_lost.wait())
         try:
-            await self._process_event(claim)
+            done, _ = await asyncio.wait(
+                (processing, lost_waiter),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if lost_waiter in done and lease_lost.is_set() and not processing.done():
+                await _cancel_task(processing)
+                await _cancel_task(heartbeat)
+                await _cancel_task(lost_waiter)
+                logger.warning(
+                    "Graph sync work cancelled after lease ownership changed: "
+                    "event_id={}, worker_id={}, attempt_count={}",
+                    claim.event_id,
+                    self._worker_id,
+                    claim.attempt_count,
+                )
+                return True
+            await processing
         except asyncio.CancelledError:
-            await cancel_and_wait(heartbeat)
+            await _cancel_task(processing)
+            await _cancel_task(heartbeat)
+            await _cancel_task(lost_waiter)
             await self._shield_cleanup(self._release_claim(claim))
             raise
         except Exception as error:
-            await cancel_and_wait(heartbeat)
+            await _cancel_task(processing)
+            await _cancel_task(heartbeat)
+            await _cancel_task(lost_waiter)
             finalized = await self._record_failure(claim, error)
             if finalized is None:
                 logger.warning(
@@ -163,7 +183,8 @@ class GraphSyncWorker:
                     error,
                 )
         else:
-            await cancel_and_wait(heartbeat)
+            await _cancel_task(heartbeat)
+            await _cancel_task(lost_waiter)
             processed = await self._mark_processed(claim)
             if processed:
                 logger.info(
@@ -230,10 +251,7 @@ class GraphSyncWorker:
                 event.payload,
                 "job_version_id",
             )
-            if (
-                event.aggregate_type != "job"
-                or event.aggregate_id != job_id
-            ):
+            if event.aggregate_type != "job" or event.aggregate_id != job_id:
                 raise NonRetryableGraphSyncError(
                     "job.published event aggregate does not match its payload"
                 )
@@ -249,23 +267,21 @@ class GraphSyncWorker:
 
         if event.event_type == OutboxEventType.JOB_ARCHIVED.value:
             job_id = _required_string(event.payload, "job_id")
-            _required_string(event.payload, "job_version_id")
+            job_version_id = _required_string(event.payload, "job_version_id")
             if event.aggregate_type != "job" or event.aggregate_id != job_id:
                 raise NonRetryableGraphSyncError(
                     "job.archived event aggregate does not match its payload"
                 )
             await self._delete_job_projection(
                 job_id,
+                job_version_id,
                 workspace_id=workspace_id,
             )
             return
 
         if event.event_type == OutboxEventType.SKILL_PUBLISHED.value:
             skill_id = _required_string(event.payload, "skill_id")
-            if (
-                event.aggregate_type != "skill"
-                or event.aggregate_id != skill_id
-            ):
+            if event.aggregate_type != "skill" or event.aggregate_id != skill_id:
                 raise NonRetryableGraphSyncError(
                     "skill.published event aggregate does not match its payload"
                 )
@@ -281,10 +297,7 @@ class GraphSyncWorker:
 
         if event.event_type == OutboxEventType.SKILL_ARCHIVED.value:
             skill_id = _required_string(event.payload, "skill_id")
-            if (
-                event.aggregate_type != "skill"
-                or event.aggregate_id != skill_id
-            ):
+            if event.aggregate_type != "skill" or event.aggregate_id != skill_id:
                 raise NonRetryableGraphSyncError(
                     "skill.archived event aggregate does not match its payload"
                 )
@@ -355,17 +368,10 @@ class GraphSyncWorker:
             set_workspace_scope(session, workspace_id)
             try:
                 repository = self._projection_repository_factory(session)
-                version_ids = (
-                    await repository.list_published_job_version_ids_for_skill(
-                        skill_id
-                    )
+                version_ids = await repository.list_published_job_version_ids_for_skill(
+                    skill_id
                 )
-                projections: list[JobGraphProjection] = []
-                for version_id in version_ids:
-                    projections.append(
-                        await repository.get_published_job_projection(version_id)
-                    )
-                return tuple(projections)
+                return await repository.get_published_job_projections(version_ids)
             finally:
                 await session.rollback()
 
@@ -460,7 +466,11 @@ class GraphSyncWorker:
             released,
         )
 
-    async def _maintain_event_lease(self, claim: OutboxEventClaim) -> None:
+    async def _maintain_event_lease(
+        self,
+        claim: OutboxEventClaim,
+        lease_lost: asyncio.Event,
+    ) -> None:
         while True:
             await asyncio.sleep(self._lease_renew_interval)
             try:
@@ -489,6 +499,7 @@ class GraphSyncWorker:
                 )
                 continue
             if not renewed:
+                lease_lost.set()
                 logger.warning(
                     "Graph sync lease ownership lost: event_id={}, worker_id={}, "
                     "attempt_count={}",
@@ -512,8 +523,7 @@ class GraphSyncWorker:
     ) -> None:
         async def write(transaction: AsyncTransaction) -> None:
             graph_repository = self._graph_repository_factory(transaction)
-            for projection in projections:
-                await graph_repository.replace_job_projection(projection)
+            await graph_repository.replace_job_projections_batch(projections)
             if merged_skill_ids:
                 await graph_repository.delete_merged_skills(
                     merged_skill_ids,
@@ -526,6 +536,7 @@ class GraphSyncWorker:
     async def _delete_job_projection(
         self,
         job_id: str,
+        job_version_id: str,
         *,
         workspace_id: str,
     ) -> None:
@@ -533,11 +544,21 @@ class GraphSyncWorker:
             graph_repository = self._graph_repository_factory(transaction)
             await graph_repository.delete_job_projection(
                 job_id,
+                job_version_id,
                 workspace_id=workspace_id,
             )
 
         async with self._neo4j_session_factory() as session:
             await session.execute_write(write)
+
+
+async def _cancel_task(task: asyncio.Task[Any]) -> None:
+    if task.done():
+        with suppress(asyncio.CancelledError, Exception):
+            task.result()
+        return
+    await cancel_and_wait(task)
+
 
 def _required_string(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 from typing import Literal
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.cleaning import JobPostingCleaner
 from artifex.evaluation.job_comprehensive_quality import (
@@ -14,6 +17,7 @@ from artifex.evaluation.job_comprehensive_quality import (
     StatusObservationInput,
     TemporalPolicy,
     assess_content_independence,
+    build_quality_corpus_snapshot,
     compose_comprehensive_evaluation,
     evaluate_temporal_quality,
     score_capture_latency,
@@ -21,6 +25,10 @@ from artifex.evaluation.job_comprehensive_quality import (
     summarize_job_quality,
 )
 from artifex.evaluation.job_quality import JobQualityEvaluationResult
+from artifex.storage.postgres.job_comprehensive_quality import (
+    EmbeddingProjectionResult,
+    JobComprehensiveQualityRepository,
+)
 
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -613,9 +621,7 @@ def test_current_summary_uses_recent_closed_observation_without_reweighting() ->
     assert current.market_freshness_score == 0.0
     assert current.temporal_score == 34.0
     assert current.jd_overall_score == 83.8
-    assert current.valid_until == query_as_of - timedelta(hours=1) + timedelta(
-        days=7
-    )
+    assert current.valid_until == query_as_of - timedelta(hours=1) + timedelta(days=7)
 
 
 def test_current_summary_keeps_missing_dimensions_null() -> None:
@@ -636,3 +642,117 @@ def test_current_summary_keeps_missing_dimensions_null() -> None:
     assert current.content_independence_score == 100.0
     assert current.jd_overall_score is None
     assert current.missing_dimensions == ("temporal",)
+
+
+def test_repository_writes_corpus_members_only_when_snapshot_is_new() -> None:
+    corpus = build_quality_corpus_snapshot(
+        workspace_id="ws_default",
+        records=(
+            _record(
+                "raw_job_001",
+                raw_text="负责 Python 后端服务开发、性能优化与生产故障排查。",
+                collected_at=AS_OF,
+            ),
+        ),
+    )
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(side_effect=[corpus.snapshot_id, None])
+    session.execute = AsyncMock()
+    repository = JobComprehensiveQualityRepository(session)
+
+    for _ in range(2):
+        asyncio.run(
+            repository.ensure_corpus_and_relations(
+                workspace_id="ws_default",
+                corpus=corpus,
+                relations=(),
+            )
+        )
+
+    assert session.scalar.await_count == 2
+    session.execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("state_count", "expected_execute_count"),
+    [(0, 0), (3, 1), (501, 2)],
+)
+def test_repository_batches_embedding_projection_state_upserts(
+    state_count: int,
+    expected_execute_count: int,
+) -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock()
+    repository = JobComprehensiveQualityRepository(session)
+    states = tuple(
+        EmbeddingProjectionResult(
+            raw_posting_id=f"raw_job_{index}",
+            projection_hash=f"hash_{index}",
+            projection_version="jd-content-projection-v1",
+            embedding_model="embedding-test",
+            embedding_dimension=3,
+            qdrant_collection="jd-content-test",
+            qdrant_point_id=f"point_{index}",
+            projection_status="indexed",
+            indexed_at=AS_OF,
+        )
+        for index in range(state_count)
+    )
+
+    asyncio.run(
+        repository.upsert_embedding_projection_states(
+            workspace_id="ws_default",
+            states=states,
+        )
+    )
+
+    assert session.execute.await_count == expected_execute_count
+
+
+def test_repository_batches_content_relation_inserts() -> None:
+    text = "岗位职责：使用 Python 和 PostgreSQL 开发接口。任职要求：熟悉 Docker。"
+    source = _record(
+        "raw_job_source",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=2),
+    )
+    copy = _record(
+        "raw_job_copy",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=1),
+        canonical_raw_posting_id=source.raw_posting_id,
+    )
+    relation = assess_content_independence(
+        copy,
+        (source, copy),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_batch_relations",
+        assessed_at=AS_OF,
+    ).relations[0]
+    relations = tuple(
+        relation.model_copy(
+            update={
+                "relation_id": f"relation_{index}",
+                "right_raw_posting_id": f"raw_job_copy_{index}",
+            }
+        )
+        for index in range(3)
+    )
+    inserted_result = MagicMock()
+    inserted_result.scalars.return_value.all.return_value = [
+        item.relation_id for item in relations
+    ]
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(side_effect=[item.relation_id for item in relations])
+    session.execute = AsyncMock(return_value=inserted_result)
+    repository = JobComprehensiveQualityRepository(session)
+
+    inserted = asyncio.run(
+        repository.add_content_relations(
+            workspace_id="ws_default",
+            relations=relations,
+        )
+    )
+
+    assert inserted == 3
+    session.execute.assert_awaited_once()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Protocol
 
+from loguru import logger
 from pydantic import BaseModel, ValidationError
 
 from artifex.agent.contracts import (
@@ -279,6 +280,12 @@ class ToolCallPipeline:
                 input_digest,
             )
         except Exception:
+            logger.exception(
+                "Agent Tool execution failed: tool={tool}@{version} call_id={call_id}",
+                tool=call.tool_name,
+                version=call.tool_version,
+                call_id=call.call_id,
+            )
             return _error_observation(
                 call,
                 ObservationStatus.FAILED,

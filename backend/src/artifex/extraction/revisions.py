@@ -9,6 +9,20 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from typing_extensions import Annotated
 
 from artifex.models.enums import JobLevel
+from artifex.extraction.limits import (
+    MAX_EXTRACTION_CATEGORY_CHARS,
+    MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    MAX_EXTRACTION_EVIDENCE_TEXT_CHARS,
+    MAX_EXTRACTION_IDENTIFIER_CHARS,
+    MAX_EXTRACTION_RESPONSIBILITIES,
+    MAX_EXTRACTION_SCENARIOS,
+    MAX_EXTRACTION_SKILL_NAME_CHARS,
+    MAX_EXTRACTION_SKILLS,
+    MAX_EXTRACTION_TEXT_CHARS,
+    MAX_EXTRACTION_TITLE_CHARS,
+    MAX_EXTRACTION_WARNING_CHARS,
+    MAX_EXTRACTION_WARNINGS,
+)
 
 
 CURRENT_EXTRACTION_SCHEMA_VERSION = "1.3.0"
@@ -16,7 +30,46 @@ NORMALIZER_VERSION = "extraction-normalizer/1.2"
 DIFF_VERSION = "extraction-diff/1.0"
 
 Confidence = Annotated[float, Field(ge=0, le=1)]
-NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+ExtractionIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_IDENTIFIER_CHARS,
+    ),
+]
+ExtractionContentText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_TEXT_CHARS,
+    ),
+]
+ExtractionEvidenceText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_EVIDENCE_TEXT_CHARS,
+    ),
+]
+ExtractionCategory = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_CATEGORY_CHARS,
+    ),
+]
+ExtractionWarning = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_EXTRACTION_WARNING_CHARS,
+    ),
+]
 
 
 class _StrictModel(BaseModel):
@@ -24,21 +77,40 @@ class _StrictModel(BaseModel):
 
 
 class ExtractionTextSnapshot(_StrictModel):
-    text: NonEmptyString
+    text: ExtractionContentText
     confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
+    evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    evidence_texts: list[ExtractionEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
 
 
 class ExtractionSkillSnapshot(_StrictModel):
-    skill_id: NonEmptyString
-    name: NonEmptyString
+    skill_id: ExtractionIdentifier
+    name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_EXTRACTION_SKILL_NAME_CHARS,
+        ),
+    ]
     required: bool = True
     weight: Confidence = 1.0
     confidence: Confidence = 1.0
-    evidence_ids: list[NonEmptyString] = Field(default_factory=list)
-    evidence_texts: list[NonEmptyString] = Field(default_factory=list)
-    category: NonEmptyString | None = None
+    evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    evidence_texts: list[ExtractionEvidenceText] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    category: ExtractionCategory | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -60,18 +132,37 @@ class ExtractionSkillSnapshot(_StrictModel):
 class ExtractionPayload(_StrictModel):
     """Complete extraction-owned snapshot for one Job."""
 
-    title: NonEmptyString
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=MAX_EXTRACTION_TITLE_CHARS,
+        ),
+    ]
     field: Annotated[
         str,
         StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=64),
     ]
     level: JobLevel
     definition: ExtractionTextSnapshot
-    responsibilities: list[ExtractionTextSnapshot] = Field(default_factory=list)
-    application_scenarios: list[ExtractionTextSnapshot] = Field(default_factory=list)
-    skills: list[ExtractionSkillSnapshot] = Field(default_factory=list)
+    responsibilities: list[ExtractionTextSnapshot] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_RESPONSIBILITIES,
+    )
+    application_scenarios: list[ExtractionTextSnapshot] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_SCENARIOS,
+    )
+    skills: list[ExtractionSkillSnapshot] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_SKILLS,
+    )
     overall_confidence: Confidence = 1.0
-    warnings: list[NonEmptyString] = Field(default_factory=list)
+    warnings: list[ExtractionWarning] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_WARNINGS,
+    )
 
 
 def payload_from_job_extraction(
@@ -167,10 +258,7 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         set(data["definition"].get("evidence_ids", []))
     )
     data["definition"]["evidence_texts"] = sorted(
-        {
-            _normalize_text(text)
-            for text in data["definition"].get("evidence_texts", [])
-        }
+        {_normalize_text(text) for text in data["definition"].get("evidence_texts", [])}
     )
 
     for key in ("responsibilities", "application_scenarios"):
@@ -178,10 +266,7 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             item["text"] = _normalize_text(item["text"])
             item["evidence_ids"] = sorted(set(item.get("evidence_ids", [])))
             item["evidence_texts"] = sorted(
-                {
-                    _normalize_text(text)
-                    for text in item.get("evidence_texts", [])
-                }
+                {_normalize_text(text) for text in item.get("evidence_texts", [])}
             )
 
     normalized_skills: list[dict[str, Any]] = []
@@ -189,10 +274,7 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         skill["name"] = _normalize_text(skill["name"])
         skill["evidence_ids"] = sorted(set(skill["evidence_ids"]))
         skill["evidence_texts"] = sorted(
-            {
-                _normalize_text(text)
-                for text in skill.get("evidence_texts", [])
-            }
+            {_normalize_text(text) for text in skill.get("evidence_texts", [])}
         )
         normalized_skills.append(skill)
 
@@ -227,8 +309,7 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             set(match["evidence_ids"]) | set(skill["evidence_ids"])
         )
         match["evidence_texts"] = sorted(
-            set(match.get("evidence_texts", []))
-            | set(skill.get("evidence_texts", []))
+            set(match.get("evidence_texts", [])) | set(skill.get("evidence_texts", []))
         )
         categories = [
             category
@@ -288,7 +369,9 @@ def build_diff(
 
     before_skills = {item["skill_id"]: item for item in normalized_before["skills"]}
     after_skills = {item["skill_id"]: item for item in normalized_after["skills"]}
-    added = [after_skills[key] for key in sorted(set(after_skills) - set(before_skills))]
+    added = [
+        after_skills[key] for key in sorted(set(after_skills) - set(before_skills))
+    ]
     removed = [
         before_skills[key] for key in sorted(set(before_skills) - set(after_skills))
     ]
@@ -399,11 +482,14 @@ def diff_summary(diff: Mapping[str, Any]) -> str:
 
 
 def _evidence_only_change_count(before: Any, after: Any) -> int | None:
-    if before == after or _without_evidence_texts(before) != _without_evidence_texts(after):
+    if before == after or _without_evidence_texts(before) != _without_evidence_texts(
+        after
+    ):
         return None
     if isinstance(before, list) and isinstance(after, list):
         changed = sum(
-            1 for before_item, after_item in zip(before, after, strict=True)
+            1
+            for before_item, after_item in zip(before, after, strict=True)
             if before_item != after_item
         )
         return changed or None
@@ -430,11 +516,17 @@ def _structured_change_summary(
     before: Any,
     after: Any,
 ) -> str | None:
-    if not isinstance(before, (Mapping, list)) and not isinstance(after, (Mapping, list)):
+    if not isinstance(before, (Mapping, list)) and not isinstance(
+        after, (Mapping, list)
+    ):
         return None
     verb = "新增" if operation == "add" else "移除" if operation == "remove" else "更新"
     value = after if operation != "remove" else before
-    if path in {"/responsibilities", "/application_scenarios", "/warnings"} and isinstance(value, list):
+    if path in {
+        "/responsibilities",
+        "/application_scenarios",
+        "/warnings",
+    } and isinstance(value, list):
         return f"{verb}{label}（{len(value)} 项）"
     return f"{verb}{label}"
 

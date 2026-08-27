@@ -72,11 +72,9 @@ describe('EvidenceQualityPage', () => {
     expect(screen.getByRole('heading', { name: '证据对照' })).toBeVisible()
     expect(screen.getByText('68 分')).toBeVisible()
     expect(screen.getByText(/策略质量分，不是真值概率或正确率/)).toBeVisible()
-    expect(screen.getByText('semantic_verification=not_assessed')).toBeVisible()
-    expect(screen.getByText(/引用完整≠事实正确/)).toBeVisible()
+    expect(screen.getByText('尚未进行语义核验')).toBeVisible()
+    expect(screen.getByText(/引用完整不等于事实正确/)).toBeVisible()
     expect(screen.getByText(/boilerplate_ratio_high × 1（计分）/)).toBeVisible()
-    expect(screen.getByText(/每份文档最多使用 20,000 个规范化字符/)).toBeVisible()
-    expect(screen.getByText(/完整 shingle Jaccard/)).toBeVisible()
 
     for (const heading of [
       '交叉佐证',
@@ -93,12 +91,12 @@ describe('EvidenceQualityPage', () => {
     const sourceLedger = screen.getByRole('heading', { name: '来源台账' })
       .closest('section')
     expect(sourceLedger).not.toBeNull()
-    expect(within(sourceLedger as HTMLElement).getByText(/raw_job_001$/)).toBeVisible()
-    expect(within(sourceLedger as HTMLElement).getByText(/raw_job_001_copy$/)).toBeVisible()
+    expect(within(sourceLedger as HTMLElement).queryByText(/raw_job_001/)).toBeNull()
+    expect(within(sourceLedger as HTMLElement).queryByText(/src_job_board_001/)).toBeNull()
     expect(
       within(sourceLedger as HTMLElement).getAllByText('配置等级：中'),
     ).toHaveLength(2)
-    expect(within(sourceLedger as HTMLElement).getByText('sha256:preview-source-one')).toBeVisible()
+    expect(within(sourceLedger as HTMLElement).queryByText('sha256:preview-source-one')).toBeNull()
     expect(screen.getByRole('link', { name: '示例招聘网站' })).toHaveAttribute(
       'href',
       'https://jobs.example.com/positions/AI-001',
@@ -106,12 +104,12 @@ describe('EvidenceQualityPage', () => {
     expect(screen.getByText('不安全来源文本')).toBeVisible()
     expect(screen.queryByRole('link', { name: '不安全来源文本' })).toBeNull()
 
-    const evidenceDisclosures = screen.getAllByText(/查看证据原文与来源定位/)
+    const evidenceDisclosures = screen.getAllByText(/查看证据原文/)
     expect(evidenceDisclosures).toHaveLength(2)
     await user.click(evidenceDisclosures[1] as HTMLElement)
     expect(screen.getAllByText('熟悉 Python，有大模型应用开发经验。').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText(/seg_python_missing/).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText(/group_preview_a/).length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText(/seg_python_missing/)).toBeNull()
+    expect(screen.queryByText(/group_preview_a/)).toBeNull()
   })
 
   it('pairs fallback claims with original evidence without exposing source metadata or ids', async () => {

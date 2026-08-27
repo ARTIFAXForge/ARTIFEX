@@ -228,7 +228,7 @@ export async function getDiscoveryRunRecords(
     throw new ApiRequestError(
       200,
       'INVALID_RESPONSE',
-      '岗位发现运行接口与当前页面版本不一致，请确保前端和后端来自同一版本后重试',
+      '岗位发现记录暂不可用，请稍后重试',
     )
   }
 

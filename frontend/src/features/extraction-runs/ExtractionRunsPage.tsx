@@ -81,7 +81,7 @@ function formatTokens(record: ExtractionRunRecord): string {
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    return `${error.message}（${error.code}）`
+    return error.message
   }
   if (error instanceof Error) return error.message
   return '加载抽取记录时发生未知错误'
@@ -203,7 +203,7 @@ export function ExtractionRunsPage({
           <input
             value={keywordInput}
             onChange={(event) => setKeywordInput(event.target.value)}
-            placeholder="输入岗位名称、岗位编号或数据源名称"
+            placeholder="输入岗位或数据源名称"
           />
         </label>
 
@@ -276,7 +276,6 @@ export function ExtractionRunsPage({
               <div className="extraction-run-row__job">
                 <span className="extraction-run-row__mobile-label">岗位</span>
                 <strong>{record.job_name}</strong>
-                {record.job_number && <code>{record.job_number}</code>}
                 {record.job_id && onOpenJob && (
                   <button
                     className="extraction-run-row__link"
@@ -299,7 +298,6 @@ export function ExtractionRunsPage({
                   {extractionStatusLabels[record.status]}
                 </span>
                 <strong>{record.model_name}</strong>
-                <small>提示词 {record.prompt_version} · 结构 {record.schema_version}</small>
               </div>
 
               <dl className="extraction-run-row__metrics">

@@ -212,7 +212,7 @@ describe('agent run status presentation', () => {
   })
 
   it('reports an unrecognised status honestly', () => {
-    assert.equal(getAgentRunStatusLabel('exploded'), '未知状态（exploded）')
+    assert.equal(getAgentRunStatusLabel('exploded'), '未知状态')
     assert.equal(getAgentRunStatusClassName('exploded'), 'unknown')
   })
 

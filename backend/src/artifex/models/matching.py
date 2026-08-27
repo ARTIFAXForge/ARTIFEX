@@ -256,6 +256,11 @@ class RecommendationItem(WorkspaceScoped, Base):
             name="ck_recommendation_items_score",
         ),
         Index("ix_recommendation_items_match", "match_id"),
+        Index(
+            "ix_recommendation_items_recommendation",
+            "recommendation_id",
+            "sort_order",
+        ),
     )
 
     recommendation_item_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -295,12 +300,6 @@ class LearningPath(WorkspaceScoped, Base):
             "learning_path_id",
             name="uq_learning_paths_workspace_path",
         ),
-        CheckConstraint(
-            "requested_time_budget_weeks IS NULL OR requested_time_budget_weeks > 0",
-            name="ck_learning_paths_requested_weeks",
-        ),
-        CheckConstraint("total_weeks > 0", name="ck_learning_paths_total_weeks"),
-        CheckConstraint("weekly_hours > 0", name="ck_learning_paths_weekly_hours"),
         Index("ix_learning_paths_match_created", "match_id", "created_at"),
     )
 
@@ -310,11 +309,6 @@ class LearningPath(WorkspaceScoped, Base):
         ForeignKey("match_results.match_id", ondelete="CASCADE"),
         nullable=False,
     )
-    requested_time_budget_weeks: Mapped[int | None] = mapped_column(
-        Integer, nullable=True
-    )
-    total_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
-    weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False)
     planning_metadata: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
@@ -342,11 +336,8 @@ class LearningPathStep(WorkspaceScoped, Base):
             "step_order > 0",
             name="ck_learning_path_steps_order",
         ),
-        CheckConstraint(
-            "estimated_weeks > 0",
-            name="ck_learning_path_steps_weeks",
-        ),
         Index("ix_learning_path_steps_path", "learning_path_id", "step_order"),
+        Index("ix_learning_path_steps_match", "match_id"),
     )
 
     learning_path_step_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -361,8 +352,6 @@ class LearningPathStep(WorkspaceScoped, Base):
     target_skills: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list
     )
-    estimated_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
-    weekly_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     deliverable: Mapped[str] = mapped_column(Text, nullable=False)
     resources: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     planning_details: Mapped[dict] = mapped_column(

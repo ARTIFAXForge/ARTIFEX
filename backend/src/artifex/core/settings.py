@@ -93,6 +93,9 @@ class LLMProfileSettings(BaseModel):
     timeout_seconds: float = Field(gt=0)
     max_retries: int = Field(ge=0)
     temperature: float
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    request_max_output_tokens: int | None = Field(default=None, gt=0)
+    route_config_version: str | None = Field(default=None, min_length=1, max_length=100)
     thinking_enabled: bool | None = None
     reasoning_effort: ReasoningEffort | None = None
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
@@ -202,6 +205,11 @@ class Settings(BaseSettings):
     source_discovery_retry_base_seconds: float = Field(default=30.0, gt=0)
     source_discovery_import_check_seconds: float = Field(default=5.0, gt=0)
     source_discovery_schedule_batch_size: int = Field(default=20, ge=1, le=200)
+    source_discovery_full_scan_interval_seconds: int = Field(
+        default=86_400,
+        ge=3_600,
+        le=604_800,
+    )
     role_capability_web_supplement_enabled: bool = True
     role_capability_supplement_poll_interval_seconds: float = Field(default=2.0, gt=0)
     role_capability_supplement_lease_seconds: float = Field(default=180.0, gt=0)
@@ -691,6 +699,9 @@ class Settings(BaseSettings):
             timeout_seconds=resolved.timeout_seconds,
             max_retries=resolved.max_retries,
             temperature=resolved.temperature,
+            seed=resolved.seed,
+            request_max_output_tokens=resolved.request_max_output_tokens,
+            route_config_version=resolved.route_config_version,
             thinking_enabled=resolved.thinking_enabled,
             reasoning_effort=resolved.reasoning_effort,
             supported_reasoning_efforts=resolved.supported_reasoning_efforts,

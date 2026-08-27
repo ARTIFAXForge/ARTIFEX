@@ -1,8 +1,8 @@
 import {
   buildGraphModel,
+  getGraphRelationLabel,
   graphNodeKindLabels,
   graphNodeKinds,
-  graphRelationLabels,
   type GraphModel,
   type GraphNodeKind,
   type GraphViewNode,
@@ -11,7 +11,7 @@ import type { GraphSnapshotExport } from './types.ts'
 
 export type GraphExplorerView = 'technology' | 'level'
 
-/** 技术栈标签与后端 SkillCategory 枚举一一对应，未知值原样显示。 */
+/** 技术栈的可见中文标签。 */
 export const skillCategoryLabels: Record<string, string> = {
   software_development: '软件开发',
   data_ai: '数据与人工智能',
@@ -107,8 +107,8 @@ export function graphAxisLabel(
   value: string,
 ): string {
   return mode === 'technology'
-    ? skillCategoryLabels[value] ?? value
-    : jobLevelLabels[value] ?? value
+    ? skillCategoryLabels[value] ?? '未知分类'
+    : jobLevelLabels[value] ?? '未知层级'
 }
 
 export function graphAxisValue(
@@ -256,7 +256,7 @@ export function buildSnapshotComposition(
       key,
       label: key === unknownDistributionKey
         ? '未知关系'
-        : graphRelationLabels[key] ?? key,
+        : getGraphRelationLabel(key),
       count,
       tokenIndex: 1,
     }))

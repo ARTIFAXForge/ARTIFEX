@@ -3884,11 +3884,11 @@
 .data-sources-page .rw-directory__head,
 .data-sources-page .rw-source-row {
   grid-template-columns:
-    minmax(200px, 1.4fr)
-    minmax(90px, 0.6fr)
-    minmax(140px, 0.85fr)
-    minmax(220px, 1.3fr)
-    minmax(250px, 1.3fr);
+    minmax(170px, 1.25fr)
+    minmax(80px, 0.55fr)
+    minmax(130px, 0.8fr)
+    minmax(190px, 1.2fr)
+    minmax(230px, 1.25fr);
   gap: 14px;
 }
 

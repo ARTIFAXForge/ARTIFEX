@@ -27,9 +27,21 @@ from artifex.api.schemas.job import (
     JobSkillInput as JobSkillRequest,
     UpdateJobRequest,
 )
+from artifex.core.query_limits import MAX_QUERY_TEXT_CHARS, QueryInputValidationError
 from artifex.evaluation.job_comprehensive_quality import TEMPORAL_POLICY_VERSION
+from artifex.main import create_app
 from artifex.models.enums import JobLevel, RequirementType, ReviewStatus
 from artifex.models.job import Job, JobVersion
+from artifex.ontology.job_limits import (
+    MAX_JOB_DEFINITION_CHARS,
+    MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL,
+    MAX_JOB_EVIDENCE_TEXT_CHARS,
+    MAX_JOB_NAME_CHARS,
+    MAX_JOB_NOTE_CHARS,
+    MAX_JOB_RESPONSIBILITIES,
+    MAX_JOB_SECTION_TEXT_CHARS,
+    MAX_JOB_SKILLS,
+)
 from artifex.ontology.job_service import (
     EvidenceNotFoundError,
     JobConflictError,
@@ -46,8 +58,10 @@ from artifex.ontology.job_service import (
     JobService,
     JobSkillInput,
     JobSkillResult,
+    JobSourceResult,
     JobSummaryResult,
     JobTransitionError,
+    JobValidationError,
     SkillConflictError,
     SkillNotFoundError,
 )
@@ -55,6 +69,7 @@ from artifex.storage.postgres.jobs import (
     JobDetailRow,
     JobRepository,
     JobSkillRow,
+    JobSourceRow,
     JobSummaryRow,
 )
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
@@ -259,6 +274,13 @@ def make_detail_result() -> JobDetailResult:
         change_reason="补充技能要求",
         core_responsibilities=["设计平台架构"],
         application_scenarios=["模型训练平台"],
+        sources=[
+            JobSourceResult(
+                source_id="source_example_jobs",
+                source_name="示例招聘平台",
+                source_type="job_board",
+            )
+        ],
         required_skills=[
             JobSkillResult(
                 skill_id="skill_python",
@@ -324,6 +346,22 @@ def test_service_lists_jobs_and_computes_has_next() -> None:
         level=JobLevel.SENIOR,
         status=ReviewStatus.PUBLISHED,
     )
+
+
+def test_job_list_rejects_oversized_keyword_before_repository() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.list = AsyncMock()
+
+    with pytest.raises(QueryInputValidationError, match="keyword"):
+        asyncio.run(
+            JobService(repository, MagicMock()).list(
+                page=1,
+                page_size=20,
+                keyword="k" * (MAX_QUERY_TEXT_CHARS + 1),
+            )
+        )
+
+    repository.list.assert_not_awaited()
 
 
 def test_service_maps_repository_skill_row() -> None:
@@ -433,6 +471,15 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
             published_at=SOURCE_PUBLISHED_AT,
         )
     )
+    repository.list_version_sources = AsyncMock(
+        return_value=[
+            JobSourceRow(
+                source_id="source_example_jobs",
+                source_name="示例招聘平台",
+                source_type="job_board",
+            )
+        ]
+    )
 
     query_as_of = datetime.fromisoformat(
         COMPREHENSIVE_RESULT["score_as_of"].replace("Z", "+00:00")
@@ -454,6 +501,13 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.note is None
     assert result.core_responsibilities == ["设计平台架构", "维护服务稳定性"]
     assert result.application_scenarios == ["模型训练平台"]
+    assert result.sources == [
+        JobSourceResult(
+            source_id="source_example_jobs",
+            source_name="示例招聘平台",
+            source_type="job_board",
+        )
+    ]
     assert result.field_name == "人工智能"
     assert result.required_skills[0].skill_name == "Python"
     assert result.required_skills[0].category == "software_development"
@@ -666,8 +720,34 @@ def test_service_creates_complete_draft_graph() -> None:
         for call in repository.add_responsibility.call_args_list
     ] == [0, 1]
     assert repository.add_scenario.call_args.args[0].sort_order == 0
-    assert repository.flush.await_count == 4
+    assert repository.flush.await_count == 2
     session.rollback.assert_not_awaited()
+
+
+def test_service_create_avoids_second_flush_without_child_rows() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock(return_value=True)
+    repository.check_skills_exist = AsyncMock(return_value=[])
+    repository.check_evidences_exist = AsyncMock(return_value=[])
+    repository.flush = AsyncMock()
+
+    asyncio.run(
+        JobService(
+            repository,
+            MagicMock(spec=AsyncSession),
+            job_number_generator=FixedJobNumberGenerator(),
+        ).create_draft(
+            job_name="AI 平台工程师",
+            field=DYNAMIC_FIELD,
+            definition="负责 AI 平台建设",
+            required_skills=[],
+            preferred_skills=[],
+            core_responsibilities=[],
+            application_scenarios=[],
+        )
+    )
+
+    repository.flush.assert_awaited_once_with()
 
 
 def test_service_create_rejects_skill_in_both_requirement_lists() -> None:
@@ -757,6 +837,85 @@ def test_service_create_rejects_unavailable_field_before_writing() -> None:
 
     repository.check_skills_exist.assert_not_awaited()
     repository.add_job.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "error_match"),
+    [
+        ({"job_name": "岗" * (MAX_JOB_NAME_CHARS + 1)}, "job_name"),
+        (
+            {
+                "required_skills": [
+                    skill_payload(f"skill_{index}")
+                    for index in range(MAX_JOB_SKILLS + 1)
+                ]
+            },
+            "技能合计",
+        ),
+        (
+            {
+                "required_skills": [
+                    {
+                        **skill_payload("skill_python"),
+                        "evidence_ids": [
+                            f"ev_{index}"
+                            for index in range(
+                                MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL + 1
+                            )
+                        ],
+                    }
+                ]
+            },
+            "evidence_ids",
+        ),
+        (
+            {
+                "required_skills": [
+                    skill_payload("skill_python"),
+                    skill_payload("skill_python"),
+                ]
+            },
+            "重复的 skill_id",
+        ),
+    ],
+)
+def test_service_create_rejects_invalid_workloads_before_database_reads(
+    overrides: dict[str, object],
+    error_match: str,
+) -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.check_field_is_active = AsyncMock()
+    payload: dict[str, object] = {
+        "job_name": "AI 平台工程师",
+        "field": DYNAMIC_FIELD,
+        "definition": "负责 AI 平台建设",
+        "required_skills": [],
+        "preferred_skills": [],
+        "core_responsibilities": [],
+        "application_scenarios": [],
+    }
+    payload.update(overrides)
+
+    with pytest.raises(JobValidationError, match=error_match):
+        asyncio.run(JobService(repository, MagicMock()).create_draft(**payload))
+
+    repository.check_field_is_active.assert_not_awaited()
+    repository.add_job.assert_not_called()
+
+
+def test_service_update_note_rejects_oversized_input_before_database_read() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.get_by_id_for_update = AsyncMock()
+
+    with pytest.raises(JobValidationError, match="note"):
+        asyncio.run(
+            JobService(repository, MagicMock()).update_note(
+                job_id="job_ai_platform",
+                note="备" * (MAX_JOB_NOTE_CHARS + 1),
+            )
+        )
+
+    repository.get_by_id_for_update.assert_not_awaited()
 
 
 def test_service_create_rolls_back_duplicate_job() -> None:
@@ -1014,6 +1173,133 @@ def test_create_request_rejects_duplicate_skills_in_same_list() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("overrides", "field_name"),
+    [
+        ({"job_name": "岗" * (MAX_JOB_NAME_CHARS + 1)}, "job_name"),
+        ({"definition": "定" * (MAX_JOB_DEFINITION_CHARS + 1)}, "definition"),
+        (
+            {
+                "required_skills": [
+                    {
+                        "skill_id": f"skill_{index}",
+                        "weight": 1,
+                        "confidence": 1,
+                    }
+                    for index in range(MAX_JOB_SKILLS + 1)
+                ]
+            },
+            "required_skills",
+        ),
+        (
+            {
+                "required_skills": [
+                    {
+                        "skill_id": "skill_python",
+                        "weight": 1,
+                        "confidence": 1,
+                        "evidence_ids": [
+                            f"ev_{index}"
+                            for index in range(
+                                MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL + 1
+                            )
+                        ],
+                    }
+                ]
+            },
+            "evidence_ids",
+        ),
+        (
+            {
+                "required_skills": [
+                    {
+                        "skill_id": "skill_python",
+                        "weight": 1,
+                        "confidence": 1,
+                        "evidence_texts": [
+                            "证" * (MAX_JOB_EVIDENCE_TEXT_CHARS + 1)
+                        ],
+                    }
+                ]
+            },
+            "evidence_texts",
+        ),
+        (
+            {
+                "core_responsibilities": [
+                    f"职责 {index}" for index in range(MAX_JOB_RESPONSIBILITIES + 1)
+                ]
+            },
+            "core_responsibilities",
+        ),
+        (
+            {
+                "core_responsibilities": [
+                    "职" * (MAX_JOB_SECTION_TEXT_CHARS + 1)
+                ]
+            },
+            "core_responsibilities",
+        ),
+    ],
+)
+def test_create_job_request_rejects_oversized_write_inputs(
+    overrides: dict[str, object],
+    field_name: str,
+) -> None:
+    payload: dict[str, object] = {
+        "job_name": "AI 平台工程师",
+        "field": DYNAMIC_FIELD,
+        "definition": "负责 AI 平台建设",
+    }
+    payload.update(overrides)
+
+    with pytest.raises(ValueError) as exc_info:
+        CreateJobRequest(**payload)
+
+    assert field_name in str(exc_info.value)
+
+
+def test_create_job_request_rejects_too_many_combined_skills() -> None:
+    required_count = MAX_JOB_SKILLS // 2 + 1
+    preferred_count = MAX_JOB_SKILLS - required_count + 1
+
+    with pytest.raises(ValueError, match="技能合计"):
+        CreateJobRequest(
+            job_name="AI 平台工程师",
+            field=DYNAMIC_FIELD,
+            definition="负责 AI 平台建设",
+            required_skills=[
+                {
+                    "skill_id": f"required_{index}",
+                    "weight": 1,
+                    "confidence": 1,
+                }
+                for index in range(required_count)
+            ],
+            preferred_skills=[
+                {
+                    "skill_id": f"preferred_{index}",
+                    "weight": 1,
+                    "confidence": 1,
+                }
+                for index in range(preferred_count)
+            ],
+        )
+
+
+def test_job_openapi_exposes_mutation_collection_limits() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+    request = schemas["CreateJobRequest"]["properties"]
+    skill = schemas["JobSkillInput"]["properties"]
+
+    assert request["required_skills"]["maxItems"] == MAX_JOB_SKILLS
+    assert request["core_responsibilities"]["maxItems"] == MAX_JOB_RESPONSIBILITIES
+    assert (
+        skill["evidence_ids"]["maxItems"]
+        == MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL
+    )
+
+
 def test_validate_evidences_rejects_unknown_references() -> None:
     repository = MagicMock()
     repository.check_evidences_exist = AsyncMock(return_value=["evidence_001"])
@@ -1180,6 +1466,7 @@ def test_create_job_endpoint_persists_initial_structured_revision_without_eviden
         (EvidenceNotFoundError("证据不存在"), 404, "EVIDENCE_NOT_FOUND"),
         (SkillConflictError("技能冲突"), 409, "SKILL_CONFLICT"),
         (JobConflictError("岗位冲突"), 409, "JOB_CONFLICT"),
+        (JobValidationError("岗位输入不合法"), 400, "JOB_VALIDATION_FAILED"),
     ],
 )
 def test_create_job_endpoint_maps_domain_errors(
@@ -1207,6 +1494,13 @@ def test_get_job_endpoint_returns_complete_detail() -> None:
     assert result["data"]["job_version_id"] == "jv_ai_platform_2"
     assert result["data"]["field"] == DYNAMIC_FIELD
     assert result["data"]["field_name"] == "内容运营"
+    assert result["data"]["sources"] == [
+        {
+            "source_id": "source_example_jobs",
+            "source_name": "示例招聘平台",
+            "source_type": "job_board",
+        }
+    ]
     assert result["data"]["required_skills"][0] == {
         "skill_id": "skill_python",
         "skill_name": "Python",

@@ -4,6 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { ApiRequestError, setApiRequestContext, type ApiResponse } from '../../api/client.ts'
 import {
   generateEmergingJob,
+  getJob,
   getLatestEcosystemTrends,
   getLatestGenerationTrends,
   optimizeJob,
@@ -46,6 +47,22 @@ describe('jobs API query', () => {
       }),
       '/jobs?page=2&page_size=50&keyword=AI+%E5%B9%B3%E5%8F%B0&field=data_governance&level=senior&status=published',
     )
+  })
+
+  it('keeps job details loadable during a rolling backend upgrade', async () => {
+    let requestedUrl = ''
+    globalThis.fetch = (async (input) => {
+      requestedUrl = String(input)
+      return responseEnvelope({
+        job_id: 'job_legacy',
+        job_name: '旧版岗位详情',
+      })
+    }) as typeof fetch
+
+    const detail = await getJob('岗位/01')
+
+    assert.equal(requestedUrl, '/api/v1/jobs/%E5%B2%97%E4%BD%8D%2F01')
+    assert.deepEqual(detail.sources, [])
   })
 })
 

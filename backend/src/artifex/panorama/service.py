@@ -13,6 +13,10 @@ from collections.abc import Awaitable, Callable, Hashable
 from typing import TypeVar
 
 from artifex.dashboard.cache import DashboardCache, DashboardCacheBlock
+from artifex.core.query_limits import (
+    MAX_QUERY_CODE_CHARS,
+    normalize_optional_query_text,
+)
 from artifex.models.enums import SkillCategory, get_skill_category_display_name
 from artifex.panorama.schema import (
     OverviewView,
@@ -65,6 +69,8 @@ class PanoramaService:
         category: str | None = None,
         top_n: int = 10,
     ) -> OverviewView:
+        field, level, category = _normalize_filters(field, level, category)
+
         async def load() -> OverviewView:
             rows = await self._scan(field=field, level=level, category=category)
             field_counts, level_counts = _distinct_job_counts(rows)
@@ -93,6 +99,8 @@ class PanoramaService:
         page: int,
         page_size: int,
     ) -> PageView:
+        field, level, category = _normalize_filters(field, level, category)
+
         async def load() -> PageView:
             rows = await self._scan(field=field, level=level, category=category)
             field_names = await self._field_names()
@@ -119,6 +127,8 @@ class PanoramaService:
         page: int,
         page_size: int,
     ) -> PageView:
+        field, level, category = _normalize_filters(field, level, category)
+
         async def load() -> PageView:
             rows = await self._scan(field=field, level=level, category=category)
             return build_skill_items(
@@ -172,6 +182,30 @@ class PanoramaService:
             parameters=parameters,
             loader=loader,
         )
+
+
+def _normalize_filters(
+    field: str | None,
+    level: str | None,
+    category: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    return (
+        normalize_optional_query_text(
+            field,
+            field_name="field",
+            max_length=MAX_QUERY_CODE_CHARS,
+        ),
+        normalize_optional_query_text(
+            level,
+            field_name="level",
+            max_length=MAX_QUERY_CODE_CHARS,
+        ),
+        normalize_optional_query_text(
+            category,
+            field_name="category",
+            max_length=MAX_QUERY_CODE_CHARS,
+        ),
+    )
 
 
 __all__ = ["PanoramaService"]

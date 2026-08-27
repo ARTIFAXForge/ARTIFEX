@@ -25,6 +25,10 @@ class JobEvolutionSemanticReviewUnavailableError(RuntimeError):
     """LLM 语义审核不可用，禁止保存未经审核的演化结果。"""
 
 
+class JobEvolutionAnalysisConflictError(RuntimeError):
+    """分析期间岗位版本变化，禁止保存基于过期快照的结果。"""
+
+
 class JobEvolutionApprovalConflictError(RuntimeError):
     """审批状态、变化集合或幂等请求发生冲突。"""
 
@@ -43,6 +47,7 @@ class JobOptimizationNoRelevantTrendsError(ValueError):
 
 __all__ = [
     "JobEvolutionApprovalConflictError",
+    "JobEvolutionAnalysisConflictError",
     "JobEvolutionJobNotFoundError",
     "JobEvolutionNotReadyError",
     "JobEvolutionRunNotFoundError",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -123,6 +124,46 @@ def test_claim_due_uses_skip_locked_and_due_ordering() -> None:
     assert "job_status_refresh_states.next_refresh_at <=" in sql
     assert "job_status_refresh_states.locked_until <=" in sql
     assert "ORDER BY job_status_refresh_states.next_refresh_at ASC" in sql
+
+
+def test_claim_due_copies_previous_page_fingerprint_and_result_metadata() -> None:
+    state = _state(status="waiting", refresh_attempt_id=None)
+    previous = _observation()
+    previous.evidence_payload = {
+        "body_digest": "sha256:page",
+        "machine_reason_code": "LLM_PAGE_STATUS_ACTIVE",
+        "matched_posting_identity": "123",
+        "requested_url": "https://jobs.example.com/job/123",
+        "final_url": "https://jobs.example.com/job/123",
+    }
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(side_effect=[state, previous])
+    session.get = AsyncMock(
+        return_value=SimpleNamespace(
+            external_id="123",
+            title="后端工程师",
+            company="示例科技",
+        )
+    )
+    repository = JobStatusRepository(session)
+
+    claim = asyncio.run(
+        repository.claim_due(
+            worker_id="worker-2",
+            now=NOW,
+            locked_until=NOW + timedelta(minutes=1),
+        )
+    )
+
+    assert claim is not None
+    assert claim.previous_observation_id == "jobobs_001"
+    assert claim.previous_body_digest == "sha256:page"
+    assert claim.previous_confidence == 0.99
+    assert claim.previous_classification_policy_version == "fixture-classifier-v1"
+    assert claim.previous_machine_reason_code == "LLM_PAGE_STATUS_ACTIVE"
+    assert claim.previous_matched_posting_identity == "123"
+    assert claim.previous_requested_url == "https://jobs.example.com/job/123"
+    assert claim.previous_final_url == "https://jobs.example.com/job/123"
 
 
 def test_discovery_listing_observation_is_idempotent_and_disables_page_refresh() -> None:
@@ -334,6 +375,41 @@ def test_discovery_reenrollment_replaces_unrefreshable_state_without_url() -> No
     assert result.refreshability == "disabled"
     assert result.status == "suspended"
     assert result.disabled_reason == DISCOVERY_LISTING_MONITORED_REASON
+
+
+def test_manual_reenrollment_replaces_discovery_state_without_url() -> None:
+    discovery_state = _state(
+        refreshability="disabled",
+        normalized_source_url=None,
+        status="suspended",
+        next_refresh_at=None,
+        locked_by=None,
+        locked_until=None,
+        refresh_attempt_id=None,
+        disabled_reason=DISCOVERY_LISTING_MONITORED_REASON,
+    )
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=discovery_state)
+    repository = JobStatusRepository(session)
+
+    result = asyncio.run(
+        repository.upsert_refresh_state(
+            workspace_id="ws_default",
+            raw_posting_id="raw_job_001",
+            enrollment=RefreshEnrollment(
+                refreshability="unrefreshable",
+                normalized_source_url=None,
+                status="suspended",
+                next_refresh_at=None,
+                disabled_reason="SOURCE_URL_MISSING",
+            ),
+            now=NOW,
+        )
+    )
+
+    assert result.refreshability == "unrefreshable"
+    assert result.status == "suspended"
+    assert result.disabled_reason == "SOURCE_URL_MISSING"
 
 
 def test_retryable_failure_preserves_attempt_id_until_next_claim() -> None:

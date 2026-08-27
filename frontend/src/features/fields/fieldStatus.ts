@@ -1,8 +1,7 @@
 import type { OccupationFieldLifecycleStatus } from './api'
 
 export type OccupationFieldStatusTone =
-  | 'published'
-  | 'archived'
+  | OccupationFieldLifecycleStatus
   | 'unknown'
 
 export type OccupationFieldStatusMeta = {
@@ -19,17 +18,17 @@ const occupationFieldStatusDefinitions: Record<
   OccupationFieldLifecycleStatus,
   OccupationFieldStatusDefinition
 > = {
-  published: {
-    order: 0,
-    label: '已发布',
-    tone: 'published',
-    scope: '用于后续岗位抽取与领域归类',
-  },
   archived: {
-    order: 1,
+    order: 0,
     label: '已归档',
     tone: 'archived',
     scope: '不再用于新任务，仅保留历史引用',
+  },
+  published: {
+    order: 1,
+    label: '已发布',
+    tone: 'published',
+    scope: '用于后续岗位抽取与领域归类',
   },
 }
 
@@ -60,9 +59,9 @@ export function getOccupationFieldStatusMeta(
   const normalizedStatus = status.trim()
 
   return {
-    label: normalizedStatus || '未知状态',
+    label: '未知状态',
     tone: 'unknown',
-    scope: '未识别的契约状态，请联系后端确认',
+    scope: normalizedStatus ? '当前状态暂无法识别' : '暂无状态信息',
   }
 }
 
@@ -70,19 +69,12 @@ export function sortFieldsByLifecycle<
   T extends { status: string; code: string },
 >(items: readonly T[]): T[] {
   return [...items].sort((left, right) => {
-    const leftOrder = occupationFieldStatusOrder.indexOf(
-      left.status as OccupationFieldLifecycleStatus,
-    )
-    const rightOrder = occupationFieldStatusOrder.indexOf(
-      right.status as OccupationFieldLifecycleStatus,
-    )
-    const normalizedLeft =
-      leftOrder < 0 ? Number.MAX_SAFE_INTEGER : leftOrder
-    const normalizedRight =
-      rightOrder < 0 ? Number.MAX_SAFE_INTEGER : rightOrder
+    const archiveOrder =
+      Number(left.status === 'archived') -
+      Number(right.status === 'archived')
 
-    if (normalizedLeft !== normalizedRight) {
-      return normalizedLeft - normalizedRight
+    if (archiveOrder !== 0) {
+      return archiveOrder
     }
 
     return left.code.localeCompare(right.code)

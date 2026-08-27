@@ -11,6 +11,7 @@ from fastapi import APIRouter, Query
 
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_success
+from artifex.api.schemas.common import BoundedQueryCode
 from artifex.api.schemas.panorama import (
     PanoramaCategoryCount,
     PanoramaFieldCount,
@@ -46,9 +47,9 @@ router = APIRouter(
 @require_workspace(Permission.CATALOG_READ)
 async def get_panorama_overview(
     service: FromDishka[PanoramaService],
-    field: str | None = Query(default=None),
-    level: str | None = Query(default=None),
-    category: str | None = Query(default=None),
+    field: BoundedQueryCode | None = Query(default=None),
+    level: BoundedQueryCode | None = Query(default=None),
+    category: BoundedQueryCode | None = Query(default=None),
     top_n: int = Query(default=10, ge=1, le=50),
 ) -> dict[str, object]:
     """全景总览：领域/级别/技术栈分布 + 热度最高技能点。"""
@@ -94,9 +95,9 @@ async def get_panorama_overview(
 @require_workspace(Permission.CATALOG_READ)
 async def list_panorama_jobs(
     service: FromDishka[PanoramaService],
-    field: str | None = Query(default=None),
-    level: str | None = Query(default=None),
-    category: str | None = Query(default=None),
+    field: BoundedQueryCode | None = Query(default=None),
+    level: BoundedQueryCode | None = Query(default=None),
+    category: BoundedQueryCode | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ) -> dict[str, object]:
@@ -144,9 +145,9 @@ async def list_panorama_jobs(
 @require_workspace(Permission.CATALOG_READ)
 async def list_panorama_skills(
     service: FromDishka[PanoramaService],
-    field: str | None = Query(default=None),
-    level: str | None = Query(default=None),
-    category: str | None = Query(default=None),
+    field: BoundedQueryCode | None = Query(default=None),
+    level: BoundedQueryCode | None = Query(default=None),
+    category: BoundedQueryCode | None = Query(default=None),
     min_demand: int = Query(default=1, ge=1),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),

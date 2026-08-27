@@ -6,12 +6,12 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
-from artifex.models.job import Job
+from artifex.models.job import Job, JobVersion
 from artifex.models.matching import (
     LearningPath,
     LearningPathProgressEvent,
@@ -29,6 +29,9 @@ from artifex.models.matching_evidence import (
     JobSuccessProfileBuildRun,
     MatchRequirementAssessment,
 )
+
+
+_EVIDENCE_REPORT_CHILD_BATCH_SIZE = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,9 +61,6 @@ class RecommendationRow:
 class LearningPathRow:
     learning_path_id: str
     match_id: str
-    requested_time_budget_weeks: int | None
-    total_weeks: int
-    weekly_hours: int
     created_at: datetime
     steps: list[LearningPathStep]
     planning_metadata: dict[str, object] = field(default_factory=dict)
@@ -126,24 +126,32 @@ class MatchingRepository:
                 index_elements=[JobSuccessProfileBuildRun.job_profile_run_id]
             )
         )
-        for requirement in profile.requirements:
+        requirement_values: dict[str, dict[str, object]] = {
+            requirement.requirement_id: {
+                "workspace_id": workspace_id,
+                "requirement_id": requirement.requirement_id,
+                "job_profile_run_id": profile.job_profile_run_id,
+                "category": requirement.category.value,
+                "necessity": requirement.necessity.value,
+                "priority": requirement.priority,
+                "statement": requirement.statement,
+                "canonical_skill_id": requirement.canonical_skill_id,
+                "requirement_data": requirement.model_dump(mode="json"),
+            }
+            for requirement in profile.requirements
+        }
+        for batch in _batches(
+            tuple(requirement_values.values()),
+            _EVIDENCE_REPORT_CHILD_BATCH_SIZE,
+        ):
             await self._session.execute(
                 postgresql_insert(JobMatchRequirement)
-                .values(
-                    workspace_id=workspace_id,
-                    requirement_id=requirement.requirement_id,
-                    job_profile_run_id=profile.job_profile_run_id,
-                    category=requirement.category.value,
-                    necessity=requirement.necessity.value,
-                    priority=requirement.priority,
-                    statement=requirement.statement,
-                    canonical_skill_id=requirement.canonical_skill_id,
-                    requirement_data=requirement.model_dump(mode="json"),
-                )
+                .values(batch)
                 .on_conflict_do_nothing(
                     index_elements=[JobMatchRequirement.requirement_id]
                 )
             )
+        assessment_values: dict[str, dict[str, object]] = {}
         for assessment in report.assessments:
             assessment_id = (
                 "assessment_"
@@ -151,18 +159,23 @@ class MatchingRepository:
                     (match_id + "\x1f" + assessment.requirement_id).encode("utf-8")
                 ).hexdigest()[:24]
             )
+            assessment_values[assessment_id] = {
+                "workspace_id": workspace_id,
+                "assessment_id": assessment_id,
+                "match_id": match_id,
+                "requirement_id": assessment.requirement_id,
+                "evidence_run_id": evidence_run_id,
+                "verdict": assessment.verdict.value,
+                "confidence": Decimal(str(assessment.confidence)),
+                "assessment_data": assessment.model_dump(mode="json"),
+            }
+        for batch in _batches(
+            tuple(assessment_values.values()),
+            _EVIDENCE_REPORT_CHILD_BATCH_SIZE,
+        ):
             await self._session.execute(
                 postgresql_insert(MatchRequirementAssessment)
-                .values(
-                    workspace_id=workspace_id,
-                    assessment_id=assessment_id,
-                    match_id=match_id,
-                    requirement_id=assessment.requirement_id,
-                    evidence_run_id=evidence_run_id,
-                    verdict=assessment.verdict.value,
-                    confidence=Decimal(str(assessment.confidence)),
-                    assessment_data=assessment.model_dump(mode="json"),
-                )
+                .values(batch)
                 .on_conflict_do_nothing(
                     index_elements=[MatchRequirementAssessment.assessment_id]
                 )
@@ -226,22 +239,47 @@ class MatchingRepository:
 
         total = (await self._session.scalar(count_query)) or 0
 
+        matched_version = aliased(JobVersion)
+        current_version = aliased(JobVersion)
         query = (
-            query.options(
-                selectinload(MatchResult.target_job).selectinload(Job.versions)
+            query.add_columns(
+                func.coalesce(
+                    matched_version.job_name,
+                    current_version.job_name,
+                ).label("job_title")
+            )
+            .outerjoin(
+                matched_version,
+                and_(
+                    matched_version.workspace_id == MatchResult.workspace_id,
+                    matched_version.job_id == MatchResult.target_job_id,
+                    matched_version.job_version_id == MatchResult.job_version_id,
+                ),
+            )
+            .outerjoin(
+                Job,
+                and_(
+                    Job.workspace_id == MatchResult.workspace_id,
+                    Job.job_id == MatchResult.target_job_id,
+                ),
+            )
+            .outerjoin(
+                current_version,
+                and_(
+                    current_version.workspace_id == Job.workspace_id,
+                    current_version.job_id == Job.job_id,
+                    current_version.version == Job.current_version,
+                ),
             )
             .order_by(MatchResult.created_at.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
-        result = list((await self._session.scalars(query)).all())
-
-        items: list[MatchListItemRow] = []
-        for match in result:
-            job_title = None
-            if match.target_job and match.target_job.versions:
-                job_title = match.target_job.versions[0].job_name
-            items.append(MatchListItemRow(match=match, job_title=job_title))
+        rows = (await self._session.execute(query)).all()
+        items = [
+            MatchListItemRow(match=match, job_title=job_title)
+            for match, job_title in rows
+        ]
 
         return MatchListResult(items=items, total=total, page=page, page_size=page_size)
 
@@ -309,9 +347,6 @@ class MatchingRepository:
         return LearningPathRow(
             learning_path_id=learning_path.learning_path_id,
             match_id=learning_path.match_id,
-            requested_time_budget_weeks=learning_path.requested_time_budget_weeks,
-            total_weeks=learning_path.total_weeks,
-            weekly_hours=learning_path.weekly_hours,
             created_at=learning_path.created_at,
             steps=list(learning_path.steps),
             planning_metadata=dict(learning_path.planning_metadata or {}),
@@ -338,9 +373,6 @@ class MatchingRepository:
         return LearningPathRow(
             learning_path_id=learning_path.learning_path_id,
             match_id=learning_path.match_id,
-            requested_time_budget_weeks=learning_path.requested_time_budget_weeks,
-            total_weeks=learning_path.total_weeks,
-            weekly_hours=learning_path.weekly_hours,
             created_at=learning_path.created_at,
             steps=list(learning_path.steps),
             planning_metadata=dict(learning_path.planning_metadata or {}),
@@ -380,6 +412,15 @@ class MatchingRepository:
             )
             for row in rows
         ]
+
+
+def _batches(
+    values: tuple[dict[str, object], ...],
+    size: int,
+) -> tuple[tuple[dict[str, object], ...], ...]:
+    return tuple(
+        values[offset : offset + size] for offset in range(0, len(values), size)
+    )
 
 
 __all__ = [

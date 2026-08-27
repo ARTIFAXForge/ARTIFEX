@@ -26,8 +26,8 @@ import {
   formatEvidenceDateTime,
   formatEvidenceField,
   formatEvidenceLevel,
-  formatEvidenceRatio,
   formatEvidenceScore,
+  formatEvidenceSourceType,
   formatRequirementType,
   formatTrustLevel,
   formatJdScore,
@@ -315,7 +315,7 @@ function JdScorePanel({
               : scoreStatus === 'partial'
                 ? `缺少${scores.missing_dimensions.map((dimension) => jdQualityMissingDimensionLabels[dimension]).join('、')}数据，综合分暂不生成。`
                 : '五维分数齐全，可用于后续抽取与治理。'
-            : '尚无可用服务端评分。'}
+            : '尚无可用评分。'}
         </p>
 
         <dl className="jd-score-panel__meta">
@@ -363,18 +363,6 @@ function JdScorePanel({
             <dt>岗位状态观察</dt>
             <dd>{scores ? observedStatusLabels[scores.observed_status] : '未提供'}</dd>
           </div>
-          {!compact && (
-            <>
-              <div>
-                <dt>评分策略</dt>
-                <dd><code>{scores?.score_policy_version ?? '未提供'}</code></dd>
-              </div>
-              <div>
-                <dt>评分版本</dt>
-                <dd><code>{scores?.rubric_version ?? '未提供'}</code></dd>
-              </div>
-            </>
-          )}
         </dl>
       </div>
 
@@ -696,10 +684,6 @@ export function EvidenceQualityPage({
                 </div>
                 <dl className="evidence-quality-scope">
                   <div>
-                    <dt>规范岗位</dt>
-                    <dd>{report.scope.normalized_name || '未提供'}</dd>
-                  </div>
-                  <div>
                     <dt>领域 / 层级</dt>
                     <dd>{formatEvidenceField(report.scope.field) || '未提供'} / {formatEvidenceLevel(report.scope.level) || '未提供'}</dd>
                   </div>
@@ -739,9 +723,8 @@ export function EvidenceQualityPage({
             <aside className="evidence-quality-boundary" aria-label="核验边界">
                 <FileCheck2 size={19} aria-hidden="true" />
                 <div>
-                  <strong><code>semantic_verification={report.dimensions.grounding.semantic_verification}</code></strong>
-                  <p>{report.summary.grounding_statement}</p>
-                  <p>当前成果未进行语义事实核验。引用完整≠事实正确，引用存在也不代表其足以支持原子事实。</p>
+                  <strong>尚未进行语义核验</strong>
+                  <p>引用完整不等于事实正确，仍需结合原文复核。</p>
                 </div>
             </aside>
 
@@ -750,7 +733,6 @@ export function EvidenceQualityPage({
                 <div className="evidence-quality-section-heading">
                   <div>
                     <h2 id="quality-dimensions-heading">证据对照维度</h2>
-                    <p>交叉佐证、清洗、时效、近重复与引用完整性。</p>
                   </div>
                 </div>
                 <div className="evidence-quality-dimensions" role="list">
@@ -822,16 +804,12 @@ export function EvidenceQualityPage({
                       const excerpts = report.evidence_excerpts.filter((excerpt) =>
                         claim.valid_segment_ids.includes(excerpt.segment_id),
                       )
-                      const unavailableSegmentIds = claim.referenced_segment_ids.filter(
-                        (segmentId) => !claim.valid_segment_ids.includes(segmentId),
-                      )
                       return (
                         <Fragment key={claim.claim_id}>
                           <tr>
                             <th scope="row" data-label="原子事实">
                               <strong>{claimTypeLabels[claim.claim_type]}</strong>
                               <p>{claim.text || '未提供文本'}</p>
-                              <code>{claim.claim_id}</code>
                             </th>
                             <td data-label="引用完整性">
                               <strong>{citationStatusLabels[claim.citation_status]}</strong>
@@ -853,33 +831,15 @@ export function EvidenceQualityPage({
                                 </small>
                               )}
                             </td>
-                            <td data-label="语义核验"><code>{report.dimensions.grounding.semantic_verification}</code></td>
+                            <td data-label="语义核验">未核验</td>
                           </tr>
                           <tr className="evidence-quality-table__detail-row">
                             <td colSpan={6}>
                               <details>
                                 <summary>
-                                  查看证据原文与来源定位（{excerpts.length} 个有效片段）
+                                  查看证据原文（{excerpts.length} 个有效片段）
                                 </summary>
                                 <div className="evidence-quality-claim-evidence">
-                                  <div>
-                                    <strong>来源定位</strong>
-                                    <p>引用：{claim.referenced_segment_ids.join('、') || '无'}</p>
-                                    <p>有效：{claim.valid_segment_ids.join('、') || '无'}</p>
-                                    {unavailableSegmentIds.length > 0 && (
-                                      <p>未找到：{unavailableSegmentIds.join('、')}</p>
-                                    )}
-                                  </div>
-                                  <div>
-                                    <strong>跨源支持</strong>
-                                    {claim.claim_type === 'skill' ? (
-                                      <>
-                                        <p>全部：{claim.supporting_source_groups.join('、') || '无'}</p>
-                                        <p>必需：{claim.required_source_groups.join('、') || '无'}</p>
-                                        <p>优选：{claim.preferred_source_groups.join('、') || '无'}</p>
-                                      </>
-                                    ) : <p>非技能事实不计算跨源支持。</p>}
-                                  </div>
                                   <div className="evidence-quality-excerpts">
                                     <strong>引用原文</strong>
                                     {excerpts.length === 0 ? (
@@ -911,7 +871,6 @@ export function EvidenceQualityPage({
             <div className="evidence-quality-section-heading">
               <div>
                 <h2 id="source-ledger-heading">来源台账</h2>
-                <p>这里列出本次成果实际返回的来源与时间。来源数量不是交叉验证结论。</p>
               </div>
               <span>{report.sources.length} 份原始文档</span>
             </div>
@@ -931,7 +890,6 @@ export function EvidenceQualityPage({
                       <th scope="col">发布时间</th>
                       <th scope="col">时效</th>
                       <th scope="col">重复判定</th>
-                      <th scope="col">独立来源组</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -943,11 +901,10 @@ export function EvidenceQualityPage({
                             {safeSourceUrl ? (
                               <a href={safeSourceUrl} target="_blank" rel="noopener noreferrer">{source.source_name}</a>
                             ) : <strong>{source.source_name}</strong>}
-                            <code>{source.source_id} · {source.raw_posting_id}</code>
-                            <span>{source.company || source.external_id || '无公司或外部编号'}</span>
+                            {source.company && <span>{source.company}</span>}
                           </th>
                           <td data-label="类型与配置等级">
-                            <span>{source.source_type}</span>
+                            <span>{formatEvidenceSourceType(source.source_type)}</span>
                             <strong>{formatTrustLevel(source.trust_level)}</strong>
                           </td>
                           <td data-label="发布时间">
@@ -957,10 +914,7 @@ export function EvidenceQualityPage({
                           <td data-label="时效">{freshnessLabels[source.freshness]}</td>
                           <td data-label="重复判定">
                             {duplicateClassificationLabels[source.duplicate_classification]}
-                            {source.dedup_status && <small>{source.dedup_status}</small>}
-                            <small>内容哈希：<code>{source.content_hash || '未提供'}</code></small>
                           </td>
-                          <td data-label="独立来源组"><code>{source.independent_source_group}</code></td>
                         </tr>
                       )
                     })}
@@ -974,7 +928,6 @@ export function EvidenceQualityPage({
             <div className="evidence-quality-section-heading">
               <div>
                 <h2 id="quality-findings-heading">问题与行动建议</h2>
-                <p>建议用于补证与人工复核，不会直接修改岗位、来源或审核状态。</p>
               </div>
               <span>{report.findings.length} 项</span>
             </div>
@@ -996,12 +949,6 @@ export function EvidenceQualityPage({
                     <dl>
                       <div><dt>检查维度</dt><dd>{getFindingDimensionLabel(finding)}</dd></div>
                       <div><dt>关联对象</dt><dd>{finding.claim_ids.length} 条事实 / {finding.raw_posting_ids.length} 文档</dd></div>
-                      {finding.claim_ids.length > 0 && (
-                        <div><dt>事实 ID</dt><dd><code>{finding.claim_ids.join('、')}</code></dd></div>
-                      )}
-                      {finding.raw_posting_ids.length > 0 && (
-                        <div><dt>文档 ID</dt><dd><code>{finding.raw_posting_ids.join('、')}</code></dd></div>
-                      )}
                       <div><dt>建议</dt><dd>{getFindingGuidance(finding)}</dd></div>
                     </dl>
                   </li>
@@ -1010,28 +957,6 @@ export function EvidenceQualityPage({
             )}
           </section>
 
-          <section
-            className="evidence-quality-policy"
-            aria-labelledby="quality-policy-heading"
-          >
-            <div>
-              <h2 id="quality-policy-heading">策略说明</h2>
-              <p><code>{report.policy.policy_version}</code> · 最多比较 {report.policy.max_documents} 份文档，近重复阈值 {formatEvidenceRatio(report.policy.near_duplicate_threshold)}</p>
-            </div>
-            <ul>
-                <li>新鲜阈值 {report.policy.freshness_fresh_days} 天，陈旧阈值 {report.policy.freshness_stale_days} 天。</li>
-                <li>可靠状态至少需要 {report.policy.reliable_min_independent_sources} 个独立来源组。</li>
-                <li>认可来源配置等级：{report.policy.reliable_trust_levels.join('、')}；{report.policy.trust_level_interpretation}</li>
-                <li>{report.policy.missing_cleaning_result_interpretation}</li>
-                <li>近重复使用 {report.policy.shingle_size} 字符的完整 shingle Jaccard；哈希桶只用于不会漏检的上界短路。</li>
-                <li>每份文档最多使用 {report.policy.max_comparison_characters.toLocaleString('zh-CN')} 个规范化字符进行近重复比较；本次有 {report.policy.comparison_text_truncated_document_count} 份被截断。</li>
-                <li>{report.policy.duplication_interpretation}</li>
-                <li>{report.policy.noise_interpretation}</li>
-                <li>{report.policy.threshold_interpretation}</li>
-                <li>不计分清洗 warning：{report.policy.non_penalized_cleaning_warnings.join('、') || '无'}</li>
-                <li>{report.policy.comparison_truncated ? '本次比较已按策略上限截断。' : '本次比较未触发文档上限截断。'}</li>
-            </ul>
-          </section>
           </div>
             </>
           )}

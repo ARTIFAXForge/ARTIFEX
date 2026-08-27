@@ -122,13 +122,13 @@ export function validateMergeSkillsForm(
   const reason = values.reason.trim()
 
   if (!targetSkillId) {
-    errors.targetSkillId = '请输入保留技能编号'
+    errors.targetSkillId = '请选择保留技能'
   }
 
   if (mergedSkillIds.length === 0) {
-    errors.mergedSkillIds = '至少输入一个待合并技能编号'
+    errors.mergedSkillIds = '至少选择一个待合并技能'
   } else if (new Set(mergedSkillIds).size !== mergedSkillIds.length) {
-    errors.mergedSkillIds = '待合并技能编号不能重复'
+    errors.mergedSkillIds = '待合并技能不能重复'
   } else if (mergedSkillIds.includes(targetSkillId)) {
     errors.mergedSkillIds = '保留技能不能同时出现在待合并列表中'
   }

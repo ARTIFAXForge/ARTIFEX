@@ -1227,7 +1227,7 @@ test('preview resume parsing accepts multipart data, advances real states and de
   assert.equal(forbidden.payload.error?.code, 'HTTP_403')
 })
 
-test('preview matching preserves evidence, derived results and budgeted learning paths', async (context) => {
+test('preview matching preserves evidence and returns one pain-point-first growth plan', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())
   const reviewer = await loginPreview(baseUrl, previewReviewer)
@@ -1296,10 +1296,24 @@ test('preview matching preserves evidence, derived results and budgeted learning
   const latestRecommendation = await businessRequest<{
     recommendation_id: string
     match_id: string
-    items: Array<{ evidence_ids: string[] }>
+    items: Array<{
+      evidence_ids: string[]
+      learning_topics: string[]
+      practice_tasks: string[]
+      deliverable: string
+      success_criteria: string[]
+      evidence_to_collect: string[]
+    }>
   }>(baseUrl, `/matches/${encodeURIComponent(matchId)}/recommendation`, reviewer.auth)
   assert.equal(latestRecommendation.payload.data.match_id, matchId)
   assert.ok(latestRecommendation.payload.data.items.every((item) => Array.isArray(item.evidence_ids)))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => item.learning_topics.length > 0))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => item.practice_tasks.length > 0))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => item.deliverable.length > 0))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => item.success_criteria.length > 0))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => item.evidence_to_collect.length > 0))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => !Object.hasOwn(item, 'estimated_hours')))
+  assert.ok(latestRecommendation.payload.data.items.every((item) => !Object.hasOwn(item, 'suggested_actions')))
 
   const regeneratedRecommendation = await businessRequest<{
     generation: number
@@ -1340,27 +1354,31 @@ test('preview matching preserves evidence, derived results and budgeted learning
 
   const regeneratedPath = await businessRequest<{
     learning_path_id: string
-    total_hours: number
-    expected_duration: string
-    steps: Array<{ estimated_weeks: number }>
+    steps: Array<{
+      learning_tasks: string[]
+      practice_tasks: string[]
+      deliverable: string
+      checkpoints: string[]
+      evidence_to_collect: string[]
+    }>
   }>(baseUrl, '/learning-paths', reviewer.auth, {
     method: 'POST',
     body: JSON.stringify({
       match_id: matchId,
-      time_budget_weeks: 1,
-      weekly_hours: 12,
     }),
   })
   assert.equal(regeneratedPath.response.status, 201)
-  assert.equal(regeneratedPath.payload.data.total_hours, 12)
-  assert.equal(
-    regeneratedPath.payload.data.steps.reduce((total, step) => total + step.estimated_weeks, 0),
-    1,
-  )
+  assert.ok(regeneratedPath.payload.data.steps.every((step) => step.learning_tasks.length > 0))
+  assert.ok(regeneratedPath.payload.data.steps.every((step) => step.practice_tasks.length > 0))
+  assert.ok(regeneratedPath.payload.data.steps.every((step) => step.deliverable.length > 0))
+  assert.ok(regeneratedPath.payload.data.steps.every((step) => step.checkpoints.length > 0))
+  assert.ok(regeneratedPath.payload.data.steps.every((step) => step.evidence_to_collect.length > 0))
+  assert.equal(Object.hasOwn(regeneratedPath.payload.data, 'total_hours'), false)
+  assert.equal(Object.hasOwn(regeneratedPath.payload.data, 'total_weeks'), false)
+  assert.equal(Object.hasOwn(regeneratedPath.payload.data, 'weekly_hours'), false)
   const restoredPath = await businessRequest<{
     learning_path_id: string
-    total_hours: number
-    expected_duration: string
+    steps: unknown[]
   }>(
     baseUrl,
     `/learning-paths/${encodeURIComponent(regeneratedPath.payload.data.learning_path_id)}`,
@@ -1370,11 +1388,7 @@ test('preview matching preserves evidence, derived results and budgeted learning
     restoredPath.payload.data.learning_path_id,
     regeneratedPath.payload.data.learning_path_id,
   )
-  assert.equal(restoredPath.payload.data.total_hours, regeneratedPath.payload.data.total_hours)
-  assert.equal(
-    restoredPath.payload.data.expected_duration,
-    regeneratedPath.payload.data.expected_duration,
-  )
+  assert.deepEqual(restoredPath.payload.data.steps, regeneratedPath.payload.data.steps)
 
   const invalidLearningPathBodies: unknown[] = [
     null,
@@ -1383,14 +1397,8 @@ test('preview matching preserves evidence, derived results and budgeted learning
     { match_id: '   ' },
     { match_id: matchId, target_job_id: '   ' },
     { match_id: matchId, unexpected: true },
-    { match_id: matchId, time_budget_weeks: 0 },
-    { match_id: matchId, time_budget_weeks: 53 },
-    { match_id: matchId, time_budget_weeks: 1.5 },
-    { match_id: matchId, time_budget_weeks: '5' },
-    { match_id: matchId, weekly_hours: 0 },
-    { match_id: matchId, weekly_hours: 61 },
-    { match_id: matchId, weekly_hours: 1.5 },
-    { match_id: matchId, weekly_hours: '10' },
+    { match_id: matchId, time_budget_weeks: 8 },
+    { match_id: matchId, weekly_hours: 10 },
   ]
   for (const invalidBody of invalidLearningPathBodies) {
     const invalid = await businessRequest<unknown>(baseUrl, '/learning-paths', reviewer.auth, {

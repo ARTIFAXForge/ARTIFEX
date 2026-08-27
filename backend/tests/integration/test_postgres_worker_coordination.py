@@ -53,7 +53,10 @@ from artifex.storage.postgres import (
     create_postgres_session_factory,
 )
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
-from artifex.storage.postgres.extractions import ExtractionRepository
+from artifex.storage.postgres.extractions import (
+    ExtractionRepository,
+    GraphProjectionStateClaim,
+)
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.skill_resolution import (
     SkillResolutionRepository,
@@ -90,16 +93,13 @@ _GRAPH_EVENT_TYPES = (
 
 def _postgres_test_settings() -> Settings:
     if os.environ.get(_RUN_POSTGRES_INTEGRATION) != "1":
-        pytest.skip(
-            f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database"
-        )
+        pytest.skip(f"set {_RUN_POSTGRES_INTEGRATION}=1 with an isolated test database")
     settings = Settings()
     if settings.environment.casefold() in {"prod", "production"}:
         pytest.fail("PostgreSQL integration tests refuse a production environment")
     if "test" not in settings.postgres_db.casefold():
         pytest.fail(
-            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB "
-            "to contain 'test'"
+            "PostgreSQL integration tests require ARTIFEX_POSTGRES_DB to contain 'test'"
         )
     return settings
 
@@ -112,9 +112,7 @@ async def _set_search_path(
 
 
 @asynccontextmanager
-async def _isolated_postgres() -> AsyncIterator[
-    tuple[Settings, AsyncEngine, str]
-]:
+async def _isolated_postgres() -> AsyncIterator[tuple[Settings, AsyncEngine, str]]:
     settings = _postgres_test_settings()
     engine = create_postgres_engine(settings)
     schema = f"artifex_test_{uuid4().hex}"
@@ -150,9 +148,7 @@ async def _isolated_postgres() -> AsyncIterator[
     finally:
         if created:
             async with engine.begin() as connection:
-                await connection.execute(
-                    text(f"DROP SCHEMA {quoted_schema} CASCADE")
-                )
+                await connection.execute(text(f"DROP SCHEMA {quoted_schema} CASCADE"))
         await engine.dispose()
 
 
@@ -265,9 +261,7 @@ def test_postgres_lock_loss_before_apply_commit_rolls_back_and_allows_takeover(
                         cluster=planned_cluster,
                         merge_result=MergeSkillsResult(
                             target_skill_id=planned_cluster.target_skill_id,
-                            merged_skill_ids=list(
-                                planned_cluster.source_skill_ids
-                            ),
+                            merged_skill_ids=list(planned_cluster.source_skill_ids),
                             status="succeeded",
                             migrated_alias_count=1,
                             migrated_relation_count=0,
@@ -297,10 +291,7 @@ def test_postgres_lock_loss_before_apply_commit_rolls_back_and_allows_takeover(
 
                 async with engine.connect() as terminator:
                     terminated = await terminator.scalar(
-                        text(
-                            "SELECT pg_terminate_backend("
-                            ":backend_pid, 5000)"
-                        ),
+                        text("SELECT pg_terminate_backend(:backend_pid, 5000)"),
                         {"backend_pid": lease.backend_pid},
                     )
                     await terminator.commit()
@@ -454,9 +445,7 @@ def test_postgres_graph_leases_serialize_each_aggregate_without_row_locks() -> N
             first_now = datetime(2026, 8, 1, 1, tzinfo=UTC)
             async with session_factory() as first:
                 await _set_search_path(first, quoted_schema)
-                first_claim = await OutboxRepository(
-                    first
-                ).claim_next_event_with_lease(
+                first_claim = await OutboxRepository(first).claim_next_event_with_lease(
                     event_types=_GRAPH_EVENT_TYPES,
                     worker_id="graph-worker-1",
                     lease_duration=timedelta(minutes=5),
@@ -497,9 +486,7 @@ def test_postgres_graph_leases_serialize_each_aggregate_without_row_locks() -> N
 
             async with session_factory() as third:
                 await _set_search_path(third, quoted_schema)
-                third_claim = await OutboxRepository(
-                    third
-                ).claim_next_event_with_lease(
+                third_claim = await OutboxRepository(third).claim_next_event_with_lease(
                     event_types=_GRAPH_EVENT_TYPES,
                     worker_id="graph-worker-3",
                     lease_duration=timedelta(minutes=5),
@@ -767,6 +754,143 @@ def test_postgres_graph_projection_stale_completion_preserves_newer_desired() ->
                 )
                 assert len(claims) == 1
                 assert claims[0].desired_revision_no == 2
+                await verification_session.rollback()
+
+    asyncio.run(exercise())
+
+
+def test_postgres_graph_projection_batches_preserve_claim_fences() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (_, engine, quoted_schema):
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            now = datetime(2026, 8, 16, tzinfo=UTC)
+
+            def state(
+                suffix: str,
+                *,
+                locked_by: str = "projection-worker-1",
+                desired_revision_no: int = 1,
+                retry_count: int = 0,
+            ) -> GraphProjectionState:
+                return GraphProjectionState(
+                    state_id=f"gproj_batch_{suffix}",
+                    resource_type="job",
+                    resource_id=f"job_projection_batch_{suffix}",
+                    desired_revision_no=desired_revision_no,
+                    desired_revision_id=f"rev_{desired_revision_no}",
+                    synced_revision_no=0,
+                    status=GraphProjectionStatus.PENDING.value,
+                    retry_count=retry_count,
+                    locked_by=locked_by,
+                    locked_until=now + timedelta(minutes=5),
+                    attempt_count=1,
+                    updated_at=now,
+                    created_at=now,
+                )
+
+            def claim_for(suffix: str) -> GraphProjectionStateClaim:
+                return GraphProjectionStateClaim(
+                    state_id=f"gproj_batch_{suffix}",
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    resource_type="job",
+                    resource_id=f"job_projection_batch_{suffix}",
+                    desired_revision_no=1,
+                    desired_revision_id="rev_1",
+                    worker_id="projection-worker-1",
+                    attempt_count=1,
+                    retry_count=0,
+                    reclaimed=False,
+                )
+
+            async with session_factory() as seed_session:
+                await _set_search_path(seed_session, quoted_schema)
+                seed_session.add_all(
+                    (
+                        state("synced"),
+                        state("newer", desired_revision_no=2),
+                        state("failed", retry_count=1),
+                        state("release"),
+                        state("stale", locked_by="projection-worker-2"),
+                    )
+                )
+                await seed_session.commit()
+
+            finalized_at = now + timedelta(minutes=1)
+            async with session_factory() as update_session:
+                await _set_search_path(update_session, quoted_schema)
+                repository = ExtractionRepository(update_session)
+                synced = await repository.mark_graph_projections_synced(
+                    (
+                        (claim_for("synced"), 1),
+                        (claim_for("newer"), 1),
+                        (claim_for("stale"), 1),
+                    ),
+                    now=finalized_at,
+                )
+                failed = await repository.mark_graph_projection_failures(
+                    (
+                        (
+                            claim_for("failed"),
+                            RuntimeError("Neo4j unavailable"),
+                            finalized_at + timedelta(seconds=2),
+                        ),
+                        (
+                            claim_for("stale"),
+                            RuntimeError("stale owner"),
+                            finalized_at + timedelta(seconds=2),
+                        ),
+                    ),
+                    max_retries=2,
+                    now=finalized_at,
+                )
+                released = await repository.release_graph_projection_claims(
+                    (claim_for("release"), claim_for("stale"))
+                )
+                assert (synced, failed, released) == (2, 1, 1)
+                await update_session.commit()
+
+            async with session_factory() as verification_session:
+                await _set_search_path(verification_session, quoted_schema)
+                states = {
+                    row.state_id: row
+                    for row in (
+                        await verification_session.scalars(
+                            select(GraphProjectionState).where(
+                                GraphProjectionState.state_id.like("gproj_batch_%")
+                            )
+                        )
+                    ).all()
+                }
+                synced_state = states["gproj_batch_synced"]
+                assert synced_state.status == GraphProjectionStatus.SYNCED.value
+                assert synced_state.synced_revision_no == 1
+                assert synced_state.locked_by is None
+
+                newer_state = states["gproj_batch_newer"]
+                assert newer_state.status == GraphProjectionStatus.PENDING.value
+                assert newer_state.synced_revision_no == 1
+                assert newer_state.locked_by is None
+
+                failed_state = states["gproj_batch_failed"]
+                assert failed_state.status == GraphProjectionStatus.FAILED.value
+                assert failed_state.retry_count == 2
+                assert failed_state.next_retry_at is None
+                assert failed_state.last_error == "RuntimeError: Neo4j unavailable"
+                assert failed_state.locked_by is None
+
+                release_state = states["gproj_batch_release"]
+                assert release_state.status == GraphProjectionStatus.PENDING.value
+                assert release_state.locked_by is None
+
+                stale_state = states["gproj_batch_stale"]
+                assert stale_state.status == GraphProjectionStatus.PENDING.value
+                assert stale_state.synced_revision_no == 0
+                assert stale_state.retry_count == 0
+                assert stale_state.last_error is None
+                assert stale_state.locked_by == "projection-worker-2"
                 await verification_session.rollback()
 
     asyncio.run(exercise())

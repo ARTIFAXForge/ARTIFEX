@@ -8,7 +8,7 @@ from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.cleaning import EmptyJobPostingError, JobPostingCleaner
+from artifex.cleaning import EmptyJobPostingError, JobCleaningResult, JobPostingCleaner
 from artifex.evaluation import JobQualityScoreSummary
 from artifex.models.import_task import (
     CleanedJobPosting,
@@ -60,6 +60,13 @@ class RawJobPostingCommand:
 class ImportJobPostingsCommand:
     source_id: str
     items: list[RawJobPostingCommand]
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedJobPosting:
+    command: RawJobPostingCommand
+    cleaning_result: JobCleaningResult
+    raw_posting_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,15 +205,15 @@ class ImportService:
         raw_postings: list[RawJobPosting] = []
         cleaned_postings: list[CleanedJobPosting] = []
         task_items: list[ImportTaskItem] = []
+        prepared_items: list[ImportTaskItem | _PreparedJobPosting] = []
         rejected_count = 0
-        canonical_by_cleaned_hash: dict[str, str] = {}
 
         for item in command.items:
             if item.external_id in duplicates or item.external_id in seen:
                 rejected_count += 1
                 if item.external_id not in recorded:
                     recorded.add(item.external_id)
-                    task_items.append(
+                    prepared_items.append(
                         ImportTaskItem(
                             task_id=task_id,
                             external_id=item.external_id,
@@ -226,7 +233,7 @@ class ImportService:
                 )
             except EmptyJobPostingError as error:
                 rejected_count += 1
-                task_items.append(
+                prepared_items.append(
                     ImportTaskItem(
                         task_id=task_id,
                         external_id=item.external_id,
@@ -238,24 +245,46 @@ class ImportService:
                 continue
 
             raw_posting_id = f"raw_job_{uuid4().hex}"
+            prepared_items.append(
+                _PreparedJobPosting(
+                    command=item,
+                    cleaning_result=cleaning_result,
+                    raw_posting_id=raw_posting_id,
+                )
+            )
+
+        prepared_postings = [
+            item for item in prepared_items if isinstance(item, _PreparedJobPosting)
+        ]
+        content_hashes = [
+            item.cleaning_result.content_hash for item in prepared_postings
+        ]
+        canonical_by_cleaned_hash: dict[str, str] = {}
+        if content_hashes:
+            await self._repository.lock_content_hashes(content_hashes)
+            persisted_canonicals = (
+                await self._repository.canonical_raw_posting_ids_by_content_hashes(
+                    content_hashes
+                )
+            )
+            if isinstance(persisted_canonicals, dict):
+                canonical_by_cleaned_hash.update(persisted_canonicals)
+
+        for prepared in prepared_items:
+            if isinstance(prepared, ImportTaskItem):
+                task_items.append(prepared)
+                continue
+            item = prepared.command
+            cleaning_result = prepared.cleaning_result
+            raw_posting_id = prepared.raw_posting_id
             cleaned_content_hash = cleaning_result.content_hash
             canonical_raw_posting_id = canonical_by_cleaned_hash.get(
                 cleaned_content_hash
             )
-            if canonical_raw_posting_id is None:
-                await self._repository.lock_content_hashes([cleaned_content_hash])
-                persisted_canonicals = (
-                    await self._repository.canonical_raw_posting_ids_by_content_hashes(
-                        [cleaned_content_hash]
-                    )
-                )
-                if isinstance(persisted_canonicals, dict):
-                    canonical_raw_posting_id = persisted_canonicals.get(
-                        cleaned_content_hash
-                    )
-                canonical_by_cleaned_hash[cleaned_content_hash] = (
-                    canonical_raw_posting_id or raw_posting_id
-                )
+            canonical_by_cleaned_hash.setdefault(
+                cleaned_content_hash,
+                canonical_raw_posting_id or raw_posting_id,
+            )
             raw_postings.append(
                 RawJobPosting(
                     raw_posting_id=raw_posting_id,
@@ -426,9 +455,7 @@ class ImportService:
         task_item.raw_posting_id = raw_posting_id
         task_item.status = ImportItemStatus.ACCEPTED.value
         task_item.error_code = (
-            "DUPLICATE_CONTENT_REUSED"
-            if canonical_raw_posting_id is not None
-            else None
+            "DUPLICATE_CONTENT_REUSED" if canonical_raw_posting_id is not None else None
         )
         task_item.error_message = (
             "清洗后的岗位内容已存在，将复用既有抽取结果并追加来源溯源"
@@ -457,9 +484,7 @@ class ImportService:
             created_at=task.created_at,
             updated_at=task.updated_at,
             origin=task.origin or ImportTaskOrigin.MANUAL.value,
-            review_status=(
-                task.review_status or ImportReviewStatus.NOT_REQUIRED.value
-            ),
+            review_status=(task.review_status or ImportReviewStatus.NOT_REQUIRED.value),
             discovery_run_id=task.discovery_run_id,
             reviewed_by_actor_id=task.reviewed_by_actor_id,
             reviewed_at=task.reviewed_at,

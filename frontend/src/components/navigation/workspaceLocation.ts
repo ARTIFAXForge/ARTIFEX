@@ -1,19 +1,19 @@
 import type { WorkspaceSection } from './navigationConfig'
 
-export type DevelopmentPlanView = 'recommendations' | 'learning-path'
+export type DevelopmentPlanView = 'recommendations'
 
 export type WorkspaceRoute = {
   section: WorkspaceSection
   sourceId?: string
   jobId?: string
   jobEvidenceQuality?: boolean
+  jobVersions?: boolean
   importTaskId?: string
   resumeId?: string
   matchId?: string
   newAnalysis?: boolean
   developmentView?: DevelopmentPlanView
   recommendationId?: string
-  learningPathId?: string
   graphField?: string
   graphJobId?: string
   snapshotId?: string
@@ -96,6 +96,9 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
       if (segments.length === 5 && segments[4] === 'evidence-quality') {
         return { section: 'jobs', jobId, jobEvidenceQuality: true }
       }
+      if (segments.length === 5 && segments[4] === 'versions') {
+        return { section: 'jobs', jobId, jobVersions: true }
+      }
       return notFound()
     }
     if (segments[2] === 'resumes') {
@@ -174,7 +177,7 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     if (segments.length === 6 && segments[4] === 'learning-paths') {
       const learningPathId = decodePathSegment(segments[5])
       return learningPathId
-        ? { section: 'matching', matchId, learningPathId }
+        ? { section: 'matching', matchId, developmentView: 'recommendations' }
         : notFound()
     }
     return notFound()
@@ -242,16 +245,14 @@ export function getWorkspaceRouteHref(
   } else if (route.section === 'imports' && route.importTaskId) {
     pathname = getImportTaskHref(route.importTaskId)
   } else if (route.section === 'jobs' && route.jobId) {
-    pathname = route.jobEvidenceQuality
-      ? getJobEvidenceQualityHref(route.jobId)
-      : getJobHref(route.jobId)
+    if (route.jobEvidenceQuality) pathname = getJobEvidenceQualityHref(route.jobId)
+    else if (route.jobVersions) pathname = getJobVersionsHref(route.jobId)
+    else pathname = getJobHref(route.jobId)
   } else if (route.section === 'resumes' && route.resumeId) {
     pathname = getResumeHref(route.resumeId)
   } else if (route.section === 'matching' && route.matchId) {
     if (route.recommendationId) {
       pathname = getMatchRecommendationHref(route.matchId, route.recommendationId)
-    } else if (route.learningPathId) {
-      pathname = getMatchLearningPathHref(route.matchId, route.learningPathId)
     } else if (route.developmentView) {
       pathname = getMatchDevelopmentHref(route.matchId, route.developmentView)
     } else {
@@ -308,11 +309,14 @@ export function getJobEvidenceQualityHref(jobId: string): string {
   return `${getJobHref(jobId)}/evidence-quality`
 }
 
+export function getJobVersionsHref(jobId: string): string {
+  return `${getJobHref(jobId)}/versions`
+}
+
 function getDevelopmentPlanView(search: string): DevelopmentPlanView | undefined {
   const view = new URLSearchParams(search).get('view')
-  return view === 'recommendations' || view === 'learning-path'
-    ? view
-    : undefined
+  if (view === 'recommendations' || view === 'learning-path') return 'recommendations'
+  return undefined
 }
 
 export function getResumeHref(resumeId: string): string {
@@ -335,13 +339,6 @@ export function getMatchRecommendationHref(
   recommendationId: string,
 ): string {
   return `${getMatchHref(matchId)}/recommendations/${encodeURIComponent(recommendationId)}`
-}
-
-export function getMatchLearningPathHref(
-  matchId: string,
-  learningPathId: string,
-): string {
-  return `${getMatchHref(matchId)}/learning-paths/${encodeURIComponent(learningPathId)}`
 }
 
 export function getImportTaskHref(taskId: string): string {

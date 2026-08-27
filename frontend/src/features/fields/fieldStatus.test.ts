@@ -7,10 +7,10 @@ import {
 } from './fieldStatus.ts'
 
 describe('occupation field status presentation', () => {
-  it('keeps the backend lifecycle order', () => {
+  it('exposes only the two library lifecycle filters in product order', () => {
     assert.deepEqual(occupationFieldStatusOrder, [
-      'published',
       'archived',
+      'published',
     ])
   })
 
@@ -32,9 +32,9 @@ describe('occupation field status presentation', () => {
 
   it('does not silently translate unknown values into a known status', () => {
     assert.deepEqual(getOccupationFieldStatusMeta('superseded'), {
-      label: 'superseded',
+      label: '未知状态',
       tone: 'unknown',
-      scope: '未识别的契约状态，请联系后端确认',
+      scope: '当前状态暂无法识别',
     })
 
     assert.equal(getOccupationFieldStatusMeta('   ').label, '未知状态')
@@ -54,9 +54,9 @@ describe('occupation field status presentation', () => {
       sorted.map((field) => field.code),
       [
         'alpha',
+        'future',
         'zeta',
         'beta',
-        'future',
       ],
     )
     assert.notEqual(sorted, fields)

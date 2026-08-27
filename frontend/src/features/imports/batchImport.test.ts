@@ -60,7 +60,7 @@ describe('parseJobPostingsBatch', () => {
 
   it('reports invalid JSON and invalid row fields without submitting partial rows', () => {
     assert.deepEqual(parseJobPostingsBatch('{').issues, [
-      'JSON 格式错误，请检查引号、逗号和括号',
+      '数据文件格式错误',
     ])
 
     const result = parseJobPostingsBatch(

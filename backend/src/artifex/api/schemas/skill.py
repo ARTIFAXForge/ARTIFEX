@@ -2,13 +2,50 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from artifex.api.schemas.common import NonEmptyString, StrictRequestModel
+from artifex.api.schemas.common import StrictRequestModel
 from artifex.api.schemas.data_source import ApiMeta
 from artifex.models.enums import ReviewStatus, SkillCategory
+from artifex.ontology.skill_limits import (
+    MAX_SKILL_ALIASES,
+    MAX_SKILL_DESCRIPTION_CHARS,
+    MAX_SKILL_IDENTIFIER_CHARS,
+    MAX_SKILL_MERGE_REASON_CHARS,
+    MAX_SKILL_MERGE_SOURCES,
+    MAX_SKILL_NAME_CHARS,
+)
 
 
 SkillName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_SKILL_NAME_CHARS,
+    ),
+]
+SkillIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_SKILL_IDENTIFIER_CHARS,
+    ),
+]
+SkillDescription = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_SKILL_DESCRIPTION_CHARS,
+    ),
+]
+SkillMergeReason = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_SKILL_MERGE_REASON_CHARS,
+    ),
 ]
 
 
@@ -49,9 +86,10 @@ class SkillListResponse(BaseModel):
 class CreateSkillRequest(StrictRequestModel):
     skill_name: SkillName
     category: SkillCategory
-    description: NonEmptyString | None = None
+    description: SkillDescription | None = None
     aliases: list[SkillName] = Field(
         default_factory=list,
+        max_length=MAX_SKILL_ALIASES,
         json_schema_extra={"uniqueItems": True},
     )
 
@@ -75,12 +113,13 @@ class SkillMutationResponse(BaseModel):
 
 
 class MergeSkillsRequest(StrictRequestModel):
-    target_skill_id: NonEmptyString
-    merged_skill_ids: list[NonEmptyString] = Field(
+    target_skill_id: SkillIdentifier
+    merged_skill_ids: list[SkillIdentifier] = Field(
         min_length=1,
+        max_length=MAX_SKILL_MERGE_SOURCES,
         json_schema_extra={"uniqueItems": True},
     )
-    reason: NonEmptyString
+    reason: SkillMergeReason
 
     @model_validator(mode="after")
     def validate_distinct_skills(self) -> "MergeSkillsRequest":

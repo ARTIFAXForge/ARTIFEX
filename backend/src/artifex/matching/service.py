@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
+from math import isfinite
 from typing import Any
 from uuid import uuid4
 
@@ -24,8 +25,17 @@ from artifex.matching.evidence_engine import (
     build_job_success_profile,
     evidence_coverage,
 )
+from artifex.matching.limits import (
+    MAX_CANDIDATE_EVIDENCE_CHARS,
+    MAX_CANDIDATE_NAME_CHARS,
+    MAX_CANDIDATE_PROFICIENCY_CHARS,
+    MAX_CANDIDATE_SKILL_NAME_CHARS,
+    MAX_CANDIDATE_YEARS_EXPERIENCE,
+    MAX_MANUAL_CANDIDATE_SKILLS,
+    MAX_MATCH_IDENTIFIER_CHARS,
+    MAX_RESUME_IDENTIFIER_CHARS,
+)
 from artifex.models.enums import RequirementType, ReviewStatus
-from artifex.models.job import JobVersionSkill
 from artifex.models.matching import (
     CandidateSkillEvidenceSource,
     MatchLevel,
@@ -117,6 +127,14 @@ class BoundMatchPreparation:
     job_snapshot: dict[str, Any]
     resume_snapshot: dict[str, Any]
     detail: MatchDetailResult
+
+
+@dataclass(frozen=True, slots=True)
+class _JobSkillMatchSnapshot:
+    skill_id: str
+    skill_name: str
+    weight: float
+    evidence_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +230,10 @@ class InvalidCandidateSourceError(ValueError):
     pass
 
 
+class InvalidCandidateInputError(ValueError):
+    pass
+
+
 class CandidateSkillNotFoundError(LookupError):
     def __init__(self, skill_names: list[str]) -> None:
         self.skill_names = tuple(skill_names)
@@ -226,6 +248,77 @@ class DuplicateCandidateSkillError(ValueError):
 
 class BoundMatchConflictError(RuntimeError):
     """An Agent Action was rebound to a different persisted match result."""
+
+
+def _validate_bounded_text(
+    value: str | None,
+    *,
+    field_name: str,
+    max_length: int,
+) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > max_length:
+        raise InvalidCandidateInputError(
+            f"{field_name} 必须为 1-{max_length} 个字符"
+        )
+
+
+def _validate_create_match_input(command: CreateMatchCommand) -> None:
+    _validate_bounded_text(
+        command.target_job_id,
+        field_name="target_job_id",
+        max_length=MAX_MATCH_IDENTIFIER_CHARS,
+    )
+    _validate_bounded_text(
+        command.resume_id,
+        field_name="resume_id",
+        max_length=MAX_RESUME_IDENTIFIER_CHARS,
+    )
+    _validate_bounded_text(
+        command.candidate_name,
+        field_name="candidate_name",
+        max_length=MAX_CANDIDATE_NAME_CHARS,
+    )
+    if len(command.candidate_skills) > MAX_MANUAL_CANDIDATE_SKILLS:
+        raise InvalidCandidateInputError(
+            f"candidate_skills 最多允许 {MAX_MANUAL_CANDIDATE_SKILLS} 项"
+        )
+    for index, item in enumerate(command.candidate_skills):
+        if item.skill_id is None and item.skill_name is None:
+            raise InvalidCandidateSourceError("候选技能必须提供 skill_id 或 skill_name")
+        prefix = f"candidate_skills[{index}]"
+        _validate_bounded_text(
+            item.skill_id,
+            field_name=f"{prefix}.skill_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
+        _validate_bounded_text(
+            item.skill_name,
+            field_name=f"{prefix}.skill_name",
+            max_length=MAX_CANDIDATE_SKILL_NAME_CHARS,
+        )
+        _validate_bounded_text(
+            item.proficiency_level,
+            field_name=f"{prefix}.proficiency_level",
+            max_length=MAX_CANDIDATE_PROFICIENCY_CHARS,
+        )
+        _validate_bounded_text(
+            item.evidence,
+            field_name=f"{prefix}.evidence",
+            max_length=MAX_CANDIDATE_EVIDENCE_CHARS,
+        )
+        years = item.years_experience
+        if years is not None and (
+            isinstance(years, bool)
+            or not isinstance(years, (int, float))
+            or not isfinite(years)
+            or not 0 <= years <= MAX_CANDIDATE_YEARS_EXPERIENCE
+        ):
+            raise InvalidCandidateInputError(
+                f"{prefix}.years_experience 必须在 "
+                f"0-{MAX_CANDIDATE_YEARS_EXPERIENCE} 之间"
+            )
 
 
 class MatchingService:
@@ -244,6 +337,8 @@ class MatchingService:
         self._evidence_engine = evidence_engine or EvidenceMatchingEngine()
 
     async def create_match(self, command: CreateMatchCommand) -> MatchDetailResult:
+        _validate_create_match_input(command)
+
         job_detail = await self._job_repository.get_by_id_with_version(
             command.target_job_id
         )
@@ -274,22 +369,22 @@ class MatchingService:
         )
 
         match_id = f"match_{uuid4().hex[:12]}"
+        job_version_id = job_detail.version.job_version_id
+        resume_parse_run_id = (
+            latest_run.parse_run_id if latest_run is not None else None
+        )
 
         match_record = MatchResult(
             workspace_id=command.workspace.workspace_id,
             match_id=match_id,
             target_job_id=command.target_job_id,
             resume_id=command.resume_id,
-            job_version_id=job_detail.version.job_version_id,
-            resume_parse_run_id=(
-                latest_run.parse_run_id if latest_run is not None else None
-            ),
+            job_version_id=job_version_id,
+            resume_parse_run_id=resume_parse_run_id,
             algorithm_version=MATCHING_ALGORITHM_VERSION,
             candidate_name=command.candidate_name,
             status=MatchStatus.RUNNING.value,
         )
-        self._matching_repository.add_match_result(match_record)
-        await self._matching_repository.flush()
 
         try:
             result = await self._calculate_match(
@@ -303,6 +398,9 @@ class MatchingService:
                 latest_run=latest_run,
             )
             self._apply_succeeded_result(match_record, result)
+            self._matching_repository.add_match_result(match_record)
+            # The evidence report rows reference the match aggregate.
+            await self._matching_repository.flush()
             if result.evidence_report is not None:
                 report = EvidenceMatchReport.model_validate(result.evidence_report)
                 await self._matching_repository.persist_evidence_report(
@@ -315,8 +413,21 @@ class MatchingService:
             await self._session.refresh(match_record)
             return self._build_detail_result(match_record)
         except Exception as error:
-            match_record.status = MatchStatus.FAILED.value
-            match_record.error_message = _format_match_failure(error)
+            await self._session.rollback()
+            failure_message = _format_match_failure(error)
+            failed_record = MatchResult(
+                workspace_id=command.workspace.workspace_id,
+                match_id=match_id,
+                target_job_id=command.target_job_id,
+                resume_id=command.resume_id,
+                job_version_id=job_version_id,
+                resume_parse_run_id=resume_parse_run_id,
+                algorithm_version=MATCHING_ALGORITHM_VERSION,
+                candidate_name=command.candidate_name,
+                status=MatchStatus.FAILED.value,
+                error_message=failure_message,
+            )
+            self._matching_repository.add_match_result(failed_record)
             await self._matching_repository.flush()
             # The request-scoped provider rolls back whenever the exception
             # escapes. Commit the diagnostic row before re-raising so the
@@ -327,7 +438,7 @@ class MatchingService:
                 raise MatchAnalysisUnavailableError(
                     match_id=match_id,
                     code=failure_code,
-                    message=match_record.error_message,
+                    message=failure_message,
                 ) from error
             raise
 
@@ -381,6 +492,17 @@ class MatchingService:
             parse_run,
             all_job_skill_ids=all_job_skill_ids,
         )
+        job_version_id = version.job_version_id
+        job_version_number = version.version
+        job_title = version.job_name
+        job_snapshot = self._job_match_snapshot(job_detail)
+        resume_parse_run_id_value = parse_run.parse_run_id
+        resume_run_no = parse_run.run_no
+        resume_snapshot = self._resume_match_snapshot(
+            resume_id,
+            parse_run,
+            candidate_snapshot,
+        )
         detail = await self._calculate_match(
             workspace_id=workspace_id,
             match_id="match_preview",
@@ -395,28 +517,49 @@ class MatchingService:
         return BoundMatchPreparation(
             workspace_id=workspace_id,
             target_job_id=target_job_id,
-            job_version_id=version.job_version_id,
-            job_version_number=version.version,
-            job_title=version.job_name,
+            job_version_id=job_version_id,
+            job_version_number=job_version_number,
+            job_title=job_title,
             resume_id=resume_id,
-            resume_parse_run_id=parse_run.parse_run_id,
-            resume_run_no=parse_run.run_no,
+            resume_parse_run_id=resume_parse_run_id_value,
+            resume_run_no=resume_run_no,
             algorithm_version=MATCHING_ALGORITHM_VERSION,
-            job_snapshot=self._job_match_snapshot(job_detail),
-            resume_snapshot={
-                "resume_id": resume_id,
-                "parse_run_id": parse_run.parse_run_id,
-                "run_no": parse_run.run_no,
-                "status": parse_run.status,
-                "cleaned_content_hash": parse_run.cleaned_content_hash,
-                "extraction_fingerprint": parse_run.extraction_fingerprint,
-                "parser_version": parse_run.parser_version,
-                "prompt_version": parse_run.prompt_version,
-                "schema_version": parse_run.schema_version,
-                "extractor_version": parse_run.extractor_version,
-                "candidate_skills": candidate_snapshot.content,
-            },
+            job_snapshot=job_snapshot,
+            resume_snapshot=resume_snapshot,
             detail=detail,
+        )
+
+    async def bound_resume_match_inputs_unchanged(
+        self,
+        preparation: BoundMatchPreparation,
+    ) -> bool:
+        """Re-lock and compare exact Agent-bound inputs after model execution."""
+
+        job_detail = await self._job_repository.get_exact_version_detail(
+            preparation.target_job_id,
+            preparation.job_version_id,
+            for_update=True,
+        )
+        parse_run = await self._resume_repository.get_succeeded_run(
+            preparation.resume_id,
+            preparation.resume_parse_run_id,
+            for_update=True,
+        )
+        if job_detail is None or parse_run is None:
+            return False
+        all_job_skill_ids = {item.skill_id for item in job_detail.version.skills}
+        candidate_snapshot = await self._load_resume_candidate_snapshot(
+            parse_run,
+            all_job_skill_ids=all_job_skill_ids,
+        )
+        return (
+            self._job_match_snapshot(job_detail) == preparation.job_snapshot
+            and self._resume_match_snapshot(
+                preparation.resume_id,
+                parse_run,
+                candidate_snapshot,
+            )
+            == preparation.resume_snapshot
         )
 
     async def persist_bound_resume_match(
@@ -487,6 +630,11 @@ class MatchingService:
     async def get_match_detail(
         self, query: GetMatchDetailQuery
     ) -> MatchDetailResult | None:
+        _validate_bounded_text(
+            query.match_id,
+            field_name="match_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
         record = await self._matching_repository.get_match_by_id(
             query.match_id, workspace_id=query.workspace.workspace_id
         )
@@ -495,6 +643,16 @@ class MatchingService:
         return self._build_detail_result(record)
 
     async def list_matches(self, query: ListMatchesQuery) -> MatchListResult:
+        _validate_bounded_text(
+            query.job_id,
+            field_name="job_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
+        _validate_bounded_text(
+            query.resume_id,
+            field_name="resume_id",
+            max_length=MAX_RESUME_IDENTIFIER_CHARS,
+        )
         result = await self._matching_repository.list_matches(
             workspace_id=query.workspace.workspace_id,
             page=query.page,
@@ -517,6 +675,11 @@ class MatchingService:
     async def archive_match(
         self, *, workspace: WorkspaceContext, match_id: str
     ) -> MatchResult:
+        _validate_bounded_text(
+            match_id,
+            field_name="match_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
         record = await self._matching_repository.get_match_by_id(
             match_id, workspace_id=workspace.workspace_id
         )
@@ -532,6 +695,11 @@ class MatchingService:
     async def unarchive_match(
         self, *, workspace: WorkspaceContext, match_id: str
     ) -> MatchResult:
+        _validate_bounded_text(
+            match_id,
+            field_name="match_id",
+            max_length=MAX_MATCH_IDENTIFIER_CHARS,
+        )
         record = await self._matching_repository.get_match_by_id(
             match_id, workspace_id=workspace.workspace_id
         )
@@ -725,12 +893,26 @@ class MatchingService:
     ) -> MatchDetailResult:
         version = job_detail.version
         required_job_skills = [
-            item
+            _JobSkillMatchSnapshot(
+                skill_id=item.skill_id,
+                skill_name=item.skill.name if item.skill else item.skill_id,
+                weight=float(item.weight),
+                evidence_ids=tuple(
+                    evidence.evidence_id for evidence in item.evidences
+                ),
+            )
             for item in version.skills
             if item.requirement_type == RequirementType.REQUIRED.value
         ]
         preferred_job_skills = [
-            item
+            _JobSkillMatchSnapshot(
+                skill_id=item.skill_id,
+                skill_name=item.skill.name if item.skill else item.skill_id,
+                weight=float(item.weight),
+                evidence_ids=tuple(
+                    evidence.evidence_id for evidence in item.evidences
+                ),
+            )
             for item in version.skills
             if item.requirement_type == RequirementType.PREFERRED.value
         ]
@@ -783,6 +965,9 @@ class MatchingService:
                 resume_skill_names[skill.skill_id] = skill.name
 
         job_profile = build_job_success_profile(job_detail)
+        # All ORM-backed inputs have been converted to immutable snapshots.
+        # Release the read transaction before waiting on the evidence model.
+        await self._session.rollback()
         report = await self._evidence_engine.evaluate(
             job_profile=job_profile,
             candidate_profile=candidate_snapshot.evidence_profile,
@@ -1128,6 +1313,26 @@ class MatchingService:
         }
 
     @staticmethod
+    def _resume_match_snapshot(
+        resume_id: str,
+        parse_run: ResumeParseRun,
+        candidate_snapshot: _CandidateMatchSnapshot,
+    ) -> dict[str, Any]:
+        return {
+            "resume_id": resume_id,
+            "parse_run_id": parse_run.parse_run_id,
+            "run_no": parse_run.run_no,
+            "status": parse_run.status,
+            "cleaned_content_hash": parse_run.cleaned_content_hash,
+            "extraction_fingerprint": parse_run.extraction_fingerprint,
+            "parser_version": parse_run.parser_version,
+            "prompt_version": parse_run.prompt_version,
+            "schema_version": parse_run.schema_version,
+            "extractor_version": parse_run.extractor_version,
+            "candidate_skills": candidate_snapshot.content,
+        }
+
+    @staticmethod
     def _apply_succeeded_result(
         record: MatchResult,
         result: MatchDetailResult,
@@ -1185,7 +1390,7 @@ class MatchingService:
 
     def _score_skill_group(
         self,
-        job_skills: list[JobVersionSkill],
+        job_skills: list[_JobSkillMatchSnapshot],
         resume_skill_map: dict[str, dict[str, Any]],
         assessments_by_skill: dict[str, RequirementAssessment],
     ) -> tuple[float, list[MatchedSkillDetail], list[MissingSkillDetail]]:
@@ -1201,7 +1406,7 @@ class MatchingService:
             RequirementVerdict.TRANSFERABLE,
         }
         for item in job_skills:
-            skill_name = item.skill.name if item.skill else item.skill_id
+            skill_name = item.skill_name
             skill_info = resume_skill_map.get(item.skill_id)
             assessment = assessments_by_skill.get(item.skill_id)
             weight = float(item.weight)
@@ -1235,9 +1440,7 @@ class MatchingService:
                             if skill_info is not None
                             else ""
                         ),
-                        job_evidence_ids=[
-                            evidence.evidence_id for evidence in item.evidences
-                        ],
+                        job_evidence_ids=list(item.evidence_ids),
                         score=(
                             assessment.confidence
                             if assessment is not None

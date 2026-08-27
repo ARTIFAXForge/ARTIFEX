@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -24,6 +25,7 @@ from artifex.api.routers.resumes import (
 from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.core.query_limits import MAX_QUERY_TEXT_CHARS, QueryInputValidationError
 from artifex.extraction.resume import (
     RESUME_EXTRACTOR_VERSION,
     ResumeExtractedSkill,
@@ -36,6 +38,7 @@ from artifex.extraction.resume import (
     calculate_experience_months,
 )
 from artifex.ingestion.resume_service import (
+    InvalidResumeFileError,
     ResumeConflictError,
     ResumeDetailResult,
     ResumeFileTooLargeError,
@@ -48,11 +51,14 @@ from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
 from artifex.models import Base
 from artifex.models.resume import (
+    RESUME_PARSE_PROCESSING_STAGES,
     Resume,
     ResumeParseRun,
+    ResumeParseStage,
     ResumeParseStatus,
     ResumeRunSkill,
     ResumeSkill,
+    transition_resume_parse_run,
 )
 from artifex.ontology.resume_skill import (
     ResumeSkillCandidate,
@@ -69,10 +75,12 @@ from artifex.ontology.resume_skill_service import (
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.resumes import (
     _owns_claim,
+    ResumeAutoSkillProposal,
     ResumeParseClaim,
     ResumeRepository,
     ResumeSummaryRow,
 )
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from artifex.storage.postgres.post_commit import run_post_commit_callbacks
 from tests.fakes import FakeStructuredLLMRuntime
 
@@ -89,6 +97,45 @@ def make_extractor() -> MagicMock:
     extractor.schema_version = "1.0.0"
     extractor.extractor_version = "llm-resume-extractor/1.0.0"
     return extractor
+
+
+def test_resume_repository_creates_auto_skills_in_one_batch() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.info = {}
+    set_workspace_scope(session, "ws_default")
+    skill_rows = [
+        ResumeSkill(
+            resume_skill_id=f"rskill_{index:02d}",
+            name=f"Skill {index:02d}",
+            normalized_name=f"skill {index:02d}",
+            category="other",
+            source="resume_extraction_auto",
+            is_active=True,
+        )
+        for index in range(20)
+    ]
+    session.execute = AsyncMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=skill_rows))
+    )
+
+    resolved = asyncio.run(
+        ResumeRepository(session).get_or_create_auto_skills(
+            tuple(
+                ResumeAutoSkillProposal(
+                    resume_skill_id=skill.resume_skill_id,
+                    name=skill.name,
+                    normalized_name=skill.normalized_name,
+                    category=skill.category,
+                )
+                for skill in skill_rows
+            )
+        )
+    )
+
+    assert len(resolved) == 20
+    assert session.execute.await_count == 1
+    assert session.scalars.await_count == 1
 
 
 def test_resume_claim_ownership_rejects_missing_or_stale_runs() -> None:
@@ -133,6 +180,65 @@ def test_resume_claim_query_recovers_missing_or_expired_lease() -> None:
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "resume_parse_runs.locked_until IS NULL" in sql
     assert "resume_parse_runs.locked_until <=" in sql
+
+
+def test_resume_claim_moves_run_into_a_constraint_valid_processing_state() -> None:
+    run = ResumeParseRun(
+        workspace_id="ws_default",
+        parse_run_id="rprun_001",
+        resume_id="resume_001",
+        run_no=1,
+        status="pending",
+        attempt_count=0,
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+    )
+    resume = Resume(
+        workspace_id="ws_default",
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="b" * 64,
+        object_key="resumes/resume_001/source.txt",
+    )
+    query_result = MagicMock()
+    query_result.first.return_value = (run, resume)
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=query_result)
+    session.flush = AsyncMock()
+
+    claim = asyncio.run(
+        ResumeRepository(session).claim_next(
+            worker_id="worker_001",
+            lease_seconds=60,
+        )
+    )
+
+    assert claim is not None
+    assert run.status == ResumeParseStatus.RUNNING.value
+    assert run.stage == ResumeParseStage.SOURCE_LOADING.value
+    assert run.progress == Decimal("0.0500")
+    assert run.completed_stages == [ResumeParseStage.QUEUED.value]
+    assert run.state_version == 1
+    session.flush.assert_awaited_once()
+
+
+def test_resume_state_transition_rejects_inconsistent_success() -> None:
+    run = ResumeParseRun()
+
+    with pytest.raises(ValueError, match="must be completed"):
+        transition_resume_parse_run(
+            run,
+            status=ResumeParseStatus.SUCCEEDED,
+            stage=ResumeParseStage.PERSISTING,
+            progress=Decimal("1"),
+        )
 
 
 def test_resume_list_query_filters_active_rows_and_latest_status() -> None:
@@ -461,6 +567,79 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     assert process_calls == 2
 
 
+def test_resume_worker_cancels_extraction_after_lease_ownership_is_lost() -> None:
+    async def exercise() -> None:
+        worker = object.__new__(ResumeWorker)
+        worker._worker_id = "worker_001"
+        worker._lease_seconds = 0.03
+        worker._llm_semaphore = asyncio.Semaphore(1)
+        worker._file_storage = MagicMock()
+        worker._file_storage.read = AsyncMock(return_value=b"resume")
+        worker._cleaner = MagicMock()
+        worker._cleaner.clean = AsyncMock(return_value=MagicMock())
+        worker._recall_candidates = AsyncMock(return_value=[])
+        worker._save_success = AsyncMock(return_value=False)
+        worker._save_failure = AsyncMock()
+        worker._release_claim = AsyncMock()
+        extraction_started = asyncio.Event()
+        extraction_cancelled = asyncio.Event()
+        lease_checked = asyncio.Event()
+
+        async def block_extraction(*_args: object) -> None:
+            extraction_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                extraction_cancelled.set()
+                raise
+
+        worker._extractor = MagicMock()
+        worker._extractor.extract = AsyncMock(side_effect=block_extraction)
+
+        session = MagicMock(spec=AsyncSession)
+        session_context = MagicMock()
+        session_context.__aenter__ = AsyncMock(return_value=session)
+        session_context.__aexit__ = AsyncMock(return_value=False)
+        transaction_context = MagicMock()
+        transaction_context.__aenter__ = AsyncMock(return_value=None)
+        transaction_context.__aexit__ = AsyncMock(return_value=False)
+        session.begin.return_value = transaction_context
+        worker._session_factory = MagicMock(return_value=session_context)
+
+        repository = MagicMock(spec=ResumeRepository)
+
+        async def lose_claim(**_kwargs: object) -> bool:
+            lease_checked.set()
+            return False
+
+        repository.renew_claim = AsyncMock(side_effect=lose_claim)
+        claim = ResumeParseClaim(
+            parse_run_id="rprun_001",
+            resume_id="resume_001",
+            attempt_count=1,
+            object_key="resumes/resume_001/source.txt",
+            file_name="resume.txt",
+            media_type="text/plain",
+        )
+
+        with patch(
+            "artifex.ingestion.resume_worker.ResumeRepository",
+            return_value=repository,
+        ):
+            task = asyncio.create_task(worker._process(claim))
+            await asyncio.wait_for(extraction_started.wait(), timeout=1)
+            await asyncio.wait_for(lease_checked.wait(), timeout=1)
+
+            await asyncio.wait_for(task, timeout=0.5)
+
+        assert extraction_cancelled.is_set()
+        worker._save_success.assert_not_awaited()
+        worker._save_failure.assert_not_awaited()
+        worker._release_claim.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
 def test_resume_worker_preserves_extraction_failure_details() -> None:
     worker = object.__new__(ResumeWorker)
     worker._worker_id = "worker_001"
@@ -509,6 +688,9 @@ def test_resume_worker_preserves_extraction_failure_details() -> None:
         asyncio.run(worker._save_failure(claim, error))
 
     assert run.status == ResumeParseStatus.FAILED.value
+    assert run.stage == ResumeParseStage.FAILED.value
+    assert run.progress == Decimal("0")
+    assert run.state_version == 1
     assert run.error_code == "RESUME_PARSE_FAILED"
     assert run.error_message == (
         "简历解析失败：ResumeExtractionError: LLM 简历抽取超时：完整调用超过 556 秒"
@@ -554,15 +736,17 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
     repository.resolve_canonical_skills = AsyncMock(
         return_value={"langgraph": SimpleNamespace(skill_id="skill_langgraph")}
     )
-    repository.get_or_create_auto_skill = AsyncMock(
-        return_value=ResumeSkill(
-            resume_skill_id="rskill_langgraph",
-            name="LangGraph",
-            normalized_name="langgraph",
-            category="data_ai",
-            source="resume_extraction_auto",
-            is_active=True,
-        )
+    repository.get_or_create_auto_skills = AsyncMock(
+        return_value={
+            "langgraph": ResumeSkill(
+                resume_skill_id="rskill_langgraph",
+                name="LangGraph",
+                normalized_name="langgraph",
+                category="data_ai",
+                source="resume_extraction_auto",
+                is_active=True,
+            )
+        }
     )
     repository.flush = AsyncMock()
     claim = ResumeParseClaim(
@@ -619,7 +803,15 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
         saved = asyncio.run(worker._save_success(claim, cleaning, outcome))
 
     assert saved is True
-    repository.get_or_create_auto_skill.assert_awaited_once()
+    assert run.status == ResumeParseStatus.SUCCEEDED.value
+    assert run.stage == ResumeParseStage.COMPLETED.value
+    assert run.progress == Decimal("1")
+    assert run.completed_stages == list(RESUME_PARSE_PROCESSING_STAGES)
+    assert run.state_version == 1
+    repository.get_or_create_auto_skills.assert_awaited_once()
+    proposals = repository.get_or_create_auto_skills.await_args.args[0]
+    assert len(proposals) == 1
+    assert proposals[0].normalized_name == "langgraph"
     row = repository.add_run_skills.call_args.args[0][0]
     assert row.review_candidate_id is None
     assert row.resume_skill_id == "rskill_langgraph"
@@ -979,6 +1171,10 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     assert resume.object_key == "resumes/resume_test/source.txt"
     assert run.resume_id == resume.resume_id
     assert run.status == "pending"
+    assert run.stage == ResumeParseStage.QUEUED.value
+    assert run.progress == Decimal("0")
+    assert run.completed_stages == []
+    assert run.state_version == 0
     assert run.skill_review_mode == "auto"
     extractor = service._extractor
     assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
@@ -1068,6 +1264,74 @@ def test_service_rejects_oversized_resume_before_storage_write() -> None:
         pass
     else:
         raise AssertionError("expected ResumeFileTooLargeError")
+
+    storage.save.assert_not_awaited()
+
+
+def test_service_rejects_docx_with_zip_bomb_compression_ratio() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types />")
+        archive.writestr("word/document.xml", "x" * (2 * 1024 * 1024))
+    content = buffer.getvalue()
+    service, _, storage, _ = make_service()
+    service.max_file_size_bytes = len(content) + 1
+
+    with pytest.raises(InvalidResumeFileError, match="压缩比"):
+        asyncio.run(
+            service.create(
+                file_name="candidate.docx",
+                declared_content_type=(
+                    "application/vnd.openxmlformats-officedocument."
+                    "wordprocessingml.document"
+                ),
+                content=content,
+            )
+        )
+
+    storage.save.assert_not_awaited()
+
+
+def test_service_accepts_bounded_docx_archive() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types />")
+        archive.writestr("word/document.xml", "<document>Python</document>")
+    content = buffer.getvalue()
+    service, repository, storage, _ = make_service()
+
+    result = asyncio.run(
+        service.create(
+            file_name="candidate.docx",
+            declared_content_type=None,
+            content=content,
+        )
+    )
+
+    assert result.parse_status == "pending"
+    assert repository.add_resume.call_args.args[0].detected_content_type.endswith(
+        "wordprocessingml.document"
+    )
+    storage.save.assert_awaited_once()
+
+
+def test_service_rejects_docx_with_unsafe_archive_path() -> None:
+    buffer = BytesIO()
+    with ZipFile(buffer, mode="w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", "<Types />")
+        archive.writestr("word/document.xml", "<document />")
+        archive.writestr("../outside.xml", "unsafe")
+    content = buffer.getvalue()
+    service, _, storage, _ = make_service()
+
+    with pytest.raises(InvalidResumeFileError, match="路径"):
+        asyncio.run(
+            service.create(
+                file_name="candidate.docx",
+                declared_content_type=None,
+                content=content,
+            )
+        )
 
     storage.save.assert_not_awaited()
 
@@ -1233,6 +1497,23 @@ def test_resume_service_lists_summaries_with_filters() -> None:
     )
 
 
+def test_resume_list_rejects_oversized_keyword_before_repository() -> None:
+    repository = MagicMock(spec=ResumeRepository)
+    repository.list = AsyncMock()
+    service, _, _, _ = make_service(repository=repository)
+
+    with pytest.raises(QueryInputValidationError, match="keyword"):
+        asyncio.run(
+            service.list(
+                page=1,
+                page_size=20,
+                keyword="k" * (MAX_QUERY_TEXT_CHARS + 1),
+            )
+        )
+
+    repository.list.assert_not_awaited()
+
+
 def test_list_endpoint_returns_paginated_resume_summaries() -> None:
     service = MagicMock(spec=ResumeService)
     service.list = AsyncMock(
@@ -1345,6 +1626,10 @@ def test_resume_unarchive_requeues_cancelled_parse_run() -> None:
 
     assert result.status == "active"
     assert run.status == "pending"
+    assert run.stage == ResumeParseStage.QUEUED.value
+    assert run.progress == Decimal("0")
+    assert run.completed_stages == []
+    assert run.state_version == 1
     assert run.attempt_count == 2
     assert run.cleaning_result is None
     assert run.cleaned_content_hash is None
@@ -1402,6 +1687,9 @@ def test_resume_archive_completes_cancelled_parse_run(parse_status: str) -> None
 
     assert result.status == "archived"
     assert run.status == "cancelled"
+    assert run.stage == ResumeParseStage.CANCELLED.value
+    assert run.progress == Decimal("0")
+    assert run.state_version == 1
     assert run.finished_at is not None
     assert run.locked_by is None
     assert run.locked_until is None

@@ -278,7 +278,7 @@ describe('feature API read routes', () => {
       (error: unknown) => {
         assert.ok(error instanceof ApiRequestError)
         assert.equal(error.code, 'INVALID_RESPONSE')
-        assert.match(error.message, /前端和后端来自同一版本/)
+        assert.equal(error.message, '岗位发现记录暂不可用，请稍后重试')
         return true
       },
     )

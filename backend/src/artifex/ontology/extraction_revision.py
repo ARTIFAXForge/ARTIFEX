@@ -7,9 +7,10 @@ import json
 from typing import Any, Mapping
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.extraction.limits import MAX_EXTRACTION_MUTATION_REASON_CHARS
 from artifex.extraction.revisions import (
     CURRENT_EXTRACTION_SCHEMA_VERSION,
     DIFF_VERSION,
@@ -67,6 +68,20 @@ class ExtractionValidationError(ValueError):
 
 class ExtractionRevisionIdempotencyConflictError(ValueError):
     pass
+
+
+def _validate_change_reason(value: str | None) -> None:
+    if value is None:
+        return
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > MAX_EXTRACTION_MUTATION_REASON_CHARS
+    ):
+        raise ExtractionValidationError(
+            "change_reason 必须为 "
+            f"1-{MAX_EXTRACTION_MUTATION_REASON_CHARS} 个字符"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,6 +413,7 @@ class ExtractionRevisionService:
         actor_id: str,
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
+        _validate_change_reason(change_reason)
         current = await self.get_current(job_id)
         target = await self.get_revision(
             job_id=job_id,
@@ -491,6 +507,7 @@ class ExtractionRevisionService:
         job_version_id: str | None = None,
         request_id: str | None = None,
     ) -> ExtractionMutationResult:
+        _validate_change_reason(change_reason)
         canonical_payload = self._canonical_payload(payload)
         request_digest = self._request_digest(
             canonical_payload,
@@ -587,7 +604,10 @@ class ExtractionRevisionService:
                 await self._repository.flush()
             return result
 
-        await self._validate_evidence_references(canonical_payload)
+        await self._validate_evidence_references(
+            canonical_payload,
+            job_id=job_id,
+        )
         linked_job_version: JobVersion | None = None
         if job_version_id is not None:
             linked_job_version = await self._session.scalar(
@@ -765,12 +785,20 @@ class ExtractionRevisionService:
             raise ExtractionValidationError(f"职业领域不存在或未发布: {field_code}")
 
         skills = list(payload.get("skills", []))
-        resolved_skills: dict[str, Skill | None] = {}
+        skill_ids = tuple(dict.fromkeys(str(item["skill_id"]) for item in skills))
+        existing_skills = (
+            (
+                await self._session.scalars(
+                    select(Skill).where(Skill.skill_id.in_(skill_ids)).with_for_update()
+                )
+            ).all()
+            if skill_ids
+            else ()
+        )
+        resolved_skills = {skill.skill_id: skill for skill in existing_skills}
         for item in skills:
             skill_id = str(item["skill_id"])
-            skill = await self._session.scalar(
-                select(Skill).where(Skill.skill_id == skill_id).with_for_update()
-            )
+            skill = resolved_skills.get(skill_id)
             if skill is None and source not in {
                 ExtractionRevisionSource.AI.value,
                 ExtractionRevisionSource.IMPORT.value,
@@ -778,7 +806,16 @@ class ExtractionRevisionService:
                 raise ExtractionValidationError(f"技能不存在: {skill_id}")
             if skill is not None and skill.status == ReviewStatus.ARCHIVED.value:
                 raise ExtractionValidationError(f"技能已归档: {skill_id}")
-            resolved_skills[skill_id] = skill
+            if skill is None:
+                skill = Skill(
+                    skill_id=skill_id,
+                    name=str(item["name"]),
+                    normalized_name=normalize_ontology_name(str(item["name"])),
+                    category=str(item.get("category") or "domain_knowledge"),
+                    status=ReviewStatus.PUBLISHED.value,
+                )
+                self._session.add(skill)
+                resolved_skills[skill_id] = skill
 
         current_version = await self._repository.get_current_job_version(job.job_id)
         version_number = (job.current_version + 1) if current_version is not None else 1
@@ -853,20 +890,9 @@ class ExtractionRevisionService:
         for item in skills:
             skill_id = str(item["skill_id"])
             skill = resolved_skills[skill_id]
-            if skill is None:
-                skill = Skill(
-                    skill_id=skill_id,
-                    name=str(item["name"]),
-                    normalized_name=normalize_ontology_name(str(item["name"])),
-                    category=str(item.get("category") or "domain_knowledge"),
-                    status="published",
-                )
-                self._session.add(skill)
-                await self._repository.flush()
-            else:
-                # AI/import revisions are already effective; a legacy draft or
-                # review-state catalog row must not block the current snapshot.
-                skill.status = ReviewStatus.PUBLISHED.value
+            # AI/import revisions are already effective; a legacy draft or
+            # review-state catalog row must not block the current snapshot.
+            skill.status = ReviewStatus.PUBLISHED.value
 
             relation = JobVersionSkill(
                 job_version_skill_id=f"jobvs_{uuid4().hex}",
@@ -928,6 +954,8 @@ class ExtractionRevisionService:
     async def _validate_evidence_references(
         self,
         payload: Mapping[str, Any],
+        *,
+        job_id: str,
     ) -> None:
         evidence_ids = {
             str(evidence_id)
@@ -948,14 +976,48 @@ class ExtractionRevisionService:
         )
         if not evidence_ids:
             return
-        rows = await self._session.scalars(
-            select(Evidence).where(Evidence.evidence_id.in_(evidence_ids))
+        source_evidence = (
+            select(JobVersionSource.raw_posting_id)
+            .join(
+                JobVersion,
+                JobVersion.job_version_id == JobVersionSource.job_version_id,
+            )
+            .where(
+                JobVersionSource.raw_posting_id == Evidence.raw_posting_id,
+                JobVersion.job_id == job_id,
+            )
+            .correlate(Evidence)
+            .exists()
         )
-        present = {row.evidence_id for row in rows.all()}
+        linked_skill_evidence = (
+            select(JobSkillEvidence.evidence_id)
+            .join(
+                JobVersionSkill,
+                JobVersionSkill.job_version_skill_id
+                == JobSkillEvidence.job_version_skill_id,
+            )
+            .join(
+                JobVersion,
+                JobVersion.job_version_id == JobVersionSkill.job_version_id,
+            )
+            .where(
+                JobSkillEvidence.evidence_id == Evidence.evidence_id,
+                JobVersion.job_id == job_id,
+            )
+            .correlate(Evidence)
+            .exists()
+        )
+        rows = await self._session.scalars(
+            select(Evidence.evidence_id).where(
+                Evidence.evidence_id.in_(evidence_ids),
+                or_(source_evidence, linked_skill_evidence),
+            )
+        )
+        present = set(rows.all())
         missing = sorted(evidence_ids - present)
         if missing:
             raise ExtractionValidationError(
-                f"引用的 Evidence 不存在: {', '.join(missing)}"
+                f"引用的 Evidence 不存在或不属于当前岗位: {', '.join(missing)}"
             )
 
     @staticmethod

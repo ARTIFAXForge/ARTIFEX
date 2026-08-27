@@ -384,11 +384,11 @@ beforeEach(() => {
 })
 
 describe('GraphsPage Batch 5 information architecture', () => {
-  it('explains why the overview is empty and offers snapshot creation without requesting a live field', () => {
+  it('offers snapshot creation without exposing implementation details', () => {
     render(<GraphsPage workspaceId="workspace-empty" />)
 
-    expect(screen.getByText('全景视图需要一次图谱快照。')).toBeInTheDocument()
-    expect(screen.getByText(/后端没有实时全景接口/)).toBeInTheDocument()
+    expect(screen.getByText('暂无全景快照')).toBeInTheDocument()
+    expect(screen.queryByText(/后端没有实时全景接口/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建快照' })).toBeInTheDocument()
     expect(mockedGetGraphSnapshotExport).not.toHaveBeenCalled()
     expect(mockedGetFieldGraph).not.toHaveBeenCalled()
@@ -412,7 +412,8 @@ describe('GraphsPage Batch 5 information architecture', () => {
     })
 
     const source = await screen.findByLabelText('全景数据来源')
-    expect(source).toHaveTextContent('snapshot_fcdf8881')
+    expect(source).not.toHaveTextContent('snapshot_fcdf8881')
+    expect(source).toHaveTextContent('快照时间')
     expect(source).toHaveTextContent('9 节点')
     expect(source).toHaveTextContent('5 关系')
     expect(source).toHaveTextContent('1 个领域')
@@ -706,7 +707,7 @@ describe('GraphsPage Batch 5 information architecture', () => {
       .toBe('snapshot_created')
   })
 
-  it('keeps the job direct entry on the overview for known IDs and cancellable name search', async () => {
+  it('keeps name-based job direct search without exposing IDs', async () => {
     const user = userEvent.setup()
     const onOpenJob = vi.fn()
     render(
@@ -717,16 +718,8 @@ describe('GraphsPage Batch 5 information architecture', () => {
     )
 
     await user.click(screen.getByRole('button', { name: '岗位直达' }))
-    let dialog = screen.getByRole('dialog', { name: '岗位直达' })
-    const query = within(dialog).getByLabelText('岗位名称或 ID')
-    await user.type(query, 'job-known-id')
-    await user.click(within(dialog).getByRole('button', { name: '按 ID 打开' }))
-    expect(onOpenJob).toHaveBeenCalledWith('job-known-id')
-
-    await user.click(screen.getByRole('button', { name: '岗位直达' }))
-    dialog = screen.getByRole('dialog', { name: '岗位直达' })
-    const searchQuery = within(dialog).getByLabelText('岗位名称或 ID')
-    await user.clear(searchQuery)
+    const dialog = screen.getByRole('dialog', { name: '岗位直达' })
+    const searchQuery = within(dialog).getByLabelText('岗位名称')
     await user.type(searchQuery, '机审策略')
     await user.click(within(dialog).getByRole('button', { name: '搜索名称' }))
 
@@ -740,18 +733,11 @@ describe('GraphsPage Batch 5 information architecture', () => {
     })
   })
 
-  it('hides creation for readers while keeping snapshot switching available', async () => {
-    const user = userEvent.setup()
+  it('hides snapshot mutation and identifier inputs for readers', () => {
     render(<GraphsPage canRebuild={false} workspaceId="workspace-reader" />)
 
     expect(screen.queryByRole('button', { name: /创建.*快照/ })).not.toBeInTheDocument()
-    const switchSnapshot = screen.getByRole('button', {
-      name: /(?:打开已有|切换)快照/,
-    })
-    expect(switchSnapshot).toBeInTheDocument()
-
-    await user.click(switchSnapshot)
-    expect(screen.getByRole('dialog', { name: '切换图谱快照' })).toBeInTheDocument()
-    expect(screen.getByLabelText('快照 ID')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /(?:打开已有|切换)快照/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/快照.*(?:ID|标识)/)).not.toBeInTheDocument()
   })
 })

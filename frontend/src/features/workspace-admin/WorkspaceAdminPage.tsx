@@ -68,11 +68,11 @@ function getErrorMessage(error: unknown): string {
     if (error.status === 409) {
       return `${error.message}（请刷新后重试）`
     }
-    return `${error.message}（${error.code}）`
+    return error.message
   }
 
   if (error instanceof TypeError) {
-    return '无法连接工作区服务，请确认后端服务已启动'
+    return '工作区服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) return error.message
@@ -280,7 +280,6 @@ export function WorkspaceAdminPage({
         headingId="workspace-admin-title"
         eyebrow="工作区 / 治理"
         title="工作区设置"
-        context={<code>{workspaceId}</code>}
         actions={
           <button className="rw-button" type="button" onClick={reload}>
             <RefreshCw size={15} aria-hidden="true" />刷新
@@ -354,8 +353,6 @@ export function WorkspaceAdminPage({
           )}
 
           <dl className="workspace-admin__facts">
-            <div><dt>标识</dt><dd><code>{workspace.slug}</code></dd></div>
-            <div><dt>所属组织</dt><dd><code>{workspace.organization_id}</code></dd></div>
             <div><dt>我的角色</dt><dd>{workspace.role ? getWorkspaceRoleLabel(workspace.role) : '—'}</dd></div>
           </dl>
 
@@ -766,7 +763,7 @@ function InviteMemberDrawer({
       <ResourceDrawer
         eyebrow="工作区成员"
         title="邀请已签发"
-        description="服务端不会代发邮件，请把下面的链接通过可信渠道交给受邀人。"
+        description="请通过可信渠道把链接交给受邀人。"
         onClose={onClose}
       >
         <div className="workspace-admin__invitation">

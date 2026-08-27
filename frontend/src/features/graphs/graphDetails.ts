@@ -308,12 +308,6 @@ function jobDetail(node: GraphViewNode, model: GraphModel): JobGraphNodeDetail {
     jobHref: jobId ? getGraphJobHref(jobId) : null,
     entries: [
       entry('name', '名称', name, name),
-      entry(
-        'jobNumber',
-        '岗位编号',
-        jobNumber ?? graphProjectionMissingValue,
-        jobNumber,
-      ),
       entry('field', '领域', field.name, field.code ?? field.name),
       entry('level', '层级', level ? jobLevelLabels[level] ?? level : null, level),
       entry('confidence', '置信度', confidenceLabel(confidence), confidence),
@@ -421,21 +415,17 @@ function evidenceDetail(
 function otherDetail(node: GraphViewNode): OtherGraphNodeDetail {
   if (node.kind === 'Source') {
     const name = readString(node.properties, ['name', 'display_name']) ?? nodeTitle(node)
-    const sourceId = readString(node.properties, ['source_id', 'id'])
     return {
       kind: 'Source',
       title: name,
-      entries: [
-        entry('name', '名称', name, name),
-        entry('sourceId', '来源编号', sourceId, sourceId),
-      ],
+      entries: [entry('name', '名称', name, name)],
     }
   }
 
   return {
     kind: 'Unknown',
     title: nodeTitle(node),
-    entries: [entry('nodeId', '节点标识', node.id, node.id)],
+    entries: [],
   }
 }
 

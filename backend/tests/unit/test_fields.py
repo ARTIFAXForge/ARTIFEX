@@ -27,6 +27,7 @@ from artifex.main import create_app
 from artifex.models import Base
 from artifex.models.enums import ReviewStatus
 from artifex.models.occupation_field import OccupationField
+from artifex.ontology.field_limits import MAX_FIELD_DESCRIPTION_CHARS
 from artifex.ontology.field_service import (
     CreateOccupationFieldCommand,
     OccupationFieldAlreadyExistsError,
@@ -35,6 +36,7 @@ from artifex.ontology.field_service import (
     OccupationFieldResult,
     OccupationFieldService,
     OccupationFieldTransitionError,
+    OccupationFieldValidationError,
     UpdateOccupationFieldCommand,
 )
 from artifex.storage.postgres.fields import OccupationFieldRepository
@@ -104,6 +106,24 @@ def test_field_mutation_requests_reject_unknown_keys(
         request_model.model_validate(payload)
 
 
+@pytest.mark.parametrize(
+    "request_model",
+    [CreateOccupationFieldRequest, UpdateOccupationFieldRequest],
+)
+def test_field_mutation_requests_reject_oversized_descriptions(
+    request_model: type[CreateOccupationFieldRequest]
+    | type[UpdateOccupationFieldRequest],
+) -> None:
+    payload: dict[str, str] = {
+        "description": "领" * (MAX_FIELD_DESCRIPTION_CHARS + 1)
+    }
+    if request_model is CreateOccupationFieldRequest:
+        payload.update(code="cyber_security", display_name="网络安全")
+
+    with pytest.raises(ValidationError, match="description"):
+        request_model.model_validate(payload)
+
+
 def test_service_creates_published_field() -> None:
     session = MagicMock(spec=AsyncSession)
     repository = MagicMock(spec=OccupationFieldRepository)
@@ -123,6 +143,42 @@ def test_service_creates_published_field() -> None:
     persisted = repository.add.call_args.args[0]
     assert persisted.code == "cyber_security"
     repository.flush.assert_awaited_once_with()
+
+
+def test_service_rejects_oversized_description_before_writing() -> None:
+    repository = MagicMock(spec=OccupationFieldRepository)
+
+    with pytest.raises(OccupationFieldValidationError, match="description"):
+        asyncio.run(
+            OccupationFieldService(repository, MagicMock()).create(
+                CreateOccupationFieldCommand(
+                    code="cyber_security",
+                    display_name="网络安全",
+                    description="领" * (MAX_FIELD_DESCRIPTION_CHARS + 1),
+                )
+            )
+        )
+
+    repository.add.assert_not_called()
+
+
+def test_service_rejects_invalid_update_before_database_read() -> None:
+    repository = MagicMock(spec=OccupationFieldRepository)
+    repository.get_for_update = AsyncMock()
+
+    with pytest.raises(OccupationFieldValidationError, match="description"):
+        asyncio.run(
+            OccupationFieldService(repository, MagicMock()).update(
+                "cyber_security",
+                UpdateOccupationFieldCommand(
+                    display_name=None,
+                    description="领" * (MAX_FIELD_DESCRIPTION_CHARS + 1),
+                    description_provided=True,
+                ),
+            )
+        )
+
+    repository.get_for_update.assert_not_awaited()
 
 
 def test_service_rolls_back_duplicate_field() -> None:
@@ -261,6 +317,31 @@ def test_repository_lists_published_fields_in_code_order() -> None:
     query = str(session.scalars.await_args.args[0])
     assert "occupation_fields.status" in query
     assert "ORDER BY occupation_fields.code" in query
+
+
+def test_repository_lists_archived_fields_last_before_pagination() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = []
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    items, total = asyncio.run(
+        OccupationFieldRepository(session).list(
+            page=1,
+            page_size=20,
+            status=None,
+        )
+    )
+
+    assert items == []
+    assert total == 0
+    statement = session.scalars.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    sql = " ".join(str(compiled).split())
+    assert "ORDER BY CASE WHEN" in sql
+    assert sql.index("ORDER BY CASE WHEN") < sql.index("LIMIT")
+    assert ReviewStatus.ARCHIVED.value in compiled.params.values()
 
 
 def test_repository_clones_catalog_with_explicit_cross_workspace_filter() -> None:
