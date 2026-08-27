@@ -611,7 +611,9 @@ describe('JobsPage detail actions', () => {
     ])
   })
 
-  it('shows generated-role quality separately from JD quality', async () => {
+  it('opens the JD score page for an AI-generated job without internal scoring copy', async () => {
+    const user = userEvent.setup()
+    const onOpenEvidenceQuality = vi.fn()
     mockedGetJob.mockResolvedValue({
       ...jobDetail,
       generated_quality: generationResult.generated_quality,
@@ -622,14 +624,14 @@ describe('JobsPage detail actions', () => {
         initialJobId={jobDetail.job_id}
         onJobSelected={vi.fn()}
         onJobClosed={vi.fn()}
-        onOpenEvidenceQuality={vi.fn()}
+        onOpenEvidenceQuality={onOpenEvidenceQuality}
       />,
     )
 
     const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
-    expect(within(detailDialog).getByRole('heading', { name: '生成岗位质量' })).toBeVisible()
-    expect(within(detailDialog).getByText(/招聘时效与 JD 抽取证据不适用于职业概念/)).toBeVisible()
-    expect(within(detailDialog).queryByRole('button', { name: '查看 JD 评分' })).toBeNull()
+    expect(within(detailDialog).queryByText(/招聘时效/)).toBeNull()
+    await user.click(within(detailDialog).getByRole('button', { name: '查看 JD 评分' }))
+    expect(onOpenEvidenceQuality).toHaveBeenCalledWith(jobDetail.job_id)
   })
 
   it('automatically uses job-relevant cached hotspots to publish a complete LLM-reviewed version', async () => {

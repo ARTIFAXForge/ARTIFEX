@@ -148,6 +148,7 @@ def build_trend_signals(
     unavailable_source_types: Iterable[str] = (),
     definitions: tuple[TopicDefinition, ...] = TOPIC_DEFINITIONS,
     discovery_report: TopicDiscoveryReport | None = None,
+    freeze_unobserved_topics: bool = False,
 ) -> tuple[TrendTopicSignal, ...]:
     """Build one bounded topic snapshot from a global evidence pool.
 
@@ -324,6 +325,25 @@ def build_trend_signals(
     for topic_id in sorted(set(previous_by_topic) - set(matches)):
         previous_signal = previous_by_topic[topic_id]
         definition = definition_by_id.get(topic_id)
+        if (
+            freeze_unobserved_topics
+            and definition is not None
+            and previous_signal.lifecycle_state not in {"dormant", "obsolete"}
+        ):
+            signals.append(
+                replace(
+                    previous_signal,
+                    reason_codes=tuple(
+                        dict.fromkeys(
+                            (
+                                *previous_signal.reason_codes,
+                                "topic_modeling_incomplete",
+                            )
+                        )
+                    ),
+                )
+            )
+            continue
         if definition is None or previous_signal.lifecycle_state not in {
             "established",
             "stable",
@@ -488,7 +508,7 @@ def assess_role_impacts(
         if rule.requires_jd_confirmation and jd.score < 0.35:
             reasons.append("jd_confirmation_low")
         if not current_role_supported:
-            reasons.append("current_role_evidence_missing")
+            reasons.append("role_family_transfer_without_current_keyword")
         if rule.relation == "TOOL":
             reasons.append("tool_not_stable_capability")
         confidence = _impact_confidence(signal, rule.relevance_score, jd.score)
@@ -497,7 +517,7 @@ def assess_role_impacts(
             and signal.robust_cross_source
             and (not rule.requires_practice_signal or signal.practice_source_count > 0)
             and (not rule.requires_jd_confirmation or jd.score >= 0.35)
-            and current_role_supported
+            and (rule.relation != "TOOL" or current_role_supported)
             and not (
                 rule.relation == "TOOL"
                 and (
@@ -517,7 +537,6 @@ def assess_role_impacts(
                     or signal.practice_source_count > 0
                 )
                 and confidence >= 0.65
-                and current_role_supported
                 and signal.quarterly_score <= 0.20
                 and change_type in {"DOWNGRADE", "REMOVE"}
                 and (not rule.requires_jd_confirmation or jd.score < 0.50)

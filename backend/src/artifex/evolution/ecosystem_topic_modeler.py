@@ -15,7 +15,7 @@ from artifex.evolution.ecosystem_discovery import TopicDiscoveryReport
 from artifex.evolution.ecosystem_schema import EcosystemEvidence
 from artifex.evolution.ecosystem_topics import TopicDefinition
 from artifex.llm import LLMCapacityLimiter, StructuredLLMResult, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, detect_llm_backend
 from artifex.llm.prompts.ecosystem_topic_induction import (
     ECOSYSTEM_TOPIC_INDUCTION_INSTRUCTIONS,
     render_ecosystem_topic_induction_prompt,
@@ -29,6 +29,7 @@ _MAX_EVIDENCE_PER_BATCH = 5
 _MAX_PARALLEL_BATCHES = 4
 _MAX_TEXT = 420
 _MAX_OUTPUT_TOKENS = 4096
+_MIN_TOPIC_MODELING_TIMEOUT_SECONDS = 300
 
 
 class EcosystemTopicInductionDecision(BaseModel):
@@ -94,12 +95,23 @@ class EcosystemTopicModeler:
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
-        self._timeout_seconds = profile.timeout_seconds * max(
-            profile.max_retries + 1, 1
+        self._timeout_seconds = max(
+            _MIN_TOPIC_MODELING_TIMEOUT_SECONDS,
+            profile.timeout_seconds * max(profile.max_retries + 1, 1),
+        )
+        model_profile = (
+            profile.model_copy(
+                update={"reasoning_effort": None, "thinking_enabled": False}
+            )
+            if detect_llm_backend(profile.base_url) == "alibaba"
+            else profile
         )
         self._model_settings = build_llm_model_settings(
-            profile,
+            model_profile,
             temperature=0,
+            # Topic induction is a bounded classification task.  Hidden
+            # reasoning on the production Alibaba route repeatedly exhausted
+            # the full retry timeout and collapsed the visible topic set.
         )
         self._model_settings["max_tokens"] = min(
             profile.max_output_tokens or _MAX_OUTPUT_TOKENS,
@@ -201,10 +213,8 @@ class EcosystemTopicModeler:
                 requests += result.usage.requests
                 input_tokens += result.usage.input_tokens
                 output_tokens += result.usage.output_tokens
-            if modeling_error is not None:
-                if not decisions:
-                    raise modeling_error
-                break
+        if modeling_error is not None and not decisions:
+            raise modeling_error
 
         applied = _apply_decisions(discovery, decisions, known_topics)
         if modeling_error is not None:

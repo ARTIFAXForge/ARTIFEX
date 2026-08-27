@@ -409,7 +409,7 @@ class CapabilityProfileAnalysis:
 class CapabilityEvolutionConfig:
     """Versioned policy; defaults are calibration starting points, not truth."""
 
-    version: str = "capability-evolution/3.1"
+    version: str = "capability-evolution/3.2"
     time_decay_half_life_days: float = 180.0
     employer_weight_cap: float = 5.0
     minimum_role_confidence: float = 0.75

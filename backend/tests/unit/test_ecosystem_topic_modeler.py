@@ -10,6 +10,7 @@ from pydantic import SecretStr
 import pytest
 
 from artifex.core.settings import LLMProfileSettings
+from artifex.evolution import ecosystem_topic_modeler as topic_modeler_module
 from artifex.evolution.ecosystem_discovery import discover_topics
 from artifex.evolution.ecosystem_engine import build_trend_signals
 from artifex.evolution.ecosystem_schema import EcosystemEvidence
@@ -119,7 +120,7 @@ def test_keep_preserves_authoritative_singleton_observation_boundary() -> None:
     assert len(runtime.calls) == 1
 
 
-def test_induction_honors_configured_provider_thinking_toggle() -> None:
+def test_induction_disables_alibaba_thinking_and_uses_300_second_budget() -> None:
     evidence = _evidence("hashbrown", rust=True)
     discovery = discover_topics((evidence,), now=NOW)
     candidate = next(
@@ -131,17 +132,19 @@ def test_induction_honors_configured_provider_thinking_toggle() -> None:
     profile = _profile().model_copy(
         update={
             "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "thinking_enabled": False,
+            "thinking_enabled": True,
         }
     )
+    modeler = EcosystemTopicModeler(runtime, profile)
 
     asyncio.run(
-        EcosystemTopicModeler(runtime, profile).model(
+        modeler.model(
             discovery,
             evidence=(evidence,),
         )
     )
 
+    assert modeler._timeout_seconds == 300
     assert runtime.calls[0]["model_settings"]["extra_body"] == {
         "enable_thinking": False
     }
@@ -364,7 +367,8 @@ def test_induction_batches_without_capping_the_number_of_topics() -> None:
     )
 
 
-def test_later_batch_failure_preserves_successful_induction_decisions() -> None:
+def test_failed_batch_does_not_stop_later_induction_batches(monkeypatch) -> None:
+    monkeypatch.setattr(topic_modeler_module, "_MAX_PARALLEL_BATCHES", 1)
     names = (
         "amberflux",
         "bronzelight",
@@ -372,6 +376,11 @@ def test_later_batch_failure_preserves_successful_induction_decisions() -> None:
         "dawnthread",
         "emberloom",
         "frostmesh",
+        "glassforge",
+        "harborleaf",
+        "indigovault",
+        "juniperbeam",
+        "kelpbridge",
     )
     evidence = tuple(_evidence(name) for name in names)
     by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
@@ -381,7 +390,7 @@ def test_later_batch_failure_preserves_successful_induction_decisions() -> None:
         for item in discovery.definitions
         if item.created_by == "evidence_discovery"
     )
-    assert len(candidates) == 6
+    assert len(candidates) == 11
     runtime = FakeStructuredLLMRuntime(
         responses=[
             {
@@ -391,6 +400,12 @@ def test_later_batch_failure_preserves_successful_induction_decisions() -> None:
                 ]
             },
             TimeoutError("provider timeout"),
+            {
+                "decisions": [
+                    _decision(candidate, by_name[candidate.topic_name])
+                    for candidate in candidates[10:]
+                ]
+            },
         ]
     )
 
@@ -403,20 +418,20 @@ def test_later_batch_failure_preserves_successful_induction_decisions() -> None:
 
     assert isinstance(modeled.error, TimeoutError)
     assert str(modeled.error) == "provider timeout"
-    assert modeled.metrics.requests == 1
-    assert modeled.metrics.input_tokens == 10
-    assert modeled.metrics.output_tokens == 5
-    assert len(runtime.calls) == 2
+    assert modeled.metrics.requests == 2
+    assert modeled.metrics.input_tokens == 20
+    assert modeled.metrics.output_tokens == 10
+    assert len(runtime.calls) == 3
 
     retained = {
         item.topic_id
         for item in modeled.discovery.definitions
         if item.created_by == "llm_topic_modeler"
     }
-    assert retained == {item.topic_id for item in candidates[:5]}
-    assert candidates[5].topic_id not in {
-        item.topic_id for item in modeled.discovery.definitions
+    assert retained == {
+        item.topic_id for item in (*candidates[:5], *candidates[10:])
     }
+    assert not retained.intersection(item.topic_id for item in candidates[5:10])
 
     deferred_evidence = by_name[candidates[5].topic_name]
     deferred = next(

@@ -44,7 +44,7 @@ from artifex.models.ecosystem_trend import (
 from artifex.models.extraction import Evidence
 
 
-TAXONOMY_VERSION = "ecosystem-topics/open-world-2.0"
+TAXONOMY_VERSION = "ecosystem-topics/open-world-2.1"
 SOURCE_POLICY_VERSION = "ecosystem-sources/1.2"
 
 

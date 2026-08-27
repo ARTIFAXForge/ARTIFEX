@@ -1125,6 +1125,40 @@ def test_jd_quality_v3_api_summary_is_strict_and_has_one_evaluation_id() -> None
         assert "jd_quality_score" not in schema["properties"]
 
 
+def test_generated_job_quality_evaluator_version_keeps_snapshot_compatibility() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_schemas()["GeneratedJobQualityScores"]
+    runtime = create_app().openapi()["components"]["schemas"][
+        "GeneratedJobQualityScores"
+    ]
+    data_schema = load_json(DATA_CONTRACTS / "job.schema.json")["$defs"][
+        "generated_job_quality"
+    ]
+    expected = {
+        "generated-role-quality/1.0.0",
+        "generated-role-quality/1.0.1",
+    }
+
+    for schema in (static, runtime, data_schema):
+        evaluator_version = schema["properties"]["evaluator_version"]
+        assert set(evaluator_version["enum"]) == expected
+        assert evaluator_version["default"] == "generated-role-quality/1.0.1"
+        assert "generation_basis" in schema["properties"]
+
+    static_schemas = load_openapi_schemas()
+    runtime_schemas = create_app().openapi()["components"]["schemas"]
+    for schemas in (static_schemas, runtime_schemas):
+        basis = schemas["GeneratedJobGenerationBasis"]
+        rationale = schemas["GeneratedJobSkillRationale"]
+        assert {"direction", "summary"}.issubset(basis["required"])
+        assert set(rationale["required"]) == {
+            "name",
+            "requirement_type",
+            "reason",
+        }
+
+
 def test_graph_fixture_matches_shared_data_schema() -> None:
     schema = load_json(DATA_CONTRACTS / "graph.schema.json")
     result = load_json(ROOT / "backend/tests/fixtures/graph.json")

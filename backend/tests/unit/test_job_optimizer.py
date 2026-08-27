@@ -13,7 +13,6 @@ from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSign
 from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS, resolve_role_family
 from artifex.evolution.errors import (
     JobOptimizationLLMUnavailableError,
-    JobOptimizationNoRelevantTrendsError,
 )
 from artifex.evolution.job_optimizer import (
     JobOptimizer,
@@ -95,7 +94,7 @@ def _payload(
 
 
 def _snapshot() -> _JobSnapshot:
-    return _JobSnapshot(
+    snapshot = _JobSnapshot(
         job_id="job_java",
         job_name="Java开发工程师",
         job_version_id="jobv_1",
@@ -129,12 +128,21 @@ def _snapshot() -> _JobSnapshot:
         revision_no=1,
         source_revision_id=None,
         source_content_digest=None,
-        ecosystem_signals=(
-            {
-                "topic_id": "agent_interoperability",
-                "capability_name": "Agent 系统工程",
-            },
+        ecosystem_signals=(),
+    )
+    relevant = match_job_trends(
+        role_name=snapshot.job_name,
+        role_field=snapshot.field,
+        payload=snapshot.payload,
+        signals=(
+            _signal("agent_interoperability"),
+            _signal("retrieval_augmented_systems"),
         ),
+    )
+    return replace(
+        snapshot,
+        relevant_trends=relevant,
+        ecosystem_signals=tuple(item.optimization_payload() for item in relevant),
     )
 
 
@@ -261,9 +269,7 @@ def test_optimizer_fails_closed_on_provider_error() -> None:
         )
 
 
-def test_embedded_control_jobs_never_inherit_rag_agents_or_edge_model_deployment() -> (
-    None
-):
+def test_role_family_transfers_ai_and_non_ai_trends_without_existing_keywords() -> None:
     matches = match_job_trends(
         role_name="嵌入式软件工程师",
         role_field="software_development",
@@ -287,10 +293,19 @@ def test_embedded_control_jobs_never_inherit_rag_agents_or_edge_model_deployment
         ),
     )
 
-    assert [(item.signal.topic_id, item.role_relation) for item in matches] == [
-        ("ai_coding_workflows", "TOOL")
-    ]
-    assert matches[0].matched_skills == ("AI辅助软件开发",)
+    by_topic = {item.signal.topic_id: item for item in matches}
+    assert set(by_topic) == {
+        "edge_ai",
+        "rust_systems_engineering",
+        "ai_coding_workflows",
+    }
+    assert by_topic["edge_ai"].role_relation == "DIRECT"
+    assert by_topic["edge_ai"].matched_skills == ()
+    assert by_topic["rust_systems_engineering"].role_relation == "DIRECT"
+    assert by_topic["rust_systems_engineering"].matched_skills == ()
+    assert by_topic["ai_coding_workflows"].matched_skills == (
+        "AI辅助软件开发",
+    )
 
 
 def test_embedded_edge_ai_job_receives_only_existing_domain_specific_trends() -> None:
@@ -362,7 +377,7 @@ def test_java_ai_jobs_receive_role_specific_integration_capabilities() -> None:
     assert "edge_ai" not in capabilities
 
 
-def test_backend_role_label_does_not_create_observability_responsibility() -> None:
+def test_mature_role_mappings_do_not_require_existing_job_keywords() -> None:
     matches = match_job_trends(
         role_name="Java开发工程师",
         role_field="software_development",
@@ -378,7 +393,14 @@ def test_backend_role_label_does_not_create_observability_responsibility() -> No
         ),
     )
 
-    assert matches == ()
+    assert {item.signal.topic_id for item in matches} == {
+        "modern_observability",
+        "retrieval_augmented_systems",
+    }
+    assert all(not item.matched_skills for item in matches)
+    assert all(not item.matched_responsibilities for item in matches)
+    assert all(not item.matched_scenarios for item in matches)
+    assert all(not item.matches_definition for item in matches)
 
 
 def test_dynamic_child_requires_its_own_identity_in_current_job_context() -> None:
@@ -453,13 +475,17 @@ def test_agent_engineer_receives_direct_agent_system_capability() -> None:
             "运维研发工程师",
             "负责交付流水线、服务监控和故障恢复。",
             ("Kubernetes", "CI/CD", "Prometheus"),
-            {"platform_engineering", "modern_observability"},
+            {
+                "platform_engineering",
+                "modern_observability",
+                "llm_inference_infrastructure",
+            },
         ),
         (
             "资深搜索算法工程师",
             "负责广告排序、向量召回和大模型语义检索技术应用。",
             ("机器学习", "排序算法", "搜索推荐", "向量召回", "AI大模型应用"),
-            set(),
+            {"retrieval_augmented_systems"},
         ),
         (
             "产品经理",
@@ -469,7 +495,7 @@ def test_agent_engineer_receives_direct_agent_system_capability() -> None:
         ),
     ),
 )
-def test_unrelated_roles_do_not_inherit_global_ai_hype(
+def test_topics_follow_role_transfer_map_instead_of_existing_keywords(
     role_name: str,
     definition: str,
     skills: tuple[str, ...],
@@ -499,6 +525,41 @@ def test_unrelated_roles_do_not_inherit_global_ai_hype(
     )
 
     assert {item.signal.topic_id for item in matches} == expected_topic_ids
+
+
+def test_search_role_receives_transferable_rag_without_existing_hotspot_keyword() -> (
+    None
+):
+    matches = match_job_trends(
+        role_name="资深搜索算法工程师",
+        role_field="artificial_intelligence",
+        payload=_payload(
+            definition="负责广告效果优化与在线实验。",
+            skills=("Python", "机器学习", "在线实验设计"),
+            responsibilities=("设计广告效果实验并分析结果。",),
+            scenarios=("广告投放效果优化。",),
+        ),
+        signals=tuple(
+            _signal(topic_id)
+            for topic_id in (
+                "retrieval_augmented_systems",
+                "agent_interoperability",
+                "llm_inference_infrastructure",
+            )
+        ),
+    )
+
+    assert resolve_role_family(
+        "资深搜索算法工程师", "artificial_intelligence"
+    ) == "search_recommendation"
+    assert [item.signal.topic_id for item in matches] == [
+        "retrieval_augmented_systems"
+    ]
+    assert matches[0].capability_name == "大模型增强检索与排序"
+    assert matches[0].matched_skills == ()
+    assert matches[0].matched_responsibilities == ()
+    assert matches[0].matched_scenarios == ()
+    assert not matches[0].matches_definition
 
 
 def test_optimizer_passes_role_bridge_and_original_evidence_to_real_model_prompt() -> (
@@ -600,9 +661,13 @@ def test_optimizer_rejects_rag_when_only_embedded_coding_trend_is_relevant() -> 
         )
 
 
-def test_automatic_optimization_rejects_jobs_without_verified_relevant_trends() -> None:
-    with pytest.raises(JobOptimizationNoRelevantTrendsError, match="未发布任何变更"):
-        _automatic_optimization_direction(_snapshot())
+def test_automatic_optimization_can_refine_job_without_relevant_trends() -> None:
+    snapshot = replace(_snapshot(), relevant_trends=(), ecosystem_signals=())
+
+    direction = _automatic_optimization_direction(snapshot)
+
+    assert "当前没有通过岗位相关性校验的生态热点" in direction
+    assert "不得引入新的热门技术方向" in direction
 
 
 @pytest.mark.parametrize("original_evidence_available", (True, False))
@@ -707,6 +772,7 @@ def test_job_snapshot_joins_original_trend_evidence_and_current_jd_spans(
     )
     ecosystem = MagicMock()
     ecosystem.load_latest_signals = AsyncMock(return_value=(signal,))
+    ecosystem.load_topic_definitions = AsyncMock(return_value=TOPIC_DEFINITIONS)
     ecosystem.get_evidence_batch = AsyncMock(
         return_value=(ecosystem_evidence,) if original_evidence_available else ()
     )
@@ -727,6 +793,7 @@ def test_job_snapshot_joins_original_trend_evidence_and_current_jd_spans(
 
     snapshot = asyncio.run(service._snapshot("job_java"))
 
+    ecosystem.load_topic_definitions.assert_awaited_once_with()
     ecosystem.get_evidence_batch.assert_awaited_once_with(
         (ecosystem_evidence.evidence_id,)
     )

@@ -262,6 +262,7 @@ async def run_ecosystem_scan(
         ),
         definitions=topic_definitions,
         discovery_report=discovery,
+        freeze_unobserved_topics=topic_modeling_error is not None,
     )
     trend_processing_ms = round((perf_counter() - trend_started) * 1000)
     finished_at = datetime.now(UTC)

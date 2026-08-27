@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiRequestError } from '../../api/client.ts'
+import {
+  getJob,
+  type GeneratedJobQualityScores,
+  type JobDetail,
+} from '../jobs/api.ts'
 import { getJobEvidenceQuality, getJobQualityReasons } from './api.ts'
 import { EvidenceQualityPage } from './EvidenceQualityPage.tsx'
 import { evidenceQualityReportFixture } from './testFixtures.ts'
@@ -12,9 +17,41 @@ vi.mock('./api.ts', () => ({
   getJobEvidenceQuality: vi.fn(),
   getJobQualityReasons: vi.fn(),
 }))
+vi.mock('../jobs/api.ts', () => ({
+  getJob: vi.fn(),
+}))
 
+const mockedGetJob = vi.mocked(getJob)
 const mockedGetJobEvidenceQuality = vi.mocked(getJobEvidenceQuality)
 const mockedGetJobQualityReasons = vi.mocked(getJobQualityReasons)
+
+const jobDetailFixture: JobDetail = {
+  job_id: evidenceQualityReportFixture.job_id,
+  job_number: 'JOB-000001',
+  job_version_id: evidenceQualityReportFixture.job_version_id,
+  job_name: evidenceQualityReportFixture.job_name,
+  normalized_name: 'ai_application_engineer',
+  field: 'artificial_intelligence',
+  field_name: '人工智能',
+  level: 'junior',
+  status: 'published',
+  confidence: 0.9,
+  note: null,
+  published_at: '2026-07-09T08:00:00Z',
+  version: 1,
+  definition: '负责 AI 应用开发。',
+  review_status: 'published',
+  change_reason: null,
+  core_responsibilities: ['设计并交付 AI 应用。'],
+  application_scenarios: ['企业智能助手。'],
+  sources: [],
+  required_skills: [],
+  preferred_skills: [],
+  quality_scores: evidenceQualityReportFixture.jd_quality ?? null,
+  generated_quality: null,
+  created_at: '2026-07-09T08:00:00Z',
+  updated_at: '2026-07-09T08:00:00Z',
+}
 
 const unavailableQualityReasons: JobQualityReasons = {
   available: false,
@@ -40,6 +77,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockedGetJob.mockResolvedValue(jobDetailFixture)
   mockedGetJobEvidenceQuality.mockResolvedValue(evidenceQualityReportFixture)
   mockedGetJobQualityReasons.mockResolvedValue(unavailableQualityReasons)
 })
@@ -110,6 +148,149 @@ describe('EvidenceQualityPage', () => {
     expect(screen.getAllByText('熟悉 Python，有大模型应用开发经验。').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText(/seg_python_missing/)).toBeNull()
     expect(screen.queryByText(/group_preview_a/)).toBeNull()
+  })
+
+  it('renders a concise generated-job score page with user-facing generation reasons', async () => {
+    const generatedQuality: GeneratedJobQualityScores = {
+      evaluation_id: 'gjqe_generated',
+      rubric_version: 'generated_role_quality_v1.0',
+      schema_version: '1.0.0',
+      evaluator_version: 'generated-role-quality/1.0.1',
+      score_scope: 'generated_role',
+      score_status: 'scored',
+      overall_score: 91.4,
+      content_detail_score: 92,
+      skill_profile_score: 90,
+      direction_alignment_score: 92,
+      scored_at: '2026-08-27T08:00:00Z',
+      excluded_dimensions: ['temporal', 'extraction_evidence'],
+      weights: {
+        content_detail: 0.45,
+        skill_profile: 0.35,
+        direction_alignment: 0.2,
+      },
+      metrics: {
+        definition_char_count: 240,
+        responsibility_count: 5,
+        responsibility_average_char_count: 48,
+        scenario_count: 3,
+        scenario_average_char_count: 42,
+        skill_count: 8,
+        required_skill_count: 6,
+        preferred_skill_count: 2,
+        skill_category_count: 3,
+        direction_term_count: 4,
+        covered_direction_term_count: 4,
+        direction_term_coverage: 1,
+        title_direction_aligned: true,
+        direction_aligned_skill_ratio: 0.25,
+      },
+      findings: [],
+      generation_basis: {
+        direction: '生成面向企业 Agent 产品落地与工作流交付的岗位',
+        summary: '结合真实参考岗位的智能体编排、接口交付与质量保障能力，形成职责边界清楚的岗位。',
+        reference_job_names: ['智能体应用工程师', 'AI 产品工程师'],
+        skill_rationales: [{
+          name: '智能体工作流编排',
+          requirement_type: 'required',
+          reason: '用于设计可恢复的任务流程并明确工具调用边界。',
+        }],
+      },
+      limitations: [
+        '生成岗位是职业概念，不是招聘快照；招聘时效不适用且不参与评分。',
+      ],
+    }
+    mockedGetJob.mockResolvedValue({
+      ...jobDetailFixture,
+      job_id: 'job_generated',
+      job_name: '企业 Agent 产品交付工程师',
+      generated_quality: generatedQuality,
+    })
+
+    render(<EvidenceQualityPage jobId="job_generated" onBack={() => undefined} />)
+
+    expect(await screen.findByRole('heading', { name: '企业 Agent 产品交付工程师的 JD 评分' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '评分结果' })).toBeVisible()
+    expect(screen.getByText('91.4 分')).toBeVisible()
+    expect(screen.getByText('内容完整度')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '为什么这样生成' })).toBeVisible()
+    expect(screen.getByText('生成面向企业 Agent 产品落地与工作流交付的岗位')).toBeVisible()
+    expect(screen.getByText(/结合真实参考岗位的智能体编排/)).toBeVisible()
+    expect(screen.getByText('智能体应用工程师、AI 产品工程师')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '技能选择' })).toBeVisible()
+    expect(screen.getByText('用于设计可恢复的任务流程并明确工具调用边界。')).toBeVisible()
+    expect(screen.queryByText(/招聘时效/)).toBeNull()
+    expect(screen.queryByText(/生成岗位是职业概念/)).toBeNull()
+    expect(screen.queryByText('generated-role-quality/1.0.1')).toBeNull()
+    expect(mockedGetJobEvidenceQuality).not.toHaveBeenCalled()
+    expect(mockedGetJobQualityReasons).not.toHaveBeenCalled()
+  })
+
+  it('keeps the user direction for an older generated score without exposing its internal change record', async () => {
+    const generatedQuality: GeneratedJobQualityScores = {
+      evaluation_id: 'gjqe_legacy',
+      rubric_version: 'generated_role_quality_v1.0',
+      schema_version: '1.0.0',
+      evaluator_version: 'generated-role-quality/1.0.0',
+      score_scope: 'generated_role',
+      score_status: 'scored',
+      overall_score: 88,
+      content_detail_score: 90,
+      skill_profile_score: 86,
+      direction_alignment_score: 88,
+      scored_at: '2026-08-26T08:00:00Z',
+      excluded_dimensions: ['temporal', 'extraction_evidence'],
+      weights: { content_detail: 0.45, skill_profile: 0.35, direction_alignment: 0.2 },
+      metrics: {
+        definition_char_count: 220,
+        responsibility_count: 5,
+        responsibility_average_char_count: 44,
+        scenario_count: 3,
+        scenario_average_char_count: 36,
+        skill_count: 10,
+        required_skill_count: 8,
+        preferred_skill_count: 2,
+        skill_category_count: 3,
+        direction_term_count: 3,
+        covered_direction_term_count: 3,
+        direction_term_coverage: 1,
+        title_direction_aligned: true,
+        direction_aligned_skill_ratio: 0.3,
+      },
+      findings: [],
+      generation_basis: null,
+      limitations: [],
+    }
+    mockedGetJob.mockResolvedValue({
+      ...jobDetailFixture,
+      job_id: 'job_generated_legacy',
+      change_reason: '自然语言岗位生成直接发布 [directed-job-generation/1.4.0; model=test-model]: 生成医疗智能体架构岗位',
+      generated_quality: generatedQuality,
+    })
+
+    render(<EvidenceQualityPage jobId="job_generated_legacy" onBack={() => undefined} />)
+
+    expect(await screen.findByText('生成医疗智能体架构岗位')).toBeVisible()
+    expect(screen.queryByText(/directed-job-generation/)).toBeNull()
+    expect(screen.queryByText(/test-model/)).toBeNull()
+  })
+
+  it('keeps an older AI-generated job on the generation page when no score snapshot exists', async () => {
+    mockedGetJob.mockResolvedValue({
+      ...jobDetailFixture,
+      job_id: 'job_generated_unscored',
+      change_reason: '自然语言岗位生成直接发布 [directed-job-generation/1.1.0; model=test-model]: 生成企业智能体应用岗位',
+      generated_quality: null,
+    })
+
+    render(<EvidenceQualityPage jobId="job_generated_unscored" onBack={() => undefined} />)
+
+    expect(await screen.findByRole('heading', { name: '评分结果' })).toBeVisible()
+    expect(screen.getByText('尚未评分')).toBeVisible()
+    expect(screen.getByText('生成企业智能体应用岗位')).toBeVisible()
+    expect(screen.getByRole('heading', { name: '为什么这样生成' })).toBeVisible()
+    expect(mockedGetJobEvidenceQuality).not.toHaveBeenCalled()
+    expect(mockedGetJobQualityReasons).not.toHaveBeenCalled()
   })
 
   it('pairs fallback claims with original evidence without exposing source metadata or ids', async () => {
@@ -350,9 +531,12 @@ describe('EvidenceQualityPage', () => {
   it('aborts the previous request and ignores its stale result', async () => {
     const first = deferred<EvidenceQualityReport>()
     const second = deferred<EvidenceQualityReport>()
-    const signals: AbortSignal[] = []
-    mockedGetJobEvidenceQuality.mockImplementation((jobId, signal) => {
-      if (signal) signals.push(signal)
+    const jobSignals: AbortSignal[] = []
+    mockedGetJob.mockImplementation((_jobId, signal) => {
+      if (signal) jobSignals.push(signal)
+      return Promise.resolve(jobDetailFixture)
+    })
+    mockedGetJobEvidenceQuality.mockImplementation((jobId) => {
       return jobId === 'job_first' ? first.promise : second.promise
     })
     const { rerender } = render(
@@ -373,7 +557,7 @@ describe('EvidenceQualityPage', () => {
     })
 
     await waitFor(() => {
-      expect(signals[0]?.aborted).toBe(true)
+      expect(jobSignals[0]?.aborted).toBe(true)
       expect(screen.queryByRole('heading', { name: '旧岗位的 JD 评分' })).toBeNull()
     })
   })

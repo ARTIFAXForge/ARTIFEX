@@ -22,13 +22,14 @@ from artifex.core.settings import LLMProfileSettings
 from artifex.core.reasoning import ReasoningEffort
 from artifex.evolution.errors import (
     JobOptimizationLLMUnavailableError,
-    JobOptimizationNoRelevantTrendsError,
     JobOptimizationNotFoundError,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
 from artifex.evolution.ecosystem_topics import (
     TOPIC_DEFINITIONS,
+    RoleImpactRule,
     TopicDefinition,
+    lifecycle_at_least,
     resolve_role_family,
 )
 from artifex.extraction.revisions import normalize_payload
@@ -270,88 +271,6 @@ _RESTRICTED_TOPIC_SKILL_TERMS: dict[str, tuple[str, ...]] = {
     "rust_systems_engineering": ("rust",),
 }
 
-_TOPIC_DOMAIN_CONTEXT_TERMS: dict[str, tuple[str, ...]] = {
-    "agent_interoperability": (
-        "agent",
-        "智能体",
-        "工具调用",
-        "工作流编排",
-        "mcp",
-        "langgraph",
-        "autogen",
-        "a2a",
-    ),
-    "edge_ai": (
-        "tinyml",
-        "edge ai",
-        "边缘ai",
-        "端侧模型",
-        "端侧推理",
-        "边缘推理",
-        "模型量化",
-        "模型部署",
-        "模型推理",
-        "神经网络",
-        "ai芯片",
-        "npu",
-        "tflite",
-        "onnx",
-    ),
-    "llm_inference_infrastructure": (
-        "vllm",
-        "sglang",
-        "tensorrt-llm",
-        "ollama",
-        "llama.cpp",
-        "gpu",
-        "显存",
-        "模型推理",
-        "推理服务",
-        "推理部署",
-        "推理优化",
-        "推理运维",
-        "模型服务",
-        "模型部署",
-        "llm服务",
-        "llm 服务",
-    ),
-    "retrieval_augmented_systems": (
-        "rag",
-        "检索增强",
-        "知识库问答",
-        "企业知识库",
-        "文档问答",
-        "知识问答",
-        "向量数据库",
-        "向量检索",
-        "pgvector",
-        "qdrant",
-        "milvus",
-        "weaviate",
-    ),
-    "rust_systems_engineering": (
-        "rust",
-        "内存安全",
-        "cargo",
-        "tokio",
-        "axum",
-    ),
-}
-
-_GENERATIVE_AI_TOPICS = frozenset(
-    {
-        "agent_interoperability",
-        "llm_inference_infrastructure",
-        "retrieval_augmented_systems",
-    }
-)
-
-_GENERATIVE_AI_CONTEXT = re.compile(
-    r"大模型|生成式|智能体|向量数据库|向量检索|知识库问答|模型推理"
-    r"|(?<![a-z0-9])(?:llm|agent|rag|langchain|spring\s*ai|mcp)(?![a-z0-9])",
-    re.IGNORECASE,
-)
-
 ShortText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
@@ -471,7 +390,7 @@ class JobOptimizationPublishResult:
 
 @dataclass(frozen=True, slots=True)
 class JobRelevantTrend:
-    """One global trend connected to a concrete job responsibility and scenario."""
+    """One global trend connected through an approved role-family transfer rule."""
 
     signal: TrendTopicSignal
     role_family: str
@@ -813,7 +732,7 @@ class JobOptimizationService:
         job_id: str,
         signals: tuple[TrendTopicSignal, ...] | None = None,
     ) -> tuple[JobRelevantTrend, ...]:
-        """Return cached topics only after they match the real published Job."""
+        """Return cached topics after role-transfer and ecosystem-quality checks."""
 
         snapshot = await self._snapshot(job_id, signals=signals)
         return snapshot.relevant_trends
@@ -914,11 +833,13 @@ class JobOptimizationService:
             if signals is not None
             else await self._ecosystem.load_latest_signals()
         )
+        available_definitions = await self._ecosystem.load_topic_definitions()
         relevant = match_job_trends(
             role_name=version.job_name,
             role_field=detail.job.field,
             payload=payload,
             signals=available_signals,
+            definitions=available_definitions,
         )[:_MAX_ECOSYSTEM_SIGNALS]
         ecosystem_evidence_ids = tuple(
             dict.fromkeys(
@@ -1094,7 +1015,12 @@ def match_job_trends(
     signals: Iterable[TrendTopicSignal],
     definitions: tuple[TopicDefinition, ...] = TOPIC_DEFINITIONS,
 ) -> tuple[JobRelevantTrend, ...]:
-    """Map cached topics through role, existing work, and concrete scenarios."""
+    """Map cached topics through reviewed role-family transfer rules.
+
+    Current Job text is an explanation and ranking signal, not a prerequisite.
+    A mature, independently supported topic may transfer through an approved
+    role relation even when the older JobVersion predates that technology.
+    """
 
     role_family = resolve_role_family(role_name, role_field)
     if role_family == "unknown":
@@ -1111,7 +1037,6 @@ def match_job_trends(
     all_context = " ".join(
         (role_name, definition_text, *skill_names, *responsibilities, *scenarios)
     )
-    has_generative_ai_context = bool(_GENERATIVE_AI_CONTEXT.search(all_context))
     definitions_by_id = {item.topic_id: item for item in definitions}
     matches: list[JobRelevantTrend] = []
 
@@ -1166,35 +1091,18 @@ def match_job_trends(
             or matched_scenarios
             or matches_definition
         )
-        domain_terms = _TOPIC_DOMAIN_CONTEXT_TERMS.get(context_topic_id)
-        if domain_terms is not None and not _matches_any_term(
-            all_context,
-            domain_terms,
-        ):
-            continue
-
-        # Search/recommendation algorithms, embedded controls, and normal
-        # operations are not generative-AI jobs merely because their titles
-        # contain "algorithm", "software", or "AI-assisted coding".
-        if (
-            context_topic_id in _GENERATIVE_AI_TOPICS
-            and role_family != "mlops"
-            and not has_generative_ai_context
-        ):
-            continue
-
-        # A role label alone never creates a current-job responsibility.
-        # Direct, adjacent and infrastructure topics all need actual profile
-        # evidence before reaching the optimization model.
-        if not has_concrete_context:
-            continue
+        transfer_ready = _role_transfer_ready(signal, impact)
         if definition.topic_id != context_topic_id:
             identity_terms = _child_topic_identity_terms(signal)
-            if identity_terms and not _matches_any_term(all_context, identity_terms):
+            child_context_matches = not identity_terms or _matches_any_term(
+                all_context,
+                identity_terms,
+            )
+            if not child_context_matches and not transfer_ready:
                 continue
-        if impact.relation == "TOOL" and not (
-            matched_skills or matched_responsibilities or matches_definition
-        ):
+        if not has_concrete_context and not transfer_ready:
+            continue
+        if impact.relation == "TOOL" and not has_concrete_context:
             continue
         if signal.lifecycle_state in {"declining", "obsolete"} and not matched_skills:
             continue
@@ -1239,6 +1147,27 @@ def match_job_trends(
             ),
             reverse=True,
         )
+    )
+
+
+def _role_transfer_ready(
+    signal: TrendTopicSignal,
+    impact: RoleImpactRule,
+) -> bool:
+    """Allow transfer without requiring the old JobVersion to name the trend."""
+
+    if signal.lifecycle_state in {"discovered", "dormant", "declining", "obsolete"}:
+        return False
+    if impact.relation == "TOOL":
+        return False
+    return bool(
+        lifecycle_at_least(signal.lifecycle_state, impact.minimum_publish_state)
+        and signal.robust_cross_source
+        and (
+            not impact.requires_practice_signal
+            or signal.practice_source_count > 0
+        )
+        and signal.confidence >= 0.65
     )
 
 
@@ -1312,9 +1241,12 @@ def _job_evidence_ids(payload: Mapping[str, Any]) -> tuple[str, ...]:
 
 def _automatic_optimization_direction(snapshot: _JobSnapshot) -> str:
     if not snapshot.relevant_trends:
-        raise JobOptimizationNoRelevantTrendsError(
-            "当前岗位没有已验证的相关技术趋势，未发布任何变更"
-        )
+        return (
+            f"基于岗位“{snapshot.job_name}”现有定义、职责、应用场景、技能和原始证据，"
+            "优化能力表达、权重和职责边界；当前没有通过岗位相关性校验的生态热点，"
+            "因此只能补充现有岗位事实已经明确支持的能力，不得引入新的热门技术方向，"
+            "也不得改变岗位本质。"
+        )[:_MAX_DIRECTION_IN_REASON]
     capabilities = "、".join(item.capability_name for item in snapshot.relevant_trends)
     return (
         f"基于岗位“{snapshot.job_name}”现有职责、应用场景、技能和原始证据，"
@@ -1347,12 +1279,17 @@ def _validate_proposal(
     if missing:
         names = ", ".join(current_skills[item] for item in sorted(missing))
         raise StructuredOutputRetry(f"以下旧技能必须明确 retain 或 remove: {names}")
-    allowed_topic_ids = {trend.signal.topic_id for trend in relevant_trends}
+    allowed_topic_ids = {
+        topic_id
+        for trend in relevant_trends
+        for topic_id in (trend.signal.topic_id, trend.signal.parent_topic_id)
+        if topic_id is not None
+    }
     for normalized_name, item in proposed.items():
         expected = "retain" if normalized_name in current else "add"
         if item.action != expected:
             raise StructuredOutputRetry(f"技能 {item.name!r} 的 action 应为 {expected}")
-        if expected == "add" and relevant_trends:
+        if expected == "add":
             unsupported_topics = {
                 topic_id
                 for topic_id, terms in _RESTRICTED_TOPIC_SKILL_TERMS.items()

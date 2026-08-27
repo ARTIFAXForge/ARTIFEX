@@ -27,6 +27,7 @@ from artifex.discovery.job_generator import (
     JobGenerationEvidenceInsufficientError,
     JobGenerationLLMUnavailableError,
     _allowed_skill_catalog,
+    _build_generation_skill_plan,
     _direction_alignment_repair_guidance,
     _ensure_requested_technology_evidence,
     _infer_reference_field,
@@ -433,6 +434,13 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
     }
     assert request["direction_relevant_topics"][0]["ecosystem_evidence"]
     quality_gate = request["publication_quality_gate"]
+    assert quality_gate["target_skill_count"] == 10
+    assert quality_gate["feasible_skill_counts"] == [8, 9, 10, 11, 12, 13]
+    assert set(quality_gate["direction_alignment_anchors"]) == {
+        "concept:agent",
+        "concept:knowledge_base",
+        "technology:rag",
+    }
     assert quality_gate["minimum_direction_aligned_skill_ratio"] == 0.25
     assert quality_gate["minimum_direction_aligned_skill_counts"] == {
         "8": 2,
@@ -458,6 +466,62 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
     }
     assert allowed_by_id["skill_agent"]["direction_aligned"] is True
     assert allowed_by_id["skill_python"]["direction_aligned"] is False
+
+
+def test_generator_uses_eight_skills_when_only_two_aligned_candidates_exist() -> None:
+    direction = "生成面向 RAG 与 LangGraph 的高级岗位"
+    output = deepcopy(_valid_output())
+    output["job_name"] = "RAG 智能体架构工程师"
+    output["definition"] += "岗位使用 LangGraph 建立可恢复的编排状态机。"
+    selected_ids = {
+        "skill_python",
+        "skill_agent",
+        "skill_rag",
+        "skill_langgraph",
+        "skill_tools",
+        "skill_vector",
+        "skill_api",
+        "skill_access",
+    }
+    output["skills"] = [
+        item for item in output["skills"] if item["skill_id"] in selected_ids
+    ]
+    runtime = FakeStructuredLLMRuntime(output)
+
+    result = asyncio.run(
+        DirectedJobGenerator(runtime, _profile()).propose(
+            replace(_context(), direction=direction)
+        )
+    )
+
+    assert len(result.proposal.skills) == 8
+    assert result.quality.metrics.direction_aligned_skill_ratio == 0.25
+    request = json.loads(runtime.calls[0]["prompt"].split("\n", 2)[2])[
+        "generation_request"
+    ]
+    quality_gate = request["publication_quality_gate"]
+    assert quality_gate["target_skill_count"] == 8
+    assert quality_gate["feasible_skill_counts"] == [8]
+    assert set(quality_gate["direction_aligned_allowed_skill_ids"]) == {
+        "skill_rag",
+        "skill_langgraph",
+    }
+
+
+def test_generator_rejects_infeasible_direction_before_model_call() -> None:
+    runtime = FakeStructuredLLMRuntime(_valid_output())
+
+    with pytest.raises(
+        JobGenerationEvidenceInsufficientError,
+        match="只有 1 项.*至少需要 2 项",
+    ):
+        asyncio.run(
+            DirectedJobGenerator(runtime, _profile()).propose(
+                replace(_context(), direction="生成采用 LangGraph 的高级岗位")
+            )
+        )
+
+    assert runtime.calls == []
 
 
 def test_direction_alignment_retry_names_real_candidates_and_required_count() -> None:
@@ -511,6 +575,26 @@ def test_direction_alignment_retry_names_real_candidates_and_required_count() ->
     assert "9 项技能中只有 2 项" in guidance
     assert "至少需要 3 项" in guidance
     assert "skill_tools(智能体工具调用)" in guidance
+
+
+def test_direction_alignment_retry_reduces_count_when_candidates_exhausted() -> None:
+    catalog = _allowed_skill_catalog(_references())
+    proposal = DirectedJobProposal.model_validate(_valid_output())
+    direction = "生成面向 RAG 与 LangGraph 的高级岗位"
+
+    plan = _build_generation_skill_plan(direction, catalog)
+    guidance = _direction_alignment_repair_guidance(
+        proposal,
+        direction=direction,
+        allowed_skills=catalog,
+    )
+
+    assert plan.target_skill_count == 8
+    assert guidance is not None
+    assert "方向候选已全部选中" in guidance
+    assert "删除 2 项非方向技能" in guidance
+    assert "调整为 8 项" in guidance
+    assert "无可补充候选" not in guidance
 
 
 @pytest.mark.parametrize(
@@ -856,6 +940,7 @@ def test_bilingual_role_intent_prioritizes_the_real_creator_product_reference() 
 def _service(
     *,
     output: dict[str, object] | BaseException | None = None,
+    references: tuple[GenerationReferenceJob, ...] | None = None,
 ) -> tuple[DirectedJobGenerationService, FakeStructuredLLMRuntime, dict[str, object]]:
     session = MagicMock(spec=AsyncSession)
     session.info = {}
@@ -867,7 +952,9 @@ def _service(
     discovery = MagicMock()
     discovery.find_generation_replay = AsyncMock(side_effect=[None, None])
     discovery.list_listings = AsyncMock(return_value=_listings())
-    discovery.list_generation_references = AsyncMock(return_value=_references())
+    discovery.list_generation_references = AsyncMock(
+        return_value=references or _references()
+    )
 
     ecosystem = MagicMock()
     ecosystem.load_latest_signals = AsyncMock(return_value=(_signal(),))
@@ -972,6 +1059,17 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
         "temporal",
         "extraction_evidence",
     )
+    assert result.generated_quality.generation_basis is not None
+    assert result.generated_quality.generation_basis.direction == DIRECTION
+    assert result.generated_quality.generation_basis.summary == (
+        _valid_output()["generation_summary"]
+    )
+    assert result.generated_quality.generation_basis.reference_job_names == (
+        "智能体应用工程师",
+        "检索增强应用工程师",
+    )
+    assert len(result.generated_quality.generation_basis.skill_rationales) == 10
+    assert result.generated_quality.generation_basis.skill_rationales[0].name == "Python"
     assert result.matched_topics[0]["topic_id"] == "agent_interoperability"
     assert result.reference_jobs[0]["job_version_id"] == "jv_agent"
     mocks["discovery"].list_listings.assert_awaited_once_with()
@@ -997,6 +1095,12 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
         "temporal",
         "extraction_evidence",
     ]
+    assert quality.evaluation_result["generation_basis"]["direction"] == DIRECTION
+    assert quality.evaluation_result["generation_basis"]["skill_rationales"][0] == {
+        "name": "Python",
+        "requirement_type": "required",
+        "reason": "两个真实参考岗位共同要求使用该语言实现核心服务。",
+    }
 
     creation = mocks["job_service"].create_draft.await_args.kwargs
     assert creation["required_skills"][0]["evidence_ids"] == [
@@ -1017,6 +1121,26 @@ def test_service_publishes_one_initial_version_with_only_real_skill_evidence() -
         "ev_python",
         "ev_python_rag",
     ]
+
+
+def test_service_limits_user_facing_reference_names_to_four() -> None:
+    original_references = _references()
+    references = original_references + tuple(
+        replace(
+            original_references[index % len(original_references)],
+            job_id=f"job_extra_{index}",
+            job_version_id=f"jv_extra_{index}",
+            name=f"补充参考岗位 {index}",
+        )
+        for index in range(4)
+    )
+    service, _, _ = _service(references=references)
+
+    result = _run_generation(service)
+
+    assert result.generated_quality is not None
+    assert result.generated_quality.generation_basis is not None
+    assert len(result.generated_quality.generation_basis.reference_job_names) == 4
 
 
 def test_service_releases_read_transaction_before_cpu_discovery(
@@ -1066,6 +1190,28 @@ def test_service_rejects_reference_skills_without_source_jd_evidence_before_mode
         _run_generation(service)
 
     assert runtime.calls == []
+    mocks["job_service"].create_draft.assert_not_awaited()
+
+
+def test_service_rejects_infeasible_direction_skill_pool_before_model() -> None:
+    service, runtime, mocks = _service()
+
+    with pytest.raises(
+        JobGenerationEvidenceInsufficientError,
+        match="只有 1 项.*至少需要 2 项",
+    ):
+        asyncio.run(
+            service.generate_and_publish(
+                direction="生成采用 LangGraph 的高级岗位",
+                field=None,
+                level=None,
+                allow_web_search=False,
+                idempotency_key="infeasible_direction_pool",
+            )
+        )
+
+    assert runtime.calls == []
+    mocks["session"].rollback.assert_not_awaited()
     mocks["job_service"].create_draft.assert_not_awaited()
 
 

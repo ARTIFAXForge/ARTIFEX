@@ -31,13 +31,21 @@ from artifex.discovery.service_types import (
     GenerationReplayRecord,
 )
 from artifex.evaluation.generated_job_quality import (
+    GeneratedJobGenerationBasis,
     GeneratedJobQualityAssessment,
     GeneratedJobQualitySkillInput,
     GeneratedJobQualitySummary,
+    GeneratedJobSkillRationale,
+    MIN_GENERATED_JOB_DIRECTION_ALIGNMENT_SCORE,
     MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO,
+    TARGET_GENERATED_JOB_DIRECTION_TERM_COVERAGE,
     evaluate_generated_job_quality,
+    generated_job_direction_anchors,
+    generated_job_direction_concepts,
+    generated_job_direction_technology_terms,
     generated_job_quality_gate_failures,
     generated_job_skill_is_direction_aligned,
+    generated_job_text_is_direction_aligned,
     summarize_generated_job_quality,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
@@ -155,37 +163,6 @@ _WEAK_TOPIC_TERMS = frozenset(
         "者平",
         "者平台",
     }
-)
-_NON_TECHNOLOGY_LATIN_TERMS = frozenset(
-    {
-        "ai",
-        "engineer",
-        "engineering",
-        "expert",
-        "intern",
-        "junior",
-        "manager",
-        "platform",
-        "principal",
-        "product",
-        "senior",
-    }
-)
-_INTENT_CONCEPTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("agent", ("智能体", "agent")),
-    ("product_manager", ("产品经理", "product manager")),
-    ("creator", ("创作者", "creator")),
-    ("multimodal", ("多模态", "multimodal")),
-    ("knowledge_base", ("知识库", "knowledge base")),
-    ("robotics", ("机器人", "robotics", "robot")),
-    ("vision", ("视觉", "感知", "vision", "perception")),
-    ("motion_control", ("运动控制", "motion control")),
-    ("frontend", ("前端", "frontend", "front-end")),
-    ("backend", ("后端", "服务端", "backend", "back-end")),
-    ("ecommerce", ("电商", "e-commerce", "ecommerce")),
-    ("livestream", ("直播", "live stream", "livestream")),
-    ("risk_control", ("风控", "反作弊", "risk control")),
-    ("commercialization", ("商业化", "变现", "monetization")),
 )
 _WEAK_JOB_NAME_PHRASES = frozenset(
     {
@@ -329,6 +306,13 @@ class DirectedJobContext:
 
 
 @dataclass(frozen=True, slots=True)
+class _GenerationSkillPlan:
+    target_skill_count: int
+    feasible_skill_counts: tuple[int, ...]
+    direction_aligned_skill_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class DirectedJobProposalResult:
     proposal: DirectedJobProposal
     quality: GeneratedJobQualityAssessment
@@ -412,13 +396,15 @@ class DirectedJobGenerator:
     async def propose(self, context: DirectedJobContext) -> DirectedJobProposalResult:
         allowed_skills = _allowed_skill_catalog(context.references)
         _ensure_catalog_quality_capacity(allowed_skills)
-        package = _build_prompt_package(context, allowed_skills)
+        skill_plan = _build_generation_skill_plan(context.direction, allowed_skills)
+        package = _build_prompt_package(context, allowed_skills, skill_plan)
 
         def validate(proposal: DirectedJobProposal) -> DirectedJobProposal:
             return _validate_proposal(
                 proposal,
                 context=context,
                 allowed_skills=allowed_skills,
+                skill_plan=skill_plan,
             )
 
         async def invoke():
@@ -583,13 +569,15 @@ class DirectedJobGenerationService:
             raise JobGenerationEvidenceInsufficientError(
                 "目标方向没有可核验的已发布岗位技能；禁止无证据生成"
             )
-        _ensure_catalog_quality_capacity(_allowed_skill_catalog(references))
+        allowed_skill_catalog = _allowed_skill_catalog(references)
+        _ensure_catalog_quality_capacity(allowed_skill_catalog)
         _ensure_requested_technology_evidence(
             normalized_direction,
             listings,
             references,
             field=resolved_field,
         )
+        _build_generation_skill_plan(normalized_direction, allowed_skill_catalog)
 
         resolved_level = level or _infer_level(normalized_direction, references)
         topics_with_evidence = await self._load_grounded_topics(topics)
@@ -889,32 +877,53 @@ class DirectedJobGenerationService:
             raise RuntimeError("岗位生成修订未绑定初始发布版本")
 
         quality_evaluation_id = f"gjqe_{uuid4().hex}"
+        quality_with_basis = result.quality.model_copy(
+            update={
+                "generation_basis": GeneratedJobGenerationBasis(
+                    direction=context.direction,
+                    summary=proposal.generation_summary,
+                    reference_job_names=tuple(
+                        item.name for item in context.references[:4]
+                    ),
+                    skill_rationales=tuple(
+                        GeneratedJobSkillRationale(
+                            name=item["name"],
+                            requirement_type=item["requirement_type"],
+                            reason=item["reason"],
+                        )
+                        for item in decisions
+                    ),
+                )
+            }
+        )
         self._quality_evaluations.add_generated(
             GeneratedJobQualityEvaluation(
                 workspace_id=workspace_id,
                 evaluation_id=quality_evaluation_id,
                 job_version_id=detail.version.job_version_id,
                 revision_id=revision.revision_id,
-                rubric_version=result.quality.rubric_version,
-                schema_version=result.quality.schema_version,
-                evaluator_version=result.quality.evaluator_version,
-                score_scope=result.quality.score_scope,
-                score_status=result.quality.score_status,
-                overall_score=Decimal(str(result.quality.overall_score)),
+                rubric_version=quality_with_basis.rubric_version,
+                schema_version=quality_with_basis.schema_version,
+                evaluator_version=quality_with_basis.evaluator_version,
+                score_scope=quality_with_basis.score_scope,
+                score_status=quality_with_basis.score_status,
+                overall_score=Decimal(str(quality_with_basis.overall_score)),
                 content_detail_score=Decimal(
-                    str(result.quality.content_detail_score)
+                    str(quality_with_basis.content_detail_score)
                 ),
-                skill_profile_score=Decimal(str(result.quality.skill_profile_score)),
+                skill_profile_score=Decimal(
+                    str(quality_with_basis.skill_profile_score)
+                ),
                 direction_alignment_score=Decimal(
-                    str(result.quality.direction_alignment_score)
+                    str(quality_with_basis.direction_alignment_score)
                 ),
-                evaluation_result=result.quality.model_dump(mode="json"),
+                evaluation_result=quality_with_basis.model_dump(mode="json"),
             )
         )
         await self._session.flush()
         generated_quality = summarize_generated_job_quality(
             evaluation_id=quality_evaluation_id,
-            assessment=result.quality,
+            assessment=quality_with_basis,
         )
 
         return DirectedJobPublishResult(
@@ -1139,11 +1148,9 @@ def _ensure_catalog_quality_capacity(
 def _build_prompt_package(
     context: DirectedJobContext,
     catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    skill_plan: _GenerationSkillPlan,
 ) -> dict[str, Any]:
-    direction_aligned_skill_ids = _direction_aligned_skill_ids(
-        context.direction,
-        catalog,
-    )
+    direction_aligned_skill_ids = skill_plan.direction_aligned_skill_ids
     return {
         "user_direction": context.direction,
         "required_technology_terms": sorted(
@@ -1186,6 +1193,17 @@ def _build_prompt_package(
             for skill_id, values in catalog.items()
         ],
         "publication_quality_gate": {
+            "target_skill_count": skill_plan.target_skill_count,
+            "feasible_skill_counts": list(skill_plan.feasible_skill_counts),
+            "minimum_direction_alignment_score": (
+                MIN_GENERATED_JOB_DIRECTION_ALIGNMENT_SCORE
+            ),
+            "target_direction_term_coverage": (
+                TARGET_GENERATED_JOB_DIRECTION_TERM_COVERAGE
+            ),
+            "direction_alignment_anchors": sorted(
+                generated_job_direction_anchors(context.direction)
+            ),
             "minimum_direction_aligned_skill_ratio": (
                 MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO
             ),
@@ -1193,9 +1211,7 @@ def _build_prompt_package(
                 str(skill_count): _minimum_direction_aligned_skill_count(skill_count)
                 for skill_count in range(MIN_GENERATED_SKILLS, 15)
             },
-            "direction_aligned_allowed_skill_ids": list(
-                direction_aligned_skill_ids
-            ),
+            "direction_aligned_allowed_skill_ids": list(direction_aligned_skill_ids),
         },
         "direction_relevant_topics": [
             {
@@ -1238,21 +1254,23 @@ def _validate_proposal(
     *,
     context: DirectedJobContext,
     allowed_skills: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    skill_plan: _GenerationSkillPlan,
 ) -> DirectedJobProposal:
     if proposal.field != context.field or proposal.level != context.level:
         raise StructuredOutputRetry("field 和 level 必须严格匹配 target_identity")
+    if len(proposal.skills) != skill_plan.target_skill_count:
+        raise StructuredOutputRetry(
+            f"skills 必须严格选择 {skill_plan.target_skill_count} 项，"
+            f"当前为 {len(proposal.skills)} 项"
+        )
     _validate_generated_job_name(proposal.job_name)
     if _normalize(proposal.job_name) in {
         _normalize(item.name) for item in context.references
     }:
         raise StructuredOutputRetry("新岗位名称不得重复参考岗位")
-    direction_terms = _direction_terms(context.direction)
-    if (
-        direction_terms
-        and not direction_terms.intersection(_direction_terms(proposal.job_name))
-        and not _intent_concepts(context.direction).intersection(
-            _intent_concepts(proposal.job_name)
-        )
+    if not generated_job_text_is_direction_aligned(
+        direction=context.direction,
+        text=proposal.job_name,
     ):
         raise StructuredOutputRetry("新岗位名称必须直接体现用户描述的目标方向")
     topic_ids = {item.topic_id for item in context.topics}
@@ -1273,15 +1291,8 @@ def _validate_proposal(
         if not set(skill.source_topic_ids).issubset(topic_ids):
             raise StructuredOutputRetry(f"技能 {skill.name!r} 引用了不存在的热点主题")
 
-    available_directional_skills = {
-        skill_id
-        for skill_id, sources in allowed_skills.items()
-        if direction_terms.intersection(_direction_terms(sources[0][1].name))
-    }
     selected_skills = {skill.skill_id for skill in proposal.skills}
-    if available_directional_skills and not selected_skills.intersection(
-        available_directional_skills
-    ):
+    if not selected_skills.intersection(skill_plan.direction_aligned_skill_ids):
         raise StructuredOutputRetry("生成岗位至少需要一项直接对应目标方向的真实技能")
 
     explicit_technologies = _explicit_technology_terms(context.direction)
@@ -1334,6 +1345,36 @@ def _direction_aligned_skill_ids(
     )
 
 
+def _build_generation_skill_plan(
+    direction: str,
+    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+) -> _GenerationSkillPlan:
+    aligned_ids = _direction_aligned_skill_ids(direction, catalog)
+    feasible_counts = tuple(
+        skill_count
+        for skill_count in range(
+            MIN_GENERATED_SKILLS,
+            min(14, len(catalog)) + 1,
+        )
+        if _minimum_direction_aligned_skill_count(skill_count) <= len(aligned_ids)
+    )
+    if not feasible_counts:
+        minimum_count = _minimum_direction_aligned_skill_count(MIN_GENERATED_SKILLS)
+        raise JobGenerationEvidenceInsufficientError(
+            f"目标方向只有 {len(aligned_ids)} 项可核验的方向相关原子技能，"
+            f"发布至少需要 {minimum_count} 项；请先补充或治理真实技能证据"
+        )
+    target_count = min(
+        feasible_counts,
+        key=lambda skill_count: (abs(skill_count - 10), -skill_count),
+    )
+    return _GenerationSkillPlan(
+        target_skill_count=target_count,
+        feasible_skill_counts=feasible_counts,
+        direction_aligned_skill_ids=aligned_ids,
+    )
+
+
 def _minimum_direction_aligned_skill_count(skill_count: int) -> int:
     return ceil(skill_count * MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO)
 
@@ -1355,7 +1396,26 @@ def _direction_alignment_repair_guidance(
         for skill_id in aligned_ids
         if skill_id not in selected_ids
     ][:12]
-    candidate_text = "、".join(candidates) or "无可补充候选"
+    if not candidates:
+        reducible_counts = tuple(
+            skill_count
+            for skill_count in range(MIN_GENERATED_SKILLS, len(proposal.skills))
+            if _minimum_direction_aligned_skill_count(skill_count)
+            <= len(selected_aligned_ids)
+        )
+        if reducible_counts:
+            target_count = max(reducible_counts)
+            return (
+                f"当前 {len(proposal.skills)} 项技能中只有 "
+                f"{len(selected_aligned_ids)} 项直接对应用户方向，且方向候选已全部选中；"
+                f"请删除 {len(proposal.skills) - target_count} 项非方向技能，"
+                f"将 skills 调整为 {target_count} 项"
+            )
+        return (
+            f"当前真实技能池只有 {len(aligned_ids)} 项方向相关技能，"
+            "无法满足最低发布比例；请先补充或治理真实技能证据"
+        )
+    candidate_text = "、".join(candidates)
     return (
         f"当前 {len(proposal.skills)} 项技能中只有 {len(selected_aligned_ids)} 项直接对应"
         f"用户方向，至少需要 {minimum_count} 项；请从 direction_aligned=true 的真实技能"
@@ -1440,26 +1500,11 @@ def _technology_terms(value: str) -> frozenset[str]:
 
 
 def _explicit_technology_terms(direction: str) -> frozenset[str]:
-    return frozenset(
-        term
-        for term in _technology_terms(direction)
-        if len(term) >= 3 and term not in _NON_TECHNOLOGY_LATIN_TERMS
-    )
+    return generated_job_direction_technology_terms(direction)
 
 
 def _intent_concepts(value: str) -> frozenset[str]:
-    lowered = _normalize(value)
-    tokens = _technology_terms(lowered)
-    return frozenset(
-        concept
-        for concept, aliases in _INTENT_CONCEPTS
-        if any(
-            alias in tokens
-            if alias.isascii() and " " not in alias
-            else alias in lowered
-            for alias in aliases
-        )
-    )
+    return generated_job_direction_concepts(value)
 
 
 def _meaningful_terms(values: Iterable[str]) -> frozenset[str]:

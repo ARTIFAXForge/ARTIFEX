@@ -46,7 +46,6 @@ from artifex.evolution.errors import (
     JobEvolutionRunNotFoundError,
     JobEvolutionSemanticReviewUnavailableError,
     JobOptimizationLLMUnavailableError,
-    JobOptimizationNoRelevantTrendsError,
     JobOptimizationNotFoundError,
 )
 from artifex.evolution.job_optimizer import JobOptimizationService
@@ -126,7 +125,7 @@ async def optimize_job(
             status_code=status.HTTP_409_CONFLICT,
             content=api_error("JOB_OPTIMIZATION_CONFLICT", str(error)),
         )
-    except (ExtractionValidationError, JobOptimizationNoRelevantTrendsError) as error:
+    except ExtractionValidationError as error:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=api_error("JOB_OPTIMIZATION_INVALID", str(error)),

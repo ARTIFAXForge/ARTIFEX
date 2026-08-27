@@ -4804,10 +4804,51 @@ components:
         title_direction_aligned: {type: boolean}
         direction_aligned_skill_ratio: {type: number, minimum: 0, maximum: 1}
 
+    GeneratedJobSkillRationale:
+      type: object
+      additionalProperties: false
+      required: [name, requirement_type, reason]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 300
+        requirement_type:
+          type: string
+          enum: [required, preferred]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+
+    GeneratedJobGenerationBasis:
+      type: object
+      additionalProperties: false
+      required: [direction, summary]
+      properties:
+        direction:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 1600
+        reference_job_names:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+        skill_rationales:
+          type: array
+          maxItems: 14
+          items:
+            $ref: "#/components/schemas/GeneratedJobSkillRationale"
+
     GeneratedJobQualityScores:
       type: object
       additionalProperties: false
-      description: 生成职业概念质量；招聘时效和 JD 抽取证据明确不适用。
+      description: AI 生成岗位的发布质量评分与生成依据。
       required: [overall_score, content_detail_score, skill_profile_score,
         direction_alignment_score, scored_at, metrics, evaluation_id]
       properties:
@@ -4821,8 +4862,8 @@ components:
           default: 1.0.0
         evaluator_version:
           type: string
-          const: generated-role-quality/1.0.0
-          default: generated-role-quality/1.0.0
+          enum: [generated-role-quality/1.0.0, generated-role-quality/1.0.1]
+          default: generated-role-quality/1.0.1
         score_scope:
           type: string
           const: generated_role
@@ -4852,6 +4893,11 @@ components:
           type: array
           items: {type: string}
           default: []
+        generation_basis:
+          anyOf:
+            - $ref: "#/components/schemas/GeneratedJobGenerationBasis"
+            - type: "null"
+          default: null
         limitations:
           type: array
           items: {type: string}

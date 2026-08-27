@@ -381,7 +381,7 @@ def test_service_uses_global_ecosystem_signal_without_jd_sample_gate() -> None:
     assert result is not None and result.ready is True
     assert repository.saved is not None
     analysis = repository.saved["analysis"]
-    assert analysis.algorithm_version == "capability-evolution/3.1"
+    assert analysis.algorithm_version == "capability-evolution/3.2"
     assert analysis.diagnostics.jd_ready is False
     assert analysis.diagnostics.ecosystem_ready is True
     assert analysis.diagnostics.evidence_mode == "ecosystem_only"

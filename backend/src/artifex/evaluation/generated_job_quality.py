@@ -19,13 +19,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 GENERATED_JOB_QUALITY_RUBRIC_VERSION = "generated_role_quality_v1.0"
 GENERATED_JOB_QUALITY_SCHEMA_VERSION = "1.0.0"
-GENERATED_JOB_QUALITY_EVALUATOR_VERSION = "generated-role-quality/1.0.0"
+GENERATED_JOB_QUALITY_EVALUATOR_VERSION = "generated-role-quality/1.0.1"
 
 MIN_GENERATED_JOB_OVERALL_SCORE = 82.0
 MIN_GENERATED_JOB_CONTENT_DETAIL_SCORE = 80.0
 MIN_GENERATED_JOB_SKILL_PROFILE_SCORE = 78.0
 MIN_GENERATED_JOB_DIRECTION_ALIGNMENT_SCORE = 70.0
 MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO = 0.25
+TARGET_GENERATED_JOB_DIRECTION_TERM_COVERAGE = 0.55
 
 _LATIN_TOKEN = re.compile(r"[a-zA-Z][a-zA-Z0-9+#./-]{1,}")
 _CHINESE_RUN = re.compile(r"[\u4e00-\u9fff]+")
@@ -62,7 +63,57 @@ _GENERIC_TERMS = frozenset(
         "实现",
         "业务",
         "建设",
+        "高级",
+        "资深",
+        "初级",
+        "专家",
+        "工程师",
+        "架构师",
+        "科学家",
+        "设计师",
+        "研究员",
+        "分析师",
+        "产品经理",
     }
+)
+_DIRECTION_CONCEPT_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("agent", ("智能体", "agent")),
+    ("product_manager", ("产品经理", "product manager")),
+    ("creator", ("创作者", "creator")),
+    ("multimodal", ("多模态", "multimodal")),
+    ("knowledge_base", ("知识库", "knowledge base")),
+    ("robotics", ("机器人", "robotics", "robot")),
+    ("vision", ("视觉", "感知", "vision", "perception")),
+    ("motion_control", ("运动控制", "motion control")),
+    ("frontend", ("前端", "frontend", "front-end")),
+    ("backend", ("后端", "服务端", "backend", "back-end")),
+    ("ecommerce", ("电商", "e-commerce", "ecommerce")),
+    ("livestream", ("直播", "live stream", "livestream")),
+    ("risk_control", ("风控", "反作弊", "risk control")),
+    ("commercialization", ("商业化", "变现", "monetization")),
+)
+_NON_TECHNOLOGY_LATIN_TERMS = frozenset(
+    {
+        "ai",
+        "engineer",
+        "engineering",
+        "expert",
+        "intern",
+        "junior",
+        "manager",
+        "platform",
+        "principal",
+        "product",
+        "senior",
+    }
+)
+_CONCEPT_LATIN_TERMS = frozenset(
+    part
+    for _, aliases in _DIRECTION_CONCEPT_ALIASES
+    for alias in aliases
+    if alias.isascii()
+    for part in (alias, *re.split(r"[\s./-]", alias))
+    if part
 )
 
 
@@ -102,6 +153,33 @@ class GeneratedJobQualityMetrics(BaseModel):
     direction_aligned_skill_ratio: float = Field(ge=0, le=1)
 
 
+class GeneratedJobSkillRationale(BaseModel):
+    """User-facing explanation for one selected skill."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(min_length=1, max_length=300)
+    requirement_type: Literal["required", "preferred"]
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class GeneratedJobGenerationBasis(BaseModel):
+    """Concise, user-facing reasons persisted with a generated role."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    direction: str = Field(min_length=1, max_length=1000)
+    summary: str = Field(min_length=1, max_length=1600)
+    reference_job_names: tuple[str, ...] = Field(
+        default=(),
+        max_length=4,
+    )
+    skill_rationales: tuple[GeneratedJobSkillRationale, ...] = Field(
+        default=(),
+        max_length=14,
+    )
+
+
 class GeneratedJobQualityAssessment(BaseModel):
     """Immutable score persisted with one generated JobVersion."""
 
@@ -111,9 +189,10 @@ class GeneratedJobQualityAssessment(BaseModel):
         GENERATED_JOB_QUALITY_RUBRIC_VERSION
     )
     schema_version: Literal["1.0.0"] = GENERATED_JOB_QUALITY_SCHEMA_VERSION
-    evaluator_version: Literal["generated-role-quality/1.0.0"] = (
-        GENERATED_JOB_QUALITY_EVALUATOR_VERSION
-    )
+    evaluator_version: Literal[
+        "generated-role-quality/1.0.0",
+        "generated-role-quality/1.0.1",
+    ] = GENERATED_JOB_QUALITY_EVALUATOR_VERSION
     score_scope: Literal["generated_role"] = "generated_role"
     score_status: Literal["scored"] = "scored"
     overall_score: float = Field(ge=0, le=100)
@@ -130,6 +209,7 @@ class GeneratedJobQualityAssessment(BaseModel):
     )
     metrics: GeneratedJobQualityMetrics
     findings: tuple[str, ...] = ()
+    generation_basis: GeneratedJobGenerationBasis | None = None
     limitations: tuple[str, ...] = (
         "生成岗位是职业概念，不是招聘快照；招聘时效不适用且不参与评分。",
         "生成岗位没有原始 JD 抽取过程；抽取证据分不适用且不参与评分。",
@@ -183,11 +263,20 @@ def evaluate_generated_job_quality(
     preferred_count = sum(item.requirement_type == "preferred" for item in skills)
     category_count = len({item.category for item in skills if item.category})
 
-    direction_terms = _semantic_terms(direction)
-    title_terms = _semantic_terms(job_name)
-    content_terms = _semantic_terms(
-        " ".join((job_name, definition, *responsibilities, *application_scenarios))
+    content = " ".join(
+        (job_name, definition, *responsibilities, *application_scenarios)
     )
+    canonical_direction_terms = _canonical_direction_anchors(direction)
+    if canonical_direction_terms:
+        direction_terms = canonical_direction_terms
+        content_terms = _canonical_direction_anchors(content)
+    else:
+        direction_terms = frozenset(
+            f"lexical:{item}" for item in _semantic_terms(direction)
+        )
+        content_terms = frozenset(
+            f"lexical:{item}" for item in _semantic_terms(content)
+        )
     covered_terms = direction_terms & content_terms
     direction_coverage = (
         len(covered_terms) / len(direction_terms) if direction_terms else 1.0
@@ -200,7 +289,10 @@ def evaluate_generated_job_quality(
         for item in skills
     )
     aligned_skill_ratio = aligned_skills / len(skills) if skills else 0.0
-    title_aligned = not direction_terms or bool(title_terms & direction_terms)
+    title_aligned = not direction_terms or generated_job_text_is_direction_aligned(
+        direction=direction,
+        text=job_name,
+    )
 
     metrics = GeneratedJobQualityMetrics(
         definition_char_count=definition_length,
@@ -236,7 +328,11 @@ def evaluate_generated_job_quality(
     )
     direction_alignment_score = round(
         0.25 * (100.0 if title_aligned else 0.0)
-        + 0.55 * _target_score(direction_coverage, 0.55)
+        + 0.55
+        * _target_score(
+            direction_coverage,
+            TARGET_GENERATED_JOB_DIRECTION_TERM_COVERAGE,
+        )
         + 0.20 * _target_score(aligned_skill_ratio, 0.30),
         1,
     )
@@ -315,7 +411,74 @@ def generated_job_skill_is_direction_aligned(
 ) -> bool:
     """Use the persisted quality rubric's exact semantics for prompt guidance."""
 
-    return bool(_semantic_terms(skill_name) & _semantic_terms(direction))
+    return generated_job_text_is_direction_aligned(
+        direction=direction,
+        text=skill_name,
+    )
+
+
+def generated_job_text_is_direction_aligned(*, direction: str, text: str) -> bool:
+    """Match one direction consistently across ranking, prompts and scoring."""
+
+    direction_concepts = generated_job_direction_concepts(direction)
+    text_concepts = generated_job_direction_concepts(text)
+    if direction_concepts & text_concepts:
+        return True
+    direction_technologies = generated_job_direction_technology_terms(direction)
+    text_technologies = generated_job_direction_technology_terms(text)
+    if direction_technologies & text_technologies:
+        return True
+    return bool(_semantic_terms(direction) & _semantic_terms(text))
+
+
+def generated_job_direction_concepts(value: str) -> frozenset[str]:
+    """Return canonical bilingual intent concepts without inventing skills."""
+
+    lowered = _normalize(value)
+    tokens = _technology_terms(lowered)
+    return frozenset(
+        concept
+        for concept, aliases in _DIRECTION_CONCEPT_ALIASES
+        if any(
+            alias in tokens
+            if alias.isascii() and " " not in alias
+            else alias in lowered
+            for alias in aliases
+        )
+    )
+
+
+def generated_job_direction_technology_terms(value: str) -> frozenset[str]:
+    """Extract explicit technologies while excluding roles and concept aliases."""
+
+    return frozenset(
+        term
+        for term in _technology_terms(value)
+        if len(term) >= 3
+        and term not in _NON_TECHNOLOGY_LATIN_TERMS
+        and term not in _CONCEPT_LATIN_TERMS
+    )
+
+
+def generated_job_direction_anchors(value: str) -> frozenset[str]:
+    """Build stable anchors for coverage, falling back to lexical Chinese terms."""
+
+    anchors = _canonical_direction_anchors(value)
+    if anchors:
+        return anchors
+    return frozenset(f"lexical:{item}" for item in _semantic_terms(value))
+
+
+def _canonical_direction_anchors(value: str) -> frozenset[str]:
+    return frozenset(
+        {
+            *(f"concept:{item}" for item in generated_job_direction_concepts(value)),
+            *(
+                f"technology:{item}"
+                for item in generated_job_direction_technology_terms(value)
+            ),
+        }
+    )
 
 
 def _findings(metrics: GeneratedJobQualityMetrics) -> tuple[str, ...]:
@@ -328,7 +491,11 @@ def _findings(metrics: GeneratedJobQualityMetrics) -> tuple[str, ...]:
         (metrics.required_skill_count < 6, "必备技能少于 6 项的目标值。"),
         (metrics.preferred_skill_count < 2, "加分技能少于 2 项。"),
         (metrics.skill_category_count < 3, "技能类别少于 3 类。"),
-        (metrics.direction_term_coverage < 0.55, "岗位正文对用户方向的覆盖不足。"),
+        (
+            metrics.direction_term_coverage
+            < TARGET_GENERATED_JOB_DIRECTION_TERM_COVERAGE,
+            "岗位正文对用户方向的覆盖不足。",
+        ),
         (
             metrics.direction_aligned_skill_ratio < 0.30,
             "直接体现用户方向的技能比例不足。",
@@ -351,6 +518,19 @@ def _target_score(value: float | int, target: float | int) -> float:
     return min(max(float(value) / float(target) * 100.0, 0.0), 100.0)
 
 
+def _normalize(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def _technology_terms(value: str) -> frozenset[str]:
+    tokens: set[str] = set()
+    for match in _LATIN_TOKEN.finditer(_normalize(value)):
+        token = match.group(0)
+        tokens.add(token)
+        tokens.update(part for part in re.split(r"[./-]", token) if len(part) >= 2)
+    return frozenset(tokens)
+
+
 def _semantic_terms(value: str) -> frozenset[str]:
     lowered = " ".join(value.casefold().split())
     tokens = {match.group(0) for match in _LATIN_TOKEN.finditer(lowered)}
@@ -361,7 +541,12 @@ def _semantic_terms(value: str) -> frozenset[str]:
             for length in (2, 3)
             for index in range(max(len(text_value) - length + 1, 0))
         )
-    return frozenset(item for item in tokens if item not in _GENERIC_TERMS)
+    return frozenset(
+        item
+        for item in tokens
+        if item not in _GENERIC_TERMS
+        and item not in _NON_TECHNOLOGY_LATIN_TERMS
+    )
 
 
 __all__ = [
@@ -369,12 +554,20 @@ __all__ = [
     "GENERATED_JOB_QUALITY_RUBRIC_VERSION",
     "GENERATED_JOB_QUALITY_SCHEMA_VERSION",
     "GeneratedJobQualityAssessment",
+    "GeneratedJobGenerationBasis",
     "GeneratedJobQualityMetrics",
     "GeneratedJobQualitySkillInput",
+    "GeneratedJobSkillRationale",
     "GeneratedJobQualitySummary",
+    "MIN_GENERATED_JOB_DIRECTION_ALIGNMENT_SCORE",
     "MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO",
+    "TARGET_GENERATED_JOB_DIRECTION_TERM_COVERAGE",
+    "generated_job_direction_anchors",
+    "generated_job_direction_concepts",
+    "generated_job_direction_technology_terms",
     "generated_job_quality_gate_failures",
     "generated_job_skill_is_direction_aligned",
+    "generated_job_text_is_direction_aligned",
     "evaluate_generated_job_quality",
     "summarize_generated_job_quality",
 ]

@@ -41,10 +41,6 @@ class JobOptimizationLLMUnavailableError(RuntimeError):
     """LLM 未生成合格完整版本；调用方不得自动降级发布。"""
 
 
-class JobOptimizationNoRelevantTrendsError(ValueError):
-    """当前岗位没有能由真实证据支持的相关技术趋势。"""
-
-
 __all__ = [
     "JobEvolutionApprovalConflictError",
     "JobEvolutionAnalysisConflictError",
@@ -53,6 +49,5 @@ __all__ = [
     "JobEvolutionRunNotFoundError",
     "JobEvolutionSemanticReviewUnavailableError",
     "JobOptimizationLLMUnavailableError",
-    "JobOptimizationNoRelevantTrendsError",
     "JobOptimizationNotFoundError",
 ]

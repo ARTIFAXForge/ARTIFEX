@@ -30,7 +30,6 @@ from artifex.evolution.errors import (
     JobEvolutionRunNotFoundError,
     JobEvolutionSemanticReviewUnavailableError,
     JobOptimizationLLMUnavailableError,
-    JobOptimizationNoRelevantTrendsError,
 )
 from artifex.evolution.job_optimizer import (
     JobOptimizationPublishResult,
@@ -203,28 +202,6 @@ def test_optimize_endpoint_returns_directly_published_version() -> None:
         idempotency_key="job-opt-1",
         request_id=None,
     )
-
-
-def test_optimize_endpoint_rejects_jobs_without_relevant_trends() -> None:
-    service = MagicMock(spec=JobOptimizationService)
-    service.optimize_and_publish = AsyncMock(
-        side_effect=JobOptimizationNoRelevantTrendsError(
-            "当前岗位没有已验证的相关技术趋势，未发布任何变更"
-        )
-    )
-
-    response = asyncio.run(
-        optimize_job(
-            "job_embedded",
-            OptimizeJobRequest(),
-            service,
-            "job-opt-negative",
-        )
-    )
-
-    assert isinstance(response, JSONResponse)
-    assert response.status_code == 400
-    assert json.loads(response.body)["error"]["code"] == "JOB_OPTIMIZATION_INVALID"
 
 
 def test_optimize_request_rejects_manual_direction_and_topic_selection() -> None:
