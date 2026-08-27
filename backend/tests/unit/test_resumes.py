@@ -51,11 +51,14 @@ from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
 from artifex.models import Base
 from artifex.models.resume import (
+    RESUME_PARSE_PROCESSING_STAGES,
     Resume,
     ResumeParseRun,
+    ResumeParseStage,
     ResumeParseStatus,
     ResumeRunSkill,
     ResumeSkill,
+    transition_resume_parse_run,
 )
 from artifex.ontology.resume_skill import (
     ResumeSkillCandidate,
@@ -177,6 +180,65 @@ def test_resume_claim_query_recovers_missing_or_expired_lease() -> None:
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "resume_parse_runs.locked_until IS NULL" in sql
     assert "resume_parse_runs.locked_until <=" in sql
+
+
+def test_resume_claim_moves_run_into_a_constraint_valid_processing_state() -> None:
+    run = ResumeParseRun(
+        workspace_id="ws_default",
+        parse_run_id="rprun_001",
+        resume_id="resume_001",
+        run_no=1,
+        status="pending",
+        attempt_count=0,
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+    )
+    resume = Resume(
+        workspace_id="ws_default",
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="b" * 64,
+        object_key="resumes/resume_001/source.txt",
+    )
+    query_result = MagicMock()
+    query_result.first.return_value = (run, resume)
+    session = MagicMock(spec=AsyncSession)
+    session.execute = AsyncMock(return_value=query_result)
+    session.flush = AsyncMock()
+
+    claim = asyncio.run(
+        ResumeRepository(session).claim_next(
+            worker_id="worker_001",
+            lease_seconds=60,
+        )
+    )
+
+    assert claim is not None
+    assert run.status == ResumeParseStatus.RUNNING.value
+    assert run.stage == ResumeParseStage.SOURCE_LOADING.value
+    assert run.progress == Decimal("0.0500")
+    assert run.completed_stages == [ResumeParseStage.QUEUED.value]
+    assert run.state_version == 1
+    session.flush.assert_awaited_once()
+
+
+def test_resume_state_transition_rejects_inconsistent_success() -> None:
+    run = ResumeParseRun()
+
+    with pytest.raises(ValueError, match="must be completed"):
+        transition_resume_parse_run(
+            run,
+            status=ResumeParseStatus.SUCCEEDED,
+            stage=ResumeParseStage.PERSISTING,
+            progress=Decimal("1"),
+        )
 
 
 def test_resume_list_query_filters_active_rows_and_latest_status() -> None:
@@ -626,6 +688,9 @@ def test_resume_worker_preserves_extraction_failure_details() -> None:
         asyncio.run(worker._save_failure(claim, error))
 
     assert run.status == ResumeParseStatus.FAILED.value
+    assert run.stage == ResumeParseStage.FAILED.value
+    assert run.progress == Decimal("0")
+    assert run.state_version == 1
     assert run.error_code == "RESUME_PARSE_FAILED"
     assert run.error_message == (
         "简历解析失败：ResumeExtractionError: LLM 简历抽取超时：完整调用超过 556 秒"
@@ -738,6 +803,11 @@ def test_resume_worker_auto_creates_out_of_catalog_skill() -> None:
         saved = asyncio.run(worker._save_success(claim, cleaning, outcome))
 
     assert saved is True
+    assert run.status == ResumeParseStatus.SUCCEEDED.value
+    assert run.stage == ResumeParseStage.COMPLETED.value
+    assert run.progress == Decimal("1")
+    assert run.completed_stages == list(RESUME_PARSE_PROCESSING_STAGES)
+    assert run.state_version == 1
     repository.get_or_create_auto_skills.assert_awaited_once()
     proposals = repository.get_or_create_auto_skills.await_args.args[0]
     assert len(proposals) == 1
@@ -1101,6 +1171,10 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
     assert resume.object_key == "resumes/resume_test/source.txt"
     assert run.resume_id == resume.resume_id
     assert run.status == "pending"
+    assert run.stage == ResumeParseStage.QUEUED.value
+    assert run.progress == Decimal("0")
+    assert run.completed_stages == []
+    assert run.state_version == 0
     assert run.skill_review_mode == "auto"
     extractor = service._extractor
     assert run.extraction_fingerprint == build_resume_extraction_fingerprint(
@@ -1552,6 +1626,10 @@ def test_resume_unarchive_requeues_cancelled_parse_run() -> None:
 
     assert result.status == "active"
     assert run.status == "pending"
+    assert run.stage == ResumeParseStage.QUEUED.value
+    assert run.progress == Decimal("0")
+    assert run.completed_stages == []
+    assert run.state_version == 1
     assert run.attempt_count == 2
     assert run.cleaning_result is None
     assert run.cleaned_content_hash is None
@@ -1609,6 +1687,9 @@ def test_resume_archive_completes_cancelled_parse_run(parse_status: str) -> None
 
     assert result.status == "archived"
     assert run.status == "cancelled"
+    assert run.stage == ResumeParseStage.CANCELLED.value
+    assert run.progress == Decimal("0")
+    assert run.state_version == 1
     assert run.finished_at is not None
     assert run.locked_by is None
     assert run.locked_until is None

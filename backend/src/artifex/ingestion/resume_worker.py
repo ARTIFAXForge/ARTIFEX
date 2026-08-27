@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
 import os
@@ -27,8 +26,11 @@ from artifex.extraction.resume import (
 )
 from artifex.llm import LLMCapacityLimiter
 from artifex.models.resume import (
+    RESUME_PARSE_PROCESSING_STAGES,
+    ResumeParseStage,
     ResumeParseStatus,
     ResumeRunSkill,
+    transition_resume_parse_run,
 )
 from artifex.models.matching_evidence import (
     CandidateCapabilityClaim,
@@ -358,8 +360,13 @@ class ResumeWorker:
                 run.input_tokens = outcome.input_tokens
                 run.output_tokens = outcome.output_tokens
                 run.latency_ms = outcome.latency_ms
-                run.status = ResumeParseStatus.SUCCEEDED.value
-                run.finished_at = datetime.now(UTC)
+                run.finished_at = transition_resume_parse_run(
+                    run,
+                    status=ResumeParseStatus.SUCCEEDED,
+                    stage=ResumeParseStage.COMPLETED,
+                    progress=Decimal("1"),
+                    completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+                )
                 run.locked_by = None
                 run.locked_until = None
                 run.error_code = None
@@ -431,10 +438,14 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return
-                run.status = ResumeParseStatus.FAILED.value
+                run.finished_at = transition_resume_parse_run(
+                    run,
+                    status=ResumeParseStatus.FAILED,
+                    stage=ResumeParseStage.FAILED,
+                    progress=run.progress or Decimal("0"),
+                )
                 run.error_code = "RESUME_PARSE_FAILED"
                 run.error_message = f"简历解析失败：{type(error).__name__}: {error}"
-                run.finished_at = datetime.now(UTC)
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()
@@ -447,7 +458,13 @@ class ResumeWorker:
                 run = await repository.lock_claim(claim.parse_run_id)
                 if not _owns_claim(run, self._worker_id, claim.attempt_count):
                     return
-                run.status = ResumeParseStatus.PENDING.value
+                transition_resume_parse_run(
+                    run,
+                    status=ResumeParseStatus.PENDING,
+                    stage=ResumeParseStage.QUEUED,
+                    progress=Decimal("0"),
+                    completed_stages=[],
+                )
                 run.locked_by = None
                 run.locked_until = None
                 await repository.flush()

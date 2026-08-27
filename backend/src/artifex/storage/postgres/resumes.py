@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import TypeGuard
 
 from sqlalchemy import and_, delete, func, or_, select
@@ -13,11 +14,13 @@ from artifex.models.resume import (
     Resume,
     ResumeJobSkillMapping,
     ResumeParseRun,
+    ResumeParseStage,
     ResumeParseStatus,
     ResumeRunSkill,
     ResumeSkill,
     ResumeSkillAlias,
     ResumeSkillRelation,
+    transition_resume_parse_run,
 )
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.enums import ReviewStatus
@@ -449,7 +452,14 @@ class ResumeRepository:
         if row is None:
             return None
         run, resume = row
-        run.status = ResumeParseStatus.RUNNING.value
+        transition_resume_parse_run(
+            run,
+            status=ResumeParseStatus.RUNNING,
+            stage=ResumeParseStage.SOURCE_LOADING,
+            progress=Decimal("0.0500"),
+            completed_stages=[ResumeParseStage.QUEUED.value],
+            changed_at=now,
+        )
         run.attempt_count += 1
         run.locked_by = worker_id
         run.locked_until = now + timedelta(seconds=lease_seconds)

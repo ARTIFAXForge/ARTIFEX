@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath
@@ -24,7 +25,9 @@ from artifex.extraction.resume import (
 from artifex.models.resume import (
     Resume,
     ResumeParseRun,
+    ResumeParseStage,
     ResumeParseStatus,
+    transition_resume_parse_run,
 )
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres.post_commit import add_post_commit_callback
@@ -200,6 +203,11 @@ class ResumeService:
                     run_no=1,
                     status=ResumeParseStatus.PENDING.value,
                     attempt_count=0,
+                    stage=ResumeParseStage.QUEUED.value,
+                    progress=Decimal("0"),
+                    completed_stages=[],
+                    stage_updated_at=datetime.now(UTC),
+                    state_version=0,
                     # Kept only as a compatibility marker; it no longer
                     # controls parsing or exposes an API option.
                     skill_review_mode="auto",
@@ -274,7 +282,13 @@ class ResumeService:
             ResumeParseStatus.PENDING.value,
             ResumeParseStatus.RUNNING.value,
         }:
-            run.status = ResumeParseStatus.CANCELLED.value
+            transition_resume_parse_run(
+                run,
+                status=ResumeParseStatus.CANCELLED,
+                stage=ResumeParseStage.CANCELLED,
+                progress=run.progress or Decimal("0"),
+                changed_at=archived_at,
+            )
             run.finished_at = archived_at
             run.locked_by = None
             run.locked_until = None
@@ -294,7 +308,13 @@ class ResumeService:
         )
         if run is not None and run.status == ResumeParseStatus.CANCELLED.value:
             await self._repository.delete_run_skills(run.parse_run_id)
-            run.status = ResumeParseStatus.PENDING.value
+            transition_resume_parse_run(
+                run,
+                status=ResumeParseStatus.PENDING,
+                stage=ResumeParseStage.QUEUED,
+                progress=Decimal("0"),
+                completed_stages=[],
+            )
             run.cleaning_result = None
             run.cleaned_content_hash = None
             run.parsed_result = None
