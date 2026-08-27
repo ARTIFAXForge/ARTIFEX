@@ -18,6 +18,7 @@ from artifex.ontology.skill_resolution_runner import (
 )
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolver import JointOpenWorldSkillResolver
+from artifex.ontology.skill_semantic_candidates import SkillSemanticCandidateProvider
 from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.outbox import OutboxRepository
@@ -66,6 +67,7 @@ class SkillResolutionWorker:
         settings: Settings,
         run_lock: SkillResolutionRunLock,
         reviewer: SkillAbstainReviewer | None = None,
+        semantic_candidate_provider: SkillSemanticCandidateProvider | None = None,
         *,
         resolver: JointOpenWorldSkillResolver | None = None,
         outbox_repository_factory: OutboxRepositoryFactory = OutboxRepository,
@@ -76,6 +78,12 @@ class SkillResolutionWorker:
         self._session_factory = session_factory
         self._global_run_lock = run_lock
         self._reviewer = reviewer
+        self._semantic_candidate_provider = semantic_candidate_provider
+        self._semantic_mode = (
+            getattr(settings, "skill_resolution_semantic_mode", "off")
+            if getattr(settings, "embedding_enabled", False)
+            else "off"
+        )
         self._resolver = resolver or JointOpenWorldSkillResolver()
         self._poll_interval = settings.skill_resolution_poll_interval_seconds
         self._event_batch_size = settings.skill_resolution_event_batch_size
@@ -149,6 +157,8 @@ class SkillResolutionWorker:
                     reviewer=self._reviewer,
                     run_lease=lease,
                     task_ids=batch.task_ids,
+                    semantic_candidate_provider=self._semantic_candidate_provider,
+                    semantic_mode=self._semantic_mode,
                 )
             except asyncio.CancelledError:
                 raise

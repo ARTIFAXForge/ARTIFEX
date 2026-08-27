@@ -39,6 +39,13 @@ from artifex.llm.embeddings import EmbeddingProvider
 from artifex.storage.postgres.database import AsyncSessionFactory
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
 from artifex.storage.postgres.ecosystem_trends import source_cache_key
+from artifex.storage.qdrant.catalog import (
+    GLOBAL_CATALOG_SCOPE,
+    CatalogCorpus,
+    CatalogDocument,
+    CatalogSemanticIndex,
+    CatalogSemanticUnavailable,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +128,7 @@ async def run_ecosystem_scan(
     scan_run_id: str | None = None,
     embedding_provider: EmbeddingProvider | None = None,
     topic_modeler: EcosystemTopicModeler | None = None,
+    semantic_index: CatalogSemanticIndex | None = None,
 ) -> EcosystemScanReport:
     observed_at = now or datetime.now(UTC)
     if observed_at.tzinfo is None:
@@ -169,23 +177,38 @@ async def run_ecosystem_scan(
     vectors = None
     embedding_model = LOCAL_EMBEDDING_MODEL
     if discovery_evidence and embedding_provider is not None:
+        documents = tuple(
+            _ecosystem_catalog_document(item) for item in discovery_evidence
+        )
         vectors = {}
         embedding_model = str(
             getattr(embedding_provider, "model", "configured-embedding-provider")
         )
-        for index in range(0, len(discovery_evidence), 64):
-            batch = discovery_evidence[index : index + 64]
+        if semantic_index is not None:
+            try:
+                vectors.update(await semantic_index.get_vectors(documents))
+            except CatalogSemanticUnavailable as error:
+                logger.warning(
+                    "Ecosystem vector cache unavailable; recomputing current batch: {}",
+                    type(error).__name__,
+                )
+        missing = tuple(
+            (item, document)
+            for item, document in zip(
+                discovery_evidence,
+                documents,
+                strict=True,
+            )
+            if item.evidence_id not in vectors
+        )
+        projected_documents: list[CatalogDocument] = []
+        projected_vectors: list[list[float]] = []
+        for index in range(0, len(missing), 64):
+            batch = missing[index : index + 64]
             projected = await embedding_provider.embed(
                 [
-                    " ".join(
-                        (
-                            item.title,
-                            item.raw_text[:800],
-                            item.canonical_entity or "",
-                            " ".join(item.tags),
-                        )
-                    )
-                    for item in batch
+                    document.text
+                    for _item, document in batch
                 ]
             )
             if len(projected) != len(batch):
@@ -195,9 +218,26 @@ async def run_ecosystem_scan(
             vectors.update(
                 {
                     item.evidence_id: vector
-                    for item, vector in zip(batch, projected, strict=True)
+                    for (item, _document), vector in zip(
+                        batch,
+                        projected,
+                        strict=True,
+                    )
                 }
             )
+            projected_documents.extend(document for _item, document in batch)
+            projected_vectors.extend(projected)
+        if semantic_index is not None and projected_documents:
+            try:
+                await semantic_index.upsert_vectors(
+                    projected_documents,
+                    projected_vectors,
+                )
+            except CatalogSemanticUnavailable as error:
+                logger.warning(
+                    "Ecosystem vector cache update failed; scan remains authoritative: {}",
+                    type(error).__name__,
+                )
     embedding_ms = round((perf_counter() - embedding_started) * 1000)
     discovery_started = perf_counter()
     discovery = discover_topics(
@@ -330,6 +370,31 @@ async def run_ecosystem_scan(
         source_results=results,
         signals=signals,
         topic_modeling_error=topic_modeling_error,
+    )
+
+
+def _ecosystem_catalog_document(item) -> CatalogDocument:
+    text = " ".join(
+        (
+            item.title,
+            item.raw_text[:800],
+            item.canonical_entity or "",
+            " ".join(item.tags),
+        )
+    ).strip()
+    return CatalogDocument(
+        corpus=CatalogCorpus.ECOSYSTEM,
+        workspace_id=GLOBAL_CATALOG_SCOPE,
+        document_id=item.evidence_id,
+        version_id=None,
+        text=text,
+        content_hash=item.content_digest,
+        metadata={
+            "source_type": item.source_type.value,
+            "published_at": item.published_at.isoformat()
+            if item.published_at is not None
+            else None,
+        },
     )
 
 

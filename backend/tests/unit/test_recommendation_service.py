@@ -10,6 +10,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+import artifex.recommendation.service as recommendation_module
 from artifex.api.routers.recommendations import (
     create_learning_path,
     create_recommendation,
@@ -20,12 +21,18 @@ from artifex.api.schemas.matching import (
 )
 from artifex.identity.permissions import WorkspaceRole
 from artifex.identity.types import WorkspaceContext
+from artifex.matching.limits import MAX_MATCH_IDENTIFIER_CHARS
 from artifex.matching.service import MatchDetailResult, MatchingService
 from artifex.models.matching import (
     LearningPathProgressEvent,
     LearningPathStep,
     MatchResult,
     MatchStatus,
+)
+from artifex.rag.unified_retrieval import RetrievalResult, RetrieverType
+from artifex.recommendation.limits import (
+    MAX_PROGRESS_EVIDENCE_REFERENCES,
+    MAX_RECOMMENDATION_ITEMS,
 )
 from artifex.recommendation.service import (
     AssessmentMatchInvalidError,
@@ -577,3 +584,55 @@ def test_learning_progress_model_has_workspace_constrained_foreign_keys() -> Non
     }
     assert "fk_learning_path_progress_events_workspace_path" in foreign_key_names
     assert "fk_learning_path_progress_events_workspace_match" in foreign_key_names
+
+
+def test_recommendation_grounding_combines_evidence_and_controlled_graph_path() -> None:
+    evidence = RetrievalResult(
+        result_id="kev_1",
+        retriever_type=RetrieverType.EVIDENCE,
+        title="岗位能力证据",
+        content="向量检索岗位需要召回评测能力",
+        rank=1,
+        workspace_id="ws_a",
+        version_id="kver_1",
+        provenance={"source_url": "https://example.test/evidence"},
+    )
+    graph = RetrievalResult(
+        result_id="graph:ws_a:path",
+        retriever_type=RetrieverType.GRAPH,
+        title="受控技能路径",
+        content="向量检索 -> RAG 评测",
+        rank=1,
+        workspace_id="ws_a",
+        version_id=None,
+        provenance={"evidence_ids": ("kev_1", "kev_2")},
+        metadata={"max_hops": 2, "graph_validation": "postgres_validated"},
+    )
+    orchestrator = MagicMock()
+    orchestrator.retrieve = AsyncMock(
+        return_value=MagicMock(
+            evidence_results=(evidence,),
+            graph_results=(graph,),
+        )
+    )
+    service = RecommendationService(
+        MagicMock(),
+        MagicMock(spec=MatchingService),
+        retrieval_orchestrator=orchestrator,
+        rag_enabled=True,
+        rag_top_k=5,
+    )
+
+    grounding = asyncio.run(
+        service._retrieve_market_grounding(  # noqa: SLF001
+            make_match_result(),
+            workspace_id="ws_a",
+        )
+    )
+
+    request = orchestrator.retrieve.await_args.args[0]
+    assert "证据" in request.query
+    assert "相关技能路径" in request.query
+    assert [item["retriever"] for item in grounding] == ["evidence", "graph"]
+    assert grounding[1]["evidence_ids"] == ("kev_1", "kev_2")
+    assert recommendation_module._grounding_ids(grounding) == ["kev_1", "kev_2"]

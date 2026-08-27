@@ -483,6 +483,21 @@ def test_settings_reject_graph_sync_renewal_not_shorter_than_lease() -> None:
         )
 
 
+def test_settings_reject_evidence_projection_renewal_not_shorter_than_lease() -> None:
+    with pytest.raises(ValidationError, match="evidence_projection_lease"):
+        Settings(
+            _env_file=None,
+            neo4j_user="neo4j",
+            neo4j_password="neo4j-secret",
+            neo4j_db="neo4j",
+            postgres_user="artifex",
+            postgres_password="postgres-secret",
+            postgres_db="artifex",
+            evidence_projection_lease_seconds=30,
+            evidence_projection_lease_renew_interval_seconds=30,
+        )
+
+
 def test_settings_reject_database_concurrency_above_pool_capacity() -> None:
     with pytest.raises(ValidationError, match="连接池总容量"):
         Settings(
@@ -998,7 +1013,7 @@ def test_ocr_environment_example_documents_all_settings() -> None:
     assert "ARTIFEX_OCR_DOCUMENT_TIMEOUT_SECONDS=" in example
 
 
-def test_ocr_lock_uses_onnx_runtime_without_docling_or_pytorch() -> None:
+def test_ocr_lock_keeps_onnx_runtime_dependencies() -> None:
     backend_root = Path(__file__).resolve().parents[2]
     lock = tomllib.loads((backend_root / "uv.lock").read_text(encoding="utf-8"))
     package_names = {package["name"] for package in lock["package"]}
@@ -1009,16 +1024,10 @@ def test_ocr_lock_uses_onnx_runtime_without_docling_or_pytorch() -> None:
     assert {"onnxruntime", "pypdfium2", "rapidocr"} <= package_names
     assert onnxruntime["version"] == "1.27.0"
     assert any("cp314" in wheel["url"] for wheel in onnxruntime["wheels"])
-    assert {
-        "accelerate",
-        "docling",
-        "docling-core",
-        "docling-ibm-models",
-        "torch",
-        "torchvision",
-        "transformers",
-        "triton",
-    }.isdisjoint(package_names)
+    # Phase 5's optional BGE reranker brings its own torch/transformers
+    # runtime.  OCR remains on ONNX Runtime; the old global torch exclusion
+    # is no longer valid once the reranker dependency is part of the backend.
+    assert "docling" not in package_names
 
 
 def _settings_for_auth(**overrides: object) -> Settings:
@@ -1033,3 +1042,58 @@ def _settings_for_auth(**overrides: object) -> Settings:
     }
     values.update(overrides)
     return Settings(**values)
+
+
+def test_settings_support_local_embedding_backend() -> None:
+    settings = _settings_for_auth(
+        embedding_backend="local",
+        embedding_model="BAAI/bge-m3",
+        embedding_dimension=1024,
+        embedding_local_device="mps",
+        embedding_local_batch_size=16,
+        embedding_local_files_only=False,
+        embedding_local_model_path="/models/bge-m3",
+        evidence_qdrant_collection_name="artifex_evidence_local",
+        evidence_sparse_rrf_weight=3,
+        evidence_dense_rrf_weight=1,
+        evidence_sparse_anchor_k=5,
+    )
+
+    assert settings.embedding_backend == "local"
+    assert settings.embedding_model == "BAAI/bge-m3"
+    assert settings.embedding_local_device == "mps"
+    assert settings.embedding_local_batch_size == 16
+    assert settings.embedding_local_files_only is False
+    assert settings.embedding_local_model_path == "/models/bge-m3"
+    assert settings.evidence_qdrant_collection_name == "artifex_evidence_local"
+    assert settings.evidence_sparse_rrf_weight == 3
+    assert settings.evidence_dense_rrf_weight == 1
+    assert settings.evidence_sparse_anchor_k == 5
+
+    with pytest.raises(ValidationError):
+        _settings_for_auth(embedding_backend="unsupported")
+    with pytest.raises(ValidationError):
+        _settings_for_auth(evidence_qdrant_collection_name="invalid/name")
+
+
+def test_retrieval_corpora_require_distinct_qdrant_collections() -> None:
+    settings = _settings_for_auth()
+
+    assert len(
+        {
+            settings.evidence_qdrant_collection_name,
+            settings.job_qdrant_collection_name,
+            settings.skill_qdrant_collection_name,
+            settings.ecosystem_qdrant_collection_name,
+        }
+    ) == 4
+    assert settings.job_semantic_search_mode == "active"
+    assert settings.skill_resolution_semantic_mode == "shadow"
+    assert settings.matching_semantic_retrieval_mode == "shadow"
+    assert settings.emerging_role_semantic_mode == "shadow"
+
+    with pytest.raises(ValidationError, match="collections must be distinct"):
+        _settings_for_auth(
+            job_qdrant_collection_name="shared_catalog",
+            skill_qdrant_collection_name="shared_catalog",
+        )

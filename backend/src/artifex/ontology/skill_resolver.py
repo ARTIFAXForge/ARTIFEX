@@ -541,6 +541,7 @@ class JointOpenWorldSkillResolver:
         profiles: Sequence[SkillProfile],
         *,
         focus_skill_ids: AbstractSet[str] | None = None,
+        semantic_candidate_pairs: Sequence[tuple[str, str]] = (),
     ) -> SkillResolutionPlan:
         profile_by_id = _validated_profiles(profiles)
         normalized_focus = _validated_focus_skill_ids(
@@ -551,6 +552,7 @@ class JointOpenWorldSkillResolver:
             profile_by_id,
             self._policy,
             focus_skill_ids=normalized_focus,
+            semantic_candidate_pairs=semantic_candidate_pairs,
         )
         overflow_skill_ids = _overlarge_alias_nodes(
             candidates,
@@ -1233,6 +1235,7 @@ def _generate_candidates(
     policy: ResolutionPolicy,
     *,
     focus_skill_ids: AbstractSet[str] | None = None,
+    semantic_candidate_pairs: Sequence[tuple[str, str]] = (),
 ) -> tuple[_Candidate, ...]:
     ids = sorted(profiles)
     if len(ids) < 2:
@@ -1241,7 +1244,9 @@ def _generate_candidates(
     candidate_by_pair: dict[tuple[str, str], _Candidate] = {}
     considered_pairs: set[tuple[str, str]] = set()
 
-    def consider(left: str, right: str) -> None:
+    def consider(left: str, right: str, *, semantic: bool = False) -> None:
+        if left not in profiles or right not in profiles or left == right:
+            return
         if (
             focus_skill_ids is not None
             and left not in focus_skill_ids
@@ -1270,6 +1275,8 @@ def _generate_candidates(
         ):
             rules.add("curated_semantic_alias")
         lexical = _profile_lexical_score(left_profile, right_profile)
+        if semantic:
+            rules.add("semantic_recall")
         if rules or lexical >= policy.lexical_candidate_threshold:
             candidate_by_pair[pair] = _Candidate(
                 left_skill_id=pair_left,
@@ -1277,6 +1284,9 @@ def _generate_candidates(
                 cheap_score=lexical,
                 rules=tuple(sorted(rules)),
             )
+
+    for left, right in semantic_candidate_pairs:
+        consider(left, right, semantic=True)
 
     canonical_by_alias = {
         profile.normalized_name: skill_id

@@ -17,6 +17,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from difflib import SequenceMatcher
 from itertools import combinations
+from typing import AbstractSet
 
 from artifex.discovery.schema import JobListing
 
@@ -75,6 +76,7 @@ def cluster_listings(
     *,
     min_pair_similarity: float,
     title_ratio: float,
+    semantic_candidate_pairs: AbstractSet[tuple[str, str]] | None = None,
 ) -> tuple[tuple[JobListing, ...], ...]:
     """完全连接贪心聚类：把全部岗位聚成"两两相似度都达阈值"的主题。
 
@@ -94,7 +96,7 @@ def cluster_listings(
 
     sim: dict[tuple[int, int], float] = {}
     edges: list[tuple[float, int, int]] = []
-    for i, j in _candidate_pairs(items):
+    for i, j in _candidate_pairs(items, semantic_candidate_pairs):
         value = cluster_similarity(items[i], items[j], title_ratio=title_ratio)
         sim[(i, j)] = value
         if value >= min_pair_similarity:
@@ -134,7 +136,10 @@ def cluster_listings(
     )
 
 
-def _candidate_pairs(items: list[JobListing]) -> tuple[tuple[int, int], ...]:
+def _candidate_pairs(
+    items: list[JobListing],
+    semantic_candidate_pairs: AbstractSet[tuple[str, str]] | None = None,
+) -> tuple[tuple[int, int], ...]:
     """Return exact pairs for small corpora and bounded skill-blocked pairs at scale."""
 
     if len(items) <= _EXACT_PAIR_LIMIT:
@@ -147,6 +152,13 @@ def _candidate_pairs(items: list[JobListing]) -> tuple[tuple[int, int], ...]:
             buckets[skill_id].append(index)
 
     pairs: set[tuple[int, int]] = set()
+    index_by_job_id = {item.job_id: index for index, item in enumerate(items)}
+    for left_job_id, right_job_id in semantic_candidate_pairs or ():
+        left_index = index_by_job_id.get(left_job_id)
+        right_index = index_by_job_id.get(right_job_id)
+        if left_index is None or right_index is None or left_index == right_index:
+            continue
+        pairs.add(tuple(sorted((left_index, right_index))))
     pool_limit = _MAX_PAIR_CANDIDATES * _PAIR_POOL_MULTIPLIER
     for left_index, skill_ids in enumerate(skill_sets):
         pool: set[int] = set()

@@ -15,7 +15,7 @@ from artifex.evolution.ecosystem_sources import (
 )
 from artifex.evolution.ecosystem_topic_modeler import EcosystemTopicModeler
 from artifex.ioc.container import create_container
-from artifex.llm.embeddings import OpenAIEmbeddingProvider
+from artifex.llm import EmbeddingProvider
 from artifex.storage.postgres.database import (
     create_postgres_engine,
     create_postgres_session_factory,
@@ -48,7 +48,7 @@ async def _run(
     container = create_container()
     try:
         embedding_provider = (
-            await container.get(OpenAIEmbeddingProvider)
+            await container.get(EmbeddingProvider)
             if settings.embedding_enabled
             else None
         )

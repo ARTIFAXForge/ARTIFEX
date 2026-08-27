@@ -1,0 +1,8 @@
+{"query_id":"R001","query":"有多少岗位要求 Python？","expected_routes":["sql"]}
+{"query_id":"R002","query":"有哪些证据证明 AI Agent Engineer 需要 RAG？","expected_routes":["evidence"]}
+{"query_id":"R003","query":"RAG 和 Vector Database 有什么关系？","expected_routes":["graph"]}
+{"query_id":"R004","query":"为什么 AI Agent Engineer 需要 RAG？","expected_routes":["evidence","graph"]}
+{"query_id":"R005","query":"最近新增的岗位状态是什么？","expected_routes":["sql"]}
+{"query_id":"R006","query":"请给出这个结论的来源和上下游关系","expected_routes":["evidence","graph"]}
+{"query_id":"R007","query":"Python 技能有哪些相关技能？","expected_routes":["graph"]}
+{"query_id":"R008","query":"岗位数量、证据和技能关系分别是什么？","expected_routes":["sql","evidence","graph"]}

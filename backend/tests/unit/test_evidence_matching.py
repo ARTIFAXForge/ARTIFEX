@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+import artifex.matching.evidence_engine as evidence_engine_module
 from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings
 from artifex.extraction.candidate_evidence import (
@@ -744,3 +745,88 @@ def test_project_and_scenario_scores_are_separate_observed_dimensions() -> None:
         if item["category"] == "scenario"
     )
     assert scenario["verdict"] == "no_evidence"
+
+
+class _SemanticEmbeddingProvider:
+    def __init__(self, *, failure: bool = False) -> None:
+        self.failure = failure
+        self.query_calls = 0
+        self.document_calls = 0
+
+    async def embed_queries(self, texts):
+        self.query_calls += 1
+        if self.failure:
+            raise RuntimeError("local embedding unavailable")
+        return [[1.0, 0.0] for _ in texts]
+
+    async def embed_documents(self, texts):
+        self.document_calls += 1
+        return [[1.0, 0.0] for _ in texts]
+
+    async def close(self) -> None:
+        return None
+
+
+def test_matching_semantic_retrieval_is_private_recall_only() -> None:
+    provider = _SemanticEmbeddingProvider()
+    settings = SimpleNamespace(
+        matching_semantic_retrieval_mode="active",
+        matching_semantic_min_score=0.45,
+    )
+    candidate = _candidate(
+        "使用 Faiss 搭建搜索服务并交付性能报告",
+        skill_names=("Faiss",),
+    )
+
+    report = _evaluate(
+        job=_job(
+            definition="建设向量检索平台",
+            responsibilities=(),
+            skill_name="语义召回",
+        ),
+        candidate=candidate,
+        source_text="使用 Faiss 搭建搜索服务并交付性能报告",
+        engine=EvidenceMatchingEngine(None, settings, provider),  # type: ignore[arg-type]
+    )
+
+    assert provider.query_calls == 1
+    assert provider.document_calls == 1
+    assert report.retrieval_metadata == {
+        "candidate_evidence_scope": "private_in_memory",
+        "semantic_mode": "active",
+        "semantic_available": True,
+        "semantic_error": None,
+        "semantic_authority": "candidate_recall_only",
+    }
+    skill_requirement = next(
+        item
+        for item in report.job_profile.requirements
+        if item.category is RequirementCategory.SKILL
+    )
+    episode_id = candidate.episodes[0].episode_id
+    payload, _allowed = evidence_engine_module._retrieve_requirement_evidence(
+        skill_requirement,
+        candidate,
+        {_SEGMENT: "使用 Faiss 搭建搜索服务并交付性能报告"},
+        semantic_scores={episode_id: 1.0},
+    )
+    assert [item["episode_id"] for item in payload["episodes"]] == [episode_id]
+
+
+def test_matching_semantic_failure_falls_back_to_lexical_evidence() -> None:
+    provider = _SemanticEmbeddingProvider(failure=True)
+    settings = SimpleNamespace(
+        matching_semantic_retrieval_mode="active",
+        matching_semantic_min_score=0.45,
+    )
+
+    report = _evaluate(
+        job=_job(),
+        candidate=_candidate("维护 PostgreSQL 数据库"),
+        source_text="维护 PostgreSQL 数据库",
+        engine=EvidenceMatchingEngine(None, settings, provider),  # type: ignore[arg-type]
+    )
+
+    assert report.retrieval_metadata["semantic_available"] is False
+    assert report.retrieval_metadata["semantic_error"] == "RuntimeError"
+    assert "候选证据语义召回不可用，已降级为词法召回" in report.warnings

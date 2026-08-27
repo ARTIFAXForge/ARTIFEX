@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -237,6 +237,7 @@ def _planning_context(
     match: MatchDetailResult,
     *,
     max_items: int,
+    market_grounding: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     profile = _job_profile(match)
     requirements = _job_requirements(match)
@@ -331,6 +332,26 @@ def _planning_context(
             "deliverable",
             "success_criteria",
             "evidence_to_collect",
+        ],
+        "market_knowledge": [
+            {
+                "hit_id": str(item.get("hit_id", ""))[:200],
+                "title": str(item.get("title", ""))[:240],
+                "content": str(item.get("content", ""))[:700],
+                "source_url": (
+                    str(item.get("source_url"))[:1000]
+                    if item.get("source_url")
+                    else None
+                ),
+                "retriever": str(item.get("retriever", "evidence"))[:32],
+                "evidence_ids": [
+                    str(value)[:200]
+                    for value in item.get("evidence_ids", ())
+                    if isinstance(value, str)
+                ][:20],
+            }
+            for item in market_grounding[:8]
+            if item.get("hit_id") and item.get("content")
         ],
     }
 
@@ -598,7 +619,11 @@ class CareerGrowthPlanningEngine:
             self._timeout_seconds = profile.timeout_seconds * max(self._retries + 1, 1)
 
     async def create_development_plan(
-        self, match: MatchDetailResult, *, max_items: int
+        self,
+        match: MatchDetailResult,
+        *,
+        max_items: int,
+        market_grounding: Sequence[Mapping[str, Any]] = (),
     ) -> GeneratedRecommendation:
         fallback = _fallback_recommendation(match, max_items)
         if self._runtime is None or not match.evidence_report:
@@ -606,7 +631,11 @@ class CareerGrowthPlanningEngine:
                 draft=fallback, generator="evidence_fallback"
             )
 
-        payload, validation = _planning_context(match, max_items=max_items)
+        payload, validation = _planning_context(
+            match,
+            max_items=max_items,
+            market_grounding=market_grounding,
+        )
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 result = await self._runtime.run(

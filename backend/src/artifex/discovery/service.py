@@ -13,6 +13,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from loguru import logger
 
 from artifex.discovery.pipeline import (
     DEFAULT_MIN_CLUSTER_MEMBERS,
@@ -28,6 +29,12 @@ from artifex.discovery.service_types import (
 )
 from artifex.models.emerging_role import EmergingRoleStatus
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
+from artifex.core.settings import Settings
+from artifex.storage.qdrant.catalog import (
+    CatalogCorpus,
+    CatalogSemanticIndex,
+    CatalogSemanticUnavailable,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,9 +168,20 @@ class EmergingRoleService:
         self,
         repository,
         session: AsyncSession,
+        settings: Settings | None = None,
+        semantic_index: CatalogSemanticIndex | None = None,
     ) -> None:
         self._repository = repository
         self._session = session
+        self._semantic_index = semantic_index
+        self._semantic_mode = (
+            settings.emerging_role_semantic_mode
+            if settings is not None and settings.embedding_enabled
+            else "off"
+        )
+        self._semantic_top_k = (
+            settings.emerging_role_semantic_top_k if settings is not None else 20
+        )
 
     async def analyze(
         self,
@@ -178,6 +196,29 @@ class EmergingRoleService:
         # Repository 返回的均为不可变 DTO；在 O(n^2) 计算前结束只读事务，
         # 避免 CPU 阶段长期占用 PostgreSQL 连接和 MVCC 快照。
         await self._session.rollback()
+        semantic_pairs: frozenset[tuple[str, str]] | None = None
+        if self._semantic_index is not None and self._semantic_mode != "off":
+            try:
+                recalled = await self._semantic_index.neighbor_pairs(
+                    corpus=CatalogCorpus.JOB,
+                    workspace_id=workspace_id,
+                    document_ids=tuple(item.job_id for item in listings),
+                    top_k=self._semantic_top_k,
+                )
+            except CatalogSemanticUnavailable as error:
+                logger.warning(
+                    "Emerging-role semantic recall unavailable; using skill blocking: {}",
+                    type(error).__name__,
+                )
+            else:
+                logger.info(
+                    "Emerging-role semantic recall: mode={} listings={} pairs={}",
+                    self._semantic_mode,
+                    len(listings),
+                    len(recalled),
+                )
+                if self._semantic_mode == "active":
+                    semantic_pairs = frozenset(recalled)
         # 聚类为 O(n^2) CPU 密集计算（含 n^2/2 对的相似度与标题编辑距离），
         # 放线程池执行避免阻塞事件循环（千级 listing 时可达数十秒）
         result = await asyncio.to_thread(
@@ -192,6 +233,7 @@ class EmergingRoleService:
                 else DEFAULT_MIN_CLUSTER_MEMBERS
             ),
             skill_trends=skill_trends,
+            semantic_candidate_pairs=semantic_pairs,
         )
         record = build_run_record(workspace_id, result)
         await self._repository.add_run(record)

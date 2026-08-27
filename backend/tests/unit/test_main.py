@@ -717,10 +717,17 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/data-sources/{source_id}",
         "/api/v1/data-sources/{source_id}/archive",
         "/api/v1/data-sources/{source_id}/discovery-runs",
-        "/api/v1/data-sources/{source_id}/probe",
-        "/api/v1/data-sources/{source_id}/reprofile",
-        "/api/v1/data-sources/{source_id}/unarchive",
-        "/api/v1/discovery-records",
+            "/api/v1/data-sources/{source_id}/probe",
+            "/api/v1/data-sources/{source_id}/reprofile",
+            "/api/v1/data-sources/{source_id}/unarchive",
+            "/api/v1/dev/evidence/{workspace_id}/{evidence_id}",
+            "/api/v1/dev/graphrag/{workspace_id}/entities/{entity_id}",
+            "/api/v1/dev/graphrag/{workspace_id}/entities/{entity_id}/provenance",
+            "/api/v1/dev/graphrag/{workspace_id}/graph",
+            "/api/v1/dev/graphrag/{workspace_id}/query",
+            "/api/v1/dev/graphrag/{workspace_id}/relationships/{relationship_id}",
+            "/api/v1/dev/graphrag/{workspace_id}/relationships/{relationship_id}/provenance",
+            "/api/v1/discovery-records",
         "/api/v1/discovery-runs",
         "/api/v1/discovery-runs/{run_id}",
         "/api/v1/ecosystem-trends/evidence/{evidence_id}",
@@ -731,9 +738,11 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/emerging-jobs/generate",
         "/api/v1/evaluation/datasets",
         "/api/v1/evaluation/runs",
-        "/api/v1/evaluation/runs/{run_id}",
-        "/api/v1/evaluation/runs/{run_id}/failures",
-        "/api/v1/extraction-runs",
+            "/api/v1/evaluation/runs/{run_id}",
+            "/api/v1/evaluation/runs/{run_id}/failures",
+            "/api/v1/evidence/search",
+            "/api/v1/evidence/{evidence_id}",
+            "/api/v1/extraction-runs",
         "/api/v1/fields",
         "/api/v1/fields/{code}",
         "/api/v1/fields/{code}/archive",
@@ -750,9 +759,10 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/imports/{task_id}",
         "/api/v1/imports/{task_id}/items",
         "/api/v1/imports/{task_id}/rerun",
-        "/api/v1/imports/{task_id}/retry-failed",
-        "/api/v1/imports/{task_id}/review",
-        "/api/v1/job-source-bindings/{binding_id}/locators",
+            "/api/v1/imports/{task_id}/retry-failed",
+            "/api/v1/imports/{task_id}/review",
+            "/api/v1/internal/evidence/debug/search",
+            "/api/v1/job-source-bindings/{binding_id}/locators",
         "/api/v1/job-source-bindings/{binding_id}/resolve-locator",
         "/api/v1/jobs",
         "/api/v1/jobs/{job_id}",
@@ -817,6 +827,18 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
     ]["get"]
     assert dependency_operation["security"] == [{"SessionCookie": []}]
     assert response.json()["paths"]["/api/v1/health"]["get"].get("security", []) == []
+    assert "/api/v1/retrieval/query" not in response.json()["paths"]
+
+
+def test_removed_unified_retrieval_endpoint_returns_not_found() -> None:
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/api/v1/retrieval/query",
+        json={"workspace_id": "ws_default", "query": "test"},
+    )
+
+    assert response.status_code == 404
 
 
 def test_agent_workspace_event_websocket_is_registered() -> None:

@@ -9,6 +9,18 @@ from artifex.storage.qdrant.job_content import (
     JobContentEmbeddingIndex,
     calibrate_cosine_similarity,
 )
+from artifex.storage.qdrant.evidence import (
+    COLLECTION_NAME,
+    EMBEDDING_VERSION,
+    DenseEvidenceRetriever,
+    DenseEvidenceRow,
+    DenseEvidenceUnavailable,
+    EvidenceProjectionReport,
+    EvidenceQdrantIndexManager,
+    EvidenceVectorConsistencyReport,
+    EvidenceVectorProjectionBuilder,
+    validate_evidence_vector_index,
+)
 
 __all__ = [
     "QdrantClientManager",
@@ -18,4 +30,14 @@ __all__ = [
     "JobContentEmbeddingIndex",
     "calibrate_cosine_similarity",
     "create_qdrant_client",
+    "COLLECTION_NAME",
+    "EMBEDDING_VERSION",
+    "DenseEvidenceRetriever",
+    "DenseEvidenceRow",
+    "DenseEvidenceUnavailable",
+    "EvidenceProjectionReport",
+    "EvidenceQdrantIndexManager",
+    "EvidenceVectorConsistencyReport",
+    "EvidenceVectorProjectionBuilder",
+    "validate_evidence_vector_index",
 ]

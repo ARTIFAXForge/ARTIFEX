@@ -37,6 +37,7 @@ import { describeMissingPermission, roleHasPermission } from '../features/auth/p
 
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const AuditLogsPage = lazy(() => import('../features/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })))
+const EvidenceDebugPage = lazy(() => import('../features/evidence-debug/EvidenceDebugPage').then((module) => ({ default: module.EvidenceDebugPage })))
 const DataSourcesPage = lazy(() => import('../features/data-sources/DataSourcesPage').then((module) => ({ default: module.DataSourcesPage })))
 const DiscoveryRecordsPage = lazy(() => import('../features/discovery-records/DiscoveryRecordsPage').then((module) => ({ default: module.DiscoveryRecordsPage })))
 const SourceImportsRoute = lazy(() => import('../features/data-sources/SourceImportsRoute').then((module) => ({ default: module.SourceImportsRoute })))
@@ -44,6 +45,7 @@ const EvidenceQualityPage = lazy(() => import('../features/evidence-quality/Evid
 const ExtractionRunsPage = lazy(() => import('../features/extraction-runs/ExtractionRunsPage').then((module) => ({ default: module.ExtractionRunsPage })))
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
 const GraphsPage = lazy(() => import('../features/graphs/GraphsPage').then((module) => ({ default: module.GraphsPage })))
+const GraphRAGVisualizationPage = lazy(() => import('../features/graphrag/GraphRAGVisualizationPage').then((module) => ({ default: module.GraphRAGVisualizationPage })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
@@ -497,6 +499,8 @@ function WorkbenchApp({
             }
           />
         )
+      case 'graphrag':
+        return <GraphRAGVisualizationPage workspaceId={currentWorkspace.workspace_id} />
       case 'workspace-admin':
         return (
           <WorkspaceAdminPage
@@ -513,6 +517,8 @@ function WorkbenchApp({
         )
       case 'audit':
         return <AuditLogsPage />
+      case 'evidence-debug':
+        return <EvidenceDebugPage workspaceId={currentWorkspace.workspace_id} />
     }
   }
 

@@ -8,6 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, cast
 
+from loguru import logger
 from neo4j import AsyncTransaction
 from neo4j.exceptions import DriverError, Neo4jError
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
@@ -43,6 +44,11 @@ from artifex.storage.postgres.jobs import (
     JobSearchCandidateRow,
 )
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.storage.qdrant.catalog import (
+    CatalogCorpus,
+    CatalogSemanticIndex,
+    CatalogSemanticUnavailable,
+)
 
 
 BoundedIdentifier = Annotated[
@@ -250,7 +256,7 @@ class JobSearchItem(StrictContract):
 class SearchJobsToolOutput(StrictContract):
     items: tuple[JobSearchItem, ...] = Field(max_length=20)
     has_more: bool
-    query_backend: Literal["neo4j_postgres", "postgres"]
+    query_backend: Literal["qdrant_postgres", "neo4j_postgres", "postgres"]
     unresolved_skill_ids: tuple[BoundedIdentifier, ...] = Field(max_length=10)
     unresolved_skill_names: tuple[BoundedSkillName, ...] = Field(max_length=10)
     unresolved_field_codes: tuple[BoundedFieldCode, ...] = Field(max_length=10)
@@ -311,9 +317,16 @@ class HybridJobSearchHandler:
         self,
         session_factory: AsyncSessionFactory,
         neo4j_session_factory: Neo4jSessionFactory | None = None,
+        semantic_index: CatalogSemanticIndex | None = None,
+        *,
+        semantic_mode: Literal["off", "shadow", "active"] = "off",
+        semantic_candidate_k: int = 50,
     ) -> None:
         self._session_factory = session_factory
         self._neo4j_session_factory = neo4j_session_factory
+        self._semantic_index = semantic_index
+        self._semantic_mode = semantic_mode
+        self._semantic_candidate_k = semantic_candidate_k
 
     async def invoke(
         self,
@@ -334,8 +347,47 @@ class HybridJobSearchHandler:
         if resolved.unsatisfiable:
             return _empty_output(resolved)
 
+        semantic_candidates: tuple[tuple[str, str], ...] | None = None
+        if (
+            normalized_name is not None
+            and self._semantic_index is not None
+            and self._semantic_mode != "off"
+        ):
+            try:
+                semantic_hits = await self._semantic_index.search(
+                    corpus=CatalogCorpus.JOB,
+                    workspace_id=context.workspace_id,
+                    query=value.name_query or normalized_name,
+                    top_k=self._semantic_candidate_k,
+                )
+                recalled_pairs = tuple(
+                    (hit.document_id, hit.version_id)
+                    for hit in semantic_hits
+                    if hit.version_id is not None
+                )
+                if self._semantic_mode == "shadow":
+                    logger.info(
+                        "Job semantic recall shadow: workspace={} query_length={} candidates={}",
+                        context.workspace_id,
+                        len(value.name_query or ""),
+                        len(recalled_pairs),
+                    )
+                    semantic_candidates = None
+                else:
+                    semantic_candidates = recalled_pairs or None
+            except CatalogSemanticUnavailable as error:
+                logger.warning(
+                    "Job semantic recall unavailable; using graph/PostgreSQL: {}",
+                    type(error).__name__,
+                )
+                semantic_candidates = None
+
         graph_candidates: tuple[GraphJobSearchCandidate, ...] | None = None
-        if graph_complete and self._neo4j_session_factory is not None:
+        if (
+            semantic_candidates is None
+            and graph_complete
+            and self._neo4j_session_factory is not None
+        ):
             try:
                 graph_candidates = await self._search_graph(
                     value,
@@ -369,7 +421,7 @@ class HybridJobSearchHandler:
                 if use_graph:
                     use_graph = await repository.published_graph_is_complete()
 
-                candidate_pairs = (
+                graph_candidate_pairs = (
                     tuple(
                         (candidate.job_id, candidate.job_version_id)
                         for candidate in graph_candidates
@@ -377,22 +429,34 @@ class HybridJobSearchHandler:
                     if use_graph and graph_candidates is not None
                     else None
                 )
+                candidate_pairs = (
+                    semantic_candidates
+                    if semantic_candidates is not None
+                    else graph_candidate_pairs
+                )
+                semantic_selected = semantic_candidates is not None
                 rows = await repository.search_published_candidates(
                     job_ids=value.job_ids,
-                    normalized_name_query=normalized_name,
+                    normalized_name_query=(
+                        None if semantic_selected else normalized_name
+                    ),
                     field_codes=current.field_codes,
                     levels=tuple(level.value for level in value.levels),
                     skill_ids=current.skill_ids,
                     skill_match=value.skill_match.value,
                     skill_requirement=value.skill_requirement.value,
-                    limit=value.limit + 1,
+                    limit=(
+                        max(value.limit + 1, len(candidate_pairs))
+                        if semantic_selected and candidate_pairs is not None
+                        else value.limit + 1
+                    ),
                     candidate_pairs=candidate_pairs,
                 )
-                if candidate_pairs is not None:
+                if graph_candidate_pairs is not None:
                     row_by_pair = {
                         (row.job_id, row.job_version_id): row for row in rows
                     }
-                    if set(row_by_pair) != set(candidate_pairs):
+                    if set(row_by_pair) != set(graph_candidate_pairs):
                         candidate_pairs = None
                         rows = await repository.search_published_candidates(
                             job_ids=value.job_ids,
@@ -405,7 +469,42 @@ class HybridJobSearchHandler:
                             limit=value.limit + 1,
                         )
                     else:
-                        rows = [row_by_pair[pair] for pair in candidate_pairs]
+                        rows = [row_by_pair[pair] for pair in graph_candidate_pairs]
+                elif semantic_selected and semantic_candidates is not None:
+                    row_by_pair = {
+                        (row.job_id, row.job_version_id): row for row in rows
+                    }
+                    semantic_rows = [
+                        row_by_pair[pair]
+                        for pair in semantic_candidates
+                        if pair in row_by_pair
+                    ]
+                    lexical_rows = await repository.search_published_candidates(
+                        job_ids=value.job_ids,
+                        normalized_name_query=normalized_name,
+                        field_codes=current.field_codes,
+                        levels=tuple(level.value for level in value.levels),
+                        skill_ids=current.skill_ids,
+                        skill_match=value.skill_match.value,
+                        skill_requirement=value.skill_requirement.value,
+                        limit=value.limit + 1,
+                    )
+                    if not semantic_rows:
+                        candidate_pairs = None
+                        semantic_selected = False
+                        rows = lexical_rows
+                    else:
+                        seen = {
+                            (row.job_id, row.job_version_id) for row in semantic_rows
+                        }
+                        rows = (
+                            semantic_rows
+                            + [
+                                row
+                                for row in lexical_rows
+                                if (row.job_id, row.job_version_id) not in seen
+                            ]
+                        )[: value.limit + 1]
 
                 has_more = len(rows) > value.limit
                 selected = rows[: value.limit]
@@ -420,7 +519,11 @@ class HybridJobSearchHandler:
                     items=items,
                     has_more=has_more,
                     query_backend=(
-                        "neo4j_postgres" if candidate_pairs is not None else "postgres"
+                        "qdrant_postgres"
+                        if semantic_selected
+                        else "neo4j_postgres"
+                        if candidate_pairs is not None
+                        else "postgres"
                     ),
                     unresolved_skill_ids=current.unresolved_skill_ids,
                     unresolved_skill_names=current.unresolved_skill_names,
@@ -487,12 +590,19 @@ class HybridJobSearchHandler:
 def bind_job_search_tool(
     session_factory: AsyncSessionFactory,
     neo4j_session_factory: Neo4jSessionFactory | None = None,
+    semantic_index: CatalogSemanticIndex | None = None,
+    *,
+    semantic_mode: Literal["off", "shadow", "active"] = "off",
+    semantic_candidate_k: int = 50,
 ) -> RegisteredTool[SearchJobsToolInput, SearchJobsToolOutput]:
     return RegisteredTool(
         spec=JOB_SEARCH_TOOL.spec,
         handler=HybridJobSearchHandler(
             session_factory,
             neo4j_session_factory,
+            semantic_index,
+            semantic_mode=semantic_mode,
+            semantic_candidate_k=semantic_candidate_k,
         ),
         risk_classifier=DeclaredRiskClassifier(),
     )
