@@ -405,6 +405,43 @@ def test_resolver_rejects_unknown_incremental_focus_skill() -> None:
         )
 
 
+def test_semantic_recall_only_expands_candidates_and_cannot_force_exact_merge() -> None:
+    profiles = [
+        make_profile(
+            "Kubernetes集群编排",
+            skill_id="skill_kubernetes",
+            category="infrastructure_network",
+        ),
+        make_profile(
+            "容器平台运维",
+            skill_id="skill_container_ops",
+            category="infrastructure_network",
+        ),
+    ]
+    resolver = JointOpenWorldSkillResolver()
+
+    lexical_plan = resolver.resolve(profiles)
+    semantic_plan = resolver.resolve(
+        profiles,
+        semantic_candidate_pairs=(("skill_kubernetes", "skill_container_ops"),),
+    )
+    decision = decision_for(
+        semantic_plan,
+        "skill_kubernetes",
+        "skill_container_ops",
+    )
+
+    assert decision_for(
+        lexical_plan,
+        "skill_kubernetes",
+        "skill_container_ops",
+    ) is None
+    assert decision is not None
+    assert "semantic_recall" in decision.features.rules
+    assert decision.relation is not SkillRelation.EXACT
+    assert semantic_plan.clusters == ()
+
+
 def test_resolver_keeps_scope_extensions_independent() -> None:
     shared_fields = ("data_engineering",) * 3
     profiles = [

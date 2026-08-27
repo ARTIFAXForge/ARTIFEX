@@ -27,6 +27,7 @@ from artifex.storage.postgres.ecosystem_trends import (
     EcosystemTrendRepository,
 )
 from artifex.websearch import WebSearchService
+from artifex.storage.qdrant.catalog import CatalogSemanticIndex
 
 
 class EcosystemTrendScanWorker:
@@ -40,6 +41,7 @@ class EcosystemTrendScanWorker:
         *,
         embedding_provider: EmbeddingProvider | None = None,
         topic_modeler: EcosystemTopicModeler | None = None,
+        semantic_index: CatalogSemanticIndex | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._web_search = web_search
@@ -53,6 +55,7 @@ class EcosystemTrendScanWorker:
             if getattr(settings, "ecosystem_trend_topic_modeling_enabled", True)
             else None
         )
+        self._semantic_index = semantic_index if self._embedding_provider else None
         self._interval_hours = float(settings.ecosystem_trend_scan_interval_hours)
         self._interval_seconds = self._interval_hours * 3600.0
         self._homebrew_api_base_url = str(
@@ -143,6 +146,7 @@ class EcosystemTrendScanWorker:
                 scan_run_id=scan_run_id,
                 embedding_provider=self._embedding_provider,
                 topic_modeler=self._topic_modeler,
+                semantic_index=self._semantic_index,
             )
             logger.info(
                 "Ecosystem trend scan completed: scan_run_id={}, status={}, "

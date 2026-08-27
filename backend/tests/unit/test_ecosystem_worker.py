@@ -305,3 +305,46 @@ def test_worker_waits_until_next_fixed_hour_bucket() -> None:
     )
 
     assert wait_seconds == 3.5 * 3600
+
+
+def test_worker_passes_rebuildable_semantic_cache_when_local_embeddings_enabled(
+    monkeypatch,
+) -> None:
+    _Repository.claims.clear()
+    _Repository.claimed_ids.clear()
+    _Repository.requested_sources.clear()
+    scan = AsyncMock(
+        return_value=SimpleNamespace(
+            scan_run_id="ecoscan_semantic",
+            status="succeeded",
+            evidence_count=1,
+            topic_count=1,
+            fetch_request_count=1,
+            web_request_count=1,
+            cache_hit_count=0,
+            duration_ms=5,
+        )
+    )
+    monkeypatch.setattr(worker_module, "EcosystemTrendRepository", _Repository)
+    monkeypatch.setattr(worker_module, "run_ecosystem_scan", scan)
+    provider = SimpleNamespace()
+    semantic_index = SimpleNamespace()
+    worker = EcosystemTrendScanWorker(
+        _SessionFactory(),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        SimpleNamespace(  # type: ignore[arg-type]
+            embedding_enabled=True,
+            ecosystem_trend_scan_interval_hours=24,
+            ecosystem_trend_scan_sources="github",
+            ecosystem_trend_scan_max_items_per_request=30,
+            ecosystem_trend_scan_source_concurrency=1,
+        ),
+        embedding_provider=provider,  # type: ignore[arg-type]
+        semantic_index=semantic_index,  # type: ignore[arg-type]
+    )
+
+    assert asyncio.run(
+        worker.run_once(now=datetime(2026, 8, 26, 8, tzinfo=UTC))
+    )
+    assert scan.await_args.kwargs["embedding_provider"] is provider
+    assert scan.await_args.kwargs["semantic_index"] is semantic_index

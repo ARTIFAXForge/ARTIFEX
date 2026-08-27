@@ -260,6 +260,7 @@ class Recommendation(_StrictResponseModel):
     generator: Literal["structured_llm", "evidence_fallback"] = "evidence_fallback"
     model_name: str | None = None
     generation_warning: str | None = None
+    market_evidence_ids: list[str] = Field(default_factory=list)
 
 
 class RecommendationResponse(BaseModel):
@@ -305,6 +306,7 @@ class LearningPath(_StrictResponseModel):
     generator: Literal["structured_llm", "evidence_fallback"] = "evidence_fallback"
     model_name: str | None = None
     generation_warning: str | None = None
+    market_evidence_ids: list[str] = Field(default_factory=list)
 
 
 class LearningPathResponse(BaseModel):

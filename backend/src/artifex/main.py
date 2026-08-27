@@ -39,6 +39,7 @@ from artifex.core.middleware import (
     RequestLoggingMiddleware,
 )
 from artifex.core.settings import Settings
+from artifex.rag.reranker import BGERerankerProvider
 from artifex.graph.projection_worker import GraphProjectionWorker
 from artifex.graph.sync_worker import GraphSyncWorker
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
@@ -54,6 +55,7 @@ from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
+from artifex.rag.evidence_projection_worker import EvidenceProjectionWorker
 
 
 @asynccontextmanager
@@ -67,6 +69,7 @@ async def lifespan(
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
     graph_projection_worker: GraphProjectionWorker | None = None
+    evidence_projection_worker: EvidenceProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
     status_refresh_worker: StatusRefreshWorker | None = None
     source_discovery_worker: SourceDiscoveryWorker | None = None
@@ -136,6 +139,30 @@ async def lifespan(
             )
 
         settings = await container.get(Settings)
+        app.state.evidence_reranker_status = "DISABLED"
+        if getattr(settings, "evidence_rerank_enabled", False):
+            reranker_provider = await container.get(BGERerankerProvider)
+            app.state.evidence_reranker_status = "INITIALIZING"
+            logger.info(
+                "event=evidence_reranker_initialization_started model={} device_requested={} fp16_requested={}",
+                settings.evidence_rerank_model,
+                settings.evidence_rerank_device,
+                settings.evidence_rerank_use_fp16,
+            )
+            try:
+                await reranker_provider.warmup()
+            except Exception:
+                app.state.evidence_reranker_status = "FAILED"
+                logger.exception(
+                    "event=evidence_reranker_warmup_failed diagnostics={}",
+                    reranker_provider.diagnostics(),
+                )
+            else:
+                app.state.evidence_reranker_status = "READY"
+                logger.success(
+                    "event=evidence_reranker_ready diagnostics={}",
+                    reranker_provider.diagnostics(),
+                )
         agent_readiness = await container.get(AgentRuntimeReadiness)
         agent_readiness.mark_not_ready()
         if settings.agent_worker_enabled:
@@ -177,6 +204,10 @@ async def lifespan(
             skill_resolution_worker = await container.get(SkillResolutionWorker)
             graph_sync_worker = await container.get(GraphSyncWorker)
             graph_projection_worker = await container.get(GraphProjectionWorker)
+            if getattr(settings, "embedding_enabled", False):
+                evidence_projection_worker = await container.get(
+                    EvidenceProjectionWorker
+                )
             resume_worker = await container.get(ResumeWorker)
             status_refresh_worker = await container.get(StatusRefreshWorker)
             source_discovery_worker = await container.get(SourceDiscoveryWorker)
@@ -228,6 +259,13 @@ async def lifespan(
                     ),
                 )
             )
+            if evidence_projection_worker is not None:
+                worker_tasks.append(
+                    asyncio.create_task(
+                        evidence_projection_worker.run(),
+                        name="artifex-evidence-projection-worker",
+                    )
+                )
             if role_capability_supplement_worker is not None:
                 worker_tasks.append(
                     asyncio.create_task(
@@ -265,6 +303,8 @@ async def lifespan(
                 graph_sync_worker.stop()
             if graph_projection_worker is not None:
                 graph_projection_worker.stop()
+            if evidence_projection_worker is not None:
+                evidence_projection_worker.stop()
             if resume_worker is not None:
                 resume_worker.stop()
             if status_refresh_worker is not None:

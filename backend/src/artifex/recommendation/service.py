@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.identity.types import WorkspaceContext
@@ -38,6 +39,7 @@ from artifex.recommendation.limits import (
     MAX_PROGRESS_NOTE_CHARS,
     MAX_RECOMMENDATION_ITEMS,
 )
+from artifex.rag.unified_retrieval import RetrievalOrchestrator, RetrievalRequest
 from artifex.storage.postgres.matching import (
     LearningPathRow,
     MatchingRepository,
@@ -81,6 +83,7 @@ class RecommendationResult:
     generator: str = "evidence_fallback"
     model_name: str | None = None
     generation_warning: str | None = None
+    market_evidence_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +118,7 @@ class LearningPathResult:
     generator: str = "evidence_fallback"
     model_name: str | None = None
     generation_warning: str | None = None
+    market_evidence_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,18 +311,118 @@ _LEGACY_PHASE_TYPE_BY_DIMENSION = {
 }
 
 
+def _grounding_ids(values: tuple[dict[str, Any], ...]) -> list[str]:
+    identifiers: list[str] = []
+    for value in values:
+        if value.get("retriever") == "evidence" and isinstance(
+            value.get("hit_id"), str
+        ):
+            identifiers.append(str(value["hit_id"]))
+        evidence_ids = value.get("evidence_ids")
+        if isinstance(evidence_ids, (list, tuple)):
+            identifiers.extend(
+                item for item in evidence_ids if isinstance(item, str) and item
+            )
+    return list(dict.fromkeys(identifiers))
+
+
+def _provenance_evidence_ids(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(item for item in value if isinstance(item, str) and item)
+
+
 class RecommendationService:
     def __init__(
         self,
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
         planning_engine: CareerGrowthPlanningEngine | None = None,
+        retrieval_orchestrator: RetrievalOrchestrator | None = None,
         session: AsyncSession | None = None,
+        *,
+        rag_enabled: bool = False,
+        rag_top_k: int = 5,
     ) -> None:
         self._matching_repository = matching_repository
         self._matching_service = matching_service
         self._planning_engine = planning_engine or CareerGrowthPlanningEngine()
+        self._retrieval_orchestrator = retrieval_orchestrator
         self._session = session
+        self._rag_enabled = rag_enabled
+        self._rag_top_k = rag_top_k
+
+    async def _release_read_transaction(self) -> None:
+        if self._session is not None:
+            await self._session.rollback()
+
+    async def _retrieve_market_grounding(
+        self,
+        match: MatchDetailResult,
+        *,
+        workspace_id: str,
+    ) -> tuple[dict[str, Any], ...]:
+        if not self._rag_enabled or self._retrieval_orchestrator is None:
+            return ()
+        terms = [
+            *(
+                [title]
+                if (title := _target_job_title(match)) is not None
+                else []
+            ),
+            *(item.skill_name for item in match.missing_skills[:6]),
+            *(
+                str(value)
+                for value in (match.evidence_report or {}).get("critical_gaps", [])[:4]
+                if isinstance(value, str)
+            ),
+        ]
+        # Explicit intent terms select evidence plus the bounded, PostgreSQL-
+        # validated 1-2 hop graph route. The graph is context only; it never
+        # becomes candidate evidence or a matching-score authority.
+        query = " ".join(
+            dict.fromkeys(
+                [
+                    *(value.strip() for value in terms if value.strip()),
+                    "证据",
+                    "相关技能路径",
+                ]
+            )
+        )
+        if not query:
+            return ()
+        try:
+            bundle = await self._retrieval_orchestrator.retrieve(
+                RetrievalRequest(
+                    query=query,
+                    workspace_id=workspace_id,
+                    top_k=self._rag_top_k,
+                )
+            )
+        except Exception as error:
+            logger.warning(
+                "Recommendation RAG unavailable; preserving evidence-only plan: {}",
+                type(error).__name__,
+            )
+            return ()
+        selected = [
+            *bundle.evidence_results[: self._rag_top_k],
+            *getattr(bundle, "graph_results", ())[:1],
+        ]
+        return tuple(
+            {
+                "hit_id": item.result_id,
+                "title": item.title,
+                "content": item.content,
+                "source_url": item.provenance.get("source_url"),
+                "version_id": item.version_id,
+                "retriever": item.retriever_type.value,
+                "evidence_ids": _provenance_evidence_ids(
+                    item.provenance.get("evidence_ids")
+                ),
+            }
+            for item in selected
+        )
 
     async def create_recommendations(
         self, command: CreateRecommendationCommand
@@ -333,11 +437,28 @@ class RecommendationService:
         )
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
-        if self._session is not None:
-            await self._session.rollback()
-        generated = await self._planning_engine.create_development_plan(
-            match, max_items=command.max_items
+        await self._release_read_transaction()
+        grounding = await self._retrieve_market_grounding(
+            match,
+            workspace_id=command.workspace.workspace_id,
         )
+        if self._rag_enabled and self._retrieval_orchestrator is not None:
+            await self._release_read_transaction()
+        generated = await self._planning_engine.create_development_plan(
+            match,
+            max_items=command.max_items,
+            market_grounding=grounding,
+        )
+        current_match = await self._require_succeeded_match(
+            command.workspace,
+            command.match_id,
+        )
+        if current_match.target_job_id != match.target_job_id:
+            raise TargetJobMismatchError(
+                match.target_job_id,
+                current_match.target_job_id,
+            )
+        market_evidence_ids = _grounding_ids(grounding)
 
         recommendation_id = f"rec_{uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
@@ -422,6 +543,7 @@ class RecommendationService:
             "model_name": generated.model_name,
             "prompt_version": generated.prompt_version,
             "generation_warning": generated.warning,
+            "market_evidence_ids": market_evidence_ids,
         }
         self._matching_repository.add_recommendation(
             Recommendation(
@@ -451,6 +573,7 @@ class RecommendationService:
             generator=generated.generator,
             model_name=generated.model_name,
             generation_warning=generated.warning,
+            market_evidence_ids=market_evidence_ids,
         )
 
     async def get_recommendation(
@@ -545,6 +668,9 @@ class RecommendationService:
             generation_warning=metadata.get("generation_warning")
             if isinstance(metadata.get("generation_warning"), str)
             else None,
+            market_evidence_ids=_metadata_strings(
+                metadata.get("market_evidence_ids")
+            ),
         )
 
     async def create_learning_path(
@@ -554,11 +680,28 @@ class RecommendationService:
         _validate_identifier(command.target_job_id, field_name="target_job_id")
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
-        if self._session is not None:
-            await self._session.rollback()
-        generated = await self._planning_engine.create_development_plan(
-            match, max_items=5
+        await self._release_read_transaction()
+        grounding = await self._retrieve_market_grounding(
+            match,
+            workspace_id=command.workspace.workspace_id,
         )
+        if self._rag_enabled and self._retrieval_orchestrator is not None:
+            await self._release_read_transaction()
+        generated = await self._planning_engine.create_development_plan(
+            match,
+            max_items=5,
+            market_grounding=grounding,
+        )
+        current_match = await self._require_succeeded_match(
+            command.workspace,
+            command.match_id,
+        )
+        if current_match.target_job_id != match.target_job_id:
+            raise TargetJobMismatchError(
+                match.target_job_id,
+                current_match.target_job_id,
+            )
+        market_evidence_ids = _grounding_ids(grounding)
 
         learning_path_id = f"path_{uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
@@ -610,6 +753,7 @@ class RecommendationService:
             "model_name": generated.model_name,
             "prompt_version": generated.prompt_version,
             "generation_warning": generated.warning,
+            "market_evidence_ids": market_evidence_ids,
         }
         self._matching_repository.add_learning_path(
             LearningPath(
@@ -638,6 +782,7 @@ class RecommendationService:
             generator=generated.generator,
             model_name=generated.model_name,
             generation_warning=generated.warning,
+            market_evidence_ids=market_evidence_ids,
         )
 
     async def get_learning_path(
@@ -721,6 +866,9 @@ class RecommendationService:
             generation_warning=metadata.get("generation_warning")
             if isinstance(metadata.get("generation_warning"), str)
             else None,
+            market_evidence_ids=_metadata_strings(
+                metadata.get("market_evidence_ids")
+            ),
         )
 
     async def create_learning_path_progress_event(

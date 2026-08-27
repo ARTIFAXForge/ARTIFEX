@@ -19,8 +19,10 @@ export type WorkspaceSection =
   | 'extraction-runs'
   | 'discovery-records'
   | 'graphs'
+  | 'graphrag'
   | 'audit'
   | 'workspace-admin'
+  | 'evidence-debug'
 
 export type NavigationItem = {
   id: string
@@ -53,6 +55,7 @@ export type NavigationGroup = {
 }
 
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
+  'evidence-debug': 'Evidence Debug',
   dashboard: '工作区概览',
   agent: 'Agent 工作台',
   'data-sources': '数据源',
@@ -65,17 +68,20 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'extraction-runs': '抽取记录',
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
+  graphrag: 'GraphRAG 可视化',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
+  'evidence-debug': '治理',
   dashboard: '工作区',
   agent: '协作能力',
   'data-sources': '岗位',
   imports: '岗位',
   jobs: '岗位',
   graphs: '岗位',
+  graphrag: '岗位',
   resumes: '候选人',
   matching: '候选人',
   fields: '治理',
@@ -148,6 +154,14 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'graph',
         status: 'available',
         section: 'graphs',
+      },
+      {
+        id: 'graphrag',
+        label: 'GraphRAG 可视化',
+        description: '只读查看真实 GraphRAG artifacts、实体关系与 local search',
+        icon: 'graph',
+        status: 'available',
+        section: 'graphrag',
       },
       {
         id: 'job-dynamics',
@@ -230,6 +244,15 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'audit',
         permission: 'audit.read',
+      },
+      {
+        id: 'evidence-debug',
+        label: 'Evidence Debug',
+        description: '观察证据检索阶段的排名演化与来源',
+        icon: 'evaluation',
+        status: 'available',
+        section: 'evidence-debug',
+        permission: 'catalog.read',
       },
     ],
   },

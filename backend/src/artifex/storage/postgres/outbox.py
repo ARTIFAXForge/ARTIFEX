@@ -49,12 +49,19 @@ class OutboxRepository:
         job_id: str,
         job_version_id: str,
     ) -> OutboxEvent:
-        return self.enqueue(
+        event = self.enqueue(
             event_type=OutboxEventType.JOB_PUBLISHED,
             aggregate_type="job",
             aggregate_id=job_id,
             payload={"job_id": job_id, "job_version_id": job_version_id},
         )
+        self.enqueue(
+            event_type=OutboxEventType.JOB_RETRIEVAL_UPDATED,
+            aggregate_type="job",
+            aggregate_id=job_id,
+            payload={"job_id": job_id, "job_version_id": job_version_id},
+        )
+        return event
 
     def enqueue_job_quality_scoring_requested(
         self,
@@ -98,7 +105,7 @@ class OutboxRepository:
         job_id: str,
         job_version_id: str,
     ) -> OutboxEvent:
-        return self.enqueue(
+        event = self.enqueue(
             event_type=OutboxEventType.JOB_ARCHIVED,
             aggregate_type="job",
             aggregate_id=job_id,
@@ -107,22 +114,43 @@ class OutboxRepository:
                 "job_version_id": job_version_id,
             },
         )
+        self.enqueue(
+            event_type=OutboxEventType.JOB_RETRIEVAL_DELETED,
+            aggregate_type="job",
+            aggregate_id=job_id,
+            payload={"job_id": job_id, "job_version_id": job_version_id},
+        )
+        return event
 
     def enqueue_skill_published(self, skill_id: str) -> OutboxEvent:
-        return self.enqueue(
+        event = self.enqueue(
             event_type=OutboxEventType.SKILL_PUBLISHED,
             aggregate_type="skill",
             aggregate_id=skill_id,
             payload={"skill_id": skill_id},
         )
+        self.enqueue(
+            event_type=OutboxEventType.SKILL_RETRIEVAL_UPDATED,
+            aggregate_type="skill",
+            aggregate_id=skill_id,
+            payload={"skill_ids": [skill_id]},
+        )
+        return event
 
     def enqueue_skill_archived(self, skill_id: str) -> OutboxEvent:
-        return self.enqueue(
+        event = self.enqueue(
             event_type=OutboxEventType.SKILL_ARCHIVED,
             aggregate_type="skill",
             aggregate_id=skill_id,
             payload={"skill_id": skill_id},
         )
+        self.enqueue(
+            event_type=OutboxEventType.SKILL_RETRIEVAL_DELETED,
+            aggregate_type="skill",
+            aggregate_id=skill_id,
+            payload={"skill_ids": [skill_id]},
+        )
+        return event
 
     def enqueue_skill_merged(
         self,
@@ -131,7 +159,7 @@ class OutboxRepository:
         merged_skill_ids: list[str],
         reason: str,
     ) -> OutboxEvent:
-        return self.enqueue(
+        event = self.enqueue(
             event_type=OutboxEventType.SKILL_MERGED,
             aggregate_type="skill",
             aggregate_id=target_skill_id,
@@ -141,6 +169,15 @@ class OutboxRepository:
                 "reason": reason,
             },
         )
+        self.enqueue(
+            event_type=OutboxEventType.SKILL_RETRIEVAL_UPDATED,
+            aggregate_type="skill",
+            aggregate_id=target_skill_id,
+            payload={
+                "skill_ids": [target_skill_id, *sorted(merged_skill_ids)],
+            },
+        )
+        return event
 
     def enqueue_skill_resolution_requested(self, task_id: str) -> OutboxEvent:
         return self.enqueue(
@@ -478,9 +515,7 @@ class OutboxRepository:
         """Stop a non-retry continuation at an explicit safety boundary."""
         event.status = OutboxStatus.FAILED.value
         event.processed_at = None
-        event.last_error = (
-            f"{type(error).__name__}: {error}"
-        )[:_MAX_ERROR_LENGTH]
+        event.last_error = (f"{type(error).__name__}: {error}")[:_MAX_ERROR_LENGTH]
         OutboxRepository._clear_lease(event)
 
     @staticmethod
@@ -494,9 +529,7 @@ class OutboxRepository:
     ) -> None:
         failed_at = now or datetime.now(UTC)
         event.retry_count += 1
-        event.last_error = (
-            f"{type(error).__name__}: {error}"
-        )[:_MAX_ERROR_LENGTH]
+        event.last_error = (f"{type(error).__name__}: {error}")[:_MAX_ERROR_LENGTH]
         event.processed_at = None
         OutboxRepository._clear_lease(event)
         if event.retry_count >= max_retries:
@@ -525,6 +558,34 @@ class OutboxRepository:
                 aggregate_type="knowledge_version",
                 aggregate_id=version_id,
                 payload={"version_id": version_id, "document_id": document_id},
+                status=OutboxStatus.PENDING.value,
+                retry_count=0,
+                available_at=datetime.now(UTC),
+            )
+            .on_conflict_do_nothing(index_elements=[OutboxEvent.event_id])
+        )
+
+    async def enqueue_evidence_projection_required(
+        self,
+        *,
+        workspace_id: str,
+        version_id: str,
+        document_id: str,
+    ) -> None:
+        """Schedule an idempotent Qdrant reconciliation for one document."""
+
+        await self._session.execute(
+            postgres_insert(OutboxEvent)
+            .values(
+                event_id=f"evt_evidence_projection_{version_id}",
+                workspace_id=workspace_id,
+                event_type=OutboxEventType.KNOWLEDGE_UPDATED.value,
+                aggregate_type="knowledge_document",
+                aggregate_id=document_id,
+                payload={
+                    "version_id": version_id,
+                    "document_id": document_id,
+                },
                 status=OutboxStatus.PENDING.value,
                 retry_count=0,
                 available_at=datetime.now(UTC),

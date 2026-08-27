@@ -1,0 +1,108 @@
+completion_models:
+  default_completion_model:
+    model_provider: openai
+    model: ${ARTIFEX_LLM_MODEL}
+    api_base: ${ARTIFEX_LLM_BASE_URL}
+    auth_method: api_key
+    api_key: ${ARTIFEX_LLM_API_KEY}
+    retry:
+      type: exponential_backoff
+      max_retries: 6
+      base_delay: 2.0
+      jitter: true
+      max_delay: 60.0
+    rate_limit:
+      type: sliding_window
+      period_in_seconds: 60
+      requests_per_period: 8
+      tokens_per_period: 12000
+  community_structured:
+    model_provider: openai
+    model: ${QWEN_STRUCTURED_MODEL}
+    api_base: ${QWEN_STRUCTURED_BASE_URL}
+    auth_method: api_key
+    api_key: ${QWEN_STRUCTURED_API_KEY}
+    retry:
+      type: exponential_backoff
+      max_retries: 6
+      base_delay: 2.0
+      jitter: true
+      max_delay: 60.0
+    rate_limit:
+      type: sliding_window
+      period_in_seconds: 60
+      requests_per_period: 8
+      tokens_per_period: 12000
+    call_args:
+      extra_body:
+        enable_thinking: false
+    type: qwen_json_object
+embedding_models:
+  default_embedding_model:
+    model_provider: openai
+    model: ${ARTIFEX_EMBEDDING_MODEL}
+    api_base: ${ARTIFEX_EMBEDDING_BASE_URL}
+    auth_method: api_key
+    api_key: ${ARTIFEX_EMBEDDING_API_KEY}
+    retry:
+      type: exponential_backoff
+      max_retries: 6
+      base_delay: 2.0
+      jitter: true
+      max_delay: 60.0
+    rate_limit:
+      type: sliding_window
+      period_in_seconds: 60
+      requests_per_period: 8
+      tokens_per_period: 12000
+input:
+  type: text
+file_pattern: .*\.txt
+input_storage:
+  type: file
+  base_dir: input/vendor
+output_storage:
+  type: file
+  base_dir: output
+reporting:
+  type: file
+  base_dir: logs
+cache:
+  type: json
+  storage:
+    type: file
+    base_dir: cache
+vector_store:
+  type: lancedb
+  db_uri: output/lancedb
+chunking:
+  type: tokens
+  size: 1200
+  overlap: 100
+  encoding_model: o200k_base
+embed_text:
+  embedding_model_id: default_embedding_model
+  batch_size: 10
+extract_graph:
+  completion_model_id: default_completion_model
+  entity_types:
+  - organization
+  - person
+  - geo
+  - event
+  - occupation
+  - skill
+  - technology
+summarize_descriptions:
+  completion_model_id: default_completion_model
+  max_length: 500
+community_reports:
+  completion_model_id: community_structured
+  max_input_length: 4000
+local_search:
+  completion_model_id: default_completion_model
+  embedding_model_id: default_embedding_model
+basic_search:
+  completion_model_id: default_completion_model
+  embedding_model_id: default_embedding_model
+concurrent_requests: 8

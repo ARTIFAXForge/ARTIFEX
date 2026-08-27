@@ -96,6 +96,7 @@ def _to_recommendation(result: RecommendationResult) -> Recommendation:
         generator=result.generator,
         model_name=result.model_name,
         generation_warning=result.generation_warning,
+        market_evidence_ids=result.market_evidence_ids,
     )
 
 
@@ -131,6 +132,7 @@ def _to_learning_path(result: LearningPathResult) -> LearningPath:
         generator=result.generator,
         model_name=result.model_name,
         generation_warning=result.generation_warning,
+        market_evidence_ids=result.market_evidence_ids,
     )
 
 
