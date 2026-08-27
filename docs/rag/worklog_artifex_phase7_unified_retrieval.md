@@ -6,6 +6,20 @@
 
 本阶段只增加统一检索编排层，不重写 Evidence RAG、GraphRAG、Qdrant、RRF、BGE Reranker、Evidence Policy，也没有新增数据库表或 migration。
 
+## 2026-08-26 在线 Retrieval-only 收口
+
+当前在线 Graph 路由已经改为纯检索：
+
+- 固定使用 ARTIFEX PostgreSQL Evidence + Qdrant Hybrid Retrieval + Neo4j 一跳扩展；
+- 不再注入 `StructuredLLMRuntime`，不生成答案，`answer` 兼容字段固定为 `null`；
+- 不再在空结果、超时或错误后回退到 Microsoft GraphRAG Local Search；
+- 删除旧 `GraphRAGBackendSelector` 及其公开导出，线上调用图中不存在隐式 vendor fallback 旁路；
+- `version_id` 会传入 Evidence 检索；指定版本时跳过无法证明版本隔离的 Neo4j 当前态扩展；
+- Microsoft GraphRAG Index/Local Search 仅保留在显式运维工具中；普通 readiness/bootstrap 不会隐式触发 completion model；
+- `bootstrap_workspace_retrieval.py` 只有显式传入 `--with-microsoft-index` 才会构建 Microsoft 离线索引。
+
+回答生成由上层 Agent 或其他明确的生成服务负责，不属于 RAG 数据平面的职责。
+
 ## 复用组件
 
 | 现有组件 | Phase 7 用途 |

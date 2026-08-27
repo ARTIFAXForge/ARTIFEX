@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import combinations
+
 from dataclasses import dataclass
 
 from artifex.ontology.skill_resolver import (
@@ -61,7 +63,15 @@ class SkillResolutionService:
                 "技能集合已变化，拒绝应用过期的自动合并计划"
             )
 
-        current_plan = self._resolver.resolve(profiles)
+        semantic_candidate_pairs: tuple[tuple[str, str], ...] = ()
+        if "semantic_recall" in planned_cluster.rules:
+            semantic_candidate_pairs = tuple(
+                combinations(sorted(planned_cluster.member_skill_ids), 2)
+            )
+        current_plan = self._resolver.resolve(
+            profiles,
+            semantic_candidate_pairs=semantic_candidate_pairs,
+        )
         if reviews:
             try:
                 current_plan = self._resolver.apply_reviews(

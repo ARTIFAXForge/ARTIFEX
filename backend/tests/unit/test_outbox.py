@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from artifex.models import Base
 from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
@@ -70,8 +71,43 @@ def test_repository_enqueues_job_event_without_committing() -> None:
         "job_version_id": "jobv_001",
     }
     assert event.available_at is not None
-    session.add.assert_called_once_with(event)
+    assert session.add.call_count == 2
+    assert session.add.call_args_list[0].args == (event,)
+    retrieval_event = session.add.call_args_list[1].args[0]
+    assert retrieval_event.event_type == "job.retrieval.updated"
+    assert retrieval_event.payload == {
+        "job_id": "job_001",
+        "job_version_id": "jobv_001",
+    }
     session.commit.assert_not_called()
+
+
+def test_repository_enqueues_idempotent_evidence_projection_event() -> None:
+    async def exercise() -> None:
+        session = MagicMock()
+        session.execute = AsyncMock()
+        repository = OutboxRepository(session)
+
+        await repository.enqueue_evidence_projection_required(
+            workspace_id="ws_a",
+            version_id="kver_1",
+            document_id="kdoc_1",
+        )
+
+        statement = session.execute.await_args.args[0]
+        compiled = statement.compile(dialect=postgresql.dialect())
+        assert compiled.params["event_id"] == "evt_evidence_projection_kver_1"
+        assert compiled.params["event_type"] == "knowledge.updated"
+        assert compiled.params["aggregate_type"] == "knowledge_document"
+        assert compiled.params["aggregate_id"] == "kdoc_1"
+        assert compiled.params["payload"] == {
+            "version_id": "kver_1",
+            "document_id": "kdoc_1",
+        }
+        assert "ON CONFLICT (event_id) DO NOTHING" in str(compiled)
+        session.commit.assert_not_called()
+
+    asyncio.run(exercise())
 
 
 def test_repository_enqueues_job_quality_scoring_request_without_committing() -> None:
@@ -106,7 +142,11 @@ def test_repository_enqueues_skill_publication_without_committing() -> None:
     assert event.aggregate_type == "skill"
     assert event.aggregate_id == "skill_python"
     assert event.payload == {"skill_id": "skill_python"}
-    session.add.assert_called_once_with(event)
+    assert session.add.call_count == 2
+    assert session.add.call_args_list[0].args == (event,)
+    retrieval_event = session.add.call_args_list[1].args[0]
+    assert retrieval_event.event_type == "skill.retrieval.updated"
+    assert retrieval_event.payload == {"skill_ids": ["skill_python"]}
     session.commit.assert_not_called()
 
 
@@ -131,7 +171,16 @@ def test_repository_enqueues_archive_events_without_committing() -> None:
     assert skill_event.aggregate_type == "skill"
     assert skill_event.aggregate_id == "skill_python"
     assert skill_event.payload == {"skill_id": "skill_python"}
-    assert session.add.call_count == 2
+    assert session.add.call_count == 4
+    job_retrieval_event = session.add.call_args_list[1].args[0]
+    skill_retrieval_event = session.add.call_args_list[3].args[0]
+    assert job_retrieval_event.event_type == "job.retrieval.deleted"
+    assert job_retrieval_event.payload == {
+        "job_id": "job_001",
+        "job_version_id": "jobv_001",
+    }
+    assert skill_retrieval_event.event_type == "skill.retrieval.deleted"
+    assert skill_retrieval_event.payload == {"skill_ids": ["skill_python"]}
     session.commit.assert_not_called()
 
 
@@ -153,7 +202,13 @@ def test_repository_enqueues_skill_merge_reason_without_committing() -> None:
         "merged_skill_ids": ["skill_a", "skill_z"],
         "reason": "同义技能",
     }
-    session.add.assert_called_once_with(event)
+    assert session.add.call_count == 2
+    assert session.add.call_args_list[0].args == (event,)
+    retrieval_event = session.add.call_args_list[1].args[0]
+    assert retrieval_event.event_type == "skill.retrieval.updated"
+    assert retrieval_event.payload == {
+        "skill_ids": ["skill_python", "skill_a", "skill_z"]
+    }
     session.commit.assert_not_called()
 
 

@@ -3,6 +3,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
+from typing import Literal
+
+from loguru import logger
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +42,9 @@ from artifex.storage.postgres.skill_resolution import (
 from artifex.storage.postgres.skill_pair_reviews import (
     SkillPairReviewRepository,
 )
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
+from artifex.ontology.skill_semantic_candidates import SkillSemanticCandidateProvider
+from artifex.storage.qdrant.catalog import CatalogSemanticUnavailable
 from artifex.storage.postgres.skills import SkillRepository
 
 
@@ -86,6 +92,8 @@ async def build_plan(
     reviewer: SkillAbstainReviewer | None = None,
     *,
     task_ids: Sequence[str] | None = None,
+    semantic_candidate_provider: SkillSemanticCandidateProvider | None = None,
+    semantic_mode: Literal["off", "shadow", "candidate"] = "off",
 ) -> SkillResolutionPlan:
     async with session_factory() as session:
         repository = SkillResolutionRepository(session)
@@ -95,13 +103,45 @@ async def build_plan(
             if task_ids is None
             else await repository.skill_ids_for_import_tasks(task_ids)
         )
+        workspace_id = (
+            get_workspace_scope(session)
+            if semantic_candidate_provider is not None and semantic_mode != "off"
+            else None
+        )
     if focus_skill_ids is not None:
         active_skill_ids = {profile.skill_id for profile in profiles}
         focus_skill_ids = frozenset(focus_skill_ids & active_skill_ids)
+    semantic_pairs: tuple[tuple[str, str], ...] = ()
+    if semantic_candidate_provider is not None and semantic_mode != "off":
+        if workspace_id is None:  # pragma: no cover - guarded above
+            raise RuntimeError("semantic Skill resolution requires Workspace scope")
+        try:
+            recalled = await semantic_candidate_provider.candidates(
+                profiles,
+                workspace_id=workspace_id,
+                focus_skill_ids=focus_skill_ids,
+            )
+        except CatalogSemanticUnavailable as error:
+            logger.warning(
+                "Skill semantic recall unavailable; using lexical candidates: {}",
+                type(error).__name__,
+            )
+        else:
+            logger.info(
+                "Skill semantic recall: mode={} focus={} candidate_pairs={}",
+                semantic_mode,
+                len(focus_skill_ids or ()),
+                len(recalled),
+            )
+            if semantic_mode == "candidate":
+                semantic_pairs = recalled
+    resolve_options: dict[str, object] = {"focus_skill_ids": focus_skill_ids}
+    if semantic_pairs:
+        resolve_options["semantic_candidate_pairs"] = semantic_pairs
     base_plan = await asyncio.to_thread(
         resolver.resolve,
         profiles,
-        focus_skill_ids=focus_skill_ids,
+        **resolve_options,
     )
     if reviewer is None:
         return base_plan
@@ -276,12 +316,16 @@ async def execute_resolution_run(
     reviewer: SkillAbstainReviewer | None = None,
     run_lease: SkillResolutionRunLease | None = None,
     task_ids: Sequence[str] | None = None,
+    semantic_candidate_provider: SkillSemanticCandidateProvider | None = None,
+    semantic_mode: Literal["off", "shadow", "candidate"] = "off",
 ) -> SkillResolutionRunResult:
     plan = await build_plan(
         session_factory,
         resolver,
         reviewer,
         task_ids=task_ids,
+        semantic_candidate_provider=semantic_candidate_provider,
+        semantic_mode=semantic_mode,
     )
     if (
         plan.metrics.llm_failed_batch_count
@@ -307,6 +351,8 @@ async def execute_resolution_run_with_lock(
     apply: bool,
     reviewer: SkillAbstainReviewer | None = None,
     task_ids: Sequence[str] | None = None,
+    semantic_candidate_provider: SkillSemanticCandidateProvider | None = None,
+    semantic_mode: Literal["off", "shadow", "candidate"] = "off",
 ) -> SkillResolutionRunResult:
     async with run_lock.try_acquire() as lease:
         if lease is None:
@@ -320,6 +366,8 @@ async def execute_resolution_run_with_lock(
             reviewer=reviewer,
             run_lease=lease,
             task_ids=task_ids,
+            semantic_candidate_provider=semantic_candidate_provider,
+            semantic_mode=semantic_mode,
         )
 
 

@@ -1,9 +1,8 @@
-"""Manual GraphRAG phase-one entry-point documentation.
+"""Manual Microsoft GraphRAG phase-one operations.
 
-The service-facing command is intentionally kept explicit until the project
-CLI is introduced.  Use the GraphRAGIndexer/GraphRAGRetriever APIs from a
-configured application container; this module provides the supported command
-surface and protects production databases from accidental full indexing.
+Both commands are intentionally outside the application query path.  ``build``
+and ``query`` can invoke completion models through Microsoft GraphRAG; running
+this module is the explicit operator opt-in.
 """
 
 from __future__ import annotations
@@ -14,12 +13,11 @@ import json
 from pathlib import Path
 
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
-from artifex.rag.graphrag.retriever import GraphRAGRetriever
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ARTIFEX GraphRAG phase-one operations")
+    parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     build = subparsers.add_parser("build")
     build.add_argument("--workspace", required=True)
@@ -29,17 +27,39 @@ def main() -> int:
     query.add_argument("--query", required=True)
     query.add_argument("--root", type=Path, default=Path("runtime/graphrag"))
     args = parser.parse_args()
+
     def factory(workspace_id: str) -> GraphRAGWorkspace:
         return GraphRAGWorkspace(args.root / workspace_id)
+
     adapter = MicrosoftGraphRAGAdapter()
     if args.command == "build":
         workspace = factory(args.workspace)
         workspace.prepare()
         artifacts = asyncio.run(adapter.build(workspace=workspace))
-        print(json.dumps({"workspace_id": args.workspace, "artifacts": sorted(artifacts.tables)}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"workspace_id": args.workspace, "artifacts": sorted(artifacts.tables)},
+                ensure_ascii=False,
+            )
+        )
     else:
-        result = asyncio.run(GraphRAGRetriever(factory, adapter=adapter).local_search(args.workspace, args.query))
-        print(json.dumps({"query": result.query, "answer": result.answer, "metadata": result.metadata}, ensure_ascii=False, default=str))
+        result = asyncio.run(
+            adapter.local_search(
+                workspace=factory(args.workspace),
+                query=args.query,
+            )
+        )
+        print(
+            json.dumps(
+                {
+                    "query": args.query,
+                    "answer": result.answer,
+                    "metadata": result.metadata,
+                },
+                ensure_ascii=False,
+                default=str,
+            )
+        )
     return 0
 
 

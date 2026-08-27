@@ -1,4 +1,4 @@
-"""Inspect SQL, Evidence, Qdrant, and GraphRAG readiness for one workspace."""
+"""Inspect SQL, Evidence, Qdrant, and retrieval-only graph readiness."""
 
 from __future__ import annotations
 
@@ -9,13 +9,15 @@ import re
 from pathlib import Path
 
 from artifex.core.settings import Settings
-from artifex.llm import OpenAIEmbeddingProvider
+from artifex.ioc.container import create_container
+from artifex.llm import EmbeddingProvider
 from artifex.rag.graphrag.retriever import GraphRAGRetriever
-from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 from artifex.rag.workspace_retrieval_readiness import WorkspaceRetrievalReadinessService
-from artifex.storage.postgres.database import create_postgres_engine, create_postgres_session_factory
-from artifex.storage.qdrant import create_qdrant_client
+from artifex.storage.postgres.database import create_postgres_session_factory
+from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.storage.qdrant import QdrantClientManager
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 
 _SAFE_WORKSPACE = re.compile(r"^[A-Za-z0-9._:-]+$")
@@ -36,34 +38,40 @@ def _workspace_factory(root: Path):
 
 
 async def run(workspace_id: str, version_id: str | None = None) -> dict[str, object]:
-    settings = Settings()
-    engine = create_postgres_engine(settings)
-    session_factory = create_postgres_session_factory(engine, workspace_id=workspace_id)
-    qdrant = create_qdrant_client(settings)
-    embedding = OpenAIEmbeddingProvider(
-        base_url=settings.embedding_base_url,
-        api_key=settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else None,
-        model=settings.embedding_model,
-        dimension=settings.embedding_dimension,
-        timeout_seconds=settings.embedding_timeout_seconds,
-    )
-    factory = _workspace_factory(settings.graphrag_storage_path)
-    graph_adapter = MicrosoftGraphRAGAdapter(settings=settings)
+    container = create_container()
     try:
-        service = WorkspaceRetrievalReadinessService(
-            session_factory,
-            qdrant_manager=qdrant,
-            embedding_provider=embedding,
-            embedding_model=settings.embedding_model,
-            embedding_dimension=settings.embedding_dimension,
-            graph_workspace_factory=factory,
-            graph_retriever=GraphRAGRetriever(factory, adapter=graph_adapter),
-        )
-        return (await service.check(workspace_id=workspace_id, version_id=version_id)).to_dict()
+        async with container() as request:
+            settings = await request.get(Settings)
+            engine = await request.get(AsyncEngine)
+            qdrant = await request.get(QdrantClientManager)
+            embedding = await request.get(EmbeddingProvider)
+            session = await request.get(AsyncSession)
+            set_workspace_scope(session, workspace_id)
+            graph_retriever = await request.get(GraphRAGRetriever)
+            session_factory = create_postgres_session_factory(
+                engine,
+                workspace_id=workspace_id,
+            )
+            service = WorkspaceRetrievalReadinessService(
+                session_factory,
+                qdrant_manager=qdrant,
+                embedding_provider=embedding,
+                embedding_model=settings.embedding_model,
+                embedding_dimension=settings.embedding_dimension,
+                graph_workspace_factory=_workspace_factory(
+                    settings.graphrag_storage_path
+                ),
+                graph_retriever=graph_retriever,
+                evidence_collection_name=settings.evidence_qdrant_collection_name,
+            )
+            return (
+                await service.check(
+                    workspace_id=workspace_id,
+                    version_id=version_id,
+                )
+            ).to_dict()
     finally:
-        await embedding.close()
-        await qdrant.client.close()
-        await engine.dispose()
+        await container.close()
 
 
 def main() -> int:
@@ -71,7 +79,9 @@ def main() -> int:
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--version-id")
     args = parser.parse_args()
-    result = asyncio.run(run(args.workspace, args.version_id), loop_factory=asyncio.SelectorEventLoop)
+    result = asyncio.run(
+        run(args.workspace, args.version_id), loop_factory=asyncio.SelectorEventLoop
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     return 0 if result["overall"] == "ready" else 1
 

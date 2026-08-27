@@ -179,7 +179,10 @@ class MemoryOutbox:
         self.events = []
 
     async def enqueue_knowledge_projection_required(self, **kwargs):
-        self.events.append(kwargs)
+        self.events.append(("graph", kwargs))
+
+    async def enqueue_evidence_projection_required(self, **kwargs):
+        self.events.append(("evidence", kwargs))
 
     async def flush(self):
         return None
@@ -224,7 +227,13 @@ def test_postgres_adapter_reuses_entities_and_closes_previous_version():
     assert repository.documents[next(iter(repository.documents))].source_id == source_id
     assert len([r for r in repository.relations if r.valid_to is None]) == 1
     assert len(repository.evidence) == 6
-    assert len(outbox.events) == 2
+    assert len(outbox.events) == 4
+    assert [kind for kind, _ in outbox.events] == [
+        "graph",
+        "evidence",
+        "graph",
+        "evidence",
+    ]
 
 
 def test_unaccepted_candidate_is_not_persisted_or_published():

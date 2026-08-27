@@ -55,6 +55,7 @@ from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.ingestion.status_refresh_worker import StatusRefreshWorker
 from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
+from artifex.rag.evidence_projection_worker import EvidenceProjectionWorker
 
 
 @asynccontextmanager
@@ -68,6 +69,7 @@ async def lifespan(
     skill_resolution_worker: SkillResolutionWorker | None = None
     graph_sync_worker: GraphSyncWorker | None = None
     graph_projection_worker: GraphProjectionWorker | None = None
+    evidence_projection_worker: EvidenceProjectionWorker | None = None
     resume_worker: ResumeWorker | None = None
     status_refresh_worker: StatusRefreshWorker | None = None
     source_discovery_worker: SourceDiscoveryWorker | None = None
@@ -138,7 +140,7 @@ async def lifespan(
 
         settings = await container.get(Settings)
         app.state.evidence_reranker_status = "DISABLED"
-        if settings.evidence_rerank_enabled:
+        if getattr(settings, "evidence_rerank_enabled", False):
             reranker_provider = await container.get(BGERerankerProvider)
             app.state.evidence_reranker_status = "INITIALIZING"
             logger.info(
@@ -202,6 +204,10 @@ async def lifespan(
             skill_resolution_worker = await container.get(SkillResolutionWorker)
             graph_sync_worker = await container.get(GraphSyncWorker)
             graph_projection_worker = await container.get(GraphProjectionWorker)
+            if getattr(settings, "embedding_enabled", False):
+                evidence_projection_worker = await container.get(
+                    EvidenceProjectionWorker
+                )
             resume_worker = await container.get(ResumeWorker)
             status_refresh_worker = await container.get(StatusRefreshWorker)
             source_discovery_worker = await container.get(SourceDiscoveryWorker)
@@ -253,6 +259,13 @@ async def lifespan(
                     ),
                 )
             )
+            if evidence_projection_worker is not None:
+                worker_tasks.append(
+                    asyncio.create_task(
+                        evidence_projection_worker.run(),
+                        name="artifex-evidence-projection-worker",
+                    )
+                )
             if role_capability_supplement_worker is not None:
                 worker_tasks.append(
                     asyncio.create_task(
@@ -290,6 +303,8 @@ async def lifespan(
                 graph_sync_worker.stop()
             if graph_projection_worker is not None:
                 graph_projection_worker.stop()
+            if evidence_projection_worker is not None:
+                evidence_projection_worker.stop()
             if resume_worker is not None:
                 resume_worker.stop()
             if status_refresh_worker is not None:

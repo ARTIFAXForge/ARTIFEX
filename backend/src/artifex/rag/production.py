@@ -138,7 +138,12 @@ class DynamicKnowledgeLLMExtractor:
         self._timeout_seconds = timeout_seconds
 
     async def extract(
-        self, document: FetchedDocument, evidence: tuple[EvidenceSpan, ...], *, task: object | None = None, context: object | None = None
+        self,
+        document: FetchedDocument,
+        evidence: tuple[EvidenceSpan, ...],
+        *,
+        task: object | None = None,
+        context: object | None = None,
     ) -> DynamicLLMExtractionResult:
         if not evidence:
             raise DynamicKnowledgeError("LLM 抽取必须至少接收一条 EvidenceSpan")
@@ -150,7 +155,13 @@ class DynamicKnowledgeLLMExtractor:
         allowed = [
             item.value
             for item in RelationType
-            if item in {RelationType.REQUIRES, RelationType.PREFERS, RelationType.MENTIONS, RelationType.USES}
+            if item
+            in {
+                RelationType.REQUIRES,
+                RelationType.PREFERS,
+                RelationType.MENTIONS,
+                RelationType.USES,
+            }
         ]
         usage = LLMUsageAccumulator()
         started = perf_counter()
@@ -183,8 +194,7 @@ class DynamicKnowledgeLLMExtractor:
             item
             for item in output.claims
             if not any(
-                " ".join(item.evidence_text.split())
-                in " ".join(span.text.split())
+                " ".join(item.evidence_text.split()) in " ".join(span.text.split())
                 for span in evidence
             )
         ]
@@ -346,6 +356,11 @@ class PostgresVersionedKnowledgeStore:
             version_id=version.version_id,
             document_id=knowledge_document.document_id,
         )
+        await self._outbox.enqueue_evidence_projection_required(
+            workspace_id=workspace_id,
+            version_id=version.version_id,
+            document_id=knowledge_document.document_id,
+        )
         await self._outbox.flush()
         return PersistedDynamicKnowledge(
             version=version,
@@ -383,9 +398,7 @@ class PostgresVersionedKnowledgeStore:
             }
         )
         trust_score = max((item.trust_score for item in evidence), default=0.0)
-        source_type = (
-            evidence[0].source_type.value if evidence else "unknown"
-        )
+        source_type = evidence[0].source_type.value if evidence else "unknown"
         if source is None:
             source = KnowledgeSource(
                 workspace_id=workspace_id,
@@ -440,8 +453,12 @@ class PostgresVersionedKnowledgeStore:
                 fetched_at=now,
                 status=KnowledgeDocumentStatus.ACTIVE.value,
                 metadata_json={
-                    "evidence_source_count": len({item.source_url for item in evidence}),
-                    "gate_profile": str(candidate.metadata.get("gate_profile", "production")),
+                    "evidence_source_count": len(
+                        {item.source_url for item in evidence}
+                    ),
+                    "gate_profile": str(
+                        candidate.metadata.get("gate_profile", "production")
+                    ),
                 },
             )
             self._repository.add_document(document)
@@ -452,7 +469,9 @@ class PostgresVersionedKnowledgeStore:
             document.metadata_json = {
                 **dict(document.metadata_json),
                 "evidence_source_count": len({item.source_url for item in evidence}),
-                "gate_profile": str(candidate.metadata.get("gate_profile", "production")),
+                "gate_profile": str(
+                    candidate.metadata.get("gate_profile", "production")
+                ),
             }
         await self._repository.flush()
         return document

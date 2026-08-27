@@ -1,5 +1,43 @@
 # ARTIFEX Workspace Retrieval Readiness + Bootstrap 工作报告
 
+> 2026-08-26 更新：在线 Graph readiness 现由 ARTIFEX PostgreSQL/Qdrant/Neo4j
+> retrieval-only 链路判定，不再以 Microsoft GraphRAG artifacts 或 Local Search
+> 作为上线前提。默认 bootstrap 不调用 completion model；只有显式传入
+> `--with-microsoft-index` 才构建 Microsoft 离线索引。下文较早的 Microsoft
+> GraphRAG readiness 记录保留为历史实验结果。
+
+## 2026-08-27 RAG 检索强化与实测
+
+本轮完成 embedding 熔断/本地 provider、readiness、Outbox 增量 Qdrant、
+中英 sparse、去重/多样化和受控图路径。测试使用本地
+`intfloat/e5-large-v2`（MPS、1024 维、E5 query/passage 前缀），写入独立
+collection `artifex_evidence_local_e5_1024`，没有覆盖原远程 embedding 索引。
+
+真实 `ws_default` readiness：PostgreSQL Evidence `51` 行，其中当前有效
+provenance `24` 行；Qdrant `24/24`，missing/orphan/stale 均为空，dense 与
+hybrid 均 ready。一次确定性 Outbox 重投影事件处理结果为 `processed`，
+`attempt_count=1`、`retry_count=0`、`last_error=null`。
+
+`evidence_eval_v2.jsonl` 共 20 条查询，由 10 个检索意图的英文与中文配对组成，
+因此中英分组可比较，但不能当作 20 个独立业务意图。最终结果如下：
+
+| 方案 | R@5 | R@10 | MRR | nDCG@10 | P@5 | Top-5 重复率 | 文档数 | 域名数 | 平均延迟 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| sparse raw | 0.9042 | 0.9042 | 0.975 | 0.9181 | 0.51 | 0.36 | 4.05 | 2.25 | 1289.9 ms |
+| sparse + policy | 0.9167 | 0.9167 | 0.975 | 0.9265 | 0.52 | 0 | 3.0 | 2.7 | 1291.0 ms |
+| dense only | 0.6583 | 0.7583 | 0.6588 | 0.6599 | 0.37 | 0.29 | 3.75 | 2.4 | 993.3 ms |
+| hybrid + policy | 0.9167 | 0.9167 | 0.975 | 0.9221 | 0.52 | 0 | 4.2 | 3.6 | 2897.4 ms |
+
+hybrid 使用 sparse:dense=`3:1`、sparse anchor=`5`，policy 读取 anchor 后的最终
+rank，避免重新打乱权威 sparse 前缀。移除一次重复 PostgreSQL hydration 后，
+hybrid-policy 平均延迟由 `4613.5 ms` 降到 `2897.4 ms`（约 `37.2%`），质量
+指标不变。当前本地 E5 的 dense-only 中文 R@5 为 `0.6083`，所以 dense 只作为
+受控补充，不应替代中文 sparse。
+
+真实 retrieval-only GraphRAG 查询返回 Evidence/Entity/Relation/Provenance 各
+`6` 条，图结果经 PostgreSQL 当前证据校验；`answer=null`、
+`completion_llm_used=false`、`embedding_model_used=true`。
+
 ## 1. 任务范围
 
 本次修补没有重新设计 Phase 7，也没有修改 `RuleQueryRouter`、`RetrievalOrchestrator` 或 `RetrievalBundle`。目标是补齐 Retrieval Data Plane 的诊断和幂等准备能力：

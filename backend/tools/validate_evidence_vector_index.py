@@ -7,7 +7,10 @@ import asyncio
 import json
 
 from artifex.core.settings import Settings
-from artifex.storage.postgres.database import create_postgres_engine, create_postgres_session_factory
+from artifex.storage.postgres.database import (
+    create_postgres_engine,
+    create_postgres_session_factory,
+)
 from artifex.storage.qdrant import create_qdrant_client, validate_evidence_vector_index
 
 
@@ -26,8 +29,21 @@ async def main() -> None:
             workspace_id=args.workspace_id,
             model=settings.embedding_model,
             version_id=args.version_id,
+            collection_name=settings.evidence_qdrant_collection_name,
         )
-        print(json.dumps({"workspace_id": report.workspace_id, "eligible_evidence": report.eligible_evidence, "qdrant_points": report.qdrant_points, "missing": list(report.missing), "orphan": list(report.orphan), "stale": list(report.stale)}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {
+                    "workspace_id": report.workspace_id,
+                    "eligible_evidence": report.eligible_evidence,
+                    "qdrant_points": report.qdrant_points,
+                    "missing": list(report.missing),
+                    "orphan": list(report.orphan),
+                    "stale": list(report.stale),
+                },
+                ensure_ascii=False,
+            )
+        )
         if report.missing or report.orphan or report.stale:
             raise SystemExit(1)
     finally:

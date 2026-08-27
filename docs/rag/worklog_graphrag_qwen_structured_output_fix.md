@@ -152,7 +152,7 @@ runtime/graphrag/ws_default/cache/summarize_descriptions
 \`\`\`powershell
 cd D:\888\ARTIFEX\backend
 $env:PYTHONPATH="src"
-.venv\Scripts\python.exe tools\bootstrap_workspace_retrieval.py --workspace ws_default
+.venv\Scripts\python.exe tools\bootstrap_workspace_retrieval.py --workspace ws_default --with-microsoft-index
 \`\`\`
 
 必须等待进程正常退出，不能以进度条显示 \`finished\` 代替成功判断。

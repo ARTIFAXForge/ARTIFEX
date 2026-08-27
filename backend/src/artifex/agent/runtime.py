@@ -163,6 +163,7 @@ from artifex.storage.postgres import AsyncSessionFactory
 from artifex.storage.neo4j import Neo4jSessionFactory
 from artifex.storage.postgres.agent import RunLeaseClaim
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
+from artifex.storage.qdrant.catalog import CatalogSemanticIndex
 from artifex.websearch import WebSearchService, build_web_search_service
 
 
@@ -300,6 +301,7 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
         settings: Settings,
         neo4j_session_factory: Neo4jSessionFactory | None = None,
         web_search_service: WebSearchService | None = None,
+        catalog_semantic_index: CatalogSemanticIndex | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._checkpoint_saver_factory = checkpoint_saver_factory
@@ -316,6 +318,17 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
             bind_job_search_tool(
                 session_factory,
                 neo4j_session_factory,
+                catalog_semantic_index,
+                semantic_mode=(
+                    getattr(settings, "job_semantic_search_mode", "off")
+                    if getattr(settings, "embedding_enabled", False)
+                    else "off"
+                ),
+                semantic_candidate_k=getattr(
+                    settings,
+                    "job_semantic_search_candidate_k",
+                    50,
+                ),
             ),
             bind_job_quality_get_tool(session_factory),
             bind_job_status_get_tool(session_factory),

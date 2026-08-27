@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 import re
 from typing import Annotated, Any
@@ -27,7 +27,12 @@ from artifex.extraction.candidate_evidence import (
     ExperienceEpisode,
     TechnologyUsageMode,
 )
-from artifex.llm import StructuredLLMRuntime
+from artifex.llm import (
+    EmbeddingProvider,
+    StructuredLLMRuntime,
+    embed_documents,
+    embed_queries,
+)
 from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.evidence_matching import (
     EVIDENCE_MATCHING_INSTRUCTIONS,
@@ -45,7 +50,7 @@ from artifex.models.matching_evidence import (
 from artifex.storage.postgres.jobs import JobDetailRow
 
 
-MATCHING_ALGORITHM_VERSION = "evidence-grounded/2.1.0"
+MATCHING_ALGORITHM_VERSION = "evidence-grounded/2.2.0"
 JOB_PROFILE_BUILDER_VERSION = "job-success-profile/1.0.0"
 
 RequirementId = Annotated[str, StringConstraints(pattern=r"^requirement_[a-f0-9]{24}$")]
@@ -357,6 +362,7 @@ class EvidenceMatchReport(_StrictModel):
     interview_questions: list[BoundedStatement] = Field(default_factory=list)
     decision_reasons: list[BoundedStatement] = Field(default_factory=list)
     warnings: list[BoundedStatement] = Field(default_factory=list)
+    retrieval_metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 def _identifier(prefix: str, *parts: str) -> str:
@@ -618,18 +624,28 @@ def _retrieve_requirement_evidence(
     requirement: JobMatchRequirementDraft,
     candidate_profile: CandidateEvidenceProfile,
     source_segments: Mapping[str, str],
+    semantic_scores: Mapping[str, float] | None = None,
+    semantic_min_score: float = 0.45,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     ranked = sorted(
         (
-            (_episode_relevance(requirement, episode), episode)
+            (
+                _episode_relevance(requirement, episode),
+                float((semantic_scores or {}).get(episode.episode_id, -1.0)),
+                episode,
+            )
             for episode in candidate_profile.episodes
         ),
-        key=lambda item: (-item[0], item[1].episode_id),
+        key=lambda item: (-int(item[0] > 0), -item[0], -item[1], item[2].episode_id),
     )
     maximum_episodes = 1 if requirement.category is RequirementCategory.SKILL else 2
-    selected = [episode for score, episode in ranked if score > 0][:maximum_episodes]
+    selected = [
+        episode
+        for lexical, semantic, episode in ranked
+        if lexical > 0 or semantic >= semantic_min_score
+    ][:maximum_episodes]
     if not selected and requirement.category is RequirementCategory.MISSION:
-        selected = [episode for _, episode in ranked[:2]]
+        selected = [episode for _, _, episode in ranked[:2]]
     episode_ids = {episode.episode_id for episode in selected}
     requirement_terms = _tokens(requirement.statement)
     claims = []
@@ -1151,11 +1167,21 @@ class EvidenceMatchingEngine:
         self,
         runtime: StructuredLLMRuntime | None = None,
         settings: Settings | LLMProfileSettings | None = None,
+        embedding_provider: EmbeddingProvider | None = None,
     ) -> None:
         self._runtime = runtime
         self._model_settings: dict[str, Any] = {}
         self._retries = 0
         self._timeout_seconds = 60.0
+        self._embedding_provider = embedding_provider
+        self._semantic_mode = (
+            str(getattr(settings, "matching_semantic_retrieval_mode", "off"))
+            if embedding_provider is not None
+            else "off"
+        )
+        self._semantic_min_score = float(
+            getattr(settings, "matching_semantic_min_score", 0.45)
+        )
         if runtime is not None and settings is not None:
             profile = resolve_llm_profile(settings, "skill_pair_review")
             if (
@@ -1186,13 +1212,36 @@ class EvidenceMatchingEngine:
         source_segments: Mapping[str, str],
         skill_map: Mapping[str, Mapping[str, Any]],
     ) -> EvidenceMatchReport:
+        semantic_by_requirement: dict[str, dict[str, float]] = {}
+        semantic_error: str | None = None
+        if self._semantic_mode != "off" and candidate_profile.episodes:
+            try:
+                semantic_by_requirement = await _semantic_episode_scores(
+                    self._embedding_provider,
+                    job_profile.requirements,
+                    candidate_profile.episodes,
+                )
+            except Exception as error:
+                semantic_error = type(error).__name__
+                logger.warning(
+                    "Candidate-private semantic retrieval unavailable; using lexical evidence: {}",
+                    semantic_error,
+                )
         retrieval: list[dict[str, Any]] = []
         allowed_by_requirement: dict[str, dict[str, Any]] = {}
         deterministic_assessments: dict[str, RequirementAssessment] = {}
         ai_retrieval: list[dict[str, Any]] = []
         for requirement in job_profile.requirements:
             payload, allowed = _retrieve_requirement_evidence(
-                requirement, candidate_profile, source_segments
+                requirement,
+                candidate_profile,
+                source_segments,
+                semantic_scores=(
+                    semantic_by_requirement.get(requirement.requirement_id)
+                    if self._semantic_mode == "active"
+                    else None
+                ),
+                semantic_min_score=self._semantic_min_score,
             )
             retrieval.append(payload)
             allowed_by_requirement[requirement.requirement_id] = allowed
@@ -1356,8 +1405,70 @@ class EvidenceMatchingEngine:
                 ["未启用结构化 AI 裁决；结果仅包含可直接验证的保守证据"]
                 if self._runtime is None
                 else []
+            )
+            + (
+                ["候选证据语义召回不可用，已降级为词法召回"]
+                if semantic_error is not None
+                else []
             ),
+            retrieval_metadata={
+                "candidate_evidence_scope": "private_in_memory",
+                "semantic_mode": self._semantic_mode,
+                "semantic_available": bool(semantic_by_requirement),
+                "semantic_error": semantic_error,
+                "semantic_authority": "candidate_recall_only",
+            },
         )
+
+
+async def _semantic_episode_scores(
+    provider: EmbeddingProvider | None,
+    requirements: Sequence[JobMatchRequirementDraft],
+    episodes: Sequence[ExperienceEpisode],
+) -> dict[str, dict[str, float]]:
+    if provider is None or not requirements or not episodes:
+        return {}
+    query_vectors = await embed_queries(
+        provider,
+        [
+            " ".join(
+                value
+                for value in (
+                    requirement.statement,
+                    requirement.canonical_skill_name or "",
+                    " ".join(requirement.mechanisms),
+                )
+                if value
+            )
+            for requirement in requirements
+        ],
+    )
+    document_vectors = await embed_documents(
+        provider,
+        [_episode_text(episode) for episode in episodes],
+    )
+    if len(query_vectors) != len(requirements) or len(document_vectors) != len(
+        episodes
+    ):
+        raise ValueError("candidate evidence embedding batch mismatch")
+    return {
+        requirement.requirement_id: {
+            episode.episode_id: sum(
+                left * right
+                for left, right in zip(query_vector, document_vector, strict=True)
+            )
+            for episode, document_vector in zip(
+                episodes,
+                document_vectors,
+                strict=True,
+            )
+        }
+        for requirement, query_vector in zip(
+            requirements,
+            query_vectors,
+            strict=True,
+        )
+    }
 
 
 __all__ = [

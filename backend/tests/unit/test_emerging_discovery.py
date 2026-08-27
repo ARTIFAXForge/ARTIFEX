@@ -119,6 +119,22 @@ def test_large_corpus_uses_bounded_skill_blocked_pair_candidates() -> None:
     assert len(pairs) < len(listings) * (len(listings) - 1) // 2
 
 
+def test_large_corpus_unions_bounded_semantic_candidate_pairs() -> None:
+    listings = [
+        _listing(f"job_{index:04d}", [f"unique_skill_{index:04d}"])
+        for index in range(cluster_module._EXACT_PAIR_LIMIT + 1)
+    ]
+
+    without_semantic = cluster_module._candidate_pairs(listings)
+    with_semantic = cluster_module._candidate_pairs(
+        listings,
+        frozenset({("job_0000", "job_0512"), ("outside", "job_0000")}),
+    )
+
+    assert without_semantic == ()
+    assert with_semantic == ((0, 512),)
+
+
 def test_screen_novel_clusters_drops_small_and_covered_themes() -> None:
     a1 = _listing("a1", ["Python", "PostgreSQL"])  # covered, cluster of 2
     a2 = _listing("a2", ["Python", "PostgreSQL"])

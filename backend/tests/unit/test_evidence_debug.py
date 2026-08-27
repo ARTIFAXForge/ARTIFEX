@@ -38,7 +38,11 @@ def test_debug_api_disabled_returns_not_found() -> None:
 def test_debug_api_returns_rank_evolution_and_timings() -> None:
     async def exercise() -> None:
         candidates = [_candidate("kev_a"), _candidate("kev_b")]
-        hybrid = SimpleNamespace(search=lambda **_: _async_value(SimpleNamespace(candidates=candidates, degraded_mode=None)))
+        hybrid = SimpleNamespace(
+            search=lambda **_: _async_value(
+                SimpleNamespace(candidates=candidates, degraded_mode=None)
+            )
+        )
         policy = SimpleNamespace(
             filter_candidates=lambda items, **_: items,
             apply=lambda items, **_: items,
@@ -48,6 +52,8 @@ def test_debug_api_returns_rank_evolution_and_timings() -> None:
             evidence_debug_api_enabled=True,
             evidence_rerank_enabled=False,
             evidence_rerank_candidate_k=20,
+            evidence_sparse_top_k=20,
+            evidence_dense_top_k=20,
         )
         response = await debug_evidence_search(
             EvidenceDebugSearchRequest(workspace_id="ws_a", query="RAG", top_k=5),

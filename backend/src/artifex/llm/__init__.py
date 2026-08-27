@@ -1,8 +1,12 @@
 from artifex.llm.capacity import LLMCapacityLimiter
 from artifex.llm.embeddings import (
+    EmbeddingCircuitOpenError,
     EmbeddingError,
     EmbeddingProvider,
+    LocalSentenceTransformerEmbeddingProvider,
     OpenAIEmbeddingProvider,
+    embed_documents,
+    embed_queries,
 )
 from artifex.llm.model import (
     LLMBackend,
@@ -52,9 +56,13 @@ __all__ = [
     "LLM_RESUME_EXTRACTION_COMPONENT",
     "LLM_SKILL_PAIR_REVIEW_COMPONENT",
     "LLM_SOURCE_PROFILE_COMPONENT",
+    "EmbeddingCircuitOpenError",
     "EmbeddingError",
     "EmbeddingProvider",
+    "LocalSentenceTransformerEmbeddingProvider",
     "OpenAIEmbeddingProvider",
+    "embed_documents",
+    "embed_queries",
     "LLMBackend",
     "LLMToolCall",
     "LLMToolDefinition",

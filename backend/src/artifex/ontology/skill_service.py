@@ -160,6 +160,7 @@ class SkillService:
         except IntegrityError as error:
             await self._repository.rollback()
             raise SkillConflictError("技能规范名称或别名已被占用") from error
+        self._outbox_repository.enqueue_skill_published(created.skill_id)
         return CreateSkillResult(skill_id=created.skill_id, status=created.status)
 
     async def archive_skill(self, skill_id: str) -> SkillArchiveResult:

@@ -100,6 +100,8 @@ paths:
   /dev/graphrag/{workspace_id}/query:
     post:
       tags: [dev-graphrag]
+      summary: 检索可追溯的图与证据上下文
+      description: 在线查询仅返回 PostgreSQL、Qdrant 和 Neo4j 检索上下文，不调用回答 LLM；兼容字段 answer 固定为 null。
       operationId: query_graphrag_api_v1_dev_graphrag__workspace_id__query_post
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
@@ -109,7 +111,7 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/GraphRAGQueryRequest"}
       responses:
-        "200": {description: GraphRAG query result}
+        "200": {description: Retrieval-only GraphRAG context}
   /evidence/search:
     post:
       tags: [evidence-retrieval]
@@ -129,6 +131,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/EvidenceSearchResponse"
         "400": {$ref: "#/components/responses/ValidationError"}
+  /internal/evidence/debug/search:
+    post:
+      tags: [internal-evidence-debug]
+      summary: 调试动态知识证据检索排序
+      description: 仅在显式启用内部调试接口时返回各检索阶段的排序与耗时。
+      operationId: debugEvidenceSearch
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+        - ApiKeyBearer: []
+          WorkspaceHeader: []
+      parameters:
+        - name: X-Workspace-ID
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EvidenceDebugSearchRequest"
+      responses:
+        "200":
+          description: 检索排序调试结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /evidence/{evidence_id}:
     get:
       tags: [evidence-retrieval]
@@ -182,6 +216,10 @@ paths:
                   externalValue: ./examples/agent-session-created.json
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /agent/sessions/{session_id}/runs:
     post:
@@ -4774,6 +4812,7 @@ components:
       required: [query]
       properties:
         query: {type: string, minLength: 1, maxLength: 4000}
+        version_id: {type: [string, "null"], minLength: 1, maxLength: 120}
     EvidenceSearchRequest:
       type: object
       additionalProperties: false
@@ -4784,6 +4823,17 @@ components:
         top_k: {type: integer, minimum: 1, maximum: 100, default: 20}
         version_id: {type: [string, "null"]}
         retrieval_mode: {type: string, enum: [sparse, dense, hybrid], default: hybrid}
+    EvidenceDebugSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [workspace_id, query]
+      properties:
+        workspace_id: {type: string, minLength: 1}
+        query: {type: string, minLength: 1}
+        top_k: {type: integer, minimum: 1, maximum: 100, default: 20}
+        version_id: {type: [string, "null"]}
+        retrieval_mode: {type: string, enum: [sparse, dense, hybrid], default: hybrid}
+        include_content: {type: boolean, default: false}
     EvidenceSource:
       type: object
       additionalProperties: false
@@ -11925,6 +11975,9 @@ components:
           type: array
           items:
             type: string
+        retrieval_metadata:
+          type: object
+          additionalProperties: true
 
     MatchResult:
       type: object
@@ -12142,6 +12195,12 @@ components:
           type: [string, "null"]
         generation_warning:
           type: [string, "null"]
+        market_evidence_ids:
+          type: array
+          uniqueItems: true
+          description: 市场知识检索命中的证据 ID；不得作为候选人经历证明。
+          items:
+            type: string
 
     LearningPathStep:
       type: object
@@ -12229,6 +12288,12 @@ components:
           type: [string, "null"]
         generation_warning:
           type: [string, "null"]
+        market_evidence_ids:
+          type: array
+          uniqueItems: true
+          description: 市场知识检索命中的证据 ID；不等同于学习资源 URL。
+          items:
+            type: string
 
     LearningPathProgressEvent:
       type: object

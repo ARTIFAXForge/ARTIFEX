@@ -1,14 +1,18 @@
-"""ARTIFEX retrieval result boundary; no vendor response leaks upward."""
+"""ARTIFEX retrieval-only result boundary.
+
+Online RAG retrieves authoritative evidence and graph context.  It does not
+generate an answer and therefore never needs a completion-model dependency.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+import asyncio
+from dataclasses import dataclass, field
 import logging
-from time import perf_counter
+from typing import Protocol
 
-from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
-from artifex.rag.graphrag.selector import GraphRAGBackendSelector
-from artifex.rag.graphrag.workspace import GraphRAGWorkspace
+from artifex.rag.graphrag.exceptions import GraphRAGQueryError
+from artifex.rag.graphrag.models import GraphRAGContext
 
 logger = logging.getLogger(__name__)
 
@@ -24,56 +28,101 @@ class GraphRAGRetrievalResult:
     raw: object | None = None
 
 
-class GraphRAGAnswerGenerator:
-    """Generate an answer only from the already-authoritative context."""
+class RetrievalOnlyGraphBackend(Protocol):
+    name: str
 
-    def __init__(self, runtime) -> None:
-        self._runtime = runtime
-
-    async def generate(self, *, query: str, context: object) -> tuple[str, float]:
-        evidence = "\n\n".join(
-            f"[{item.get('evidence_id')}] {str(item.get('text', ''))[:3000]}"
-            for item in context.direct_evidence
-        )
-        graph = "\n".join(
-            str(item.get("properties", item))[:1500]
-            for item in (*context.graph_entities, *context.graph_relationships)
-        )
-        prompt = (
-            "回答用户问题，只能使用给定证据和图上下文。不要编造事实、URL 或引用。"
-            "如果证据不足，请明确说明。用中文回答，并在相关句末保留 [evidence_id] 引用。\n\n"
-            f"用户问题：{query}\n\n证据：{evidence}\n\n图上下文：{graph}"
-        )
-        started = perf_counter()
-        result = await self._runtime.complete_text(prompt)
-        return result.content.strip(), round((perf_counter() - started) * 1000, 2)
+    async def retrieve(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
+        top_k: int,
+        version_id: str | None = None,
+    ) -> GraphRAGContext: ...
 
 
 class GraphRAGRetriever:
-    def __init__(self, workspace_factory, *, adapter=None, selector: GraphRAGBackendSelector | None = None, answer_generator: GraphRAGAnswerGenerator | None = None, max_results: int = 10) -> None:
-        self._workspace_factory = workspace_factory
-        self._adapter = adapter or MicrosoftGraphRAGAdapter()
-        self._selector = selector
-        self._answer_generator = answer_generator
+    """Retrieve graph context without invoking a completion model."""
+
+    def __init__(
+        self,
+        backend: RetrievalOnlyGraphBackend,
+        *,
+        max_results: int = 10,
+        timeout_seconds: float = 30.0,
+    ) -> None:
+        if max_results < 1:
+            raise ValueError("GraphRAG max_results must be positive")
+        if timeout_seconds <= 0:
+            raise ValueError("GraphRAG timeout_seconds must be positive")
+        self._backend = backend
         self._max_results = max_results
+        self._timeout_seconds = timeout_seconds
 
-    async def local_search(self, workspace_id: str, query: str, *, generate_answer: bool = True) -> GraphRAGRetrievalResult:
+    async def local_search(
+        self,
+        workspace_id: str,
+        query: str,
+        *,
+        version_id: str | None = None,
+    ) -> GraphRAGRetrievalResult:
         logger.info("graphrag_query_started", extra={"workspace_id": workspace_id})
-        workspace: GraphRAGWorkspace = self._workspace_factory(workspace_id)
-        if self._selector is not None:
-            backend, context, policy = await self._selector.retrieve(workspace_id=workspace_id, query=query, top_k=self._max_results)
-            metadata = {**context.retrieval_metadata, **policy, "backend": backend}
-            answer = None
-            if generate_answer and backend == "artifex" and self._answer_generator is not None:
-                answer, answer_ms = await self._answer_generator.generate(query=query, context=context)
-                timing = {**context.timing, "answer_llm_ms": answer_ms, "request_total_ms": round(context.timing.get("total_retrieval_ms", 0.0) + answer_ms, 2)}
-                context = replace(context, timing=timing, retrieval_metadata={**context.retrieval_metadata, "timing": timing})
-                metadata = {**metadata, "timing": timing, "answer_llm_ms": answer_ms}
-            else:
-                metadata.setdefault("timing", {**context.timing, "answer_llm_ms": None, "request_total_ms": context.timing.get("total_retrieval_ms")})
-            return GraphRAGRetrievalResult(query, workspace_id, context.direct_evidence, answer, context, metadata, context)
-        result = await self._adapter.local_search(workspace=workspace, query=query)
-        return GraphRAGRetrievalResult(query, workspace_id, (), result.answer, result.context, dict(result.metadata), result)
+        try:
+            context = await asyncio.wait_for(
+                self._backend.retrieve(
+                    workspace_id=workspace_id,
+                    query=query,
+                    top_k=self._max_results,
+                    version_id=version_id,
+                ),
+                timeout=self._timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise GraphRAGQueryError(
+                f"ARTIFEX graph retrieval timed out workspace_id={workspace_id}"
+            ) from exc
+        except GraphRAGQueryError:
+            raise
+        except Exception as exc:
+            raise GraphRAGQueryError(
+                "ARTIFEX graph retrieval failed "
+                f"workspace_id={workspace_id} error_type={type(exc).__name__}"
+            ) from exc
+        if not isinstance(context, GraphRAGContext):
+            raise GraphRAGQueryError(
+                "ARTIFEX graph backend returned an invalid context "
+                f"type={type(context).__name__}"
+            )
+        timing = {
+            **context.timing,
+            "answer_llm_ms": None,
+            "request_total_ms": context.timing.get("total_retrieval_ms"),
+        }
+        metadata = {
+            **context.retrieval_metadata,
+            "backend": self._backend.name,
+            "mode": "retrieval_only",
+            "completion_llm_used": False,
+            "embedding_model_used": (
+                context.retrieval_metadata.get("degraded_mode") != "sparse_only"
+            ),
+            "answer_generated": False,
+            "version_id": version_id,
+            "timing": timing,
+        }
+        return GraphRAGRetrievalResult(
+            query=query,
+            workspace_id=workspace_id,
+            documents=context.direct_evidence,
+            answer=None,
+            context=context,
+            metadata=metadata,
+            raw=context,
+        )
 
 
-__all__ = ["GraphRAGAnswerGenerator", "GraphRAGRetrievalResult", "GraphRAGRetriever"]
+__all__ = [
+    "GraphRAGRetrievalResult",
+    "GraphRAGRetriever",
+    "RetrievalOnlyGraphBackend",
+]

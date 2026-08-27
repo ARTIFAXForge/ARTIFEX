@@ -13,7 +13,11 @@ from artifex.evaluation.evidence_retrieval import evaluate_ranked_ids
 def _load_jsonl(path: Path) -> dict[str, dict]:
     return {
         row["query_id"]: row
-        for row in (json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+        for row in (
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        )
     }
 
 
@@ -23,7 +27,7 @@ def main() -> None:
     parser.add_argument(
         "--dataset",
         type=Path,
-        default=Path("evals/evidence/evidence_eval_v1.jsonl"),
+        default=Path("evals/evidence/evidence_eval_v2.jsonl"),
     )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -45,8 +49,7 @@ def main() -> None:
             by_run.setdefault(run_name, []).append(metrics)
     summary = {
         name: {
-            key: sum(item[key] for item in metrics) / len(metrics)
-            for key in metrics[0]
+            key: sum(item[key] for item in metrics) / len(metrics) for key in metrics[0]
         }
         for name, metrics in by_run.items()
         if metrics

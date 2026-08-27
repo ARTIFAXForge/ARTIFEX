@@ -26,7 +26,16 @@ class EvidenceSearchRequest(StrictRequestModel):
     retrieval_mode: str = Field(default="hybrid", validation_alias=AliasChoices("retrieval_mode", "mode"), pattern="^(sparse|dense|hybrid)$")
 
 
-class EvidenceDebugSearchRequest(EvidenceSearchRequest):
+class EvidenceDebugSearchRequest(StrictRequestModel):
+    workspace_id: str = Field(min_length=1)
+    query: str = Field(min_length=1)
+    top_k: int = Field(default=20, ge=1, le=100)
+    version_id: str | None = None
+    retrieval_mode: str = Field(
+        default="hybrid",
+        validation_alias=AliasChoices("retrieval_mode", "mode"),
+        pattern="^(sparse|dense|hybrid)$",
+    )
     include_content: bool = False
 
 

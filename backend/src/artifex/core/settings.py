@@ -178,6 +178,9 @@ class Settings(BaseSettings):
     evidence_sparse_top_k: int = Field(default=20, ge=1, le=100)
     evidence_dense_top_k: int = Field(default=20, ge=1, le=100)
     evidence_rrf_k: int = Field(default=60, ge=1, le=1000)
+    evidence_sparse_rrf_weight: float = Field(default=3.0, gt=0, le=100)
+    evidence_dense_rrf_weight: float = Field(default=1.0, gt=0, le=100)
+    evidence_sparse_anchor_k: int = Field(default=5, ge=0, le=100)
     evidence_rerank_enabled: bool = False
     evidence_rerank_provider: Literal["bge"] = "bge"
     evidence_rerank_model: str = Field(default="BAAI/bge-reranker-v2-m3", min_length=1)
@@ -325,6 +328,20 @@ class Settings(BaseSettings):
         ge=1,
         le=256,
     )
+    skill_resolution_semantic_mode: Literal["off", "shadow", "candidate"] = (
+        "shadow"
+    )
+    skill_resolution_semantic_top_k: int = Field(default=30, ge=1, le=50)
+    matching_semantic_retrieval_mode: Literal["off", "shadow", "active"] = (
+        "shadow"
+    )
+    matching_semantic_min_score: float = Field(default=0.45, ge=-1, le=1)
+    recommendation_rag_enabled: bool = True
+    recommendation_rag_top_k: int = Field(default=5, ge=1, le=12)
+    job_semantic_search_mode: Literal["off", "shadow", "active"] = "active"
+    job_semantic_search_candidate_k: int = Field(default=50, ge=5, le=200)
+    emerging_role_semantic_mode: Literal["off", "shadow", "active"] = "shadow"
+    emerging_role_semantic_top_k: int = Field(default=20, ge=2, le=50)
     graph_sync_poll_interval_seconds: float = Field(default=1.0, gt=0)
     graph_sync_lease_seconds: float = Field(default=300.0, gt=0)
     graph_sync_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
@@ -333,15 +350,21 @@ class Settings(BaseSettings):
     graph_sync_retry_max_seconds: float = Field(default=300.0, gt=0)
     graph_projection_poll_interval_seconds: float = Field(default=3.0, gt=0)
     graph_projection_batch_size: int = Field(default=200, ge=1, le=1000)
+    evidence_projection_poll_interval_seconds: float = Field(default=1.0, gt=0)
+    evidence_projection_lease_seconds: float = Field(default=120.0, gt=0)
+    evidence_projection_lease_renew_interval_seconds: float = Field(
+        default=30.0,
+        gt=0,
+    )
+    evidence_projection_max_retries: int = Field(default=10, ge=1)
+    evidence_projection_batch_size: int = Field(default=64, ge=1, le=1000)
+    evidence_projection_retry_base_seconds: float = Field(default=2.0, gt=0)
+    evidence_projection_retry_max_seconds: float = Field(default=300.0, gt=0)
     resume_storage_path: Path = Path("runtime/resumes")
     graphrag_storage_path: Path = Path("runtime/graphrag")
-    graphrag_query_backend: str = Field(default="artifex", pattern="^(artifex|microsoft)$")
-    graphrag_fallback_backend: str = Field(default="microsoft", pattern="^(artifex|microsoft)$")
-    graphrag_fallback_enabled: bool = True
-    graphrag_fallback_on_timeout: bool = True
-    graphrag_fallback_on_empty: bool = True
-    graphrag_fallback_on_error: bool = True
     graphrag_query_timeout_seconds: float = Field(default=30.0, gt=0)
+    graphrag_max_hops: int = Field(default=1, ge=1, le=2)
+    graphrag_max_paths: int = Field(default=50, ge=1, le=500)
     resume_max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
     resume_worker_poll_interval_seconds: float = Field(default=1.0, gt=0)
     resume_parse_lease_seconds: float = Field(default=300.0, gt=0)
@@ -463,13 +486,47 @@ class Settings(BaseSettings):
     qdrant_api_key: SecretStr | None = None
     qdrant_timeout_seconds: float = Field(default=10.0, gt=0)
 
-    # OpenAI-compatible embedding service (for example SiliconFlow/Qwen).
+    # Embedding provider: OpenAI-compatible HTTP or local SentenceTransformer.
     embedding_enabled: bool = False
+    embedding_backend: Literal["openai", "local"] = "openai"
     embedding_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     embedding_api_key: SecretStr | None = None
     embedding_model: str = "text-embedding-v4"
     embedding_dimension: int = Field(default=1024, ge=1)
     embedding_timeout_seconds: float = Field(default=30.0, gt=0)
+    embedding_circuit_failure_threshold: int = Field(default=2, ge=1, le=100)
+    embedding_circuit_cooldown_seconds: float = Field(default=30.0, gt=0, le=3600)
+    embedding_local_device: str = "cpu"
+    embedding_local_batch_size: int = Field(default=32, ge=1, le=512)
+    embedding_local_cache_dir: str | None = None
+    embedding_local_files_only: bool = True
+    embedding_local_model_path: str | None = None
+    embedding_local_query_prefix: str = ""
+    embedding_local_document_prefix: str = ""
+    evidence_qdrant_collection_name: str = Field(
+        default="artifex_evidence",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
+    )
+    job_qdrant_collection_name: str = Field(
+        default="artifex_job_search",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
+    )
+    skill_qdrant_collection_name: str = Field(
+        default="artifex_skill_catalog",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
+    )
+    ecosystem_qdrant_collection_name: str = Field(
+        default="artifex_ecosystem_evidence",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
+    )
 
     postgres_host: str = "localhost"
     postgres_port: int = 5432
@@ -567,6 +624,16 @@ class Settings(BaseSettings):
                 self.llm_profile(scenario)
         except LLMConfigurationError as error:
             raise ValueError(str(error)) from error
+        retrieval_collections = (
+            self.evidence_qdrant_collection_name,
+            self.job_qdrant_collection_name,
+            self.skill_qdrant_collection_name,
+            self.ecosystem_qdrant_collection_name,
+        )
+        if len(set(retrieval_collections)) != len(retrieval_collections):
+            raise ValueError(
+                "evidence, job, skill and ecosystem Qdrant collections must be distinct"
+            )
         if (
             self.extraction_lease_renew_interval_seconds
             >= self.extraction_lease_seconds
@@ -582,6 +649,14 @@ class Settings(BaseSettings):
             raise ValueError(
                 "graph_sync_lease_renew_interval_seconds 必须小于 "
                 "graph_sync_lease_seconds"
+            )
+        if (
+            self.evidence_projection_lease_renew_interval_seconds
+            >= self.evidence_projection_lease_seconds
+        ):
+            raise ValueError(
+                "evidence_projection_lease_renew_interval_seconds 必须小于 "
+                "evidence_projection_lease_seconds"
             )
         if (
             self.status_refresh_lease_renew_interval_seconds

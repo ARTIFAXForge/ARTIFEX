@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +33,9 @@ class EvidencePolicySettings(BaseSettings):
     freshness_weight: float = Field(default=0.10, ge=0, le=1)
     version_weight: float = Field(default=0.05, ge=0, le=1)
     unknown_freshness_score: float = Field(default=0.70, ge=0, le=1)
+    max_per_document: int = Field(default=2, ge=1, le=100)
+    max_per_source: int = Field(default=3, ge=1, le=100)
+    deduplicate_content: bool = True
     enabled: bool = True
 
     @model_validator(mode="after")
@@ -38,8 +43,11 @@ class EvidencePolicySettings(BaseSettings):
         total = sum(
             getattr(self, name)
             for name in (
-                "retrieval_weight", "confidence_weight", "source_weight",
-                "freshness_weight", "version_weight",
+                "retrieval_weight",
+                "confidence_weight",
+                "source_weight",
+                "freshness_weight",
+                "version_weight",
             )
         )
         if total > 1.0:
@@ -50,21 +58,31 @@ class EvidencePolicySettings(BaseSettings):
 class EvidenceRetrievalPolicy:
     """Rank already-retrieved, PostgreSQL-hydrated evidence without new I/O."""
 
-    def __init__(self, settings: EvidencePolicySettings, tracer: "Tracer | None" = None) -> None:
+    def __init__(
+        self, settings: EvidencePolicySettings, tracer: "Tracer | None" = None
+    ) -> None:
         self.settings = settings
         self._tracer = tracer
 
-    def apply(self, candidates: list[HybridCandidate], *, workspace_id: str, top_k: int) -> list[HybridCandidate]:
+    def apply(
+        self, candidates: list[HybridCandidate], *, workspace_id: str, top_k: int
+    ) -> list[HybridCandidate]:
         if top_k < 1:
             raise ValueError("top_k must be positive")
-        span = self._tracer.start_as_current_span("evidence.policy") if self._tracer else _NullSpan()
+        span = (
+            self._tracer.start_as_current_span("evidence.policy")
+            if self._tracer
+            else _NullSpan()
+        )
         with span as active_span:
             try:
                 result = self._apply(candidates, workspace_id=workspace_id, top_k=top_k)
                 if active_span:
                     active_span.set_attribute("candidate_count_before", len(candidates))
                     active_span.set_attribute("candidate_count_after", len(result))
-                    active_span.set_attribute("hard_filtered_count", len(candidates) - len(result))
+                    active_span.set_attribute(
+                        "hard_filtered_count", len(candidates) - len(result)
+                    )
                     active_span.set_attribute("returned_count", len(result))
                     active_span.set_attribute("policy_enabled", self.settings.enabled)
                 return result
@@ -73,16 +91,15 @@ class EvidenceRetrievalPolicy:
                     active_span.record_exception(Exception("policy failure"))
                 raise
 
-    def _apply(self, candidates: list[HybridCandidate], *, workspace_id: str, top_k: int) -> list[HybridCandidate]:
+    def _apply(
+        self, candidates: list[HybridCandidate], *, workspace_id: str, top_k: int
+    ) -> list[HybridCandidate]:
         valid = self.filter_candidates(candidates, workspace_id=workspace_id)
         if not self.settings.enabled:
-            return valid[:top_k]
+            return self._select_diverse(valid, top_k=top_k)
         if not valid:
             return []
-        retrieval = _normalize([
-            item.rerank_score if item.rerank_score is not None else item.rrf_score
-            for item in valid
-        ])
+        retrieval = _normalize([_retrieval_signal(item) for item in valid])
         scored: list[HybridCandidate] = []
         for index, candidate in enumerate(valid):
             row = candidate.row
@@ -107,14 +124,76 @@ class EvidenceRetrievalPolicy:
                 + self.settings.freshness_weight * freshness
                 + self.settings.version_weight
             )
-            scored.append(replace(candidate, policy_score=final, policy_metadata={
-                "retrieval_score": retrieval[index], "confidence_score": confidence,
-                "source_score": source, "freshness_score": freshness,
-                "version_score": 1.0, "final_score": final,
-                "flags": [], "reasons": _reasons(retrieval[index], confidence, source, freshness),
-            }))
+            scored.append(
+                replace(
+                    candidate,
+                    policy_score=final,
+                    policy_metadata={
+                        "retrieval_score": retrieval[index],
+                        "confidence_score": confidence,
+                        "source_score": source,
+                        "freshness_score": freshness,
+                        "version_score": 1.0,
+                        "final_score": final,
+                        "flags": [],
+                        "reasons": _reasons(
+                            retrieval[index], confidence, source, freshness
+                        ),
+                    },
+                )
+            )
         scored.sort(key=lambda item: (-float(item.policy_score or 0), item.evidence_id))
-        return scored[:top_k]
+        return self._select_diverse(scored, top_k=top_k)
+
+    def _select_diverse(
+        self,
+        candidates: list[HybridCandidate],
+        *,
+        top_k: int,
+    ) -> list[HybridCandidate]:
+        deduplicated: list[HybridCandidate] = []
+        seen_fingerprints: set[str] = set()
+        for candidate in candidates:
+            content_fingerprint = evidence_content_fingerprint(candidate)
+            if (
+                self.settings.deduplicate_content
+                and content_fingerprint
+                and content_fingerprint in seen_fingerprints
+            ):
+                continue
+            if content_fingerprint:
+                seen_fingerprints.add(content_fingerprint)
+            deduplicated.append(candidate)
+
+        selected: list[HybridCandidate] = []
+        deferred: list[HybridCandidate] = []
+        document_counts: dict[str, int] = {}
+        source_counts: dict[str, int] = {}
+        for candidate in deduplicated:
+            document_key = str(
+                getattr(candidate.row.document, "document_id", "")
+                or candidate.evidence_id
+            )
+            source_key = _source_key(candidate)
+            if (
+                document_counts.get(document_key, 0) >= self.settings.max_per_document
+                or source_counts.get(source_key, 0) >= self.settings.max_per_source
+            ):
+                deferred.append(candidate)
+                continue
+            selected.append(candidate)
+            document_counts[document_key] = document_counts.get(document_key, 0) + 1
+            source_counts[source_key] = source_counts.get(source_key, 0) + 1
+            if len(selected) == top_k:
+                return selected
+
+        # Diversity caps are soft: backfill by score when the first pass would
+        # otherwise return fewer than requested. Exact content duplicates stay out.
+        for candidate in deferred:
+            selected.append(candidate)
+            if len(selected) == top_k:
+                break
+        return selected
 
     @staticmethod
     def filter_candidates(
@@ -154,6 +233,18 @@ def _clamp(value: object) -> float:
         return 0.0
 
 
+def _retrieval_signal(candidate: HybridCandidate) -> float:
+    """Use the last completed ranking stage as the policy relevance signal."""
+    if candidate.rerank_score is not None:
+        return candidate.rerank_score
+    if candidate.rrf_rank is not None:
+        # The hybrid retriever may deliberately pin authoritative sparse
+        # candidates ahead of raw RRF.  Preserve that final order here instead
+        # of silently undoing the guardrail with the pre-anchor RRF score.
+        return -float(candidate.rrf_rank)
+    return candidate.rrf_score
+
+
 def _normalize(values: list[float]) -> list[float]:
     if not values:
         return []
@@ -167,10 +258,22 @@ def _freshness(value: datetime | None, unknown: float) -> float:
     if value is None:
         return unknown
     age = max((datetime.now(UTC) - value.astimezone(UTC)).days, 0)
-    return (1.0 if age <= 30 else 0.90 if age <= 90 else 0.80 if age <= 180 else 0.65 if age <= 365 else 0.50)
+    return (
+        1.0
+        if age <= 30
+        else 0.90
+        if age <= 90
+        else 0.80
+        if age <= 180
+        else 0.65
+        if age <= 365
+        else 0.50
+    )
 
 
-def _reasons(retrieval: float, confidence: float, source: float, freshness: float) -> list[str]:
+def _reasons(
+    retrieval: float, confidence: float, source: float, freshness: float
+) -> list[str]:
     reasons = []
     if retrieval >= 0.75:
         reasons.append("high retrieval relevance")
@@ -183,9 +286,36 @@ def _reasons(retrieval: float, confidence: float, source: float, freshness: floa
     return reasons
 
 
+def _source_key(candidate: HybridCandidate) -> str:
+    source_url = str(getattr(candidate.row.evidence, "source_url", "") or "")
+    hostname = urlsplit(source_url).hostname
+    if hostname:
+        return hostname.casefold()
+    return str(getattr(candidate.row.source, "source_id", "") or candidate.evidence_id)
+
+
+def evidence_content_fingerprint(candidate: HybridCandidate) -> str:
+    """Return an exact-text fingerprint without conflating spans in one document."""
+    evidence = candidate.row.evidence
+    normalized_text = " ".join(
+        str(getattr(evidence, "evidence_text", "") or "").casefold().split()
+    )
+    if normalized_text:
+        return f"text:{sha256(normalized_text.encode('utf-8')).hexdigest()}"
+    content_hash = str(getattr(evidence, "content_hash", "") or "")
+    return f"document:{content_hash}" if content_hash else ""
+
+
 class _NullSpan:
-    def __enter__(self): return None
-    def __exit__(self, *_): return False
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *_):
+        return False
 
 
-__all__ = ["EvidencePolicySettings", "EvidenceRetrievalPolicy"]
+__all__ = [
+    "EvidencePolicySettings",
+    "EvidenceRetrievalPolicy",
+    "evidence_content_fingerprint",
+]

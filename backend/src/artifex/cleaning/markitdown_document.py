@@ -76,7 +76,10 @@ class MarkItDownDocumentConverter:
 def convert_html_to_markdown(html: str) -> str:
     """Convert a trusted HTML string through the same MarkItDown pipeline."""
     result = MarkItDown(enable_plugins=False).convert_stream(
-        BytesIO(html.encode()),
+        # MarkItDown's HTML converter can fall back to a platform-dependent
+        # charset when invoked from a worker thread.  The BOM makes the UTF-8
+        # boundary explicit without relying on the source page's meta tags.
+        BytesIO(html.encode("utf-8-sig")),
         stream_info=StreamInfo(
             mimetype="text/html",
             extension=".html",

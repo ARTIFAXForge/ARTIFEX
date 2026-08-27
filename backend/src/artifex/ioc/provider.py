@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, cast
 
 import httpx2
 from dishka import FromComponent, Provider, Scope, provide
@@ -92,6 +92,8 @@ from artifex.llm import (
     LLM_RESUME_EXTRACTION_COMPONENT,
     LLM_SKILL_PAIR_REVIEW_COMPONENT,
     LLM_SOURCE_PROFILE_COMPONENT,
+    EmbeddingProvider,
+    LocalSentenceTransformerEmbeddingProvider,
     OpenAIEmbeddingProvider,
     StructuredLLMRuntime,
     build_llm_model_settings,
@@ -128,6 +130,7 @@ from artifex.ontology.job_service import JobService
 from artifex.ontology.resume_skill_service import ResumeSkillService
 from artifex.ontology.skill_abstain_reviewer import SkillAbstainReviewer
 from artifex.ontology.skill_resolution_worker import SkillResolutionWorker
+from artifex.ontology.skill_semantic_candidates import SkillSemanticCandidateProvider
 from artifex.ontology.skill_service import SkillService
 from artifex.recommendation import RecommendationService
 from artifex.recommendation.planning_engine import CareerGrowthPlanningEngine
@@ -154,16 +157,23 @@ from artifex.storage.postgres.data_sources import DataSourceRepository
 from artifex.storage.postgres.dashboard import DashboardRepository
 from artifex.storage.postgres.evaluation import EvaluationRepository
 from artifex.storage.postgres.evidence_retrieval import EvidenceRetrievalRepository
-from artifex.storage.qdrant.evidence import DenseEvidenceRetriever
+from artifex.storage.qdrant.evidence import (
+    DenseEvidenceRetriever,
+    EvidenceVectorProjectionBuilder,
+)
+from artifex.storage.qdrant.catalog import CatalogCorpus, CatalogSemanticIndex
+from artifex.rag.catalog_projection import CatalogProjectionBuilder
 from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
 from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
+from artifex.rag.evidence_projection_worker import EvidenceProjectionWorker
 from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
 from artifex.rag.telemetry import RetrievalTelemetry
-from artifex.rag.graphrag.retriever import GraphRAGAnswerGenerator, GraphRAGRetriever
-from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
-from artifex.rag.graphrag.artifex_adapter import ArtifexGraphRAGAdapter, Neo4jGraphExpander, PostgresProvenanceResolver
-from artifex.rag.graphrag.selector import GraphRAGBackendSelector, GraphRAGBackendSettings
-from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
+from artifex.rag.graphrag.retriever import GraphRAGRetriever
+from artifex.rag.graphrag.artifex_adapter import (
+    ArtifexGraphRAGAdapter,
+    Neo4jGraphExpander,
+    PostgresProvenanceResolver,
+)
 from artifex.rag.unified_retrieval import (
     EvidenceRetrieverAdapter,
     GraphRetrieverAdapter,
@@ -199,24 +209,6 @@ from artifex.cleaning import ResumeCleaningService
 from artifex.websearch import WebSearchService, build_web_search_service
 
 
-class _MicrosoftBackendAdapter:
-    """Adapt the vendor adapter to the ARTIFEX backend protocol."""
-
-    def __init__(self, adapter: MicrosoftGraphRAGAdapter, workspace_factory: Any) -> None:
-        self._adapter = adapter
-        self._workspace_factory = workspace_factory
-
-    async def retrieve(self, *, workspace_id: str, query: str, top_k: int) -> Any:
-        from artifex.rag.graphrag.models import GraphRAGContext
-
-        result = await self._adapter.local_search(workspace=self._workspace_factory(workspace_id), query=query)
-        return GraphRAGContext(
-            direct_evidence=(),
-            communities=({"answer": result.answer},) if result.answer else (),
-            retrieval_metadata={**result.metadata, "backend": "microsoft", "top_k": top_k},
-        )
-
-
 def _observed_planner(planner: AgentTurnPlanner) -> AgentTurnPlanner:
     """Wrap the real planner so every turn's usage is persisted.
 
@@ -245,7 +237,7 @@ class AppProvider(Provider):
     def provide_dense_evidence_retriever(
         self,
         session: AsyncSession,
-        embedding_provider: OpenAIEmbeddingProvider,
+        embedding_provider: EmbeddingProvider,
         qdrant_manager: QdrantClientManager,
         settings: Settings,
         telemetry: RetrievalTelemetry,
@@ -256,6 +248,7 @@ class AppProvider(Provider):
             embedding_provider,
             model=settings.embedding_model,
             dimension=settings.embedding_dimension,
+            collection_name=settings.evidence_qdrant_collection_name,
             telemetry=telemetry,
         )
 
@@ -273,22 +266,33 @@ class AppProvider(Provider):
             sparse_top_k=settings.evidence_sparse_top_k,
             dense_top_k=settings.evidence_dense_top_k,
             rrf_k=settings.evidence_rrf_k,
+            sparse_weight=settings.evidence_sparse_rrf_weight,
+            dense_weight=settings.evidence_dense_rrf_weight,
+            sparse_anchor_k=settings.evidence_sparse_anchor_k,
             telemetry=telemetry,
         )
 
     @provide(scope=Scope.APP)
     def provide_retrieval_telemetry(self, settings: Settings) -> RetrievalTelemetry:
         if not settings.evidence_observability_enabled:
-            return RetrievalTelemetry(enabled=False, content_mode=settings.evidence_trace_content_mode)
+            return RetrievalTelemetry(
+                enabled=False, content_mode=settings.evidence_trace_content_mode
+            )
         try:
             from opentelemetry import trace
-            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+                OTLPSpanExporter,
+            )
             from opentelemetry.sdk.resources import Resource
             from opentelemetry.sdk.trace import TracerProvider
             from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-            provider = TracerProvider(resource=Resource.create({"service.name": "artifex-evidence-rag"}))
-            exporter = OTLPSpanExporter(endpoint=settings.evidence_otel_exporter_otlp_endpoint)
+            provider = TracerProvider(
+                resource=Resource.create({"service.name": "artifex-evidence-rag"})
+            )
+            exporter = OTLPSpanExporter(
+                endpoint=settings.evidence_otel_exporter_otlp_endpoint
+            )
             provider.add_span_processor(BatchSpanProcessor(exporter))
             trace.set_tracer_provider(provider)
             return RetrievalTelemetry(
@@ -297,8 +301,12 @@ class AppProvider(Provider):
                 tracer=trace.get_tracer("artifex.evidence"),
             )
         except Exception as error:
-            logger.warning("Evidence observability unavailable; search remains enabled: {}", error)
-            return RetrievalTelemetry(enabled=False, content_mode=settings.evidence_trace_content_mode)
+            logger.warning(
+                "Evidence observability unavailable; search remains enabled: {}", error
+            )
+            return RetrievalTelemetry(
+                enabled=False, content_mode=settings.evidence_trace_content_mode
+            )
 
     @provide(scope=Scope.APP)
     def provide_bge_reranker_provider(self, settings: Settings) -> BGERerankerProvider:
@@ -326,23 +334,40 @@ class AppProvider(Provider):
         return SQLRetriever(session)
 
     @provide(scope=Scope.REQUEST)
-    def provide_graph_rag_retriever(self, settings: Settings, hybrid_retriever: HybridEvidenceRetriever, evidence_retrieval_repository: EvidenceRetrievalRepository, neo4j_transaction: Neo4jAsyncTransaction, evidence_reranker: EvidenceReranker, agent_llm_runtime: Annotated[StructuredLLMRuntime, FromComponent(LLM_AGENT_PLANNER_COMPONENT)]) -> GraphRAGRetriever:
-        service = GraphRAGVisualizationService(settings.graphrag_storage_path)
-        microsoft = _MicrosoftBackendAdapter(MicrosoftGraphRAGAdapter(settings=settings), service._workspace)
-        artifex = ArtifexGraphRAGAdapter(hybrid_retriever, graph_expander=Neo4jGraphExpander(neo4j_transaction), provenance_resolver=PostgresProvenanceResolver(evidence_retrieval_repository), reranker=evidence_reranker, rerank_enabled=settings.evidence_rerank_enabled)
-        selector = GraphRAGBackendSelector(
-            {"artifex": artifex, "microsoft": microsoft},
-            GraphRAGBackendSettings(
-                primary=settings.graphrag_query_backend,
-                fallback=settings.graphrag_fallback_backend,
-                fallback_enabled=settings.graphrag_fallback_enabled,
-                on_timeout=settings.graphrag_fallback_on_timeout,
-                on_empty=settings.graphrag_fallback_on_empty,
-                on_error=settings.graphrag_fallback_on_error,
-                timeout_seconds=settings.graphrag_query_timeout_seconds,
+    def provide_graph_rag_retriever(
+        self,
+        settings: Settings,
+        hybrid_retriever: HybridEvidenceRetriever,
+        evidence_retrieval_repository: EvidenceRetrievalRepository,
+        neo4j_transaction: Neo4jAsyncTransaction,
+        evidence_reranker: EvidenceReranker,
+        evidence_policy: EvidenceRetrievalPolicy,
+    ) -> GraphRAGRetriever:
+        artifex = ArtifexGraphRAGAdapter(
+            hybrid_retriever,
+            graph_expander=Neo4jGraphExpander(
+                neo4j_transaction,
+                max_hops=settings.graphrag_max_hops,
+                max_paths=settings.graphrag_max_paths,
+            ),
+            provenance_resolver=PostgresProvenanceResolver(
+                evidence_retrieval_repository
+            ),
+            reranker=evidence_reranker,
+            evidence_policy=evidence_policy,
+            rerank_enabled=settings.evidence_rerank_enabled,
+            candidate_k=max(
+                settings.evidence_sparse_top_k,
+                settings.evidence_dense_top_k,
+                settings.evidence_rerank_candidate_k
+                if settings.evidence_rerank_enabled
+                else 0,
             ),
         )
-        return GraphRAGRetriever(service._workspace, selector=selector, answer_generator=GraphRAGAnswerGenerator(agent_llm_runtime))
+        return GraphRAGRetriever(
+            artifex,
+            timeout_seconds=settings.graphrag_query_timeout_seconds,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_retrieval_orchestrator(
@@ -365,6 +390,7 @@ class AppProvider(Provider):
             },
             router=RuleQueryRouter(),
             telemetry=telemetry,
+            parallel_routes=False,
         )
 
     @provide(scope=Scope.APP)
@@ -377,6 +403,7 @@ class AppProvider(Provider):
     ) -> EvidenceRetrievalPolicy:
         try:
             from opentelemetry import trace
+
             tracer = trace.get_tracer("artifex.evidence")
         except ImportError:
             tracer = None
@@ -1006,8 +1033,15 @@ class AppProvider(Provider):
         self,
         repository: EmergingRoleDiscoveryRepository,
         session: AsyncSession,
+        settings: Settings,
+        catalog_index: CatalogSemanticIndex,
     ) -> EmergingRoleService:
-        return EmergingRoleService(repository, session)
+        return EmergingRoleService(
+            repository,
+            session,
+            settings,
+            catalog_index,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_job_evolution_repository(
@@ -1265,13 +1299,18 @@ class AppProvider(Provider):
         matching_repository: MatchingRepository,
         matching_service: MatchingService,
         planning_engine: CareerGrowthPlanningEngine,
+        retrieval_orchestrator: RetrievalOrchestrator,
         session: AsyncSession,
+        settings: Settings,
     ) -> RecommendationService:
         return RecommendationService(
             matching_repository,
             matching_service,
             planning_engine,
+            retrieval_orchestrator=retrieval_orchestrator,
             session=session,
+            rag_enabled=settings.recommendation_rag_enabled,
+            rag_top_k=settings.recommendation_rag_top_k,
         )
 
     @provide(scope=Scope.REQUEST)
@@ -1371,8 +1410,17 @@ class AppProvider(Provider):
             FromComponent(LLM_SKILL_PAIR_REVIEW_COMPONENT),
         ],
         settings: Settings,
+        embedding_provider: EmbeddingProvider,
     ) -> EvidenceMatchingEngine:
-        return EvidenceMatchingEngine(llm_runtime, settings)
+        return EvidenceMatchingEngine(
+            llm_runtime,
+            settings,
+            embedding_provider=(
+                embedding_provider
+                if settings.embedding_enabled and settings.embedding_backend == "local"
+                else None
+            ),
+        )
 
     @provide(scope=Scope.APP)
     def provide_career_growth_planning_engine(
@@ -1514,8 +1562,9 @@ class AppProvider(Provider):
         session_factory: AsyncSessionFactory,
         web_search: WebSearchService,
         settings: Settings,
-        embedding_provider: OpenAIEmbeddingProvider,
+        embedding_provider: EmbeddingProvider,
         topic_modeler: EcosystemTopicModeler,
+        catalog_index: CatalogSemanticIndex,
     ) -> EcosystemTrendScanWorker:
         return EcosystemTrendScanWorker(
             session_factory,
@@ -1523,6 +1572,7 @@ class AppProvider(Provider):
             settings,
             embedding_provider=embedding_provider,
             topic_modeler=topic_modeler,
+            semantic_index=catalog_index,
         )
 
     @provide(scope=Scope.APP)
@@ -1551,12 +1601,17 @@ class AppProvider(Provider):
         settings: Settings,
         run_lock: SkillResolutionRunLock,
         reviewer: SkillAbstainReviewer,
+        catalog_index: CatalogSemanticIndex,
     ) -> SkillResolutionWorker:
         return SkillResolutionWorker(
             session_factory,
             settings,
             run_lock,
             reviewer,
+            SkillSemanticCandidateProvider(
+                catalog_index,
+                top_k=settings.skill_resolution_semantic_top_k,
+            ),
         )
 
     @provide(scope=Scope.APP)
@@ -1583,6 +1638,34 @@ class AppProvider(Provider):
             postgres_session_factory,
             neo4j_session_factory,
             settings,
+        )
+
+    @provide(scope=Scope.APP)
+    def provide_evidence_projection_worker(
+        self,
+        postgres_session_factory: AsyncSessionFactory,
+        qdrant_manager: QdrantClientManager,
+        embedding_provider: EmbeddingProvider,
+        settings: Settings,
+        catalog_index: CatalogSemanticIndex,
+    ) -> EvidenceProjectionWorker:
+        projector = EvidenceVectorProjectionBuilder(
+            postgres_session_factory,
+            qdrant_manager,
+            embedding_provider,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            batch_size=settings.evidence_projection_batch_size,
+            collection_name=settings.evidence_qdrant_collection_name,
+        )
+        return EvidenceProjectionWorker(
+            postgres_session_factory,
+            projector,
+            settings,
+            catalog_projector=CatalogProjectionBuilder(
+                postgres_session_factory,
+                catalog_index,
+            ),
         )
 
     @provide(scope=Scope.APP)
@@ -1618,6 +1701,7 @@ class AppProvider(Provider):
         neo4j_session_factory: Neo4jSessionFactory,
         settings: Settings,
         web_search_service: WebSearchService,
+        catalog_index: CatalogSemanticIndex,
     ) -> GraphAttemptRunner:
         return DurableAgentGraphRunner(
             session_factory,
@@ -1626,6 +1710,7 @@ class AppProvider(Provider):
             settings,
             neo4j_session_factory,
             web_search_service,
+            catalog_index,
         )
 
     @provide(scope=Scope.APP)
@@ -1839,7 +1924,9 @@ class AppProvider(Provider):
                 except Exception as error:
                     # A timed-out Neo4j operation may already close the
                     # transaction. Cleanup must not mask the primary error.
-                    logger.warning("Neo4j transaction rollback skipped after close: {}", error)
+                    logger.warning(
+                        "Neo4j transaction rollback skipped after close: {}", error
+                    )
         finally:
             await transaction.close()
 
@@ -1858,28 +1945,64 @@ class AppProvider(Provider):
     async def provide_embedding_provider(
         self,
         settings: Settings,
-    ) -> AsyncIterator[OpenAIEmbeddingProvider]:
-        provider = OpenAIEmbeddingProvider(
-            base_url=settings.embedding_base_url,
-            api_key=(
-                settings.embedding_api_key.get_secret_value()
-                if settings.embedding_api_key is not None
-                else None
-            ),
-            model=settings.embedding_model,
-            dimension=settings.embedding_dimension,
-            timeout_seconds=settings.embedding_timeout_seconds,
-        )
+    ) -> AsyncIterator[EmbeddingProvider]:
+        provider: EmbeddingProvider
+        if settings.embedding_backend == "local":
+            provider = LocalSentenceTransformerEmbeddingProvider(
+                model=settings.embedding_model,
+                dimension=settings.embedding_dimension,
+                device=settings.embedding_local_device,
+                batch_size=settings.embedding_local_batch_size,
+                cache_dir=settings.embedding_local_cache_dir,
+                local_files_only=settings.embedding_local_files_only,
+                model_path=settings.embedding_local_model_path,
+                query_prefix=settings.embedding_local_query_prefix,
+                document_prefix=settings.embedding_local_document_prefix,
+            )
+        else:
+            provider = OpenAIEmbeddingProvider(
+                base_url=settings.embedding_base_url,
+                api_key=(
+                    settings.embedding_api_key.get_secret_value()
+                    if settings.embedding_api_key is not None
+                    else None
+                ),
+                model=settings.embedding_model,
+                dimension=settings.embedding_dimension,
+                timeout_seconds=settings.embedding_timeout_seconds,
+                circuit_failure_threshold=settings.embedding_circuit_failure_threshold,
+                circuit_cooldown_seconds=settings.embedding_circuit_cooldown_seconds,
+            )
         try:
             yield provider
         finally:
             await provider.close()
 
     @provide(scope=Scope.APP)
+    def provide_catalog_semantic_index(
+        self,
+        qdrant_manager: QdrantClientManager,
+        embedding_provider: EmbeddingProvider,
+        settings: Settings,
+    ) -> CatalogSemanticIndex:
+        return CatalogSemanticIndex(
+            qdrant_manager,
+            embedding_provider,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            collections={
+                CatalogCorpus.JOB: settings.job_qdrant_collection_name,
+                CatalogCorpus.SKILL: settings.skill_qdrant_collection_name,
+                CatalogCorpus.ECOSYSTEM: settings.ecosystem_qdrant_collection_name,
+            },
+            batch_size=settings.evidence_projection_batch_size,
+        )
+
+    @provide(scope=Scope.APP)
     def provide_job_content_embedding_index(
         self,
         qdrant_manager: QdrantClientManager,
-        embedding_provider: OpenAIEmbeddingProvider,
+        embedding_provider: EmbeddingProvider,
         settings: Settings,
     ) -> JobContentEmbeddingIndex:
         return JobContentEmbeddingIndex(

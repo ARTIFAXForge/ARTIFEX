@@ -1,4 +1,4 @@
-"""Initial-index orchestration with an optional Microsoft GraphRAG adapter."""
+"""Explicit offline GraphRAG index orchestration."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from typing import Protocol
 from artifex.rag.graphrag.exporter import GraphRAGExporter
 from artifex.rag.graphrag.provider import KnowledgeProjectionProvider
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
-from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +28,25 @@ class GraphRAGIndexResult:
 
 
 class GraphRAGIndexer:
-    def __init__(self, provider: KnowledgeProjectionProvider, workspace_factory, *, exporter: GraphRAGExporter | None = None, adapter: InitialIndexAdapter | None = None) -> None:
+    """Build an offline index through an explicitly selected adapter.
+
+    Some adapters, including Microsoft GraphRAG, invoke completion models.
+    Requiring the adapter at construction prevents a readiness or bootstrap
+    caller from starting those calls accidentally.
+    """
+
+    def __init__(
+        self,
+        provider: KnowledgeProjectionProvider,
+        workspace_factory,
+        *,
+        adapter: InitialIndexAdapter,
+        exporter: GraphRAGExporter | None = None,
+    ) -> None:
         self._provider = provider
         self._workspace_factory = workspace_factory
         self._exporter = exporter or GraphRAGExporter()
-        self._adapter = adapter or MicrosoftGraphRAGAdapter()
+        self._adapter = adapter
 
     async def build(self, workspace_id: str) -> GraphRAGIndexResult:
         started = perf_counter()
@@ -41,11 +54,25 @@ class GraphRAGIndexer:
         workspace.prepare()
         documents = await self._provider.list_documents(workspace_id)
         count = self._exporter.export_jsonl(documents, workspace.documents_path)
-        self._exporter.export_metadata(documents, workspace.metadata_dir / "document_metadata.jsonl")
-        logger.info("graphrag_export_completed", extra={"workspace_id": workspace_id, "document_count": count})
+        self._exporter.export_metadata(
+            documents, workspace.metadata_dir / "document_metadata.jsonl"
+        )
+        logger.info(
+            "graphrag_export_completed",
+            extra={"workspace_id": workspace_id, "document_count": count},
+        )
         artifacts = await self._adapter.build(workspace=workspace)
-        logger.info("graphrag_index_completed", extra={"workspace_id": workspace_id, "document_count": count})
-        return GraphRAGIndexResult(workspace_id, count, str(workspace.documents_path), artifacts, round((perf_counter() - started) * 1000))
+        logger.info(
+            "graphrag_index_completed",
+            extra={"workspace_id": workspace_id, "document_count": count},
+        )
+        return GraphRAGIndexResult(
+            workspace_id,
+            count,
+            str(workspace.documents_path),
+            artifacts,
+            round((perf_counter() - started) * 1000),
+        )
 
     async def update(self, *args, **kwargs):
         raise NotImplementedError("incremental GraphRAG update belongs to phase two")

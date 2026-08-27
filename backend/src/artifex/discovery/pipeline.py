@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import AbstractSet
+
 from artifex.discovery.cluster import cluster_listings
 from artifex.discovery.define import define_candidates
 from artifex.discovery.dynamic import (
@@ -30,7 +32,7 @@ from artifex.discovery.schema import (
 from artifex.discovery.skills_clean import clean_listings
 
 
-ANALYSIS_VERSION = "emerging-role-discovery/1.4"
+ANALYSIS_VERSION = "emerging-role-discovery/1.5"
 # 新颖度阈值：max(覆盖新颖, 组合新颖) >= 0.65 判新兴。0.5 时"2 成员碎片撞车
 # 1 个长尾技能"即可凑出 pair=0.5 恰好过线（碎片误报）；真新兴的 max 信号
 # 通常 >= 0.67（跨领域新组合）或含全新技能（覆盖信号高），0.65 有足够富余。
@@ -82,6 +84,7 @@ def run_discovery(
     min_coherence: float = DEFAULT_MIN_COHERENCE,
     clean_soft_skills: bool = True,
     skill_trends: dict[str, SkillTrend] | None = None,
+    semantic_candidate_pairs: AbstractSet[tuple[str, str]] | None = None,
 ) -> DiscoveryAnalysisResult:
     """对岗位概念语料执行一轮新兴岗位发现，返回分析结果与指标。
 
@@ -114,6 +117,7 @@ def run_discovery(
         listings,
         min_pair_similarity=min_pair_similarity,
         title_ratio=title_ratio,
+        semantic_candidate_pairs=semantic_candidate_pairs,
     )
     signatures = build_field_signatures(listings, signature_share=signature_share)
     signature_map = build_field_signature_map(listings, signature_share=signature_share)
@@ -130,6 +134,7 @@ def run_discovery(
         min_pair_novelty=min_pair_novelty,
         refine_similarity=refine_similarity,
         title_ratio=title_ratio,
+        semantic_candidate_pairs=semantic_candidate_pairs,
     )
     candidates: tuple[EmergingRoleCandidateResult, ...] = define_candidates(
         novel_clusters,
@@ -169,6 +174,7 @@ def _screen_novel_clusters_fused(
     min_pair_novelty: float,
     refine_similarity: float,
     title_ratio: float,
+    semantic_candidate_pairs: AbstractSet[tuple[str, str]] | None,
 ) -> tuple[tuple[tuple[JobListing, ...], ...], tuple[float, ...]]:
     """按融合新颖度（覆盖先验 + 组合新颖）与成员数区间筛出新兴主题。
 
@@ -207,14 +213,24 @@ def _screen_novel_clusters_fused(
         if not (min_cluster_members <= len(cluster) <= max_cluster_members):
             # 规模外的簇（过小无市场证据 / 过大已是成熟主题）：细化后仍可能藏有
             # 规模达标的新兴子簇（如被大常规簇吞并的新兴），交给 refine 分支处理
-            sub_clusters = _refine(cluster, refine_similarity, title_ratio)
+            sub_clusters = _refine(
+                cluster,
+                refine_similarity,
+                title_ratio,
+                semantic_candidate_pairs,
+            )
         else:
             fused = _passes(cluster)
             if fused is not None:
                 kept.append(cluster)
                 scores.append(fused)
                 continue
-            sub_clusters = _refine(cluster, refine_similarity, title_ratio)
+            sub_clusters = _refine(
+                cluster,
+                refine_similarity,
+                title_ratio,
+                semantic_candidate_pairs,
+            )
         for sub in sub_clusters:
             if not (min_cluster_members <= len(sub) <= max_cluster_members):
                 continue
@@ -248,6 +264,7 @@ def _refine(
     cluster: tuple[JobListing, ...],
     refine_similarity: float,
     title_ratio: float,
+    semantic_candidate_pairs: AbstractSet[tuple[str, str]] | None,
 ) -> tuple[tuple[JobListing, ...], ...]:
     """簇内用更高门槛细化（簇太小则原样返回）。"""
     if len(cluster) < 2:
@@ -256,6 +273,7 @@ def _refine(
         cluster,
         min_pair_similarity=refine_similarity,
         title_ratio=title_ratio,
+        semantic_candidate_pairs=semantic_candidate_pairs,
     )
 
 

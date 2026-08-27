@@ -36,7 +36,7 @@ class GraphRAGDocument:
 
 @dataclass(frozen=True, slots=True)
 class GraphRAGContext:
-    """Vendor-neutral context passed from retrieval to answer generation."""
+    """Vendor-neutral evidence and graph context returned by retrieval."""
 
     direct_evidence: tuple[dict[str, Any], ...] = ()
     graph_entities: tuple[dict[str, Any], ...] = ()
@@ -48,7 +48,12 @@ class GraphRAGContext:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.direct_evidence or self.graph_entities or self.graph_relationships or self.communities)
+        return not (
+            self.direct_evidence
+            or self.graph_entities
+            or self.graph_relationships
+            or self.communities
+        )
 
 
 def projection_hash(document: GraphRAGDocument) -> str:
@@ -62,7 +67,11 @@ def projection_hash(document: GraphRAGDocument) -> str:
         "relation_ids": sorted(document.relation_ids),
         "evidence_ids": sorted(document.evidence_ids),
     }
-    return sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return sha256(
+        json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
 
 
 __all__ = ["GraphRAGContext", "GraphRAGDocument", "KnowledgeClass", "projection_hash"]
