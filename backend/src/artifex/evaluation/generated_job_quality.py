@@ -193,7 +193,11 @@ def evaluate_generated_job_quality(
         len(covered_terms) / len(direction_terms) if direction_terms else 1.0
     )
     aligned_skills = sum(
-        bool(_semantic_terms(item.name) & direction_terms) for item in skills
+        generated_job_skill_is_direction_aligned(
+            direction=direction,
+            skill_name=item.name,
+        )
+        for item in skills
     )
     aligned_skill_ratio = aligned_skills / len(skills) if skills else 0.0
     title_aligned = not direction_terms or bool(title_terms & direction_terms)
@@ -304,6 +308,16 @@ def summarize_generated_job_quality(
     )
 
 
+def generated_job_skill_is_direction_aligned(
+    *,
+    direction: str,
+    skill_name: str,
+) -> bool:
+    """Use the persisted quality rubric's exact semantics for prompt guidance."""
+
+    return bool(_semantic_terms(skill_name) & _semantic_terms(direction))
+
+
 def _findings(metrics: GeneratedJobQualityMetrics) -> tuple[str, ...]:
     findings: list[str] = []
     for condition, message in (
@@ -358,7 +372,9 @@ __all__ = [
     "GeneratedJobQualityMetrics",
     "GeneratedJobQualitySkillInput",
     "GeneratedJobQualitySummary",
+    "MIN_GENERATED_JOB_DIRECTION_ALIGNED_SKILL_RATIO",
     "generated_job_quality_gate_failures",
+    "generated_job_skill_is_direction_aligned",
     "evaluate_generated_job_quality",
     "summarize_generated_job_quality",
 ]

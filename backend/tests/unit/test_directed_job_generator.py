@@ -22,10 +22,12 @@ from artifex.discovery.job_generator import (
     DirectedJobContext,
     DirectedJobGenerationService,
     DirectedJobGenerator,
+    DirectedJobProposal,
     JobGenerationConflictError,
     JobGenerationEvidenceInsufficientError,
     JobGenerationLLMUnavailableError,
     _allowed_skill_catalog,
+    _direction_alignment_repair_guidance,
     _ensure_requested_technology_evidence,
     _infer_reference_field,
     _is_atomic_generation_skill_name,
@@ -430,6 +432,85 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
         item["skill_id"] for item in request["allowed_skills"]
     }
     assert request["direction_relevant_topics"][0]["ecosystem_evidence"]
+    quality_gate = request["publication_quality_gate"]
+    assert quality_gate["minimum_direction_aligned_skill_ratio"] == 0.25
+    assert quality_gate["minimum_direction_aligned_skill_counts"] == {
+        "8": 2,
+        "9": 3,
+        "10": 3,
+        "11": 3,
+        "12": 3,
+        "13": 4,
+        "14": 4,
+    }
+    assert set(quality_gate["direction_aligned_allowed_skill_ids"]) == {
+        "skill_agent",
+        "skill_tools",
+        "skill_state",
+        "skill_rag",
+        "skill_vector",
+        "skill_graph",
+        "skill_eval",
+        "skill_access",
+    }
+    allowed_by_id = {
+        item["skill_id"]: item for item in request["allowed_skills"]
+    }
+    assert allowed_by_id["skill_agent"]["direction_aligned"] is True
+    assert allowed_by_id["skill_python"]["direction_aligned"] is False
+
+
+def test_direction_alignment_retry_names_real_candidates_and_required_count() -> None:
+    catalog = _allowed_skill_catalog(_references())
+    output = deepcopy(_valid_output())
+    selected = {
+        "skill_agent",
+        "skill_rag",
+        "skill_python",
+        "skill_langgraph",
+        "skill_api",
+        "skill_observability",
+        "skill_prompt_eval",
+    }
+    output["skills"] = [
+        item for item in output["skills"] if item["skill_id"] in selected
+    ]
+    for index, category in enumerate(("interpersonal", "cybersecurity_privacy")):
+        skill_id = f"skill_generic_{index}"
+        source = GenerationReferenceSkill(
+            skill_id=skill_id,
+            name=f"财务审计能力 {index}",
+            category=category,
+            requirement_type="required",
+            weight=0.7,
+            confidence=0.85,
+            evidence_ids=(f"ev_generic_{index}",),
+        )
+        catalog[skill_id] = (("jv_agent", source),)
+        output["skills"].append(
+            {
+                "skill_id": skill_id,
+                "name": source.name,
+                "requirement_type": "required",
+                "weight": source.weight,
+                "confidence": source.confidence,
+                "source_job_version_ids": ["jv_agent"],
+                "source_topic_ids": [],
+                "reason": "真实参考岗位提供该项通用协作能力证据。",
+            }
+        )
+    proposal = DirectedJobProposal.model_validate(output)
+
+    guidance = _direction_alignment_repair_guidance(
+        proposal,
+        direction=DIRECTION,
+        allowed_skills=catalog,
+    )
+
+    assert guidance is not None
+    assert "9 项技能中只有 2 项" in guidance
+    assert "至少需要 3 项" in guidance
+    assert "skill_tools(智能体工具调用)" in guidance
 
 
 @pytest.mark.parametrize(

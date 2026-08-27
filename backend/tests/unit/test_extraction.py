@@ -1225,6 +1225,7 @@ def make_worker_components(
     extractor.model_name = "example-model"
     extractor.runtime_provider = "test"
     extractor.endpoint_hostname = "test.local"
+    extractor.route_config_version = "test-route/1.0"
     extractor.output_strategy = "prompted_json"
     extractor.runtime_version = "test-runtime/1.0"
     extractor.graph_version = "test-graph/1.0"
@@ -1313,6 +1314,7 @@ def test_import_worker_fingerprint_separates_runtime_identity() -> None:
     for attribute, changed_value in {
         "runtime_provider": "alibaba",
         "endpoint_hostname": "dashscope.aliyuncs.com",
+        "route_config_version": "test-route/2.0",
         "output_strategy": "json_object",
         "runtime_version": "test-runtime/2.0",
         "graph_version": "test-graph/2.0",
