@@ -1,6 +1,6 @@
 # ARTIFEX IQS Search Precision 工作记录
 
-日期：2026-08-23  
+日期：2026-08-23
 分支：`feature/rag-new`
 
 ## 任务边界
