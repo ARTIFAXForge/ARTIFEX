@@ -1586,7 +1586,7 @@ export function JobsPage({
                         <TrendingUp size={16} aria-hidden="true" />更新岗位能力
                       </button>
                     )}
-                    {onOpenEvidenceQuality && !displayedDetailState.data.generated_quality && (
+                    {onOpenEvidenceQuality && (
                       <button type="button" className="rw-button" disabled={isOptimizing} onClick={openEvidenceQuality}>
                         <ShieldCheck size={16} aria-hidden="true" />查看 JD 评分
                       </button>
@@ -1797,18 +1797,6 @@ export function JobsPage({
                     <div><dt>备注</dt><dd>{displayedDetailState.data.note ?? '—'}</dd></div>
                   </dl>
                   <section><h4>岗位定义</h4><p>{displayedDetailState.data.definition}</p></section>
-                  {displayedDetailState.data.generated_quality && (
-                    <section aria-labelledby="generated-job-quality-heading">
-                      <h4 id="generated-job-quality-heading">生成岗位质量</h4>
-                      <dl>
-                        <div><dt>综合</dt><dd>{displayedDetailState.data.generated_quality.overall_score.toFixed(1)}</dd></div>
-                        <div><dt>内容细节</dt><dd>{displayedDetailState.data.generated_quality.content_detail_score.toFixed(1)}</dd></div>
-                        <div><dt>技能画像</dt><dd>{displayedDetailState.data.generated_quality.skill_profile_score.toFixed(1)}</dd></div>
-                        <div><dt>方向一致性</dt><dd>{displayedDetailState.data.generated_quality.direction_alignment_score.toFixed(1)}</dd></div>
-                      </dl>
-                      <p>招聘时效与 JD 抽取证据不适用于职业概念，已明确排除且不参与总分。</p>
-                    </section>
-                  )}
                   <section><h4>核心职责</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
                   <section><h4>应用场景</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
                   <JobSkillGroup title="必备技能" hint="岗位要求必须具备的能力。" skills={displayedDetailState.data.required_skills} />

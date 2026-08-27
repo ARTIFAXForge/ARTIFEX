@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import unicodedata
 from unittest.mock import MagicMock
 
 import pytest
@@ -76,6 +77,117 @@ def test_cleaner_normalizes_ordered_and_unordered_list_markers() -> None:
         "- Build reliable systems\n- Improve observability"
     )
     assert result.removed_duplicate_count == 1
+
+
+def test_cleaner_splits_inline_job_structure_into_evidence_segments() -> None:
+    result = JobPostingCleaner().clean(
+        title="游戏投放资深/负责人-内投",
+        raw_text=(
+            "工作职责: 1.核心渠道广告投放与全盘增长策略 "
+            "●策略制定与操盘：全面负责核心渠道的广告投放与用户增长策略。"
+            "对整体获客成本、新增用户量级及商业化指标负责。 "
+            "●预算与流量规划：制定预算分配矩阵与流量获取节奏。 "
+            "2. 深度流量挖掘与广告效果数据分析（核心） "
+            "●全链路数据与归因分析：科学评估各渠道及素材的真实流量价值。 "
+            "工作要求: 任职要求 "
+            "1.核心经验：3-5年以上游戏广告投放或用户增长经验。 "
+            "2.流量与数据能力（关键）： "
+            "●对数据极度敏感，能独立完成 ROI/LTV 测算与分析。"
+        ),
+    )
+
+    assert [segment.text for segment in result.segments[1:]] == [
+        "工作职责:",
+        "- 核心渠道广告投放与全盘增长策略",
+        "- 策略制定与操盘:全面负责核心渠道的广告投放与用户增长策略。"
+        "对整体获客成本、新增用户量级及商业化指标负责。",
+        "- 预算与流量规划:制定预算分配矩阵与流量获取节奏。",
+        "- 深度流量挖掘与广告效果数据分析(核心)",
+        "- 全链路数据与归因分析:科学评估各渠道及素材的真实流量价值。",
+        "工作要求:",
+        "任职要求",
+        "- 核心经验:3-5年以上游戏广告投放或用户增长经验。",
+        "- 流量与数据能力(关键):",
+        "- 对数据极度敏感,能独立完成 ROI/LTV 测算与分析。",
+    ]
+    source_orders = [segment.source_order for segment in result.segments[1:]]
+    assert source_orders == sorted(set(source_orders))
+
+
+def test_cleaner_inline_and_multiline_job_structure_are_equivalent() -> None:
+    cleaner = JobPostingCleaner()
+    inline = cleaner.clean(
+        title="增长负责人",
+        raw_text=(
+            "工作职责: 1.制定增长策略 ●跟踪投放效果 2.复盘渠道数据 ●优化归因模型"
+        ),
+    )
+    multiline = cleaner.clean(
+        title="增长负责人",
+        raw_text=(
+            "工作职责:\n1.制定增长策略\n●跟踪投放效果\n2.复盘渠道数据\n●优化归因模型"
+        ),
+    )
+
+    assert inline.normalized_text == multiline.normalized_text
+    assert inline.content_hash == multiline.content_hash
+    assert [segment.segment_id for segment in inline.segments] == [
+        segment.segment_id for segment in multiline.segments
+    ]
+
+
+def test_cleaner_splits_graduation_year_and_bonus_sections() -> None:
+    result = JobPostingCleaner().clean(
+        title="视频生成 Agent 工程师",
+        raw_text=(
+            "工作要求: 1.2027届本科及以上学历，熟练掌握 Python "
+            "2.熟悉 Agent Loop、Multi-Agent、RAG、MCP 及 Function Calling "
+            "3.理解任务规划、上下文与状态管理及工具路由 "
+            "加分项1.有视频生成 Agent 或智能剪辑系统开发经验 "
+            "2.有 LangGraph、AutoGen、CrewAI 或 OpenAI Agents SDK 实践"
+        ),
+    )
+
+    assert [segment.text for segment in result.segments[1:]] == [
+        "工作要求:",
+        "- 2027届本科及以上学历,熟练掌握 Python",
+        "- 熟悉 Agent Loop、Multi-Agent、RAG、MCP 及 Function Calling",
+        "- 理解任务规划、上下文与状态管理及工具路由",
+        "加分项",
+        "- 有视频生成 Agent 或智能剪辑系统开发经验",
+        "- 有 LangGraph、AutoGen、CrewAI 或 OpenAI Agents SDK 实践",
+    ]
+
+
+def test_cleaner_does_not_split_decimal_or_wildcard_versions() -> None:
+    result = JobPostingCleaner().clean(
+        title="平台工程师",
+        raw_text=(
+            "工作要求: 1.熟悉 Python 3.12、Node.js 20.x 和 HTTP/2 2.掌握服务端调试方法"
+        ),
+    )
+
+    assert [segment.text for segment in result.segments[1:]] == [
+        "工作要求:",
+        "- 熟悉 Python 3.12、Node.js 20.x 和 HTTP/2",
+        "- 掌握服务端调试方法",
+    ]
+
+
+def test_cleaner_bounds_unstructured_long_segments_at_sentence_boundaries() -> None:
+    raw_text = "".join(
+        f"负责渠道{index}的投放策略、预算分配及效果复盘，持续改善获客成本。"
+        for index in range(30)
+    )
+
+    result = JobPostingCleaner().clean(title="增长负责人", raw_text=raw_text)
+    body_segments = result.segments[1:]
+
+    assert len(body_segments) > 1
+    assert all(len(segment.text) <= 500 for segment in body_segments)
+    assert "".join(segment.text for segment in body_segments) == unicodedata.normalize(
+        "NFKC", raw_text
+    )
 
 
 def test_cleaner_removes_html_and_ignored_content() -> None:

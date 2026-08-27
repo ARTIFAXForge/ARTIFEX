@@ -1,7 +1,7 @@
 # 既有岗位能力动态更新：当前技术实现总结
 
 > **历史快照**：本文描述 `job-evolution/1.2` 的 JD-heavy 链路，不代表 2026-08-25
-> 之后的当前实现。`capability-evolution/3.1` 已删除 JD、企业和来源计数门禁；developer-ecosystem-first v3 的事实源、状态机、API、评测和
+> 之后的当前实现。`capability-evolution/3.2` 在删除 JD、企业和来源计数门禁的基础上，又将成熟热点的岗位族可迁移性与旧岗位关键词解耦；developer-ecosystem-first v3 的事实源、状态机、API、评测和
 > 实测性能见 `docs/evaluation/job-capability-ecosystem-evolution-report.md`。
 
 > 文档快照：2026-08-23；分析版本：`job-evolution/1.2`；归一版本：

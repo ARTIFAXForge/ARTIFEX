@@ -185,7 +185,7 @@ def test_jd_counts_are_soft_confirmation_not_a_candidate_veto() -> None:
     assert with_small_jd.confidence > without_jd.confidence
 
 
-def test_known_current_role_skills_block_unrelated_ecosystem_publication() -> None:
+def test_role_family_transfer_does_not_require_current_skill_keyword() -> None:
     signal = build_trend_signals(_inference_evidence(), now=NOW)[0]
     unrelated_skills = tuple(
         SimpleNamespace(
@@ -204,11 +204,11 @@ def test_known_current_role_skills_block_unrelated_ecosystem_publication() -> No
 
     assert impact.capability_name == "AI 工作负载部署与运维"
     assert impact.jd_confirmation_score == 0
-    assert not impact.publishable
-    assert "current_role_evidence_missing" in impact.reason_codes
+    assert impact.publishable
+    assert "role_family_transfer_without_current_keyword" in impact.reason_codes
 
 
-def test_generic_llm_application_skill_does_not_imply_inference_operations() -> None:
+def test_direct_role_mapping_can_transfer_beyond_current_skill_wording() -> None:
     signal = build_trend_signals(_inference_evidence(), now=NOW)[0]
     application_skill = SimpleNamespace(
         item_id="skill_llm_application",
@@ -224,8 +224,69 @@ def test_generic_llm_application_skill_does_not_imply_inference_operations() -> 
 
     assert impact.capability_name == "LLM 推理优化"
     assert impact.jd_confirmation_score == 0
-    assert not impact.publishable
-    assert "current_role_evidence_missing" in impact.reason_codes
+    assert impact.publishable
+    assert "role_family_transfer_without_current_keyword" in impact.reason_codes
+
+
+def test_search_role_can_publish_rag_transfer_without_existing_rag_keyword() -> None:
+    evidence = tuple(
+        replace(item, tags=("rag", "retrieval"))
+        for item in (
+            _evidence(
+                source_type="github",
+                source_role="project_discovery",
+                item="rag-retrieval",
+                entity="project/rag-retrieval",
+                text="RAG retrieval augmented generation with vector database",
+                window="weekly",
+                metric=8_000,
+            ),
+            _evidence(
+                source_type="devto",
+                source_role="practitioner_adoption",
+                item="rag-ranking",
+                entity="practice/rag-ranking",
+                text="RAG semantic retrieval and reranking in production",
+                window="monthly",
+                metric=500,
+            ),
+            _evidence(
+                source_type="stackoverflow",
+                source_role="usage_confirmation",
+                item="rag-evaluation",
+                entity="question/rag-evaluation",
+                text="RAG vector retrieval evaluation and ranking",
+                window="monthly",
+                metric=120,
+            ),
+        )
+    )
+    signal = next(
+        item
+        for item in build_trend_signals(evidence, now=NOW)
+        if item.topic_id == "retrieval_augmented_systems"
+    )
+    current_skills = tuple(
+        SimpleNamespace(
+            item_id=f"skill_{name}",
+            name=name,
+            current=WindowStats(prevalence=1.0),
+        )
+        for name in ("Python", "机器学习", "在线实验设计")
+    )
+
+    impact = assess_role_impacts(
+        (signal,),
+        role_name="资深搜索算法工程师",
+        role_field="artificial_intelligence",
+        jd_items=current_skills,
+    )[0]
+
+    assert impact.capability_name == "大模型增强检索与排序"
+    assert impact.relation == "ADJACENT"
+    assert impact.jd_confirmation_score == 0
+    assert impact.publishable
+    assert "role_family_transfer_without_current_keyword" in impact.reason_codes
 
 
 def test_inference_trend_does_not_pollute_frontend_or_add_model_training() -> None:
@@ -731,6 +792,25 @@ def test_source_failure_freezes_established_topic_instead_of_declining() -> None
 
     assert frozen.lifecycle_state == "established"
     assert "source_coverage_incomplete" in frozen.reason_codes
+
+
+def test_partial_topic_modeling_freezes_unobserved_previous_topic() -> None:
+    established = replace(
+        build_trend_signals(_inference_evidence(), now=NOW)[0],
+        lifecycle_state="established",
+        confidence=0.90,
+    )
+
+    frozen = build_trend_signals(
+        (),
+        now=NOW + timedelta(days=1),
+        previous_signals=(established,),
+        freeze_unobserved_topics=True,
+    )[0]
+
+    assert frozen.lifecycle_state == "established"
+    assert frozen.confidence == established.confidence
+    assert "topic_modeling_incomplete" in frozen.reason_codes
 
 
 def _small_jd_analysis(role_name: str):

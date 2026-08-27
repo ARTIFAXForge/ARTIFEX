@@ -7,6 +7,7 @@ import {
   FileCheck2,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   TriangleAlert,
 } from 'lucide-react'
 import {
@@ -14,7 +15,13 @@ import {
   ResourceFeedback,
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
-import type { JobQualityScores, ReviewStatus } from '../jobs/api.ts'
+import {
+  getJob,
+  type GeneratedJobQualityScores,
+  type JobDetail,
+  type JobQualityScores,
+  type ReviewStatus,
+} from '../jobs/api.ts'
 import { getJobEvidenceQuality, getJobQualityReasons } from './api'
 import {
   citationStatusLabels,
@@ -62,6 +69,7 @@ type EvidenceQualityPageProps = {
 type PageState =
   | { status: 'loading'; requestKey: string }
   | { status: 'success'; requestKey: string; data: EvidenceQualityReport }
+  | { status: 'generated'; requestKey: string; data: JobDetail }
   | { status: 'error'; requestKey: string; error: EvidenceQualityErrorPresentation }
 
 function StatusIcon({ status }: { status: EvidenceAssessmentStatus }) {
@@ -494,6 +502,145 @@ function JdScorePanel({
   )
 }
 
+function GeneratedJobScorePanel({ job }: { job: JobDetail }) {
+  const quality: GeneratedJobQualityScores | null = job.generated_quality
+  const basis = quality?.generation_basis
+  const direction = basis?.direction ?? readLegacyGeneratedDirection(job.change_reason)
+  const metrics = quality?.metrics
+  const dimensions = quality ? [
+    { label: '综合评分', value: quality.overall_score },
+    { label: '内容完整度', value: quality.content_detail_score },
+    { label: '技能结构', value: quality.skill_profile_score },
+    { label: '方向匹配', value: quality.direction_alignment_score },
+  ] : []
+  const allSkills = [...job.required_skills, ...job.preferred_skills]
+  const responsibilityCount = metrics?.responsibility_count ?? job.core_responsibilities.length
+  const scenarioCount = metrics?.scenario_count ?? job.application_scenarios.length
+  const requiredSkillCount = metrics?.required_skill_count ?? job.required_skills.length
+  const preferredSkillCount = metrics?.preferred_skill_count ?? job.preferred_skills.length
+  const skillCategoryCount = metrics?.skill_category_count
+    ?? new Set(allSkills.map((skill) => skill.category)).size
+
+  return (
+    <div className="generated-quality-view">
+      <section className="generated-quality-summary" aria-labelledby="generated-quality-score-heading">
+        <div className="generated-quality-summary__heading">
+          <div>
+            <span className="generated-quality-badge">
+              <Sparkles size={15} aria-hidden="true" />
+              AI 生成
+            </span>
+            <h2 id="generated-quality-score-heading">评分结果</h2>
+          </div>
+          <p>{quality
+            ? '从内容、技能和目标方向三个方面检查岗位是否完整清晰。'
+            : '该岗位尚未生成质量评分，下方仍可查看生成依据。'}</p>
+        </div>
+        {quality ? (
+          <div className="generated-quality-scores" role="list" aria-label="生成岗位评分">
+            {dimensions.map((dimension) => (
+              <div className="generated-quality-score-item" key={dimension.label} role="listitem">
+                <span>{dimension.label}</span>
+                <strong>{formatJdScore(dimension.value)}</strong>
+                <div
+                  className="generated-quality-score-meter"
+                  role="progressbar"
+                  aria-label={`${dimension.label} ${formatJdScore(dimension.value)}`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={dimension.value}
+                >
+                  <span style={{ inlineSize: `${Math.min(100, Math.max(0, dimension.value))}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="generated-quality-summary__empty">尚未评分</p>
+        )}
+      </section>
+
+      <section className="generated-quality-reasons" aria-labelledby="generated-quality-reasons-heading">
+        <div className="evidence-quality-section-heading">
+          <div>
+            <h2 id="generated-quality-reasons-heading">为什么这样生成</h2>
+          </div>
+        </div>
+        <dl className="generated-quality-reason-list">
+          {direction && (
+            <div>
+              <dt>目标方向</dt>
+              <dd>{direction}</dd>
+            </div>
+          )}
+          {basis?.summary && (
+            <div>
+              <dt>生成说明</dt>
+              <dd>{basis.summary}</dd>
+            </div>
+          )}
+          <div>
+            <dt>岗位结构</dt>
+            <dd>
+              由 {responsibilityCount} 项核心职责和 {scenarioCount} 个应用场景组成，明确岗位的工作范围。
+            </dd>
+          </div>
+          <div>
+            <dt>技能配置</dt>
+            <dd>
+              包含 {requiredSkillCount} 项必备技能、{preferredSkillCount} 项加分技能，覆盖 {skillCategoryCount} 类能力。
+            </dd>
+          </div>
+          {metrics && (
+            <div>
+              <dt>方向匹配</dt>
+              <dd>
+                岗位内容覆盖目标方向的 {Math.round(metrics.direction_term_coverage * 100)}%，方向相关技能占 {Math.round(metrics.direction_aligned_skill_ratio * 100)}%。
+              </dd>
+            </div>
+          )}
+          {basis && basis.reference_job_names.length > 0 && (
+            <div>
+              <dt>参考岗位</dt>
+              <dd>{basis.reference_job_names.join('、')}</dd>
+            </div>
+          )}
+        </dl>
+      </section>
+
+      {basis && basis.skill_rationales.length > 0 && (
+        <section className="generated-quality-skills" aria-labelledby="generated-quality-skills-heading">
+          <div className="evidence-quality-section-heading">
+            <div>
+              <h2 id="generated-quality-skills-heading">技能选择</h2>
+            </div>
+            <span>{basis.skill_rationales.length} 项</span>
+          </div>
+          <div className="generated-quality-skill-list" role="list">
+            {basis.skill_rationales.map((skill) => (
+              <article className="generated-quality-skill" key={`${skill.name}-${skill.requirement_type}`} role="listitem">
+                <div className="generated-quality-skill__name">
+                  <strong>{skill.name}</strong>
+                  <span>{skill.requirement_type === 'required' ? '必备' : '加分'}</span>
+                </div>
+                <p>{skill.reason}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function readLegacyGeneratedDirection(changeReason: string | null): string | null {
+  const prefix = '自然语言岗位生成直接发布 ['
+  if (!changeReason?.startsWith(prefix)) return null
+  const separatorIndex = changeReason.indexOf(']:')
+  if (separatorIndex < 0) return null
+  return changeReason.slice(separatorIndex + 2).trim() || null
+}
+
 export function EvidenceQualityPage({
   jobId,
   onBack,
@@ -512,15 +659,29 @@ export function EvidenceQualityPage({
     requestSequenceRef.current = requestSequence
     const requestKey = `${jobId}:${requestVersion}`
 
-    void getJobEvidenceQuality(jobId, controller.signal)
-      .then((data) => {
-        if (
-          !controller.signal.aborted
-          && requestSequenceRef.current === requestSequence
-        ) {
-          setState({ status: 'success', requestKey, data })
-        }
-      })
+    void (async () => {
+      const job = await getJob(jobId, controller.signal)
+      if (
+        controller.signal.aborted
+        || requestSequenceRef.current !== requestSequence
+      ) return
+
+      if (
+        job.generated_quality
+        || readLegacyGeneratedDirection(job.change_reason)
+      ) {
+        setState({ status: 'generated', requestKey, data: job })
+        return
+      }
+
+      const data = await getJobEvidenceQuality(jobId, controller.signal)
+      if (
+        !controller.signal.aborted
+        && requestSequenceRef.current === requestSequence
+      ) {
+        setState({ status: 'success', requestKey, data })
+      }
+    })()
       .catch((error: unknown) => {
         if (
           !controller.signal.aborted
@@ -541,6 +702,7 @@ export function EvidenceQualityPage({
     ? state
     : { status: 'loading', requestKey: currentRequestKey }
   const report = visibleState.status === 'success' ? visibleState.data : null
+  const generatedJob = visibleState.status === 'generated' ? visibleState.data : null
   const isFallbackReport = report?.report_mode === 'job_detail_fallback'
   const dimensions = report ? presentEvidenceDimensions(report) : []
   const evidenceExcerpts = report
@@ -570,7 +732,9 @@ export function EvidenceQualityPage({
         icon={ShieldCheck}
         headingId="evidence-quality-heading"
         eyebrow="JD 评分"
-        title={report ? `${report.job_name}的 JD 评分` : '岗位 JD 评分'}
+        title={report || generatedJob
+          ? `${report?.job_name ?? generatedJob?.job_name}的 JD 评分`
+          : '岗位 JD 评分'}
         actions={(
           <button className="rw-button evidence-quality-back" type="button" onClick={onBack}>
             <ArrowLeft size={17} aria-hidden="true" />
@@ -962,6 +1126,8 @@ export function EvidenceQualityPage({
           )}
         </>
       )}
+
+      {generatedJob && <GeneratedJobScorePanel job={generatedJob} />}
     </section>
   )
 }

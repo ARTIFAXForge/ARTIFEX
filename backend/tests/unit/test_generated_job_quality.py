@@ -1,9 +1,13 @@
 from datetime import UTC, datetime
 
 from artifex.evaluation.generated_job_quality import (
+    GENERATED_JOB_QUALITY_EVALUATOR_VERSION,
+    GeneratedJobQualityAssessment,
     GeneratedJobQualitySkillInput,
     evaluate_generated_job_quality,
+    generated_job_direction_anchors,
     generated_job_quality_gate_failures,
+    generated_job_skill_is_direction_aligned,
     summarize_generated_job_quality,
 )
 
@@ -102,3 +106,33 @@ def test_generated_quality_gate_rejects_sparse_concepts() -> None:
     assert any(item.startswith("综合质量") for item in failures)
     assert any(item.startswith("内容细节") for item in failures)
     assert any(item.startswith("技能画像") for item in failures)
+
+
+def test_generated_quality_normalizes_bilingual_direction_concepts() -> None:
+    assessment = evaluate_generated_job_quality(
+        direction="生成面向企业 AI Agent 的高级岗位",
+        job_name="企业智能体工程师",
+        definition="负责建设企业智能体运行平台并交付可验证的任务编排能力。",
+        responsibilities=("设计智能体运行流程并定义明确的验收边界。",),
+        application_scenarios=("企业智能体在受控工具范围内完成任务。",),
+        skills=_skills(8),
+    )
+
+    assert generated_job_direction_anchors("AI Agent") == {"concept:agent"}
+    assert generated_job_skill_is_direction_aligned(
+        direction="AI Agent 平台",
+        skill_name="智能体状态与记忆管理",
+    )
+    assert not generated_job_skill_is_direction_aligned(
+        direction="生成 AI 平台岗位",
+        skill_name="AI 模型部署",
+    )
+    assert assessment.metrics.direction_term_count == 1
+    assert assessment.metrics.direction_term_coverage == 1
+    assert assessment.metrics.title_direction_aligned is True
+    assert assessment.evaluator_version == GENERATED_JOB_QUALITY_EVALUATOR_VERSION
+
+    legacy_payload = assessment.model_dump()
+    legacy_payload["evaluator_version"] = "generated-role-quality/1.0.0"
+    restored = GeneratedJobQualityAssessment.model_validate(legacy_payload)
+    assert restored.evaluator_version == "generated-role-quality/1.0.0"

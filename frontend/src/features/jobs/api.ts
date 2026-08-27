@@ -128,11 +128,24 @@ export type GeneratedJobQualityMetrics = {
   direction_aligned_skill_ratio: number
 }
 
+export type GeneratedJobSkillRationale = {
+  name: string
+  requirement_type: 'required' | 'preferred'
+  reason: string
+}
+
+export type GeneratedJobGenerationBasis = {
+  direction: string
+  summary: string
+  reference_job_names: string[]
+  skill_rationales: GeneratedJobSkillRationale[]
+}
+
 export type GeneratedJobQualityScores = {
   evaluation_id: string
   rubric_version: 'generated_role_quality_v1.0'
   schema_version: '1.0.0'
-  evaluator_version: 'generated-role-quality/1.0.0'
+  evaluator_version: 'generated-role-quality/1.0.0' | 'generated-role-quality/1.0.1'
   score_scope: 'generated_role'
   score_status: 'scored'
   overall_score: number
@@ -144,6 +157,7 @@ export type GeneratedJobQualityScores = {
   weights: GeneratedJobQualityWeights
   metrics: GeneratedJobQualityMetrics
   findings: string[]
+  generation_basis?: GeneratedJobGenerationBasis | null
   limitations: string[]
 }
 

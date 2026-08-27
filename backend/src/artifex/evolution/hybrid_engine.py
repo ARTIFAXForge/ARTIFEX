@@ -121,7 +121,7 @@ def combine_ecosystem_with_jd_analysis(
     )
     return replace(
         jd_analysis,
-        algorithm_version="capability-evolution/3.1",
+        algorithm_version="capability-evolution/3.2",
         diagnostics=diagnostics,
         items=items,
         events=events,

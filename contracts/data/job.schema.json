@@ -410,6 +410,35 @@
         }
       }
     },
+    "generated_job_skill_rationale": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "requirement_type", "reason"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 300},
+        "requirement_type": {"enum": ["required", "preferred"]},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 300}
+      }
+    },
+    "generated_job_generation_basis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["direction", "summary"],
+      "properties": {
+        "direction": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 1600},
+        "reference_job_names": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {"type": "string"}
+        },
+        "skill_rationales": {
+          "type": "array",
+          "maxItems": 14,
+          "items": {"$ref": "#/$defs/generated_job_skill_rationale"}
+        }
+      }
+    },
     "generated_job_quality": {
       "type": "object",
       "additionalProperties": false,
@@ -435,7 +464,13 @@
         "evaluation_id": {"type": "string", "minLength": 1},
         "rubric_version": {"const": "generated_role_quality_v1.0"},
         "schema_version": {"const": "1.0.0"},
-        "evaluator_version": {"const": "generated-role-quality/1.0.0"},
+        "evaluator_version": {
+          "enum": [
+            "generated-role-quality/1.0.0",
+            "generated-role-quality/1.0.1"
+          ],
+          "default": "generated-role-quality/1.0.1"
+        },
         "score_scope": {"const": "generated_role"},
         "score_status": {"const": "scored"},
         "overall_score": {"type": "number", "minimum": 0, "maximum": 100},
@@ -499,6 +534,13 @@
           }
         },
         "findings": {"type": "array", "items": {"type": "string"}},
+        "generation_basis": {
+          "anyOf": [
+            {"$ref": "#/$defs/generated_job_generation_basis"},
+            {"type": "null"}
+          ],
+          "default": null
+        },
         "limitations": {"type": "array", "items": {"type": "string"}}
       }
     },

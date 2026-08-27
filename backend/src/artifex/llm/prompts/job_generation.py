@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 
-JOB_GENERATION_PROMPT_VERSION = "directed-job-generation/1.3.0"
+JOB_GENERATION_PROMPT_VERSION = "directed-job-generation/1.4.1"
 
 JOB_GENERATION_INSTRUCTIONS = """
 你负责根据用户的自然语言方向创建一个可以直接发布的新岗位。用户方向决定目标职业，
@@ -37,10 +37,15 @@ reference_jobs 版本；source_topic_ids 只能引用 direction_relevant_topics 
 “Agent框架(LangChain/LangGraph/LlamaIndex/AutoGen等)”。required_technology_terms
 中列出的每项技术都必须由所选真实原子技能覆盖。职责保持 5 至 8 条、场景保持 3 至 5 条；
 每项技能理由至少 12 字，简洁说明其在该岗位中的用途和真实参考来源。
-publication_quality_gate 是必须通过的确定性发布门槛。先确定最终 skills 数量，再按
+generation_summary 和每项 reason 会直接展示给用户，必须使用自然、简洁的用户语言；
+只说明岗位为何这样定义、技能为何需要，不得出现 skill_id、job_id、job_version_id、
+topic_id、prompt_version、模型名、评分版本、发布门槛、内部字段名或数据库术语。
+publication_quality_gate 是必须通过的确定性发布门槛。skills 数量必须严格等于
+target_skill_count；该数量已经根据真实候选池计算为可满足值。按
 minimum_direction_aligned_skill_counts 选择不少于对应数量、且在 allowed_skills 中标记为
-direction_aligned=true 的技能。修复校验错误时必须增选或替换方向相关的真实技能，不能只改
-岗位正文、理由或置信度，也不能创造新的技能或来源。
+direction_aligned=true 的技能。岗位名称和正文需明确覆盖 direction_alignment_anchors，
+同一概念允许使用自然的中英文表达。修复校验错误时必须增选或替换方向相关的真实技能，
+或按 target_skill_count 删除非方向技能；不能只改理由或置信度，也不能创造新技能或来源。
 热门技术没有明确目标关联时不得加入；不得编造薪资、招聘公司、岗位需求规模、
 认证或行业统计。仅返回结构化输出。
 """.strip()

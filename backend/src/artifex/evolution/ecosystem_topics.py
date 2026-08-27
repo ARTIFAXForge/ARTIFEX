@@ -277,6 +277,15 @@ TOPIC_DEFINITIONS: tuple[TopicDefinition, ...] = (
                 "维护可重放、可追溯的向量数据生产链",
                 0.82,
             ),
+            _impact(
+                "search_recommendation",
+                "cap_generative_search_retrieval",
+                "大模型增强检索与排序",
+                "ADJACENT",
+                "将检索增强与大模型能力迁移到搜索、推荐或广告召回和重排",
+                "评估并落地有证据支撑的语义召回与生成式重排链路",
+                0.88,
+            ),
         ),
     ),
     TopicDefinition(
@@ -638,6 +647,17 @@ _ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # mentions edge AI, algorithms, or an AI-assisted development tool.
     ("embedded", re.compile(r"embedded|firmware|嵌入式|固件", re.I)),
     ("devops", re.compile(r"devops|sre|运维|平台工程|可靠性工程", re.I)),
+    (
+        "search_recommendation",
+        re.compile(
+            r"search\s*(?:algorithm|ranking|recommendation|engineer)"
+            r"|recommend(?:ation|er)?\s*(?:algorithm|system|engineer)"
+            r"|information\s*retrieval|ranking\s*(?:algorithm|engineer)"
+            r"|(?:搜索|推荐|广告|排序|召回).*(?:算法|工程师)"
+            r"|(?:算法|工程师).*(?:搜索|推荐|广告|排序|召回)",
+            re.I,
+        ),
+    ),
     (
         "ai_engineer",
         re.compile(

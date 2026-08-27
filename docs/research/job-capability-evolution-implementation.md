@@ -4,7 +4,7 @@
 > 当前代码已在其上实现 developer-ecosystem-first v3；最新架构、真实 12 源考察、
 > Old vs New、时间回放、坏案例和性能结果见
 > `docs/evaluation/job-capability-ecosystem-evolution-report.md`。本文中的 30/5/2
-> readiness 仅代表历史方案；`capability-evolution/3.1` 已删除 JD、企业和来源计数门禁。
+> readiness 仅代表历史方案；`capability-evolution/3.2` 已删除 JD、企业和来源计数门禁，并允许成熟生态热点通过已审核岗位族关系迁移，不要求旧岗位先出现热点关键词。
 
 > 状态：2026-08-24 已在独立 worktree 实现确定性主链、同 cohort 库内回放和叶子岗 WebSearch 补齐链路。
 > 真实老岗位的历史窗与当前窗已补到同一抽取 cohort；当前仍不宣称达到效果层生产标准，因为

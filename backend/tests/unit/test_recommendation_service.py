@@ -46,6 +46,11 @@ from artifex.recommendation.service import (
     RecommendationValidationError,
     TargetJobMismatchError,
 )
+from artifex.recommendation.limits import (
+    MAX_PROGRESS_EVIDENCE_REFERENCES,
+    MAX_RECOMMENDATION_ITEMS,
+)
+from artifex.matching.limits import MAX_MATCH_IDENTIFIER_CHARS
 from artifex.storage.postgres.matching import (
     LearningPathProgressEventRow,
     LearningPathRow,

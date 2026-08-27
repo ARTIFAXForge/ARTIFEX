@@ -43,7 +43,7 @@ Repository，不维护第二套映射规则。
 
 `job-extraction.schema.json` 是 LLM 抽取阶段的中间契约，只包含可由源文本支持的结论和 evidence segment 引用。`job_id`、`skill_id` 和岗位版本号由下游确定性流程生成，不属于模型输出。
 
-`job-cleaning.schema.json` 是清洗阶段的中间契约。TXT、Markdown 和 HTML 由轻量文本组件处理；DOCX、XLS/XLSX 和 PPTX 通过 MarkItDown 在本地转换为 Markdown；数字 PDF 优先由 MarkItDown 提取文本，扫描 PDF 和图片通过 RapidOCR 的 ONNX Runtime CPU pipeline 转换为 Markdown。两者都不调用远程模型。所有输入随后统一执行 Unicode、空白和列表符号归一化、重复片段移除，并为标题及正文片段生成稳定的 `seg_*` 标识。文档转换结果会分别写入 `markitdown_conversion` 或 `rapidocr_conversion` 警告，方便下游审核和评估。
+`job-cleaning.schema.json` 是清洗阶段的中间契约。TXT、Markdown 和 HTML 由轻量文本组件处理；DOCX、XLS/XLSX 和 PPTX 通过 MarkItDown 在本地转换为 Markdown；数字 PDF 优先由 MarkItDown 提取文本，扫描 PDF 和图片通过 RapidOCR 的 ONNX Runtime CPU pipeline 转换为 Markdown。两者都不调用远程模型。所有输入随后统一执行 Unicode、空白和列表符号归一化、重复片段移除，并为标题及正文片段生成稳定的 `seg_*` 标识。正文除物理换行外，还会识别行内章节标题、数字编号和圆点列表；没有结构标记的超长正文按句子或分句边界聚合，单个归一化正文片段不超过 500 个字符。文档转换结果会分别写入 `markitdown_conversion` 或 `rapidocr_conversion` 警告，方便下游审核和评估。
 
 RapidOCR wheel 自带默认 ONNX 模型，运行期不下载模型，也不依赖 PyTorch。
 `ARTIFEX_OCR_MAX_NUM_PAGES`、`ARTIFEX_OCR_MAX_PIXELS_PER_PAGE` 和
