@@ -5,7 +5,7 @@
     "match_id": "match_001",
     "target_job_id": "job_ai_application_engineer",
     "overall_score": 0.76,
-    "summary": "围绕知识检索岗位补齐向量检索落地、项目证据和定向面试准备。",
+    "summary": "优先补齐向量检索的机制、质量验证和可复现实操证据。",
     "target_job_title": "AI 应用工程师",
     "positioning_summary": "已有 Python 服务开发经历，但尚未证明向量检索生产实践。",
     "strengths": ["在知识检索项目中实际实现 Python 服务"],
@@ -18,19 +18,28 @@
       {
         "item_id": "rec_item_001",
         "skill_id": "skill_vector_database",
-        "title": "补齐向量数据库基础",
+        "title": "补齐向量检索实现与质量诊断能力",
         "priority": "high",
         "reason": "目标岗位的 RAG 应用场景依赖向量检索能力",
         "evidence_ids": ["ev_002"],
-        "suggested_actions": [
-          "学习向量索引和相似度检索基础",
-          "完成一个基于 Qdrant 或 pgvector 的检索 Demo"
-        ],
         "dimension": "technical_foundation",
         "current_state": "已有 Python 接口开发经验，缺少向量检索实操证据。",
         "target_state": "能够实现并验证岗位 JD 语义检索的最小闭环。",
-        "success_criteria": ["演示索引构建、查询召回和错误结果分析"],
-        "estimated_hours": 12,
+        "learning_topics": [
+          "向量索引类型、召回率与查询延迟之间的取舍",
+          "相似度度量、元数据过滤和错误召回的诊断方法",
+          "离线检索评测集与 Recall@K、MRR 指标"
+        ],
+        "practice_tasks": [
+          "使用 Qdrant 或 pgvector 构建岗位 JD 索引并实现带过滤条件的语义召回",
+          "构造错误召回样例，对比索引和查询参数并记录诊断结论"
+        ],
+        "deliverable": "可运行的岗位 JD 检索服务、离线评测脚本和错误召回复盘",
+        "success_criteria": [
+          "能够解释索引与查询参数对 Recall@K 和延迟的影响",
+          "可以复现至少一个错误召回并给出有证据的修正"
+        ],
+        "evidence_to_collect": ["项目仓库、评测结果、查询配置和错误召回复盘"],
         "related_requirement_ids": ["requirement_0123456789abcdef01234567"]
       }
     ],

@@ -50,7 +50,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260826_0075"]
+    assert script.get_heads() == ["20260827_0076"]
+    assert script.get_revision("20260827_0076").down_revision == "20260826_0075"
     assert script.get_revision("20260826_0075").down_revision == "20260826_0074"
     assert script.get_revision("20260826_0074").down_revision == "20260826_0073"
     assert script.get_revision("20260826_0073").down_revision == "20260825_0072"
@@ -481,6 +482,30 @@ def test_recommendation_aggregate_migration_backfills_children_and_is_reversible
     assert downgrade.index(
         '"fk_recommendation_items_workspace_recommendation"'
     ) < downgrade.index('op.drop_table("recommendations")')
+
+
+def test_growth_plan_time_budget_migration_removes_schedule_columns() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260827_0076_remove_growth_plan_time_budget.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.drop_column("learning_paths", "requested_time_budget_weeks")' in upgrade
+    assert 'op.drop_column("learning_paths", "total_weeks")' in upgrade
+    assert 'op.drop_column("learning_paths", "weekly_hours")' in upgrade
+    assert 'op.drop_column("learning_path_steps", "estimated_weeks")' in upgrade
+    assert 'op.drop_column("learning_path_steps", "weekly_hours")' in upgrade
+    assert "ck_learning_paths_requested_weeks" in upgrade
+    assert "ck_learning_path_steps_weeks" in upgrade
+    assert "requested_time_budget_weeks" in downgrade
+    assert "estimated_weeks" in downgrade
 
 
 def test_extraction_revision_migration_has_baseline_and_projection_state() -> None:

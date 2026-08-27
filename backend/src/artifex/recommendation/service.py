@@ -28,11 +28,11 @@ from artifex.models.matching import (
 )
 from artifex.recommendation.planning_engine import (
     CareerGrowthPlanningEngine,
-    LearningPhaseDraft,
+    GrowthDimension,
+    LearningPhaseType,
+    RecommendationDraftItem,
 )
 from artifex.recommendation.limits import (
-    MAX_LEARNING_PATH_WEEKLY_HOURS,
-    MAX_LEARNING_PATH_WEEKS,
     MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS,
     MAX_PROGRESS_EVIDENCE_REFERENCES,
     MAX_PROGRESS_NOTE_CHARS,
@@ -53,12 +53,14 @@ class RecommendationItemResult:
     priority: str
     reason: str
     evidence_ids: list[str]
-    suggested_actions: list[str]
     dimension: str = "technical_foundation"
     current_state: str = ""
     target_state: str = ""
+    learning_topics: list[str] = field(default_factory=list)
+    practice_tasks: list[str] = field(default_factory=list)
+    deliverable: str = ""
     success_criteria: list[str] = field(default_factory=list)
-    estimated_hours: int | None = None
+    evidence_to_collect: list[str] = field(default_factory=list)
     related_requirement_ids: list[str] = field(default_factory=list)
 
 
@@ -86,8 +88,6 @@ class LearningPathStepResult:
     order: int
     title: str
     target_skills: list[str]
-    estimated_weeks: int
-    weekly_hours: int
     deliverable: str
     resources: list[str] = field(default_factory=list)
     phase_type: str = "practice"
@@ -97,8 +97,6 @@ class LearningPathStepResult:
     checkpoints: list[str] = field(default_factory=list)
     evidence_to_collect: list[str] = field(default_factory=list)
     related_requirement_ids: list[str] = field(default_factory=list)
-    start_week: int = 1
-    end_week: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,11 +104,6 @@ class LearningPathResult:
     learning_path_id: str
     match_id: str
     target_job_id: str
-    requested_time_budget_weeks: int | None
-    weekly_hours: int
-    total_weeks: int
-    total_hours: int
-    expected_duration: str
     steps: list[LearningPathStepResult]
     created_at: datetime
     target_job_title: str | None = None
@@ -184,8 +177,6 @@ class CreateLearningPathCommand:
     workspace: WorkspaceContext
     match_id: str
     target_job_id: str | None = None
-    time_budget_weeks: int | None = None
-    weekly_hours: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,6 +297,16 @@ def _target_job_title(match: MatchDetailResult) -> str | None:
     return None
 
 
+_LEGACY_PHASE_TYPE_BY_DIMENSION = {
+    GrowthDimension.TECHNICAL_FOUNDATION: LearningPhaseType.FOUNDATION,
+    GrowthDimension.HANDS_ON_DELIVERY: LearningPhaseType.PRACTICE,
+    GrowthDimension.DOMAIN_CONTEXT: LearningPhaseType.INTEGRATION,
+    GrowthDimension.EVIDENCE_STRENGTH: LearningPhaseType.VALIDATION,
+    GrowthDimension.INTERVIEW_READINESS: LearningPhaseType.PRESENTATION,
+    GrowthDimension.CAREER_POSITIONING: LearningPhaseType.PRESENTATION,
+}
+
+
 class RecommendationService:
     def __init__(
         self,
@@ -334,7 +335,7 @@ class RecommendationService:
         self._validate_target_job(command.target_job_id, match.target_job_id)
         if self._session is not None:
             await self._session.rollback()
-        generated = await self._planning_engine.create_recommendation(
+        generated = await self._planning_engine.create_development_plan(
             match, max_items=command.max_items
         )
 
@@ -369,8 +370,11 @@ class RecommendationService:
                 "dimension": draft.dimension.value,
                 "current_state": draft.current_state,
                 "target_state": draft.target_state,
+                "learning_topics": list(draft.learning_topics),
+                "practice_tasks": list(draft.practice_tasks),
+                "deliverable": draft.deliverable,
                 "success_criteria": list(draft.success_criteria),
-                "estimated_hours": draft.estimated_hours,
+                "evidence_to_collect": list(draft.evidence_to_collect),
                 "related_requirement_ids": list(draft.requirement_ids),
             }
             items.append(
@@ -381,7 +385,6 @@ class RecommendationService:
                     priority=draft.priority,
                     reason=draft.reason,
                     evidence_ids=evidence_ids,
-                    suggested_actions=list(draft.suggested_actions),
                     **details,
                 )
             )
@@ -401,7 +404,7 @@ class RecommendationService:
                     priority=draft.priority,
                     reason=draft.reason,
                     evidence_ids=evidence_ids,
-                    suggested_actions=list(draft.suggested_actions),
+                    suggested_actions=list(draft.practice_tasks),
                     planning_details=details,
                     score=Decimal(str(importance)),
                     sort_order=index,
@@ -494,14 +497,19 @@ class RecommendationService:
                     priority=item.priority,
                     reason=item.reason,
                     evidence_ids=list(item.evidence_ids or []),
-                    suggested_actions=list(item.suggested_actions or []),
                     dimension=str(details.get("dimension", "technical_foundation")),
                     current_state=str(details.get("current_state", "")),
                     target_state=str(details.get("target_state", "")),
+                    learning_topics=_metadata_strings(details.get("learning_topics")),
+                    practice_tasks=(
+                        _metadata_strings(details.get("practice_tasks"))
+                        or list(item.suggested_actions or [])
+                    ),
+                    deliverable=str(details.get("deliverable", "")),
                     success_criteria=_metadata_strings(details.get("success_criteria")),
-                    estimated_hours=details.get("estimated_hours")
-                    if isinstance(details.get("estimated_hours"), int)
-                    else None,
+                    evidence_to_collect=_metadata_strings(
+                        details.get("evidence_to_collect")
+                    ),
                     related_requirement_ids=_metadata_strings(
                         details.get("related_requirement_ids")
                     ),
@@ -544,67 +552,31 @@ class RecommendationService:
     ) -> LearningPathResult:
         _validate_identifier(command.match_id, field_name="match_id")
         _validate_identifier(command.target_job_id, field_name="target_job_id")
-        _validate_optional_range(
-            command.time_budget_weeks,
-            field_name="time_budget_weeks",
-            minimum=1,
-            maximum=MAX_LEARNING_PATH_WEEKS,
-        )
-        _validate_optional_range(
-            command.weekly_hours,
-            field_name="weekly_hours",
-            minimum=1,
-            maximum=MAX_LEARNING_PATH_WEEKLY_HOURS,
-        )
         match = await self._require_succeeded_match(command.workspace, command.match_id)
         self._validate_target_job(command.target_job_id, match.target_job_id)
-        weekly_hours = command.weekly_hours or 10
         if self._session is not None:
             await self._session.rollback()
-        generated = await self._planning_engine.create_learning_plan(
-            match,
-            time_budget_weeks=command.time_budget_weeks,
-            weekly_hours=weekly_hours,
+        generated = await self._planning_engine.create_development_plan(
+            match, max_items=5
         )
 
-        phases = generated.draft.phases
-        phase_groups = [
-            (
-                phase.title,
-                list(phase.target_skills),
-                phase.suggested_weeks,
-                phase.deliverable,
-            )
-            for phase in phases
-        ]
-        if command.time_budget_weeks is not None:
-            phase_groups = self._fit_groups_to_budget(
-                phase_groups, command.time_budget_weeks
-            )
-        phases = phases[: len(phase_groups)]
         learning_path_id = f"path_{uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
         steps: list[LearningPathStepResult] = []
         db_steps: list[LearningPathStep] = []
-        start_week = 1
 
-        for index, (phase, group) in enumerate(zip(phases, phase_groups, strict=True)):
-            weeks = group[2]
-            details = self._phase_details(phase)
+        for index, item in enumerate(generated.draft.items):
+            details = self._legacy_path_details(item)
             step_order = index + 1
-            end_week = start_week + weeks - 1
+            target_skills = [item.skill_name] if item.skill_name is not None else []
             steps.append(
                 LearningPathStepResult(
                     order=step_order,
-                    title=phase.title,
-                    target_skills=list(phase.target_skills),
-                    estimated_weeks=weeks,
-                    weekly_hours=weekly_hours,
-                    deliverable=phase.deliverable,
-                    resources=list(phase.resources),
+                    title=item.title,
+                    target_skills=target_skills,
+                    deliverable=item.deliverable,
+                    resources=[],
                     **details,
-                    start_week=start_week,
-                    end_week=end_week,
                 )
             )
             db_steps.append(
@@ -614,25 +586,25 @@ class RecommendationService:
                     learning_path_id=learning_path_id,
                     match_id=command.match_id,
                     step_order=step_order,
-                    title=phase.title,
-                    target_skills=list(phase.target_skills),
-                    estimated_weeks=weeks,
-                    weekly_hours=weekly_hours,
-                    deliverable=phase.deliverable,
-                    resources=list(phase.resources),
+                    title=item.title,
+                    target_skills=target_skills,
+                    deliverable=item.deliverable,
+                    resources=[],
                     planning_details=details,
                 )
             )
-            start_week = end_week + 1
 
-        total_weeks = sum(item.estimated_weeks for item in steps)
-        total_hours = total_weeks * weekly_hours
+        starting_point = (
+            generated.draft.strengths[0]
+            if generated.draft.strengths
+            else "现有材料未证明可直接覆盖目标岗位的核心交付。"
+        )
         metadata: dict[str, Any] = {
             "target_job_title": _target_job_title(match),
             "summary": generated.draft.summary,
-            "starting_point": generated.draft.starting_point,
-            "target_outcome": generated.draft.target_outcome,
-            "strengths_to_leverage": list(generated.draft.strengths_to_leverage),
+            "starting_point": starting_point,
+            "target_outcome": generated.draft.positioning_summary,
+            "strengths_to_leverage": list(generated.draft.strengths),
             "risk_flags": list(generated.draft.risk_flags),
             "generator": generated.generator,
             "model_name": generated.model_name,
@@ -644,9 +616,6 @@ class RecommendationService:
                 workspace_id=command.workspace.workspace_id,
                 learning_path_id=learning_path_id,
                 match_id=command.match_id,
-                requested_time_budget_weeks=command.time_budget_weeks,
-                total_weeks=total_weeks,
-                weekly_hours=weekly_hours,
                 planning_metadata=metadata,
                 created_at=now,
             )
@@ -658,18 +627,13 @@ class RecommendationService:
             learning_path_id=learning_path_id,
             match_id=command.match_id,
             target_job_id=match.target_job_id,
-            requested_time_budget_weeks=command.time_budget_weeks,
-            weekly_hours=weekly_hours,
-            total_weeks=total_weeks,
-            total_hours=total_hours,
-            expected_duration=f"约{total_weeks}周（每周{weekly_hours}小时）",
             steps=steps,
             created_at=now,
             target_job_title=_target_job_title(match),
             summary=generated.draft.summary,
-            starting_point=generated.draft.starting_point,
-            target_outcome=generated.draft.target_outcome,
-            strengths_to_leverage=list(generated.draft.strengths_to_leverage),
+            starting_point=starting_point,
+            target_outcome=generated.draft.positioning_summary,
+            strengths_to_leverage=list(generated.draft.strengths),
             risk_flags=list(generated.draft.risk_flags),
             generator=generated.generator,
             model_name=generated.model_name,
@@ -710,17 +674,13 @@ class RecommendationService:
             return None
 
         steps: list[LearningPathStepResult] = []
-        start_week = 1
         for step in row.steps:
             details = dict(getattr(step, "planning_details", None) or {})
-            end_week = start_week + step.estimated_weeks - 1
             steps.append(
                 LearningPathStepResult(
                     order=step.step_order,
                     title=step.title,
                     target_skills=list(step.target_skills or []),
-                    estimated_weeks=step.estimated_weeks,
-                    weekly_hours=step.weekly_hours,
                     deliverable=step.deliverable,
                     resources=list(step.resources or []),
                     phase_type=str(details.get("phase_type", "practice")),
@@ -734,24 +694,14 @@ class RecommendationService:
                     related_requirement_ids=_metadata_strings(
                         details.get("related_requirement_ids")
                     ),
-                    start_week=start_week,
-                    end_week=end_week,
                 )
             )
-            start_week = end_week + 1
 
         metadata = dict(row.planning_metadata or {})
-        total_weeks = row.total_weeks
-        weekly_hours = row.weekly_hours
         return LearningPathResult(
             learning_path_id=row.learning_path_id,
             match_id=row.match_id,
             target_job_id=match.target_job_id,
-            requested_time_budget_weeks=row.requested_time_budget_weeks,
-            weekly_hours=weekly_hours,
-            total_weeks=total_weeks,
-            total_hours=total_weeks * weekly_hours,
-            expected_duration=f"约{total_weeks}周（每周{weekly_hours}小时）",
             steps=steps,
             created_at=row.created_at,
             target_job_title=str(metadata["target_job_title"])
@@ -1017,15 +967,15 @@ class RecommendationService:
         return match
 
     @staticmethod
-    def _phase_details(phase: LearningPhaseDraft) -> dict[str, Any]:
+    def _legacy_path_details(item: RecommendationDraftItem) -> dict[str, Any]:
         return {
-            "phase_type": phase.phase_type.value,
-            "objective": phase.objective,
-            "learning_tasks": list(phase.learning_tasks),
-            "practice_tasks": list(phase.practice_tasks),
-            "checkpoints": list(phase.checkpoints),
-            "evidence_to_collect": list(phase.evidence_to_collect),
-            "related_requirement_ids": list(phase.requirement_ids),
+            "phase_type": _LEGACY_PHASE_TYPE_BY_DIMENSION[item.dimension].value,
+            "objective": item.target_state,
+            "learning_tasks": list(item.learning_topics),
+            "practice_tasks": list(item.practice_tasks),
+            "checkpoints": list(item.success_criteria),
+            "evidence_to_collect": list(item.evidence_to_collect),
+            "related_requirement_ids": list(item.requirement_ids),
         }
 
     @staticmethod
@@ -1035,39 +985,6 @@ class RecommendationService:
     ) -> None:
         if requested_job_id is not None and requested_job_id != actual_job_id:
             raise TargetJobMismatchError(requested_job_id, actual_job_id)
-
-    @staticmethod
-    def _fit_groups_to_budget(
-        groups: list[tuple[str, list[str], int, str]],
-        total_weeks: int,
-    ) -> list[tuple[str, list[str], int, str]]:
-        selected = groups[: min(len(groups), total_weeks)]
-        allocations = [1] * len(selected)
-        remaining = total_weeks - len(selected)
-        if remaining > 0:
-            weights = [group[2] for group in selected]
-            weight_total = sum(weights)
-            extras = [remaining * weight // weight_total for weight in weights]
-            allocations = [
-                allocation + extra
-                for allocation, extra in zip(allocations, extras, strict=True)
-            ]
-            unallocated = remaining - sum(extras)
-            remainders = sorted(
-                range(len(selected)),
-                key=lambda index: (
-                    -(remaining * weights[index] % weight_total),
-                    index,
-                ),
-            )
-            for index in remainders[:unallocated]:
-                allocations[index] += 1
-
-        return [
-            (title, skills, allocations[index], deliverable)
-            for index, (title, skills, _, deliverable) in enumerate(selected)
-        ]
-
 
 __all__ = [
     "AssessmentMatchInvalidError",

@@ -345,13 +345,6 @@ export type GrowthDimension =
   | 'interview_readiness'
   | 'career_positioning'
 
-export type LearningPhaseType =
-  | 'foundation'
-  | 'practice'
-  | 'integration'
-  | 'validation'
-  | 'presentation'
-
 export type GrowthGenerator = 'structured_llm' | 'evidence_fallback'
 
 export type RecommendationItem = {
@@ -361,12 +354,14 @@ export type RecommendationItem = {
   priority: RecommendationPriority
   reason: string
   evidence_ids: string[]
-  suggested_actions: string[]
   dimension: GrowthDimension
   current_state: string
   target_state: string
+  learning_topics: string[]
+  practice_tasks: string[]
+  deliverable: string
   success_criteria: string[]
-  estimated_hours: number | null
+  evidence_to_collect: string[]
   related_requirement_ids: string[]
 }
 
@@ -388,47 +383,6 @@ export type Recommendation = {
   generation_warning: string | null
 }
 
-export type LearningPathStep = {
-  order: number
-  title: string
-  target_skills: string[]
-  estimated_weeks: number
-  weekly_hours: number
-  deliverable: string
-  resources: string[]
-  phase_type: LearningPhaseType
-  objective: string
-  learning_tasks: string[]
-  practice_tasks: string[]
-  checkpoints: string[]
-  evidence_to_collect: string[]
-  related_requirement_ids: string[]
-  start_week: number
-  end_week: number
-}
-
-export type LearningPath = {
-  learning_path_id: string
-  match_id: string
-  target_job_id: string
-  requested_time_budget_weeks: number | null
-  weekly_hours: number
-  total_weeks: number
-  total_hours: number
-  expected_duration: string
-  steps: LearningPathStep[]
-  created_at: string
-  target_job_title: string | null
-  summary: string
-  starting_point: string
-  target_outcome: string
-  strengths_to_leverage: string[]
-  risk_flags: string[]
-  generator: GrowthGenerator
-  model_name: string | null
-  generation_warning: string | null
-}
-
 export type CreateMatchInput = {
   target_job_id: string
   resume_id?: string | null
@@ -441,12 +395,3 @@ export type CreateRecommendationInput = {
   target_job_id?: string | null
   max_items?: number
 }
-
-export type CreateLearningPathInput = {
-  match_id: string
-  target_job_id?: string | null
-  time_budget_weeks?: number | null
-  weekly_hours?: number | null
-}
-
-export type ArtifactView = 'recommendations' | 'learning-path'

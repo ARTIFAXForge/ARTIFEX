@@ -1324,7 +1324,7 @@ def test_repository_batches_evidence_report_children() -> None:
     assert session.execute.await_count == 3
 
 
-def test_get_learning_path_uses_persisted_weekly_hours() -> None:
+def test_get_learning_path_uses_persisted_step_order_without_time() -> None:
     step = LearningPathStep(
         learning_path_step_id="step_1",
         learning_path_id="path_1",
@@ -1332,16 +1332,11 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
         step_order=1,
         title="掌握核心技能",
         target_skills=["skill_python"],
-        estimated_weeks=3,
-        weekly_hours=20,
         deliverable="完成综合 Demo",
     )
     row = LearningPathRow(
         learning_path_id="path_1",
         match_id="match_1",
-        requested_time_budget_weeks=None,
-        total_weeks=3,
-        weekly_hours=20,
         created_at=NOW,
         steps=[step],
     )
@@ -1361,8 +1356,5 @@ def test_get_learning_path_uses_persisted_weekly_hours() -> None:
     )
 
     assert result is not None
-    assert result.requested_time_budget_weeks is None
-    assert result.total_weeks == 3
-    assert result.weekly_hours == 20
-    assert result.total_hours == 60
-    assert result.expected_duration == "约3周（每周20小时）"
+    assert [item.order for item in result.steps] == [1]
+    assert result.steps[0].deliverable == "完成综合 Demo"

@@ -40,7 +40,6 @@ from artifex.recommendation.service import (
     TargetJobMismatchError,
 )
 from artifex.recommendation.limits import (
-    MAX_LEARNING_PATH_WEEKS,
     MAX_PROGRESS_EVIDENCE_REFERENCES,
     MAX_RECOMMENDATION_ITEMS,
 )
@@ -115,7 +114,7 @@ def make_service() -> tuple[RecommendationService, MagicMock, MagicMock]:
             CreateLearningPathRequest,
             {
                 "match_id": "match_1",
-                "time_budget_weeks": MAX_LEARNING_PATH_WEEKS + 1,
+                "time_budget_weeks": 4,
             },
         ),
     ],
@@ -137,21 +136,13 @@ def test_growth_request_models_reject_oversized_inputs(model, payload) -> None:
             match_id="match_1",
             max_items=MAX_RECOMMENDATION_ITEMS + 1,
         ),
-        CreateLearningPathCommand(
-            workspace=make_workspace(),
-            match_id="match_1",
-            time_budget_weeks=MAX_LEARNING_PATH_WEEKS + 1,
-        ),
     ],
 )
 def test_growth_service_rejects_invalid_commands_before_reads(command) -> None:
     service, repository, matching_service = make_service()
 
     with pytest.raises(RecommendationValidationError):
-        if isinstance(command, CreateRecommendationCommand):
-            asyncio.run(service.create_recommendations(command))
-        else:
-            asyncio.run(service.create_learning_path(command))
+        asyncio.run(service.create_recommendations(command))
 
     matching_service.get_match_detail.assert_not_awaited()
     repository.add_recommendation.assert_not_called()
@@ -261,7 +252,7 @@ def test_create_artifact_rejects_target_job_mismatch(artifact: str) -> None:
     repository.add_learning_path.assert_not_called()
 
 
-def test_create_learning_path_persists_requested_budget() -> None:
+def test_create_learning_path_persists_ordered_content_without_time_fields() -> None:
     service, repository, _ = make_service()
 
     result = asyncio.run(
@@ -269,39 +260,15 @@ def test_create_learning_path_persists_requested_budget() -> None:
             CreateLearningPathCommand(
                 workspace=make_workspace(),
                 match_id="match_1",
-                time_budget_weeks=1,
-                weekly_hours=12,
             )
         )
     )
 
     aggregate = repository.add_learning_path.call_args.args[0]
-    assert aggregate.requested_time_budget_weeks == 1
-    assert aggregate.total_weeks == 1
-    assert aggregate.weekly_hours == 12
-    assert sum(step.estimated_weeks for step in result.steps) == 1
-    assert all(step.weekly_hours == 12 for step in result.steps)
-    assert result.requested_time_budget_weeks == 1
-    assert result.total_weeks == 1
-    assert result.weekly_hours == 12
-    assert result.total_hours == 12
-    assert result.expected_duration == "约1周（每周12小时）"
-
-
-@pytest.mark.parametrize("budget", [2, 12])
-def test_learning_path_budget_allocation_is_positive_and_exact(budget: int) -> None:
-    groups = [
-        ("核心技能", ["Python"], 3, "核心技能 Demo"),
-        ("重要技能", ["PostgreSQL"], 2, "重要技能 Demo"),
-        ("辅助技能", ["Docker"], 2, "辅助技能 Demo"),
-        ("项目实战", ["项目整合"], 3, "综合项目"),
-    ]
-
-    fitted = RecommendationService._fit_groups_to_budget(groups, budget)
-
-    assert len(fitted) == min(len(groups), budget)
-    assert all(group[2] >= 1 for group in fitted)
-    assert sum(group[2] for group in fitted) == budget
+    assert not hasattr(aggregate, "requested_time_budget_weeks")
+    assert not hasattr(aggregate, "total_weeks")
+    assert not hasattr(aggregate, "weekly_hours")
+    assert result.steps == []
 
 
 def test_get_recommendation_returns_persisted_empty_aggregate() -> None:
@@ -330,7 +297,7 @@ def test_get_recommendation_returns_persisted_empty_aggregate() -> None:
     assert result.created_at == NOW
 
 
-def test_get_learning_path_uses_persisted_aggregate_budget() -> None:
+def test_get_learning_path_returns_persisted_order_without_time_fields() -> None:
     step = LearningPathStep(
         workspace_id="ws_a",
         learning_path_step_id="step_1",
@@ -339,8 +306,6 @@ def test_get_learning_path_uses_persisted_aggregate_budget() -> None:
         step_order=1,
         title="巩固现有技能",
         target_skills=["项目实践"],
-        estimated_weeks=1,
-        weekly_hours=12,
         deliverable="完成综合项目",
         resources=[],
     )
@@ -349,9 +314,6 @@ def test_get_learning_path_uses_persisted_aggregate_budget() -> None:
         return_value=LearningPathRow(
             learning_path_id="path_1",
             match_id="match_1",
-            requested_time_budget_weeks=1,
-            total_weeks=1,
-            weekly_hours=12,
             created_at=NOW,
             steps=[step],
         )
@@ -367,11 +329,8 @@ def test_get_learning_path_uses_persisted_aggregate_budget() -> None:
     )
 
     assert result is not None
-    assert result.requested_time_budget_weeks == 1
-    assert result.total_weeks == 1
-    assert result.weekly_hours == 12
-    assert result.total_hours == 12
-    assert result.expected_duration == "约1周（每周12小时）"
+    assert [item.order for item in result.steps] == [1]
+    assert result.steps[0].deliverable == "完成综合项目"
     assert result.created_at == NOW
 
 
@@ -439,9 +398,6 @@ def _path_row(*, steps: int = 2) -> LearningPathRow:
     return LearningPathRow(
         learning_path_id="path_1",
         match_id="match_1",
-        requested_time_budget_weeks=4,
-        total_weeks=4,
-        weekly_hours=10,
         created_at=NOW,
         steps=[
             LearningPathStep(
@@ -452,8 +408,6 @@ def _path_row(*, steps: int = 2) -> LearningPathRow:
                 step_order=order,
                 title=f"步骤 {order}",
                 target_skills=["Python"],
-                estimated_weeks=2,
-                weekly_hours=10,
                 deliverable="Demo",
                 resources=[],
             )

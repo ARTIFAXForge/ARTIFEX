@@ -558,24 +558,18 @@ def test_learning_paths_use_latest_persisted_progress_without_notes(
     path = SimpleNamespace(
         learning_path_id="path_1",
         match_id="match_1",
-        total_weeks=8,
-        weekly_hours=6,
         created_at=NOW,
         steps=[
             SimpleNamespace(
                 step_order=1,
                 title="学习 Python",
                 target_skills=["Python"],
-                estimated_weeks=3,
-                weekly_hours=6,
                 deliverable="private project evidence",
             ),
             SimpleNamespace(
                 step_order=2,
                 title="实现 API",
                 target_skills=["FastAPI"],
-                estimated_weeks=5,
-                weekly_hours=6,
                 deliverable="private project notes",
             ),
         ],
@@ -606,6 +600,8 @@ def test_learning_paths_use_latest_persisted_progress_without_notes(
     assert result.completed_steps == 1
     assert result.steps[0].status == "completed"
     assert result.steps[1].status == "not_started"
+    assert "weeks" not in result.model_dump_json()
+    assert "hours" not in result.model_dump_json()
     assert "private" not in result.model_dump_json()
 
 

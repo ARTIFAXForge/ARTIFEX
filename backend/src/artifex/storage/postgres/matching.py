@@ -61,9 +61,6 @@ class RecommendationRow:
 class LearningPathRow:
     learning_path_id: str
     match_id: str
-    requested_time_budget_weeks: int | None
-    total_weeks: int
-    weekly_hours: int
     created_at: datetime
     steps: list[LearningPathStep]
     planning_metadata: dict[str, object] = field(default_factory=dict)
@@ -350,9 +347,6 @@ class MatchingRepository:
         return LearningPathRow(
             learning_path_id=learning_path.learning_path_id,
             match_id=learning_path.match_id,
-            requested_time_budget_weeks=learning_path.requested_time_budget_weeks,
-            total_weeks=learning_path.total_weeks,
-            weekly_hours=learning_path.weekly_hours,
             created_at=learning_path.created_at,
             steps=list(learning_path.steps),
             planning_metadata=dict(learning_path.planning_metadata or {}),
@@ -379,9 +373,6 @@ class MatchingRepository:
         return LearningPathRow(
             learning_path_id=learning_path.learning_path_id,
             match_id=learning_path.match_id,
-            requested_time_budget_weeks=learning_path.requested_time_budget_weeks,
-            total_weeks=learning_path.total_weeks,
-            weekly_hours=learning_path.weekly_hours,
             created_at=learning_path.created_at,
             steps=list(learning_path.steps),
             planning_metadata=dict(learning_path.planning_metadata or {}),

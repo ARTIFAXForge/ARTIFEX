@@ -21,7 +21,6 @@ from artifex.models.matching import MatchStatus
 from artifex.recommendation.planning_engine import (
     CareerGrowthPlanningEngine,
     GrowthDimension,
-    LearningPlanDraft,
     RecommendationDraft,
 )
 from artifex.recommendation.service import (
@@ -200,9 +199,11 @@ def _recommendation_output(*, skill_name: str = "ARM芯片开发") -> Recommenda
                     "reason": "岗位要求驱动板外设开发，但候选人只证明了 C++ 上位机通信。",
                     "current_state": "已有 C++ 串口通信经历。",
                     "target_state": "可以独立演示 ARM 外设初始化和通信。",
-                    "suggested_actions": ["在开发板上完成 GPIO 和 UART 最小驱动"],
+                    "learning_topics": ["芯片启动、时钟树和 UART 寄存器初始化"],
+                    "practice_tasks": ["在开发板上完成 GPIO 和 UART 最小驱动"],
+                    "deliverable": "可运行的 ARM UART 驱动及测试记录",
                     "success_criteria": ["现场演示 UART 收发并解释初始化顺序"],
-                    "estimated_hours": 14,
+                    "evidence_to_collect": ["驱动代码、串口日志和测试结果"],
                     "requirement_ids": [SKILL_REQUIREMENT],
                 },
                 {
@@ -213,62 +214,21 @@ def _recommendation_output(*, skill_name: str = "ARM芯片开发") -> Recommenda
                     "reason": "已有通信项目可以迁移，但驱动板环境尚未验证。",
                     "current_state": "完成过仪器通信和系统测试。",
                     "target_state": "完成控制板到上位机的数据闭环。",
-                    "suggested_actions": ["搭建开发板与 C++ 上位机联调演示"],
-                    "success_criteria": ["保留通信日志和异常场景复盘"],
-                    "estimated_hours": 18,
-                    "requirement_ids": [RESPONSIBILITY_REQUIREMENT],
-                },
-            ],
-        }
-    )
-
-
-def _learning_output() -> LearningPlanDraft:
-    return LearningPlanDraft.model_validate(
-        {
-            "summary": "从 C++ 通信项目延伸到光学设备驱动板联调。",
-            "starting_point": "已有光学测试系统 C++ 通信与系统测试经历。",
-            "target_outcome": "完成可演示的 ARM 驱动板与 C++ 上位机通信作品。",
-            "strengths_to_leverage": ["已有 C++ 串口通信和系统测试经验"],
-            "risk_flags": ["没有实际 ARM 芯片开发经历"],
-            "phases": [
-                {
-                    "phase_type": "foundation",
-                    "title": "建立 ARM 外设和驱动基础",
-                    "objective": "理解开发板启动、GPIO 和 UART 外设控制。",
-                    "target_skills": ["ARM芯片开发"],
-                    "suggested_weeks": 2,
-                    "learning_tasks": ["理解芯片启动、时钟树和 UART 寄存器"],
-                    "practice_tasks": ["实现 UART 数据收发和基础异常处理"],
-                    "deliverable": "可运行的 ARM UART 驱动及测试记录",
-                    "checkpoints": ["可以从空环境复现 UART 收发"],
-                    "evidence_to_collect": ["驱动代码、串口日志和测试结果"],
-                    "resources": ["开发板参考手册与芯片 UART 章节"],
-                    "requirement_ids": [SKILL_REQUIREMENT],
-                },
-                {
-                    "phase_type": "integration",
-                    "title": "完成光学控制板与上位机联调",
-                    "objective": "将已有 C++ 通信经验用于驱动板控制闭环。",
-                    "target_skills": ["ARM芯片开发", "C++"],
-                    "suggested_weeks": 3,
-                    "learning_tasks": ["梳理控制指令、数据帧和超时处理"],
-                    "practice_tasks": ["联调 ARM 驱动板与 C++ 上位机"],
+                    "learning_topics": ["控制指令、数据帧、超时和断线恢复机制"],
+                    "practice_tasks": ["搭建开发板与 C++ 上位机联调演示"],
                     "deliverable": "驱动板、上位机、测试报告和演示录屏",
-                    "checkpoints": ["完整演示指令收发与断线恢复"],
+                    "success_criteria": ["保留通信日志和异常场景复盘"],
                     "evidence_to_collect": ["项目仓库、测试报告和联调视频"],
-                    "resources": ["目标岗位职责与个人既有通信项目"],
                     "requirement_ids": [RESPONSIBILITY_REQUIREMENT],
                 },
             ],
         }
     )
-
 
 def test_fallback_recommendations_cover_multiple_evidence_dimensions() -> None:
     engine = CareerGrowthPlanningEngine()
 
-    result = asyncio.run(engine.create_recommendation(_match(), max_items=5))
+    result = asyncio.run(engine.create_development_plan(_match(), max_items=5))
 
     assert result.generator == "evidence_fallback"
     assert {item.dimension for item in result.draft.items} == {
@@ -281,6 +241,8 @@ def test_fallback_recommendations_cover_multiple_evidence_dimensions() -> None:
     assert result.draft.items[0].skill_name == "ARM芯片开发"
     assert all(item.skill_name != "团队合作" for item in result.draft.items)
     assert "80 项测试" in result.draft.strengths[0]
+    assert all(item.learning_topics for item in result.draft.items)
+    assert all(item.practice_tasks for item in result.draft.items)
     assert all(item.success_criteria for item in result.draft.items)
 
 
@@ -340,7 +302,7 @@ def test_structured_recommendation_uses_only_bound_match_context() -> None:
     )
     engine = CareerGrowthPlanningEngine(runtime)
 
-    result = asyncio.run(engine.create_recommendation(_match(), max_items=5))
+    result = asyncio.run(engine.create_development_plan(_match(), max_items=5))
 
     assert result.generator == "structured_llm"
     assert result.model_name == "stealth/ox-alpha"
@@ -362,7 +324,9 @@ def test_unknown_model_skill_is_rejected_and_replaced_by_evidence_fallback() -> 
     )
 
     result = asyncio.run(
-        CareerGrowthPlanningEngine(runtime).create_recommendation(_match(), max_items=5)
+        CareerGrowthPlanningEngine(runtime).create_development_plan(
+            _match(), max_items=5
+        )
     )
 
     assert result.generator == "evidence_fallback"
@@ -370,24 +334,21 @@ def test_unknown_model_skill_is_rejected_and_replaced_by_evidence_fallback() -> 
     assert all(item.skill_name != "虚构 CUDA 资质" for item in result.draft.items)
 
 
-def test_model_failure_returns_safe_evidence_based_learning_plan() -> None:
+def test_model_failure_returns_safe_evidence_based_development_plan() -> None:
     runtime = MagicMock()
     runtime.run = AsyncMock(side_effect=TimeoutError())
 
     result = asyncio.run(
-        CareerGrowthPlanningEngine(runtime).create_learning_plan(
-            _match(), time_budget_weeks=8, weekly_hours=12
+        CareerGrowthPlanningEngine(runtime).create_development_plan(
+            _match(), max_items=5
         )
     )
 
     assert result.generator == "evidence_fallback"
     assert result.warning is not None
-    assert result.draft.phases[0].target_skills[0] == "ARM芯片开发"
-    assert all(
-        "项目整合官方文档" not in resource
-        for phase in result.draft.phases
-        for resource in phase.resources
-    )
+    assert result.draft.items[0].skill_name == "ARM芯片开发"
+    assert all(item.learning_topics for item in result.draft.items)
+    assert all(item.deliverable for item in result.draft.items)
 
 
 def test_recommendation_persists_dimension_and_real_requirement_evidence() -> None:
@@ -408,7 +369,8 @@ def test_recommendation_persists_dimension_and_real_requirement_evidence() -> No
     assert result.generator == "structured_llm"
     assert result.items[0].dimension == "technical_foundation"
     assert result.items[1].evidence_ids == [SEGMENT]
-    assert result.items[0].estimated_hours == 14
+    assert result.items[0].learning_topics == ["芯片启动、时钟树和 UART 寄存器初始化"]
+    assert result.items[0].deliverable == "可运行的 ARM UART 驱动及测试记录"
     aggregate = repository.add_recommendation.call_args.args[0]
     assert aggregate.planning_metadata["model_name"] == "stealth/ox-alpha"
     assert (
@@ -420,11 +382,11 @@ def test_recommendation_persists_dimension_and_real_requirement_evidence() -> No
     ]
 
 
-def test_learning_plan_persists_exact_budget_and_contiguous_week_ranges() -> None:
+def test_legacy_learning_path_projects_the_same_growth_plan_without_time() -> None:
     runtime = MagicMock()
     runtime.run = AsyncMock(
         return_value=SimpleNamespace(
-            output=_learning_output(), model_name="stealth/ox-alpha"
+            output=_recommendation_output(), model_name="stealth/ox-alpha"
         )
     )
     service, repository, _ = _service(CareerGrowthPlanningEngine(runtime))
@@ -434,22 +396,16 @@ def test_learning_plan_persists_exact_budget_and_contiguous_week_ranges() -> Non
             CreateLearningPathCommand(
                 workspace=_workspace(),
                 match_id="match_growth",
-                time_budget_weeks=8,
-                weekly_hours=12,
             )
         )
     )
 
     assert result.generator == "structured_llm"
     assert result.model_name == "stealth/ox-alpha"
-    assert result.total_weeks == 8
-    assert result.total_hours == 96
-    assert [(step.start_week, step.end_week) for step in result.steps] == [
-        (1, 3),
-        (4, 8),
-    ]
+    assert len(result.steps) == 2
     assert result.steps[0].phase_type == "foundation"
-    assert "UART" in result.steps[0].practice_tasks[0]
+    assert "UART" in result.steps[0].learning_tasks[0]
+    assert result.steps[0].practice_tasks == ["在开发板上完成 GPIO 和 UART 最小驱动"]
     aggregate = repository.add_learning_path.call_args.args[0]
     assert aggregate.planning_metadata["target_outcome"] == result.target_outcome
     persisted = repository.add_learning_path_steps.call_args.args[0]
@@ -502,8 +458,11 @@ def test_persisted_recommendation_restores_all_planning_details() -> None:
             "dimension": "technical_foundation",
             "current_state": "已有 C++ 通信项目",
             "target_state": "完成开发板串口驱动",
+            "learning_topics": ["时钟树和 UART 寄存器初始化"],
+            "practice_tasks": ["实现 UART 驱动"],
+            "deliverable": "可运行的 UART 驱动和测试记录",
             "success_criteria": ["演示 UART 收发"],
-            "estimated_hours": 12,
+            "evidence_to_collect": ["驱动代码和串口日志"],
             "related_requirement_ids": [SKILL_REQUIREMENT],
         },
     )
@@ -532,18 +491,18 @@ def test_persisted_recommendation_restores_all_planning_details() -> None:
     assert result.model_name == "stealth/ox-alpha"
     assert result.summary == "围绕驱动板开发准备可核验作品"
     assert result.items[0].current_state == "已有 C++ 通信项目"
+    assert result.items[0].learning_topics == ["时钟树和 UART 寄存器初始化"]
+    assert result.items[0].deliverable == "可运行的 UART 驱动和测试记录"
     assert result.items[0].success_criteria == ["演示 UART 收发"]
 
 
-def test_persisted_learning_plan_restores_tasks_and_week_boundaries() -> None:
+def test_persisted_learning_plan_restores_ordered_tasks_without_time() -> None:
     service, repository, _ = _service()
     steps = [
         SimpleNamespace(
             step_order=index,
             title=f"阶段{index}",
             target_skills=["ARM芯片开发"],
-            estimated_weeks=weeks,
-            weekly_hours=12,
             deliverable=f"成果{index}",
             resources=[],
             planning_details={
@@ -554,15 +513,12 @@ def test_persisted_learning_plan_restores_tasks_and_week_boundaries() -> None:
                 "evidence_to_collect": ["测试日志"],
             },
         )
-        for index, weeks in ((1, 3), (2, 5))
+        for index in (1, 2)
     ]
     repository.get_learning_path_by_id = AsyncMock(
         return_value=LearningPathRow(
             learning_path_id="path_1",
             match_id="match_growth",
-            requested_time_budget_weeks=8,
-            total_weeks=8,
-            weekly_hours=12,
             created_at=NOW,
             steps=steps,
             planning_metadata={
@@ -580,9 +536,6 @@ def test_persisted_learning_plan_restores_tasks_and_week_boundaries() -> None:
     )
 
     assert result is not None
-    assert [(step.start_week, step.end_week) for step in result.steps] == [
-        (1, 3),
-        (4, 8),
-    ]
+    assert [step.order for step in result.steps] == [1, 2]
     assert result.steps[1].practice_tasks == ["完成 UART 驱动"]
     assert result.steps[0].evidence_to_collect == ["测试日志"]

@@ -34,8 +34,6 @@ from artifex.models.matching import (
 from artifex.models.matching_evidence import EligibilityVerdict, InterviewRecommendation
 from artifex.recommendation.planning_engine import GrowthDimension, LearningPhaseType
 from artifex.recommendation.limits import (
-    MAX_LEARNING_PATH_WEEKLY_HOURS,
-    MAX_LEARNING_PATH_WEEKS,
     MAX_PROGRESS_EVIDENCE_REFERENCE_CHARS,
     MAX_PROGRESS_EVIDENCE_REFERENCES,
     MAX_PROGRESS_NOTE_CHARS,
@@ -235,12 +233,14 @@ class RecommendationItem(_StrictResponseModel):
     priority: RecommendationPriority
     reason: str
     evidence_ids: list[str]
-    suggested_actions: list[str]
     dimension: GrowthDimension = GrowthDimension.TECHNICAL_FOUNDATION
     current_state: str = ""
     target_state: str = ""
+    learning_topics: list[str] = Field(default_factory=list)
+    practice_tasks: list[str] = Field(default_factory=list)
+    deliverable: str = ""
     success_criteria: list[str] = Field(default_factory=list)
-    estimated_hours: int | None = Field(default=None, ge=1, le=240)
+    evidence_to_collect: list[str] = Field(default_factory=list)
     related_requirement_ids: list[str] = Field(default_factory=list)
 
 
@@ -279,8 +279,6 @@ class LearningPathStep(_StrictResponseModel):
     order: int = Field(ge=1)
     title: str
     target_skills: list[str]
-    estimated_weeks: int = Field(ge=1)
-    weekly_hours: int = Field(ge=1, le=60)
     deliverable: str
     resources: list[str]
     phase_type: LearningPhaseType = LearningPhaseType.PRACTICE
@@ -290,19 +288,12 @@ class LearningPathStep(_StrictResponseModel):
     checkpoints: list[str] = Field(default_factory=list)
     evidence_to_collect: list[str] = Field(default_factory=list)
     related_requirement_ids: list[str] = Field(default_factory=list)
-    start_week: int = Field(default=1, ge=1)
-    end_week: int = Field(default=1, ge=1)
 
 
 class LearningPath(_StrictResponseModel):
     learning_path_id: str
     match_id: str
     target_job_id: str
-    requested_time_budget_weeks: int | None
-    weekly_hours: int = Field(ge=1, le=60)
-    total_weeks: int = Field(ge=1)
-    total_hours: int = Field(ge=0)
-    expected_duration: str
     steps: list[LearningPathStep]
     created_at: datetime
     target_job_title: str | None = None
@@ -332,16 +323,6 @@ class CreateRecommendationRequest(StrictRequestModel):
 class CreateLearningPathRequest(StrictRequestModel):
     match_id: MatchIdentifier
     target_job_id: GrowthIdentifier | None = None
-    time_budget_weeks: int | None = Field(
-        default=None,
-        ge=1,
-        le=MAX_LEARNING_PATH_WEEKS,
-    )
-    weekly_hours: int | None = Field(
-        default=None,
-        ge=1,
-        le=MAX_LEARNING_PATH_WEEKLY_HOURS,
-    )
 
 
 EvidenceReference = Annotated[

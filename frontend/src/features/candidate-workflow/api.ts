@@ -3,10 +3,8 @@ import { getJob, getJobs } from '../jobs/api.ts'
 import type { JobDetail, JobPage } from '../jobs/api.ts'
 import { rememberArtifact } from './artifactStore.ts'
 import type {
-  CreateLearningPathInput,
   CreateMatchInput,
   CreateRecommendationInput,
-  LearningPath,
   MatchArchiveResult,
   MatchDetail,
   MatchPage,
@@ -199,7 +197,7 @@ export async function createRecommendation(
     body: JSON.stringify(input),
     signal,
   })
-  rememberArtifact(input.match_id, 'recommendations', result.recommendation_id)
+  rememberArtifact(input.match_id, result.recommendation_id)
   return result
 }
 
@@ -221,41 +219,6 @@ export async function getMatchRecommendation(
     `/matches/${encodeURIComponent(matchId)}/recommendation`,
     { signal },
   )
-  rememberArtifact(matchId, 'recommendations', result.recommendation_id)
-  return result
-}
-
-export async function createLearningPath(
-  input: CreateLearningPathInput,
-  signal?: AbortSignal,
-): Promise<LearningPath> {
-  const result = await apiRequest<LearningPath>('/learning-paths', {
-    method: 'POST',
-    body: JSON.stringify(input),
-    signal,
-  })
-  rememberArtifact(input.match_id, 'learning-path', result.learning_path_id)
-  return result
-}
-
-export async function getLearningPath(
-  learningPathId: string,
-  signal?: AbortSignal,
-): Promise<LearningPath> {
-  return apiRequest<LearningPath>(
-    `/learning-paths/${encodeURIComponent(learningPathId)}`,
-    { signal },
-  )
-}
-
-export async function getMatchLearningPath(
-  matchId: string,
-  signal?: AbortSignal,
-): Promise<LearningPath> {
-  const result = await apiRequest<LearningPath>(
-    `/matches/${encodeURIComponent(matchId)}/learning-path`,
-    { signal },
-  )
-  rememberArtifact(matchId, 'learning-path', result.learning_path_id)
+  rememberArtifact(matchId, result.recommendation_id)
   return result
 }

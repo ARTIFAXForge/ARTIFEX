@@ -347,7 +347,7 @@ class AgentProgressNarrator:
             "matching.create_match": "正在整理人岗匹配评分和技能差异",
             "emerging_jobs.analyze": "正在整理新兴岗位发现分析结果",
             "recommendations.get": "正在整理已有能力提升建议及可执行事项",
-            "learning_paths.get": "正在整理学习路径、时间投入及步骤完成情况",
+            "learning_paths.get": "正在整理成长步骤及完成情况",
             "resumes.profile": "正在整理已解析简历的结构化技能画像",
             "graphs.get_job": "正在整理岗位与核心技能之间的关系",
             "graphs.get_field": "正在整理职业领域、岗位及核心技能之间的关系",

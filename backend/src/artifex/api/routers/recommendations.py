@@ -75,12 +75,14 @@ def _to_recommendation(result: RecommendationResult) -> Recommendation:
                 priority=item.priority,
                 reason=item.reason,
                 evidence_ids=item.evidence_ids,
-                suggested_actions=item.suggested_actions,
                 dimension=item.dimension,
                 current_state=item.current_state,
                 target_state=item.target_state,
+                learning_topics=item.learning_topics,
+                practice_tasks=item.practice_tasks,
+                deliverable=item.deliverable,
                 success_criteria=item.success_criteria,
-                estimated_hours=item.estimated_hours,
+                evidence_to_collect=item.evidence_to_collect,
                 related_requirement_ids=item.related_requirement_ids,
             )
             for item in result.items
@@ -102,18 +104,11 @@ def _to_learning_path(result: LearningPathResult) -> LearningPath:
         learning_path_id=result.learning_path_id,
         match_id=result.match_id,
         target_job_id=result.target_job_id,
-        requested_time_budget_weeks=result.requested_time_budget_weeks,
-        weekly_hours=result.weekly_hours,
-        total_weeks=result.total_weeks,
-        total_hours=result.total_hours,
-        expected_duration=result.expected_duration,
         steps=[
             LearningPathStep(
                 order=step.order,
                 title=step.title,
                 target_skills=step.target_skills,
-                estimated_weeks=step.estimated_weeks,
-                weekly_hours=step.weekly_hours,
                 deliverable=step.deliverable,
                 resources=step.resources,
                 phase_type=step.phase_type,
@@ -123,8 +118,6 @@ def _to_learning_path(result: LearningPathResult) -> LearningPath:
                 checkpoints=step.checkpoints,
                 evidence_to_collect=step.evidence_to_collect,
                 related_requirement_ids=step.related_requirement_ids,
-                start_week=step.start_week,
-                end_week=step.end_week,
             )
             for step in result.steps
         ],
@@ -312,6 +305,7 @@ async def get_latest_match_recommendation(
 @router.post(
     "/learning-paths",
     operation_id="createLearningPath",
+    deprecated=True,
     status_code=status.HTTP_201_CREATED,
     response_model=LearningPathResponse,
     responses={
@@ -338,8 +332,6 @@ async def create_learning_path(
             workspace=workspace,
             match_id=payload.match_id,
             target_job_id=payload.target_job_id,
-            time_budget_weeks=payload.time_budget_weeks,
-            weekly_hours=payload.weekly_hours,
         )
         result = await service.create_learning_path(command)
     except MatchNotFoundError:
@@ -364,6 +356,7 @@ async def create_learning_path(
 @router.get(
     "/learning-paths/{learning_path_id}",
     operation_id="getLearningPath",
+    deprecated=True,
     response_model=LearningPathResponse,
     responses={
         **validation_error_response,
@@ -394,6 +387,7 @@ async def get_learning_path(
 @router.get(
     "/matches/{match_id}/learning-path",
     operation_id="getLatestMatchLearningPath",
+    deprecated=True,
     response_model=LearningPathResponse,
     responses={
         **validation_error_response,

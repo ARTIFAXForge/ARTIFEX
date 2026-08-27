@@ -41,7 +41,7 @@
 
 当前后端支持的是：
 
-> Workspace 内部成员上传和解析简历，选择一个目标岗位，生成一次人岗匹配分析，再按需生成改进建议和学习路径。
+> Workspace 内部成员上传和解析简历，选择一个目标岗位，生成一次人岗匹配分析，再按需生成一份针对岗位痛点的成长方案。
 
 当前后端不是完整 ATS，也不是公开候选人门户：
 
@@ -59,8 +59,7 @@
   -> 目标岗位选择
   -> 人岗匹配
   -> 差距解释
-  -> 改进建议
-  -> 学习路径
+  -> 成长方案（痛点、学习、实践、交付、验收）
 ```
 
 如果设计延伸到招聘管线或候选人自助门户，需要标记后端缺失。
@@ -143,7 +142,7 @@ Recommendation 和 LearningPath 不会由 `POST /matches` 自动生成。`MatchO
 | --- | --- | --- |
 | 读取领域、技能、岗位 | `catalog.read` | owner、admin、data_manager、reviewer、analyst、viewer |
 | 上传、归档、删除简历 | `data.manage` | owner、admin、data_manager |
-| 创建/查看匹配、建议、学习路径 | `analysis.run` | owner、admin、data_manager、reviewer、analyst |
+| 创建/查看匹配与成长方案 | `analysis.run` | owner、admin、data_manager、reviewer、analyst |
 
 `viewer` 可以读取岗位目录，但不能运行候选人分析。权限不足是正常产品状态，设计需要能表达 401 与 403。
 
@@ -352,7 +351,7 @@ poor       < 0.40
 - 详情没有岗位标题和简历文件名；显示这些名称需要另外读取 Job/Resume。
 - 没有匹配报告导出接口。
 
-## 9. 改进建议
+## 9. 合并式成长方案
 
 ### `POST /recommendations`
 
@@ -364,18 +363,16 @@ poor       < 0.40
   - `max_items`：1..20，默认 5
 - 只接受 succeeded 匹配。
 - 每次 POST 都会创建新 Recommendation，没有幂等键或唯一约束。
-- 缺失技能按重要度排序，生成标题、优先级、原因和通用行动建议。
-- 优先级：`high >= 0.7`、`medium >= 0.4`、否则 `low`。
-- 当前 Service 生成的 `evidence_ids` 是空数组；静态示例中的非空证据只表示允许的响应形状，不是当前生成行为。
+- 后端基于结构化岗位要求、候选经历证据与缺口生成一份统一成长方案，不再另行生成重复的学习路径。
+- 每个痛点项包含当前状态、目标状态、具体学习主题、岗位实践任务、可检查交付物、验收标准和需要留存的证据。
+- 规划提示词明确禁止周数、日期、阶段周期、小时数和其他时间安排，也禁止模板化课程表。
 - 如果没有缺失技能，仍创建 Recommendation，但 `items=[]`。
 
 ### `GET /recommendations/{recommendation_id}`
 
-- 只能通过已知 ID 获取。
-- 没有按 match 查询或列出历史 Recommendation 的接口。
-- Match 详情也不返回 recommendation IDs。
+- 可通过已知 ID 获取，也可通过 `GET /matches/{match_id}/recommendation` 获取该匹配的最新成长方案。
 
-## 10. 学习路径
+## 10. 兼容学习路径接口（已废弃）
 
 ### `POST /learning-paths`
 
@@ -384,18 +381,13 @@ poor       < 0.40
 - 请求：
   - `match_id` 必填
   - `target_job_id` 可选，用于一致性校验
-  - `time_budget_weeks`：1..52，可选
-  - `weekly_hours`：1..60，可选，默认 10
 - 只接受 succeeded 匹配。
-- 每次 POST 都会创建新 LearningPath。
-- 按缺失技能重要度分组为核心、重要、辅助技能，再添加综合项目；时间预算会压缩或截断这些组。
-- 如果没有缺失技能，生成一个“巩固现有技能”的综合项目步骤。
-- `resources[]` 当前是普通文本字符串，不是结构化课程、URL 或真实资源目录。
+- 不再接受任何学习时间、周期或投入字段。
+- 该接口仅用于旧客户端兼容，内部复用同一份成长方案生成逻辑并投影为有序步骤；新客户端应调用 `/recommendations`。
 
 ### `GET /learning-paths/{learning_path_id}`
 
-- 只能通过已知 ID 获取。
-- 没有按 match 查询或列出历史 LearningPath 的接口。
+- 可通过已知 ID 获取，也可通过 `GET /matches/{match_id}/learning-path` 获取兼容结果。
 - 没有编辑、重新排序、提醒或删除接口；步骤进度通过追加事件记录，不覆盖路径本身。
 
 ### 学习进度与复评
@@ -409,11 +401,11 @@ poor       < 0.40
 
 这些不是页面建议，而是当前接口可恢复性的事实：
 
-1. Recommendation 和 LearningPath 创建后，客户端必须保留返回 ID；刷新后不能从 Match 重新发现其 ID。
+1. Recommendation 创建后可按 ID 精确回读，也可按 Match 获取最新成长方案；若要展示历史代次，客户端仍需保留历史 ID。
 2. Match 详情只有 `target_job_id` 与可空 `resume_id`；可读名称需要额外请求。
 3. 归档简历没有列表入口；如果没有保存 `resume_id`，当前 API 无法发现并恢复。
 4. 简历 pending/running 需要轮询；没有进度事件或百分比。
-5. 学习路径支持事件式进度和实际复评，但仍没有提醒、编辑、重排或删除能力。
+5. 兼容学习路径仍支持事件式进度和实际复评，但新成长方案界面暂未接入提醒、编辑、重排或删除能力。
 6. 当前没有 Candidate/Application 实体，因此不能真实保存招聘阶段时间线。
 
 如果设计通过前端本地状态临时补足，需标记为 `client-only`；如果要求跨设备、刷新后持久恢复，则应标记为 `backend missing`。
