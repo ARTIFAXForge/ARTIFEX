@@ -240,6 +240,34 @@ def test_job_quality_evaluator_recomputes_weighted_scores_and_uses_agent_profile
     }
 
 
+def test_data_record_score_does_not_require_company_name() -> None:
+    cleaning_result, extraction, context = _inputs()
+    title_segment_id = str(cleaning_result["segments"][0]["segment_id"])
+    runtime = FakeStructuredLLMRuntime(
+        responses=[
+            _content_assessment(finding_segment_id=title_segment_id),
+            _extraction_assessment(),
+        ]
+    )
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
+
+    outcome = asyncio.run(
+        evaluator.evaluate(
+            replace(context, company=None),
+            extraction,
+            extraction_model_name="job-model",
+            extraction_prompt_version="1.3.2",
+            extractor_version="llm-job-extractor/1.4.0",
+        )
+    )
+
+    assert outcome.result.scores.data_record_score == 83.0
+    assert all(
+        finding.machine_reason_code != "SOURCE_COMPANY_MISSING"
+        for finding in outcome.result.findings
+    )
+
+
 def test_job_quality_evaluator_rejects_unknown_finding_evidence() -> None:
     _cleaning_result, extraction, context = _inputs()
     runtime = FakeStructuredLLMRuntime(

@@ -68,6 +68,14 @@ class StatusRefreshClaim:
     pending_status_count: int
     pending_status_first_seen_at: datetime | None
     reclaimed: bool
+    previous_observation_id: str | None = None
+    previous_body_digest: str | None = None
+    previous_confidence: float | None = None
+    previous_classification_policy_version: str | None = None
+    previous_machine_reason_code: str | None = None
+    previous_matched_posting_identity: str | None = None
+    previous_requested_url: str | None = None
+    previous_final_url: str | None = None
 
 
 class JobStatusRepository:
@@ -273,11 +281,17 @@ class JobStatusRepository:
             self._session.add(state)
             return state
 
-        if (
-            state.normalized_source_url == enrollment.normalized_source_url
-            and (
+        if state.normalized_source_url == enrollment.normalized_source_url and (
+            (
+                enrollment.disabled_reason == DISCOVERY_LISTING_MONITORED_REASON
+                and state.disabled_reason == DISCOVERY_LISTING_MONITORED_REASON
+                and state.refreshability == enrollment.refreshability
+                and state.status == enrollment.status
+                and state.next_refresh_at == enrollment.next_refresh_at
+            )
+            or (
                 enrollment.disabled_reason != DISCOVERY_LISTING_MONITORED_REASON
-                or state.disabled_reason == DISCOVERY_LISTING_MONITORED_REASON
+                and state.disabled_reason != DISCOVERY_LISTING_MONITORED_REASON
             )
         ):
             return state
@@ -345,6 +359,11 @@ class JobStatusRepository:
             state.raw_posting_id,
             observed_at_lte=now,
         )
+        previous_evidence = (
+            previous.evidence_payload
+            if previous is not None and isinstance(previous.evidence_payload, dict)
+            else {}
+        )
         refresh_attempt_id = state.refresh_attempt_id or f"jdrfr_{uuid4().hex}"
         state.status = "running"
         state.locked_by = worker_id
@@ -372,6 +391,35 @@ class JobStatusRepository:
             pending_status_count=state.pending_status_count,
             pending_status_first_seen_at=state.pending_status_first_seen_at,
             reclaimed=reclaimed,
+            previous_observation_id=(previous.observation_id if previous else None),
+            previous_body_digest=_optional_evidence_text(
+                previous_evidence,
+                "body_digest",
+            ),
+            previous_confidence=(
+                float(previous.confidence)
+                if previous is not None and previous.confidence is not None
+                else None
+            ),
+            previous_classification_policy_version=(
+                previous.classification_policy_version if previous else None
+            ),
+            previous_machine_reason_code=_optional_evidence_text(
+                previous_evidence,
+                "machine_reason_code",
+            ),
+            previous_matched_posting_identity=_optional_evidence_text(
+                previous_evidence,
+                "matched_posting_identity",
+            ),
+            previous_requested_url=_optional_evidence_text(
+                previous_evidence,
+                "requested_url",
+            ),
+            previous_final_url=_optional_evidence_text(
+                previous_evidence,
+                "final_url",
+            ),
         )
 
     async def renew_claim(
@@ -560,6 +608,11 @@ def status_observation_input(
             else None
         ),
     )
+
+
+def _optional_evidence_text(payload: dict[str, object], key: str) -> str | None:
+    value = payload.get(key)
+    return value if isinstance(value, str) and value else None
 
 
 def observation_confidence(value: float | None) -> Decimal | None:

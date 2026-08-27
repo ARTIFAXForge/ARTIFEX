@@ -8825,7 +8825,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores, generated_quality]
+          required: [job_version_id, field_name, definition, review_status, change_reason, core_responsibilities, sources, required_skills, preferred_skills, application_scenarios, version, created_at, updated_at, quality_scores, generated_quality]
           properties:
             job_version_id:
               type: string
@@ -8844,6 +8844,11 @@ components:
               type: array
               items:
                 type: string
+            sources:
+              type: array
+              description: 当前岗位版本关联的数据来源
+              items:
+                $ref: "#/components/schemas/JobSource"
             required_skills:
               type: array
               items:
@@ -8872,6 +8877,20 @@ components:
               anyOf:
                 - $ref: "#/components/schemas/GeneratedJobQualityScores"
                 - type: "null"
+
+    JobSource:
+      type: object
+      additionalProperties: false
+      required: [source_id, source_name, source_type]
+      properties:
+        source_id:
+          type: string
+          minLength: 1
+        source_name:
+          type: string
+          minLength: 1
+        source_type:
+          $ref: "#/components/schemas/SourceType"
 
     JobSkillInput:
       type: object

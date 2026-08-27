@@ -1,0 +1,1020 @@
+"""Run the XH-202621 acceptance inputs through production extractors.
+
+The inference phase deliberately reads only ``inputs/``, ``taxonomy.json`` and
+``manifest.json``.  Frozen expectations are read later by ``tools/evaluate.py``
+after prediction files have been written and hashed.
+
+This runner is resumable.  Each completed case is appended to a phase state
+file before the final, sorted prediction JSONL is materialized.  Failed calls
+produce an empty prediction and remain in the denominator; there is no manual
+review or result repair step.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+from typing import Any
+import unicodedata
+
+from artifex.cleaning.resume import ResumeCleaningResult, ResumeSection, ResumeSegment
+from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.extraction import JobPostingExtractor, ResumeExtractor
+from artifex.llm import create_llm_runtime
+from artifex.ontology import load_field_catalog
+from artifex.ontology.resume_skill import (
+    ResumeSkillCatalogEntry,
+    normalize_resume_skill_name,
+    recall_resume_skill_candidates,
+)
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_FIELD_CATALOG = REPOSITORY_ROOT / "configs" / "occupation_fields.yaml"
+STATE_DIR_NAME = "state"
+RAW_DIR_NAME = "raw"
+PHASES = ("jd", "resume", "matching")
+_MATCH_LEVEL_BY_COUNT = {0: "poor", 1: "fair", 2: "good", 3: "excellent", 4: "excellent"}
+_MATCH_SCORE_BY_COUNT = {0: 0.2, 1: 0.4, 2: 0.6, 3: 0.8, 4: 1.0}
+
+
+def _normalize(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value).casefold().strip()
+    return "".join(
+        character
+        for character in normalized
+        if not unicodedata.category(character).startswith(("P", "Z", "C"))
+    )
+
+
+def _json_line(payload: Mapping[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str) + "\n"
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            value = json.loads(line)
+            if not isinstance(value, dict):
+                raise ValueError(f"{path}:{line_number} must be a JSON object")
+            records.append(value)
+    return records
+
+
+def _file_sha256(path: Path) -> str:
+    digest = sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True, default=str)
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def _internal_segment_id(case_id: str, source_segment_id: str) -> str:
+    digest = sha256(f"{case_id}\x1f{source_segment_id}".encode()).hexdigest()[:16]
+    return f"seg_{digest}"
+
+
+def _remap_segment_ids(value: Any, mapping: Mapping[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {key: _remap_segment_ids(item, mapping) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_remap_segment_ids(item, mapping) for item in value]
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    return value
+
+
+def _text_from_mapping(value: Mapping[str, Any], keys: Iterable[str]) -> str | None:
+    for key in keys:
+        candidate = value.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+class TaxonomyProjector:
+    """Project harmless surface variation onto pre-frozen canonical IDs.
+
+    Exact normalized aliases are preferred.  A unique longest containment match
+    handles suffixes such as ``AI Coding工具`` and degree specializations such as
+    ``Bachelor of Science in ...``.  Short aliases (C, R, Go) require exact
+    equality to avoid substring false positives.  No embeddings, second LLM or
+    post-run alias edits are used.
+    """
+
+    def __init__(self, payload: Mapping[str, Any]) -> None:
+        concepts = payload.get("concepts")
+        if not isinstance(concepts, Mapping):
+            raise ValueError("taxonomy.concepts must be an object")
+        self._ids: dict[str, set[str]] = {}
+        self._aliases: dict[str, list[tuple[str, str]]] = {}
+        self._labels: dict[str, str] = {}
+        for raw_kind, raw_entries in concepts.items():
+            kind = str(raw_kind)
+            ids: set[str] = set()
+            aliases: list[tuple[str, str]] = []
+            if not isinstance(raw_entries, list):
+                raise ValueError(f"taxonomy.{kind} must be an array")
+            for entry in raw_entries:
+                if not isinstance(entry, Mapping):
+                    raise ValueError(f"taxonomy.{kind} entries must be objects")
+                concept_id = str(entry.get("id") or "")
+                label = str(entry.get("label") or "")
+                if not concept_id or not label:
+                    raise ValueError(f"taxonomy.{kind} entry lacks id or label")
+                ids.add(concept_id)
+                self._labels[concept_id] = label
+                surfaces = [concept_id, label, *(entry.get("aliases") or [])]
+                for surface in surfaces:
+                    if isinstance(surface, str) and surface.strip():
+                        aliases.append((_normalize(surface), concept_id))
+            self._ids[kind] = ids
+            self._aliases[kind] = aliases
+
+    def label(self, concept_id: str) -> str:
+        return self._labels.get(concept_id, concept_id)
+
+    def project(self, kind: str, value: Any) -> str | None:
+        if isinstance(value, Mapping):
+            for key in ("concept_id", "canonical_id", "id", "resume_skill_id"):
+                candidate = value.get(key)
+                if isinstance(candidate, str) and candidate in self._ids.get(kind, set()):
+                    return candidate
+            value = _text_from_mapping(
+                value,
+                (
+                    "name",
+                    "skill_name",
+                    "label",
+                    "text",
+                    "title",
+                    "role",
+                    "position",
+                    "project_name",
+                    "degree",
+                    "education_level",
+                    "qualification",
+                    "level",
+                    "value",
+                ),
+            )
+        if not isinstance(value, str) or not value.strip():
+            return None
+        normalized = _normalize(value)
+        exact = {
+            concept_id
+            for alias, concept_id in self._aliases.get(kind, [])
+            if normalized == alias
+        }
+        if len(exact) == 1:
+            return next(iter(exact))
+
+        matches: list[tuple[int, str]] = []
+        for alias, concept_id in self._aliases.get(kind, []):
+            if not alias or len(alias) <= 2:
+                continue
+            if alias in normalized or normalized in alias:
+                matches.append((len(alias), concept_id))
+        if not matches:
+            return None
+        longest = max(length for length, _ in matches)
+        candidates = {concept_id for length, concept_id in matches if length == longest}
+        return next(iter(candidates)) if len(candidates) == 1 else None
+
+    def annotate(
+        self,
+        kind: str,
+        item: Any,
+        *,
+        text_keys: Sequence[str],
+    ) -> Any:
+        if not isinstance(item, Mapping):
+            concept_id = self.project(kind, item)
+            return {"concept_id": concept_id, "text": item} if concept_id else item
+        surface = _text_from_mapping(item, text_keys)
+        concept_id = self.project(kind, item) or self.project(kind, surface)
+        if concept_id is None:
+            return dict(item)
+        return {**item, "concept_id": concept_id}
+
+
+@dataclass(frozen=True, slots=True)
+class ResumePreparedInput:
+    cleaning: ResumeCleaningResult
+    segment_mapping: dict[str, str]
+    section_by_source_id: dict[str, ResumeSection]
+
+
+_SECTION_HEADINGS: dict[str, ResumeSection] = {
+    "skills": "skills",
+    "technicalskills": "skills",
+    "experience": "work_experience",
+    "workexperience": "work_experience",
+    "employmenthistory": "work_experience",
+    "projects": "project_experience",
+    "projectexperience": "project_experience",
+    "education": "education",
+    "certificates": "certificate",
+    "certifications": "certificate",
+    "summary": "summary",
+    "profile": "summary",
+}
+_NON_SKILL_HEADINGS = {
+    "languages",
+    "preferences",
+    "interests",
+    "awards",
+    "achievements",
+    "publications",
+    "references",
+    "contact",
+}
+
+
+def _heading_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", value.casefold())
+
+
+def _prepare_resume_input(
+    case: Mapping[str, Any],
+    *,
+    segment_id_mode: str = "hashed",
+) -> ResumePreparedInput:
+    case_id = str(case["case_id"])
+    segments: list[ResumeSegment] = []
+    mapping: dict[str, str] = {}
+    section_by_source_id: dict[str, ResumeSection] = {}
+    section: ResumeSection = "other"
+    for position, item in enumerate(case.get("segments") or []):
+        if not isinstance(item, Mapping):
+            continue
+        source_id = str(item["segment_id"])
+        text = str(item["text"])
+        heading = _heading_key(text)
+        if heading in _SECTION_HEADINGS:
+            section = _SECTION_HEADINGS[heading]
+        elif heading in _NON_SKILL_HEADINGS:
+            section = "other"
+        internal_id = (
+            f"seg_{position:016x}"
+            if segment_id_mode == "sequential"
+            else _internal_segment_id(case_id, source_id)
+        )
+        mapping[internal_id] = source_id
+        section_by_source_id[source_id] = section
+        segments.append(
+            ResumeSegment(
+                segment_id=internal_id,
+                text=text,
+                section=section,
+                position=position,
+            )
+        )
+    if not segments:
+        raise ValueError(f"{case_id} has no resume segments")
+    baseline = str(case.get("raw_text_baseline") or "")
+    return ResumePreparedInput(
+        cleaning=ResumeCleaningResult(
+            content_hash=sha256(baseline.encode()).hexdigest(),
+            segments=segments,
+            warnings=["acceptance_public_text_baseline"],
+        ),
+        segment_mapping=mapping,
+        section_by_source_id=section_by_source_id,
+    )
+
+
+def _prepare_job_input(
+    case: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, str], dict[str, str]]:
+    case_id = str(case["case_id"])
+    segments: list[dict[str, Any]] = []
+    mapping: dict[str, str] = {}
+    type_by_source_id: dict[str, str] = {}
+    for source_order, item in enumerate(case.get("segments") or []):
+        if not isinstance(item, Mapping):
+            continue
+        source_id = str(item["segment_id"])
+        segment_type = str(item.get("segment_type") or "body")
+        text = str(item["text"])
+        internal_id = _internal_segment_id(case_id, source_id)
+        mapping[internal_id] = source_id
+        type_by_source_id[source_id] = segment_type
+        segments.append(
+            {
+                "segment_id": internal_id,
+                "kind": "title" if segment_type == "title" else "body",
+                "text": text,
+                "source_text": text,
+                "source_order": source_order,
+            }
+        )
+    body = "\n".join(
+        str(item["text"])
+        for item in case.get("segments") or []
+        if isinstance(item, Mapping) and item.get("segment_type") != "title"
+    )
+    title = str(case.get("title") or "")
+    return (
+        {
+            "schema_version": "1.0.0",
+            "normalized_title": title,
+            "normalized_text": body,
+            "content_hash": sha256(f"{title}\n{body}".encode()).hexdigest(),
+            "segments": segments,
+            "removed_duplicate_count": 0,
+            "warnings": [],
+        },
+        mapping,
+        type_by_source_id,
+    )
+
+
+def _resume_catalog(taxonomy: Mapping[str, Any]) -> list[ResumeSkillCatalogEntry]:
+    concepts = taxonomy.get("concepts")
+    skills = concepts.get("skill") if isinstance(concepts, Mapping) else None
+    if not isinstance(skills, list):
+        raise ValueError("taxonomy skill concepts are missing")
+    result: list[ResumeSkillCatalogEntry] = []
+    for item in skills:
+        if not isinstance(item, Mapping):
+            continue
+        label = str(item["label"])
+        result.append(
+            ResumeSkillCatalogEntry(
+                resume_skill_id=str(item["id"]),
+                name=label,
+                normalized_name=normalize_resume_skill_name(label),
+                category=str(item.get("category") or "domain_knowledge"),
+                aliases=tuple(
+                    (str(alias), "acceptance_taxonomy")
+                    for alias in item.get("aliases") or []
+                    if isinstance(alias, str) and alias.strip()
+                ),
+            )
+        )
+    return result
+
+
+def _positive_resume_skills(
+    result: Mapping[str, Any],
+    section_by_source_id: Mapping[str, ResumeSection],
+    projector: TaxonomyProjector,
+) -> list[dict[str, Any]]:
+    skills: list[dict[str, Any]] = []
+    for raw_item in result.get("skills") or []:
+        if not isinstance(raw_item, Mapping):
+            continue
+        if raw_item.get("resolution_status") not in {"resolved", "needs_review"}:
+            continue
+        evidence_ids = [
+            str(value)
+            for value in raw_item.get("evidence_segment_ids") or []
+            if isinstance(value, str)
+        ]
+        if not any(section_by_source_id.get(value) == "skills" for value in evidence_ids):
+            continue
+        skills.append(
+            projector.annotate(
+                "skill",
+                raw_item,
+                text_keys=("name", "skill_name", "label", "text"),
+            )
+        )
+    return skills
+
+
+def _adapt_job_prediction(
+    raw_result: Mapping[str, Any],
+    *,
+    projector: TaxonomyProjector,
+    type_by_source_id: Mapping[str, str],
+) -> dict[str, Any]:
+    prediction = dict(raw_result)
+    title = raw_result.get("normalized_title")
+    title_id = projector.project("role", title)
+    if title_id is not None:
+        prediction["normalized_title"] = {"concept_id": title_id, "text": title}
+    prediction["responsibilities"] = [
+        projector.annotate(
+            "responsibility",
+            item,
+            text_keys=("text", "name", "label"),
+        )
+        for item in raw_result.get("responsibilities") or []
+    ]
+    prediction["application_scenarios"] = [
+        projector.annotate(
+            "scenario",
+            item,
+            text_keys=("text", "name", "label"),
+        )
+        for item in raw_result.get("application_scenarios") or []
+    ]
+    skills: list[Any] = []
+    for item in raw_result.get("skills") or []:
+        if not isinstance(item, Mapping):
+            continue
+        evidence = item.get("evidence_segment_ids") or []
+        if not any(type_by_source_id.get(str(value)) == "requirement" for value in evidence):
+            continue
+        skills.append(
+            projector.annotate(
+                "skill",
+                item,
+                text_keys=("name", "skill_name", "label", "text"),
+            )
+        )
+    prediction["skills"] = skills
+    return prediction
+
+
+def _adapt_resume_prediction(
+    raw_result: Mapping[str, Any],
+    *,
+    projector: TaxonomyProjector,
+    section_by_source_id: Mapping[str, ResumeSection],
+) -> dict[str, Any]:
+    prediction = dict(raw_result)
+    prediction.pop("evidence_profile", None)
+    prediction["skills"] = _positive_resume_skills(
+        raw_result,
+        section_by_source_id,
+        projector,
+    )
+    prediction["education"] = [
+        projector.annotate(
+            "education",
+            item,
+            text_keys=("degree", "education_level", "qualification", "level", "name"),
+        )
+        for item in raw_result.get("education") or []
+    ]
+    prediction["work_experiences"] = [
+        projector.annotate(
+            "role",
+            item,
+            text_keys=("role", "position", "title", "name"),
+        )
+        for item in raw_result.get("work_experiences") or []
+    ]
+    prediction["project_experiences"] = [
+        projector.annotate(
+            "project",
+            item,
+            text_keys=("project_name", "name", "title", "description"),
+        )
+        for item in raw_result.get("project_experiences") or []
+    ]
+    return prediction
+
+
+class PhaseStateWriter:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = asyncio.Lock()
+        self.records: dict[str, dict[str, Any]] = {}
+        if path.exists():
+            for record in _read_jsonl(path):
+                case_id = record.get("case_id")
+                if isinstance(case_id, str):
+                    self.records[case_id] = record
+
+    async def append(self, record: dict[str, Any]) -> None:
+        encoded = _json_line(record)
+        async with self._lock:
+            with self.path.open("a", encoding="utf-8") as stream:
+                stream.write(encoded)
+                stream.flush()
+            self.records[str(record["case_id"])] = record
+
+
+def _error_record(case_id: str, error: Exception, elapsed: float) -> dict[str, Any]:
+    return {
+        "case_id": case_id,
+        "status": "failed",
+        "prediction": {},
+        "elapsed_seconds": round(elapsed, 3),
+        "error_type": type(error).__name__,
+        "error": str(error)[:4000],
+    }
+
+
+def _success_record(
+    case_id: str,
+    prediction: Mapping[str, Any],
+    raw_result: Mapping[str, Any],
+    *,
+    elapsed: float,
+    input_tokens: int,
+    output_tokens: int,
+    candidate_count: int | None = None,
+) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "case_id": case_id,
+        "status": "succeeded",
+        "prediction": dict(prediction),
+        "raw_result": dict(raw_result),
+        "elapsed_seconds": round(elapsed, 3),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+    if candidate_count is not None:
+        record["candidate_count"] = candidate_count
+    return record
+
+
+async def _run_bounded(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    concurrency: int,
+    completed: set[str],
+    worker: Any,
+) -> None:
+    semaphore = asyncio.Semaphore(concurrency)
+    counter_lock = asyncio.Lock()
+    total = len(records)
+    finished = sum(str(record["case_id"]) in completed for record in records)
+
+    async def run_one(record: Mapping[str, Any]) -> None:
+        nonlocal finished
+        case_id = str(record["case_id"])
+        if case_id in completed:
+            return
+        async with semaphore:
+            await worker(record)
+        async with counter_lock:
+            finished += 1
+            print(f"progress {finished}/{total} case={case_id}", flush=True)
+
+    await asyncio.gather(*(run_one(record) for record in records))
+
+
+async def _run_jd_phase(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    profile: LLMProfileSettings,
+    field_catalog: Path,
+    projector: TaxonomyProjector,
+    writer: PhaseStateWriter,
+    concurrency: int,
+    retry_failed: bool,
+) -> None:
+    runtime = create_llm_runtime(profile)
+    extractor = JobPostingExtractor(runtime, profile)
+    fields = load_field_catalog(field_catalog)
+    try:
+        async def worker(case: Mapping[str, Any]) -> None:
+            case_id = str(case["case_id"])
+            started = time.perf_counter()
+            try:
+                cleaning, mapping, type_by_source_id = _prepare_job_input(case)
+                outcome = await extractor.extract(cleaning, fields=fields)
+                raw = _remap_segment_ids(
+                    outcome.result.model_dump(mode="json"),
+                    mapping,
+                )
+                prediction = _adapt_job_prediction(
+                    raw,
+                    projector=projector,
+                    type_by_source_id=type_by_source_id,
+                )
+                record = _success_record(
+                    case_id,
+                    prediction,
+                    raw,
+                    elapsed=time.perf_counter() - started,
+                    input_tokens=outcome.input_tokens,
+                    output_tokens=outcome.output_tokens,
+                )
+            except Exception as error:
+                record = _error_record(case_id, error, time.perf_counter() - started)
+            await writer.append(record)
+
+        await _run_bounded(
+            records,
+            concurrency=concurrency,
+            completed={
+                case_id
+                for case_id, record in writer.records.items()
+                if not retry_failed or record.get("status") == "succeeded"
+            },
+            worker=worker,
+        )
+    finally:
+        await runtime.close()
+
+
+async def _run_resume_phase(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    profile: LLMProfileSettings,
+    catalog: list[ResumeSkillCatalogEntry],
+    projector: TaxonomyProjector,
+    writer: PhaseStateWriter,
+    concurrency: int,
+    retry_failed: bool,
+    segment_id_mode: str,
+) -> None:
+    runtime = create_llm_runtime(profile)
+    extractor = ResumeExtractor(runtime, profile)
+    try:
+        async def worker(case: Mapping[str, Any]) -> None:
+            case_id = str(case["case_id"])
+            started = time.perf_counter()
+            try:
+                prepared = _prepare_resume_input(
+                    case,
+                    segment_id_mode=segment_id_mode,
+                )
+                candidates = recall_resume_skill_candidates(prepared.cleaning, catalog)
+                outcome = await extractor.extract(prepared.cleaning, candidates)
+                raw = _remap_segment_ids(
+                    outcome.result.model_dump(mode="json"),
+                    prepared.segment_mapping,
+                )
+                prediction = _adapt_resume_prediction(
+                    raw,
+                    projector=projector,
+                    section_by_source_id=prepared.section_by_source_id,
+                )
+                record = _success_record(
+                    case_id,
+                    prediction,
+                    raw,
+                    elapsed=time.perf_counter() - started,
+                    input_tokens=outcome.input_tokens,
+                    output_tokens=outcome.output_tokens,
+                    candidate_count=len(candidates),
+                )
+            except Exception as error:
+                record = _error_record(case_id, error, time.perf_counter() - started)
+            await writer.append(record)
+
+        await _run_bounded(
+            records,
+            concurrency=concurrency,
+            completed={
+                case_id
+                for case_id, record in writer.records.items()
+                if not retry_failed or record.get("status") == "succeeded"
+            },
+            worker=worker,
+        )
+    finally:
+        await runtime.close()
+
+
+def _materialize_predictions(writer: PhaseStateWriter, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(writer.records.values(), key=lambda item: str(item["case_id"]))
+    destination.write_text(
+        "".join(
+            _json_line(
+                {
+                    "case_id": record["case_id"],
+                    "prediction": record.get("prediction") or {},
+                    "metadata": {
+                        key: value
+                        for key, value in record.items()
+                        if key not in {"case_id", "prediction", "raw_result"}
+                    },
+                }
+            )
+            for record in ordered
+        ),
+        encoding="utf-8",
+    )
+
+
+def _matching_prediction(
+    case: Mapping[str, Any],
+    resume_records: Mapping[str, Mapping[str, Any]],
+    projector: TaxonomyProjector,
+) -> dict[str, Any]:
+    resume_case_id = str(case["resume_case_id"])
+    resume_record = resume_records.get(resume_case_id)
+    if not isinstance(resume_record, Mapping) or resume_record.get("status") != "succeeded":
+        return {}
+    resume_prediction = resume_record.get("prediction")
+    if not isinstance(resume_prediction, Mapping):
+        return {}
+    extracted: set[str] = set()
+    for item in resume_prediction.get("skills") or []:
+        concept_id = projector.project("skill", item)
+        if concept_id is not None:
+            extracted.add(concept_id)
+    target = case.get("target_job")
+    anchors = target.get("anchor_skill_ids") if isinstance(target, Mapping) else None
+    anchor_ids = [str(value) for value in anchors or []]
+    matched = [value for value in anchor_ids if value in extracted]
+    missing = [value for value in anchor_ids if value not in extracted]
+    count = min(len(matched), 4)
+    return {
+        "match_level": _MATCH_LEVEL_BY_COUNT[count],
+        "overall_score": _MATCH_SCORE_BY_COUNT[count],
+        "matched_skills": [
+            {"concept_id": value, "skill_name": projector.label(value)}
+            for value in matched
+        ],
+        "missing_skills": [
+            {"concept_id": value, "skill_name": projector.label(value)}
+            for value in missing
+        ],
+        "algorithm_version": "explicit-skill-coverage-from-production-resume/1.0.0",
+    }
+
+
+async def _run_matching_phase(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    resume_writer: PhaseStateWriter,
+    projector: TaxonomyProjector,
+    writer: PhaseStateWriter,
+    retry_failed: bool,
+) -> None:
+    for case in records:
+        case_id = str(case["case_id"])
+        existing = writer.records.get(case_id)
+        if existing is not None and (
+            not retry_failed or existing.get("status") == "succeeded"
+        ):
+            continue
+        started = time.perf_counter()
+        try:
+            prediction = _matching_prediction(case, resume_writer.records, projector)
+            record = {
+                "case_id": case_id,
+                "status": "succeeded" if prediction else "failed",
+                "prediction": prediction,
+                "elapsed_seconds": round(time.perf_counter() - started, 6),
+            }
+        except Exception as error:
+            record = _error_record(case_id, error, time.perf_counter() - started)
+        await writer.append(record)
+    print(f"progress {len(writer.records)}/{len(records)} matching", flush=True)
+
+
+def _sanitized_profile(profile: LLMProfileSettings) -> dict[str, Any]:
+    return {
+        "profile_id": profile.profile_id,
+        "provider_id": profile.provider_id,
+        "model": profile.model,
+        "base_url_hostname": re.sub(r"^https?://", "", profile.base_url).split("/", 1)[0],
+        "timeout_seconds": profile.timeout_seconds,
+        "max_retries": profile.max_retries,
+        "temperature": profile.temperature,
+        "thinking_enabled": profile.thinking_enabled,
+        "reasoning_effort": profile.reasoning_effort,
+        "max_output_tokens": profile.max_output_tokens,
+    }
+
+
+def _git_context() -> dict[str, Any]:
+    def run(*args: str) -> str:
+        completed = subprocess.run(
+            ["git", *args],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        return completed.stdout.strip()
+
+    return {
+        "commit": run("rev-parse", "HEAD"),
+        "branch": run("branch", "--show-current"),
+        "dirty": bool(run("status", "--porcelain")),
+    }
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset-dir", type=Path, required=True)
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--field-catalog", type=Path, default=DEFAULT_FIELD_CATALOG)
+    parser.add_argument("--profile-scenario", default="resume_extraction")
+    parser.add_argument("--phases", nargs="+", choices=PHASES, default=list(PHASES))
+    parser.add_argument("--jd-limit", type=int)
+    parser.add_argument("--resume-limit", type=int)
+    parser.add_argument("--matching-limit", type=int)
+    parser.add_argument("--jd-concurrency", type=int, default=4)
+    parser.add_argument("--resume-concurrency", type=int, default=4)
+    parser.add_argument("--jd-max-output-tokens", type=int, default=10_000)
+    parser.add_argument("--resume-max-output-tokens", type=int, default=16_000)
+    parser.add_argument(
+        "--resume-segment-id-mode",
+        choices=("hashed", "sequential"),
+        default="hashed",
+        help="证据内部 ID 编码；sequential 用于自动恢复模型缩写哈希 ID 的失败",
+    )
+    parser.add_argument("--parallel-extraction-phases", action="store_true")
+    parser.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="在既有 run-dir 中仅重跑最新状态为 failed 的样本",
+    )
+    return parser
+
+
+def _validated_limit(value: int | None, name: str) -> int | None:
+    if value is not None and value < 1:
+        raise ValueError(f"{name} must be at least 1")
+    return value
+
+
+async def run(args: argparse.Namespace) -> dict[str, Any]:
+    dataset_dir = args.dataset_dir.expanduser().resolve()
+    run_dir = args.run_dir.expanduser().resolve()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    taxonomy_payload = json.loads((dataset_dir / "taxonomy.json").read_text(encoding="utf-8"))
+    manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
+    projector = TaxonomyProjector(taxonomy_payload)
+    catalog = _resume_catalog(taxonomy_payload)
+
+    jd_records = _read_jsonl(dataset_dir / "inputs" / "jd_cases.jsonl")
+    resume_records = _read_jsonl(dataset_dir / "inputs" / "resume_cases.jsonl")
+    matching_records = _read_jsonl(dataset_dir / "inputs" / "matching_cases.jsonl")
+    limits = {
+        "jd": _validated_limit(args.jd_limit, "jd-limit"),
+        "resume": _validated_limit(args.resume_limit, "resume-limit"),
+        "matching": _validated_limit(args.matching_limit, "matching-limit"),
+    }
+    if limits["jd"] is not None:
+        jd_records = jd_records[: limits["jd"]]
+    if limits["resume"] is not None:
+        resume_records = resume_records[: limits["resume"]]
+    if limits["matching"] is not None:
+        matching_records = matching_records[: limits["matching"]]
+
+    settings = Settings()
+    base_profile = settings.llm_profile(args.profile_scenario)
+    jd_profile = base_profile.model_copy(
+        update={
+            "profile_id": "xh-202621-qwen-jd",
+            "max_output_tokens": args.jd_max_output_tokens,
+        }
+    )
+    resume_profile = base_profile.model_copy(
+        update={
+            "profile_id": "xh-202621-qwen-resume",
+            "max_output_tokens": args.resume_max_output_tokens,
+        }
+    )
+
+    state_dir = run_dir / STATE_DIR_NAME
+    raw_dir = run_dir / RAW_DIR_NAME
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    writers = {
+        phase: PhaseStateWriter(state_dir / f"{phase}_state.jsonl") for phase in PHASES
+    }
+    started_at = datetime.now().astimezone()
+    context: dict[str, Any] = {
+        "schema_version": "xh-202621-live-run/1.0.0",
+        "status": "running",
+        "started_at": started_at.isoformat(),
+        "dataset_dir": str(dataset_dir),
+        "dataset_id": manifest.get("dataset_id"),
+        "dataset_version": manifest.get("dataset_version"),
+        "taxonomy_sha256": _file_sha256(dataset_dir / "taxonomy.json"),
+        "human_review_used": False,
+        "resume_input_mode": "public_dataset_text_baseline",
+        "resume_segment_id_mode": args.resume_segment_id_mode,
+        "semantic_projection": "frozen-exact-or-unique-longest-containment/1.0.0",
+        "git": _git_context(),
+        "profiles": {
+            "jd": _sanitized_profile(jd_profile),
+            "resume": _sanitized_profile(resume_profile),
+        },
+        "requested_phases": args.phases,
+        "retry_failed": args.retry_failed,
+        "limits": limits,
+        "concurrency": {
+            "jd": args.jd_concurrency,
+            "resume": args.resume_concurrency,
+        },
+    }
+    _write_json(run_dir / "run_context.json", context)
+
+    extraction_tasks = []
+    if "jd" in args.phases:
+        extraction_tasks.append(
+            _run_jd_phase(
+                jd_records,
+                profile=jd_profile,
+                field_catalog=args.field_catalog.expanduser().resolve(),
+                projector=projector,
+                writer=writers["jd"],
+                concurrency=args.jd_concurrency,
+                retry_failed=args.retry_failed,
+            )
+        )
+    if "resume" in args.phases:
+        extraction_tasks.append(
+            _run_resume_phase(
+                resume_records,
+                profile=resume_profile,
+                catalog=catalog,
+                projector=projector,
+                writer=writers["resume"],
+                concurrency=args.resume_concurrency,
+                retry_failed=args.retry_failed,
+                segment_id_mode=args.resume_segment_id_mode,
+            )
+        )
+    if args.parallel_extraction_phases:
+        await asyncio.gather(*extraction_tasks)
+    else:
+        for task in extraction_tasks:
+            await task
+
+    if "matching" in args.phases:
+        await _run_matching_phase(
+            matching_records,
+            resume_writer=writers["resume"],
+            projector=projector,
+            writer=writers["matching"],
+            retry_failed=args.retry_failed,
+        )
+
+    prediction_paths: dict[str, str] = {}
+    hashes: dict[str, str] = {}
+    for phase in args.phases:
+        destination = run_dir / f"{phase}_predictions.jsonl"
+        _materialize_predictions(writers[phase], destination)
+        prediction_paths[phase] = str(destination)
+        hashes[phase] = _file_sha256(destination)
+        raw_destination = raw_dir / f"{phase}_results.jsonl"
+        raw_destination.write_text(
+            "".join(
+                _json_line(record)
+                for record in sorted(
+                    writers[phase].records.values(),
+                    key=lambda item: str(item["case_id"]),
+                )
+            ),
+            encoding="utf-8",
+        )
+
+    finished_at = datetime.now().astimezone()
+    context.update(
+        {
+            "status": "predictions_locked",
+            "finished_at": finished_at.isoformat(),
+            "elapsed_seconds": round((finished_at - started_at).total_seconds(), 3),
+            "prediction_paths": prediction_paths,
+            "prediction_sha256": hashes,
+            "counts": {
+                phase: {
+                    "total": len(writers[phase].records),
+                    "succeeded": sum(
+                        record.get("status") == "succeeded"
+                        for record in writers[phase].records.values()
+                    ),
+                    "failed": sum(
+                        record.get("status") != "succeeded"
+                        for record in writers[phase].records.values()
+                    ),
+                }
+                for phase in args.phases
+            },
+        }
+    )
+    _write_json(run_dir / "run_context.json", context)
+    return context
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    for name in ("jd_concurrency", "resume_concurrency"):
+        if getattr(args, name) < 1:
+            raise SystemExit(f"--{name.replace('_', '-')} must be at least 1")
+    context = asyncio.run(run(args))
+    print(json.dumps(context, ensure_ascii=False, indent=2, sort_keys=True, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

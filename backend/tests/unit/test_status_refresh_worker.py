@@ -322,6 +322,113 @@ def test_worker_awaits_async_classifier_without_database_session() -> None:
     assert factory.active_count == 0
 
 
+def test_worker_inherits_unchanged_page_without_calling_classifier() -> None:
+    factory = FakeSessionFactory()
+    fetched = _fetched()
+    claim = _claim(
+        previous_observation_id="jobobs_previous",
+        previous_body_digest=fetched.content_digest,
+        previous_confidence=0.91,
+        previous_classification_policy_version="fixture-classifier-v1",
+        previous_machine_reason_code="LLM_PAGE_STATUS_ACTIVE",
+        previous_matched_posting_identity="job-123",
+        previous_requested_url="https://jobs.example.com/job/job-123",
+        previous_final_url="https://jobs.example.com/job/job-123",
+    )
+    repository = FakeStatusRepository(claim)
+    classifier = StaticClassifier(ValueError("classifier must not run"))
+    worker = _worker(
+        factory=factory,
+        repository=repository,
+        fetcher=FakeFetcher(factory, fetched),
+        classifier=classifier,
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert classifier.calls == 0
+    assert len(repository.completed) == 1
+    observation = repository.completed[0]["observation"]
+    assert observation.observed_status == "active"
+    evidence = observation.evidence_payload
+    assert evidence["body_digest"] == fetched.content_digest
+    assert evidence["machine_reason_code"] == "PAGE_CONTENT_UNCHANGED"
+    assert evidence["inheritance"] == {
+        "observation_id": "jobobs_previous",
+        "machine_reason_code": "LLM_PAGE_STATUS_ACTIVE",
+    }
+    assert evidence["llm"] is None
+
+
+def test_worker_retries_llm_after_previous_llm_unavailable() -> None:
+    factory = FakeSessionFactory()
+    fetched = _fetched()
+    repository = FakeStatusRepository(
+        _claim(
+            previous_observation_id="jobobs_previous",
+            previous_body_digest=fetched.content_digest,
+            previous_classification_policy_version="fixture-classifier-v1",
+            previous_machine_reason_code="LLM_STATUS_UNAVAILABLE",
+            previous_requested_url="https://jobs.example.com/job/job-123",
+            previous_final_url="https://jobs.example.com/job/job-123",
+        )
+    )
+    classifier = StaticClassifier(_active_classification())
+    worker = _worker(
+        factory=factory,
+        repository=repository,
+        fetcher=FakeFetcher(factory, fetched),
+        classifier=classifier,
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    assert classifier.calls == 1
+    assert (
+        repository.completed[0]["observation"].evidence_payload["machine_reason_code"]
+        == "POSTING_OPEN_AND_APPLY_AVAILABLE"
+    )
+
+
+def test_worker_preserves_previous_page_fingerprint_after_http_304() -> None:
+    factory = FakeSessionFactory()
+    fetched = replace(
+        _fetched(),
+        status_code=304,
+        content=b"",
+        content_digest=f"sha256:{sha256(b'').hexdigest()}",
+        outcome="not_modified",
+    )
+    repository = FakeStatusRepository(
+        _claim(
+            previous_observation_id="jobobs_previous",
+            previous_body_digest="sha256:original-page",
+            previous_confidence=0.99,
+            previous_machine_reason_code="POSTING_OPEN_AND_APPLY_AVAILABLE",
+            previous_matched_posting_identity="job-123",
+        )
+    )
+    classification = JobStatusClassification(
+        observed_status="active",
+        evidence_type="http_state",
+        machine_reason_code="SOURCE_NOT_MODIFIED",
+        matched_marker_ids=("http-304",),
+    )
+    classifier = StaticClassifier(classification)
+    worker = _worker(
+        factory=factory,
+        repository=repository,
+        fetcher=FakeFetcher(factory, fetched),
+        classifier=classifier,
+    )
+
+    assert asyncio.run(worker.run_once()) is True
+
+    evidence = repository.completed[0]["observation"].evidence_payload
+    assert evidence["body_digest"] == "sha256:original-page"
+    assert evidence["inheritance"]["observation_id"] == "jobobs_previous"
+
+
 def test_worker_persists_llm_usage_in_bounded_evidence() -> None:
     factory = FakeSessionFactory()
     repository = FakeStatusRepository(_claim())

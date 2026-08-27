@@ -28,6 +28,7 @@ class ExtractionModel(Protocol):
     model_name: str
     runtime_provider: str
     endpoint_hostname: str
+    route_config_version: str | None
     output_strategy: str
     runtime_version: str
     graph_version: str
@@ -122,6 +123,7 @@ class DatasetBuilder:
             model_name=self._extractor.model_name,
             runtime_provider=self._extractor.runtime_provider,
             endpoint_hostname=self._extractor.endpoint_hostname,
+            route_config_version=self._extractor.route_config_version,
             output_strategy=self._extractor.output_strategy,
             runtime_version=self._extractor.runtime_version,
             graph_version=self._extractor.graph_version,
@@ -256,6 +258,7 @@ class DatasetBuilder:
             model_name=self._extractor.model_name,
             runtime_provider=self._extractor.runtime_provider,
             endpoint_hostname=self._extractor.endpoint_hostname,
+            route_config_version=self._extractor.route_config_version,
             output_strategy=self._extractor.output_strategy,
             runtime_version=self._extractor.runtime_version,
             graph_version=self._extractor.graph_version,

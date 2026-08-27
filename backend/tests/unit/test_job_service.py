@@ -58,6 +58,7 @@ from artifex.ontology.job_service import (
     JobService,
     JobSkillInput,
     JobSkillResult,
+    JobSourceResult,
     JobSummaryResult,
     JobTransitionError,
     JobValidationError,
@@ -68,6 +69,7 @@ from artifex.storage.postgres.jobs import (
     JobDetailRow,
     JobRepository,
     JobSkillRow,
+    JobSourceRow,
     JobSummaryRow,
 )
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
@@ -272,6 +274,13 @@ def make_detail_result() -> JobDetailResult:
         change_reason="补充技能要求",
         core_responsibilities=["设计平台架构"],
         application_scenarios=["模型训练平台"],
+        sources=[
+            JobSourceResult(
+                source_id="source_example_jobs",
+                source_name="示例招聘平台",
+                source_type="job_board",
+            )
+        ],
         required_skills=[
             JobSkillResult(
                 skill_id="skill_python",
@@ -462,6 +471,15 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
             published_at=SOURCE_PUBLISHED_AT,
         )
     )
+    repository.list_version_sources = AsyncMock(
+        return_value=[
+            JobSourceRow(
+                source_id="source_example_jobs",
+                source_name="示例招聘平台",
+                source_type="job_board",
+            )
+        ]
+    )
 
     query_as_of = datetime.fromisoformat(
         COMPREHENSIVE_RESULT["score_as_of"].replace("Z", "+00:00")
@@ -483,6 +501,13 @@ def test_service_get_detail_maps_skills_and_child_lists() -> None:
     assert result.note is None
     assert result.core_responsibilities == ["设计平台架构", "维护服务稳定性"]
     assert result.application_scenarios == ["模型训练平台"]
+    assert result.sources == [
+        JobSourceResult(
+            source_id="source_example_jobs",
+            source_name="示例招聘平台",
+            source_type="job_board",
+        )
+    ]
     assert result.field_name == "人工智能"
     assert result.required_skills[0].skill_name == "Python"
     assert result.required_skills[0].category == "software_development"
@@ -1469,6 +1494,13 @@ def test_get_job_endpoint_returns_complete_detail() -> None:
     assert result["data"]["job_version_id"] == "jv_ai_platform_2"
     assert result["data"]["field"] == DYNAMIC_FIELD
     assert result["data"]["field_name"] == "内容运营"
+    assert result["data"]["sources"] == [
+        {
+            "source_id": "source_example_jobs",
+            "source_name": "示例招聘平台",
+            "source_type": "job_board",
+        }
+    ]
     assert result["data"]["required_skills"][0] == {
         "skill_id": "skill_python",
         "skill_name": "Python",

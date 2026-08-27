@@ -1618,6 +1618,7 @@ class ImportWorker:
             model_name=self._extractor.model_name,
             runtime_provider=self._extractor.runtime_provider,
             endpoint_hostname=self._extractor.endpoint_hostname,
+            route_config_version=self._extractor.route_config_version,
             output_strategy=self._extractor.output_strategy,
             runtime_version=self._extractor.runtime_version,
             graph_version=self._extractor.graph_version,

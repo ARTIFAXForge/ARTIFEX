@@ -879,64 +879,116 @@ class SourceDiscoveryRepository:
             int(total or 0),
         )
 
-    async def schedule_due_runs(self, *, now: datetime, limit: int = 20) -> int:
-        sources = list(
-            (
-                await self._session.scalars(
-                    select(DataSource)
-                    .where(
-                        DataSource.crawl_enabled.is_(True),
-                        DataSource.status.in_(
-                            (
-                                DataSourceStatus.ACTIVE.value,
-                                DataSourceStatus.DEGRADED.value,
-                            )
-                        ),
-                        DataSource.active_profile_id.is_not(None),
-                        or_(
-                            DataSource.next_discovery_at.is_(None),
-                            DataSource.next_discovery_at <= now,
-                        ),
-                    )
-                    .order_by(
-                        DataSource.next_discovery_at.asc().nullsfirst(),
-                        DataSource.source_id.asc(),
-                    )
-                    .with_for_update(skip_locked=True)
-                    .limit(limit)
-                )
-            ).all()
+    async def schedule_due_runs(
+        self,
+        *,
+        now: datetime,
+        limit: int = 50,
+        full_scan_interval: timedelta = timedelta(days=1),
+    ) -> int:
+        if full_scan_interval <= timedelta(0):
+            raise ValueError("full_scan_interval 必须为正数")
+        last_full_runs = (
+            select(
+                CrawlRun.workspace_id.label("workspace_id"),
+                CrawlRun.source_id.label("source_id"),
+                CrawlRun.profile_id.label("profile_id"),
+                func.max(CrawlRun.created_at).label("last_full_attempt_at"),
+            )
+            .where(CrawlRun.run_type == CrawlRunType.FULL.value)
+            .group_by(
+                CrawlRun.workspace_id,
+                CrawlRun.source_id,
+                CrawlRun.profile_id,
+            )
+            .subquery()
         )
+        full_scan_cutoff = now - full_scan_interval
+        rows = (
+            await self._session.execute(
+                select(DataSource, last_full_runs.c.last_full_attempt_at)
+                .outerjoin(
+                    last_full_runs,
+                    and_(
+                        last_full_runs.c.workspace_id == DataSource.workspace_id,
+                        last_full_runs.c.source_id == DataSource.source_id,
+                        last_full_runs.c.profile_id == DataSource.active_profile_id,
+                    ),
+                )
+                .where(
+                    DataSource.crawl_enabled.is_(True),
+                    DataSource.status.in_(
+                        (
+                            DataSourceStatus.ACTIVE.value,
+                            DataSourceStatus.DEGRADED.value,
+                        )
+                    ),
+                    DataSource.active_profile_id.is_not(None),
+                    or_(
+                        DataSource.next_discovery_at.is_(None),
+                        DataSource.next_discovery_at <= now,
+                        last_full_runs.c.last_full_attempt_at.is_(None),
+                        last_full_runs.c.last_full_attempt_at <= full_scan_cutoff,
+                    ),
+                )
+                .order_by(
+                    last_full_runs.c.last_full_attempt_at.asc().nullsfirst(),
+                    DataSource.next_discovery_at.asc().nullsfirst(),
+                    DataSource.source_id.asc(),
+                )
+                .with_for_update(of=DataSource, skip_locked=True)
+                .limit(limit)
+            )
+        ).all()
         run_values: list[dict[str, object]] = []
-        for source in sources:
-            window = int(now.timestamp()) // max(source.crawl_interval_seconds, 300)
+        for source, last_full_attempt_at in rows:
+            full_scan_due = (
+                last_full_attempt_at is None or last_full_attempt_at <= full_scan_cutoff
+            )
+            incremental_due = (
+                source.next_discovery_at is None or source.next_discovery_at <= now
+            )
+            run_type = CrawlRunType.FULL if full_scan_due else CrawlRunType.INCREMENTAL
+            interval_seconds = (
+                int(full_scan_interval.total_seconds())
+                if full_scan_due
+                else source.crawl_interval_seconds
+            )
+            window = int(now.timestamp()) // max(interval_seconds, 300)
             profile_id = source.active_profile_id
-            dedupe_key = f"scheduled:{source.source_id}:{profile_id}:{window}"
+            dedupe_key = (
+                f"scheduled:{run_type.value}:{source.source_id}:{profile_id}:{window}"
+            )
             run_values.append(
                 {
                     "workspace_id": source.workspace_id,
                     "run_id": f"crawl_{uuid4().hex}",
                     "source_id": source.source_id,
                     "profile_id": profile_id,
-                    "run_type": CrawlRunType.INCREMENTAL.value,
+                    "run_type": run_type.value,
                     "trigger_type": CrawlTriggerType.SCHEDULED.value,
                     "status": CrawlRunStatus.PENDING.value,
                     "requested_endpoint_ids": None,
-                    "reason": "scheduled_interval",
+                    "reason": (
+                        "scheduled_full_reconciliation"
+                        if full_scan_due
+                        else "scheduled_interval"
+                    ),
                     "dedupe_key": dedupe_key,
                     "stats_json": {},
                 }
             )
-            source.next_discovery_at = now + timedelta(
-                seconds=source.crawl_interval_seconds
-            )
+            if incremental_due:
+                source.next_discovery_at = now + timedelta(
+                    seconds=source.crawl_interval_seconds
+                )
         if run_values:
             await self._session.execute(
                 postgres_insert(CrawlRun)
                 .values(run_values)
                 .on_conflict_do_nothing(constraint="uq_crawl_runs_dedupe_key")
             )
-        return len(sources)
+        return len(rows)
 
     async def package_discovered_candidates(
         self,

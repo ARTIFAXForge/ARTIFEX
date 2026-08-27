@@ -60,6 +60,7 @@ from artifex.ontology.job_limits import (
 from artifex.storage.postgres.jobs import (
     JobRepository,
     JobSkillRow,
+    JobSourceRow,
     JobSummaryRow,
 )
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
@@ -103,6 +104,13 @@ class JobSkillResult:
     weight: float
     confidence: float
     evidence_ids: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class JobSourceResult:
+    source_id: str
+    source_name: str
+    source_type: str
 
 
 JobQualityScoreResult = JobQualityScoreSummary
@@ -292,6 +300,7 @@ class JobDetailResult:
     change_reason: str | None
     core_responsibilities: list[str]
     application_scenarios: list[str]
+    sources: list[JobSourceResult]
     required_skills: list[JobSkillResult]
     preferred_skills: list[JobSkillResult]
     created_at: object
@@ -446,6 +455,14 @@ class JobService:
             evidence_ids=row.evidence_ids,
         )
 
+    @staticmethod
+    def _source_result(row: JobSourceRow) -> JobSourceResult:
+        return JobSourceResult(
+            source_id=row.source_id,
+            source_name=row.source_name,
+            source_type=row.source_type,
+        )
+
     async def list(
         self,
         *,
@@ -539,6 +556,12 @@ class JobService:
 
         core_responsibilities = [r.content for r in version.responsibilities]
         application_scenarios = [s.content for s in version.scenarios]
+        sources = [
+            self._source_result(source)
+            for source in await self._repository.list_version_sources(
+                version.job_version_id
+            )
+        ]
         quality_scores: JobQualityScoreResult | None = None
         generated_quality: GeneratedJobQualitySummary | None = None
         if self._quality_evaluation_repository is not None:
@@ -600,6 +623,7 @@ class JobService:
             change_reason=version.change_reason,
             core_responsibilities=core_responsibilities,
             application_scenarios=application_scenarios,
+            sources=sources,
             required_skills=required_skills,
             preferred_skills=preferred_skills,
             created_at=job.created_at,
@@ -1455,6 +1479,7 @@ __all__ = [
     "JobService",
     "JobSkillInput",
     "JobSkillResult",
+    "JobSourceResult",
     "JobSummaryResult",
     "JobTransitionError",
     "JobValidationError",

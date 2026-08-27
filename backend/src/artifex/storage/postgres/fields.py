@@ -1,4 +1,4 @@
-from sqlalchemy import func, literal, or_, select
+from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -56,7 +56,17 @@ class OccupationFieldRepository:
         result = await self._session.scalars(
             select(OccupationField)
             .where(*filters)
-            .order_by(OccupationField.code)
+            .order_by(
+                case(
+                    (
+                        OccupationField.status
+                        == ReviewStatus.ARCHIVED.value,
+                        1,
+                    ),
+                    else_=0,
+                ),
+                OccupationField.code,
+            )
             .offset((page - 1) * page_size)
             .limit(page_size)
         )

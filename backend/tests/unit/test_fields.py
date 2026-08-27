@@ -319,6 +319,31 @@ def test_repository_lists_published_fields_in_code_order() -> None:
     assert "ORDER BY occupation_fields.code" in query
 
 
+def test_repository_lists_archived_fields_last_before_pagination() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = []
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    items, total = asyncio.run(
+        OccupationFieldRepository(session).list(
+            page=1,
+            page_size=20,
+            status=None,
+        )
+    )
+
+    assert items == []
+    assert total == 0
+    statement = session.scalars.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    sql = " ".join(str(compiled).split())
+    assert "ORDER BY CASE WHEN" in sql
+    assert sql.index("ORDER BY CASE WHEN") < sql.index("LIMIT")
+    assert ReviewStatus.ARCHIVED.value in compiled.params.values()
+
+
 def test_repository_clones_catalog_with_explicit_cross_workspace_filter() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalars = AsyncMock(return_value=["field_a", "field_b"])

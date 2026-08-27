@@ -300,9 +300,8 @@ embedding_model_version
 | source_platform | 4 |
 | source_url 或原始数据集记录标识 | 4 |
 | source_job_id 或 external_id | 4 |
-| 企业原始名称 | 3 |
-| 原始岗位名称 | 3 |
-| source_type | 2 |
+| 原始岗位名称 | 5 |
+| source_type | 3 |
 
 推荐的 source_type：
 
@@ -315,7 +314,7 @@ historical_dataset
 unknown
 ~~~
 
-本项只检查字段是否存在、格式是否有效、关系是否一致。不能仅凭 source_platform 的名字给企业真实性打分。
+本项只检查字段是否存在、格式是否有效、关系是否一致。企业名称可作为上下文保存，但不参与数据记录评分；也不能仅凭 source_platform 的名字给企业真实性打分。
 
 ### A3. 时间与版本信息（20 分）
 

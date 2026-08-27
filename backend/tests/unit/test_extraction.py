@@ -336,6 +336,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
         "model_name": "test-model",
         "runtime_provider": "openai",
         "endpoint_hostname": "api.openai.com",
+        "route_config_version": "job-extraction-openai-v1",
         "output_strategy": "prompted_json",
         "runtime_version": "test-runtime/1.0",
         "graph_version": "test-graph/1.0",
@@ -349,6 +350,7 @@ def test_runtime_identity_invalidates_existing_fingerprint() -> None:
     for field, changed_value in {
         "runtime_provider": "alibaba",
         "endpoint_hostname": "dashscope.aliyuncs.com",
+        "route_config_version": "job-extraction-openai-v2",
         "output_strategy": "json_object",
         "runtime_version": "test-runtime/2.0",
         "graph_version": "test-graph/2.0",

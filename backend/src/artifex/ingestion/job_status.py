@@ -5,9 +5,11 @@ from datetime import date, datetime, timedelta
 from hashlib import sha256
 from html import unescape
 import ipaddress
+import json
 import re
+import unicodedata
 from collections.abc import Awaitable
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit, urlunsplit
 
 from artifex.websearch import InvalidWebUrlError, WebFetchResponse, normalize_http_url
@@ -58,6 +60,52 @@ _APPLY_MARKERS = (
     ("apply-zh-submit", "投递简历"),
     ("apply-en-now", "apply now"),
     ("apply-en-job", "apply for this job"),
+)
+_JSON_LD_SCRIPT_RE = re.compile(
+    r"<script\b(?=[^>]*\btype\s*=\s*(?:[\"']application/ld\+json[\"']|"
+    r"application/ld\+json\b))[^>]*>(?P<payload>.*?)</script\s*>",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_MAX_JSON_LD_SCRIPTS = 32
+_MAX_JSON_LD_SCRIPT_CHARS = 262_144
+_MAX_JSON_LD_NODES = 128
+_STRUCTURED_STATUS_KEYS = (
+    "jobStatus",
+    "status",
+    "applicationStatus",
+    "hiringStatus",
+)
+_STRUCTURED_CLOSED_TOKENS = (
+    "closed",
+    "expired",
+    "filled",
+    "no longer available",
+    "已关闭",
+    "已结束",
+    "已过期",
+    "停止招聘",
+)
+_STRUCTURED_INACTIVE_TOKENS = (
+    "inactive",
+    "disabled",
+    "paused",
+    "unavailable",
+    "not accepting",
+    "not open",
+    "not hiring",
+    "不再接受",
+    "暂停招聘",
+    "暂不招聘",
+    "职位下线",
+)
+_STRUCTURED_ACTIVE_TOKENS = (
+    "active",
+    "open",
+    "accepting",
+    "hiring",
+    "招聘中",
+    "开放申请",
+    "接受申请",
 )
 
 
@@ -111,6 +159,8 @@ class JobStatusClassification:
     llm_input_tokens: int = 0
     llm_output_tokens: int = 0
     llm_latency_ms: float | None = None
+    inherited_from_observation_id: str | None = None
+    inherited_machine_reason_code: str | None = None
 
     def __post_init__(self) -> None:
         if not _REASON_CODE_RE.fullmatch(self.machine_reason_code):
@@ -137,7 +187,7 @@ class JobStatusClassifier(Protocol):
 class ExplicitPageStatusClassifier:
     """Classify public source pages from explicit, auditable markers."""
 
-    version = "explicit-page-status-v2"
+    version = "explicit-page-status-v3"
 
     def classify(
         self,
@@ -192,7 +242,18 @@ class ExplicitPageStatusClassifier:
         raw_html = response.content.decode("utf-8", errors="replace")
         searchable_html = _SCRIPT_STYLE_RE.sub(" ", raw_html).casefold()
         visible_text = _visible_page_text(raw_html)
-        identity = _matched_posting_identity(posting, visible_text, searchable_html)
+        structured, structured_identity = _structured_job_posting_classification(
+            posting,
+            raw_html,
+            as_of=response.fetched_at,
+        )
+        if structured is not None:
+            return structured
+        identity = structured_identity or _matched_posting_identity(
+            posting,
+            visible_text,
+            searchable_html,
+        )
 
         closed_marker = _first_marker(_CLOSED_MARKERS, visible_text, searchable_html)
         if closed_marker is None:
@@ -450,6 +511,263 @@ def _matched_posting_identity(
     if title and title.casefold() in folded_text:
         return title
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuredStatusDecision:
+    observed_status: Literal["active", "inactive", "closed"]
+    machine_reason_code: str
+    marker_id: str
+    evidence_excerpt: str
+    confidence: float
+
+
+def _structured_job_posting_classification(
+    posting: JobStatusPostingContext,
+    raw_html: str,
+    *,
+    as_of: datetime,
+) -> tuple[JobStatusClassification | None, str | None]:
+    matched: list[tuple[str, _StructuredStatusDecision | None]] = []
+    for node in _json_ld_job_postings(raw_html):
+        identity = _structured_posting_identity(posting, node)
+        if identity is None:
+            continue
+        matched.append((identity, _structured_status_decision(node, as_of=as_of)))
+
+    if not matched:
+        return None, None
+    matched_identity = matched[0][0]
+    decisions = [decision for _, decision in matched if decision is not None]
+    if not decisions:
+        return None, matched_identity
+    statuses = {decision.observed_status for decision in decisions}
+    if len(statuses) > 1:
+        return (
+            JobStatusClassification(
+                observed_status="unknown",
+                evidence_type="page_marker",
+                machine_reason_code="STRUCTURED_JOB_POSTING_CONFLICT",
+                matched_marker_ids=(
+                    "posting-identity",
+                    "jsonld-job-posting",
+                    "structured-status-conflict",
+                ),
+                matched_posting_identity=matched_identity,
+                limitations=("匹配目标岗位的结构化状态证据互相冲突",),
+            ),
+            matched_identity,
+        )
+
+    decision = decisions[0]
+    return (
+        JobStatusClassification(
+            observed_status=decision.observed_status,
+            evidence_type="page_marker",
+            machine_reason_code=decision.machine_reason_code,
+            matched_marker_ids=(
+                "posting-identity",
+                "jsonld-job-posting",
+                decision.marker_id,
+            ),
+            matched_posting_identity=matched_identity,
+            evidence_excerpt=decision.evidence_excerpt,
+            confidence=decision.confidence,
+        ),
+        matched_identity,
+    )
+
+
+def _json_ld_job_postings(raw_html: str) -> tuple[dict[str, Any], ...]:
+    postings: list[dict[str, Any]] = []
+    visited_nodes = 0
+    for script_index, match in enumerate(_JSON_LD_SCRIPT_RE.finditer(raw_html)):
+        if script_index >= _MAX_JSON_LD_SCRIPTS:
+            break
+        payload_text = unescape(match.group("payload")).strip()
+        if not payload_text or len(payload_text) > _MAX_JSON_LD_SCRIPT_CHARS:
+            continue
+        try:
+            payload = json.loads(payload_text)
+        except (TypeError, ValueError):
+            continue
+        pending: list[object] = [payload]
+        while pending and visited_nodes < _MAX_JSON_LD_NODES:
+            item = pending.pop()
+            visited_nodes += 1
+            if isinstance(item, dict):
+                if _is_job_posting_type(item.get("@type")):
+                    postings.append(item)
+                pending.extend(
+                    value for value in item.values() if isinstance(value, (dict, list))
+                )
+            elif isinstance(item, list):
+                pending.extend(item)
+        if visited_nodes >= _MAX_JSON_LD_NODES:
+            break
+    return tuple(postings)
+
+
+def _is_job_posting_type(value: object) -> bool:
+    values = value if isinstance(value, list) else [value]
+    return any(
+        isinstance(item, str)
+        and item.rstrip("/").rsplit("/", 1)[-1].casefold() == "jobposting"
+        for item in values
+    )
+
+
+def _structured_posting_identity(
+    posting: JobStatusPostingContext,
+    node: dict[str, Any],
+) -> str | None:
+    expected_external_id = _normalized_identity(posting.external_id)
+    if expected_external_id:
+        identifiers = _structured_text_values(node.get("identifier"))
+        if any(
+            _normalized_identity(value) == expected_external_id for value in identifiers
+        ):
+            return posting.external_id.strip()
+        for value in (
+            *_structured_text_values(node.get("@id")),
+            *_structured_text_values(node.get("url")),
+        ):
+            segments = re.split(r"[/#?&=]", value)
+            if any(
+                _normalized_identity(segment) == expected_external_id
+                for segment in segments
+            ):
+                return posting.external_id.strip()
+
+    expected_title = _normalized_identity(posting.title)
+    structured_title = _first_structured_text(node.get("title"))
+    if structured_title is None:
+        structured_title = _first_structured_text(node.get("name"))
+    if (
+        not expected_title
+        or structured_title is None
+        or _normalized_identity(structured_title) != expected_title
+        or not posting.company
+    ):
+        return None
+    structured_company = _structured_company_name(node.get("hiringOrganization"))
+    if structured_company is None or not _names_equivalent(
+        posting.company,
+        structured_company,
+    ):
+        return None
+    return f"{posting.title.strip()} / {posting.company.strip()}"
+
+
+def _structured_status_decision(
+    node: dict[str, Any],
+    *,
+    as_of: datetime,
+) -> _StructuredStatusDecision | None:
+    for key in _STRUCTURED_STATUS_KEYS:
+        value = _first_structured_text(node.get(key))
+        if value is None:
+            continue
+        folded = _WHITESPACE_RE.sub(" ", value).strip().casefold()
+        if any(token in folded for token in _STRUCTURED_CLOSED_TOKENS):
+            return _StructuredStatusDecision(
+                observed_status="closed",
+                machine_reason_code="STRUCTURED_JOB_POSTING_CLOSED",
+                marker_id="structured-status-closed",
+                evidence_excerpt=f"JSON-LD JobPosting {key}={value}"[:300],
+                confidence=0.99,
+            )
+        if any(token in folded for token in _STRUCTURED_INACTIVE_TOKENS):
+            return _StructuredStatusDecision(
+                observed_status="inactive",
+                machine_reason_code="STRUCTURED_JOB_POSTING_INACTIVE",
+                marker_id="structured-status-inactive",
+                evidence_excerpt=f"JSON-LD JobPosting {key}={value}"[:300],
+                confidence=0.99,
+            )
+        if any(token in folded for token in _STRUCTURED_ACTIVE_TOKENS):
+            return _StructuredStatusDecision(
+                observed_status="active",
+                machine_reason_code="STRUCTURED_JOB_POSTING_ACTIVE",
+                marker_id="structured-status-active",
+                evidence_excerpt=f"JSON-LD JobPosting {key}={value}"[:300],
+                confidence=0.99,
+            )
+
+    for value in _structured_text_values(node.get("validThrough")):
+        valid_through = _parse_structured_date(value)
+        if valid_through is None:
+            continue
+        expired = valid_through < as_of.date()
+        return _StructuredStatusDecision(
+            observed_status="closed" if expired else "active",
+            machine_reason_code=(
+                "STRUCTURED_VALID_THROUGH_EXPIRED"
+                if expired
+                else "STRUCTURED_VALID_THROUGH_ACTIVE"
+            ),
+            marker_id="structured-valid-through",
+            evidence_excerpt=f"JSON-LD JobPosting validThrough={value}"[:300],
+            confidence=0.98,
+        )
+    return None
+
+
+def _structured_text_values(value: object) -> tuple[str, ...]:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return (stripped,) if stripped else ()
+    if isinstance(value, list):
+        return tuple(text for item in value for text in _structured_text_values(item))
+    if isinstance(value, dict):
+        return tuple(
+            text
+            for key in ("value", "name", "@id")
+            for text in _structured_text_values(value.get(key))
+        )
+    return ()
+
+
+def _first_structured_text(value: object) -> str | None:
+    values = _structured_text_values(value)
+    return values[0] if values else None
+
+
+def _structured_company_name(value: object) -> str | None:
+    if isinstance(value, dict):
+        return _first_structured_text(value.get("name"))
+    return _first_structured_text(value)
+
+
+def _normalized_identity(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    return "".join(character for character in normalized if character.isalnum())
+
+
+def _names_equivalent(left: str, right: str) -> bool:
+    normalized_left = _normalized_identity(left)
+    normalized_right = _normalized_identity(right)
+    if not normalized_left or not normalized_right:
+        return False
+    if normalized_left == normalized_right:
+        return True
+    return min(len(normalized_left), len(normalized_right)) >= 4 and (
+        normalized_left in normalized_right or normalized_right in normalized_left
+    )
+
+
+def _parse_structured_date(value: str) -> date | None:
+    normalized = value.strip()
+    if not normalized:
+        return None
+    try:
+        return date.fromisoformat(normalized[:10])
+    except ValueError:
+        pass
+    try:
+        return datetime.fromisoformat(normalized.replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
 
 
 def _first_marker(

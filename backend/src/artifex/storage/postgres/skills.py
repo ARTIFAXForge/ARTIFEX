@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,7 +95,17 @@ class SkillRepository:
                 await self._session.scalars(
                     select(Skill)
                     .where(*conditions)
-                    .order_by(Skill.normalized_name, Skill.skill_id)
+                    .order_by(
+                        case(
+                            (
+                                Skill.status == ReviewStatus.ARCHIVED.value,
+                                1,
+                            ),
+                            else_=0,
+                        ),
+                        Skill.normalized_name,
+                        Skill.skill_id,
+                    )
                     .offset((page - 1) * page_size)
                     .limit(page_size)
                 )

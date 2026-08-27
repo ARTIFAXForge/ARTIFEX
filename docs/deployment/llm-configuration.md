@@ -74,6 +74,35 @@ ARTIFEX 不动态安装或执行 JSON 中声明的 Node 包：这样会使启动
 }
 ```
 
+需要可重复推理的场景应在 profile 的 `settings` 中显式冻结生成参数。`seed` 必须是
+`0..2147483647` 的整数；`requestMaxOutputTokens` 是本次请求的输出上限，与模型目录中的
+能力上限 `maxOutputTokens` 分开；`routeConfigVersion` 是最长 100 字符的人工版本号，
+每次修改模型、Endpoint 或生成参数时必须同步升级。不要同时设置 `temperature` 和
+`topP` 来调节随机性。例如岗位抽取使用支持 seed 的 Qwen 路由时：
+
+```json
+{
+  "profiles": {
+    "job-extraction": {
+      "model": "dashscope/qwen38-27b",
+      "settings": {
+        "temperature": 0,
+        "seed": 42,
+        "requestMaxOutputTokens": 16384,
+        "routeConfigVersion": "job-extraction-qwen3.8-27b-seed42-v1",
+        "thinkingEnabled": false
+      }
+    }
+  }
+}
+```
+
+运行时把最终实际发送的 `temperature`、`seed`、输出上限、推理开关和结构化输出模式写入
+`raw_response.request_settings`，同时记录 `configured_model`、Provider 返回的
+`actual_model`、`request_id` 与 `route_config_version`。记录中不包含 API Key、请求正文或
+任意自定义 header。Provider 可能只提供尽力而为的 seed 稳定性，因此这些记录用于复现与
+定位漂移，不代表服务端保证逐 Token 相同。
+
 ## `.env` 场景路由
 
 以下键都必须存在，并分别指向有效 profile 或显式 `provider/model` 引用：

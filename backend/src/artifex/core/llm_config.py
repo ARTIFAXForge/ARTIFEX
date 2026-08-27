@@ -51,6 +51,11 @@ _ROUTE_SETTING_KEYS = frozenset(
         "maxRetries",
         "max_retries",
         "temperature",
+        "seed",
+        "requestMaxOutputTokens",
+        "request_max_output_tokens",
+        "routeConfigVersion",
+        "route_config_version",
         "thinkingEnabled",
         "thinking_enabled",
         "reasoningEffort",
@@ -132,6 +137,9 @@ class LLMResolvedProfile:
     timeout_seconds: float
     max_retries: int
     temperature: float
+    seed: int | None
+    request_max_output_tokens: int | None
+    route_config_version: str | None
     thinking_enabled: bool | None
     reasoning_effort: ReasoningEffort | None
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None
@@ -267,6 +275,36 @@ class LLMCatalog:
             _first_value(settings, "reasoningEffort", "reasoning_effort"),
             f"profile {profile.identifier!r} reasoningEffort",
         )
+        seed = _optional_seed(
+            _first_value(settings, "seed"),
+            f"profile {profile.identifier!r} seed",
+        )
+        request_max_output_tokens = _optional_positive_int(
+            _first_value(
+                settings,
+                "requestMaxOutputTokens",
+                "request_max_output_tokens",
+            ),
+            f"profile {profile.identifier!r} requestMaxOutputTokens",
+        )
+        if (
+            request_max_output_tokens is not None
+            and model.max_output_tokens is not None
+            and request_max_output_tokens > model.max_output_tokens
+        ):
+            raise LLMConfigurationError(
+                f"profile {profile.identifier!r} requestMaxOutputTokens "
+                f"不能超过模型上限 {model.max_output_tokens}"
+            )
+        route_config_version = _optional_bounded_text(
+            _first_value(
+                settings,
+                "routeConfigVersion",
+                "route_config_version",
+            ),
+            f"profile {profile.identifier!r} routeConfigVersion",
+            max_length=100,
+        )
         if (
             reasoning_effort is not None
             and model.supported_reasoning_efforts is not None
@@ -312,6 +350,9 @@ class LLMCatalog:
                 _first_value(settings, "temperature", default=0.0),
                 f"profile {profile.identifier!r} temperature",
             ),
+            seed=seed,
+            request_max_output_tokens=request_max_output_tokens,
+            route_config_version=route_config_version,
             thinking_enabled=_optional_bool(
                 _first_value(settings, "thinkingEnabled", "thinking_enabled"),
                 f"profile {profile.identifier!r} thinkingEnabled",
@@ -801,6 +842,29 @@ def _optional_positive_int(value: Any, location: str) -> int | None:
     result = _nonnegative_int(value, location)
     if result <= 0:
         raise LLMConfigurationError(f"{location} 必须大于 0")
+    return result
+
+
+def _optional_seed(value: Any, location: str) -> int | None:
+    if value is None:
+        return None
+    result = _nonnegative_int(value, location)
+    if result > 2**31 - 1:
+        raise LLMConfigurationError(f"{location} 必须在 0 到 2147483647 之间")
+    return result
+
+
+def _optional_bounded_text(
+    value: Any,
+    location: str,
+    *,
+    max_length: int,
+) -> str | None:
+    if value is None:
+        return None
+    result = _nonempty_text(value, location)
+    if len(result) > max_length:
+        raise LLMConfigurationError(f"{location} 最长为 {max_length} 个字符")
     return result
 
 

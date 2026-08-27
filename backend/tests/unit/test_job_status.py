@@ -316,6 +316,124 @@ def test_explicit_classifier_accepts_future_end_date_with_apply_action() -> None
     } <= set(classification.matched_marker_ids)
 
 
+def test_explicit_classifier_uses_matched_json_ld_valid_through() -> None:
+    body = b"""
+    <html><body><h1>Careers</h1>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      "identifier": {"@type": "PropertyValue", "value": "job-123"},
+      "title": "Senior Backend Engineer",
+      "validThrough": "2026-12-31T23:59:59+08:00"
+    }
+    </script>
+    </body></html>
+    """
+    response = replace(
+        _result("unknown.html"),
+        fetched_at=datetime(2026, 8, 23, 8, tzinfo=UTC),
+        content=body,
+        content_digest=f"sha256:{sha256(body).hexdigest()}",
+    )
+
+    classification = ExplicitPageStatusClassifier().classify(
+        posting=_posting(),
+        response=response,
+    )
+
+    assert classification.observed_status == "active"
+    assert classification.machine_reason_code == "STRUCTURED_VALID_THROUGH_ACTIVE"
+    assert classification.matched_posting_identity == "job-123"
+    assert "structured-valid-through" in classification.matched_marker_ids
+
+
+def test_explicit_classifier_uses_matched_json_ld_closed_status() -> None:
+    body = b"""
+    <html><body><h1>Careers</h1>
+    <script type="application/ld+json">
+    {
+      "@type": "JobPosting",
+      "identifier": "job-123",
+      "jobStatus": "https://example.com/status/Closed",
+      "validThrough": "2027-12-31"
+    }
+    </script>
+    </body></html>
+    """
+    response = replace(
+        _result("unknown.html"),
+        content=body,
+        content_digest=f"sha256:{sha256(body).hexdigest()}",
+    )
+
+    classification = ExplicitPageStatusClassifier().classify(
+        posting=_posting(),
+        response=response,
+    )
+
+    assert classification.observed_status == "closed"
+    assert classification.machine_reason_code == "STRUCTURED_JOB_POSTING_CLOSED"
+    assert classification.confidence == 0.99
+
+
+def test_explicit_classifier_rejects_unmatched_json_ld_status() -> None:
+    body = b"""
+    <html><body><h1>Careers</h1>
+    <script type="application/ld+json">
+    {
+      "@type": "JobPosting",
+      "identifier": "another-job",
+      "title": "Other Role",
+      "hiringOrganization": {"name": "Other Company"},
+      "jobStatus": "Closed"
+    }
+    </script>
+    </body></html>
+    """
+    response = replace(
+        _result("unknown.html"),
+        content=body,
+        content_digest=f"sha256:{sha256(body).hexdigest()}",
+    )
+
+    classification = ExplicitPageStatusClassifier().classify(
+        posting=_posting(),
+        response=response,
+    )
+
+    assert classification.observed_status == "unknown"
+    assert classification.machine_reason_code == "PAGE_STATUS_NOT_EXPLICIT"
+    assert classification.matched_posting_identity is None
+
+
+def test_explicit_classifier_does_not_treat_not_open_as_active() -> None:
+    body = b"""
+    <html><body>
+    <script type="application/ld+json">
+    {
+      "@type": "JobPosting",
+      "identifier": "job-123",
+      "applicationStatus": "Not Open"
+    }
+    </script>
+    </body></html>
+    """
+    response = replace(
+        _result("unknown.html"),
+        content=body,
+        content_digest=f"sha256:{sha256(body).hexdigest()}",
+    )
+
+    classification = ExplicitPageStatusClassifier().classify(
+        posting=_posting(),
+        response=response,
+    )
+
+    assert classification.observed_status == "inactive"
+    assert classification.machine_reason_code == "STRUCTURED_JOB_POSTING_INACTIVE"
+
+
 def test_safe_fetcher_revalidates_redirect_and_strips_cross_origin_conditionals() -> (
     None
 ):

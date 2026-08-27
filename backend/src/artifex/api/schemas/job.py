@@ -15,6 +15,7 @@ from artifex.api.schemas.data_source import ApiMeta, ImportTaskItemQualityScores
 from artifex.api.schemas.extraction import ExtractionPayload
 from artifex.api.schemas.field import FieldCode
 from artifex.evaluation.generated_job_quality import GeneratedJobQualitySummary
+from artifex.models.data_source import SourceType
 from artifex.models.enums import JobLevel, ReviewStatus, SkillCategory
 from artifex.ontology.job_limits import (
     MAX_JOB_DEFINITION_CHARS,
@@ -123,6 +124,14 @@ class JobSkill(BaseModel):
     evidence_ids: list[str]
 
 
+class JobSource(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    source_id: str
+    source_name: str = Field(min_length=1)
+    source_type: SourceType
+
+
 class GeneratedJobQualityScores(GeneratedJobQualitySummary):
     """Quality of a generated occupation concept, not of a recruiting JD."""
 
@@ -149,6 +158,7 @@ class JobDetail(BaseModel):
     change_reason: str | None
     core_responsibilities: list[str]
     application_scenarios: list[str]
+    sources: list[JobSource]
     required_skills: list[JobSkill]
     preferred_skills: list[JobSkill]
     created_at: datetime
@@ -286,6 +296,7 @@ __all__ = [
     "JobNoteMutationResult",
     "JobPage",
     "JobSkill",
+    "JobSource",
     "GeneratedJobQualityScores",
     "JobSkillInput",
     "JobSummary",

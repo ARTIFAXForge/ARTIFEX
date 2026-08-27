@@ -3,7 +3,7 @@
 > 文档状态：人工页面刷新、自动招聘列表观察与分类器已实施；真实来源准确率待验证
 > 适用范围：按导入方式分流的 JD 状态观察、状态证据留存和时效评分
 > 关联 Rubric：`jd_comprehensive_rubric_v3.0`
-> 更新时间：2026-08-26
+> 更新时间：2026-08-27
 
 ## 1. 结论摘要
 
@@ -36,6 +36,8 @@ StatusRefreshWorker 周期刷新           后续列表扫描按 source_job_key 
 5. 自动导入岗位不进入独立详情页刷新队列；既有刷新状态标记为 `disabled/suspended`，原因是 `DISCOVERY_LISTING_MONITORED`。
 6. 两条链路都只追加状态证据，不复制整条质量评测记录；`market_freshness_score` 和综合分仍在查询时确定性组合。
 7. 人工导入且没有来源 URL 时仍不可自动刷新；自动导入可以直接使用列表发现事实，不要求独立岗位详情 URL。
+8. 详情页优先读取已匹配目标岗位的 JSON-LD `JobPosting`；同 URL、同最终地址、同分类策略且正文指纹未变化时追加继承观测，不重复调用 LLM。
+9. 自动来源默认每 24 小时至少安排一次完整扫描；历史导入可用补登记工具恢复正确的详情页刷新或列表监控归属，但工具不伪造岗位状态。
 
 ## 2. 背景与问题定义
 
@@ -198,6 +200,39 @@ Worker 必须在短事务中领取任务并复制不可变 DTO，然后关闭事
 - 当前发现运行的任一 endpoint 都没有再次观察到该岗位。
 
 不完整或失败的扫描不得改变缺失岗位状态；之后重新发现 `inactive` 岗位时，追加新的 `active` 事件。相同岗位、发现运行和状态使用确定性幂等键，页面重放不会重复写入。人工岗位即使存在同一来源绑定，也不参与列表状态判定。
+
+### 6.8 结构化状态优先与页面指纹继承
+
+`explicit-page-status-v3` 在通用可见文本规则前读取有界 JSON-LD，只接受 `@type=JobPosting` 的节点。结构化节点必须通过以下任一方式确认是目标岗位：
+
+- `identifier`、`@id` 或岗位 URL 中的稳定片段与 `external_id` 一致；
+- 标题一致，并且 `hiringOrganization.name` 与目标公司一致。
+
+匹配后，`jobStatus`、`status`、`applicationStatus`、`hiringStatus` 中明确的开放、暂停或关闭值，以及 `validThrough`，可以形成结构化状态证据。多个匹配节点给出冲突结论时仍返回 `unknown`；未匹配目标岗位的 JSON-LD 不能改变状态。
+
+每次详情页成功观察都在 `evidence_payload.body_digest` 保存页面正文指纹。下次 2xx 抓取只有同时满足以下条件，才跳过规则和 Agent LLM：
+
+- 请求 URL 和最终 URL 与上一条观测一致；
+- 正文指纹完全一致；
+- `classification_policy_version` 与当前分类器一致；
+- 当前没有等待连续确认的关闭类状态；
+- 上次结果不是 `LLM_STATUS_UNAVAILABLE`。
+
+命中后仍追加一条新的 `job_status_observations`，原因码为 `PAGE_CONTENT_UNCHANGED`，并在 `inheritance` 中记录上一条 `observation_id` 和原始原因码。HTTP 304 同样继承上一条状态和正文指纹。这样可以保留每次探测的时间证据，同时避免对未变化页面重复消耗 Token；页面变化、规则升级、确认进行中或上次 LLM 暂时失败时都会重新分类。
+
+### 6.9 周期完整扫描与历史补登记
+
+来源调度器同时维护增量周期和完整扫描周期。`ARTIFEX_SOURCE_DISCOVERY_FULL_SCAN_INTERVAL_SECONDS` 默认是 `86400` 秒；当前激活 Profile 没有完整扫描记录或超过该周期时，调度器创建 `run_type=full`。完整扫描到期时即使下一次增量尚未到点也会单独调度，并且不会推迟原定增量时间；切换 Profile 后也必须先对新 Profile 做完整扫描。
+
+历史岗位可以先预览再补登记：
+
+~~~bash
+cd backend
+uv run python tools/reconcile_job_status_refresh_states.py
+uv run python tools/reconcile_job_status_refresh_states.py --apply
+~~~
+
+工具以成功导入记录的 `import_tasks.origin` 为权威：自动发现岗位改为 `DISCOVERY_LISTING_MONITORED`，人工岗位重新应用安全详情 URL 登记规则。默认只读，`--apply` 才写入 `job_status_refresh_states`。它不创建 `active`、`inactive` 或 `closed` 观测；自动岗位的真实状态由后续完整列表扫描追加，人工岗位由后续详情页探测追加。
 
 ## 7. 总体架构
 

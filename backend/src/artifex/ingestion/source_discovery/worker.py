@@ -104,6 +104,9 @@ class SourceDiscoveryWorker:
             seconds=settings.source_discovery_import_check_seconds
         )
         self._schedule_batch_size = settings.source_discovery_schedule_batch_size
+        self._full_scan_interval = timedelta(
+            seconds=settings.source_discovery_full_scan_interval_seconds
+        )
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:source-discovery:{uuid4().hex[:8]}"
         )
@@ -155,6 +158,7 @@ class SourceDiscoveryWorker:
                 await SourceDiscoveryRepository(session).schedule_due_runs(
                     now=datetime.now(UTC),
                     limit=self._schedule_batch_size,
+                    full_scan_interval=self._full_scan_interval,
                 )
                 await session.commit()
             except BaseException:

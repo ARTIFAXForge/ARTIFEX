@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
 
 from artifex.api.routers.skills import (
     merge_skills as merge_skills_endpoint,
@@ -760,6 +761,33 @@ def test_skill_repository_flush_delegates_to_session() -> None:
     asyncio.run(SkillRepository(session).flush())
 
     session.flush.assert_awaited_once_with()
+
+
+def test_skill_repository_lists_archived_skills_last_before_pagination() -> None:
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=0)
+    scalar_result = MagicMock()
+    scalar_result.unique.return_value.all.return_value = []
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    result = asyncio.run(
+        SkillRepository(session).list_skills(
+            page=1,
+            page_size=20,
+            keyword=None,
+            category=None,
+            status=None,
+        )
+    )
+
+    assert result.items == ()
+    assert result.total == 0
+    statement = session.scalars.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    sql = " ".join(str(compiled).split())
+    assert "ORDER BY CASE WHEN" in sql
+    assert sql.index("ORDER BY CASE WHEN") < sql.index("LIMIT")
+    assert ReviewStatus.ARCHIVED.value in compiled.params.values()
 
 
 def test_repository_moves_source_aliases_before_adding_canonical_aliases() -> None:

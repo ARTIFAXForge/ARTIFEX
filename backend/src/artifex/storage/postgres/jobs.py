@@ -8,6 +8,7 @@ from sqlalchemy import and_, case, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from artifex.models.data_source import DataSource
 from artifex.models.enums import (
     JobLevel,
     RequirementType,
@@ -92,6 +93,13 @@ class JobDetailRow:
     job: Job
     version: JobVersion
     published_at: object | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JobSourceRow:
+    source_id: str
+    source_name: str
+    source_type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -865,6 +873,38 @@ class JobRepository:
             )
         return rows
 
+    async def list_version_sources(self, job_version_id: str) -> list[JobSourceRow]:
+        """Return the distinct business sources behind one immutable job version."""
+
+        result = await self._session.execute(
+            select(
+                DataSource.source_id,
+                DataSource.name,
+                DataSource.source_type,
+            )
+            .select_from(JobVersionSource)
+            .join(
+                RawJobPosting,
+                RawJobPosting.raw_posting_id == JobVersionSource.raw_posting_id,
+            )
+            .join(DataSource, DataSource.source_id == RawJobPosting.source_id)
+            .where(JobVersionSource.job_version_id == job_version_id)
+            .distinct()
+            .order_by(
+                DataSource.name.asc(),
+                DataSource.source_type.asc(),
+                DataSource.source_id.asc(),
+            )
+        )
+        return [
+            JobSourceRow(
+                source_id=row.source_id,
+                source_name=row.name,
+                source_type=row.source_type,
+            )
+            for row in result.all()
+        ]
+
     async def get_responsibilities(self, job_version_id: str) -> list[str]:
         result = await self._session.scalars(
             select(JobResponsibility.content)
@@ -935,5 +975,6 @@ __all__ = [
     "JobSearchSkillRow",
     "JobSearchTextRow",
     "JobSkillRow",
+    "JobSourceRow",
     "JobSummaryRow",
 ]

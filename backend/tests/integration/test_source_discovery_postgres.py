@@ -638,14 +638,19 @@ def test_scheduled_runs_are_profile_scoped_and_retry_safe() -> None:
                     )
                     assert len(runs) == 2
                     window = int(now.timestamp()) // source.crawl_interval_seconds
-                    assert {(run.profile_id, run.dedupe_key) for run in runs} == {
+                    assert {
+                        (run.profile_id, run.run_type, run.dedupe_key) for run in runs
+                    } == {
                         (
                             first_profile_id,
-                            f"scheduled:{source_id}:{first_profile_id}:{window}",
+                            CrawlRunType.FULL.value,
+                            f"scheduled:full:{source_id}:{first_profile_id}:{window}",
                         ),
                         (
                             second_profile_id,
-                            f"scheduled:{source_id}:{second_profile_id}:{window}",
+                            CrawlRunType.FULL.value,
+                            "scheduled:full:"
+                            f"{source_id}:{second_profile_id}:{window}",
                         ),
                     }
 

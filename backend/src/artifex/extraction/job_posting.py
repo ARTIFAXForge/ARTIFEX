@@ -413,6 +413,7 @@ class JobPostingExtractor:
         self.model_name = runtime.model_name
         self.runtime_provider = runtime.provider
         self.endpoint_hostname = runtime.endpoint_hostname
+        self.route_config_version = runtime.route_config_version
         self.output_strategy = runtime.output_strategy
         self.runtime_version = RUNTIME_VERSION
         self.graph_version = GRAPH_VERSION
@@ -538,6 +539,7 @@ def build_extraction_fingerprint(
     schema_version: str,
     normalizer_version: str,
     extractor_version: str,
+    route_config_version: str | None = None,
 ) -> str:
     """Build the stable cache key shared by production and dataset extraction."""
     value = "\x1f".join(
@@ -546,6 +548,7 @@ def build_extraction_fingerprint(
             model_name,
             runtime_provider,
             endpoint_hostname,
+            route_config_version or "",
             output_strategy,
             runtime_version,
             graph_version,

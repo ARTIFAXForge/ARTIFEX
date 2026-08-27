@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from artifex.core.settings import LLMProfileSettings
 from artifex.ingestion.source_discovery.identity import (
@@ -2921,21 +2922,62 @@ def test_repository_batches_scheduled_crawl_run_inserts() -> None:
         )
         for index in range(2)
     ]
-    scalar_result = MagicMock()
-    scalar_result.all.return_value = sources
+    scheduled_rows = MagicMock()
+    scheduled_rows.all.return_value = [
+        (sources[0], None),
+        (sources[1], now),
+    ]
     session = MagicMock()
-    session.scalars = AsyncMock(return_value=scalar_result)
-    session.execute = AsyncMock()
+    session.execute = AsyncMock(side_effect=[scheduled_rows, MagicMock()])
 
     scheduled = asyncio.run(
         SourceDiscoveryRepository(session).schedule_due_runs(now=now)
     )
 
     assert scheduled == 2
-    assert session.execute.await_count == 1
+    assert session.execute.await_count == 2
     assert all(
         source.next_discovery_at == now + timedelta(hours=1) for source in sources
     )
+    schedule_query = session.execute.await_args_list[0].args[0]
+    schedule_sql = str(schedule_query.compile(dialect=postgresql.dialect()))
+    assert "crawl_runs.profile_id" in schedule_sql
+    assert "data_sources.active_profile_id" in schedule_sql
+    insert = session.execute.await_args_list[1].args[0]
+    params = insert.compile(dialect=postgresql.dialect()).params
+    assert params["run_type_m0"] == CrawlRunType.FULL.value
+    assert params["reason_m0"] == "scheduled_full_reconciliation"
+    assert params["run_type_m1"] == CrawlRunType.INCREMENTAL.value
+    assert params["reason_m1"] == "scheduled_interval"
+
+
+def test_repository_schedules_overdue_full_scan_without_delaying_incremental() -> None:
+    now = datetime(2026, 8, 26, tzinfo=UTC)
+    next_discovery_at = now + timedelta(hours=6)
+    source = SimpleNamespace(
+        workspace_id="ws_1",
+        source_id="source_1",
+        active_profile_id="profile_1",
+        crawl_interval_seconds=86400,
+        next_discovery_at=next_discovery_at,
+    )
+    scheduled_rows = MagicMock()
+    scheduled_rows.all.return_value = [(source, now - timedelta(days=2))]
+    session = MagicMock()
+    session.execute = AsyncMock(side_effect=[scheduled_rows, MagicMock()])
+
+    scheduled = asyncio.run(
+        SourceDiscoveryRepository(session).schedule_due_runs(
+            now=now,
+            full_scan_interval=timedelta(days=1),
+        )
+    )
+
+    assert scheduled == 1
+    assert source.next_discovery_at == next_discovery_at
+    insert = session.execute.await_args_list[1].args[0]
+    params = insert.compile(dialect=postgresql.dialect()).params
+    assert params["run_type_m0"] == CrawlRunType.FULL.value
 
 
 def test_repository_packages_all_candidates_from_one_run_in_one_task() -> None:
