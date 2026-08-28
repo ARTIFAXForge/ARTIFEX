@@ -712,6 +712,7 @@ class JobQualityScoringWorker:
         score_as_of = datetime.now(UTC)
         target = ContentCorpusRecord(
             raw_posting_id=source.raw_posting_id,
+            source_id=source.source_id,
             title=source.title,
             company=source.company,
             location=source.location,

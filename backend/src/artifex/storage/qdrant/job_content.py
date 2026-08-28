@@ -20,6 +20,9 @@ class JobContentEmbeddingError(RuntimeError):
     """Raised when semantic candidate recall cannot be completed safely."""
 
 
+_EMBEDDING_INDEX_VERSION = "jd-content-embedding-index-v2"
+
+
 @dataclass(frozen=True, slots=True)
 class EmbeddingProjectionArtifact:
     raw_posting_id: str
@@ -57,7 +60,10 @@ class JobContentEmbeddingIndex:
         self.top_k = top_k
         self._collection_ready = False
         version_digest = sha256(
-            f"{model_name}\x1f{dimension}\x1f{PROJECTION_VERSION}".encode()
+            (
+                f"{model_name}\x1f{dimension}\x1f{PROJECTION_VERSION}"
+                f"\x1f{_EMBEDDING_INDEX_VERSION}"
+            ).encode()
         ).hexdigest()[:16]
         self.collection_name = f"artifex_jd_content_{dimension}_{version_digest}"
 
@@ -105,6 +111,7 @@ class JobContentEmbeddingIndex:
                             payload={
                                 "workspace_id": workspace_id,
                                 "raw_posting_id": target.raw_posting_id,
+                                "source_id": target.source_id,
                                 "projection_hash": projection.projection_hash,
                                 "projection_version": PROJECTION_VERSION,
                                 "embedding_model": self.model_name,
@@ -144,7 +151,11 @@ class JobContentEmbeddingIndex:
                             match=qdrant_models.MatchValue(
                                 value=target.raw_posting_id
                             ),
-                        )
+                        ),
+                        qdrant_models.FieldCondition(
+                            key="source_id",
+                            match=qdrant_models.MatchValue(value=target.source_id),
+                        ),
                     ],
                 ),
                 limit=self.top_k,
@@ -206,6 +217,7 @@ class JobContentEmbeddingIndex:
             ("embedding_model", qdrant_models.PayloadSchemaType.KEYWORD),
             ("embedding_dimension", qdrant_models.PayloadSchemaType.INTEGER),
             ("raw_posting_id", qdrant_models.PayloadSchemaType.KEYWORD),
+            ("source_id", qdrant_models.PayloadSchemaType.KEYWORD),
         )
         for field_name, field_schema in payload_indexes:
             try:

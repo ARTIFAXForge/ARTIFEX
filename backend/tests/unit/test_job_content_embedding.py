@@ -21,6 +21,7 @@ def _record(raw_posting_id: str, text: str) -> ContentCorpusRecord:
     cleaning = JobPostingCleaner().clean(title="后端工程师", raw_text=text)
     return ContentCorpusRecord(
         raw_posting_id=raw_posting_id,
+        source_id=f"source_{raw_posting_id}",
         title="后端工程师",
         company="示例科技",
         location="上海",
@@ -85,12 +86,14 @@ def test_embedding_index_indexes_only_target_and_queries_workspace_top_k() -> No
             "embedding_dimension",
         ]
         assert [condition.key for condition in query["query_filter"].must_not] == [
-            "raw_posting_id"
+            "raw_posting_id",
+            "source_id",
         ]
         assert (
             query["query_filter"].must_not[0].match.value
             == records[0].raw_posting_id
         )
+        assert query["query_filter"].must_not[1].match.value == records[0].source_id
         assert query["limit"] == index.top_k
         assert [
             call.kwargs["field_name"]
@@ -101,6 +104,7 @@ def test_embedding_index_indexes_only_target_and_queries_workspace_top_k() -> No
             "embedding_model",
             "embedding_dimension",
             "raw_posting_id",
+            "source_id",
         ]
 
         client.retrieve.return_value = [
@@ -113,7 +117,7 @@ def test_embedding_index_indexes_only_target_and_queries_workspace_top_k() -> No
         assert [item.raw_posting_id for item in second.projections] == ["raw_a"]
         assert provider.embed.await_count == 1
         assert client.upsert.await_count == 1
-        assert client.create_payload_index.await_count == 5
+        assert client.create_payload_index.await_count == 6
 
     asyncio.run(run())
 

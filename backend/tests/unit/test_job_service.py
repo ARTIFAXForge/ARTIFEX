@@ -72,6 +72,11 @@ from artifex.storage.postgres.jobs import (
     JobSourceRow,
     JobSummaryRow,
 )
+from artifex.storage.postgres.job_comprehensive_quality import (
+    ContentRelationDetailRecord,
+    ContentRelationPostingRecord,
+    JobComprehensiveQualityRepository,
+)
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_status import (
     JobStatusRepository,
@@ -595,6 +600,123 @@ def test_service_quality_reasons_pages_findings_and_fetches_evidence_on_demand()
     quality_repository.get_evidence_by_segment_ids.assert_awaited_once_with(
         extraction_id="extract_ai_platform_2",
         segment_ids=["seg_title"],
+    )
+
+
+def test_service_quality_reasons_exposes_cross_source_relation_without_internal_ids() -> None:
+    repository = MagicMock(spec=JobRepository)
+    repository.get_current_version = AsyncMock(
+        return_value=SimpleNamespace(job_version_id="jv_ai_platform_2")
+    )
+    quality_repository = MagicMock(spec=JobQualityEvaluationRepository)
+    quality_repository.get_latest_for_job_version = AsyncMock(
+        return_value=SimpleNamespace(
+            evaluation_id=COMPREHENSIVE_EVALUATION_ID,
+            raw_posting_id="raw_current",
+            extraction_id="extract_ai_platform_2",
+            evaluation_result=COMPREHENSIVE_RESULT,
+        )
+    )
+    status_repository = MagicMock(spec=JobStatusRepository)
+    status_repository.get_temporal_context = AsyncMock(return_value=None)
+    comprehensive_repository = MagicMock(spec=JobComprehensiveQualityRepository)
+    comprehensive_repository.list_relation_details_for_posting = AsyncMock(
+        return_value=(
+            (
+                ContentRelationDetailRecord(
+                    relation=SimpleNamespace(
+                        left_raw_posting_id="raw_source",
+                        right_raw_posting_id="raw_current",
+                        candidate_source_raw_posting_id="raw_source",
+                        relation_type="CONTENT_DERIVED_FROM_CANDIDATE",
+                        review_status="auto_supported",
+                        exact_hash_match=False,
+                        copied_span_ratio=Decimal("0.8200"),
+                        ngram_jaccard=Decimal("0.7800"),
+                        semantic_similarity=Decimal("0.9100"),
+                        template_overlap_ratio=Decimal("0.1200"),
+                        chronology_confidence=Decimal("1.0000"),
+                        directional_derivation_risk_score=Decimal("82.50"),
+                        left_evidence_segment_ids=["seg_source"],
+                        right_evidence_segment_ids=["seg_current"],
+                    ),
+                    current=ContentRelationPostingRecord(
+                        raw_posting_id="raw_current",
+                        source_id="source_company",
+                        title="AI 平台工程师",
+                        company="示例科技",
+                        source_name="企业官网",
+                        source_type="company_site",
+                        source_url="https://example.com/current",
+                        published_at=NOW,
+                        collected_at=NOW,
+                        cleaning_result={
+                            "segments": [
+                                {
+                                    "segment_id": "seg_current",
+                                    "source_text": "负责 AI 平台建设与交付。",
+                                }
+                            ]
+                        },
+                    ),
+                    counterpart=ContentRelationPostingRecord(
+                        raw_posting_id="raw_source",
+                        source_id="source_board",
+                        title="AI 平台开发工程师",
+                        company="示例科技",
+                        source_name="招聘平台",
+                        source_type="job_board",
+                        source_url="https://jobs.example.com/source",
+                        published_at=NOW,
+                        collected_at=NOW,
+                        cleaning_result={
+                            "segments": [
+                                {
+                                    "segment_id": "seg_source",
+                                    "source_text": "负责 AI 平台建设及交付。",
+                                }
+                            ]
+                        },
+                    ),
+                ),
+            ),
+            1,
+        )
+    )
+
+    result = asyncio.run(
+        JobService(
+            repository,
+            MagicMock(),
+            quality_evaluation_repository=quality_repository,
+            status_repository=status_repository,
+            comprehensive_quality_repository=comprehensive_repository,
+        ).get_quality_reasons(
+            "job_ai_platform",
+            dimension="content_independence",
+            include_evidence=True,
+        )
+    )
+
+    assert result.detail is not None
+    assert result.detail.relation_total == 1
+    assert result.detail.relation_has_more is False
+    assert len(result.detail.relations) == 1
+    relation = result.detail.relations[0]
+    assert relation.direction == "current_is_derived"
+    assert relation.current.source_name == "企业官网"
+    assert relation.counterpart.source_name == "招聘平台"
+    assert relation.current_evidence == [
+        JobQualityReasonEvidenceResult(text="负责 AI 平台建设与交付。")
+    ]
+    assert relation.counterpart_evidence == [
+        JobQualityReasonEvidenceResult(text="负责 AI 平台建设及交付。")
+    ]
+    assert "raw_current" not in relation.explanation
+    comprehensive_repository.list_relation_details_for_posting.assert_awaited_once_with(
+        "raw_current",
+        offset=0,
+        limit=10,
     )
 
 

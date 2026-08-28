@@ -26,6 +26,7 @@ from .job_quality import (
     JobQualityEvaluationResult,
     JobQualityEvaluator,
     JobQualityLLMAssessment,
+    rebuild_job_quality_evaluation_from_assessment,
 )
 from .job_comprehensive_quality import (
     JobComprehensiveEvaluationResult,
@@ -55,6 +56,7 @@ __all__ = [
     "JobQualityEvaluationResult",
     "JobQualityEvaluator",
     "JobQualityLLMAssessment",
+    "rebuild_job_quality_evaluation_from_assessment",
     "JobComprehensiveEvaluationResult",
     "JobQualityScoreSummary",
     "summarize_job_quality",

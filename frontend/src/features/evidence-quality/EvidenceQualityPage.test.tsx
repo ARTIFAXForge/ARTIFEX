@@ -397,6 +397,9 @@ describe('EvidenceQualityPage', () => {
           evidence_available: true,
           evidence: [{ text: '负责平台建设' }],
         }],
+        relations: [],
+        relation_total: 0,
+        relation_has_more: false,
         offset: 0,
         limit: 10,
         has_more: false,
@@ -432,6 +435,105 @@ describe('EvidenceQualityPage', () => {
     await user.click(contentQualityButton)
     await user.click(screen.getByRole('button', { name: /内容质量/ }))
     expect(mockedGetJobQualityReasons).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows cross-source reuse evidence without treating same-source duplicates as plagiarism', async () => {
+    const user = userEvent.setup()
+    const summary: JobQualityReasons = {
+      available: true,
+      evaluation_id: 'jdeval_cross_source_001',
+      job_version_id: evidenceQualityReportFixture.job_version_id,
+      rubric_version: 'jd_comprehensive_rubric_v3.0',
+      score_as_of: '2026-08-11T08:00:00Z',
+      score_status: 'scored',
+      dimensions: [{
+        key: 'content_independence',
+        label: '内容独立性',
+        score: 17.5,
+        weight: 15,
+        summary: '检测到有方向证据支持的非模板内容复用关系。',
+        finding_count: 1,
+        highest_severity: 'major',
+      }],
+      selected_dimension: null,
+      detail: null,
+    }
+    const detail: JobQualityReasons = {
+      ...summary,
+      selected_dimension: 'content_independence',
+      detail: {
+        key: 'content_independence',
+        label: '内容独立性',
+        score: 17.5,
+        weight: 15,
+        summary: '检测到有方向证据支持的非模板内容复用关系。',
+        subscores: [{
+          key: 'e_content_independence',
+          label: '跨源内容独立性',
+          score: 17.5,
+          weight: 100,
+        }],
+        findings: [],
+        relations: [{
+          relation_type: 'CONTENT_DERIVED_FROM_CANDIDATE',
+          status: 'auto_supported',
+          direction: 'current_is_derived',
+          explanation: '跨数据源比较显示当前 JD 发布时间更晚，且核心内容存在高比例复用，规则支持内容复用方向。',
+          current: {
+            title: 'AI 平台工程师',
+            company: '示例科技',
+            source_name: '企业官网',
+            source_type: 'company_site',
+            source_url: 'https://example.com/jobs/current',
+            published_at: '2026-08-10T08:00:00Z',
+            collected_at: '2026-08-10T09:00:00Z',
+          },
+          counterpart: {
+            title: 'AI 平台开发工程师',
+            company: '示例科技',
+            source_name: '招聘平台',
+            source_type: 'job_board',
+            source_url: 'https://jobs.example.com/source',
+            published_at: '2026-08-01T08:00:00Z',
+            collected_at: '2026-08-01T09:00:00Z',
+          },
+          exact_content_match: false,
+          copied_span_ratio: 0.82,
+          ngram_jaccard: 0.78,
+          semantic_similarity: 0.91,
+          template_overlap_ratio: 0.12,
+          chronology_confidence: 1,
+          directional_derivation_risk_score: 82.5,
+          current_evidence: [{ text: '负责 AI 平台建设与交付。' }],
+          counterpart_evidence: [{ text: '负责 AI 平台建设及交付。' }],
+        }],
+        relation_total: 1,
+        relation_has_more: false,
+        offset: 0,
+        limit: 10,
+        has_more: false,
+      },
+    }
+    mockedGetJobQualityReasons
+      .mockResolvedValueOnce(summary)
+      .mockResolvedValueOnce(detail)
+
+    render(
+      <EvidenceQualityPage
+        jobId={evidenceQualityReportFixture.job_id}
+        onBack={() => undefined}
+      />,
+    )
+
+    await user.click(await screen.findByRole('button', { name: /内容独立性/ }))
+
+    const relationRegion = await screen.findByRole('region', { name: '跨源内容复用证据' })
+    expect(within(relationRegion).getByText('企业官网')).toBeVisible()
+    expect(within(relationRegion).getByText('招聘平台')).toBeVisible()
+    expect(within(relationRegion).getByText('负责 AI 平台建设与交付。')).toBeVisible()
+    expect(within(relationRegion).getByText('负责 AI 平台建设及交付。')).toBeVisible()
+    expect(within(relationRegion).getByText(/同一数据源内的重复、重发和版本记录只做去重治理/)).toBeVisible()
+    expect(within(relationRegion).queryByText(/raw_/)).toBeNull()
   })
 
   it('keeps no-source, no-claim and unassessed states explicit', async () => {

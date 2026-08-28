@@ -33,9 +33,10 @@ from artifex.evaluation.similarity import jaccard_similarity
 SCHEMA_VERSION = "2.0.0"
 RUBRIC_VERSION = "jd_comprehensive_rubric_v3.0"
 LEGACY_SCORE_POLICY_VERSION = "jd-overall-policy-v2"
-SCORE_POLICY_VERSION = "jd-overall-policy-v3"
+PREVIOUS_SCORE_POLICY_VERSION = "jd-overall-policy-v3"
+SCORE_POLICY_VERSION = "jd-overall-policy-v4"
 TEMPORAL_POLICY_VERSION = "temporal-policy-v2"
-PROVENANCE_DETECTOR_VERSION = "jd-provenance-detector-v3"
+PROVENANCE_DETECTOR_VERSION = "jd-provenance-detector-v4"
 PROJECTION_VERSION = "jd-content-projection-v1"
 
 Score = Annotated[float, Field(ge=0, le=100)]
@@ -770,6 +771,7 @@ class ContentProjection:
 @dataclass(frozen=True, slots=True)
 class ContentCorpusRecord:
     raw_posting_id: str
+    source_id: str
     title: str
     company: str | None
     location: str | None
@@ -918,6 +920,7 @@ def build_quality_corpus_snapshot(
     verified_manifest = [
         {
             "raw_posting_id": record.raw_posting_id,
+            "source_id": record.source_id,
             "cleaned_content_hash": record.cleaned_content_hash,
             "projection_hash": projections[record.raw_posting_id].projection_hash,
         }
@@ -1004,8 +1007,12 @@ def assess_content_independence(
     comparable_ids = sorted(
         record_id
         for record_id in set(records_by_id) - {target.raw_posting_id}
-        if projections[record_id].projection_text
+        if (
+            projections[record_id].projection_text
+            and records_by_id[record_id].source_id != target.source_id
+        )
     )
+    limitations.append("同一数据源内的重复、重发和版本记录不参与跨源内容复用风险判定")
     if not target_projection.projection_text or (
         not comparable_ids and effective_record_count <= 1
     ):
@@ -1318,8 +1325,8 @@ def _score_deduplication_process(
         score += 20.0
     if assessment.relation is not None:
         # A5 measures whether the bounded detection process ran and produced an
-        # explicit machine outcome.  It must not reward or punish whether the
-        # plagiarism-only classifier could prove a source direction.
+        # explicit machine outcome. It must not reward or punish whether the
+        # cross-source reuse detector could prove a source direction.
         score += 60.0
     return score
 
@@ -1349,7 +1356,10 @@ def _required_overall_values_present(
             "temporal",
             "content_independence",
         )
-    elif score_policy_version == SCORE_POLICY_VERSION:
+    elif score_policy_version in {
+        PREVIOUS_SCORE_POLICY_VERSION,
+        SCORE_POLICY_VERSION,
+    }:
         required = (
             "data_record",
             "content_quality",
@@ -1397,8 +1407,8 @@ def _overall_score_from_values(
     if score_policy_version == LEGACY_SCORE_POLICY_VERSION:
         weighted += 0.15 * float(values["content_independence"])
         return round(weighted, 1)
-    # Policy v3 keeps the relative A/B/C/D weights from v2 but treats the E
-    # plagiarism signal as a standalone diagnostic instead of a global score.
+    # Policies v3-v4 keep the relative A/B/C/D weights from v2 but treat the E
+    # content-reuse signal as a standalone diagnostic instead of a global score.
     return round(weighted / 0.85, 1)
 
 
@@ -1936,6 +1946,7 @@ __all__ = [
     "JobComprehensiveEvaluationResult",
     "JobQualityScoreSummary",
     "PROJECTION_VERSION",
+    "PREVIOUS_SCORE_POLICY_VERSION",
     "PROVENANCE_DETECTOR_VERSION",
     "QualityCorpusSnapshot",
     "RUBRIC_VERSION",

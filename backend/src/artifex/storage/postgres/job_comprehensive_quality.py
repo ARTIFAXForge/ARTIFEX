@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from artifex.evaluation.job_comprehensive_quality import (
     PROVENANCE_DETECTOR_VERSION,
@@ -19,6 +20,7 @@ from artifex.evaluation.job_comprehensive_quality import (
     QualityCorpusSnapshot,
 )
 from artifex.models.import_task import CleanedJobPosting
+from artifex.models.data_source import DataSource
 from artifex.models.job_comprehensive_quality import (
     JobContentCorpusMember,
     JobContentCorpusSnapshot,
@@ -62,6 +64,27 @@ class LexicalCandidateRecall:
     index: LexicalIndexSnapshot
 
 
+@dataclass(frozen=True, slots=True)
+class ContentRelationPostingRecord:
+    raw_posting_id: str
+    source_id: str
+    title: str
+    company: str | None
+    source_name: str
+    source_type: str
+    source_url: str | None
+    published_at: datetime | None
+    collected_at: datetime
+    cleaning_result: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ContentRelationDetailRecord:
+    relation: JobContentRelation
+    current: ContentRelationPostingRecord
+    counterpart: ContentRelationPostingRecord
+
+
 class JobComprehensiveQualityRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -77,6 +100,7 @@ class JobComprehensiveQualityRepository:
         statement = (
             select(
                 RawJobPosting.raw_posting_id,
+                RawJobPosting.source_id,
                 RawJobPosting.title,
                 RawJobPosting.company,
                 RawJobPosting.location,
@@ -100,6 +124,7 @@ class JobComprehensiveQualityRepository:
         return tuple(
             ContentCorpusRecord(
                 raw_posting_id=row.raw_posting_id,
+                source_id=row.source_id,
                 title=row.title,
                 company=row.company,
                 location=row.location,
@@ -263,6 +288,7 @@ class JobComprehensiveQualityRepository:
             JobContentLexicalProjection.indexed_at <= created_before,
             JobContentLexicalProjection.raw_posting_id
             != target.raw_posting_id,
+            RawJobPosting.source_id != target.source_id,
         )
         trigram_distance = JobContentLexicalProjection.projection_text.op("<->")(
             projection.projection_text
@@ -270,6 +296,7 @@ class JobComprehensiveQualityRepository:
         candidate_statement = (
             select(
                 RawJobPosting.raw_posting_id,
+                RawJobPosting.source_id,
                 RawJobPosting.title,
                 RawJobPosting.company,
                 RawJobPosting.location,
@@ -313,6 +340,7 @@ class JobComprehensiveQualityRepository:
         candidates = tuple(
             ContentCorpusRecord(
                 raw_posting_id=row.raw_posting_id,
+                source_id=row.source_id,
                 title=row.title,
                 company=row.company,
                 location=row.location,
@@ -547,29 +575,146 @@ class JobComprehensiveQualityRepository:
         self,
         raw_posting_id: str,
         *,
-        page: int,
-        page_size: int,
+        offset: int,
+        limit: int,
     ) -> tuple[tuple[JobContentRelation, ...], int]:
+        left_posting = aliased(RawJobPosting)
+        right_posting = aliased(RawJobPosting)
         filters = [
             or_(
                 JobContentRelation.left_raw_posting_id == raw_posting_id,
                 JobContentRelation.right_raw_posting_id == raw_posting_id,
-            )
+            ),
+            left_posting.source_id != right_posting.source_id,
         ]
+        joins = (
+            (
+                left_posting,
+                and_(
+                    left_posting.workspace_id == JobContentRelation.workspace_id,
+                    left_posting.raw_posting_id
+                    == JobContentRelation.left_raw_posting_id,
+                ),
+            ),
+            (
+                right_posting,
+                and_(
+                    right_posting.workspace_id == JobContentRelation.workspace_id,
+                    right_posting.raw_posting_id
+                    == JobContentRelation.right_raw_posting_id,
+                ),
+            ),
+        )
+        count_statement = select(func.count()).select_from(JobContentRelation)
+        relation_statement = select(JobContentRelation)
+        for target, condition in joins:
+            count_statement = count_statement.join(target, condition)
+            relation_statement = relation_statement.join(target, condition)
         total = await self._session.scalar(
-            select(func.count()).select_from(JobContentRelation).where(*filters)
+            count_statement.where(*filters)
         )
         rows = await self._session.scalars(
-            select(JobContentRelation)
+            relation_statement
             .where(*filters)
             .order_by(
                 JobContentRelation.assessed_at.desc(),
                 JobContentRelation.relation_id.desc(),
             )
-            .offset((page - 1) * page_size)
-            .limit(page_size)
+            .offset(offset)
+            .limit(limit)
         )
         return tuple(rows.all()), int(total or 0)
+
+    async def list_relation_details_for_posting(
+        self,
+        raw_posting_id: str,
+        *,
+        offset: int,
+        limit: int,
+    ) -> tuple[tuple[ContentRelationDetailRecord, ...], int]:
+        relations, total = await self.list_relations_for_posting(
+            raw_posting_id,
+            offset=offset,
+            limit=limit,
+        )
+        posting_ids = {
+            posting_id
+            for relation in relations
+            for posting_id in (
+                relation.left_raw_posting_id,
+                relation.right_raw_posting_id,
+            )
+        }
+        if not posting_ids:
+            return (), total
+
+        rows = (
+            await self._session.execute(
+                select(
+                    RawJobPosting.raw_posting_id,
+                    RawJobPosting.source_id,
+                    RawJobPosting.title,
+                    RawJobPosting.company,
+                    DataSource.name.label("source_name"),
+                    DataSource.source_type,
+                    RawJobPosting.source_url,
+                    RawJobPosting.published_at,
+                    RawJobPosting.collected_at,
+                    CleanedJobPosting.cleaning_result,
+                )
+                .join(
+                    DataSource,
+                    and_(
+                        DataSource.workspace_id == RawJobPosting.workspace_id,
+                        DataSource.source_id == RawJobPosting.source_id,
+                    ),
+                )
+                .join(
+                    CleanedJobPosting,
+                    and_(
+                        CleanedJobPosting.workspace_id
+                        == RawJobPosting.workspace_id,
+                        CleanedJobPosting.raw_posting_id
+                        == RawJobPosting.raw_posting_id,
+                    ),
+                )
+                .where(RawJobPosting.raw_posting_id.in_(posting_ids))
+            )
+        ).all()
+        postings = {
+            row.raw_posting_id: ContentRelationPostingRecord(
+                raw_posting_id=row.raw_posting_id,
+                source_id=row.source_id,
+                title=row.title,
+                company=row.company,
+                source_name=row.source_name,
+                source_type=row.source_type,
+                source_url=row.source_url,
+                published_at=row.published_at,
+                collected_at=row.collected_at,
+                cleaning_result=row.cleaning_result,
+            )
+            for row in rows
+        }
+        details: list[ContentRelationDetailRecord] = []
+        for relation in relations:
+            current = postings.get(raw_posting_id)
+            counterpart_id = (
+                relation.right_raw_posting_id
+                if relation.left_raw_posting_id == raw_posting_id
+                else relation.left_raw_posting_id
+            )
+            counterpart = postings.get(counterpart_id)
+            if current is None or counterpart is None:
+                continue
+            details.append(
+                ContentRelationDetailRecord(
+                    relation=relation,
+                    current=current,
+                    counterpart=counterpart,
+                )
+            )
+        return tuple(details), total
 
 
 def _lexical_index_snapshot(
@@ -584,6 +729,8 @@ def _lexical_index_snapshot(
 
 
 __all__ = [
+    "ContentRelationDetailRecord",
+    "ContentRelationPostingRecord",
     "EmbeddingProjectionResult",
     "JobComprehensiveQualityRepository",
     "LexicalCandidateRecall",

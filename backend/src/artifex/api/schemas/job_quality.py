@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from artifex.models.data_source import SourceType
+
 from artifex.api.schemas.data_source import ApiMeta
 
 
@@ -16,6 +18,16 @@ JobQualityDimensionKey = Literal[
 JobQualityFindingSeverity = Literal["info", "minor", "major", "critical"]
 JobQualityFindingSource = Literal["rule", "llm", "status_classifier", "human"]
 JobQualityScoreStatus = Literal["scored", "partial", "not_assessed", "expired"]
+JobQualityContentRelationType = Literal[
+    "UNIQUE_WITHIN_CORPUS",
+    "EXACT_CONTENT_DUPLICATE",
+    "SAME_POSTING_REPOST",
+    "REVISION_OF",
+    "TEMPLATE_SIMILAR_TO",
+    "CONTENT_DERIVED_FROM_CANDIDATE",
+    "UNRELATED",
+    "INCONCLUSIVE",
+]
 
 
 class JobQualityReasonEvidence(BaseModel):
@@ -46,6 +58,40 @@ class JobQualityReasonSubscore(BaseModel):
     weight: float = Field(ge=0, le=100)
 
 
+class JobQualityContentRelationPosting(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1)
+    company: str | None
+    source_name: str = Field(min_length=1)
+    source_type: SourceType
+    source_url: str | None
+    published_at: datetime | None
+    collected_at: datetime
+
+
+class JobQualityContentRelation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    relation_type: JobQualityContentRelationType
+    status: Literal["candidate", "auto_supported"]
+    direction: Literal["current_is_source", "current_is_derived", "undirected"]
+    explanation: str = Field(min_length=1)
+    current: JobQualityContentRelationPosting
+    counterpart: JobQualityContentRelationPosting
+    exact_content_match: bool
+    copied_span_ratio: float = Field(ge=0, le=1)
+    ngram_jaccard: float = Field(ge=0, le=1)
+    semantic_similarity: float | None = Field(ge=0, le=1)
+    template_overlap_ratio: float = Field(ge=0, le=1)
+    chronology_confidence: float = Field(ge=0, le=1)
+    directional_derivation_risk_score: float | None = Field(ge=0, le=100)
+    current_evidence: list[JobQualityReasonEvidence] = Field(default_factory=list)
+    counterpart_evidence: list[JobQualityReasonEvidence] = Field(
+        default_factory=list
+    )
+
+
 class JobQualityReasonDimensionSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,6 +114,9 @@ class JobQualityReasonDimensionDetail(BaseModel):
     summary: str = Field(min_length=1)
     subscores: list[JobQualityReasonSubscore]
     findings: list[JobQualityReasonFinding]
+    relations: list[JobQualityContentRelation] = Field(default_factory=list)
+    relation_total: int = Field(ge=0)
+    relation_has_more: bool
     offset: int = Field(ge=0)
     limit: int = Field(ge=1, le=20)
     has_more: bool
@@ -98,6 +147,9 @@ __all__ = [
     "JobQualityDimensionKey",
     "JobQualityFindingSeverity",
     "JobQualityFindingSource",
+    "JobQualityContentRelation",
+    "JobQualityContentRelationPosting",
+    "JobQualityContentRelationType",
     "JobQualityReasonEvidence",
     "JobQualityReasonFinding",
     "JobQualityReasonSubscore",

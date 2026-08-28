@@ -53,7 +53,8 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260828_0079"]
+    assert script.get_heads() == ["20260828_0082"]
+    assert script.get_revision("20260828_0082").down_revision == "20260828_0081"
     assert script.get_revision("20260828_0079").down_revision == "20260828_0078"
     assert script.get_revision("20260828_0078").down_revision == "20260827_0077"
     assert script.get_revision("20260827_0077").down_revision == "20260827_0076"
@@ -388,6 +389,87 @@ def test_jd_content_relations_are_automatic_only() -> None:
         "score_policy_version = 'jd-overall-policy-v3'", maxsplit=1
     )[1]
     assert "content_independence_score" not in current_shape
+
+
+def test_same_source_jd_relations_are_removed_and_rejected() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0080_scope_jd_content_relations_cross_source.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "DELETE FROM job_content_relations" in upgrade
+    assert "left_posting.source_id = right_posting.source_id" in upgrade
+    assert "job_content_relations only supports cross-source pairs" in upgrade
+    assert "CREATE TRIGGER" in upgrade
+    assert "DROP TRIGGER IF EXISTS" in downgrade
+    assert "does not invent" in downgrade
+
+
+def test_cross_source_jd_score_policy_is_versioned() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0081_version_cross_source_jd_score_snapshots.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "jd-overall-policy-v2" in source
+    assert "jd-overall-policy-v3" in source
+    assert "jd-overall-policy-v4" in source
+    assert "include_v4=True" in upgrade
+    assert "score_policy_version = 'jd-overall-policy-v4'" in downgrade
+    assert "拒绝降级" in downgrade
+
+    score_shape = next(
+        str(constraint.sqltext)
+        for constraint in JobQualityEvaluation.__table__.constraints
+        if constraint.name == "ck_job_quality_evaluations_status_scores"
+    )
+    assert "score_policy_version = 'jd-overall-policy-v3'" in score_shape
+    assert "score_policy_version = 'jd-overall-policy-v4'" in score_shape
+    v4_shape = score_shape.split(
+        "score_policy_version = 'jd-overall-policy-v4'", maxsplit=1
+    )[1]
+    assert "content_independence_score" not in v4_shape
+
+
+def test_jd_quality_validity_window_accepts_expired_snapshots() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0082_reconcile_jd_quality_validity_window.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "score_status = 'expired' AND valid_until <= score_as_of" in source
+    assert "score_status <> 'expired' AND valid_until > score_as_of" in source
+    assert "_CURRENT_CHECK" in upgrade
+    assert "expired_count" in downgrade
+    assert "拒绝恢复旧有效期约束" in downgrade
+
+    validity_shape = next(
+        str(constraint.sqltext)
+        for constraint in JobQualityEvaluation.__table__.constraints
+        if constraint.name == "ck_job_quality_evaluations_validity_window"
+    )
+    assert "score_status = 'expired' AND valid_until <= score_as_of" in validity_shape
 
 
 def test_job_quality_migration_persists_scores_provenance_and_raw_output() -> None:

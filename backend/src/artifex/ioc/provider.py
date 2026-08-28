@@ -191,6 +191,9 @@ from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_comprehensive_quality import (
+    JobComprehensiveQualityRepository,
+)
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.matching import MatchingRepository
@@ -933,6 +936,13 @@ class AppProvider(Provider):
         return JobQualityEvaluationRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_comprehensive_quality_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobComprehensiveQualityRepository:
+        return JobComprehensiveQualityRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_job_status_repository(
         self,
         session: AsyncSession,
@@ -1266,6 +1276,7 @@ class AppProvider(Provider):
         session: AsyncSession,
         outbox_repository: OutboxRepository,
         quality_evaluation_repository: JobQualityEvaluationRepository,
+        comprehensive_quality_repository: JobComprehensiveQualityRepository,
         status_repository: JobStatusRepository,
     ) -> JobService:
         return JobService(
@@ -1274,6 +1285,7 @@ class AppProvider(Provider):
             outbox_repository,
             quality_evaluation_repository=quality_evaluation_repository,
             status_repository=status_repository,
+            comprehensive_quality_repository=comprehensive_quality_repository,
         )
 
     @provide(scope=Scope.REQUEST)
