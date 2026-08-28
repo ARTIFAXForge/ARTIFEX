@@ -204,6 +204,16 @@ _JOB_POSTING_IMPORT_ACTION = re.compile(
     r"导入|录入|上传|提交|入库|"
     r"\bimport\b|\bingest\b|\bupload\b|\bsubmit\b"
 )
+# Normal Chinese aliases intentionally override legacy mojibake-only patterns.
+_JOB_POSTING_OBJECT = re.compile(
+    r"\bjd\b|职位描述|招聘信息|招聘职位|job descriptions?|job postings?",
+    re.IGNORECASE,
+)
+_JOB_POSTING_IMPORT_ACTION = re.compile(
+    r"导入|录入|上传|提交|入库|\bimport\b|\bingest\b|\bupload\b|\bsubmit\b",
+    re.IGNORECASE,
+)
+
 _GRAPH_OBJECT = re.compile(
     r"知识图谱|岗位图谱|职位图谱|图谱|"
     r"\bknowledge\s+graphs?\b|\bjob\s+graphs?\b|\bgraphs?\b"

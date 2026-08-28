@@ -261,6 +261,12 @@ def model_request_capabilities(
     endpoint_hostname: str | None = None,
 ) -> ModelRequestCapabilities:
     """Resolve the explicit request contract for a provider/model pair."""
+    # Alibaba Model Studio compatible endpoints currently reject the OpenAI
+    # ``system`` role on the deployed Qwen route.  Keep the instruction and
+    # user prompt in one user message, matching the provider's documented
+    # compatible-mode contract and the runtime's prompted-tool fallback.
+    if backend == "alibaba":
+        return ModelRequestCapabilities(system_prompt_role="user")
     if backend != "openai" or not _is_official_openai_hostname(endpoint_hostname or ""):
         return ModelRequestCapabilities()
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()

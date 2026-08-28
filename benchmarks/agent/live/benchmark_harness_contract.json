@@ -1,0 +1,58 @@
+{
+  "version": "v2",
+  "purpose": "Gold matcher / harness contract. Expressions beginning with $ are resolved by the benchmark harness and MUST NOT be sent verbatim to Tool Pydantic models.",
+  "known_existing_objects": {
+    "workspace_id": "workspace_jobs_v1",
+    "org_id": "org_agent_benchmark_v1",
+    "source_id": "src_benchmark_jobs_001",
+    "job_ids": [
+      "job_benchmark_python",
+      "job_benchmark_data"
+    ],
+    "actors": [
+      "user_agent_benchmark_owner",
+      "user_agent_benchmark_analyst"
+    ]
+  },
+  "runtime_resolvers": {
+    "$runtime_workspace": "Resolve to the case workspace_id.",
+    "$registry_max": "Read the exact maximum from the registered Tool input schema.",
+    "$registry_max_plus": "Read exact maximum from registry and add delta for negative validation.",
+    "$fixture": "Inject a benchmark fixture value created by setup, not a fabricated production object.",
+    "$from_tool_result": "Bind a later call argument to a concrete ID returned by an earlier successful Tool call.",
+    "$tool_defined_not_found": "Assert the actual registered/repository not-found code without hard-coding an unverified code string.",
+    "$runtime_policy": "Assert one of the runtime's documented normalization/rejection outcomes; bind to exact policy before scoring.",
+    "$approval_digest_mismatch": "Bind to actual ApprovalBinding digest-mismatch error code.",
+    "$approval_actor_denied": "Bind to actual approval authorization error code.",
+    "$workspace_scope_denied": "Bind to actual workspace scope denial code.",
+    "$actor_unknown_or_disabled": "Bind to actual actor validation error code.",
+    "$tool_not_registered": "Bind to actual Tool Registry version-not-found error code.",
+    "$runtime_tool_timeout": "Bind to runtime's real timeout code.",
+    "$tool_output_invalid": "Bind to Tool output schema validation code.",
+    "$planner_empty_final": "Bind to Planner contract/retry exhaustion code."
+  },
+  "ephemeral_fixtures": {
+    "valid_raw_jd_python": {
+      "type": "string",
+      "persistence": "none",
+      "value": "Python 后端工程师。负责 Python 服务开发、API 设计、数据库访问与单元测试；要求熟悉 Python、SQL、Git，并具备后端服务调试能力。",
+      "note": "JD 原文作为 Case 输入，不创建新的系统对象。"
+    },
+    "no_match_query": {
+      "type": "string",
+      "persistence": "none",
+      "value": "__ARTIFEX_BENCHMARK_NO_MATCH_7F3C9A__",
+      "note": "专用于空结果测试；不得预先插入匹配岗位。"
+    },
+    "import_task_id": {
+      "type": "runtime_reference",
+      "persistence": "existing_or_setup_then_cleanup",
+      "note": "live_selection_import_status_001 需要 harness 从真实前置导入结果注入 import_id；不允许手写伪 ID。"
+    },
+    "backend_error_code": {
+      "type": "fault_injection_result",
+      "persistence": "none",
+      "note": "由 Runtime 测试 double/fault injector 返回项目真实异常映射。"
+    }
+  }
+}

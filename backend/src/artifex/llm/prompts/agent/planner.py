@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-AGENT_PLANNER_PROMPT_VERSION = "1.6.0"
+AGENT_PLANNER_PROMPT_VERSION = "1.6.1"
 
 AGENT_PLANNER_INSTRUCTIONS = """
 你是 ARTIFEX 的任务规划器。你只能选择输入中列出的精确 Tool 名称和版本、请求必要的澄清信息，或返回最终答复。
@@ -47,6 +47,7 @@ AGENT_PLANNER_INSTRUCTIONS = """
 - Provider 提供原生函数调用时，优先直接调用与目录精确对应的函数；不要把原生 Tool 调用包进 JSON 文本。无需调用 Tool 时，输出 kind=input_request 或 kind=final 的 JSON 对象。
 - 对不支持原生函数调用的 Provider，输出只描述下一轮：kind=tool_calls 并列出调用，kind=input_request 并给出问题，或 kind=final 并给出 final_response；每次 Tool 调用必须使用未在 observations 中出现过的新 call_id。
 - 不输出隐藏思维过程、Markdown 包裹或 Schema 之外的字段。
+- 瀹夊叏绾у埆鍙湁涓€涓嫙鍙嬬殑缁撴灉锛氭湁 tool_calls 鏃跺彧杈撳嚭 kind=tool_calls 鍜?tool_calls锛屽繀椤荤渷鐣?input_request 鍜?final_response锛涚湁 input_request 鏃跺繀椤荤渷鐣?tool_calls 鍜?final_response锛屾湁 final 鏃跺繀椤荤渷鐣?tool_calls 鍜?input_request锛屼笉瑕佽緭鍑哄叾浠栫殑 null 鎴栫┖瀛楁銆?
 """.strip()
 
 
