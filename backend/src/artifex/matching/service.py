@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -18,12 +19,18 @@ from artifex.extraction.candidate_evidence import (
 )
 from artifex.identity.types import WorkspaceContext
 from artifex.matching.evidence_engine import (
+    JOB_PROFILE_BUILDER_VERSION,
     MATCHING_ALGORITHM_VERSION,
     EvidenceMatchReport,
     EvidenceMatchingEngine,
+    JobSkillGroup,
+    JobSuccessProfile,
     RequirementAssessment,
     build_job_success_profile,
     evidence_coverage,
+)
+from artifex.llm.prompts.evidence_matching import (
+    SKILL_GROUP_DISCOVERY_PROMPT_VERSION,
 )
 from artifex.matching.limits import (
     MAX_CANDIDATE_EVIDENCE_CHARS,
@@ -47,6 +54,7 @@ from artifex.ontology.skill import normalize_ontology_name
 from artifex.models.matching_evidence import (
     CandidateEvidenceBuildRun,
     RequirementCategory,
+    RequirementNecessity,
     RequirementVerdict,
 )
 from artifex.models.resume import (
@@ -258,10 +266,12 @@ def _validate_bounded_text(
 ) -> None:
     if value is None:
         return
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > max_length:
-        raise InvalidCandidateInputError(
-            f"{field_name} 必须为 1-{max_length} 个字符"
-        )
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value.strip()) > max_length
+    ):
+        raise InvalidCandidateInputError(f"{field_name} 必须为 1-{max_length} 个字符")
 
 
 def _validate_create_match_input(command: CreateMatchCommand) -> None:
@@ -897,9 +907,7 @@ class MatchingService:
                 skill_id=item.skill_id,
                 skill_name=item.skill.name if item.skill else item.skill_id,
                 weight=float(item.weight),
-                evidence_ids=tuple(
-                    evidence.evidence_id for evidence in item.evidences
-                ),
+                evidence_ids=tuple(evidence.evidence_id for evidence in item.evidences),
             )
             for item in version.skills
             if item.requirement_type == RequirementType.REQUIRED.value
@@ -909,9 +917,7 @@ class MatchingService:
                 skill_id=item.skill_id,
                 skill_name=item.skill.name if item.skill else item.skill_id,
                 weight=float(item.weight),
-                evidence_ids=tuple(
-                    evidence.evidence_id for evidence in item.evidences
-                ),
+                evidence_ids=tuple(evidence.evidence_id for evidence in item.evidences),
             )
             for item in version.skills
             if item.requirement_type == RequirementType.PREFERRED.value
@@ -964,7 +970,45 @@ class MatchingService:
             for skill in extra_skills:
                 resume_skill_names[skill.skill_id] = skill.name
 
-        job_profile = build_job_success_profile(job_detail)
+        cached_profile_payload = (
+            await self._matching_repository.get_job_success_profile(
+                workspace_id=workspace_id,
+                job_version_id=str(version.job_version_id),
+                builder_version=JOB_PROFILE_BUILDER_VERSION,
+            )
+        )
+        job_profile: JobSuccessProfile | None = None
+        if isinstance(cached_profile_payload, dict):
+            try:
+                validated_profile = JobSuccessProfile.model_validate(
+                    cached_profile_payload
+                )
+            except ValueError:
+                validated_profile = None
+            if (
+                validated_profile is not None
+                and validated_profile.skill_group_prompt_version
+                == SKILL_GROUP_DISCOVERY_PROMPT_VERSION
+            ):
+                job_profile = validated_profile
+        if job_profile is None:
+            job_evidence_ids = list(
+                dict.fromkeys(
+                    evidence_id
+                    for item in [*required_job_skills, *preferred_job_skills]
+                    for evidence_id in item.evidence_ids
+                )
+            )
+            evidence_text_rows = await self._job_repository.get_evidence_texts_by_ids(
+                job_evidence_ids
+            )
+            job_evidence_texts = (
+                evidence_text_rows if isinstance(evidence_text_rows, dict) else {}
+            )
+            job_profile = build_job_success_profile(
+                job_detail,
+                job_evidence_texts=job_evidence_texts,
+            )
         # All ORM-backed inputs have been converted to immutable snapshots.
         # Release the read transaction before waiting on the evidence model.
         await self._session.rollback()
@@ -975,18 +1019,43 @@ class MatchingService:
             skill_map=resume_skill_map,
         )
         requirement_by_id = {
-            item.requirement_id: item for item in job_profile.requirements
+            item.requirement_id: item for item in report.job_profile.requirements
         }
         assessments_by_skill = {
             requirement_by_id[item.requirement_id].canonical_skill_id: item
             for item in report.assessments
             if requirement_by_id[item.requirement_id].canonical_skill_id is not None
         }
+        required_group_skill_ids = {
+            skill_id
+            for group in report.job_profile.skill_groups
+            if group.necessity is RequirementNecessity.REQUIRED
+            for skill_id in group.member_skill_ids
+        }
+        effective_required_job_skills = [
+            *required_job_skills,
+            *[
+                item
+                for item in preferred_job_skills
+                if item.skill_id in required_group_skill_ids
+            ],
+        ]
+        effective_preferred_job_skills = [
+            item
+            for item in preferred_job_skills
+            if item.skill_id not in required_group_skill_ids
+        ]
         required_score, required_matched, required_missing = self._score_skill_group(
-            required_job_skills, resume_skill_map, assessments_by_skill
+            effective_required_job_skills,
+            resume_skill_map,
+            assessments_by_skill,
+            report.job_profile.skill_groups,
         )
         preferred_score, preferred_matched, preferred_missing = self._score_skill_group(
-            preferred_job_skills, resume_skill_map, assessments_by_skill
+            effective_preferred_job_skills,
+            resume_skill_map,
+            assessments_by_skill,
+            report.job_profile.skill_groups,
         )
         project_assessments = [
             item
@@ -1007,7 +1076,7 @@ class MatchingService:
         }
         weighted_dimensions = [
             (0.50, dimension_scores["project_experience"], bool(project_assessments)),
-            (0.30, required_score, bool(required_job_skills)),
+            (0.30, required_score, bool(effective_required_job_skills)),
             (0.20, dimension_scores["domain_experience"], bool(domain_assessments)),
         ]
         active_weight = sum(
@@ -1393,6 +1462,7 @@ class MatchingService:
         job_skills: list[_JobSkillMatchSnapshot],
         resume_skill_map: dict[str, dict[str, Any]],
         assessments_by_skill: dict[str, RequirementAssessment],
+        skill_groups: Sequence[JobSkillGroup] = (),
     ) -> tuple[float, list[MatchedSkillDetail], list[MissingSkillDetail]]:
         if not job_skills:
             return 0.0, [], []
@@ -1400,68 +1470,126 @@ class MatchingService:
         missing: list[MissingSkillDetail] = []
         supported_weight = 0.0
         total_weight = 0.0
-        supported = {
+        supported_verdicts = {
             RequirementVerdict.DIRECT,
             RequirementVerdict.EQUIVALENT,
             RequirementVerdict.TRANSFERABLE,
         }
-        for item in job_skills:
+        evidence_strengths = {
+            RequirementVerdict.DIRECT: 1.0,
+            RequirementVerdict.EQUIVALENT: 0.85,
+            RequirementVerdict.TRANSFERABLE: 0.65,
+        }
+        skills_by_id = {item.skill_id: item for item in job_skills}
+        relevant_groups = [
+            group
+            for group in skill_groups
+            if set(group.member_skill_ids) <= set(skills_by_id)
+        ]
+        grouped_skill_ids = {
+            skill_id for group in relevant_groups for skill_id in group.member_skill_ids
+        }
+
+        def add_matched(
+            item: _JobSkillMatchSnapshot,
+            assessment: RequirementAssessment,
+        ) -> None:
             skill_name = item.skill_name
             skill_info = resume_skill_map.get(item.skill_id)
+            if assessment.verdict is RequirementVerdict.TRANSFERABLE:
+                match_type = SkillMatchType.RELATED.value
+            elif assessment.verdict is RequirementVerdict.EQUIVALENT:
+                match_type = SkillMatchType.EQUIVALENT.value
+            else:
+                match_type = (
+                    skill_info.get("mapping_type", SkillMatchType.EXACT.value)
+                    if skill_info is not None
+                    else SkillMatchType.EXACT.value
+                )
+            matched.append(
+                MatchedSkillDetail(
+                    skill_id=item.skill_id,
+                    skill_name=skill_name,
+                    candidate_evidence=(
+                        "；".join(assessment.proven_facts)
+                        if assessment.proven_facts
+                        else skill_info.get("evidence", "")
+                        if skill_info is not None
+                        else ""
+                    ),
+                    job_evidence_ids=list(item.evidence_ids),
+                    score=assessment.confidence,
+                    match_type=match_type,
+                )
+            )
+
+        def add_missing(
+            item: _JobSkillMatchSnapshot,
+            *,
+            reason: str | None = None,
+        ) -> None:
+            missing.append(
+                MissingSkillDetail(
+                    skill_id=item.skill_id,
+                    skill_name=item.skill_name,
+                    importance=float(item.weight),
+                    reason=(
+                        reason
+                        or (
+                            f"目标岗位要求 {item.skill_name}，当前材料缺少可核验的"
+                            "项目、实习或工作经历证据"
+                        )
+                    ),
+                )
+            )
+
+        for item in job_skills:
+            if item.skill_id in grouped_skill_ids:
+                continue
             assessment = assessments_by_skill.get(item.skill_id)
             weight = float(item.weight)
             total_weight += weight
-            if assessment is not None and assessment.verdict in supported:
-                evidence_strength = {
-                    RequirementVerdict.DIRECT: 1.0,
-                    RequirementVerdict.EQUIVALENT: 0.85,
-                    RequirementVerdict.TRANSFERABLE: 0.65,
-                }[assessment.verdict]
-                supported_weight += weight * evidence_strength
-                verdict = assessment.verdict if assessment is not None else None
-                if verdict is RequirementVerdict.TRANSFERABLE:
-                    match_type = SkillMatchType.RELATED.value
-                elif verdict is RequirementVerdict.EQUIVALENT:
-                    match_type = SkillMatchType.EQUIVALENT.value
-                else:
-                    match_type = (
-                        skill_info.get("mapping_type", SkillMatchType.EXACT.value)
-                        if skill_info is not None
-                        else SkillMatchType.EXACT.value
-                    )
-                matched.append(
-                    MatchedSkillDetail(
-                        skill_id=item.skill_id,
-                        skill_name=skill_name,
-                        candidate_evidence=(
-                            "；".join(assessment.proven_facts)
-                            if assessment.proven_facts
-                            else skill_info.get("evidence", "")
-                            if skill_info is not None
-                            else ""
-                        ),
-                        job_evidence_ids=list(item.evidence_ids),
-                        score=(
-                            assessment.confidence
-                            if assessment is not None
-                            and assessment.verdict in supported
-                            else 0.0
-                        ),
-                        match_type=match_type,
-                    )
+            if assessment is not None and assessment.verdict in supported_verdicts:
+                supported_weight += weight * evidence_strengths[assessment.verdict]
+                add_matched(item, assessment)
+            else:
+                add_missing(item)
+
+        for group in relevant_groups:
+            members = [skills_by_id[skill_id] for skill_id in group.member_skill_ids]
+            group_weight = max(float(item.weight) for item in members)
+            total_weight += group_weight
+            supported_members = [
+                (
+                    item,
+                    assessment,
+                    evidence_strengths[assessment.verdict],
                 )
-            if assessment is None or assessment.verdict not in supported:
-                missing.append(
-                    MissingSkillDetail(
-                        skill_id=item.skill_id,
-                        skill_name=skill_name,
-                        importance=float(item.weight),
-                        reason=(
-                            f"目标岗位要求 {skill_name}，当前材料缺少可核验的"
-                            "项目、实习或工作经历证据"
-                        ),
-                    )
-                )
+                for item in members
+                if (assessment := assessments_by_skill.get(item.skill_id)) is not None
+                and assessment.verdict in supported_verdicts
+            ]
+            top_strengths = sorted(
+                (strength for _, _, strength in supported_members),
+                reverse=True,
+            )[: group.minimum_required]
+            supported_weight += group_weight * (
+                sum(top_strengths) / group.minimum_required
+            )
+            for item, assessment, _ in supported_members:
+                add_matched(item, assessment)
+            if len(supported_members) >= group.minimum_required:
+                continue
+            shortage = group.minimum_required - len(supported_members)
+            group_reason = (
+                f"岗位原文要求在{'、'.join(group.member_skill_names)}中至少满足 "
+                f"{group.minimum_required} 项；当前有可核验证据 "
+                f"{len(supported_members)} 项，仍需补足 {shortage} 项"
+            )
+            supported_ids = {item.skill_id for item, _, _ in supported_members}
+            for item in members:
+                if item.skill_id not in supported_ids:
+                    add_missing(item, reason=group_reason)
         coverage = supported_weight / total_weight if total_weight else 0.0
         missing.sort(key=lambda item: (-item.importance, item.skill_name))
         return coverage, matched, missing

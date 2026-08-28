@@ -122,6 +122,7 @@ class GeneratedRecommendation(_StrictPlanModel):
     warning: str | None = None
     prompt_version: str = CAREER_GROWTH_PROMPT_VERSION
 
+
 _GENERIC_COMPETENCIES = frozenset(
     {
         "团队合作",
@@ -163,6 +164,27 @@ def _job_profile(match: MatchDetailResult) -> dict[str, Any]:
     report = match.evidence_report or {}
     profile = report.get("job_profile")
     return dict(profile) if isinstance(profile, Mapping) else {}
+
+
+def _job_skill_groups(match: MatchDetailResult) -> list[dict[str, Any]]:
+    groups = _job_profile(match).get("skill_groups", [])
+    if not isinstance(groups, list):
+        return []
+    return [dict(item) for item in groups if isinstance(item, Mapping)]
+
+
+def _skill_group_assessments(
+    match: MatchDetailResult,
+) -> dict[str, dict[str, Any]]:
+    report = match.evidence_report or {}
+    values = report.get("skill_group_assessments", [])
+    if not isinstance(values, list):
+        return {}
+    return {
+        str(item["skill_group_id"]): dict(item)
+        for item in values
+        if isinstance(item, Mapping) and isinstance(item.get("skill_group_id"), str)
+    }
 
 
 def _job_requirements(match: MatchDetailResult) -> dict[str, dict[str, Any]]:
@@ -222,15 +244,44 @@ def _priority(importance: float) -> Literal["high", "medium", "low"]:
 
 
 def _technical_gaps(match: MatchDetailResult) -> list[MissingSkillDetail]:
-    return sorted(
-        [
+    gaps = sorted(
+        (
             item
             for item in match.missing_skills
             if item.skill_name not in _GENERIC_COMPETENCIES
-        ],
+        ),
         key=lambda item: item.importance,
         reverse=True,
     )
+    groups = _job_skill_groups(match)
+    group_by_skill_id = {
+        str(skill_id): group
+        for group in groups
+        for skill_id in group.get("member_skill_ids", [])
+        if isinstance(skill_id, str)
+    }
+    assessments = _skill_group_assessments(match)
+    selected: list[MissingSkillDetail] = []
+    handled_groups: set[str] = set()
+    for gap in gaps:
+        group = group_by_skill_id.get(gap.skill_id)
+        if group is None:
+            selected.append(gap)
+            continue
+        group_id = group.get("skill_group_id")
+        if not isinstance(group_id, str) or group_id in handled_groups:
+            continue
+        handled_groups.add(group_id)
+        assessment = assessments.get(group_id, {})
+        minimum_required = int(group.get("minimum_required", 1))
+        matched_count = int(assessment.get("matched_skill_count", 0))
+        shortage = max(minimum_required - matched_count, 0)
+        member_ids = {
+            item for item in group.get("member_skill_ids", []) if isinstance(item, str)
+        }
+        group_gaps = [item for item in gaps if item.skill_id in member_ids]
+        selected.extend(group_gaps[:shortage])
+    return selected
 
 
 def _planning_context(
@@ -257,8 +308,24 @@ def _planning_context(
         for item in relevant
         if isinstance(item.get("requirement_id"), str)
     }
-    for gap in _technical_gaps(match)[:8]:
+    technical_gaps = _technical_gaps(match)
+    skill_groups = _job_skill_groups(match)
+    group_assessments = _skill_group_assessments(match)
+    skill_group_by_skill_id = {
+        str(skill_id): group
+        for group in skill_groups
+        for skill_id in group.get("member_skill_ids", [])
+        if isinstance(skill_id, str)
+    }
+    for gap in technical_gaps[:8]:
         selected_requirements.update(_skill_requirement_ids(match, gap.skill_id))
+        group = skill_group_by_skill_id.get(gap.skill_id)
+        if group is not None:
+            selected_requirements.update(
+                requirement_id
+                for requirement_id in group.get("member_requirement_ids", [])
+                if isinstance(requirement_id, str)
+            )
 
     allowed_skills = {
         item.skill_name for item in [*match.missing_skills, *match.matched_skills]
@@ -297,7 +364,21 @@ def _planning_context(
                     "importance_percent": round(item.importance * 100),
                     "reason": item.reason[:180],
                 }
-                for item in _technical_gaps(match)[:8]
+                for item in technical_gaps[:8]
+            ],
+            "skill_groups": [
+                {
+                    "members": list(group.get("member_skill_names", []))[:10],
+                    "minimum_required": group.get("minimum_required", 1),
+                    "matched_skill_count": group_assessments.get(
+                        str(group.get("skill_group_id")), {}
+                    ).get("matched_skill_count", 0),
+                    "satisfied": group_assessments.get(
+                        str(group.get("skill_group_id")), {}
+                    ).get("satisfied", False),
+                    "source_logic": str(group.get("source_logic", ""))[:180],
+                }
+                for group in skill_groups[:8]
             ],
             "risks": _risk_flags(match),
             "interview_questions": list(

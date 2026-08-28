@@ -1897,6 +1897,33 @@ def test_repository_reference_checks_short_circuit_and_query_active_ids() -> Non
     assert skill_statement._for_update_arg is not None
 
 
+def test_repository_loads_original_job_evidence_text_by_id() -> None:
+    session = MagicMock(spec=AsyncSession)
+    result = MagicMock()
+    result.all.return_value = [
+        ("evidence_original", "原始 JD 文本", "抽取片段"),
+        ("evidence_fallback", "", "回退抽取片段"),
+    ]
+    session.execute = AsyncMock(return_value=result)
+    repository = JobRepository(session)
+
+    assert asyncio.run(repository.get_evidence_texts_by_ids([])) == {}
+    session.execute.assert_not_awaited()
+
+    texts = asyncio.run(
+        repository.get_evidence_texts_by_ids(["evidence_original", "evidence_fallback"])
+    )
+
+    assert texts == {
+        "evidence_original": "原始 JD 文本",
+        "evidence_fallback": "回退抽取片段",
+    }
+    statement = session.execute.await_args.args[0]
+    assert ["evidence_original", "evidence_fallback"] in (
+        statement.compile().params.values()
+    )
+
+
 @pytest.mark.parametrize(("database_value", "expected"), [(DYNAMIC_FIELD, True), (None, False)])
 def test_repository_checks_published_field_under_lock(
     database_value: str | None,
