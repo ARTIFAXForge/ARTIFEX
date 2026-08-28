@@ -8,7 +8,7 @@ attention messages. No worker error text is ever copied into an API view.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
@@ -16,6 +16,11 @@ import math
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from artifex.evaluation.job_comprehensive_quality import (
+    StatusObservationInput,
+    evaluate_temporal_quality,
+    recompose_current_quality_metrics,
+)
 from artifex.models.source_discovery import (
     CandidateStatus,
     CrawlRunStatus,
@@ -49,6 +54,7 @@ class DashboardSourceNotFoundError(LookupError):
 
 
 class DashboardTimeBucket(StrEnum):
+    HOUR = "hour"
     DAY = "day"
     WEEK = "week"
     MONTH = "month"
@@ -208,6 +214,14 @@ class QualityPopulationRow:
     jd_overall_score: float | None
     evaluation_result: dict[str, Any] | None
     evaluation_created_at: datetime | None
+    temporal_context_available: bool = False
+    published_at: datetime | None = None
+    collected_at: datetime | None = None
+    source_type: str | None = None
+    status_observation_id: str | None = None
+    observed_status: str | None = None
+    status_observed_at: datetime | None = None
+    status_confidence: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -885,6 +899,64 @@ QUALITY_DIMENSION_FIELDS = (
 )
 
 
+def _recompose_quality_row(
+    row: QualityPopulationRow,
+    *,
+    as_of: datetime,
+) -> QualityPopulationRow:
+    if row.evaluation_id is None or not row.temporal_context_available:
+        return row
+
+    latest_observation = None
+    if (
+        row.status_observation_id is not None
+        and row.observed_status is not None
+        and row.status_observed_at is not None
+    ):
+        latest_observation = StatusObservationInput(
+            observation_id=row.status_observation_id,
+            observed_status=row.observed_status,
+            observed_at=row.status_observed_at,
+            confidence=row.status_confidence,
+        )
+    temporal = evaluate_temporal_quality(
+        published_at=row.published_at,
+        collected_at=row.collected_at,
+        source_type=row.source_type,
+        latest_observation=latest_observation,
+        score_as_of=as_of,
+    )
+    metrics = recompose_current_quality_metrics(
+        data_record_score=row.data_record_score,
+        content_quality_score=row.content_quality_score,
+        extraction_evidence_score=row.extraction_evidence_score,
+        content_independence_score=row.content_independence_score,
+        temporal=temporal,
+        score_as_of=as_of,
+    )
+    findings = [
+        finding
+        for finding in _findings(row.evaluation_result)
+        if not str(finding.get("dimension") or "").startswith(("D1_", "D2_"))
+    ]
+    findings.extend(
+        {
+            "dimension": finding.dimension,
+            "severity": finding.severity,
+        }
+        for finding in temporal.findings
+    )
+    return replace(
+        row,
+        score_status=metrics.score_status,
+        score_as_of=as_of,
+        valid_until=metrics.valid_until,
+        temporal_score=metrics.temporal_score,
+        jd_overall_score=metrics.jd_overall_score,
+        evaluation_result={"findings": findings},
+    )
+
+
 def effective_quality_status(row: QualityPopulationRow, as_of: datetime) -> str:
     if row.evaluation_id is None or row.score_status is None:
         return "missing_evaluation"
@@ -917,7 +989,8 @@ def build_quality_summary(
         key: _zero_counts(SEVERITIES) for key, _, _ in QUALITY_DIMENSION_FIELDS
     }
 
-    for row in rows:
+    current_rows = [_recompose_quality_row(row, as_of=as_of) for row in rows]
+    for row in current_rows:
         status = effective_quality_status(row, as_of)
         population_counts[status] += 1
         eligible = status in {"scored", "partial"}
@@ -925,23 +998,28 @@ def build_quality_summary(
             overall_values.append(float(row.jd_overall_score))
         if not eligible:
             continue
+        findings = _findings(row.evaluation_result)
         for key, score_field, prefixes in QUALITY_DIMENSION_FIELDS:
             score = getattr(row, score_field)
             if score is not None:
                 dimension_values[key].append(float(score))
-            for finding in _findings(row.evaluation_result):
+            for finding in findings:
                 dimension = str(finding.get("dimension") or "")
                 severity = str(finding.get("severity") or "")
                 if severity in SEVERITIES and dimension.startswith(prefixes):
                     finding_counts[key][severity] += 1
 
     rubric_versions = sorted(
-        {row.rubric_version for row in rows if row.rubric_version is not None}
+        {
+            row.rubric_version
+            for row in current_rows
+            if row.rubric_version is not None
+        }
     )
     policy_versions = sorted(
         {
             row.score_policy_version
-            for row in rows
+            for row in current_rows
             if row.score_policy_version is not None
         }
     )
@@ -950,7 +1028,7 @@ def build_quality_summary(
         or _single_or_mixed(rubric_versions)
         or CURRENT_RUBRIC_VERSION
     )
-    current_count = len(rows)
+    current_count = len(current_rows)
     evaluated = current_count - population_counts["missing_evaluation"]
 
     dimensions = tuple(
@@ -1783,9 +1861,30 @@ def _calendar_buckets(
     local_to: datetime,
     bucket: DynamicsBucket,
 ) -> tuple[_CalendarBucket, ...]:
-    cursor = _floor_local(local_from, bucket)
     from_utc = local_from.astimezone(UTC)
     to_utc = local_to.astimezone(UTC)
+    if bucket is DynamicsBucket.HOUR:
+        cursor_utc = _floor_local(local_from, bucket).astimezone(UTC)
+        items: list[_CalendarBucket] = []
+        while cursor_utc < to_utc:
+            next_cursor_utc = cursor_utc + timedelta(hours=1)
+            start = max(cursor_utc, from_utc)
+            end = min(next_cursor_utc, to_utc)
+            if start < end:
+                items.append(
+                    _CalendarBucket(
+                        key=cursor_utc.astimezone(local_from.tzinfo),
+                        start=start,
+                        end=end,
+                        boundary_end=next_cursor_utc.astimezone(local_from.tzinfo),
+                    )
+                )
+            cursor_utc = next_cursor_utc
+            if len(items) > 366:
+                break
+        return tuple(items)
+
+    cursor = _floor_local(local_from, bucket)
     items: list[_CalendarBucket] = []
     while cursor.astimezone(UTC) < to_utc:
         next_cursor = _advance_local(cursor, bucket)
@@ -1810,6 +1909,8 @@ def _calendar_buckets(
 
 
 def _floor_local(value: datetime, bucket: DynamicsBucket) -> datetime:
+    if bucket is DynamicsBucket.HOUR:
+        return value.replace(minute=0, second=0, microsecond=0)
     day = value.replace(hour=0, minute=0, second=0, microsecond=0)
     if bucket is DynamicsBucket.DAY:
         return day
@@ -1819,6 +1920,8 @@ def _floor_local(value: datetime, bucket: DynamicsBucket) -> datetime:
 
 
 def _advance_local(value: datetime, bucket: DynamicsBucket) -> datetime:
+    if bucket is DynamicsBucket.HOUR:
+        return (value.astimezone(UTC) + timedelta(hours=1)).astimezone(value.tzinfo)
     if bucket is DynamicsBucket.DAY:
         return value + timedelta(days=1)
     if bucket is DynamicsBucket.WEEK:
@@ -1851,9 +1954,18 @@ def _findings(result: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not isinstance(result, dict):
         return []
     findings = result.get("findings")
-    if not isinstance(findings, list):
+    if isinstance(findings, list):
+        return [finding for finding in findings if isinstance(finding, dict)]
+
+    dimensions = result.get("finding_dimensions")
+    severities = result.get("finding_severities")
+    if not isinstance(dimensions, list) or not isinstance(severities, list):
         return []
-    return [finding for finding in findings if isinstance(finding, dict)]
+    return [
+        {"dimension": dimension, "severity": severity}
+        for dimension, severity in zip(dimensions, severities, strict=False)
+        if isinstance(dimension, str) and isinstance(severity, str)
+    ]
 
 
 def _single_or_mixed(values: list[str]) -> str | None:

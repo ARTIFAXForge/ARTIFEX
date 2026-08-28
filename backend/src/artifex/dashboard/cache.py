@@ -319,7 +319,8 @@ _BLOCKS_BY_TABLE: dict[str, frozenset[DashboardCacheBlock]] = {
     ),
     "job_quality_evaluations": frozenset(_QUALITY | _ATTENTION_QUALITY),
     "data_sources": frozenset(
-        {
+        _QUALITY
+        | {
             DashboardCacheBlock.DYNAMICS,
             DashboardCacheBlock.DYNAMICS_SOURCE_SNAPSHOT,
             DashboardCacheBlock.ATTENTION,
@@ -367,9 +368,11 @@ _BLOCKS_BY_TABLE: dict[str, frozenset[DashboardCacheBlock]] = {
         _ROLE_GROWTH
         | _POSTING_TREND
         | _CLEANING
+        | _QUALITY
         | _ATTENTION_QUALITY
         | {DashboardCacheBlock.ATTENTION_EXTRACTIONS}
     ),
+    "job_status_observations": frozenset(_QUALITY),
     "cleaned_job_postings": frozenset(_ROLE_GROWTH | _CLEANING),
     "job_version_sources": frozenset(
         _ROLE_GROWTH

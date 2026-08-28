@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, cast, exists, false, func, literal, or_, select
-from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy.dialects.postgresql import INTERVAL, JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -50,6 +51,7 @@ from artifex.models.import_task import (
     ImportTaskOrigin,
 )
 from artifex.models.job import Job, JobVersion, JobVersionSkill, JobVersionSource
+from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.skill import Skill
@@ -145,6 +147,29 @@ class DashboardRepository:
             latest_discovery_at=row.latest_discovery_at,
         )
 
+    @staticmethod
+    def _dynamics_bucket_start(
+        *,
+        timestamp: Any,
+        from_utc: datetime,
+        bucket: DashboardTimeBucket,
+        timezone_name: str,
+    ) -> Any:
+        if bucket is not DashboardTimeBucket.HOUR:
+            local_timestamp = func.timezone(timezone_name, timestamp)
+            return func.date_trunc(bucket.value, local_timestamp)
+
+        local_origin = from_utc.astimezone(ZoneInfo(timezone_name)).replace(
+            minute=0,
+            second=0,
+            microsecond=0,
+        )
+        return func.date_bin(
+            cast(literal("1 hour"), INTERVAL),
+            timestamp,
+            literal(local_origin),
+        )
+
     def _dynamics_run_query(
         self,
         *,
@@ -155,10 +180,12 @@ class DashboardRepository:
         source_id: str | None,
         include_maintenance: bool,
     ) -> Any:
-        local_timestamp = func.timezone(timezone_name, CrawlRun.created_at)
-        bucket_start = func.date_trunc(bucket.value, local_timestamp).label(
-            "bucket_start"
-        )
+        bucket_start = self._dynamics_bucket_start(
+            timestamp=CrawlRun.created_at,
+            from_utc=from_utc,
+            bucket=bucket,
+            timezone_name=timezone_name,
+        ).label("bucket_start")
         query = (
             select(
                 bucket_start,
@@ -233,10 +260,12 @@ class DashboardRepository:
         timezone_name: str,
         source_id: str | None,
     ) -> Any:
-        local_timestamp = func.timezone(timezone_name, JobCandidate.first_discovered_at)
-        bucket_start = func.date_trunc(bucket.value, local_timestamp).label(
-            "bucket_start"
-        )
+        bucket_start = self._dynamics_bucket_start(
+            timestamp=JobCandidate.first_discovered_at,
+            from_utc=from_utc,
+            bucket=bucket,
+            timezone_name=timezone_name,
+        ).label("bucket_start")
         query = (
             select(
                 bucket_start,
@@ -326,9 +355,11 @@ class DashboardRepository:
         job_status: str | None,
         rubric_version: str | None,
         source_id: str | None,
+        compact_findings: bool = False,
     ) -> Any:
         evaluation_query = select(
             JobQualityEvaluation.evaluation_id,
+            JobQualityEvaluation.raw_posting_id,
             JobQualityEvaluation.job_version_id,
             JobQualityEvaluation.rubric_version,
             JobQualityEvaluation.score_policy_version,
@@ -359,6 +390,41 @@ class DashboardRepository:
                 JobQualityEvaluation.rubric_version == rubric_version
             )
         latest_evaluation = evaluation_query.subquery("latest_dashboard_evaluation")
+        latest_status_observation = (
+            select(
+                JobStatusObservation.observation_id,
+                JobStatusObservation.observed_status,
+                JobStatusObservation.observed_at,
+                JobStatusObservation.confidence,
+            )
+            .where(
+                JobStatusObservation.raw_posting_id
+                == latest_evaluation.c.raw_posting_id,
+                JobStatusObservation.workspace_id == RawJobPosting.workspace_id,
+                JobStatusObservation.observed_at <= func.transaction_timestamp(),
+            )
+            .order_by(
+                JobStatusObservation.observed_at.desc(),
+                JobStatusObservation.created_at.desc(),
+                JobStatusObservation.observation_id.desc(),
+            )
+            .limit(1)
+            .lateral("latest_dashboard_status_observation")
+        )
+        evaluation_result = latest_evaluation.c.evaluation_result
+        if compact_findings:
+            evaluation_result = func.jsonb_build_object(
+                "finding_dimensions",
+                func.jsonb_path_query_array(
+                    latest_evaluation.c.evaluation_result,
+                    cast(literal("$.findings[*].dimension"), JSONPATH),
+                ),
+                "finding_severities",
+                func.jsonb_path_query_array(
+                    latest_evaluation.c.evaluation_result,
+                    cast(literal("$.findings[*].severity"), JSONPATH),
+                ),
+            )
         current_version = aliased(JobVersion)
         conditions: list[Any] = [
             Job.status.in_(CURATED_STATUSES),
@@ -420,8 +486,26 @@ class DashboardRepository:
                 latest_evaluation.c.temporal_score,
                 latest_evaluation.c.content_independence_score,
                 latest_evaluation.c.jd_overall_score,
-                latest_evaluation.c.evaluation_result,
+                evaluation_result.label("evaluation_result"),
                 latest_evaluation.c.evaluation_created_at,
+                latest_evaluation.c.raw_posting_id.label(
+                    "quality_raw_posting_id"
+                ),
+                RawJobPosting.published_at.label("quality_published_at"),
+                RawJobPosting.collected_at.label("quality_collected_at"),
+                DataSource.source_type.label("quality_source_type"),
+                latest_status_observation.c.observation_id.label(
+                    "quality_status_observation_id"
+                ),
+                latest_status_observation.c.observed_status.label(
+                    "quality_observed_status"
+                ),
+                latest_status_observation.c.observed_at.label(
+                    "quality_status_observed_at"
+                ),
+                latest_status_observation.c.confidence.label(
+                    "quality_status_confidence"
+                ),
             )
             .join(current_version, current_version.job_id == Job.job_id)
             .outerjoin(
@@ -432,6 +516,22 @@ class DashboardRepository:
                     latest_evaluation.c.evaluation_rank == 1,
                 ),
             )
+            .outerjoin(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.raw_posting_id
+                    == latest_evaluation.c.raw_posting_id,
+                    RawJobPosting.workspace_id == Job.workspace_id,
+                ),
+            )
+            .outerjoin(
+                DataSource,
+                and_(
+                    DataSource.source_id == RawJobPosting.source_id,
+                    DataSource.workspace_id == Job.workspace_id,
+                ),
+            )
+            .outerjoin(latest_status_observation, literal(True))
             .where(*conditions)
             .order_by(Job.job_id)
         )
@@ -452,6 +552,7 @@ class DashboardRepository:
                 job_status=job_status,
                 rubric_version=rubric_version,
                 source_id=source_id,
+                compact_findings=True,
             )
         )
         return self._quality_population_rows(result.all())
@@ -612,6 +713,22 @@ class DashboardRepository:
                 jd_overall_score=_optional_float(row.jd_overall_score),
                 evaluation_result=row.evaluation_result,
                 evaluation_created_at=row.evaluation_created_at,
+                temporal_context_available=(
+                    row.quality_raw_posting_id is not None
+                ),
+                published_at=row.quality_published_at,
+                collected_at=row.quality_collected_at,
+                source_type=row.quality_source_type,
+                status_observation_id=(
+                    str(row.quality_status_observation_id)
+                    if row.quality_status_observation_id is not None
+                    else None
+                ),
+                observed_status=row.quality_observed_status,
+                status_observed_at=row.quality_status_observed_at,
+                status_confidence=_optional_float(
+                    row.quality_status_confidence
+                ),
             )
             for row in rows
         ]

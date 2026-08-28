@@ -23,6 +23,7 @@ from artifex.api.schemas.dashboard import (
     DashboardDynamicsData,
     DashboardQualitySummaryData,
 )
+from artifex.dashboard.cache import DashboardCache
 from artifex.dashboard.schema import (
     ATTENTION_POLICY_VERSION,
     CURRENT_RUBRIC_VERSION,
@@ -201,6 +202,48 @@ def test_dynamics_week_starts_monday_and_maintenance_scope_is_explicit() -> None
     assert prepared.view.included_run_types[-2:] == ("probe", "reprofile")
 
 
+def test_dynamics_hour_uses_one_real_hour_per_bucket() -> None:
+    prepared = prepare_dynamics_scope(
+        from_=datetime(2026, 8, 25, 0, tzinfo=UTC),
+        to=datetime(2026, 8, 25, 8, tzinfo=UTC),
+        bucket=DashboardTimeBucket.HOUR,
+        timezone_name="Asia/Shanghai",
+        source_id=None,
+        include_maintenance=False,
+    )
+
+    assert len(prepared.buckets) == 8
+    assert all(
+        item.end - item.start == timedelta(hours=1)
+        for item in prepared.buckets
+    )
+    assert prepared.view.bucket == "hour"
+
+
+def test_dynamics_hour_preserves_both_hours_during_dst_fold() -> None:
+    prepared = prepare_dynamics_scope(
+        from_=datetime(2026, 11, 1, 0),
+        to=datetime(2026, 11, 1, 4),
+        bucket=DashboardTimeBucket.HOUR,
+        timezone_name="America/New_York",
+        source_id=None,
+        include_maintenance=False,
+    )
+
+    assert len(prepared.buckets) == 5
+    assert [item.start for item in prepared.buckets] == [
+        datetime(2026, 11, 1, hour, tzinfo=UTC)
+        for hour in range(4, 9)
+    ]
+    repeated_hours = [
+        item.key
+        for item in prepared.buckets
+        if item.key.hour == 1
+    ]
+    assert len(repeated_hours) == 2
+    assert repeated_hours[0].utcoffset() != repeated_hours[1].utcoffset()
+
+
 def test_dynamics_dst_day_returns_utc_boundaries_but_uses_local_natural_day() -> None:
     prepared = prepare_dynamics_scope(
         from_=datetime(2026, 3, 8, 0),
@@ -364,6 +407,78 @@ def test_quality_empty_population_still_reports_current_versions() -> None:
     assert view.evaluation_coverage.value is None
     assert view.overall_score.mean is None
     assert len(view.dimensions) == 5
+
+
+def test_quality_summary_accepts_compact_finding_projection() -> None:
+    row = replace(
+        _quality_row(
+            job_id="compact",
+            status="scored",
+            evaluation_id="eval_compact",
+            overall=75,
+            valid_until=NOW + timedelta(days=1),
+        ),
+        evaluation_result={
+            "finding_dimensions": [
+                "B1_core_content_completeness",
+                "D1_capture_latency",
+            ],
+            "finding_severities": ["major", "minor"],
+        },
+    )
+
+    view = build_quality_summary(
+        rows=[row],
+        as_of=NOW,
+        requested_rubric_version=CURRENT_RUBRIC_VERSION,
+    )
+
+    by_key = {item.key.value: item for item in view.dimensions}
+    assert by_key["content_quality"].by_severity["major"] == 1
+    assert by_key["temporal"].by_severity["minor"] == 1
+
+
+def test_quality_summary_recomposes_current_scores_like_job_detail() -> None:
+    row = replace(
+        _quality_row(
+            job_id="current",
+            status="scored",
+            evaluation_id="eval_current",
+            overall=75,
+            temporal=20,
+            valid_until=NOW - timedelta(days=1),
+        ),
+        evaluation_result={
+            "finding_dimensions": [
+                "B1_core_content_completeness",
+                "D1_capture_latency",
+            ],
+            "finding_severities": ["major", "critical"],
+        },
+        temporal_context_available=True,
+        published_at=NOW - timedelta(days=2),
+        collected_at=NOW - timedelta(days=1),
+        source_type="job_board",
+        status_observation_id="jobobs_current",
+        observed_status="closed",
+        status_observed_at=NOW - timedelta(hours=1),
+        status_confidence=0.99,
+    )
+
+    view = build_quality_summary(
+        rows=[row],
+        as_of=NOW,
+        requested_rubric_version=CURRENT_RUBRIC_VERSION,
+    )
+
+    assert view.population.scored == 1
+    assert view.population.expired == 0
+    assert view.overall_score.mean == 70
+    assert view.overall_score.denominator == 1
+    by_key = {item.key.value: item for item in view.dimensions}
+    assert by_key["temporal"].mean == 40
+    assert by_key["temporal"].by_severity["critical"] == 0
+    assert by_key["content_quality"].by_severity["major"] == 1
 
 
 def test_attention_is_derived_safe_sorted_aggregated_and_paginated() -> None:
@@ -612,6 +727,38 @@ def test_service_passes_maintenance_and_uses_unwindowed_backlog() -> None:
     assert view.backlog.status_counts["known"] == 2
 
 
+def test_service_quality_summary_reuses_workspace_cache() -> None:
+    async def exercise() -> list[tuple[str, object]]:
+        repository = _FakeRepository()
+        service = DashboardService(
+            repository,
+            cache=DashboardCache(),
+            workspace_id="ws_default",
+        )
+        first = await service.quality_summary(
+            rubric_version=CURRENT_RUBRIC_VERSION,
+        )
+        second = await service.quality_summary(
+            rubric_version=CURRENT_RUBRIC_VERSION,
+        )
+        assert second is first
+        return repository.calls
+
+    assert asyncio.run(exercise()) == [
+        ("snapshot_as_of", None),
+        (
+            "quality_population_rows",
+            {
+                "field": None,
+                "level": None,
+                "job_status": None,
+                "rubric_version": CURRENT_RUBRIC_VERSION,
+                "source_id": None,
+            },
+        ),
+    ]
+
+
 def test_service_attention_kind_skips_unrelated_queries() -> None:
     repository = _FakeRepository()
     service = DashboardService(repository)
@@ -674,6 +821,20 @@ def test_repository_dynamics_queries_compile_with_frozen_event_time_semantics() 
     assert "probe" not in run_sql
     assert "incremental" in run_sql
 
+    hourly_sql = _sql(
+        repository._dynamics_run_query(
+            from_utc=NOW - timedelta(days=7),
+            to_utc=NOW,
+            bucket=DashboardTimeBucket.HOUR,
+            timezone_name="Asia/Shanghai",
+            source_id=None,
+            include_maintenance=False,
+        )
+    )
+    assert "date_bin(" in hourly_sql
+    assert "1 hour" in hourly_sql
+    assert "crawl_runs.created_at" in hourly_sql
+
     record_sql = _sql(
         repository._dynamics_record_query(
             from_utc=NOW - timedelta(days=30),
@@ -727,6 +888,25 @@ def test_repository_snapshot_and_quality_population_queries_compile() -> None:
     assert "job_version_skills" in quality_sql
     assert "skills.status IN ('published', 'approved')" in quality_sql
     assert "job_version_sources" in quality_sql
+    assert "raw_job_postings" in quality_sql
+    assert "data_sources" in quality_sql
+    assert "job_status_observations" in quality_sql
+    assert "transaction_timestamp()" in quality_sql
+    assert "LEFT OUTER JOIN LATERAL" in quality_sql
+
+    compact_quality_sql = _sql(
+        repository._quality_population_query(
+            field=None,
+            level=None,
+            job_status=None,
+            rubric_version=CURRENT_RUBRIC_VERSION,
+            source_id=None,
+            compact_findings=True,
+        )
+    )
+    assert "jsonb_path_query_array" in compact_quality_sql
+    assert "finding_dimensions" in compact_quality_sql
+    assert "finding_severities" in compact_quality_sql
 
     attention_sql = _sql(
         repository._attention_quality_query(

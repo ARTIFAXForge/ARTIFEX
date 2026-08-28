@@ -84,7 +84,7 @@ export function getDashboardGraph(
 
 export type GetDashboardDynamicsOptions = Signal & {
   window: TimeWindow
-  bucket?: 'day'
+  bucket?: 'hour' | 'day' | 'week' | 'month'
   timezone?: string
   /**
    * 单来源筛选。服务端一直支持这个参数，只是过去没有页面用到；单来源时跨来源

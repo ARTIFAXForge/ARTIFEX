@@ -1969,7 +1969,9 @@ paths:
       description: >-
         需要 catalog.read 权限。该接口是截至 as_of 的当前岗位版本质量快照，不接受时间窗，
         也不表示带人工真值集的解析准确率、召回率或幻觉率。overall_score 仅纳入 scored；
-        维度均值纳入 scored/partial 中对应维度非空且未过期的分数。
+        维度均值纳入 scored/partial 中对应维度非空且未过期的分数。时效维度、有效期、
+        score_status 与综合分会使用最新岗位状态观察，在 as_of 重新组合；与岗位 JD 评分页
+        的当前评分口径一致，不直接沿用持久化快照中过期的动态分数。
       operationId: getDashboardQualitySummary
       parameters:
         - name: field
@@ -9836,7 +9838,7 @@ components:
 
     DashboardTimeBucket:
       type: string
-      enum: [day, week, month]
+      enum: [hour, day, week, month]
 
     QualityFindingSeverity:
       type: string
@@ -10442,7 +10444,7 @@ components:
           description: >-
             Job 与最新 curated JobVersion 均为 published 或 approved，且该版本至少关联一个
             published 或 approved Skill；每个当前版本再按 score_as_of DESC、created_at DESC、
-            evaluation_id DESC 选择 latest evaluation。
+            evaluation_id DESC 选择 latest evaluation，并按 as_of 批量重算其时效相关字段。
         population:
           $ref: "#/components/schemas/DashboardQualityPopulation"
         evaluation_coverage:
@@ -10452,7 +10454,7 @@ components:
         overall_score:
           allOf:
             - $ref: "#/components/schemas/DashboardMeanMetric"
-          description: 仅统计 score_status=scored 的 jd_overall_score。
+          description: 仅统计按 as_of 重新组合后 score_status=scored 的 jd_overall_score。
         dimensions:
           type: array
           minItems: 5

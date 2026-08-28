@@ -1,22 +1,17 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { ApiRequestError } from '../../api/client.ts'
 import type {
   PanoramaJobListData,
   PanoramaOverviewData,
 } from '../workspace-overview/api.ts'
 import { DashboardPanoramaPage } from './DashboardPanoramaPage.tsx'
 import type {
-  DashboardAttentionData,
   DashboardCleaningMetric,
   DashboardCleaningValidationData,
   DashboardDynamicsData,
-  DashboardEvaluationSummaryData,
-  DashboardGraphData,
   DashboardQualitySummaryData,
   DashboardRoleGrowthData,
-  DashboardRoleGrowthItem,
 } from './types.ts'
 
 vi.mock('./api.ts', () => ({
@@ -31,18 +26,9 @@ vi.mock('./api.ts', () => ({
   getDashboardCleaningValidation: vi.fn(),
 }))
 
-// 画布本身由 graphs feature 的测试覆盖；这里只关心页面传进去的快照。
-vi.mock('../graphs/GraphCanvas.tsx', () => ({
-  GraphCanvas: ({ snapshot }: { snapshot: { nodes: unknown[] } }) => (
-    <div data-testid="graph-canvas">{`节点 ${snapshot.nodes.length}`}</div>
-  ),
-}))
-
 import * as api from './api.ts'
 
 const mocked = vi.mocked(api)
-
-/* ------------------------------------------------------------ 测试数据 --- */
 
 function overviewFixture(): PanoramaOverviewData {
   return {
@@ -53,6 +39,9 @@ function overviewFixture(): PanoramaOverviewData {
     by_field: [
       { field: 'artificial_intelligence', name: '人工智能', job_count: 35 },
       { field: 'software_development', name: '软件开发', job_count: 23 },
+      { field: 'content_operations', name: '内容与用户运营', job_count: 18 },
+      { field: 'sales', name: '销售与商务拓展', job_count: 12 },
+      { field: 'marketing', name: '市场与品牌', job_count: 9 },
     ],
     by_level: [{ level: 'senior', job_count: 48 }],
     by_category: [
@@ -60,11 +49,18 @@ function overviewFixture(): PanoramaOverviewData {
     ],
     top_skills: [
       {
-        skill_id: 'skill_1',
+        skill_id: 'skill_internal_1',
         name: 'Python',
         category: 'software_development',
         demand_jobs: 40,
         avg_weight: 0.7888,
+      },
+      {
+        skill_id: 'skill_internal_2',
+        name: 'SQL',
+        category: 'data',
+        demand_jobs: 24,
+        avg_weight: 0.64,
       },
     ],
   }
@@ -74,16 +70,16 @@ function jobsFixture(): PanoramaJobListData {
   return {
     items: [
       {
-        job_id: 'job_1',
-        name: 'abap研发工程师',
+        job_id: 'job_internal_1',
+        name: '数据平台工程师',
         field: 'software_development',
         field_name: '软件开发',
         level: 'intermediate',
         skill_count: 18,
         top_skills: [
           {
-            skill_id: 'skill_1',
-            name: 'ABAP开发',
+            skill_id: 'skill_internal_1',
+            name: 'Python',
             weight: 0.95,
             required: true,
           },
@@ -91,45 +87,9 @@ function jobsFixture(): PanoramaJobListData {
       },
     ],
     page: 1,
-    page_size: 8,
+    page_size: 6,
     total: 136,
     has_next: true,
-  }
-}
-
-function graphFixture(
-  overrides: Partial<DashboardGraphData> = {},
-): DashboardGraphData {
-  return {
-    as_of: '2026-08-25T05:00:00Z',
-    field: null,
-    level: null,
-    category: null,
-    job_limit: 80,
-    edge_limit: 400,
-    truncated: true,
-    nodes: [
-      {
-        node_id: 'job:job_1',
-        node_type: 'job',
-        label: '算法工程师',
-        field: 'artificial_intelligence',
-        level: 'senior',
-        category: null,
-        properties: {},
-      },
-    ],
-    edges: [],
-    stats: {
-      returned_job_count: 80,
-      returned_field_count: 12,
-      returned_skill_count: 240,
-      returned_edge_count: 400,
-      total_job_count: 255,
-      total_skill_count: 1938,
-      total_edge_count: 3635,
-    },
-    ...overrides,
   }
 }
 
@@ -170,7 +130,7 @@ function dynamicsFixture(): DashboardDynamicsData {
       link_rate: { value: 0.124277, numerator: 86, denominator: 692 },
     },
     backlog: {
-      total: 13327,
+      total: 11152,
       status_counts: { pending_review: 10858, queued: 294 },
     },
     buckets: [
@@ -204,6 +164,37 @@ function dynamicsFixture(): DashboardDynamicsData {
   }
 }
 
+function hourlyDynamicsFixture(): DashboardDynamicsData {
+  const base = dynamicsFixture()
+  return {
+    ...base,
+    scope: {
+      ...base.scope,
+      from: '2026-08-24T16:00:00Z',
+      to: '2026-08-25T00:00:00Z',
+      bucket: 'hour',
+    },
+    buckets: Array.from({ length: 8 }, (_, index) => {
+      const start = new Date(Date.UTC(2026, 7, 24, 16 + index))
+      const idle = index === 5
+      const failed = index === 6
+      return {
+        start: start.toISOString(),
+        end: new Date(start.getTime() + 60 * 60 * 1000).toISOString(),
+        complete: index < 7,
+        run_count: idle ? 0 : 1,
+        succeeded: idle || failed ? 0 : 1,
+        failed: failed ? 1 : 0,
+        items_discovered: idle || failed ? 0 : 8 + index,
+        new_candidates: idle || failed ? 0 : 4,
+        new_jobs_created: idle || failed ? 0 : 1,
+        failed_items: failed ? 1 : 0,
+        first_discovered_count: idle || failed ? 0 : 4,
+      }
+    }),
+  }
+}
+
 function qualityFixture(): DashboardQualitySummaryData {
   return {
     as_of: '2026-08-25T05:00:00Z',
@@ -230,7 +221,6 @@ function qualityFixture(): DashboardQualitySummaryData {
         finding_count: 133,
         by_severity: { info: 67, minor: 66 },
       },
-      // 最低分刻意放中间，用来证明高亮是按数值挑的，不是按顺序。
       {
         key: 'temporal',
         mean: 31.2,
@@ -253,104 +243,19 @@ function qualityFixture(): DashboardQualitySummaryData {
   }
 }
 
-function attentionFixture(
-  overrides: Partial<DashboardAttentionData> = {},
-): DashboardAttentionData {
-  return {
-    as_of: '2026-08-25T05:00:00Z',
-    summary: {
-      total: 1,
-      by_kind: { import_review: 1 },
-      by_severity: { info: 0, minor: 1, major: 0, critical: 0 },
-    },
-    items: [
-      {
-        item_id: 'attn_1',
-        kind: 'import_review',
-        rule_code: 'DISCOVERY_IMPORT_REVIEW_PENDING',
-        policy_version: 'dashboard-attention-v1',
-        severity: 'minor',
-        resource_type: 'import_task',
-        resource_id: 'task_import_1',
-        source_id: 'src_1',
-        run_id: 'run_1',
-        job_id: null,
-        evaluation_id: null,
-        dimension: null,
-        title: '采集导入等待审核',
-        summary: '采集候选已形成导入批次，尚未完成审核。',
-        remediation: '进入导入审核页确认接受或拒绝的岗位。',
-        observed_at: '2026-08-24T09:00:00Z',
-        affected_count: 16,
-      },
-    ],
-    page: 1,
-    page_size: 6,
-    total: 1,
-    has_next: false,
-    ...overrides,
-  }
-}
-
-function unavailableEvaluationFixture(): DashboardEvaluationSummaryData {
-  return {
-    as_of: '2026-08-25T05:00:00Z',
-    items: (['jd_parsing', 'resume_extraction', 'matching'] as const).map(
-      (evaluation_type) => ({
-        evaluation_type,
-        status: 'unavailable' as const,
-        primary_metric: 'f1',
-        value: null,
-        numerator: 0,
-        denominator: 0,
-        metrics: {},
-        thresholds: {},
-        sample_count: 0,
-        dataset_id: null,
-        run_id: null,
-        model_version: null,
-        metric_policy_version: null,
-        evaluated_at: null,
-      }),
-    ),
-  }
-}
-
-/**
- * 键名以后端 `DashboardRoleGrowthItem` 为准。这个工厂存在的意义就是：任何人再想
- * 按猜测的键名（role_key / name / share_delta / source_count / significant）写
- * 断言，都会先在这里被类型系统拦住。
- */
-function growthItem(
-  overrides: Partial<DashboardRoleGrowthItem> = {},
-): DashboardRoleGrowthItem {
-  return {
-    job_id: 'job_1',
-    job_name: '大模型应用工程师',
-    field: 'artificial_intelligence',
-    level: 'senior',
-    baseline_count: 0,
-    current_count: 12,
-    baseline_share: 0,
-    current_share: 0.0231,
-    delta_pp: 0.0231,
-    growth_rate: null,
-    trend: 'new',
-    change_p_value: 0.0123,
-    change_significant: true,
-    support_source_count: 3,
-    support_company_count: 5,
-    ...overrides,
-  }
-}
-
 function growthFixture(
   overrides: Partial<DashboardRoleGrowthData> = {},
 ): DashboardRoleGrowthData {
   return {
     as_of: '2026-08-25T05:00:00Z',
-    baseline_window: { from: '2026-06-26T00:00:00Z', to: '2026-07-26T00:00:00Z' },
-    current_window: { from: '2026-07-26T00:00:00Z', to: '2026-08-25T00:00:00Z' },
+    baseline_window: {
+      from: '2026-06-26T00:00:00Z',
+      to: '2026-07-26T00:00:00Z',
+    },
+    current_window: {
+      from: '2026-07-26T00:00:00Z',
+      to: '2026-08-25T00:00:00Z',
+    },
     baseline_total: 0,
     current_total: 0,
     minimum_window_sample: 30,
@@ -367,46 +272,50 @@ function cleaningMetric(
   overrides: Partial<DashboardCleaningMetric> = {},
 ): DashboardCleaningMetric {
   return {
-    status: 'unavailable',
-    value: null,
-    numerator: 0,
-    denominator: 0,
-    definition_version: 'v1',
-    source_run_id: null,
+    status: 'available',
+    value: 0.96,
+    numerator: 96,
+    denominator: 100,
+    definition_version: 'internal-definition-v1',
+    source_run_id: 'run_internal',
     ...overrides,
   }
 }
 
-function cleaningFixture(
-  overrides: Partial<DashboardCleaningValidationData> = {},
-): DashboardCleaningValidationData {
+function cleaningFixture(): DashboardCleaningValidationData {
   return {
     as_of: '2026-08-25T05:00:00Z',
-    window: { from: '2026-07-26T00:00:00Z', to: '2026-08-25T00:00:00Z' },
-    source_id: null,
-    raw_record_count: 0,
-    cleaning_coverage: cleaningMetric({
-      definition_version: 'cleaning_coverage_v1',
+    window: {
+      from: '2026-07-26T00:00:00Z',
+      to: '2026-08-25T00:00:00Z',
+    },
+    source_id: 'source_internal',
+    raw_record_count: 100,
+    cleaning_coverage: cleaningMetric(),
+    schema_evidence_valid_rate: cleaningMetric({
+      value: 0.93,
+      numerator: 93,
     }),
     duplicate_record_rate: cleaningMetric({
-      definition_version: 'duplicate_record_rate_v1',
+      value: 0.05,
+      numerator: 5,
     }),
     duplicate_segment_rate: cleaningMetric({
-      definition_version: 'duplicate_segment_rate_v1',
-    }),
-    schema_evidence_valid_rate: cleaningMetric({
-      definition_version: 'schema_evidence_valid_rate_v1',
+      value: 0.02,
+      numerator: 2,
     }),
     cross_source_coverage: cleaningMetric({
-      definition_version: 'cross_source_coverage_v1',
+      value: 0.76,
+      numerator: 76,
     }),
     cross_source_field_agreement: cleaningMetric({
-      definition_version: 'cross_source_field_agreement_v1',
+      value: 0.82,
+      numerator: 82,
     }),
     repeat_extraction_consistency: cleaningMetric({
-      definition_version: 'repeat_extraction_consistency_v1',
+      value: 0.88,
+      numerator: 88,
     }),
-    ...overrides,
   }
 }
 
@@ -424,443 +333,304 @@ function renderPage(
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   mocked.getPanoramaOverview.mockResolvedValue(overviewFixture())
   mocked.getPanoramaJobs.mockResolvedValue(jobsFixture())
-  mocked.getDashboardGraph.mockResolvedValue(graphFixture())
-  mocked.getDashboardDynamics.mockResolvedValue(dynamicsFixture())
-  mocked.getDashboardQualitySummary.mockResolvedValue(qualityFixture())
-  mocked.getDashboardAttentionItems.mockResolvedValue(attentionFixture())
-  mocked.getDashboardEvaluationSummary.mockResolvedValue(
-    unavailableEvaluationFixture(),
+  mocked.getDashboardDynamics.mockImplementation((options) =>
+    Promise.resolve(
+      options.bucket === 'hour'
+        ? hourlyDynamicsFixture()
+        : dynamicsFixture(),
+    ),
   )
+  mocked.getDashboardQualitySummary.mockResolvedValue(qualityFixture())
   mocked.getDashboardRoleGrowth.mockResolvedValue(growthFixture())
   mocked.getDashboardCleaningValidation.mockResolvedValue(cleaningFixture())
 })
 
-/* ---------------------------------------------------------------- 用例 --- */
-
-describe('评测面板', () => {
-  test('unavailable 显示「尚无可复算评测」而不是 0%', async () => {
+describe('Dashboard 信息架构', () => {
+  test('渲染四个用户任务区域，并停止读取图谱与待关注接口', async () => {
     renderPage()
 
-    const panel = await screen.findByRole('region', { name: '三类真实评测' })
+    expect(await screen.findByText('工作区概览')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '运行概况' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '数据流动' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '数据质量' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '岗位洞察' })).toBeInTheDocument()
 
-    await waitFor(() => {
-      expect(
-        within(panel).getAllByText('尚无可复算评测').length,
-      ).toBeGreaterThanOrEqual(3)
-    })
-    // 分母为 0 时任何百分比都是伪造的。
-    expect(within(panel).queryByText(/%/)).toBeNull()
-    expect(within(panel).getByText('岗位解析')).toBeInTheDocument()
-    expect(within(panel).getByText('简历抽取')).toBeInTheDocument()
-    expect(within(panel).getByText('人岗匹配')).toBeInTheDocument()
+    await screen.findByText('89.66%')
+    expect(mocked.getDashboardGraph).not.toHaveBeenCalled()
+    expect(mocked.getDashboardAttentionItems).not.toHaveBeenCalled()
+    expect(mocked.getDashboardEvaluationSummary).not.toHaveBeenCalled()
+    expect(screen.queryByText(/图谱/)).toBeNull()
+    expect(screen.queryByText(/待关注事项/)).toBeNull()
+    expect(screen.queryByText(/核心评测/)).toBeNull()
+    expect(screen.queryByText(/岗位解析|简历抽取|人岗匹配/)).toBeNull()
   })
 
-  test('有分母时才渲染百分比与样本溯源信息', async () => {
-    mocked.getDashboardEvaluationSummary.mockResolvedValue({
-      as_of: '2026-08-25T05:00:00Z',
-      items: [
-        {
-          evaluation_type: 'jd_parsing',
-          status: 'certified',
-          primary_metric: 'f1',
-          value: 0.934,
-          numerator: 187,
-          denominator: 200,
-          metrics: { f1: 0.934 },
-          thresholds: { f1: 0.9 },
-          sample_count: 200,
-          dataset_id: 'ds_jd_v1',
-          run_id: 'run_jd_001',
-          model_version: 'jd-parser-2026.08',
-          metric_policy_version: 'metric-v1',
-          evaluated_at: '2026-08-24T10:00:00Z',
-        },
-      ],
-    })
-
+  test('页面不展示内部编号、版本或接口实现文案', async () => {
     renderPage()
+    await screen.findByText('数据平台工程师')
 
-    const panel = await screen.findByRole('region', { name: '三类真实评测' })
-    expect(await within(panel).findByText('93.4%')).toBeInTheDocument()
-    expect(within(panel).getByText('187 / 200')).toBeInTheDocument()
-    expect(within(panel).getByText('jd-parser-2026.08')).toBeInTheDocument()
-    expect(within(panel).queryByText('ds_jd_v1')).not.toBeInTheDocument()
-    expect(within(panel).queryByText('run_jd_001')).not.toBeInTheDocument()
-    expect(within(panel).getByText('已达阈值')).toBeInTheDocument()
+    for (const internalText of [
+      'job_internal_1',
+      'skill_internal_1',
+      'source_internal',
+      'run_internal',
+      'model_internal',
+      'internal-definition-v1',
+      'jd_comprehensive_rubric_v3.0',
+      'GET /',
+    ]) {
+      expect(screen.queryByText(internalText)).toBeNull()
+    }
   })
 })
 
-describe('清洗与交叉验证面板', () => {
-  test('分母为 0 时显示不可用，不折算成 0%', async () => {
-    renderPage()
-
-    const panel = await screen.findByRole('region', { name: '清洗与交叉验证' })
-    await waitFor(() => {
-      expect(within(panel).getAllByText('不可用')).toHaveLength(7)
-    })
-    expect(within(panel).queryByText(/%/)).toBeNull()
-    expect(within(panel).getByText('重复记录率')).toBeInTheDocument()
-    expect(within(panel).getAllByText('越低越好')).toHaveLength(2)
-  })
-
-  test('status 为 available 但分母为 0 时仍然不可用', async () => {
-    mocked.getDashboardCleaningValidation.mockResolvedValue(
-      cleaningFixture({
-        cleaning_coverage: cleaningMetric({
-          status: 'available',
-          value: 0,
-          numerator: 0,
-          denominator: 0,
-          definition_version: 'cleaning_coverage_v1',
-        }),
-      }),
-    )
-
-    renderPage()
-
-    const panel = await screen.findByRole('region', { name: '清洗与交叉验证' })
-    await waitFor(() => {
-      expect(within(panel).getAllByText('不可用')).toHaveLength(7)
-    })
-  })
-})
-
-describe('三行口径摘要', () => {
-  /*
-   * 概览只保留每种口径的一行摘要。明细分别在岗位动态页与采集运行状况页。
-   * 这些用例证明摘要用的是服务端全量汇总，而不是拿分页结果反推。
-   */
-  test('市场行用服务端全量汇总，只取一行排行', async () => {
-    mocked.getDashboardRoleGrowth.mockResolvedValue(
-      growthFixture({
-        baseline_total: 400,
-        current_total: 520,
-        total: 137,
-        items: [
-          growthItem({
-            job_id: 'job_top',
-            job_name: '推荐算法工程师',
-            delta_pp: 0.0173,
-            trend: 'growing',
-          }),
-        ],
-      }),
-    )
-
-    renderPage()
-
-    const row = await screen.findByRole('region', { name: '市场口径摘要' })
-    // total 是服务端算完全量后给的，不是 items.length
-    expect(await within(row).findByText('137 个')).toBeInTheDocument()
-    expect(within(row).getByText('520')).toBeInTheDocument()
-    expect(
-      within(row).getByText('推荐算法工程师 +1.73 pp'),
-    ).toBeInTheDocument()
-    expect(mocked.getDashboardRoleGrowth).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 1, pageSize: 1 }),
-    )
-  })
-
-  test('没有可比较数据时不编造榜首', async () => {
-    renderPage()
-
-    const row = await screen.findByRole('region', { name: '市场口径摘要' })
-    expect(
-      await within(row).findByText('窗口内没有可比较的变化'),
-    ).toBeInTheDocument()
-  })
-
-  test('运维行给出运行次数、成功率与积压，并标明积压是快照', async () => {
-    renderPage()
-
-    const row = await screen.findByRole('region', { name: '运维口径摘要' })
-    expect(await within(row).findByText('29 次')).toBeInTheDocument()
-    expect(within(row).getByText('89.7%（26 / 29）')).toBeInTheDocument()
-    expect(within(row).getByText('13,327 条')).toBeInTheDocument()
-    expect(within(row).getByText(/截至当前/)).toBeInTheDocument()
-  })
-
-  test('质量行不把内容质量评分说成解析准确率', async () => {
-    renderPage()
-
-    const row = await screen.findByRole('region', { name: '质量口径摘要' })
-    expect(
-      await within(row).findByText('内容质量评分，不是解析准确率'),
-    ).toBeInTheDocument()
-  })
-
-  test('三行各自写出自己回答的问题，防止横向比较', async () => {
-    renderPage()
-
-    expect(
-      await screen.findByText('外部招聘市场在发生什么'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('我们的采集管线自己好不好')).toBeInTheDocument()
-    expect(screen.getByText('我们产出的数据可不可信')).toBeInTheDocument()
-  })
-
-  test('入口把当前时间窗带到各自的专页', async () => {
-    const user = userEvent.setup()
-    const onNavigate = vi.fn()
-    renderPage({ onNavigate })
-
-    await user.click(screen.getByRole('button', { name: '90 天' }))
-
-    // 市场口径没有自己的专页了（「岗位动态」已下线），入口落到岗位库，不带窗口。
-    await user.click(await screen.findByRole('button', { name: /查看岗位库/ }))
-    expect(onNavigate).toHaveBeenCalledWith({ section: 'jobs' })
-
-    await user.click(
-      screen.getByRole('button', { name: /查看采集运行状况/ }),
-    )
-    expect(onNavigate).toHaveBeenCalledWith({
-      section: 'discovery-records',
-      discoveryWindowDays: 90,
-    })
-  })
-
-  test('明细区块已经全部搬离概览', async () => {
-    renderPage()
-
-    await screen.findByRole('region', { name: '市场口径摘要' })
-    expect(screen.queryByText('按日发现条目')).toBeNull()
-    expect(screen.queryByText('按日数据表')).toBeNull()
-    expect(screen.queryByRole('region', { name: '岗位增长排行' })).toBeNull()
-    expect(
-      screen.queryByRole('region', { name: '采集动态与去重漏斗' }),
-    ).toBeNull()
-    expect(screen.queryByRole('region', { name: '采集与去重漏斗' })).toBeNull()
-  })
-})
-
-describe('图谱面板', () => {
-  test('truncated 时提示当前是截断子图', async () => {
+describe('运行概况', () => {
+  test('可用度展示真实成功比例、四小时状态与运行计数', async () => {
     renderPage()
 
     const panel = await screen.findByRole('region', {
-      name: '岗位—领域—技能图谱',
+      name: '采集服务可用度',
     })
-    expect(await within(panel).findByText(/截断/)).toBeInTheDocument()
-    expect(within(panel).getByText(/不代表全量图谱/)).toBeInTheDocument()
-    // returned 与 total 必须同时可见。
-    expect(within(panel).getByText(/岗位 80 \/ 255/)).toBeInTheDocument()
-    expect(within(panel).getByTestId('graph-canvas')).toBeInTheDocument()
+    expect(await within(panel).findByText('89.66%')).toBeInTheDocument()
+    expect(within(panel).getByText('成功运行 26 / 29')).toBeInTheDocument()
+    expect(within(panel).getByText('数据源可用度')).toBeInTheDocument()
+    expect(within(panel).getByText('89%')).toBeInTheDocument()
+    expect(panel.querySelectorAll('.insight-board__availability-strip .is-success')).toHaveLength(1)
+    expect(panel.querySelectorAll('.insight-board__availability-strip .is-incomplete')).toHaveLength(1)
+    expect(within(panel).getByText('成功')).toBeInTheDocument()
+    expect(within(panel).getByText('失败')).toBeInTheDocument()
   })
 
-  test('未截断时明确说明关系已全部返回', async () => {
-    mocked.getDashboardGraph.mockResolvedValue(
-      graphFixture({ truncated: false }),
-    )
-
-    renderPage()
-
-    const panel = await screen.findByRole('region', {
-      name: '岗位—领域—技能图谱',
-    })
-    expect(await within(panel).findByText(/未发生截断/)).toBeInTheDocument()
-  })
-
-  test('没有节点时显示空状态而不是空白画布', async () => {
-    mocked.getDashboardGraph.mockResolvedValue(
-      graphFixture({
-        truncated: false,
-        nodes: [],
-        edges: [],
-        stats: {
-          returned_job_count: 0,
-          returned_field_count: 0,
-          returned_skill_count: 0,
-          returned_edge_count: 0,
-          total_job_count: 255,
-          total_skill_count: 1938,
-          total_edge_count: 3635,
-        },
-      }),
-    )
-
-    renderPage()
-
-    const panel = await screen.findByRole('region', {
-      name: '岗位—领域—技能图谱',
-    })
-    expect(
-      await within(panel).findByText(/没有可展示的图谱节点/),
-    ).toBeInTheDocument()
-    expect(within(panel).queryByTestId('graph-canvas')).toBeNull()
-  })
-})
-
-describe('面板隔离', () => {
-  test('单个接口失败时其他面板继续展示', async () => {
-    mocked.getDashboardEvaluationSummary.mockRejectedValue(
-      new ApiRequestError(500, 'INTERNAL_ERROR', '服务器内部错误，请稍后重试'),
-    )
-    mocked.getDashboardCleaningValidation.mockRejectedValue(
-      new ApiRequestError(500, 'INTERNAL_ERROR', '服务器内部错误，请稍后重试'),
-    )
-
-    renderPage()
-
-    const evaluationPanel = await screen.findByRole('region', {
-      name: '三类真实评测',
-    })
-    // 读取失败走 polite 的 status，不是 assertive 的 alert：两个面板同时挂掉时
-    // 不该给读屏用户连打两次断言式播报。
-    expect(
-      await within(evaluationPanel).findByText(/服务器内部错误/),
-    ).toBeInTheDocument()
-    expect(within(evaluationPanel).getByText('读取失败')).toBeInTheDocument()
-    expect(within(evaluationPanel).queryByRole('alert')).toBeNull()
-
-    // 其余面板不受影响。
-    const opsRow = screen.getByRole('region', { name: '运维口径摘要' })
-    expect(
-      await within(opsRow).findAllByText(/89\.7%/),
-    ).not.toHaveLength(0)
-    expect(
-      await screen.findByRole('region', { name: '岗位—领域—技能图谱' }),
-    ).toBeInTheDocument()
-    expect(await screen.findByText('136')).toBeInTheDocument()
-  })
-
-  test('接口失败时仍然列出评测类别与清洗指标，但不给出任何数值', async () => {
-    mocked.getDashboardEvaluationSummary.mockRejectedValue(
-      new ApiRequestError(500, 'INTERNAL_ERROR', '服务器内部错误，请稍后重试'),
-    )
-    mocked.getDashboardCleaningValidation.mockRejectedValue(
-      new ApiRequestError(500, 'INTERNAL_ERROR', '服务器内部错误，请稍后重试'),
-    )
-
-    renderPage()
-
-    // 「有哪三类评测」是结构信息，读不到数值不等于该把它一起抹掉。
-    const evaluationPanel = await screen.findByRole('region', {
-      name: '三类真实评测',
-    })
-    expect(
-      await within(evaluationPanel).findByText('岗位解析'),
-    ).toBeInTheDocument()
-    expect(within(evaluationPanel).getByText('简历抽取')).toBeInTheDocument()
-    expect(within(evaluationPanel).getByText('人岗匹配')).toBeInTheDocument()
-    expect(
-      within(evaluationPanel).getAllByText('暂不可用'),
-    ).toHaveLength(3)
-    // 读取失败时保留结构，不展示任何伪造数值。
-    expect(within(evaluationPanel).queryByText('尚无可复算评测')).toBeNull()
-    expect(within(evaluationPanel).queryByText(/%/)).toBeNull()
-
-    const cleaningPanel = screen.getByRole('region', { name: '清洗与交叉验证' })
-    expect(within(cleaningPanel).getByText('清洗覆盖率')).toBeInTheDocument()
-    expect(within(cleaningPanel).getByText('重复记录率')).toBeInTheDocument()
-    expect(within(cleaningPanel).getAllByText('—')).toHaveLength(7)
-    expect(within(cleaningPanel).queryByText(/%/)).toBeNull()
-  })
-
-  test('失败面板可以单独重试而不重新拉取其他面板', async () => {
-    const user = userEvent.setup()
-    mocked.getDashboardEvaluationSummary.mockRejectedValueOnce(
-      new ApiRequestError(500, 'INTERNAL_ERROR', '服务器内部错误，请稍后重试'),
-    )
-
-    renderPage()
-
-    const panel = await screen.findByRole('region', { name: '三类真实评测' })
-    const retry = await within(panel).findByRole('button', { name: '重试' })
-    const graphCallsBeforeRetry = mocked.getDashboardGraph.mock.calls.length
-
-    await user.click(retry)
-
-    expect(
-      await within(panel).findAllByText('尚无可复算评测'),
-    ).not.toHaveLength(0)
-    expect(mocked.getDashboardEvaluationSummary).toHaveBeenCalledTimes(2)
-    expect(mocked.getDashboardGraph.mock.calls.length).toBe(
-      graphCallsBeforeRetry,
-    )
-  })
-})
-
-describe('口径披露', () => {
-  test('每块面板都标出自己的接口来源', async () => {
-    renderPage()
-
-    const marketRow = await screen.findByRole('region', {
-      name: '市场口径摘要',
-    })
-    expect(
-      within(marketRow).getByText('GET /dashboard/role-growth'),
-    ).toBeInTheDocument()
-
-    const attentionPanel = screen.getByRole('region', { name: '待关注事项' })
-    expect(
-      within(attentionPanel).getByText(
-        'GET /dashboard/attention-items（min_severity=minor）',
-      ),
-    ).toBeInTheDocument()
-
-    const evaluationPanel = screen.getByRole('region', { name: '三类真实评测' })
-    expect(
-      within(evaluationPanel).getByText('GET /dashboard/evaluation-summary'),
-    ).toBeInTheDocument()
-  })
-
-  test('时间窗只声称作用于三个受影响的面板', async () => {
-    renderPage()
-
-    expect(
-      await screen.findByText(/仅作用于采集动态、岗位增长与清洗验证/),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/不受时间窗限制/)).toBeInTheDocument()
-  })
-
-  test('分桶时区从服务端 scope 读回来，不是前端常量', async () => {
-    mocked.getDashboardDynamics.mockResolvedValue({
-      ...dynamicsFixture(),
-      scope: { ...dynamicsFixture().scope, timezone: 'UTC' },
-    })
-
-    renderPage()
-
-    expect(await screen.findByText('分桶时区 UTC（服务端）')).toBeInTheDocument()
-  })
-
-  test('按领域筛选后提示待关注事项只剩三类', async () => {
+  test('四小时可用度移除翻页按钮并保留键盘逐段查看', async () => {
     const user = userEvent.setup()
     renderPage()
 
-    const panel = await screen.findByRole('region', { name: '待关注事项' })
-    expect(within(panel).queryByText(/已按岗位维度筛选/)).toBeNull()
-
-    await user.selectOptions(
-      screen.getByLabelText('领域'),
-      'artificial_intelligence',
-    )
-
-    await waitFor(() => {
-      expect(within(panel).getByText(/已按岗位维度筛选/)).toBeInTheDocument()
+    const chart = await screen.findByRole('group', {
+      name: /四小时运行情况/,
     })
+    expect(within(chart).getByText('每格 4 小时')).toBeInTheDocument()
+    expect(within(chart).queryByRole('button', { name: '查看更早时段' }))
+      .toBeNull()
+    expect(within(chart).queryByRole('button', { name: '查看更晚时段' }))
+      .toBeNull()
     expect(
-      within(panel).getByText(/只统计抽取失败、质量评估与质量问题三类/),
-    ).toBeInTheDocument()
+      chart.querySelectorAll('.insight-board__availability-strip > li'),
+    ).toHaveLength(2)
+    const detail = chart.querySelector('output')
+    expect(detail).not.toBeNull()
+    expect(within(detail as HTMLOutputElement).getByText(
+      '08/25 04:00 – 08/25 08:00',
+    ))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText(
+      '2 次成功，1 次失败，当前时段数据仍在更新',
+    ))
+      .toBeInTheDocument()
+
+    chart.focus()
+    await user.keyboard('{ArrowLeft}')
+
+    expect(within(detail as HTMLOutputElement).getByText(
+      '08/25 00:00 – 08/25 04:00',
+    ))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('4 次成功，0 次失败'))
+      .toBeInTheDocument()
+  })
+
+  test('鼠标仅在两侧百分之二十触发非线性自动滑动', async () => {
+    const frames: FrameRequestCallback[] = []
+    const requestFrame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        frames.push(callback)
+        return frames.length
+      })
+    const cancelFrame = vi
+      .spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation(() => {})
+
+    try {
+      renderPage()
+      const chart = await screen.findByRole('group', {
+        name: /四小时运行情况/,
+      })
+      const strip = chart.querySelector(
+        '.insight-board__availability-strip',
+      ) as HTMLOListElement
+      vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 56,
+        width: 100,
+        height: 56,
+        toJSON: () => ({}),
+      })
+
+      strip.scrollLeft = 200
+      fireEvent.pointerMove(strip, {
+        clientX: 10,
+        pointerId: 1,
+        pointerType: 'mouse',
+      })
+      expect(strip).toHaveClass('is-edge-scrolling-left')
+      frames.shift()?.(0)
+      frames.shift()?.(16)
+      const slowerDistance = 200 - strip.scrollLeft
+
+      fireEvent.pointerMove(strip, {
+        clientX: 50,
+        pointerId: 1,
+        pointerType: 'mouse',
+      })
+      expect(strip).not.toHaveClass('is-edge-scrolling-left')
+      expect(strip).not.toHaveClass('is-edge-scrolling-right')
+      frames.length = 0
+
+      strip.scrollLeft = 200
+      fireEvent.pointerMove(strip, {
+        clientX: 2,
+        pointerId: 1,
+        pointerType: 'mouse',
+      })
+      frames.shift()?.(0)
+      frames.shift()?.(16)
+      expect(200 - strip.scrollLeft).toBeGreaterThan(slowerDistance)
+
+      fireEvent.pointerMove(strip, {
+        clientX: 90,
+        pointerId: 1,
+        pointerType: 'mouse',
+      })
+      expect(strip).toHaveClass('is-edge-scrolling-right')
+      fireEvent.pointerLeave(strip, { pointerId: 1, pointerType: 'mouse' })
+      expect(strip).not.toHaveClass('is-edge-scrolling-right')
+    } finally {
+      requestFrame.mockRestore()
+      cancelFrame.mockRestore()
+    }
+  })
+
+  test('数据源环形图显示就绪度并对异常计数做安全收敛', async () => {
+    const drifted = dynamicsFixture()
+    drifted.source_snapshot = {
+      ...drifted.source_snapshot,
+      registered_count: 9,
+      crawl_enabled_count: 8,
+      collection_ready_count: 12,
+    }
+    mocked.getDashboardDynamics.mockResolvedValue(drifted)
+
+    renderPage()
+
+    const availability = await screen.findByRole('region', {
+      name: '采集服务可用度',
+    })
+    expect(await within(availability).findByText('100%')).toBeInTheDocument()
+    expect(within(availability).getByText(/就绪 9 \/ 9/)).toBeInTheDocument()
+
+    const sources = screen.getByRole('region', { name: '数据源状态' })
+    expect(within(sources).getByText('已就绪')).toBeInTheDocument()
+    expect(within(sources).queryByText('已启用未就绪')).toBeNull()
+    expect(within(sources).getByText('抓取页数')).toBeInTheDocument()
+    expect(within(sources).getByText('发现条目')).toBeInTheDocument()
+    expect(within(sources).getByText('新增岗位')).toBeInTheDocument()
   })
 })
 
-describe('筛选与刷新', () => {
-  test('筛选变化会取消上一轮请求并按新参数重取', async () => {
+describe('图表与指标', () => {
+  test('采集趋势使用面积折线并保留可访问的数据表', async () => {
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '采集趋势' })
+    await within(panel).findByText('发现条目')
+    expect(panel.querySelector('.insight-board__trend-area')).not.toBeNull()
+    expect(panel.querySelectorAll('.insight-board__trend-line')).toHaveLength(2)
+    expect(within(panel).getByText('查看每日明细')).toBeInTheDocument()
+  })
+
+  test('采集趋势支持键盘查看每日数据', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const chart = await screen.findByRole('group', {
+      name: /每日发现条目趋势/,
+    })
+    expect(within(chart).getByText('发现 12 条')).toBeInTheDocument()
+
+    chart.focus()
+    await user.keyboard('{ArrowLeft}')
+
+    expect(within(chart).getByText('发现 70 条')).toBeInTheDocument()
+    expect(within(chart).getByText('新增岗位 7 个')).toBeInTheDocument()
+  })
+
+  test('转化率按真实上一级计算', async () => {
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '转化路径' })
+    expect(await within(panel).findByText('占发现条目 37.3%')).toBeInTheDocument()
+    expect(within(panel).getByText('占发现条目 62.7%')).toBeInTheDocument()
+    expect(within(panel).getByText('占新候选 12.4%')).toBeInTheDocument()
+    expect(within(panel).getByText('待处理 11,152')).toBeInTheDocument()
+  })
+
+  test('数据处理质量只展示四项用户指标', async () => {
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '数据处理质量' })
+    expect(await within(panel).findByText('清洗覆盖')).toBeInTheDocument()
+    expect(within(panel).getByText('抽取成功')).toBeInTheDocument()
+    expect(within(panel).getByText('重复记录')).toBeInTheDocument()
+    expect(within(panel).getByText('重复片段')).toBeInTheDocument()
+    expect(within(panel).getByText('96%')).toBeInTheDocument()
+    expect(within(panel).queryByText('跨源覆盖率')).toBeNull()
+    expect(within(panel).queryByText('跨源字段一致率')).toBeNull()
+    expect(within(panel).queryByText('重复抽取一致率')).toBeNull()
+    expect(within(panel).queryByText('internal-definition-v1')).toBeNull()
+    expect(within(panel).queryByText('越高越好')).toBeNull()
+    expect(within(panel).queryByText('越低越好')).toBeNull()
+  })
+
+  test('岗位质量用点线图突出最低维度', async () => {
+    renderPage()
+
+    const summary = screen.getByRole('region', { name: '关键概览' })
+    expect(await within(summary).findByText('岗位质量')).toBeInTheDocument()
+    const averageLabel = within(summary).getByText('平均')
+    expect(averageLabel.nextElementSibling).toHaveTextContent('77.9')
+    expect(within(summary).getByText('77.9')).toBeInTheDocument()
+    expect(within(summary).queryByText(/已评估/)).toBeNull()
+
+    const panel = await screen.findByRole('region', { name: '岗位质量' })
+    expect(within(panel).queryByText(/平均/)).toBeNull()
+    expect(await within(panel).findByText('时效性')).toBeInTheDocument()
+    expect(within(panel).getByText('31.2')).toBeInTheDocument()
+    expect(within(panel).queryByText(/已评估|覆盖率/)).toBeNull()
+    const lowTrack = panel.querySelector('.insight-board__rank-track.is-low')
+    expect(lowTrack).not.toBeNull()
+    expect(lowTrack?.closest('li')?.textContent).toContain('31.2')
+  })
+})
+
+describe('筛选、刷新与入口', () => {
+  test('筛选变化取消旧的岗位请求，并按新范围重新读取', async () => {
     const user = userEvent.setup()
     const signals: AbortSignal[] = []
-    mocked.getDashboardGraph.mockImplementation((options = {}) => {
+    mocked.getPanoramaJobs.mockImplementation((options = {}) => {
       if (options.signal) signals.push(options.signal)
-      return Promise.resolve(graphFixture())
+      return Promise.resolve(jobsFixture())
     })
 
     renderPage()
-
-    await screen.findByTestId('graph-canvas')
+    await screen.findByText('数据平台工程师')
     expect(signals).toHaveLength(1)
-    expect(signals[0].aborted).toBe(false)
 
     await user.selectOptions(
       screen.getByLabelText('领域'),
@@ -871,204 +641,166 @@ describe('筛选与刷新', () => {
       expect(signals).toHaveLength(2)
     })
     expect(signals[0].aborted).toBe(true)
-    expect(mocked.getDashboardGraph).toHaveBeenLastCalledWith(
+    expect(mocked.getPanoramaJobs).toHaveBeenLastCalledWith(
       expect.objectContaining({
         field: 'artificial_intelligence',
-        jobLimit: 80,
-        edgeLimit: 400,
+        pageSize: 6,
       }),
     )
   })
 
-  test('卸载时取消进行中的请求', async () => {
-    const signals: AbortSignal[] = []
-    mocked.getDashboardGraph.mockImplementation((options = {}) => {
-      if (options.signal) signals.push(options.signal)
-      return Promise.resolve(graphFixture())
-    })
-
-    const { unmount } = renderPage()
-    await screen.findByTestId('graph-canvas')
-
-    unmount()
-
-    expect(signals[0].aborted).toBe(true)
-  })
-
-  test('刷新按钮重新拉取所有面板', async () => {
+  test('刷新重新读取全部可见区域，但不会恢复已删除请求', async () => {
     const user = userEvent.setup()
     renderPage()
-
-    await screen.findByTestId('graph-canvas')
-    expect(mocked.getDashboardGraph).toHaveBeenCalledTimes(1)
+    await screen.findByText('89.66%')
 
     await user.click(screen.getByRole('button', { name: /刷新/ }))
 
     await waitFor(() => {
-      expect(mocked.getDashboardGraph).toHaveBeenCalledTimes(2)
+      expect(mocked.getDashboardDynamics).toHaveBeenCalledTimes(4)
     })
-    expect(mocked.getDashboardDynamics).toHaveBeenCalledTimes(2)
-    expect(mocked.getDashboardEvaluationSummary).toHaveBeenCalledTimes(2)
+    expect(mocked.getDashboardEvaluationSummary).not.toHaveBeenCalled()
+    expect(mocked.getPanoramaJobs).toHaveBeenCalledTimes(2)
+    expect(mocked.getDashboardGraph).not.toHaveBeenCalled()
+    expect(mocked.getDashboardAttentionItems).not.toHaveBeenCalled()
   })
 
-  test('同一分钟内重新进入页面复用稳定的统计窗口', async () => {
-    const firstTimestamp = Date.parse('2026-08-26T05:10:05.000Z')
-    const now = vi.spyOn(Date, 'now').mockReturnValue(firstTimestamp)
-    const firstPage = renderPage()
-
-    await screen.findByTestId('graph-canvas')
-    const firstWindow = mocked.getDashboardDynamics.mock.calls[0][0].window
-    firstPage.unmount()
-
-    now.mockReturnValue(firstTimestamp + 20_000)
-    renderPage()
-
-    await waitFor(() => {
-      expect(mocked.getDashboardDynamics).toHaveBeenCalledTimes(2)
-    })
-    const secondWindow = mocked.getDashboardDynamics.mock.calls[1][0].window
-    expect(secondWindow).toEqual(firstWindow)
-    expect(secondWindow.to).toBe('2026-08-26T05:11:00.000Z')
-  })
-
-  test('切换时间窗会按新的半开区间重取窗口类面板', async () => {
+  test('时间范围只刷新窗口相关区域', async () => {
     const user = userEvent.setup()
     renderPage()
-
-    await screen.findByTestId('graph-canvas')
-    const firstCall = mocked.getDashboardDynamics.mock.calls[0][0]
+    await screen.findByText('89.66%')
+    const dailyCalls = () =>
+      mocked.getDashboardDynamics.mock.calls.filter(
+        ([options]) => options.bucket !== 'hour',
+      )
+    const firstWindow = dailyCalls()[0][0].window
 
     await user.click(screen.getByRole('button', { name: '7 天' }))
 
     await waitFor(() => {
-      expect(mocked.getDashboardDynamics).toHaveBeenCalledTimes(2)
+      expect(dailyCalls()).toHaveLength(2)
     })
-    const secondCall = mocked.getDashboardDynamics.mock.calls[1][0]
-    expect(secondCall.window.from).not.toBe(firstCall.window.from)
+    const secondWindow = dailyCalls()[1][0].window
     expect(
-      new Date(secondCall.window.to).getTime() -
-        new Date(secondCall.window.from).getTime(),
+      new Date(secondWindow.to).getTime() -
+        new Date(secondWindow.from).getTime(),
     ).toBe(7 * 24 * 60 * 60 * 1000)
-    // 图谱不吃时间窗，不应该被时间切换连带重取。
-    expect(mocked.getDashboardGraph).toHaveBeenCalledTimes(1)
+    expect(secondWindow.from).not.toBe(firstWindow.from)
+    expect(mocked.getDashboardCleaningValidation).toHaveBeenCalledTimes(2)
+    expect(mocked.getDashboardRoleGrowth).toHaveBeenCalledTimes(2)
+    expect(
+      mocked.getDashboardDynamics.mock.calls.filter(
+        ([options]) => options.bucket === 'hour',
+      ),
+    ).toHaveLength(1)
+    expect(mocked.getPanoramaJobs).toHaveBeenCalledTimes(1)
   })
-})
 
-describe('排行条的高亮', () => {
-  test('技能排行只给第一名上色，其余保持中性', async () => {
+  test('没有时间对比样本时改为展示当前领域分布', async () => {
+    const user = userEvent.setup()
     renderPage()
-    const panel = await screen.findByRole('region', { name: '高需求技能' })
 
-    await waitFor(() => {
-      expect(
-        panel.querySelectorAll('.insight-board__bar').length,
-      ).toBeGreaterThan(0)
-    })
-    // 一组里有且只有一根被挑出来。
-    expect(panel.querySelectorAll('.insight-board__bar--lead')).toHaveLength(1)
-    expect(within(panel).getByText(/需求最高/)).toBeInTheDocument()
-    // 高亮的是第一根，不是随便哪一根。
-    const bars = [...panel.querySelectorAll('.insight-board__bar')]
-    expect(bars[0].className).toContain('insight-board__bar--lead')
+    const panel = await screen.findByRole('region', { name: '领域分布' })
+    expect(within(panel).queryByText(/暂无可比较的领域变化/)).toBeNull()
+    expect(within(panel).getByText('19 个领域 · 136 个岗位'))
+      .toBeInTheDocument()
+    expect(within(panel).getAllByRole('button')).toHaveLength(4)
+    expect(within(panel).queryByRole('button', { name: /市场与品牌/ })).toBeNull()
+    const ai = within(panel).getByRole('button', { name: /人工智能/ })
+    const detail = panel.querySelector('output')
+    expect(detail).not.toBeNull()
+    expect(within(detail as HTMLOutputElement).getByText('35 个岗位'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('占当前岗位 25.7%'))
+      .toBeInTheDocument()
+
+    await user.click(within(panel).getByRole('button', { name: /软件开发/ }))
+    expect(ai).toHaveAttribute('aria-pressed', 'false')
+    expect(within(detail as HTMLOutputElement).getByText('占当前岗位 16.9%'))
+      .toBeInTheDocument()
   })
 
-  test('质量维度按数值挑出最低的一项，而不是按返回顺序', async () => {
-    renderPage()
-    const panel = await screen.findByRole('region', { name: '岗位质量维度' })
-
-    expect(await within(panel).findByText('时效性')).toBeInTheDocument()
-    expect(panel.querySelectorAll('.insight-board__bar--low')).toHaveLength(1)
-
-    // 最低分 31.2 在 fixture 里排第二位，高亮必须落在它身上。
-    const rows = [...panel.querySelectorAll('.insight-board__bar-row')]
-    const lowRow = rows.find((row) =>
-      row.querySelector('.insight-board__bar--low'),
-    )
-    expect(lowRow?.textContent).toContain('时效性')
-    expect(lowRow?.textContent).toContain('31.2')
-
-    // 说明文字不进 caption：右侧读数要和其余四行等长才对得齐，
-    // 「最低」本来就能从 31.2 与另外四个分数的对比里读出来。
-    expect(within(panel).queryByText(/五项中最低/)).toBeNull()
-    for (const row of rows) {
-      const caption =
-        row.querySelector('.insight-board__bar-value')?.textContent ?? ''
-      if (caption === '不可用') continue
-      expect(caption).toMatch(/^[\d.]+ · \d+ 份 · \d+ 项问题$/)
-    }
-    // 排行第一那种「lead」高亮不该出现在非排序的维度列表里。
-    expect(panel.querySelectorAll('.insight-board__bar--lead')).toHaveLength(0)
-  })
-
-  test('维度不可用时不参与最低值比较', async () => {
-    const withGap = qualityFixture()
-    withGap.dimensions = [
-      {
-        key: 'temporal',
-        mean: null,
-        sum: 0,
-        denominator: 0,
-        population_denominator: 136,
-        finding_count: 0,
-        by_severity: {},
-      },
-      {
-        key: 'content_quality',
-        mean: 80.0896,
-        sum: 5366,
-        denominator: 67,
-        population_denominator: 136,
-        finding_count: 130,
-        by_severity: {},
-      },
-    ]
-    mocked.getDashboardQualitySummary.mockResolvedValue(withGap)
-
-    renderPage()
-    const panel = await screen.findByRole('region', { name: '岗位质量维度' })
-
-    expect(await within(panel).findByText('不可用')).toBeInTheDocument()
-    const rows = [...panel.querySelectorAll('.insight-board__bar-row')]
-    const lowRow = rows.find((row) =>
-      row.querySelector('.insight-board__bar--low'),
-    )
-    // 分母为 0 的维度没有分数，不能被当成「最低」。
-    expect(lowRow?.textContent).toContain('内容质量')
-  })
-})
-
-describe('空状态与真实入口', () => {
-  test('待关注事项为空数组时显示空状态', async () => {
-    mocked.getDashboardAttentionItems.mockResolvedValue(
-      attentionFixture({
-        items: [],
-        total: 0,
-        summary: {
-          total: 0,
-          by_kind: {},
-          by_severity: { info: 0, minor: 0, major: 0, critical: 0 },
-        },
+  test('岗位增长按领域聚合并支持交互查看', async () => {
+    const user = userEvent.setup()
+    mocked.getDashboardRoleGrowth.mockResolvedValue(
+      growthFixture({
+        baseline_total: 14,
+        current_total: 30,
+        total: 3,
+        items: [
+          {
+            role_key: 'role_private_1',
+            name: '算法工程师',
+            field: 'artificial_intelligence',
+            field_name: null,
+            level: 'senior',
+            trend: 'growing',
+            current_count: 12,
+            baseline_count: 0,
+          },
+          {
+            role_key: 'role_private_2',
+            name: '机器学习工程师',
+            field: 'artificial_intelligence',
+            field_name: null,
+            level: 'intermediate',
+            trend: 'growing',
+            current_count: 8,
+            baseline_count: 4,
+          },
+          {
+            role_key: 'role_private_3',
+            name: '后端工程师',
+            field: 'software_development',
+            field_name: null,
+            level: 'intermediate',
+            trend: 'stable',
+            current_count: 10,
+            baseline_count: 10,
+            source_count: 3,
+            company_count: 5,
+          },
+        ],
       }),
     )
 
     renderPage()
 
-    const panel = await screen.findByRole('region', { name: '待关注事项' })
-    expect(
-      await within(panel).findByText(/没有达到「轻微」及以上级别/),
-    ).toBeInTheDocument()
+    const panel = await screen.findByRole('region', { name: '领域增长' })
+    const ai = await within(panel).findByRole('button', { name: /人工智能/ })
+    expect(mocked.getDashboardRoleGrowth).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, pageSize: 100 }),
+    )
+    const detail = panel.querySelector('output')
+    expect(detail).not.toBeNull()
+    expect(within(detail as HTMLOutputElement).getByText('本期 20'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('基期 4'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('变化 +400.0%'))
+      .toBeInTheDocument()
+    expect(within(detail as HTMLOutputElement).getByText('包含 2 类岗位'))
+      .toBeInTheDocument()
+    expect(within(panel).queryByText(/role_private/)).toBeNull()
+
+    await user.click(
+      within(panel).getByRole('button', { name: /软件开发/ }),
+    )
+    expect(ai).toHaveAttribute('aria-pressed', 'false')
+    expect(within(detail as HTMLOutputElement).getByText('变化 0.0%'))
+      .toBeInTheDocument()
   })
 
-  test('导入审核事项把真实 resource_id 交给宿主打开', async () => {
+  test('真实入口把导航意图交给宿主', async () => {
     const user = userEvent.setup()
-    const onOpenImportTask = vi.fn()
-    renderPage({ onOpenImportTask })
+    const onNavigate = vi.fn()
+    renderPage({ onNavigate })
+    await screen.findByText('数据平台工程师')
 
-    const panel = await screen.findByRole('region', { name: '待关注事项' })
-    await user.click(
-      await within(panel).findByRole('button', { name: /打开导入批次/ }),
-    )
+    await user.click(screen.getByRole('button', { name: /开始新任务/ }))
+    await user.click(screen.getByRole('button', { name: /查看岗位库/ }))
 
-    expect(onOpenImportTask).toHaveBeenCalledWith('task_import_1')
+    expect(onNavigate).toHaveBeenNthCalledWith(1, 'agent')
+    expect(onNavigate).toHaveBeenNthCalledWith(2, 'jobs')
   })
 })

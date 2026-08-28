@@ -11,7 +11,7 @@ async function loadExample(name) {
   return JSON.parse(await readFile(url, 'utf8'))
 }
 
-const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample, discoveryRunRecordExample] = await Promise.all([
+const [sourceExample, importExample, importItemExample, jobExample, jobDetailExample, skillExample, reviewExample, auditExample, resumeExample, resumeSkillCandidateExample, discoveryRunRecordExample, dashboardDynamicsExample, dashboardQualityExample, dashboardRoleGrowthExample, dashboardCleaningExample] = await Promise.all([
   loadExample('data-source-list.json'),
   loadExample('import-task-list.json'),
   loadExample('import-task-items.json'),
@@ -23,6 +23,10 @@ const [sourceExample, importExample, importItemExample, jobExample, jobDetailExa
   loadExample('resume-parse.json'),
   loadExample('resume-skill-candidate-list.json'),
   loadExample('discovery-run-record-page.json'),
+  loadExample('dashboard-dynamics.json'),
+  loadExample('dashboard-quality-summary.json'),
+  loadExample('dashboard-role-growth.json'),
+  loadExample('dashboard-cleaning-validation.json'),
 ])
 
 const now = () => new Date().toISOString()
@@ -2751,6 +2755,133 @@ function createMockLearningPath(match) {
   return data
 }
 
+const previewFieldNames = new Map(
+  fields.map((field) => [field.code, field.display_name]),
+)
+
+function previewPanoramaJobItems(requestUrl) {
+  const field = requestUrl.searchParams.get('field')
+  const level = requestUrl.searchParams.get('level')
+  return jobs
+    .filter((job) => job.status === 'published')
+    .filter((job) => !field || job.field === field)
+    .filter((job) => !level || job.level === level)
+    .map((job, index) => ({
+      job_id: job.job_id,
+      name: job.job_name,
+      field: job.field,
+      field_name: previewFieldNames.get(job.field) ?? '其他领域',
+      level: job.level,
+      skill_count: 8 + index * 3,
+      top_skills: skills.slice(0, 2).map((skill, skillIndex) => ({
+        skill_id: skill.skill_id,
+        name: skill.skill_name,
+        weight: Number((0.92 - skillIndex * 0.08).toFixed(2)),
+        required: skillIndex === 0,
+      })),
+    }))
+}
+
+function previewPanoramaOverview(requestUrl) {
+  const visibleJobs = previewPanoramaJobItems(requestUrl)
+  const topN = Math.max(1, Number(requestUrl.searchParams.get('top_n') ?? 5))
+  const levelCounts = new Map()
+  for (const job of visibleJobs) {
+    levelCounts.set(job.level, (levelCounts.get(job.level) ?? 0) + 1)
+  }
+  return {
+    total_jobs: visibleJobs.length,
+    total_skills: skills.length,
+    total_fields: new Set(visibleJobs.map((job) => job.field)).size,
+    total_levels: levelCounts.size,
+    by_field: fields.map((field) => ({
+      field: field.code,
+      name: field.display_name,
+      job_count: visibleJobs.filter((job) => job.field === field.code).length,
+    })),
+    by_level: [...levelCounts].map(([level, job_count]) => ({ level, job_count })),
+    by_category: [
+      { category: 'data_ai', name: '数据与人工智能', job_count: visibleJobs.length },
+      { category: 'software_development', name: '软件开发', job_count: visibleJobs.length },
+    ],
+    top_skills: skills.slice(0, topN).map((skill, index) => ({
+      skill_id: skill.skill_id,
+      name: skill.skill_name,
+      category: skill.category,
+      demand_jobs: Math.max(1, visibleJobs.length * 7 - index * 3),
+      avg_weight: Number((0.82 - index * 0.07).toFixed(2)),
+    })),
+  }
+}
+
+function previewHourlyDynamics(requestUrl) {
+  const parsedFrom = new Date(requestUrl.searchParams.get('from') ?? '')
+  const parsedTo = new Date(requestUrl.searchParams.get('to') ?? '')
+  const to = Number.isNaN(parsedTo.getTime()) ? new Date() : parsedTo
+  const from = Number.isNaN(parsedFrom.getTime())
+    ? new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000)
+    : parsedFrom
+  const bucketCount = Math.min(
+    366,
+    Math.max(0, Math.ceil((to.getTime() - from.getTime()) / (60 * 60 * 1000))),
+  )
+  const snapshotTime = new Date()
+  const buckets = Array.from({ length: bucketCount }, (_, index) => {
+    const start = new Date(from.getTime() + index * 60 * 60 * 1000)
+    const end = new Date(Math.min(to.getTime(), start.getTime() + 60 * 60 * 1000))
+    const block = Math.floor(index / 4)
+    const position = index % 4
+    const idle = block % 11 === 4
+    const failed = !idle && (block % 13 === 5 || (block % 9 === 3 && position === 0))
+    const succeeded = idle || failed ? 0 : 1
+    const discovered = succeeded ? 8 + ((index * 7) % 13) : 0
+    return {
+      start: start.toISOString(),
+      end: end.toISOString(),
+      complete: end <= snapshotTime,
+      run_count: idle ? 0 : 1,
+      succeeded,
+      failed: failed ? 1 : 0,
+      items_discovered: discovered,
+      new_candidates: Math.round(discovered * 0.55),
+      new_jobs_created: Math.round(discovered * 0.12),
+      failed_items: failed ? 1 : 0,
+      first_discovered_count: Math.round(discovered * 0.55),
+    }
+  })
+  const total = buckets.reduce((sum, bucket) => sum + bucket.run_count, 0)
+  const succeeded = buckets.reduce((sum, bucket) => sum + bucket.succeeded, 0)
+  const failed = buckets.reduce((sum, bucket) => sum + bucket.failed, 0)
+  const sum = (key) => buckets.reduce((totalValue, bucket) => totalValue + bucket[key], 0)
+  return {
+    ...dashboardDynamicsExample.data,
+    as_of: snapshotTime.toISOString(),
+    scope: {
+      ...dashboardDynamicsExample.data.scope,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      bucket: 'hour',
+      timezone: requestUrl.searchParams.get('timezone') ?? 'Asia/Shanghai',
+    },
+    runs: {
+      total,
+      by_status: { pending: 0, running: 0, succeeded, failed, cancelled: 0 },
+      pages_fetched: sum('succeeded') * 3,
+      items_discovered: sum('items_discovered'),
+      known_items: Math.round(sum('items_discovered') * 0.4),
+      new_candidates: sum('new_candidates'),
+      new_jobs_created: sum('new_jobs_created'),
+      failed_items: sum('failed_items'),
+      success_rate: {
+        value: succeeded + failed > 0 ? succeeded / (succeeded + failed) : null,
+        numerator: succeeded,
+        denominator: succeeded + failed,
+      },
+    },
+    buckets,
+  }
+}
+
 function handleRoute(method, pathname, requestUrl, body, request) {
   const parts = pathname.slice(apiPrefix.length).split('/').filter(Boolean).map((part) => decodeURIComponent(part))
 
@@ -3074,6 +3205,47 @@ function handleRoute(method, pathname, requestUrl, body, request) {
 
   const access = authorizeBusinessRequest(request, method)
   if (access.status) return access
+
+  if (method === 'GET' && parts.join('/') === 'panorama/overview') {
+    return { status: 200, body: ok(previewPanoramaOverview(requestUrl), 'req_preview_panorama_overview') }
+  }
+
+  if (method === 'GET' && parts.join('/') === 'panorama/jobs') {
+    return {
+      status: 200,
+      body: ok(
+        pageData(previewPanoramaJobItems(requestUrl), requestUrl),
+        'req_preview_panorama_jobs',
+      ),
+    }
+  }
+
+  if (method === 'GET' && parts.join('/') === 'dashboard/dynamics') {
+    const data = requestUrl.searchParams.get('bucket') === 'hour'
+      ? previewHourlyDynamics(requestUrl)
+      : {
+          ...dashboardDynamicsExample.data,
+          scope: {
+            ...dashboardDynamicsExample.data.scope,
+            from: requestUrl.searchParams.get('from') ?? dashboardDynamicsExample.data.scope.from,
+            to: requestUrl.searchParams.get('to') ?? dashboardDynamicsExample.data.scope.to,
+            timezone: requestUrl.searchParams.get('timezone') ?? dashboardDynamicsExample.data.scope.timezone,
+          },
+        }
+    return { status: 200, body: ok(data, 'req_preview_dashboard_dynamics') }
+  }
+
+  if (method === 'GET' && parts.join('/') === 'dashboard/quality-summary') {
+    return { status: 200, body: ok(dashboardQualityExample.data, 'req_preview_dashboard_quality') }
+  }
+
+  if (method === 'GET' && parts.join('/') === 'dashboard/role-growth') {
+    return { status: 200, body: ok(dashboardRoleGrowthExample.data, 'req_preview_dashboard_growth') }
+  }
+
+  if (method === 'GET' && parts.join('/') === 'dashboard/cleaning-validation') {
+    return { status: 200, body: ok(dashboardCleaningExample.data, 'req_preview_dashboard_cleaning') }
+  }
 
   if (
     parts[0] === 'matches' ||
