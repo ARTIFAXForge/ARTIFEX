@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 import re
@@ -31,6 +32,7 @@ from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
+    JOB_POSTING_EXTRACTION_REGENERATION_INSTRUCTIONS,
     render_job_posting_extraction_prompt,
 )
 from artifex.extraction.limits import (
@@ -58,7 +60,8 @@ from artifex.ontology import (
 
 
 SCHEMA_VERSION = "1.3.0"
-EXTRACTOR_VERSION = "llm-job-extractor/1.5.0"
+EXTRACTOR_VERSION = "llm-job-extractor/1.6.0"
+_MAX_OUTPUT_TOKENS = 4096
 
 _TRAIT_NAME_SUFFIXES = (
     "能力",
@@ -142,7 +145,12 @@ class SupportedText(_StrictModel):
     @classmethod
     def validate_unique_evidence_ids(cls, values: list[str]) -> list[str]:
         if len(values) != len(set(values)):
-            raise ValueError("evidence_segment_ids 不能包含重复值")
+            duplicates = list(
+                dict.fromkeys(value for value in values if values.count(value) > 1)
+            )
+            raise ValueError(
+                "evidence_segment_ids 不能包含重复值: " + ", ".join(duplicates)
+            )
         return values
 
 
@@ -164,7 +172,12 @@ class ExtractedSkill(_StrictModel):
     @classmethod
     def validate_unique_evidence_ids(cls, values: list[str]) -> list[str]:
         if len(values) != len(set(values)):
-            raise ValueError("evidence_segment_ids 不能包含重复值")
+            duplicates = list(
+                dict.fromkeys(value for value in values if values.count(value) > 1)
+            )
+            raise ValueError(
+                "evidence_segment_ids 不能包含重复值: " + ", ".join(duplicates)
+            )
         return values
 
 
@@ -259,6 +272,143 @@ def _canonicalize_extracted_skills(
     )
 
 
+def _dedupe_string_values(value: Any) -> Any:
+    if not isinstance(value, list):
+        return value
+    seen: set[str] = set()
+    deduplicated: list[Any] = []
+    for item in value:
+        if isinstance(item, str):
+            if item in seen:
+                continue
+            seen.add(item)
+        deduplicated.append(item)
+    return deduplicated
+
+
+def _dedupe_evidence_ids(container: Any) -> None:
+    if isinstance(container, dict) and "evidence_segment_ids" in container:
+        container["evidence_segment_ids"] = _dedupe_string_values(
+            container["evidence_segment_ids"]
+        )
+
+
+def _validated_mergeable_skill(
+    value: Any,
+) -> tuple[str, SkillCategory, RequirementType] | None:
+    if not isinstance(value, dict):
+        return None
+    name = value.get("name")
+    evidence_segment_ids = value.get("evidence_segment_ids")
+    weight = value.get("weight")
+    confidence = value.get("confidence")
+    if (
+        not isinstance(name, str)
+        or not normalize_ontology_name(name)
+        or not isinstance(evidence_segment_ids, list)
+        or not evidence_segment_ids
+        or not all(isinstance(item, str) for item in evidence_segment_ids)
+        or not isinstance(weight, (int, float))
+        or isinstance(weight, bool)
+        or not 0 <= weight <= 1
+        or not isinstance(confidence, (int, float))
+        or isinstance(confidence, bool)
+        or not 0 <= confidence <= 1
+    ):
+        return None
+    try:
+        category = SkillCategory(value.get("category"))
+        requirement_type = RequirementType(value.get("requirement_type"))
+    except (TypeError, ValueError):
+        return None
+    return normalize_ontology_name(name), category, requirement_type
+
+
+def _repair_safe_contract_duplicates(value: Any) -> Any:
+    """Repair only duplicate values whose merge has one deterministic answer.
+
+    Invalid types, unknown evidence references, and category conflicts remain in
+    the payload so normal contract validation can reject and regenerate them.
+    """
+
+    if not isinstance(value, dict):
+        return value
+    repaired = deepcopy(value)
+
+    for key in (
+        "normalized_title_evidence_segment_ids",
+        "field_evidence_segment_ids",
+        "level_evidence_segment_ids",
+        "warnings",
+    ):
+        if key in repaired:
+            repaired[key] = _dedupe_string_values(repaired[key])
+
+    _dedupe_evidence_ids(repaired.get("definition"))
+    for collection_name in (
+        "responsibilities",
+        "skills",
+        "application_scenarios",
+    ):
+        collection = repaired.get(collection_name)
+        if isinstance(collection, list):
+            for item in collection:
+                _dedupe_evidence_ids(item)
+
+    skills = repaired.get("skills")
+    if not isinstance(skills, list):
+        return repaired
+
+    merged_skills: list[Any] = []
+    first_index_by_name: dict[str, int] = {}
+    metadata_by_name: dict[str, tuple[SkillCategory, RequirementType]] = {}
+    for skill in skills:
+        metadata = _validated_mergeable_skill(skill)
+        if metadata is None:
+            merged_skills.append(skill)
+            continue
+        normalized_name, category, requirement_type = metadata
+        existing_index = first_index_by_name.get(normalized_name)
+        if existing_index is None:
+            first_index_by_name[normalized_name] = len(merged_skills)
+            metadata_by_name[normalized_name] = (category, requirement_type)
+            merged_skills.append(skill)
+            continue
+
+        existing_category, existing_requirement_type = metadata_by_name[normalized_name]
+        if existing_category != category:
+            merged_skills.append(skill)
+            continue
+
+        existing = merged_skills[existing_index]
+        if not isinstance(existing, dict):
+            merged_skills.append(skill)
+            continue
+        existing["requirement_type"] = (
+            RequirementType.REQUIRED.value
+            if RequirementType.REQUIRED in {existing_requirement_type, requirement_type}
+            else RequirementType.PREFERRED.value
+        )
+        existing["weight"] = max(existing["weight"], skill["weight"])
+        existing["confidence"] = max(
+            existing["confidence"],
+            skill["confidence"],
+        )
+        existing["evidence_segment_ids"] = _dedupe_string_values(
+            [
+                *existing["evidence_segment_ids"],
+                *skill["evidence_segment_ids"],
+            ]
+        )
+        metadata_by_name[normalized_name] = (
+            existing_category,
+            RequirementType(existing["requirement_type"]),
+        )
+
+    repaired["skills"] = merged_skills
+    return repaired
+
+
 class JobExtractionResult(_StrictModel):
     schema_version: Literal["1.3.0"]
     normalized_title: Annotated[
@@ -309,6 +459,11 @@ class JobExtractionResult(_StrictModel):
         Field(max_length=MAX_EXTRACTION_WARNINGS),
     ]
 
+    @model_validator(mode="before")
+    @classmethod
+    def repair_safe_contract_duplicates(cls, value: Any) -> Any:
+        return _repair_safe_contract_duplicates(value)
+
     @field_validator(
         "normalized_title_evidence_segment_ids",
         "field_evidence_segment_ids",
@@ -348,7 +503,20 @@ class JobExtractionResult(_StrictModel):
             normalize_ontology_name(skill.name) for skill in self.skills
         ]
         if len(normalized_names) != len(set(normalized_names)):
-            raise ValueError("skills 不能包含重复的规范化技能名称")
+            duplicates = list(
+                dict.fromkeys(
+                    skill.name
+                    for skill, normalized_name in zip(
+                        self.skills,
+                        normalized_names,
+                        strict=True,
+                    )
+                    if normalized_names.count(normalized_name) > 1
+                )
+            )
+            raise ValueError(
+                "skills 不能包含重复的规范化技能名称: " + ", ".join(duplicates)
+            )
         return self
 
     def evidence_segment_ids(self) -> set[str]:
@@ -425,6 +593,17 @@ class JobPostingExtractor:
             prompt_instructions or JOB_POSTING_EXTRACTION_INSTRUCTIONS
         )
         self._model_settings = build_llm_model_settings(llm_config)
+        configured_max_tokens = self._model_settings.get("max_tokens")
+        request_max_tokens = (
+            configured_max_tokens
+            if isinstance(configured_max_tokens, int)
+            and not isinstance(configured_max_tokens, bool)
+            else llm_config.max_output_tokens or _MAX_OUTPUT_TOKENS
+        )
+        self._model_settings["max_tokens"] = min(
+            request_max_tokens,
+            _MAX_OUTPUT_TOKENS,
+        )
         self._retries = llm_config.max_retries
         self._run_timeout_seconds = llm_config.timeout_seconds * max(
             llm_config.max_retries + 1,
@@ -484,6 +663,9 @@ class JobPostingExtractor:
                     prompt=render_job_posting_extraction_prompt(prompt_payload),
                     validation_context=self._validation_context(dependencies),
                     output_validator=_canonicalize_extracted_skills,
+                    regeneration_instructions=(
+                        JOB_POSTING_EXTRACTION_REGENERATION_INSTRUCTIONS
+                    ),
                     retries=self._retries,
                     model_settings=self._model_settings,
                 )

@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
+import re
 from typing import Any, Generic, Literal, Protocol, TypeVar, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
@@ -13,9 +14,18 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 
 
-RUNTIME_VERSION = "structured-llm-langgraph/1.1.0"
-GRAPH_VERSION = "structured-output-graph/1.0.0"
-RAW_RESPONSE_SCHEMA_VERSION = "artifex-llm-response/1.1.0"
+RUNTIME_VERSION = "structured-llm-langgraph/1.2.0"
+GRAPH_VERSION = "structured-output-graph/1.1.0"
+RAW_RESPONSE_SCHEMA_VERSION = "artifex-llm-response/1.2.0"
+
+_REPETITION_TOKEN = re.compile(
+    r"[\u3400-\u4dbf\u4e00-\u9fff]|[A-Za-z0-9_]+|[^\w\s]",
+    flags=re.UNICODE,
+)
+_REPETITION_MIN_PERIOD_TOKENS = 4
+_REPETITION_MAX_PERIOD_TOKENS = 256
+_REPETITION_MIN_SPAN_TOKENS = 96
+_REPETITION_SCAN_TOKENS = 4096
 
 OutputStrategy = Literal["json_object", "prompted_json"]
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -165,6 +175,7 @@ class StructuredLLMRuntime(Protocol):
         prompt: str,
         validation_context: dict[str, Any] | None = None,
         output_validator: Callable[[TModel], TModel] | None = None,
+        regeneration_instructions: str | None = None,
         retries: int = 0,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
@@ -193,6 +204,7 @@ class _StructuredRequest(Generic[TModel]):
     prompt: str
     validation_context: dict[str, Any] | None
     output_validator: Callable[[TModel], TModel] | None
+    regeneration_instructions: str | None
     retries: int
     model_settings: Mapping[str, Any]
     usage: LLMUsageAccumulator
@@ -214,6 +226,7 @@ class ModelRequestCapabilities:
 
 class _GraphState(TypedDict, total=False):
     request: _StructuredRequest[Any]
+    base_messages: list[dict[str, Any]]
     messages: list[dict[str, Any]]
     attempt: int
     content: str
@@ -221,7 +234,9 @@ class _GraphState(TypedDict, total=False):
     raw_response: dict[str, Any]
     output: BaseModel
     validation_error: str | None
+    retry_mode: Literal["repair", "regenerate"] | None
     native_tool_error: str | None
+    finish_reason: str | None
     actual_model_name: str
 
 
@@ -284,6 +299,7 @@ class OpenAICompatibleRuntime:
         prompt: str,
         validation_context: dict[str, Any] | None = None,
         output_validator: Callable[[TModel], TModel] | None = None,
+        regeneration_instructions: str | None = None,
         retries: int = 0,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
@@ -307,6 +323,11 @@ class OpenAICompatibleRuntime:
             prompt=prompt,
             validation_context=validation_context,
             output_validator=output_validator,
+            regeneration_instructions=(
+                regeneration_instructions.strip()
+                if regeneration_instructions and regeneration_instructions.strip()
+                else None
+            ),
             retries=retries,
             model_settings=dict(model_settings or {}),
             usage=accumulator,
@@ -321,17 +342,20 @@ class OpenAICompatibleRuntime:
             "Schema. Do not wrap it in Markdown or add explanatory text.\n"
             f"JSON Schema:\n{schema_text}"
         ).strip()
+        base_messages = [
+            {
+                "role": self.request_capabilities.system_prompt_role,
+                "content": system_prompt,
+            },
+            {"role": "user", "content": prompt},
+        ]
         initial_state: _GraphState = {
             "request": request,
-            "messages": [
-                {
-                    "role": self.request_capabilities.system_prompt_role,
-                    "content": system_prompt,
-                },
-                {"role": "user", "content": prompt},
-            ],
+            "base_messages": base_messages,
+            "messages": base_messages,
             "attempt": 0,
             "validation_error": None,
+            "retry_mode": None,
         }
         state = await self._structured_graph.ainvoke(
             initial_state,
@@ -388,6 +412,7 @@ class OpenAICompatibleRuntime:
             attempt=1,
             output_strategy=None,
             request_options=request_options,
+            finish_reason=str(completion.choices[0].finish_reason or "") or None,
         )
         return TextLLMResult(
             content=content,
@@ -402,6 +427,8 @@ class OpenAICompatibleRuntime:
     async def _call_model_node(self, state: _GraphState) -> _GraphState:
         request = state["request"]
         attempt = state.get("attempt", 0) + 1
+        retry_mode = state.get("retry_mode")
+        retry_reason = state.get("validation_error") if retry_mode else None
         request.usage.record_request()
         request_options = self._request_options(
             request.model_settings,
@@ -428,8 +455,10 @@ class OpenAICompatibleRuntime:
         )
         raw_completion = completion.model_dump(mode="json")
         request.usage.record_response(_raw_usage(raw_completion))
-        message = completion.choices[0].message
+        choice = completion.choices[0]
+        message = choice.message
         content = _message_content(message.content)
+        finish_reason = str(choice.finish_reason or "") or None
         native_tool_error: str | None = None
         if message.tool_calls:
             if request.tool_call_adapter is None:
@@ -471,17 +500,27 @@ class OpenAICompatibleRuntime:
                 attempt=attempt,
                 output_strategy=self.output_strategy,
                 request_options=request_options,
+                finish_reason=finish_reason,
+                retry_mode=retry_mode,
+                retry_reason=retry_reason,
             ),
             "actual_model_name": str(completion.model),
             "validation_error": None,
+            "finish_reason": finish_reason,
             "native_tool_error": native_tool_error,
         }
 
     def _validate_output_node(self, state: _GraphState) -> _GraphState:
         request = state["request"]
+        regeneration_reason = _content_regeneration_reason(
+            state["content"],
+            finish_reason=state.get("finish_reason"),
+        )
         try:
             if state.get("native_tool_error"):
                 raise StructuredOutputRetry(state["native_tool_error"])
+            if regeneration_reason:
+                raise StructuredOutputRetry(regeneration_reason)
             output = request.output_type.model_validate_json(
                 _json_content(state["content"]),
                 context=request.validation_context,
@@ -490,8 +529,19 @@ class OpenAICompatibleRuntime:
                 output = request.output_validator(output)
         except (StructuredOutputRetry, ValidationError) as error:
             if state["attempt"] <= request.retries:
+                retry_mode: Literal["repair", "regenerate"] = (
+                    "regenerate"
+                    if regeneration_reason
+                    or _validation_requires_fresh_regeneration(error)
+                    else "repair"
+                )
                 return {
-                    "validation_error": (f"{type(error).__name__}: {error}")[:8000],
+                    "validation_error": (
+                        _concise_regeneration_error(error)
+                        if retry_mode == "regenerate"
+                        else (f"{type(error).__name__}: {error}")[:8000]
+                    ),
+                    "retry_mode": retry_mode,
                 }
             raise StructuredOutputError(
                 "结构化模型输出在修复预算内仍未通过校验："
@@ -508,6 +558,28 @@ class OpenAICompatibleRuntime:
     @staticmethod
     def _repair_output_node(state: _GraphState) -> _GraphState:
         request = state["request"]
+        if state.get("retry_mode") == "regenerate":
+            domain_instructions = request.regeneration_instructions or (
+                "Rebuild the result from the original user input. Deduplicate "
+                "all semantic items and all identifier arrays before emitting JSON."
+            )
+            regeneration_prompt = (
+                "Discard the previous response completely. Generate a new JSON "
+                "object from the original user input and JSON Schema; do not "
+                "continue, quote, patch, or copy the failed response. Keep the "
+                "new result concise and finish the JSON object.\n"
+                f"Regeneration attempt: {state['attempt']}.\n"
+                f"Regeneration rules:\n{domain_instructions}\n"
+                f"Reason the previous response was discarded:\n"
+                f"{state['validation_error']}"
+            )
+            return {
+                "messages": [
+                    *state["base_messages"],
+                    {"role": "user", "content": regeneration_prompt},
+                ]
+            }
+
         repair_prompt = (
             "The previous JSON response failed validation. Return a corrected "
             "JSON object only. Preserve valid values and fix every reported "
@@ -615,8 +687,11 @@ class OpenAICompatibleRuntime:
         attempt: int,
         output_strategy: OutputStrategy | None,
         request_options: Mapping[str, Any],
+        finish_reason: str | None = None,
+        retry_mode: Literal["repair", "regenerate"] | None = None,
+        retry_reason: str | None = None,
     ) -> dict[str, Any]:
-        return {
+        envelope: dict[str, Any] = {
             "kind": "response",
             "schema_version": RAW_RESPONSE_SCHEMA_VERSION,
             "runtime_version": RUNTIME_VERSION,
@@ -632,6 +707,84 @@ class OpenAICompatibleRuntime:
             "attempt": attempt,
             "response": raw_completion,
         }
+        if finish_reason:
+            envelope["finish_reason"] = finish_reason
+        if retry_mode:
+            envelope["retry"] = {
+                "mode": retry_mode,
+                "reason": retry_reason,
+                "strategy": (
+                    "fresh_context_same_decoding_settings"
+                    if retry_mode == "regenerate"
+                    else "contextual_repair"
+                ),
+            }
+        return envelope
+
+
+def _content_regeneration_reason(
+    content: str,
+    *,
+    finish_reason: str | None,
+) -> str | None:
+    normalized_finish_reason = (finish_reason or "").strip().casefold()
+    if normalized_finish_reason in {"length", "max_tokens", "max_output_tokens"}:
+        return "模型输出达到长度上限，必须放弃当前答案并从原始输入精简重生成"
+    if _contains_repetitive_output_loop(content):
+        return "检测到模型循环输出重复片段，必须放弃当前答案并从原始输入重生成"
+    return None
+
+
+def _contains_repetitive_output_loop(content: str) -> bool:
+    tokens = _REPETITION_TOKEN.findall(content)
+    if len(tokens) < _REPETITION_MIN_SPAN_TOKENS:
+        return False
+    tokens = tokens[-_REPETITION_SCAN_TOKENS:]
+    maximum_period = min(_REPETITION_MAX_PERIOD_TOKENS, len(tokens) // 3)
+    for period in range(_REPETITION_MIN_PERIOD_TOKENS, maximum_period + 1):
+        copies = max(3, (_REPETITION_MIN_SPAN_TOKENS + period - 1) // period)
+        repeated_width = period * copies
+        if repeated_width > len(tokens):
+            continue
+        block = tokens[-period:]
+        if all(
+            tokens[-(copy_index + 1) * period : -copy_index * period] == block
+            for copy_index in range(1, copies)
+        ):
+            return True
+    return False
+
+
+def _validation_requires_fresh_regeneration(
+    error: StructuredOutputRetry | ValidationError,
+) -> bool:
+    if isinstance(error, ValidationError):
+        messages = [str(item.get("msg", "")) for item in error.errors()]
+    else:
+        messages = [str(error)]
+    return any(
+        marker in message.casefold()
+        for message in messages
+        for marker in (
+            "重复",
+            "duplicate",
+            "同名技能 category",
+            "循环输出",
+            "repetitive output",
+        )
+    )
+
+
+def _concise_regeneration_error(
+    error: StructuredOutputRetry | ValidationError,
+) -> str:
+    if not isinstance(error, ValidationError):
+        return f"{type(error).__name__}: {error}"[:8000]
+    details = []
+    for item in error.errors():
+        location = ".".join(str(part) for part in item.get("loc", ())) or "$"
+        details.append(f"{location}: {item.get('msg', 'validation failed')}")
+    return ("ValidationError: " + "; ".join(details))[:8000]
 
 
 def _request_settings_trace(request_options: Mapping[str, Any]) -> dict[str, Any]:

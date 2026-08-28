@@ -37,6 +37,7 @@ from artifex.ingestion.import_worker import ImportWorker
 from artifex.llm import create_llm_runtime
 from artifex.models.extraction import ExtractionRun, ExtractionStatus
 from artifex.models.data_source import DataSource
+from artifex.models.enums import RequirementType
 from artifex.models.job import JobSkillEvidence, JobVersion, JobVersionSkill
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.occupation_field import OccupationField
@@ -301,6 +302,7 @@ def test_extractor_returns_contract_valid_result_and_usage() -> None:
     assert outcome.raw_response["kind"] == "response"
     assert runtime.calls[0]["output_type"] is JobExtractionResult
     assert runtime.calls[0]["retries"] == 0
+    assert "唯一技能表" in runtime.calls[0]["regeneration_instructions"]
     assert runtime.calls[0]["validation_context"] == {
         "evidence_segment_ids": frozenset(expected.evidence_segment_ids()),
         "published_field_codes": frozenset({"artificial_intelligence"}),
@@ -321,7 +323,7 @@ def test_extractor_version_invalidates_existing_fingerprint() -> None:
         "normalizer_version": "extraction-normalizer/1.2",
     }
 
-    assert EXTRACTOR_VERSION == "llm-job-extractor/1.5.0"
+    assert EXTRACTOR_VERSION == "llm-job-extractor/1.6.0"
     assert build_extraction_fingerprint(
         **inputs,
         extractor_version=EXTRACTOR_VERSION,
@@ -369,6 +371,7 @@ def test_extractor_can_disable_provider_thinking() -> None:
 
     assert extractor._model_settings == {
         "temperature": 0.0,
+        "max_tokens": 4096,
         "extra_body": {"thinking": {"type": "disabled"}},
     }
 
@@ -384,8 +387,21 @@ def test_extractor_uses_dashscope_thinking_parameter() -> None:
 
     assert extractor._model_settings == {
         "temperature": 0.0,
+        "max_tokens": 4096,
         "extra_body": {"enable_thinking": False},
     }
+
+
+def test_extractor_preserves_lower_profile_output_limit() -> None:
+    extractor = JobPostingExtractor(
+        FakeStructuredLLMRuntime(),
+        make_llm_profile(
+            request_max_output_tokens=2048,
+            max_output_tokens=16384,
+        ),
+    )
+
+    assert extractor._model_settings["max_tokens"] == 2048
 
 
 @pytest.mark.parametrize(
@@ -953,7 +969,7 @@ def test_extractor_repairs_conflicting_canonical_skills_with_real_runtime(
             "artifex.llm.model.AsyncOpenAI",
             MagicMock(return_value=client),
         )
-        profile = make_llm_profile(max_retries=1)
+        profile = make_llm_profile(max_retries=1, seed=42)
         runtime = create_llm_runtime(profile)
         try:
             return await JobPostingExtractor(runtime, profile).extract(
@@ -969,11 +985,121 @@ def test_extractor_repairs_conflicting_canonical_skills_with_real_runtime(
 
     assert outcome.result.normalized_title == valid_data["normalized_title"]
     assert len(request_payloads) == 2
-    repair_messages = request_payloads[1]["messages"]
-    assert isinstance(repair_messages, list)
-    repair_message = repair_messages[-1]
-    assert isinstance(repair_message, dict)
-    assert "StructuredOutputRetry" in str(repair_message["content"])
+    assert [payload["temperature"] for payload in request_payloads] == [0.0, 0.0]
+    assert [payload["seed"] for payload in request_payloads] == [42, 42]
+    regeneration_messages = request_payloads[1]["messages"]
+    assert isinstance(regeneration_messages, list)
+    assert [message["role"] for message in regeneration_messages] == [
+        "system",
+        "user",
+        "user",
+    ]
+    assert all(message["role"] != "assistant" for message in regeneration_messages)
+    regeneration_prompt = regeneration_messages[-1]["content"]
+    assert "Discard the previous response completely" in regeneration_prompt
+    assert "同名技能 category" in regeneration_prompt
+    assert outcome.raw_response["retry"]["mode"] == "regenerate"
+    assert outcome.raw_response["retry"]["strategy"] == (
+        "fresh_context_same_decoding_settings"
+    )
+
+
+@pytest.mark.parametrize(
+    "duplicate_kind",
+    [
+        "skill",
+        "evidence",
+    ],
+)
+def test_extractor_repairs_safe_duplicate_contract_values_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    duplicate_kind: str,
+) -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    invalid_data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = invalid_data["skills"]
+    assert isinstance(skills, list)
+    first_skill = skills[0]
+    assert isinstance(first_skill, dict)
+    if duplicate_kind == "skill":
+        duplicate = dict(first_skill)
+        duplicate["name"] = "Ｐｙｔｈｏｎ"
+        duplicate["requirement_type"] = "preferred"
+        skills.append(duplicate)
+    else:
+        evidence_ids = first_skill["evidence_segment_ids"]
+        assert isinstance(evidence_ids, list)
+        first_skill["evidence_segment_ids"] = [evidence_ids[0], evidence_ids[0]]
+
+    request_payloads: list[dict[str, object]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-extraction-regenerate",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "example-model",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(invalid_data, ensure_ascii=False),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 12,
+                    "completion_tokens": 4,
+                    "total_tokens": 16,
+                },
+            },
+        )
+
+    async def run_scenario() -> JobExtractionOutcome:
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        profile = make_llm_profile(max_retries=1, seed=42)
+        runtime = create_llm_runtime(profile)
+        try:
+            return await JobPostingExtractor(runtime, profile).extract(
+                cleaning_result,
+                fields=(
+                    FieldCatalogEntry("artificial_intelligence", "人工智能", None),
+                ),
+            )
+        finally:
+            await runtime.close()
+
+    outcome = asyncio.run(run_scenario())
+
+    assert outcome.result.normalized_title == invalid_data["normalized_title"]
+    assert len(request_payloads) == 1
+    assert request_payloads[0]["temperature"] == 0.0
+    assert request_payloads[0]["seed"] == 42
+    assert len(outcome.result.skills) == 1
+    assert outcome.result.skills[0].requirement_type == RequirementType.REQUIRED
+    assert len(outcome.result.skills[0].evidence_segment_ids) == 1
+    assert "retry" not in outcome.raw_response
 
 
 def test_extractor_enforces_total_run_timeout(
@@ -1011,7 +1137,50 @@ def test_extractor_enforces_total_run_timeout(
         )
 
 
-def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
+def test_extraction_result_merges_safe_duplicate_normalized_skills() -> None:
+    cleaning_result = make_cleaning_result()
+    segments = cleaning_result["segments"]
+    assert isinstance(segments, list)
+    segment_ids = [str(segment["segment_id"]) for segment in segments]
+    data = make_extraction_data(
+        title_segment_id=segment_ids[0],
+        body_segment_ids=segment_ids[1:],
+    )
+    skills = data["skills"]
+    assert isinstance(skills, list)
+    first = skills[0]
+    assert isinstance(first, dict)
+    first["requirement_type"] = "preferred"
+    first["weight"] = 0.7
+    first["confidence"] = 0.8
+    duplicate = dict(first)
+    duplicate["name"] = "Ｐｙｔｈｏｎ"
+    duplicate["requirement_type"] = "required"
+    duplicate["weight"] = 0.95
+    duplicate["confidence"] = 0.85
+    duplicate["evidence_segment_ids"] = [segment_ids[1], segment_ids[1]]
+    skills.append(duplicate)
+
+    result = JobExtractionResult.model_validate(
+        data,
+        context={
+            "evidence_segment_ids": set(segment_ids),
+            "published_field_codes": {"artificial_intelligence"},
+        },
+    )
+
+    assert len(result.skills) == 1
+    assert result.skills[0].name == "Python"
+    assert result.skills[0].requirement_type == RequirementType.REQUIRED
+    assert result.skills[0].weight == 0.95
+    assert result.skills[0].confidence == 0.85
+    assert result.skills[0].evidence_segment_ids == [
+        segment_ids[-1],
+        segment_ids[1],
+    ]
+
+
+def test_extraction_result_rejects_duplicate_skill_category_conflict() -> None:
     cleaning_result = make_cleaning_result()
     segments = cleaning_result["segments"]
     assert isinstance(segments, list)
@@ -1024,7 +1193,7 @@ def test_extraction_result_rejects_duplicate_normalized_skills() -> None:
     assert isinstance(skills, list)
     duplicate = dict(skills[0])
     duplicate["name"] = "Ｐｙｔｈｏｎ"
-    duplicate["requirement_type"] = "preferred"
+    duplicate["category"] = "data_ai"
     skills.append(duplicate)
 
     with pytest.raises(ValueError, match="重复的规范化技能名称"):
