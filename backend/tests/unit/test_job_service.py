@@ -1515,7 +1515,7 @@ def test_get_job_endpoint_returns_complete_detail() -> None:
         "jd_comprehensive_rubric_v3.0"
     )
     assert "jd_quality_score" not in result["data"]["quality_scores"]
-    assert result["data"]["quality_scores"]["jd_overall_score"] == 92.8
+    assert result["data"]["quality_scores"]["jd_overall_score"] == 91.5
 
 
 def test_get_job_endpoint_maps_missing_job() -> None:

@@ -33,7 +33,6 @@ from artifex.extraction.limits import (
     MAX_EXTRACTION_SKILLS,
 )
 from artifex.evaluation import JobQualityEvaluationError, JobQualityEvaluator
-from artifex.evaluation.job_comprehensive_quality import ContentCorpusRecord
 from artifex.ingestion.import_worker import ImportWorker
 from artifex.llm import create_llm_runtime
 from artifex.models.extraction import ExtractionRun, ExtractionStatus
@@ -68,6 +67,8 @@ from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposa
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_comprehensive_quality import (
     JobComprehensiveQualityRepository,
+    LexicalCandidateRecall,
+    LexicalIndexSnapshot,
 )
 from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.outbox import OutboxRepository
@@ -1156,20 +1157,20 @@ def make_worker_components(
     quality_repository = MagicMock(spec=JobQualityEvaluationRepository)
     quality_repository.find_evaluation = AsyncMock(return_value=None)
     comprehensive_repository = MagicMock(spec=JobComprehensiveQualityRepository)
-    comprehensive_repository.list_workspace_corpus_records = AsyncMock(
-        return_value=(
-            ContentCorpusRecord(
-                raw_posting_id=claimed_item.raw_posting_id,
-                title=claimed_item.title,
-                company=claimed_item.company,
-                location=claimed_item.location,
-                published_at=claimed_item.published_at,
-                collected_at=claimed_item.collected_at,
-                canonical_raw_posting_id=(claimed_item.canonical_raw_posting_id),
-                cleaned_content_hash=claimed_item.content_hash,
-                cleaning_result=claimed_item.cleaning_result,
-            ),
-        )
+    lexical_index = LexicalIndexSnapshot(
+        index_revision=1,
+        record_count=1,
+        minimum_source_time=claimed_item.published_at,
+        maximum_source_time=claimed_item.collected_at,
+    )
+    comprehensive_repository.ensure_lexical_projection = AsyncMock(
+        return_value=lexical_index
+    )
+    comprehensive_repository.recall_lexical_candidates = AsyncMock(
+        return_value=LexicalCandidateRecall(candidates=(), index=lexical_index)
+    )
+    comprehensive_repository.list_corpus_records_by_ids = AsyncMock(
+        return_value=()
     )
     comprehensive_repository.get_latest_status_observation = AsyncMock(
         return_value=None
@@ -1381,8 +1382,8 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
     assert quality.rubric_version == "jd_comprehensive_rubric_v3.0"
     assert quality.score_scope == "as_of_comprehensive"
     assert float(quality.jd_snapshot_quality_score) > 0
-    assert quality.score_status == "partial"
-    assert quality.jd_overall_score is None
+    assert quality.score_status == "scored"
+    assert quality.jd_overall_score is not None
     assert quality.evaluation_result["missing_dimensions"] == ["content_independence"]
     assert "static_evaluation_id" not in quality.evaluation_result
     assert quality.model_name == "agent-quality-model"
@@ -1440,7 +1441,7 @@ def test_import_worker_persists_extraction_and_unique_evidences() -> None:
         now=import_repository.record_item_outcome.await_args.kwargs["now"],
     )
     assert import_repository.refresh_task_progress.await_count == 2
-    assert session_factory.commit_count == 5
+    assert session_factory.commit_count == 6
     assert all(session.is_closed for session in session_factory.sessions)
     repository_sessions = extraction_repository.factory_sessions
     assert len(repository_sessions) == 2
@@ -1688,7 +1689,7 @@ def test_import_worker_skips_duplicate_quality_created_during_llm_call() -> None
         model_name="agent-quality-model",
         prompt_version="1.4.0",
         evaluator_version="jd-quality-evaluator/1.2.0",
-        score_policy_version="jd-overall-policy-v2",
+        score_policy_version="jd-overall-policy-v3",
     )
     quality_repository.add.assert_not_called()
     status_repository = worker._status_repository_factory(session_factory)
@@ -2480,7 +2481,7 @@ def test_import_worker_recovers_when_success_persistence_fails() -> None:
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "RuntimeError: database write failed" in recovery["error_message"]
     assert import_repository.refresh_task_progress.await_count == 2
-    assert session_factory.commit_count == 5
+    assert session_factory.commit_count == 6
 
 
 def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
@@ -2513,7 +2514,7 @@ def test_import_worker_recovers_when_job_skill_persistence_fails() -> None:
     recovery = import_repository.record_processing_failure.await_args.kwargs
     assert recovery["item_id"] == item.item_id
     assert "job skill evidence write failed" in recovery["error_message"]
-    assert session_factory.commit_count == 5
+    assert session_factory.commit_count == 6
 
 
 def test_import_worker_recovers_when_evidence_build_fails(
@@ -2551,7 +2552,7 @@ def test_import_worker_recovers_when_evidence_build_fails(
     assert recovery["error_code"] == "EXTRACTION_PROCESSING_FAILED"
     assert "ValueError: unknown evidence segment" in recovery["error_message"]
     assert import_repository.refresh_task_progress.await_count == 2
-    assert session_factory.commit_count == 5
+    assert session_factory.commit_count == 6
 
 
 def test_import_worker_recovers_when_failure_persistence_fails() -> None:

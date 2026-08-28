@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.cleaning import JobPostingCleaner
 from artifex.evaluation.job_comprehensive_quality import (
     ContentCorpusRecord,
+    ContentProvenanceAssessment,
     JobComprehensiveEvaluationResult,
     StatusObservationInput,
     TemporalPolicy,
@@ -347,6 +348,128 @@ def test_directionless_near_duplicate_is_inconclusive_not_zero() -> None:
     assert outcome.assessment.review_status == "candidate"
 
 
+@pytest.mark.parametrize(
+    "edited_text",
+    [
+        (
+            "岗位职责：\n"
+            "1. 负责公司核心业务系统的后端研发，使用 Python 和 FastAPI "
+            "设计高可用接口；\n"
+            "2. 参与 PostgreSQL 数据库设计、性能优化和故障排查；\n"
+            "3. 编写自动化测试，维护 Docker 和 Kubernetes 部署流程；\n"
+            "4. 与产品经理协作完成需求分析、技术方案设计和代码评审。\n"
+            "任职要求：\n"
+            "1. 本科及以上学历，计算机相关专业，四年以上后端开发经验；\n"
+            "2. 熟悉 Python、SQL、Redis、Linux，理解分布式系统基础；\n"
+            "3. 具备良好的沟通能力、问题定位能力和团队协作精神。"
+        ),
+        (
+            "岗位职责：\n"
+            "1. 负责公司核心交易系统的后端研发及持续优化，使用 Python 和 "
+            "FastAPI 设计高可用接口；\n"
+            "2. 参与 PostgreSQL 数据库设计、性能优化和故障排查；\n"
+            "3. 编写单元测试与集成测试，维护 Docker 和 Kubernetes 部署流程；\n"
+            "4. 与产品经理协作完成需求分析、技术方案设计和代码评审。\n"
+            "任职要求：\n"
+            "1. 本科及以上学历，计算机相关专业，三年以上后端开发经验；\n"
+            "2. 熟悉 Python、SQL、Redis、Linux，理解分布式系统基础；\n"
+            "3. 具备优秀的学习能力和良好的沟通能力、问题定位能力和团队协作精神。"
+        ),
+        (
+            "岗位职责：\n"
+            "1. 负责公司核心交易系统的后端研发，使用 Python 和 FastAPI "
+            "开发稳定可靠的 API；\n"
+            "2. 负责 PostgreSQL 的建模、调优与线上问题诊断；\n"
+            "3. 编写单元测试与集成测试，维护 Docker 和 Kubernetes 部署流程；\n"
+            "4. 配合产品团队分析需求，制定技术方案并参与代码审核。\n"
+            "任职要求：\n"
+            "1. 本科及以上学历，计算机相关专业，三年以上后端开发经验；\n"
+            "2. 熟悉 Python、SQL、Redis、Linux，理解分布式系统基础；\n"
+            "3. 具备良好的沟通能力、问题定位能力和团队协作精神。"
+        ),
+    ],
+)
+def test_lightly_edited_copy_is_detected_and_scored(edited_text: str) -> None:
+    source_text = (
+        "岗位职责：\n"
+        "1. 负责公司核心交易系统的后端研发，使用 Python 和 FastAPI "
+        "设计高可用接口；\n"
+        "2. 参与 PostgreSQL 数据库设计、性能优化和故障排查；\n"
+        "3. 编写单元测试与集成测试，维护 Docker 和 Kubernetes 部署流程；\n"
+        "4. 与产品经理协作完成需求分析、技术方案设计和代码评审。\n"
+        "任职要求：\n"
+        "1. 本科及以上学历，计算机相关专业，三年以上后端开发经验；\n"
+        "2. 熟悉 Python、SQL、Redis、Linux，理解分布式系统基础；\n"
+        "3. 具备良好的沟通能力、问题定位能力和团队协作精神。"
+    )
+    source = _record(
+        "raw_job_source",
+        raw_text=source_text,
+        company="甲公司",
+        published_at=AS_OF - timedelta(days=4),
+    )
+    edited = _record(
+        "raw_job_edited",
+        raw_text=edited_text,
+        company="乙公司",
+        published_at=AS_OF - timedelta(days=1),
+    )
+
+    outcome = assess_content_independence(
+        edited,
+        (source, edited),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_light_edit",
+        assessed_at=AS_OF,
+    )
+
+    assert outcome.assessment.relation == "CONTENT_DERIVED_FROM_CANDIDATE"
+    assert outcome.assessment.review_status == "auto_supported"
+    assert outcome.dimension_scores.e_content_independence < 50
+    assert len(outcome.relations) == 1
+    relation = outcome.relations[0]
+    assert relation.exact_hash_match is False
+    assert relation.copied_span_ratio >= 0.65
+    assert relation.left_evidence_segment_ids
+    assert relation.right_evidence_segment_ids
+
+
+def test_shared_backend_terms_do_not_create_a_copy_relation() -> None:
+    source = _record(
+        "raw_job_source",
+        raw_text=(
+            "岗位职责：负责支付系统接口设计、账务一致性和线上故障排查，"
+            "使用 Python、PostgreSQL 与 Redis。任职要求：熟悉分布式事务和"
+            "容器化部署，能够独立完成技术方案。"
+        ),
+        company="甲公司",
+        published_at=AS_OF - timedelta(days=4),
+    )
+    independent = _record(
+        "raw_job_independent",
+        raw_text=(
+            "岗位职责：建设数据分析平台，维护批处理任务并优化查询性能。"
+            "任职要求：掌握 Python 和 SQL，熟悉 Linux、Docker，具备良好的"
+            "沟通和跨团队协作能力。"
+        ),
+        company="乙公司",
+        published_at=AS_OF - timedelta(days=1),
+    )
+
+    outcome = assess_content_independence(
+        independent,
+        (source, independent),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_shared_terms",
+        assessed_at=AS_OF,
+        semantic_candidates={source.raw_posting_id: 0.99},
+    )
+
+    assert outcome.assessment.relation == "UNIQUE_WITHIN_CORPUS"
+    assert outcome.dimension_scores.e_content_independence == 100.0
+    assert outcome.relations == ()
+
+
 def test_collection_order_alone_does_not_support_content_direction() -> None:
     text = "岗位职责：开发 Python API。\n任职要求：熟悉 PostgreSQL。"
     earlier_collection = _record(
@@ -393,6 +516,35 @@ def test_no_comparable_corpus_is_not_assessed() -> None:
     assert outcome.findings[0].machine_reason_code == "CORPUS_NOT_COMPARABLE"
 
 
+def test_incremental_index_can_score_unique_without_loading_the_full_corpus() -> None:
+    target = _record(
+        "raw_job_target",
+        raw_text="岗位职责：开发风控规则平台。任职要求：熟悉 Python 和 SQL。",
+    )
+
+    outcome = assess_content_independence(
+        target,
+        (target,),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_bounded_recall",
+        assessed_at=AS_OF,
+        corpus_record_count=500,
+    )
+
+    assert outcome.assessment.corpus_record_count == 500
+    assert outcome.assessment.relation == "UNIQUE_WITHIN_CORPUS"
+    assert outcome.dimension_scores.e_content_independence == 100.0
+    assert outcome.relations == ()
+
+
+def test_repository_does_not_expose_a_full_workspace_corpus_loader() -> None:
+    assert hasattr(JobComprehensiveQualityRepository, "list_corpus_records_by_ids")
+    assert not hasattr(
+        JobComprehensiveQualityRepository,
+        "list_workspace_corpus_records",
+    )
+
+
 def test_template_only_target_is_not_scored_as_unique() -> None:
     target = _record(
         "raw_job_template",
@@ -417,7 +569,7 @@ def test_template_only_target_is_not_scored_as_unique() -> None:
     )
 
 
-def test_compose_v3_scores_and_expiry_without_reweighting() -> None:
+def test_compose_v3_scores_and_expiry_without_plagiarism_weight() -> None:
     static = _static_result()
     temporal = evaluate_temporal_quality(
         published_at=AS_OF - timedelta(days=3),
@@ -464,7 +616,7 @@ def test_compose_v3_scores_and_expiry_without_reweighting() -> None:
     assert result.dimension_scores.data_record.a5_deduplication_and_lineage == 100
     assert result.scores.data_record_score == 92.0
     assert result.scores.jd_snapshot_quality_score == 90.9
-    assert result.scores.jd_overall_score == 92.8
+    assert result.scores.jd_overall_score == 91.5
     assert "NEAR_DUPLICATE_NOT_ASSESSED" not in {
         finding.machine_reason_code for finding in result.findings
     }
@@ -537,6 +689,81 @@ def test_compose_v3_partial_keeps_missing_dimension_null() -> None:
     assert result.missing_dimensions == ["temporal", "content_independence"]
 
 
+def test_inconclusive_plagiarism_does_not_block_overall_score_or_create_review() -> None:
+    static = _static_result()
+    temporal = evaluate_temporal_quality(
+        published_at=AS_OF - timedelta(days=3),
+        collected_at=AS_OF - timedelta(days=1),
+        source_type="job_board",
+        latest_observation=StatusObservationInput(
+            observation_id="jobobs_automatic",
+            observed_status="active",
+            observed_at=AS_OF - timedelta(hours=2),
+        ),
+        score_as_of=AS_OF,
+    )
+    common = (
+        "岗位职责：使用 Python、FastAPI 和 PostgreSQL 开发数据服务，"
+        "编写自动化测试并维护容器化部署。\n"
+        "任职要求：熟悉 Python、SQL、Docker 和 Linux。"
+    )
+    target = _record("raw_job_target", raw_text=common, company="甲公司")
+    candidate = _record(
+        "raw_job_candidate",
+        raw_text=common.replace("自动化测试", "单元测试"),
+        company="乙公司",
+    )
+    provenance = assess_content_independence(
+        target,
+        (target, candidate),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_automatic_only",
+        assessed_at=AS_OF,
+        lexical_threshold=0.70,
+    )
+
+    result = compose_comprehensive_evaluation(
+        static_result=static,
+        temporal=temporal,
+        provenance=provenance,
+        score_as_of=AS_OF,
+    )
+
+    assert provenance.assessment.review_status == "candidate"
+    assert provenance.dimension_scores.e_content_independence is None
+    assert result.score_status == "scored"
+    assert result.missing_dimensions == ["content_independence"]
+    assert result.scores.jd_overall_score == 91.5
+    assert result.dimension_scores.data_record.a5_deduplication_and_lineage == 100
+    assert "DEDUPLICATION_RELATION_INCONCLUSIVE" not in {
+        finding.machine_reason_code for finding in result.findings
+    }
+    assert any("不进入人工复核流程" in item for item in result.limitations)
+
+    historical_manual = provenance.assessment.model_dump()
+    historical_manual["review_status"] = "human_supported"
+    with pytest.raises(ValueError):
+        ContentProvenanceAssessment.model_validate(historical_manual)
+
+
+def test_policy_v2_snapshot_keeps_legacy_five_dimension_formula() -> None:
+    payload = _comprehensive_fixture(
+        "jd_comprehensive_quality_scored.json"
+    ).model_dump(mode="json")
+    payload["versions"]["score_policy_version"] = "jd-overall-policy-v2"
+    payload["scores"]["jd_overall_score"] = 92.8
+
+    legacy = JobComprehensiveEvaluationResult.model_validate(payload)
+
+    assert legacy.scores.jd_overall_score == 92.8
+    payload["scores"]["content_independence_score"] = None
+    payload["content_provenance"]["directional_derivation_risk_score"] = None
+    payload["content_provenance"]["independent_signal_weight"] = None
+    payload["missing_dimensions"] = ["content_independence"]
+    with pytest.raises(ValueError, match="scored 必须具有当前策略要求的分项"):
+        JobComprehensiveEvaluationResult.model_validate(payload)
+
+
 def test_current_summary_recomposes_new_status_without_mutating_snapshot() -> None:
     snapshot = _comprehensive_fixture("jd_comprehensive_quality_scored.json")
     snapshot_before = snapshot.model_dump(mode="json")
@@ -597,7 +824,7 @@ def test_current_summary_expires_stale_active_and_keeps_snapshot_score() -> None
     )
 
 
-def test_current_summary_uses_recent_closed_observation_without_reweighting() -> None:
+def test_current_summary_uses_recent_closed_observation_without_plagiarism_weight() -> None:
     snapshot = _comprehensive_fixture("jd_comprehensive_quality_scored.json")
     query_as_of = AS_OF + timedelta(hours=12)
 
@@ -620,7 +847,7 @@ def test_current_summary_uses_recent_closed_observation_without_reweighting() ->
     assert current.observed_status == "closed"
     assert current.market_freshness_score == 0.0
     assert current.temporal_score == 34.0
-    assert current.jd_overall_score == 83.8
+    assert current.jd_overall_score == 81.0
     assert current.valid_until == query_as_of - timedelta(hours=1) + timedelta(days=7)
 
 

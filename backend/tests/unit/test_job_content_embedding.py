@@ -32,10 +32,11 @@ def _record(raw_posting_id: str, text: str) -> ContentCorpusRecord:
     )
 
 
-def test_embedding_index_reuses_points_and_filters_to_exact_corpus() -> None:
+def test_embedding_index_indexes_only_target_and_queries_workspace_top_k() -> None:
     client = SimpleNamespace(
         collection_exists=AsyncMock(return_value=True),
         create_collection=AsyncMock(),
+        create_payload_index=AsyncMock(),
         retrieve=AsyncMock(return_value=[]),
         upsert=AsyncMock(),
         query_points=AsyncMock(
@@ -66,11 +67,10 @@ def test_embedding_index_reuses_points_and_filters_to_exact_corpus() -> None:
     async def run() -> None:
         first = await index.recall(
             workspace_id="ws_001",
-            target_raw_posting_id="raw_a",
-            records=records,
+            target=records[0],
         )
         assert first.candidates == {"raw_b": 0.5}
-        assert len(first.projections) == 2
+        assert [item.raw_posting_id for item in first.projections] == ["raw_a"]
 
         inserted_points = client.upsert.await_args.kwargs["points"]
         point_ids = [str(point.id) for point in inserted_points]
@@ -78,19 +78,42 @@ def test_embedding_index_reuses_points_and_filters_to_exact_corpus() -> None:
         query = client.query_points.await_args.kwargs
         assert query["query"] in point_ids
         assert query["query_filter"].must[0].key == "workspace_id"
-        assert set(query["query_filter"].must[1].has_id) == set(point_ids)
+        assert [condition.key for condition in query["query_filter"].must] == [
+            "workspace_id",
+            "projection_version",
+            "embedding_model",
+            "embedding_dimension",
+        ]
+        assert [condition.key for condition in query["query_filter"].must_not] == [
+            "raw_posting_id"
+        ]
+        assert (
+            query["query_filter"].must_not[0].match.value
+            == records[0].raw_posting_id
+        )
+        assert query["limit"] == index.top_k
+        assert [
+            call.kwargs["field_name"]
+            for call in client.create_payload_index.await_args_list
+        ] == [
+            "workspace_id",
+            "projection_version",
+            "embedding_model",
+            "embedding_dimension",
+            "raw_posting_id",
+        ]
 
         client.retrieve.return_value = [
             SimpleNamespace(id=point_id) for point_id in point_ids
         ]
         second = await index.recall(
             workspace_id="ws_001",
-            target_raw_posting_id="raw_a",
-            records=records,
+            target=records[0],
         )
         assert [item.raw_posting_id for item in second.projections] == ["raw_a"]
         assert provider.embed.await_count == 1
         assert client.upsert.await_count == 1
+        assert client.create_payload_index.await_count == 5
 
     asyncio.run(run())
 
@@ -123,6 +146,7 @@ def test_embedding_index_rejects_a_vector_dimension_mismatch() -> None:
     client = SimpleNamespace(
         collection_exists=AsyncMock(return_value=True),
         create_collection=AsyncMock(),
+        create_payload_index=AsyncMock(),
         retrieve=AsyncMock(return_value=[]),
         upsert=AsyncMock(),
         query_points=AsyncMock(),
@@ -139,8 +163,7 @@ def test_embedding_index_rejects_a_vector_dimension_mismatch() -> None:
         asyncio.run(
             index.recall(
                 workspace_id="ws_001",
-                target_raw_posting_id="raw_a",
-                records=(_record("raw_a", "岗位职责：开发 API。"),),
+                target=_record("raw_a", "岗位职责：开发 API。"),
             )
         )
 
