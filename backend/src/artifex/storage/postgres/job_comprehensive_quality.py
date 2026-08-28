@@ -6,20 +6,24 @@ from decimal import Decimal
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.evaluation.job_comprehensive_quality import (
     PROVENANCE_DETECTOR_VERSION,
     ContentCorpusRecord,
+    ContentProjection,
     ContentRelationAssessment,
+    PROJECTION_VERSION,
     QualityCorpusSnapshot,
 )
 from artifex.models.import_task import CleanedJobPosting
 from artifex.models.job_comprehensive_quality import (
     JobContentCorpusMember,
     JobContentCorpusSnapshot,
+    JobContentLexicalIndexState,
+    JobContentLexicalProjection,
     JobContentRelation,
     JobEmbeddingProjectionState,
 )
@@ -44,22 +48,32 @@ class EmbeddingProjectionResult:
     last_error_code: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class LexicalIndexSnapshot:
+    index_revision: int
+    record_count: int
+    minimum_source_time: datetime | None
+    maximum_source_time: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LexicalCandidateRecall:
+    candidates: tuple[ContentCorpusRecord, ...]
+    index: LexicalIndexSnapshot
+
+
 class JobComprehensiveQualityRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_workspace_corpus_records(
-        self,
-        *,
-        created_before: datetime,
-    ) -> tuple[ContentCorpusRecord, ...]:
-        return await self._list_corpus_records(created_before=created_before)
-
     async def _list_corpus_records(
         self,
         *,
-        created_before: datetime | None = None,
+        created_before: datetime,
+        raw_posting_ids: tuple[str, ...],
     ) -> tuple[ContentCorpusRecord, ...]:
+        if not raw_posting_ids:
+            return ()
         statement = (
             select(
                 RawJobPosting.raw_posting_id,
@@ -78,8 +92,10 @@ class JobComprehensiveQualityRepository:
             )
             .order_by(RawJobPosting.raw_posting_id)
         )
-        if created_before is not None:
-            statement = statement.where(CleanedJobPosting.created_at <= created_before)
+        statement = statement.where(
+            CleanedJobPosting.created_at <= created_before,
+            RawJobPosting.raw_posting_id.in_(raw_posting_ids),
+        )
         rows = await self._session.execute(statement)
         return tuple(
             ContentCorpusRecord(
@@ -94,6 +110,224 @@ class JobComprehensiveQualityRepository:
                 cleaning_result=row.cleaning_result,
             )
             for row in rows.all()
+        )
+
+    async def list_corpus_records_by_ids(
+        self,
+        *,
+        raw_posting_ids: tuple[str, ...],
+        created_before: datetime,
+    ) -> tuple[ContentCorpusRecord, ...]:
+        return await self._list_corpus_records(
+            created_before=created_before,
+            raw_posting_ids=raw_posting_ids,
+        )
+
+    async def ensure_lexical_projection(
+        self,
+        *,
+        workspace_id: str,
+        record: ContentCorpusRecord,
+        projection: ContentProjection,
+        indexed_at: datetime,
+    ) -> LexicalIndexSnapshot:
+        state_identity = f"{workspace_id}\x1f{PROJECTION_VERSION}"
+        state_id = f"jdlexstate_{sha256(state_identity.encode()).hexdigest()[:24]}"
+        await self._session.execute(
+            postgres_insert(JobContentLexicalIndexState)
+            .values(
+                workspace_id=workspace_id,
+                lexical_index_state_id=state_id,
+                projection_version=PROJECTION_VERSION,
+                index_revision=0,
+                record_count=0,
+            )
+            .on_conflict_do_nothing(
+                constraint="uq_job_content_lexical_index_states_version"
+            )
+        )
+        state = await self._session.scalar(
+            select(JobContentLexicalIndexState)
+            .where(
+                JobContentLexicalIndexState.projection_version
+                == PROJECTION_VERSION
+            )
+            .with_for_update()
+        )
+        if state is None:
+            raise RuntimeError("JD lexical index state 初始化失败")
+        existing = await self._session.scalar(
+            select(JobContentLexicalProjection).where(
+                JobContentLexicalProjection.raw_posting_id
+                == record.raw_posting_id,
+                JobContentLexicalProjection.projection_version
+                == PROJECTION_VERSION,
+            )
+        )
+        unchanged = (
+            existing is not None
+            and existing.cleaned_content_hash == record.cleaned_content_hash
+            and existing.projection_hash == projection.projection_hash
+        )
+        if not unchanged:
+            state.index_revision += 1
+            if existing is None:
+                state.record_count += 1
+                projection_identity = "\x1f".join(
+                    (workspace_id, record.raw_posting_id, PROJECTION_VERSION)
+                )
+                self._session.add(
+                    JobContentLexicalProjection(
+                        lexical_projection_id=(
+                            "jdlex_"
+                            f"{sha256(projection_identity.encode()).hexdigest()[:24]}"
+                        ),
+                        workspace_id=workspace_id,
+                        raw_posting_id=record.raw_posting_id,
+                        cleaned_content_hash=record.cleaned_content_hash,
+                        projection_hash=projection.projection_hash,
+                        projection_version=PROJECTION_VERSION,
+                        projection_text=projection.projection_text,
+                        index_revision=state.index_revision,
+                        indexed_at=indexed_at,
+                    )
+                )
+            else:
+                existing.cleaned_content_hash = record.cleaned_content_hash
+                existing.projection_hash = projection.projection_hash
+                existing.projection_text = projection.projection_text
+                existing.index_revision = state.index_revision
+                existing.indexed_at = indexed_at
+            source_times = tuple(
+                value
+                for value in (record.published_at, record.collected_at)
+                if value is not None
+            )
+            if source_times:
+                incoming_min = min(source_times)
+                incoming_max = max(source_times)
+                state.minimum_source_time = (
+                    incoming_min
+                    if state.minimum_source_time is None
+                    else min(state.minimum_source_time, incoming_min)
+                )
+                state.maximum_source_time = (
+                    incoming_max
+                    if state.maximum_source_time is None
+                    else max(state.maximum_source_time, incoming_max)
+                )
+            state.updated_at = indexed_at
+            await self._session.flush()
+        return _lexical_index_snapshot(state)
+
+    async def recall_lexical_candidates(
+        self,
+        *,
+        target: ContentCorpusRecord,
+        projection: ContentProjection,
+        created_before: datetime,
+        candidate_limit: int,
+        trigram_threshold: float,
+    ) -> LexicalCandidateRecall:
+        if candidate_limit < 1:
+            raise ValueError("candidate_limit 必须为正数")
+        if not 0 < trigram_threshold <= 1:
+            raise ValueError("trigram_threshold 必须在 (0, 1] 范围内")
+        state_row = (
+            await self._session.execute(
+                select(
+                    JobContentLexicalIndexState,
+                    func.set_config(
+                        "pg_trgm.similarity_threshold",
+                        str(trigram_threshold),
+                        True,
+                    ).label("trigram_threshold"),
+                ).where(
+                    JobContentLexicalIndexState.projection_version
+                    == PROJECTION_VERSION
+                )
+            )
+        ).one_or_none()
+        state = state_row[0] if state_row is not None else None
+        if state is None:
+            raise RuntimeError("JD lexical index state 不存在，请先执行数据库迁移")
+        trigram_score = func.similarity(
+            JobContentLexicalProjection.projection_text,
+            projection.projection_text,
+        )
+        common_filters = (
+            JobContentLexicalProjection.projection_version
+            == PROJECTION_VERSION,
+            JobContentLexicalProjection.index_revision
+            <= state.index_revision,
+            JobContentLexicalProjection.indexed_at <= created_before,
+            JobContentLexicalProjection.raw_posting_id
+            != target.raw_posting_id,
+        )
+        trigram_distance = JobContentLexicalProjection.projection_text.op("<->")(
+            projection.projection_text
+        )
+        candidate_statement = (
+            select(
+                RawJobPosting.raw_posting_id,
+                RawJobPosting.title,
+                RawJobPosting.company,
+                RawJobPosting.location,
+                RawJobPosting.published_at,
+                RawJobPosting.collected_at,
+                CleanedJobPosting.canonical_raw_posting_id,
+                CleanedJobPosting.content_hash,
+                CleanedJobPosting.cleaning_result,
+                trigram_score.label("trigram_score"),
+            )
+            .select_from(JobContentLexicalProjection)
+            .join(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.workspace_id
+                    == JobContentLexicalProjection.workspace_id,
+                    RawJobPosting.raw_posting_id
+                    == JobContentLexicalProjection.raw_posting_id,
+                ),
+            )
+            .join(
+                CleanedJobPosting,
+                and_(
+                    CleanedJobPosting.workspace_id
+                    == JobContentLexicalProjection.workspace_id,
+                    CleanedJobPosting.raw_posting_id
+                    == JobContentLexicalProjection.raw_posting_id,
+                ),
+            )
+            .where(
+                *common_filters,
+                JobContentLexicalProjection.projection_text.op("%")(
+                    projection.projection_text
+                ),
+                CleanedJobPosting.created_at <= created_before,
+            )
+            .order_by(trigram_distance)
+            .limit(candidate_limit)
+        )
+        rows = (await self._session.execute(candidate_statement)).all()
+        candidates = tuple(
+            ContentCorpusRecord(
+                raw_posting_id=row.raw_posting_id,
+                title=row.title,
+                company=row.company,
+                location=row.location,
+                published_at=row.published_at,
+                collected_at=row.collected_at,
+                canonical_raw_posting_id=row.canonical_raw_posting_id,
+                cleaned_content_hash=row.content_hash,
+                cleaning_result=row.cleaning_result,
+            )
+            for row in rows
+            if float(row.trigram_score) >= trigram_threshold
+        )
+        return LexicalCandidateRecall(
+            candidates=candidates,
+            index=_lexical_index_snapshot(state),
         )
 
     async def ensure_corpus_snapshot(
@@ -154,9 +388,17 @@ class JobComprehensiveQualityRepository:
                 corpus_scope="workspace",
                 filter_definition=corpus.filter_definition,
                 filter_digest=corpus.filter_digest,
-                record_count=len(corpus.records),
-                minimum_source_time=(source_times[0] if source_times else None),
-                maximum_source_time=(source_times[-1] if source_times else None),
+                record_count=corpus.record_count,
+                minimum_source_time=(
+                    corpus.minimum_source_time
+                    if corpus.minimum_source_time is not None
+                    else (source_times[0] if source_times else None)
+                ),
+                maximum_source_time=(
+                    corpus.maximum_source_time
+                    if corpus.maximum_source_time is not None
+                    else (source_times[-1] if source_times else None)
+                ),
                 detector_policy_version=PROVENANCE_DETECTOR_VERSION,
             ),
         )
@@ -330,7 +572,20 @@ class JobComprehensiveQualityRepository:
         return tuple(rows.all()), int(total or 0)
 
 
+def _lexical_index_snapshot(
+    state: JobContentLexicalIndexState,
+) -> LexicalIndexSnapshot:
+    return LexicalIndexSnapshot(
+        index_revision=state.index_revision,
+        record_count=state.record_count,
+        minimum_source_time=state.minimum_source_time,
+        maximum_source_time=state.maximum_source_time,
+    )
+
+
 __all__ = [
     "EmbeddingProjectionResult",
     "JobComprehensiveQualityRepository",
+    "LexicalCandidateRecall",
+    "LexicalIndexSnapshot",
 ]

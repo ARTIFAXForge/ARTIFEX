@@ -173,6 +173,10 @@ class Settings(BaseSettings):
     )
     extraction_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
     job_quality_lexical_threshold: float = Field(default=0.82, gt=0, le=1)
+    job_quality_trigram_recall_threshold: float = Field(
+        default=0.30, gt=0, le=1
+    )
+    job_quality_lexical_candidate_limit: int = Field(default=100, ge=1, le=500)
     job_quality_embedding_batch_size: int = Field(default=64, ge=1, le=256)
     job_quality_embedding_top_k: int = Field(default=30, ge=1, le=100)
     evidence_sparse_top_k: int = Field(default=20, ge=1, le=100)

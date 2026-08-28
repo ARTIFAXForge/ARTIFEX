@@ -91,7 +91,7 @@
       "embedding_dimension": 1024,
       "score_policy_version": "jd-overall-policy-v2",
       "temporal_policy_version": "temporal-policy-v1",
-      "provenance_detector_version": "jd-provenance-detector-v2",
+      "provenance_detector_version": "jd-provenance-detector-v3",
       "projection_version": "jd-content-projection-v1",
       "embedding_model_version": "Qwen/Qwen3-Embedding-0.6B"
     },

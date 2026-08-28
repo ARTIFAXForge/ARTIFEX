@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -261,6 +263,112 @@ class JobContentCorpusMember(WorkspaceScoped, Base):
     projection_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class JobContentLexicalIndexState(WorkspaceScoped, Base):
+    __tablename__ = "job_content_lexical_index_states"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "projection_version",
+            name="uq_job_content_lexical_index_states_version",
+        ),
+        CheckConstraint(
+            "index_revision >= 0 AND record_count >= 0",
+            name="ck_job_content_lexical_index_states_counts",
+        ),
+    )
+
+    lexical_index_state_id: Mapped[str] = mapped_column(String, primary_key=True)
+    projection_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    index_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    record_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    minimum_source_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    maximum_source_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class JobContentLexicalProjection(WorkspaceScoped, Base):
+    __tablename__ = "job_content_lexical_projections"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "raw_posting_id",
+            "projection_version",
+            name="uq_job_content_lexical_projections_posting_version",
+        ),
+        CheckConstraint(
+            "index_revision > 0",
+            name="ck_job_content_lexical_projections_revision",
+        ),
+        Index(
+            "ix_job_content_lexical_projections_lookup",
+            "workspace_id",
+            "projection_version",
+            "index_revision",
+        ),
+        Index(
+            "ix_job_content_lexical_projections_projection_hash",
+            "workspace_id",
+            "projection_version",
+            "projection_hash",
+        ),
+        Index(
+            "ix_job_content_lexical_projections_content_hash",
+            "workspace_id",
+            "projection_version",
+            "cleaned_content_hash",
+        ),
+        Index(
+            "ix_job_content_lexical_projections_trgm_gist",
+            "workspace_id",
+            "projection_version",
+            "projection_text",
+            postgresql_using="gist",
+            postgresql_ops={
+                "projection_text": "public.gist_trgm_ops(siglen=64)"
+            },
+        ),
+    )
+
+    lexical_projection_id: Mapped[str] = mapped_column(String, primary_key=True)
+    raw_posting_id: Mapped[str] = mapped_column(
+        ForeignKey("raw_job_postings.raw_posting_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    cleaned_content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    projection_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    projection_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    projection_text: Mapped[str] = mapped_column(Text, nullable=False)
+    index_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    indexed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class JobContentRelation(WorkspaceScoped, Base):
     __tablename__ = "job_content_relations"
     __table_args__ = (
@@ -292,12 +400,11 @@ class JobContentRelation(WorkspaceScoped, Base):
             name="ck_job_content_relations_recall_mode",
         ),
         CheckConstraint(
-            "review_status IN ('candidate', 'auto_supported', 'human_supported', "
-            "'disputed', 'rejected')",
+            "review_status IN ('candidate', 'auto_supported')",
             name="ck_job_content_relations_review_status",
         ),
         CheckConstraint(
-            "decision_source IN ('rule', 'llm_candidate', 'human')",
+            "decision_source = 'rule'",
             name="ck_job_content_relations_decision_source",
         ),
         CheckConstraint(
@@ -384,11 +491,6 @@ class JobContentRelation(WorkspaceScoped, Base):
     embedding_model_version: Mapped[str | None] = mapped_column(String(200))
     decision_source: Mapped[str] = mapped_column(String(30), nullable=False)
     review_status: Mapped[str] = mapped_column(String(30), nullable=False)
-    reviewer_id: Mapped[str | None] = mapped_column(
-        ForeignKey("users.user_id", ondelete="SET NULL")
-    )
-    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    review_reason: Mapped[str | None] = mapped_column(Text)
     assessed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -453,6 +555,8 @@ class JobEmbeddingProjectionState(WorkspaceScoped, Base):
 __all__ = [
     "JobContentCorpusMember",
     "JobContentCorpusSnapshot",
+    "JobContentLexicalIndexState",
+    "JobContentLexicalProjection",
     "JobContentRelation",
     "JobEmbeddingProjectionState",
     "JobStatusRefreshState",

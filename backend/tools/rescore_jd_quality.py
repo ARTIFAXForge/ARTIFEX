@@ -30,8 +30,8 @@ from artifex.evaluation.job_comprehensive_quality import (
     ContentCorpusRecord,
     JobComprehensiveEvaluationResult,
     QualityCorpusSnapshot,
-    StatusObservationInput,
     assess_content_independence,
+    build_content_projection,
     build_quality_corpus_snapshot,
     compose_comprehensive_evaluation,
     evaluate_temporal_quality,
@@ -46,6 +46,7 @@ from artifex.ioc.container import create_container
 from artifex.models.data_source import DataSource
 from artifex.models.extraction import ExtractionRun
 from artifex.models.import_task import CleanedJobPosting
+from artifex.models.job_comprehensive_quality import JobContentLexicalIndexState
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.storage.postgres import AsyncSessionFactory
@@ -133,14 +134,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def _load_targets_and_corpus(
+async def _load_targets_and_index_count(
     *,
     session_factory: AsyncSessionFactory,
     evaluator: JobQualityEvaluator,
     workspace_id: str,
     raw_posting_ids: set[str] | None,
     limit: int | None,
-) -> tuple[list[RescoreTarget], tuple[ContentCorpusRecord, ...], int]:
+) -> tuple[list[RescoreTarget], int, int]:
     async with session_factory() as session:
         set_workspace_scope(session, workspace_id)
         evaluations = list(
@@ -316,30 +317,17 @@ async def _load_targets_and_corpus(
                 )
             )
 
-        corpus_records = await JobComprehensiveQualityRepository(
-            session
-        ).list_workspace_corpus_records(created_before=datetime.now(UTC))
-        await session.rollback()
-        return targets, corpus_records, skipped_current
-
-
-async def _latest_status(
-    *,
-    session_factory: AsyncSessionFactory,
-    workspace_id: str,
-    raw_posting_id: str,
-    score_as_of: datetime,
-) -> StatusObservationInput | None:
-    async with session_factory() as session:
-        set_workspace_scope(session, workspace_id)
-        observation = status_observation_input(
-            await JobStatusRepository(session).get_latest_observation(
-                raw_posting_id,
-                observed_at_lte=score_as_of,
+        index_record_count = (
+            await session.scalar(
+                select(JobContentLexicalIndexState.record_count).where(
+                    JobContentLexicalIndexState.projection_version
+                    == PROJECTION_VERSION
+                )
             )
+            or 0
         )
         await session.rollback()
-        return observation
+        return targets, index_record_count, skipped_current
 
 
 def _evaluation_id(
@@ -491,7 +479,6 @@ async def _rescore_target(
     session_factory: AsyncSessionFactory,
     settings: Settings,
     workspace_id: str,
-    corpus: QualityCorpusSnapshot,
     embedding_index: JobContentEmbeddingIndex | None,
     semaphore: asyncio.Semaphore,
 ) -> RescoreOutcome:
@@ -510,21 +497,79 @@ async def _rescore_target(
                 extractor_version=target.extractor_version,
             )
         score_as_of = datetime.now(UTC)
+        target_record = ContentCorpusRecord(
+            raw_posting_id=target.context.raw_posting_id,
+            title=target.context.title,
+            company=target.context.company,
+            location=target.context.location,
+            published_at=target.context.published_at,
+            collected_at=target.context.collected_at,
+            canonical_raw_posting_id=target.context.canonical_raw_posting_id,
+            cleaned_content_hash=target.context.cleaned_content_hash,
+            cleaning_result=target.context.cleaning_result,
+        )
+        target_projection = build_content_projection(target_record)
+        async with session_factory() as session:
+            set_workspace_scope(session, workspace_id)
+            await JobComprehensiveQualityRepository(
+                session
+            ).ensure_lexical_projection(
+                workspace_id=workspace_id,
+                record=target_record,
+                projection=target_projection,
+                indexed_at=score_as_of,
+            )
+            await session.commit()
+
         embedding: EmbeddingRecallOutcome | None = None
         embedding_error: str | None = None
         if embedding_index is not None:
             try:
                 embedding = await embedding_index.recall(
                     workspace_id=workspace_id,
-                    target_raw_posting_id=target.context.raw_posting_id,
-                    records=corpus.records,
+                    target=target_record,
                 )
             except JobContentEmbeddingError as error:
                 embedding_error = str(error)
-        target_record = next(
-            record
-            for record in corpus.records
-            if record.raw_posting_id == target.context.raw_posting_id
+
+        async with session_factory() as session:
+            set_workspace_scope(session, workspace_id)
+            comprehensive_repository = JobComprehensiveQualityRepository(session)
+            lexical_recall = await comprehensive_repository.recall_lexical_candidates(
+                target=target_record,
+                projection=target_projection,
+                created_before=score_as_of,
+                candidate_limit=settings.job_quality_lexical_candidate_limit,
+                trigram_threshold=settings.job_quality_trigram_recall_threshold,
+            )
+            semantic_records = await comprehensive_repository.list_corpus_records_by_ids(
+                raw_posting_ids=(
+                    tuple(embedding.candidates) if embedding is not None else ()
+                ),
+                created_before=score_as_of,
+            )
+            observation = status_observation_input(
+                await JobStatusRepository(session).get_latest_observation(
+                    target.context.raw_posting_id,
+                    observed_at_lte=score_as_of,
+                )
+            )
+            await session.rollback()
+
+        records_by_id = {
+            record.raw_posting_id: record
+            for record in (*lexical_recall.candidates, *semantic_records)
+        }
+        records_by_id[target_record.raw_posting_id] = target_record
+        corpus = build_quality_corpus_snapshot(
+            workspace_id=workspace_id,
+            records=tuple(records_by_id.values()),
+            corpus_record_count=lexical_recall.index.record_count,
+            index_revision=lexical_recall.index.index_revision,
+            minimum_source_time=lexical_recall.index.minimum_source_time,
+            maximum_source_time=lexical_recall.index.maximum_source_time,
+            candidate_limit=settings.job_quality_lexical_candidate_limit,
+            trigram_threshold=settings.job_quality_trigram_recall_threshold,
         )
         provenance = assess_content_independence(
             target_record,
@@ -546,6 +591,7 @@ async def _rescore_target(
                 if embedding is not None and embedding_index is not None
                 else None
             ),
+            corpus_record_count=corpus.record_count,
         )
         if embedding_error is not None:
             provenance = replace(
@@ -560,12 +606,6 @@ async def _rescore_target(
                     )
                 ),
             )
-        observation = await _latest_status(
-            session_factory=session_factory,
-            workspace_id=workspace_id,
-            raw_posting_id=target.context.raw_posting_id,
-            score_as_of=score_as_of,
-        )
         temporal = evaluate_temporal_quality(
             published_at=target.context.published_at,
             collected_at=target.context.collected_at,
@@ -628,7 +668,11 @@ async def run(args: argparse.Namespace) -> int:
         requested_ids = (
             set(args.raw_posting_ids) if args.raw_posting_ids else None
         )
-        targets, records, skipped_current = await _load_targets_and_corpus(
+        (
+            targets,
+            index_record_count,
+            skipped_current,
+        ) = await _load_targets_and_index_count(
             session_factory=session_factory,
             evaluator=evaluator,
             workspace_id=workspace_id,
@@ -644,7 +688,7 @@ async def run(args: argparse.Namespace) -> int:
             "score_policy_version": SCORE_POLICY_VERSION,
             "candidate_count": len(targets),
             "already_current_count": skipped_current,
-            "corpus_record_count": len(records),
+            "corpus_record_count": index_record_count,
             "concurrency": args.concurrency,
             "embedding_enabled": settings.embedding_enabled,
         }
@@ -652,10 +696,6 @@ async def run(args: argparse.Namespace) -> int:
         if not args.apply or not targets:
             return 0
 
-        corpus = build_quality_corpus_snapshot(
-            workspace_id=workspace_id,
-            records=records,
-        )
         embedding_index = (
             await container.get(JobContentEmbeddingIndex)
             if settings.embedding_enabled
@@ -670,7 +710,6 @@ async def run(args: argparse.Namespace) -> int:
                 session_factory=session_factory,
                 settings=settings,
                 workspace_id=workspace_id,
-                corpus=corpus,
                 embedding_index=embedding_index,
                 semaphore=semaphore,
             )

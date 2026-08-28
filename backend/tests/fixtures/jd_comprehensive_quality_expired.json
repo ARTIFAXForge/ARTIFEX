@@ -56,7 +56,7 @@
     "market_freshness_score": 99.2,
     "capture_lag_hours": 48.0,
     "basis": "observed_status",
-    "policy_version": "temporal-policy-v1"
+    "policy_version": "temporal-policy-v2"
   },
   "status": {
     "observed_status": "active",
@@ -75,7 +75,7 @@
     "corpus_snapshot_id": "jdcorpus_embedding",
     "corpus_record_count": 2,
     "candidate_recall_mode": "lexical_and_embedding",
-    "detector_version": "jd-provenance-detector-v2",
+    "detector_version": "jd-provenance-detector-v3",
     "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
     "embedding_dimension": 1024,
     "review_status": "auto_supported"
@@ -130,14 +130,14 @@
     "综合评测已超过 valid_until，需刷新后才能参与当前排序"
   ],
   "versions": {
-    "score_policy_version": "jd-overall-policy-v2",
+    "score_policy_version": "jd-overall-policy-v3",
     "cleaning_schema_version": "1.0.0",
     "extraction_schema_version": "1.3.0",
     "extractor_version": "llm-job-extractor/1.4.0",
     "verifier_version": "jd-quality-evaluator/1.2.0",
     "ontology_version": null,
-    "temporal_policy_version": "temporal-policy-v1",
-    "provenance_detector_version": "jd-provenance-detector-v2",
+    "temporal_policy_version": "temporal-policy-v2",
+    "provenance_detector_version": "jd-provenance-detector-v3",
     "projection_version": "jd-content-projection-v1",
     "embedding_model_version": "Qwen/Qwen3-Embedding-0.6B"
   }

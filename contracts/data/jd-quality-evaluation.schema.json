@@ -154,10 +154,7 @@
             {
               "enum": [
                 "candidate",
-                "auto_supported",
-                "human_supported",
-                "disputed",
-                "rejected"
+                "auto_supported"
               ],
               "type": "string"
             },
