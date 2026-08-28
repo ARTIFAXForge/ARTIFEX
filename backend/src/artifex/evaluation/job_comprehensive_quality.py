@@ -439,6 +439,17 @@ class JobQualityScoreSummary:
     embedding_model_version: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class CurrentQualityScoreMetrics:
+    """Time-sensitive score fields shared by detail and aggregate views."""
+
+    score_status: ScoreStatus
+    missing_dimensions: tuple[MissingDimension, ...]
+    temporal_score: float | None
+    valid_until: datetime | None
+    jd_overall_score: float | None
+
+
 def summarize_job_quality(
     *,
     snapshot_evaluation_id: str,
@@ -1569,24 +1580,26 @@ def compose_comprehensive_evaluation(
     )
 
 
-def recompose_comprehensive_evaluation(
+def recompose_current_quality_metrics(
     *,
-    snapshot: JobComprehensiveEvaluationResult,
+    data_record_score: float | None,
+    content_quality_score: float | None,
+    extraction_evidence_score: float | None,
+    content_independence_score: float | None,
     temporal: TemporalEvaluationOutcome,
     score_as_of: datetime,
-) -> JobComprehensiveEvaluationResult:
-    """Compose a current view without changing the persisted score snapshot."""
+) -> CurrentQualityScoreMetrics:
+    """Recompute the current status and overall score from persisted static scores."""
 
     _require_aware(score_as_of, "score_as_of")
-    scores = snapshot.scores
     values: dict[MissingDimension, float | None] = {
-        "data_record": scores.data_record_score,
-        "content_quality": scores.content_quality_score,
-        "extraction_evidence": scores.extraction_evidence_score,
+        "data_record": data_record_score,
+        "content_quality": content_quality_score,
+        "extraction_evidence": extraction_evidence_score,
         "temporal": temporal.assessment.score,
-        "content_independence": scores.content_independence_score,
+        "content_independence": content_independence_score,
     }
-    missing = [name for name, value in values.items() if value is None]
+    missing = tuple(name for name, value in values.items() if value is None)
     static_missing = any(
         values[name] is None
         for name in ("data_record", "content_quality", "extraction_evidence")
@@ -1618,6 +1631,32 @@ def recompose_comprehensive_evaluation(
         if status == "scored"
         else None
     )
+    return CurrentQualityScoreMetrics(
+        score_status=status,
+        missing_dimensions=missing,
+        temporal_score=temporal.assessment.score,
+        valid_until=temporal.valid_until,
+        jd_overall_score=overall_score,
+    )
+
+
+def recompose_comprehensive_evaluation(
+    *,
+    snapshot: JobComprehensiveEvaluationResult,
+    temporal: TemporalEvaluationOutcome,
+    score_as_of: datetime,
+) -> JobComprehensiveEvaluationResult:
+    """Compose a current view without changing the persisted score snapshot."""
+
+    scores = snapshot.scores
+    metrics = recompose_current_quality_metrics(
+        data_record_score=scores.data_record_score,
+        content_quality_score=scores.content_quality_score,
+        extraction_evidence_score=scores.extraction_evidence_score,
+        content_independence_score=scores.content_independence_score,
+        temporal=temporal,
+        score_as_of=score_as_of,
+    )
     findings = [
         finding
         for finding in snapshot.findings
@@ -1635,19 +1674,19 @@ def recompose_comprehensive_evaluation(
         if limitation not in temporal_limitations
     ]
     limitations.extend(temporal.limitations)
-    if status == "expired":
+    if metrics.score_status == "expired":
         limitations.append("状态证据已超过 valid_until，需刷新后才能参与当前排序")
 
     current = snapshot.model_copy(
         update={
-            "score_status": status,
+            "score_status": metrics.score_status,
             "score_as_of": score_as_of,
-            "valid_until": temporal.valid_until,
-            "missing_dimensions": missing,
+            "valid_until": metrics.valid_until,
+            "missing_dimensions": list(metrics.missing_dimensions),
             "scores": snapshot.scores.model_copy(
                 update={
-                    "temporal_score": temporal.assessment.score,
-                    "jd_overall_score": overall_score,
+                    "temporal_score": metrics.temporal_score,
+                    "jd_overall_score": metrics.jd_overall_score,
                 }
             ),
             "dimension_scores": snapshot.dimension_scores.model_copy(
@@ -1943,6 +1982,7 @@ __all__ = [
     "ContentProjection",
     "ContentProvenanceAssessment",
     "ContentRelationAssessment",
+    "CurrentQualityScoreMetrics",
     "JobComprehensiveEvaluationResult",
     "JobQualityScoreSummary",
     "PROJECTION_VERSION",
@@ -1962,6 +2002,7 @@ __all__ = [
     "compose_comprehensive_evaluation",
     "evaluate_temporal_quality",
     "recompose_comprehensive_evaluation",
+    "recompose_current_quality_metrics",
     "score_capture_latency",
     "summarize_current_job_quality",
     "summarize_job_quality",

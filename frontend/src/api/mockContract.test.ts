@@ -886,6 +886,39 @@ test('preview API keeps write, list, detail and child-item state aligned', async
   assert.ok(relTypes.has('PREFERS'))
 })
 
+test('preview dashboard serves hourly availability and every visible panel', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+  const from = '2026-08-20T00:00:00.000Z'
+  const to = '2026-08-27T00:00:00.000Z'
+
+  const hourly = await businessRequest<{
+    scope: { bucket: string }
+    buckets: unknown[]
+  }>(
+    baseUrl,
+    `/dashboard/dynamics?from=${from}&to=${to}&bucket=hour&timezone=Asia%2FShanghai`,
+    auth,
+  )
+  assert.equal(hourly.response.status, 200)
+  assert.equal(hourly.payload.data.scope.bucket, 'hour')
+  assert.equal(hourly.payload.data.buckets.length, 168)
+
+  const paths = [
+    '/panorama/overview?top_n=5',
+    '/panorama/jobs?page=1&page_size=6',
+    '/dashboard/quality-summary',
+    `/dashboard/role-growth?from=${from}&to=${to}&page=1&page_size=100`,
+    `/dashboard/cleaning-validation?from=${from}&to=${to}`,
+  ]
+  for (const path of paths) {
+    const result = await businessRequest<unknown>(baseUrl, path, auth)
+    assert.equal(result.response.status, 200, path)
+    assert.equal(result.payload.success, true, path)
+  }
+})
+
 test('preview soft-deletes run histories and serves discovery records', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())
