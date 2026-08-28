@@ -37,7 +37,10 @@ from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
 from artifex.llm.prompts.evidence_matching import (
     EVIDENCE_MATCHING_INSTRUCTIONS,
     EVIDENCE_MATCHING_PROMPT_VERSION,
+    SKILL_GROUP_DISCOVERY_INSTRUCTIONS,
+    SKILL_GROUP_DISCOVERY_PROMPT_VERSION,
     render_evidence_matching_prompt,
+    render_skill_group_discovery_prompt,
 )
 from artifex.models.enums import RequirementType
 from artifex.models.matching_evidence import (
@@ -48,15 +51,20 @@ from artifex.models.matching_evidence import (
     RequirementVerdict,
 )
 from artifex.storage.postgres.jobs import JobDetailRow
+from artifex.ontology.job_limits import MAX_JOB_EVIDENCE_TEXT_CHARS
 
 
-MATCHING_ALGORITHM_VERSION = "evidence-grounded/2.2.0"
-JOB_PROFILE_BUILDER_VERSION = "job-success-profile/1.0.0"
+MATCHING_ALGORITHM_VERSION = "evidence-grounded/2.3.0"
+JOB_PROFILE_BUILDER_VERSION = "job-success-profile/1.1.0"
 
 RequirementId = Annotated[str, StringConstraints(pattern=r"^requirement_[a-f0-9]{24}$")]
+SkillGroupId = Annotated[str, StringConstraints(pattern=r"^skill_group_[a-f0-9]{24}$")]
 EpisodeId = Annotated[str, StringConstraints(pattern=r"^episode_[a-f0-9]{24}$")]
 ClaimId = Annotated[str, StringConstraints(pattern=r"^claim_[a-f0-9]{24}$")]
 SegmentId = Annotated[str, StringConstraints(pattern=r"^seg_[a-f0-9]{16}$")]
+BoundedIdentifier = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 BoundedStatement = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
 ]
@@ -70,6 +78,17 @@ _EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b
 _PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
 _TOKEN_PATTERN = re.compile(r"[a-z][a-z0-9+#./-]*|[\u4e00-\u9fff]{2,}", re.I)
 _SKILL_ALTERNATIVE_PATTERN = re.compile(r"[/／、|,，;；]")
+_SKILL_GROUP_CUE_PATTERN = re.compile(
+    r"(?:任意(?:一|[一二两三四五六七八九十\d]+)?(?:种|项|门|个)?|"
+    r"任选(?:其)?(?:一|[一二两三四五六七八九十\d]+)?(?:种|项|门|个)?|"
+    r"任一|之一|"
+    r"其中(?:任选)?(?:一|二|两|三|四|五|六|七|八|九|十|\d+)(?:种|项|门|个)|"
+    r"中(?:的)?(?:至少)?(?:一|二|两|三|四|五|六|七|八|九|十|\d+)(?:种|项|门|个)|"
+    r"至少(?:一|二|两|三|四|五|六|七|八|九|十|\d+)(?:种|项|门|个)|"
+    r"(?:一|两|二|三|\d+)(?:种|项|门|个)或多(?:种|项|门|个)|"
+    r"以上.{0,16}其中(?:一|二|两|三|\d+)(?:种|项|门|个))"
+)
+_CLAUSE_BOUNDARY_PATTERN = re.compile(r"[\n\r。；;！？!?]")
 _GENERIC_SKILL_TERMS = {
     "开发",
     "设计",
@@ -160,6 +179,41 @@ class JobMatchRequirementDraft(_StrictModel):
     mechanisms: list[str] = Field(default_factory=list)
 
 
+class JobEvidenceExcerpt(_StrictModel):
+    evidence_id: BoundedIdentifier
+    text: BoundedStatement
+
+
+class JobSkillGroup(_StrictModel):
+    skill_group_id: SkillGroupId
+    necessity: RequirementNecessity
+    minimum_required: Annotated[int, Field(ge=1)]
+    member_requirement_ids: Annotated[list[RequirementId], Field(min_length=2)]
+    member_skill_ids: Annotated[list[BoundedIdentifier], Field(min_length=2)]
+    member_skill_names: Annotated[list[BoundedStatement], Field(min_length=2)]
+    statement: BoundedStatement
+    source_logic: BoundedStatement
+    job_evidence_ids: Annotated[list[BoundedIdentifier], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def validate_members(self) -> JobSkillGroup:
+        member_count = len(self.member_requirement_ids)
+        if len(set(self.member_requirement_ids)) != member_count:
+            raise ValueError("技能组成员要求不能重复")
+        if (
+            len(self.member_skill_ids) != member_count
+            or len(self.member_skill_names) != member_count
+        ):
+            raise ValueError("技能组的要求、技能 ID 和技能名称必须一一对应")
+        if len(set(self.member_skill_ids)) != member_count:
+            raise ValueError("技能组成员技能不能重复")
+        if self.minimum_required > member_count:
+            raise ValueError("技能组最低满足数不能超过成员数")
+        if len(self.job_evidence_ids) != len(set(self.job_evidence_ids)):
+            raise ValueError("技能组岗位证据不能重复")
+        return self
+
+
 class JobSuccessProfile(_StrictModel):
     builder_version: str = JOB_PROFILE_BUILDER_VERSION
     job_profile_run_id: str
@@ -170,6 +224,45 @@ class JobSuccessProfile(_StrictModel):
     core_responsibilities: list[str] = Field(default_factory=list)
     application_scenarios: list[str] = Field(default_factory=list)
     requirements: list[JobMatchRequirementDraft] = Field(default_factory=list)
+    job_evidence_catalog: list[JobEvidenceExcerpt] = Field(default_factory=list)
+    skill_groups: list[JobSkillGroup] = Field(default_factory=list)
+    skill_group_prompt_version: str | None = None
+    skill_group_model_name: str | None = None
+
+
+class SkillGroupAssessment(_StrictModel):
+    skill_group_id: SkillGroupId
+    necessity: RequirementNecessity
+    minimum_required: Annotated[int, Field(ge=1)]
+    matched_skill_count: Annotated[int, Field(ge=0)]
+    satisfied: bool
+    supported_requirement_ids: list[RequirementId] = Field(default_factory=list)
+    direct_requirement_ids: list[RequirementId] = Field(default_factory=list)
+    supported_skill_ids: list[BoundedIdentifier] = Field(default_factory=list)
+    job_evidence_ids: list[BoundedIdentifier] = Field(default_factory=list)
+
+    @field_validator(
+        "supported_requirement_ids",
+        "direct_requirement_ids",
+        "supported_skill_ids",
+        "job_evidence_ids",
+    )
+    @classmethod
+    def unique_group_values(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("技能组裁决中的标识不能重复")
+        return values
+
+
+class SkillCoverageSummary(_StrictModel):
+    required_skill_count: Annotated[int, Field(ge=0)] = 0
+    required_skill_target_count: Annotated[int, Field(ge=0)] = 0
+    required_skill_matched_count: Annotated[int, Field(ge=0)] = 0
+    required_skill_effective_matched_count: Annotated[int, Field(ge=0)] = 0
+    preferred_skill_count: Annotated[int, Field(ge=0)] = 0
+    preferred_skill_target_count: Annotated[int, Field(ge=0)] = 0
+    preferred_skill_matched_count: Annotated[int, Field(ge=0)] = 0
+    preferred_skill_effective_matched_count: Annotated[int, Field(ge=0)] = 0
 
 
 class RequirementAssessment(_StrictModel):
@@ -347,6 +440,48 @@ class _CompactRequirementJudgments(_StrictModel):
         return self
 
 
+class _SkillGroupProposal(_StrictModel):
+    candidate_id: BoundedIdentifier
+    job_evidence_id: BoundedIdentifier
+    member_requirement_ids: Annotated[list[RequirementId], Field(min_length=2)]
+    minimum_required: Annotated[int, Field(ge=1)]
+    rationale: BoundedStatement
+
+    @model_validator(mode="after")
+    def validate_candidate_scope(self, info: ValidationInfo) -> _SkillGroupProposal:
+        if len(self.member_requirement_ids) != len(set(self.member_requirement_ids)):
+            raise ValueError("技能组候选成员不能重复")
+        if self.minimum_required > len(self.member_requirement_ids):
+            raise ValueError("技能组最低满足数不能超过成员数")
+        context = info.context if isinstance(info.context, dict) else {}
+        candidates = context.get("skill_group_candidates")
+        if not isinstance(candidates, Mapping):
+            return self
+        candidate = candidates.get(self.candidate_id)
+        if not isinstance(candidate, Mapping):
+            raise ValueError("技能组引用了不存在的候选子句")
+        if candidate.get("job_evidence_id") != self.job_evidence_id:
+            raise ValueError("技能组岗位证据与候选子句不一致")
+        allowed = candidate.get("allowed_requirement_ids", [])
+        if not set(self.member_requirement_ids) <= set(allowed):
+            raise ValueError("技能组包含候选子句之外的岗位要求")
+        return self
+
+
+class _SkillGroupProposals(_StrictModel):
+    groups: list[_SkillGroupProposal] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def prevent_overlapping_members(self, info: ValidationInfo) -> _SkillGroupProposals:
+        seen: set[str] = set()
+        for group in self.groups:
+            overlap = seen & set(group.member_requirement_ids)
+            if overlap:
+                raise ValueError("不同技能组不能重复使用同一岗位要求")
+            seen.update(group.member_requirement_ids)
+        return self
+
+
 class EvidenceMatchReport(_StrictModel):
     algorithm_version: str = MATCHING_ALGORITHM_VERSION
     prompt_version: str | None = None
@@ -356,6 +491,8 @@ class EvidenceMatchReport(_StrictModel):
     recommendation: InterviewRecommendation
     eligibility: EligibilityVerdict
     assessments: list[RequirementAssessment]
+    skill_group_assessments: list[SkillGroupAssessment] = Field(default_factory=list)
+    skill_coverage: SkillCoverageSummary | None = None
     strongest_episode_ids: list[EpisodeId] = Field(default_factory=list)
     critical_gaps: list[BoundedStatement] = Field(default_factory=list)
     unknowns: list[BoundedStatement] = Field(default_factory=list)
@@ -428,7 +565,63 @@ def _skill_requirement_priority(
     return 3 if weight >= 0.75 else 4
 
 
-def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
+def _skill_name_in_text(skill_name: str, text: str) -> bool:
+    name = skill_name.strip()
+    if not name:
+        return False
+    if re.fullmatch(r"[A-Za-z0-9.+#_-]+", name):
+        return (
+            re.search(
+                rf"(?<![A-Za-z0-9+#]){re.escape(name)}(?![A-Za-z0-9+#])",
+                text,
+                flags=re.I,
+            )
+            is not None
+        )
+    return name.casefold() in text.casefold()
+
+
+def _bounded_job_evidence_excerpt(text: str, skill_names: Sequence[str]) -> str:
+    value = text.strip()
+    if len(value) <= MAX_JOB_EVIDENCE_TEXT_CHARS:
+        return value
+    cue_clauses: list[str] = []
+    for cue in _SKILL_GROUP_CUE_PATTERN.finditer(value):
+        previous = list(_CLAUSE_BOUNDARY_PATTERN.finditer(value, 0, cue.start()))
+        start = previous[-1].end() if previous else 0
+        following = _CLAUSE_BOUNDARY_PATTERN.search(value, cue.end())
+        end = following.start() if following is not None else len(value)
+        clause = value[start:end].strip()
+        if clause and clause not in cue_clauses:
+            cue_clauses.append(clause)
+    if cue_clauses:
+        return "\n".join(cue_clauses)[:MAX_JOB_EVIDENCE_TEXT_CHARS]
+    anchors: list[int] = []
+    anchors.extend(
+        match.start()
+        for name in skill_names
+        if name.strip()
+        for match in [
+            re.search(
+                re.escape(name.strip()),
+                value,
+                flags=re.I,
+            )
+        ]
+        if match is not None
+    )
+    anchor = min(anchors) if anchors else 0
+    start = max(anchor - 400, 0)
+    end = min(start + MAX_JOB_EVIDENCE_TEXT_CHARS, len(value))
+    start = max(end - MAX_JOB_EVIDENCE_TEXT_CHARS, 0)
+    return value[start:end]
+
+
+def build_job_success_profile(
+    job_detail: JobDetailRow,
+    *,
+    job_evidence_texts: Mapping[str, str] | None = None,
+) -> JobSuccessProfile:
     version = job_detail.version
     job_id = str(getattr(job_detail.job, "job_id", version.job_id))
     job_version_id = str(version.job_version_id)
@@ -436,6 +629,7 @@ def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
         "jprofile", job_version_id, JOB_PROFILE_BUILDER_VERSION
     )
     requirements: list[JobMatchRequirementDraft] = []
+    skill_names_by_evidence: dict[str, list[str]] = defaultdict(list)
     definition = getattr(version, "definition", None)
     mission = definition.strip() if isinstance(definition, str) else None
     responsibility_items = _safe_relationship(getattr(version, "responsibilities", []))
@@ -529,6 +723,8 @@ def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
             for evidence in _safe_relationship(getattr(item, "evidences", []))
             if isinstance(getattr(evidence, "evidence_id", None), str)
         ]
+        for evidence_id in evidence_ids:
+            skill_names_by_evidence[evidence_id].append(skill_name)
         add_requirement(
             category=RequirementCategory.SKILL,
             necessity=(
@@ -547,6 +743,18 @@ def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
             job_evidence_ids=evidence_ids,
             source_key=str(item.skill_id),
         )
+    evidence_catalog = [
+        JobEvidenceExcerpt(
+            evidence_id=evidence_id,
+            text=_bounded_job_evidence_excerpt(
+                evidence_text,
+                skill_names_by_evidence.get(evidence_id, []),
+            ),
+        )
+        for evidence_id in sorted(skill_names_by_evidence)
+        if isinstance(evidence_text := (job_evidence_texts or {}).get(evidence_id), str)
+        and evidence_text.strip()
+    ]
     return JobSuccessProfile(
         job_profile_run_id=profile_run_id,
         job_id=job_id,
@@ -556,7 +764,141 @@ def build_job_success_profile(job_detail: JobDetailRow) -> JobSuccessProfile:
         core_responsibilities=responsibilities,
         application_scenarios=scenarios,
         requirements=requirements,
+        job_evidence_catalog=evidence_catalog,
     )
+
+
+def _skill_group_candidate_clauses(
+    job_profile: JobSuccessProfile,
+) -> list[dict[str, Any]]:
+    evidence_by_id = {
+        item.evidence_id: item.text for item in job_profile.job_evidence_catalog
+    }
+    skill_requirements = [
+        requirement
+        for requirement in job_profile.requirements
+        if requirement.category is RequirementCategory.SKILL
+        and requirement.canonical_skill_id
+        and requirement.canonical_skill_name
+    ]
+    requirements_by_evidence: dict[str, list[JobMatchRequirementDraft]] = defaultdict(
+        list
+    )
+    for requirement in skill_requirements:
+        for evidence_id in requirement.job_evidence_ids:
+            if evidence_id in evidence_by_id:
+                requirements_by_evidence[evidence_id].append(requirement)
+
+    candidates: list[dict[str, Any]] = []
+    seen: set[tuple[str, tuple[str, ...], str]] = set()
+    for evidence_id, requirements in sorted(requirements_by_evidence.items()):
+        text = evidence_by_id[evidence_id]
+        for cue in _SKILL_GROUP_CUE_PATTERN.finditer(text):
+            previous = list(_CLAUSE_BOUNDARY_PATTERN.finditer(text, 0, cue.start()))
+            start = previous[-1].end() if previous else 0
+            following = _CLAUSE_BOUNDARY_PATTERN.search(text, cue.end())
+            end = following.start() if following is not None else len(text)
+            clause = text[start:end].strip()
+            allowed = [
+                requirement
+                for requirement in requirements
+                if requirement.canonical_skill_name
+                and _skill_name_in_text(requirement.canonical_skill_name, clause)
+            ]
+            if len(allowed) < 2:
+                continue
+            allowed.sort(key=lambda item: item.requirement_id)
+            allowed_ids = tuple(item.requirement_id for item in allowed)
+            dedupe_key = (evidence_id, allowed_ids, clause)
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            candidate_id = _identifier(
+                "group_candidate",
+                evidence_id,
+                clause,
+                *allowed_ids,
+            )
+            candidates.append(
+                {
+                    "candidate_id": candidate_id,
+                    "job_evidence_id": evidence_id,
+                    "clause": clause,
+                    "allowed_requirement_ids": list(allowed_ids),
+                    "allowed_skills": [
+                        {
+                            "requirement_id": requirement.requirement_id,
+                            "skill_id": requirement.canonical_skill_id,
+                            "skill_name": requirement.canonical_skill_name,
+                            "necessity": requirement.necessity.value,
+                        }
+                        for requirement in allowed
+                    ],
+                    "necessity_by_requirement": {
+                        requirement.requirement_id: requirement.necessity.value
+                        for requirement in allowed
+                    },
+                }
+            )
+    return candidates
+
+
+def _build_skill_groups(
+    job_profile: JobSuccessProfile,
+    proposals: Sequence[_SkillGroupProposal],
+) -> list[JobSkillGroup]:
+    requirements_by_id = {
+        requirement.requirement_id: requirement
+        for requirement in job_profile.requirements
+    }
+    groups: list[JobSkillGroup] = []
+    for proposal in proposals:
+        members = sorted(
+            (
+                requirements_by_id[requirement_id]
+                for requirement_id in proposal.member_requirement_ids
+            ),
+            key=lambda item: (
+                item.priority,
+                item.canonical_skill_name or "",
+                item.requirement_id,
+            ),
+        )
+        names = [item.canonical_skill_name or item.statement for item in members]
+        skill_ids = [item.canonical_skill_id or item.requirement_id for item in members]
+        necessity_rank = {
+            RequirementNecessity.HARD_GATE: 0,
+            RequirementNecessity.CORE: 1,
+            RequirementNecessity.REQUIRED: 2,
+            RequirementNecessity.PREFERRED: 3,
+            RequirementNecessity.INFORMATIONAL: 4,
+        }
+        group_necessity = min(
+            (item.necessity for item in members),
+            key=lambda item: necessity_rank[item],
+        )
+        groups.append(
+            JobSkillGroup(
+                skill_group_id=_identifier(
+                    "skill_group",
+                    job_profile.job_version_id,
+                    str(proposal.minimum_required),
+                    *sorted(item.requirement_id for item in members),
+                ),
+                necessity=group_necessity,
+                minimum_required=proposal.minimum_required,
+                member_requirement_ids=[item.requirement_id for item in members],
+                member_skill_ids=skill_ids,
+                member_skill_names=names,
+                statement=(
+                    f"{'、'.join(names)} 中至少满足 {proposal.minimum_required} 项"
+                ),
+                source_logic=proposal.rationale,
+                job_evidence_ids=[proposal.job_evidence_id],
+            )
+        )
+    groups.sort(key=lambda item: item.skill_group_id)
+    return groups
 
 
 def _episode_text(episode: ExperienceEpisode) -> str:
@@ -847,6 +1189,12 @@ def _review_prompt_payload(
     return {
         "job_title": job_profile.job_title,
         "job_mission": job_profile.mission,
+        "job_evidence_catalog": [
+            item.model_dump(mode="json") for item in job_profile.job_evidence_catalog
+        ],
+        "skill_groups": [
+            item.model_dump(mode="json") for item in job_profile.skill_groups
+        ],
         "evidence_catalog": {
             "episodes": list(episodes.values()),
             "capability_claims": list(claims.values()),
@@ -1049,8 +1397,127 @@ def _fallback_assessment(
     )
 
 
+def _assess_skill_groups(
+    job_profile: JobSuccessProfile,
+    assessments: Sequence[RequirementAssessment],
+) -> list[SkillGroupAssessment]:
+    assessments_by_id = {item.requirement_id: item for item in assessments}
+    requirements_by_id = {
+        item.requirement_id: item for item in job_profile.requirements
+    }
+    result: list[SkillGroupAssessment] = []
+    for group in job_profile.skill_groups:
+        supported_ids = [
+            requirement_id
+            for requirement_id in group.member_requirement_ids
+            if assessments_by_id[requirement_id].verdict in _SUPPORTED_VERDICTS
+        ]
+        direct_ids = [
+            requirement_id
+            for requirement_id in supported_ids
+            if assessments_by_id[requirement_id].verdict
+            in {RequirementVerdict.DIRECT, RequirementVerdict.EQUIVALENT}
+        ]
+        result.append(
+            SkillGroupAssessment(
+                skill_group_id=group.skill_group_id,
+                necessity=group.necessity,
+                minimum_required=group.minimum_required,
+                matched_skill_count=len(supported_ids),
+                satisfied=len(supported_ids) >= group.minimum_required,
+                supported_requirement_ids=supported_ids,
+                direct_requirement_ids=direct_ids,
+                supported_skill_ids=[
+                    skill_id
+                    for requirement_id in supported_ids
+                    if (
+                        skill_id := requirements_by_id[
+                            requirement_id
+                        ].canonical_skill_id
+                    )
+                    is not None
+                ],
+                job_evidence_ids=group.job_evidence_ids,
+            )
+        )
+    return result
+
+
+def _skill_coverage_summary(
+    job_profile: JobSuccessProfile,
+    assessments: Sequence[RequirementAssessment],
+    group_assessments: Sequence[SkillGroupAssessment],
+) -> SkillCoverageSummary:
+    assessments_by_id = {item.requirement_id: item for item in assessments}
+    group_assessments_by_id = {item.skill_group_id: item for item in group_assessments}
+
+    def counts(
+        necessity: RequirementNecessity,
+    ) -> tuple[int, int, int, int]:
+        all_skill_requirements = [
+            item
+            for item in job_profile.requirements
+            if item.category is RequirementCategory.SKILL
+        ]
+        groups = [
+            item for item in job_profile.skill_groups if item.necessity is necessity
+        ]
+        all_grouped_ids = {
+            requirement_id
+            for group in job_profile.skill_groups
+            for requirement_id in group.member_requirement_ids
+        }
+        independent = [
+            item
+            for item in all_skill_requirements
+            if item.necessity is necessity
+            and item.requirement_id not in all_grouped_ids
+        ]
+        grouped_requirements = [
+            item
+            for item in all_skill_requirements
+            if any(
+                item.requirement_id in group.member_requirement_ids for group in groups
+            )
+        ]
+        requirements = [*independent, *grouped_requirements]
+        matched_count = sum(
+            assessments_by_id[item.requirement_id].verdict in _SUPPORTED_VERDICTS
+            for item in requirements
+        )
+        effective_matched = sum(
+            assessments_by_id[item.requirement_id].verdict in _SUPPORTED_VERDICTS
+            for item in independent
+        ) + sum(
+            min(
+                group_assessments_by_id[group.skill_group_id].matched_skill_count,
+                group.minimum_required,
+            )
+            for group in groups
+        )
+        target_count = len(independent) + sum(
+            group.minimum_required for group in groups
+        )
+        return len(requirements), target_count, matched_count, effective_matched
+
+    required = counts(RequirementNecessity.REQUIRED)
+    preferred = counts(RequirementNecessity.PREFERRED)
+    return SkillCoverageSummary(
+        required_skill_count=required[0],
+        required_skill_target_count=required[1],
+        required_skill_matched_count=required[2],
+        required_skill_effective_matched_count=required[3],
+        preferred_skill_count=preferred[0],
+        preferred_skill_target_count=preferred[1],
+        preferred_skill_matched_count=preferred[2],
+        preferred_skill_effective_matched_count=preferred[3],
+    )
+
+
 def _recommendation(
     assessments: list[RequirementAssessment],
+    skill_groups: Sequence[JobSkillGroup] = (),
+    group_assessments: Sequence[SkillGroupAssessment] = (),
 ) -> tuple[InterviewRecommendation, EligibilityVerdict, list[str]]:
     gates = [
         item for item in assessments if item.necessity is RequirementNecessity.HARD_GATE
@@ -1066,14 +1533,25 @@ def _recommendation(
         if any(item.verdict not in _SUPPORTED_VERDICTS for item in gates)
         else EligibilityVerdict.PASS
     )
+    grouped_requirement_ids = {
+        requirement_id
+        for group in skill_groups
+        for requirement_id in group.member_requirement_ids
+    }
     core = [
         item
         for item in assessments
         if item.necessity in {RequirementNecessity.CORE, RequirementNecessity.REQUIRED}
+        and item.requirement_id not in grouped_requirement_ids
     ]
-    if not core:
+    core_group_assessments = [
+        item
+        for item in group_assessments
+        if item.necessity in {RequirementNecessity.CORE, RequirementNecessity.REQUIRED}
+    ]
+    if not core and not core_group_assessments:
         core = assessments
-    if not core:
+    if not core and not core_group_assessments:
         return (
             InterviewRecommendation.INSUFFICIENT_EVIDENCE,
             eligibility,
@@ -1085,19 +1563,25 @@ def _recommendation(
         for item in supported
         if item.verdict in {RequirementVerdict.DIRECT, RequirementVerdict.EQUIVALENT}
     ]
+    supported_group_count = sum(item.satisfied for item in core_group_assessments)
+    direct_group_count = sum(
+        len(item.direct_requirement_ids) >= item.minimum_required
+        for item in core_group_assessments
+    )
+    core_unit_count = len(core) + len(core_group_assessments)
     if any(item.verdict is RequirementVerdict.CONTRADICTED for item in core):
         return (
             InterviewRecommendation.NOT_RECOMMENDED,
             eligibility,
             ["候选材料与核心职责存在明确矛盾"],
         )
-    if len(direct) == len(core):
+    if len(direct) + direct_group_count == core_unit_count:
         recommendation = InterviewRecommendation.STRONG_INTERVIEW_RECOMMENDATION
         reason = "所有核心职责和必要能力均有直接或等价经历证据"
-    elif len(supported) == len(core):
+    elif len(supported) + supported_group_count == core_unit_count:
         recommendation = InterviewRecommendation.INTERVIEW_RECOMMENDATION
         reason = "核心要求均有直接或可迁移经历支撑"
-    elif supported:
+    elif supported or supported_group_count:
         recommendation = InterviewRecommendation.CONDITIONAL_REVIEW
         reason = "部分核心职责有经历证据，其余要求需要定向核实"
     else:
@@ -1204,6 +1688,78 @@ class EvidenceMatchingEngine:
                 profile.max_retries + 1, 1
             )
 
+    async def _discover_skill_groups(
+        self,
+        job_profile: JobSuccessProfile,
+    ) -> tuple[JobSuccessProfile, str | None]:
+        if (
+            job_profile.skill_group_prompt_version
+            == SKILL_GROUP_DISCOVERY_PROMPT_VERSION
+        ):
+            return job_profile, None
+        candidates = _skill_group_candidate_clauses(job_profile)
+        if not candidates:
+            return (
+                job_profile.model_copy(
+                    update={
+                        "skill_group_prompt_version": (
+                            SKILL_GROUP_DISCOVERY_PROMPT_VERSION
+                        )
+                    }
+                ),
+                None,
+            )
+        if self._runtime is None:
+            return job_profile, "runtime_unavailable"
+        context = {
+            "skill_group_candidates": {
+                item["candidate_id"]: item for item in candidates
+            }
+        }
+        prompt_candidates = [
+            {
+                key: value
+                for key, value in item.items()
+                if key != "necessity_by_requirement"
+            }
+            for item in candidates
+        ]
+        logger.info(
+            "Skill group discovery: job={} candidate_clauses={}",
+            job_profile.job_id,
+            len(prompt_candidates),
+        )
+        async with asyncio.timeout(self._timeout_seconds):
+            output = await self._runtime.run(
+                output_type=_SkillGroupProposals,
+                instructions=SKILL_GROUP_DISCOVERY_INSTRUCTIONS,
+                prompt=render_skill_group_discovery_prompt(
+                    {
+                        "job_title": job_profile.job_title,
+                        "candidate_clauses": prompt_candidates,
+                    }
+                ),
+                validation_context=context,
+                retries=self._retries,
+                model_settings=self._model_settings,
+            )
+        proposals = _SkillGroupProposals.model_validate(
+            output.output.model_dump(mode="json"),
+            context=context,
+        )
+        return (
+            job_profile.model_copy(
+                update={
+                    "skill_groups": _build_skill_groups(job_profile, proposals.groups),
+                    "skill_group_prompt_version": (
+                        SKILL_GROUP_DISCOVERY_PROMPT_VERSION
+                    ),
+                    "skill_group_model_name": output.model_name,
+                }
+            ),
+            None,
+        )
+
     async def evaluate(
         self,
         *,
@@ -1212,6 +1768,15 @@ class EvidenceMatchingEngine:
         source_segments: Mapping[str, str],
         skill_map: Mapping[str, Mapping[str, Any]],
     ) -> EvidenceMatchReport:
+        grouping_error: str | None = None
+        try:
+            job_profile, grouping_error = await self._discover_skill_groups(job_profile)
+        except Exception as error:
+            grouping_error = type(error).__name__
+            logger.warning(
+                "Skill group discovery unavailable; keeping individual requirements: {}",
+                grouping_error,
+            )
         semantic_by_requirement: dict[str, dict[str, float]] = {}
         semantic_error: str | None = None
         if self._semantic_mode != "off" and candidate_profile.episodes:
@@ -1231,6 +1796,11 @@ class EvidenceMatchingEngine:
         allowed_by_requirement: dict[str, dict[str, Any]] = {}
         deterministic_assessments: dict[str, RequirementAssessment] = {}
         ai_retrieval: list[dict[str, Any]] = []
+        grouped_requirement_ids = {
+            requirement_id
+            for group in job_profile.skill_groups
+            for requirement_id in group.member_requirement_ids
+        }
         for requirement in job_profile.requirements:
             payload, allowed = _retrieve_requirement_evidence(
                 requirement,
@@ -1248,6 +1818,7 @@ class EvidenceMatchingEngine:
             deterministic = _fallback_assessment(requirement, payload, skill_map)
             if not payload["episodes"] or (
                 requirement.category is RequirementCategory.SKILL
+                and requirement.requirement_id not in grouped_requirement_ids
                 and (
                     deterministic.verdict
                     in {
@@ -1339,7 +1910,19 @@ class EvidenceMatchingEngine:
             evaluator = "conservative_evidence_fallback"
             model_name = None
             prompt_version = None
-        recommendation, eligibility, reasons = _recommendation(judgments.assessments)
+        skill_group_assessments = _assess_skill_groups(
+            job_profile, judgments.assessments
+        )
+        skill_coverage = _skill_coverage_summary(
+            job_profile,
+            judgments.assessments,
+            skill_group_assessments,
+        )
+        recommendation, eligibility, reasons = _recommendation(
+            judgments.assessments,
+            job_profile.skill_groups,
+            skill_group_assessments,
+        )
         requirements_by_id = {
             requirement.requirement_id: requirement
             for requirement in job_profile.requirements
@@ -1352,8 +1935,30 @@ class EvidenceMatchingEngine:
             RequirementCategory.SKILL: 4,
             RequirementCategory.CAPABILITY: 5,
         }
+        group_by_requirement = {
+            requirement_id: group
+            for group in job_profile.skill_groups
+            for requirement_id in group.member_requirement_ids
+        }
+        group_assessments_by_id = {
+            item.skill_group_id: item for item in skill_group_assessments
+        }
+        decision_source = [
+            assessment
+            for assessment in judgments.assessments
+            if assessment.requirement_id not in group_by_requirement
+        ]
+        for group in job_profile.skill_groups:
+            group_assessment = group_assessments_by_id[group.skill_group_id]
+            if group_assessment.satisfied:
+                decision_source.extend(
+                    assessment
+                    for assessment in judgments.assessments
+                    if assessment.requirement_id
+                    in group_assessment.supported_requirement_ids
+                )
         decision_assessments = sorted(
-            judgments.assessments,
+            decision_source,
             key=lambda assessment: (
                 assessment.necessity is not RequirementNecessity.HARD_GATE,
                 requirements_by_id[assessment.requirement_id].priority,
@@ -1366,8 +1971,12 @@ class EvidenceMatchingEngine:
             if item.verdict in _SUPPORTED_VERDICTS:
                 for episode_id in item.episode_ids:
                     episode_strength[episode_id] += 1
-        critical = [
-            item.statement
+        critical_ranked: list[tuple[int, int, str]] = [
+            (
+                requirements_by_id[item.requirement_id].priority,
+                category_order[item.category],
+                item.statement,
+            )
             for item in decision_assessments
             if item.necessity
             in {
@@ -1377,6 +1986,33 @@ class EvidenceMatchingEngine:
             }
             and item.verdict not in _SUPPORTED_VERDICTS
         ]
+        group_questions: list[str] = []
+        for group in job_profile.skill_groups:
+            group_assessment = group_assessments_by_id[group.skill_group_id]
+            if group_assessment.satisfied or group.necessity not in {
+                RequirementNecessity.HARD_GATE,
+                RequirementNecessity.CORE,
+                RequirementNecessity.REQUIRED,
+            }:
+                continue
+            priority = min(
+                requirements_by_id[requirement_id].priority
+                for requirement_id in group.member_requirement_ids
+            )
+            critical_ranked.append(
+                (priority, category_order[RequirementCategory.SKILL], group.statement)
+            )
+            group_questions.append(
+                f"请举例说明你在{'、'.join(group.member_skill_names)}中实际使用过哪些技能；"
+                f"该岗位至少要求 {group.minimum_required} 项。"
+            )
+        critical = [
+            statement
+            for _, _, statement in sorted(
+                critical_ranked,
+                key=lambda item: (item[0], item[1], item[2]),
+            )
+        ]
         return EvidenceMatchReport(
             evaluator=evaluator,
             model_name=model_name,
@@ -1385,6 +2021,8 @@ class EvidenceMatchingEngine:
             recommendation=recommendation,
             eligibility=eligibility,
             assessments=judgments.assessments,
+            skill_group_assessments=skill_group_assessments,
+            skill_coverage=skill_coverage,
             strongest_episode_ids=sorted(
                 episode_strength,
                 key=lambda item: (-episode_strength[item], item),
@@ -1399,11 +2037,17 @@ class EvidenceMatchingEngine:
                     for item in decision_assessments
                     for question in item.interview_questions
                 ]
+                + group_questions
             ),
             decision_reasons=reasons,
             warnings=(
                 ["未启用结构化 AI 裁决；结果仅包含可直接验证的保守证据"]
                 if self._runtime is None
+                else []
+            )
+            + (
+                ["技能选择关系识别不可用，已保守地按独立要求处理"]
+                if grouping_error is not None
                 else []
             )
             + (
@@ -1417,6 +2061,11 @@ class EvidenceMatchingEngine:
                 "semantic_available": bool(semantic_by_requirement),
                 "semantic_error": semantic_error,
                 "semantic_authority": "candidate_recall_only",
+                "skill_group_candidate_count": len(
+                    _skill_group_candidate_clauses(job_profile)
+                ),
+                "skill_group_count": len(job_profile.skill_groups),
+                "skill_group_error": grouping_error,
             },
         )
 
@@ -1476,10 +2125,14 @@ __all__ = [
     "EvidenceMatchingEngine",
     "EvidenceRequirementJudgments",
     "JOB_PROFILE_BUILDER_VERSION",
+    "JobEvidenceExcerpt",
     "JobMatchRequirementDraft",
+    "JobSkillGroup",
     "JobSuccessProfile",
     "MATCHING_ALGORITHM_VERSION",
     "RequirementAssessment",
+    "SkillCoverageSummary",
+    "SkillGroupAssessment",
     "build_job_success_profile",
     "evidence_coverage",
 ]

@@ -229,6 +229,213 @@ def test_actual_use_of_requested_technology_produces_direct_evidence() -> None:
     assert celery.evidence_segment_ids == [_SEGMENT]
 
 
+def test_explicit_alternative_skills_use_llm_group_and_one_member_satisfies_it() -> (
+    None
+):
+    evidence_id = "evidence_alternative_languages"
+    jd_text = (
+        "熟悉 Linux、Git 和 Docker；掌握 C++、Java、Python 中任意一种编程语言；"
+        "了解 MySQL 与 Redis。"
+    )
+    job = _job(definition="", responsibilities=(), skill_name=None)
+    for index, name in enumerate(
+        ("Linux", "Git", "Docker", "C++", "Java", "Python", "MySQL", "Redis")
+    ):
+        job.version.skills.append(
+            SimpleNamespace(
+                skill_id=f"skill_{name.casefold().replace('+', 'p')}",
+                skill=SimpleNamespace(name=name),
+                requirement_type=(
+                    RequirementType.PREFERRED.value
+                    if name == "C++"
+                    else RequirementType.REQUIRED.value
+                ),
+                evidences=[SimpleNamespace(evidence_id=evidence_id)],
+                weight=Decimal("1"),
+                confidence=Decimal("1"),
+                job_version_skill_id=f"jvs_{index}",
+            )
+        )
+    prompts: dict[str, str] = {}
+
+    class Runtime:
+        async def run(self, **kwargs):
+            output_name = kwargs["output_type"].__name__
+            prompts[output_name] = str(kwargs["prompt"])
+            if output_name == "_SkillGroupProposals":
+                rendered = json.loads(str(kwargs["prompt"]).split("\n", 1)[1])
+                candidate = rendered["candidate_clauses"][0]
+                requirement_ids = {
+                    item["skill_name"]: item["requirement_id"]
+                    for item in candidate["allowed_skills"]
+                }
+                payload = {
+                    "groups": [
+                        {
+                            "candidate_id": candidate["candidate_id"],
+                            "job_evidence_id": candidate["job_evidence_id"],
+                            "member_requirement_ids": [
+                                requirement_ids["C++"],
+                                requirement_ids["Java"],
+                                requirement_ids["Python"],
+                            ],
+                            "minimum_required": 1,
+                            "rationale": "原文要求 C++、Java、Python 中任意一种。",
+                        }
+                    ]
+                }
+            else:
+                rendered = json.loads(str(kwargs["prompt"]).split("\n", 1)[1])
+                payload = {"assessments": []}
+                for item in rendered["requirements"]:
+                    requirement = item["requirement"]
+                    episode = item["episodes"][0]
+                    payload["assessments"].append(
+                        {
+                            "requirement_id": requirement["requirement_id"],
+                            "verdict": "direct",
+                            "confidence": 0.96,
+                            "episode_id": episode["episode_id"],
+                            "evidence_segment_id": episode["evidence_segment_ids"][0],
+                            "proven_fact": "在推荐项目中实际使用 Python 完成交付",
+                        }
+                    )
+            return SimpleNamespace(
+                output=kwargs["output_type"].model_validate(
+                    payload,
+                    context=kwargs["validation_context"],
+                ),
+                model_name="structured-review-model",
+            )
+
+    profile = build_job_success_profile(
+        job,
+        job_evidence_texts={evidence_id: jd_text},
+    )
+    candidate_text = "独立使用 Python 开发推荐服务并完成接口交付"
+    report = asyncio.run(
+        EvidenceMatchingEngine(Runtime()).evaluate(
+            job_profile=profile,
+            candidate_profile=_candidate(
+                candidate_text,
+                skill_names=("Python",),
+            ),
+            source_segments={_SEGMENT: candidate_text},
+            skill_map={"skill_python": {"evidence": candidate_text}},
+        )
+    )
+
+    assert len(report.job_profile.skill_groups) == 1
+    group = report.job_profile.skill_groups[0]
+    assert set(group.member_skill_names) == {"C++", "Java", "Python"}
+    assert group.minimum_required == 1
+    assert group.necessity is RequirementNecessity.REQUIRED
+    assert report.skill_group_assessments[0].satisfied is True
+    assert report.skill_group_assessments[0].matched_skill_count == 1
+    assert report.skill_coverage.required_skill_count == 8
+    assert report.skill_coverage.required_skill_target_count == 6
+    assert report.skill_coverage.required_skill_matched_count == 1
+    assert report.skill_coverage.required_skill_effective_matched_count == 1
+    assert not any(
+        name in report.critical_gaps for name in ("必需能力：C++", "必需能力：Java")
+    )
+    review_payload = json.loads(
+        prompts["_CompactRequirementJudgments"].split("\n", 1)[1]
+    )
+    assert review_payload["job_evidence_catalog"][0]["text"] == jd_text
+    assert review_payload["skill_groups"][0]["minimum_required"] == 1
+
+
+def test_skill_list_without_choice_language_does_not_create_group() -> None:
+    evidence_id = "evidence_language_list"
+    job = _job(definition="", responsibilities=(), skill_name=None)
+    for index, name in enumerate(("C++", "Java", "Python")):
+        job.version.skills.append(
+            SimpleNamespace(
+                skill_id=f"skill_{index}",
+                skill=SimpleNamespace(name=name),
+                requirement_type=RequirementType.REQUIRED.value,
+                evidences=[SimpleNamespace(evidence_id=evidence_id)],
+                weight=Decimal("1"),
+                confidence=Decimal("1"),
+                job_version_skill_id=f"jvs_{index}",
+            )
+        )
+    runtime = MagicMock()
+    runtime.run = AsyncMock()
+    profile = build_job_success_profile(
+        job,
+        job_evidence_texts={
+            evidence_id: "熟悉 C++、Java、Python，并具有大型系统开发经验。"
+        },
+    )
+
+    report = asyncio.run(
+        EvidenceMatchingEngine(runtime).evaluate(
+            job_profile=profile,
+            candidate_profile=CandidateEvidenceProfile(),
+            source_segments={},
+            skill_map={},
+        )
+    )
+
+    runtime.run.assert_not_awaited()
+    assert report.job_profile.skill_groups == []
+    assert report.skill_coverage.required_skill_target_count == 3
+
+
+@pytest.mark.parametrize(
+    ("jd_text", "skill_names"),
+    [
+        (
+            "熟悉 Python/C++ 中至少一种编程语言",
+            ("Python", "C++"),
+        ),
+        (
+            "掌握Java/Scala/Python/C++中一种编程语言",
+            ("Java", "Scala", "Python", "C++"),
+        ),
+        (
+            "Dart、Flutter、React Native、Ionic、Cordova以上熟练掌握其中一项",
+            ("Dart", "Flutter", "React Native", "Ionic", "Cordova"),
+        ),
+        (
+            "掌握一门或多门编程语言，如Python、Java、Go等",
+            ("Python", "Java", "Go"),
+        ),
+    ],
+)
+def test_real_jd_choice_phrases_create_bounded_group_candidates(
+    jd_text: str,
+    skill_names: tuple[str, ...],
+) -> None:
+    evidence_id = "evidence_real_choice_phrase"
+    job = _job(definition="", responsibilities=(), skill_name=None)
+    for index, name in enumerate(skill_names):
+        job.version.skills.append(
+            SimpleNamespace(
+                skill_id=f"skill_{index}",
+                skill=SimpleNamespace(name=name),
+                requirement_type=RequirementType.REQUIRED.value,
+                evidences=[SimpleNamespace(evidence_id=evidence_id)],
+                weight=Decimal("1"),
+                confidence=Decimal("1"),
+                job_version_skill_id=f"jvs_{index}",
+            )
+        )
+    profile = build_job_success_profile(
+        job,
+        job_evidence_texts={evidence_id: jd_text},
+    )
+
+    candidates = evidence_engine_module._skill_group_candidate_clauses(profile)
+
+    assert len(candidates) == 1
+    assert {item["skill_name"] for item in candidates[0]["allowed_skills"]} == set(
+        skill_names
+    )
+
+
 @pytest.mark.parametrize("skill_name", ("C/C++", "C / C++"))
 def test_c_plus_plus_delivery_satisfies_c_or_c_plus_plus_requirement(
     skill_name: str,
@@ -797,6 +1004,9 @@ def test_matching_semantic_retrieval_is_private_recall_only() -> None:
         "semantic_available": True,
         "semantic_error": None,
         "semantic_authority": "candidate_recall_only",
+        "skill_group_candidate_count": 0,
+        "skill_group_count": 0,
+        "skill_group_error": None,
     }
     skill_requirement = next(
         item

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -22,6 +23,7 @@ from artifex.recommendation.planning_engine import (
     CareerGrowthPlanningEngine,
     GrowthDimension,
     RecommendationDraft,
+    _technical_gaps,
 )
 from artifex.recommendation.service import (
     CreateLearningPathCommand,
@@ -224,6 +226,39 @@ def _recommendation_output(*, skill_name: str = "ARM芯片开发") -> Recommenda
             ],
         }
     )
+
+
+def test_alternative_skill_group_only_plans_the_remaining_minimum() -> None:
+    match = _match()
+    report = dict(match.evidence_report or {})
+    profile = dict(report["job_profile"])
+    profile["skill_groups"] = [
+        {
+            "skill_group_id": "skill_group_0123456789abcdef01234567",
+            "minimum_required": 1,
+            "member_skill_ids": ["skill_arm", "skill_stm32"],
+            "member_skill_names": ["ARM芯片开发", "STM32开发"],
+            "member_requirement_ids": [
+                SKILL_REQUIREMENT,
+                "requirement_000000000000000000000004",
+            ],
+            "source_logic": "原文要求 ARM 或 STM32 中至少一项",
+        }
+    ]
+    report["job_profile"] = profile
+    report["skill_group_assessments"] = [
+        {
+            "skill_group_id": "skill_group_0123456789abcdef01234567",
+            "minimum_required": 1,
+            "matched_skill_count": 0,
+            "satisfied": False,
+        }
+    ]
+
+    gaps = _technical_gaps(replace(match, evidence_report=report))
+
+    assert [item.skill_name for item in gaps] == ["ARM芯片开发"]
+
 
 def test_fallback_recommendations_cover_multiple_evidence_dimensions() -> None:
     engine = CareerGrowthPlanningEngine()
