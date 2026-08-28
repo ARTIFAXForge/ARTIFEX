@@ -210,6 +210,7 @@ def _record(
     cleaning = JobPostingCleaner().clean(title=title, raw_text=raw_text)
     return ContentCorpusRecord(
         raw_posting_id=raw_posting_id,
+        source_id=f"source_{raw_posting_id}",
         title=title,
         company=company,
         location="上海",

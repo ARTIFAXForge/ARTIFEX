@@ -269,6 +269,44 @@ export type JobQualityReasonSubscore = {
   weight: number
 }
 
+export type JobQualityContentRelationType =
+  | 'UNIQUE_WITHIN_CORPUS'
+  | 'EXACT_CONTENT_DUPLICATE'
+  | 'SAME_POSTING_REPOST'
+  | 'REVISION_OF'
+  | 'TEMPLATE_SIMILAR_TO'
+  | 'CONTENT_DERIVED_FROM_CANDIDATE'
+  | 'UNRELATED'
+  | 'INCONCLUSIVE'
+
+export type JobQualityContentRelationPosting = {
+  title: string
+  company: string | null
+  source_name: string
+  source_type: EvidenceSourceType
+  source_url: string | null
+  published_at: string | null
+  collected_at: string
+}
+
+export type JobQualityContentRelation = {
+  relation_type: JobQualityContentRelationType
+  status: 'candidate' | 'auto_supported'
+  direction: 'current_is_source' | 'current_is_derived' | 'undirected'
+  explanation: string
+  current: JobQualityContentRelationPosting
+  counterpart: JobQualityContentRelationPosting
+  exact_content_match: boolean
+  copied_span_ratio: number
+  ngram_jaccard: number
+  semantic_similarity: number | null
+  template_overlap_ratio: number
+  chronology_confidence: number
+  directional_derivation_risk_score: number | null
+  current_evidence: JobQualityReasonEvidence[]
+  counterpart_evidence: JobQualityReasonEvidence[]
+}
+
 export type JobQualityReasonDimensionSummary = {
   key: JobQualityReasonDimensionKey
   label: string
@@ -287,6 +325,9 @@ export type JobQualityReasonDimensionDetail = {
   summary: string
   subscores: JobQualityReasonSubscore[]
   findings: JobQualityReasonFinding[]
+  relations: JobQualityContentRelation[]
+  relation_total: number
+  relation_has_more: boolean
   offset: number
   limit: number
   has_more: boolean

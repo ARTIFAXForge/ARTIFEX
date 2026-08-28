@@ -18,7 +18,7 @@
 
 前四个问题进入当前 JD 综合分；第五项是独立的内容复用/抄袭风险信号，不参与综合分、抽取门禁或人工审核流程。一个 JD 可能正文写得很好，却已经长期没有活跃证据；也可能来源记录完整，但正文大量复制自其他岗位；还可能整体质量很高，但某一条技能关系被模型错误抽取。因此，系统仍须保留五个子分数、计算基准时间、语料范围、证据、风险原因和使用限制，不能用一个总分覆盖不同业务含义。
 
-本文直接修订原有三维方案，新增时效性和内容独立性两个一级维度。当前代码已在原 `ImportWorker` 中接入 `jd_comprehensive_rubric_v3.0`：岗位抽取完成后复用 Agent LLM 配置计算 A/B/C，再以确定性规则计算 D/E；`jd-overall-policy-v3` 只用 A/B/C/D 形成综合分，E 独立输出。人工发布新的岗位版本时，由独立的 `JobQualityScoringWorker` 消费评分 Outbox 请求，使用同一套评分器把结果绑定到新版本。状态刷新通用基础设施、单一明确证据分类器和查询时动态重算已实现，详见第 14 节和 `jd-status-refresh-design.md`。
+本文直接修订原有三维方案，新增时效性和内容独立性两个一级维度。当前代码已在原 `ImportWorker` 中接入 `jd_comprehensive_rubric_v3.0`：岗位抽取完成后复用 Agent LLM 配置计算 A/B/C，再以确定性规则计算 D/E；`jd-overall-policy-v4` 只用 A/B/C/D 形成综合分，E 独立输出，并把同源重复排除在跨源内容复用判定之外。人工发布新的岗位版本时，由独立的 `JobQualityScoringWorker` 消费评分 Outbox 请求，使用同一套评分器把结果绑定到新版本。状态刷新通用基础设施、单一明确证据分类器和查询时动态重算已实现，详见第 14 节和 `jd-status-refresh-design.md`。
 
 ## 2. 核心原则
 
@@ -60,7 +60,7 @@ AI 不负责：
 
 ### 2.4 子分数必须独立，内容复用风险不得污染综合分
 
-JD 文本质量、岗位当前状态、内容来源关系和图谱发布资格是不同概念。`jd-overall-policy-v3` 把时效性纳入综合分，但把内容独立性保留为仅供 JD 内容复用检测使用的独立信号：
+JD 文本质量、岗位当前状态、内容来源关系和图谱发布资格是不同概念。`jd-overall-policy-v4` 把时效性纳入综合分，但把内容独立性保留为仅供 JD 内容复用检测使用的独立信号：
 
 - 已关闭的 JD 仍可能是高质量历史数据；
 - 同一岗位的多平台副本不一定是低质量数据；
@@ -202,7 +202,7 @@ jd_overall_score = (0.20 × 88 + 0.30 × 81 + 0.20 × 92
                  = 82.2
 ~~~
 
-`content_independence_score=70` 仍单独展示，但不会改变上述 82.2 分。该边界由 `jd-overall-policy-v3` 固定；旧 `jd-overall-policy-v2` 历史快照仍按原五维权重解释，不能静默重算。
+`content_independence_score=70` 仍单独展示，但不会改变上述 82.2 分。该边界由 `jd-overall-policy-v4` 固定；旧 `jd-overall-policy-v2` / `jd-overall-policy-v3` 历史快照仍按各自语料范围和权重解释，不能静默覆盖。
 
 ### 4.4 缺失值和评测状态
 
@@ -221,7 +221,7 @@ expired
 2. 静态分已完成但时效缺失时，`score_status=partial`，`jd_overall_score=null`；内容独立性缺失仍在 `missing_dimensions` 中明示，但不阻断综合分；
 3. 静态评分本身未完成时，`score_status=not_assessed`；
 4. 查询使用的 `as_of` 晚于旧评测的 `valid_until` 后，该综合评测为 `expired`，不得继续作为“当前”分数使用；
-5. 缺失分项不能补 0；A/B/C/D 权重只按 `jd-overall-policy-v3` 固定归一化一次；
+5. 缺失分项不能补 0；A/B/C/D 权重只按 `jd-overall-policy-v4` 固定归一化一次；
 6. `unknown` 状态、`not_assessed` 评测、缺失分数 `null` 和真实 0 分必须严格区分。
 
 `expired` 是查询时根据请求时点和 `valid_until` 得出的有效状态，或由一次新的追加评测显式记录；不得为了标记过期而修改旧评测的原始 `score_as_of`、分数和证据。
@@ -893,7 +893,7 @@ job_status_observations
 
 ## 9. E 类评分：内容独立性（100 分）
 
-`content_independence_score` 是独立的 JD 内容复用检测维度，用于评价当前 JD 在指定语料快照内包含多少独立的非模板岗位信息。它不参与 `jd-overall-policy-v3` 综合分，也不是法律意义上的原创性或抄袭结论。
+`content_independence_score` 是独立的 JD 内容复用检测维度，用于评价当前 JD 在指定语料快照内包含多少独立的非模板岗位信息。它不参与 `jd-overall-policy-v4` 综合分，也不是法律意义上的原创性或抄袭结论。
 
 方向性定义：
 
@@ -940,6 +940,8 @@ INCONCLUSIVE
 
 B5 和 E 类评分的边界不同：B5 评价单份 JD 内模板噪声是否压低信息密度；E 类比较多份 JD 的非模板核心内容是否存在来源派生。模板段落不能在 E 类中再次作为“复制证据”重复扣分。
 
+E 类只比较不同 `source_id` 的 JD。同一数据源内出现的重复、重发和版本更新由确定性去重与谱系治理处理，不生成跨源内容复用关系，也不降低内容独立性分。该约束同时由 PostgreSQL 候选召回、Qdrant 过滤、规则验证器和数据库写入保护执行。
+
 建议保存：
 
 ~~~text
@@ -959,6 +961,8 @@ template_token_count
     ↓
 SHA-256 精确重复
     ↓
+排除同一 source_id
+    ↓
 PostgreSQL `pg_trgm` GiST KNN Top-K 近重复候选
     ↓
 可选 Embedding + Qdrant Top-K 语义候选
@@ -974,7 +978,7 @@ PostgreSQL `pg_trgm` GiST KNN Top-K 近重复候选
 
 不同企业之间，即使正文高度相似，也不能只凭文本相似度合并为一个岗位事件。
 
-候选召回是为了减少成对比较数量，不是最终证据。`jd-provenance-detector-v3` 复用 PostgreSQL `pg_trgm`：每份 JD 只增量维护一条版本化文本投影；精确哈希走 B-tree，近重复召回走包含 `workspace_id + projection_version + projection_text` 的复合 GiST 索引，以 `<->` KNN 排序且最多返回配置的 Top-K（默认 100）。召回结果仍须回到原始 5-gram 集合和复制片段做精确校验，不能把 trigram 相似度直接当作抄袭结论。迁移只在首次建索引时按 500 条 keyset 批次回填历史数据；正常新增岗位不重建、不遍历整个 Workspace 语料。
+候选召回是为了减少成对比较数量，不是最终证据。`jd-provenance-detector-v4` 复用 PostgreSQL `pg_trgm`：每份 JD 只增量维护一条版本化文本投影；精确哈希走 B-tree，近重复召回走包含 `workspace_id + projection_version + projection_text` 的复合 GiST 索引，以 `<->` KNN 排序且最多返回配置的 Top-K（默认 100）。召回时先排除同一 `source_id`，结果仍须回到原始 5-gram 集合和复制片段做精确校验，不能把 trigram 相似度直接当作抄袭结论。迁移只在首次建索引时按 500 条 keyset 批次回填历史数据；正常新增岗位不重建、不遍历整个 Workspace 语料。
 
 ### 9.4 Embedding 模型与 Qdrant 方案
 
@@ -985,7 +989,7 @@ Embedding 是语义候选召回增强，不是内容独立性评分的硬依赖�
 - Embedding 或 Qdrant 暂时不可用时，降级为 `lexical_only` 并记录 limitation，不使已成功的 JD 解析失败；
 - Embedding 相似度绝不能直接生成重复关系或“抄袭”结论。
 
-当前 ARTIFEX 已有 OpenAI-compatible `EmbeddingProvider`、Qdrant 客户端和独立 Embedding 设置，默认配置模型为 `Qwen/Qwen3-Embedding-0.6B`、向量维度为 1024，但 `embedding_enabled` 默认关闭。v3 已复用这套基础设施，没有新建第二套客户端。
+当前 ARTIFEX 已有 OpenAI-compatible `EmbeddingProvider`、Qdrant 客户端和独立 Embedding 设置，默认配置模型为 `Qwen/Qwen3-Embedding-0.6B`、向量维度为 1024，但 `embedding_enabled` 默认关闭。v4 已复用这套基础设施，没有新建第二套客户端，并在 point payload 中保存 `source_id`，召回时排除同源向量。
 
 Embedding 配置和 Agent 聊天 LLM 的边界：
 
@@ -1396,7 +1400,7 @@ JSON Schema 可以检查：
     "corpus_snapshot_id": "jdcorpus_20260822_001",
     "corpus_record_count": 5000,
     "candidate_recall_mode": "lexical_and_embedding",
-    "detector_version": "jd-provenance-detector-v3",
+    "detector_version": "jd-provenance-detector-v4",
     "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
     "embedding_dimension": 1024,
     "review_status": "auto_supported"
@@ -1421,14 +1425,14 @@ JSON Schema 可以检查：
     "TEMPLATE_SIMILAR_TO 不构成法律意义上的抄袭结论"
   ],
   "versions": {
-    "score_policy_version": "jd-overall-policy-v3",
+    "score_policy_version": "jd-overall-policy-v4",
     "cleaning_schema_version": "1.0.0",
     "extraction_schema_version": "1.3.0",
     "extractor_version": "extractor_v1",
     "verifier_version": "verifier_v1",
     "ontology_version": "ontology_v1",
     "temporal_policy_version": "temporal-policy-v2",
-    "provenance_detector_version": "jd-provenance-detector-v3",
+    "provenance_detector_version": "jd-provenance-detector-v4",
     "embedding_model_version": "Qwen/Qwen3-Embedding-0.6B"
   }
 }
@@ -1637,7 +1641,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 
 ### 14.2 当前运行时语义
 
-当前生产者固定输出 `rubric_version=jd_comprehensive_rubric_v3.0`、`schema_version=2.0.0`、`score_scope=as_of_comprehensive` 和 `score_policy_version=jd-overall-policy-v3`。A/B/C 完整时计算 `jd_snapshot_quality_score`；A/B/C/D 完整时计算 `jd_overall_score`。E 缺失仍保持 `null` 并进入 `missing_dimensions`，但不改变 `score_status` 或综合分。查询时间超过 `valid_until` 时，API 投影为 `expired`，保留五个分项和静态快照分，但把当前综合分置为 `null`。
+当前生产者固定输出 `rubric_version=jd_comprehensive_rubric_v3.0`、`schema_version=2.0.0`、`score_scope=as_of_comprehensive` 和 `score_policy_version=jd-overall-policy-v4`。A/B/C 完整时计算 `jd_snapshot_quality_score`；A/B/C/D 完整时计算 `jd_overall_score`。E 缺失仍保持 `null` 并进入 `missing_dimensions`，但不改变 `score_status` 或综合分。查询时间超过 `valid_until` 时，API 投影为 `expired`，保留五个分项和静态快照分，但把当前综合分置为 `null`。
 
 数据记录规则、证据引用、结构约束、D/E 和两个加权总分由服务端决定。B1–B7 由只看到正文与清洗片段的结构化 LLM 调用评测；C 调用只看到原子化声明及其引用证据，并只返回逐声明语义支持、关系强度和实体归一化判定，C2-C4 由服务端按固定公式计算。LLM 不能提交综合分、改写抽取结果或直接写数据库。全局 `ARTIFEX_LLM_CONCURRENCY` 同时约束解析、评分和状态语义 fallback；状态分类复用 Agent profile，但使用独立低 Token Prompt、最多 3,200 字符的相关页面文本、512 completion token 上限和零语义修复重试。模型名、Prompt 版本、用量和延迟进入 observation 证据。评分器同样复用 Agent 的 base URL、API key、model、timeout、retries、temperature、thinking 和 reasoning 配置，但保留独立 Prompt、输出模型和审计版本。进程内对完全相同的评分结构化请求执行有界缓存和并发 singleflight；缓存命中不重复计入 Token，数据库缓存则按岗位快照、抽取、Rubric、模型、Prompt、评测器和综合分策略的完整身份判断。
 

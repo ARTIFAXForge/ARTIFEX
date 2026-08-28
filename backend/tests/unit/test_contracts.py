@@ -113,6 +113,36 @@ def test_openapi_internal_references_exist() -> None:
     assert not missing, sorted(set(missing))
 
 
+def test_job_quality_reason_relation_contract_matches_runtime() -> None:
+    from artifex.main import create_app
+
+    static = load_openapi_document()
+    runtime = create_app().openapi()
+
+    for schema_name in (
+        "JobQualityContentRelationPosting",
+        "JobQualityContentRelation",
+        "JobQualityReasonDimensionDetail",
+    ):
+        assert openapi_component_shape(static, schema_name) == (
+            openapi_component_shape(runtime, schema_name)
+        )
+
+    static_operation = static["paths"]["/jobs/{job_id}/quality-reasons"]["get"]
+    runtime_operation = runtime["paths"][
+        "/api/v1/jobs/{job_id}/quality-reasons"
+    ]["get"]
+    assert static_operation["operationId"] == runtime_operation["operationId"]
+    assert (
+        static_operation["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]["$ref"]
+        == runtime_operation["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]["$ref"]
+    )
+
+
 def test_auth_providers_contract_is_removed() -> None:
     document = load_openapi_document()
 
@@ -1085,7 +1115,7 @@ def test_jd_quality_v3_contract_keeps_plagiarism_outside_overall_score() -> None
 
     assert scores["jd_snapshot_quality_score"] == expected_snapshot
     assert scores["jd_overall_score"] == expected_overall
-    assert result["versions"]["score_policy_version"] == "jd-overall-policy-v3"
+    assert result["versions"]["score_policy_version"] == "jd-overall-policy-v4"
     assert schema["properties"]["score_scope"]["const"] == "as_of_comprehensive"
     assert set(schema["properties"]["score_status"]["enum"]) == {
         "scored",

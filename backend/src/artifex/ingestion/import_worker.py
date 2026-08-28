@@ -878,6 +878,7 @@ class ImportWorker:
         workspace_id = self._required_workspace_id()
         target = ContentCorpusRecord(
             raw_posting_id=item.raw_posting_id,
+            source_id=item.source_id,
             title=item.title,
             company=item.company,
             location=item.location,

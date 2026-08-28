@@ -1689,7 +1689,7 @@ def test_import_worker_skips_duplicate_quality_created_during_llm_call() -> None
         model_name="agent-quality-model",
         prompt_version="1.4.0",
         evaluator_version="jd-quality-evaluator/1.2.0",
-        score_policy_version="jd-overall-policy-v3",
+        score_policy_version="jd-overall-policy-v4",
     )
     quality_repository.add.assert_not_called()
     status_repository = worker._status_repository_factory(session_factory)

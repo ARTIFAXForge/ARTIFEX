@@ -59,10 +59,12 @@ def _record(
     published_at: datetime | None = None,
     collected_at: datetime | None = None,
     canonical_raw_posting_id: str | None = None,
+    source_id: str | None = None,
 ) -> ContentCorpusRecord:
     cleaning = JobPostingCleaner().clean(title=title, raw_text=raw_text)
     return ContentCorpusRecord(
         raw_posting_id=raw_posting_id,
+        source_id=source_id or f"source_{raw_posting_id}",
         title=title,
         company=company,
         location="上海",
@@ -319,6 +321,36 @@ def test_exact_duplicate_only_penalizes_later_snapshot() -> None:
     assert copied.relations[0].right_evidence_segment_ids
     assert original.dimension_scores.e_content_independence == 100.0
     assert original.assessment.lineage_root_id == source.raw_posting_id
+
+
+def test_same_source_duplicate_is_excluded_from_cross_source_reuse_risk() -> None:
+    text = "岗位职责：使用 Python 开发数据服务。\n任职要求：熟悉 PostgreSQL。"
+    source = _record(
+        "raw_job_source",
+        source_id="source_same_board",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=4),
+    )
+    repost = _record(
+        "raw_job_repost",
+        source_id="source_same_board",
+        raw_text=text,
+        published_at=AS_OF - timedelta(days=1),
+        canonical_raw_posting_id=source.raw_posting_id,
+    )
+
+    outcome = assess_content_independence(
+        repost,
+        (source, repost),
+        corpus_scope="workspace",
+        corpus_snapshot_id="jdcorpus_same_source",
+        assessed_at=AS_OF,
+    )
+
+    assert outcome.assessment.relation == "UNIQUE_WITHIN_CORPUS"
+    assert outcome.dimension_scores.e_content_independence == 100.0
+    assert outcome.relations == ()
+    assert any("同一数据源" in limitation for limitation in outcome.limitations)
 
 
 def test_directionless_near_duplicate_is_inconclusive_not_zero() -> None:

@@ -7557,6 +7557,86 @@ components:
           minimum: 0
           maximum: 100
 
+    JobQualityContentRelationPosting:
+      type: object
+      additionalProperties: false
+      required: [title, company, source_name, source_type, source_url, published_at, collected_at]
+      properties:
+        title:
+          type: string
+          minLength: 1
+        company:
+          type: [string, "null"]
+        source_name:
+          type: string
+          minLength: 1
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        source_url:
+          type: [string, "null"]
+        published_at:
+          type: [string, "null"]
+          format: date-time
+        collected_at:
+          type: string
+          format: date-time
+
+    JobQualityContentRelation:
+      type: object
+      additionalProperties: false
+      required: [relation_type, status, direction, explanation, current, counterpart, exact_content_match, copied_span_ratio, ngram_jaccard, semantic_similarity, template_overlap_ratio, chronology_confidence, directional_derivation_risk_score]
+      properties:
+        relation_type:
+          type: string
+          enum: [UNIQUE_WITHIN_CORPUS, EXACT_CONTENT_DUPLICATE, SAME_POSTING_REPOST, REVISION_OF, TEMPLATE_SIMILAR_TO, CONTENT_DERIVED_FROM_CANDIDATE, UNRELATED, INCONCLUSIVE]
+        status:
+          type: string
+          enum: [candidate, auto_supported]
+        direction:
+          type: string
+          enum: [current_is_source, current_is_derived, undirected]
+        explanation:
+          type: string
+          minLength: 1
+        current:
+          $ref: "#/components/schemas/JobQualityContentRelationPosting"
+        counterpart:
+          $ref: "#/components/schemas/JobQualityContentRelationPosting"
+        exact_content_match:
+          type: boolean
+        copied_span_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        ngram_jaccard:
+          type: number
+          minimum: 0
+          maximum: 1
+        semantic_similarity:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        template_overlap_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        chronology_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        directional_derivation_risk_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        current_evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonEvidence"
+        counterpart_evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonEvidence"
+
     JobQualityReasonDimensionSummary:
       type: object
       additionalProperties: false
@@ -7589,7 +7669,7 @@ components:
     JobQualityReasonDimensionDetail:
       type: object
       additionalProperties: false
-      required: [key, label, score, weight, summary, subscores, findings, offset, limit, has_more]
+      required: [key, label, score, weight, summary, subscores, findings, relation_total, relation_has_more, offset, limit, has_more]
       properties:
         key:
           type: string
@@ -7616,6 +7696,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/JobQualityReasonFinding"
+        relations:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityContentRelation"
+        relation_total:
+          type: integer
+          minimum: 0
+        relation_has_more:
+          type: boolean
         offset:
           type: integer
           minimum: 0

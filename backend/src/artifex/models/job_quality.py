@@ -80,7 +80,8 @@ _JD_STATUS_SCORES_CHECK = (
     "(score_policy_version IS NOT NULL AND score_as_of IS NOT NULL AND "
     "((score_policy_version = 'jd-overall-policy-v2' AND "
     + _LEGACY_JD_STATUS_SCORE_SHAPE
-    + ") OR (score_policy_version = 'jd-overall-policy-v3' AND "
+    + ") OR ((score_policy_version = 'jd-overall-policy-v3' OR "
+    "score_policy_version = 'jd-overall-policy-v4') AND "
     + _CURRENT_JD_STATUS_SCORE_SHAPE
     + ")))"
 )

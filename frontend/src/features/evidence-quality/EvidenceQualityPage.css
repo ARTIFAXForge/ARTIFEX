@@ -335,6 +335,179 @@
   line-height: 1.6;
 }
 
+.jd-content-relations {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rw-line);
+}
+
+.jd-content-relations__heading,
+.jd-content-relation__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.jd-content-relations__heading strong,
+.jd-content-relation__heading strong {
+  color: var(--rw-ink);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.jd-content-relations__heading p,
+.jd-content-relation > p {
+  margin: var(--space-1) 0 0;
+  color: var(--rw-ink-soft);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
+
+.jd-content-relations__heading > span,
+.jd-content-relation__heading > span,
+.jd-content-relation__heading div > span,
+.jd-content-relation__posting-label {
+  color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+  font-weight: 650;
+  line-height: 1.55;
+}
+
+.jd-content-relations__heading > span,
+.jd-content-relation__heading > span {
+  flex: 0 0 auto;
+}
+
+.jd-content-relations__list {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--rw-line);
+}
+
+.jd-content-relation {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--rw-line);
+}
+
+.jd-content-relation__heading div {
+  display: grid;
+  gap: 2px;
+}
+
+.jd-content-relation__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+}
+
+.jd-content-relation__metrics div,
+.jd-content-relation__posting dl div {
+  min-width: 0;
+}
+
+.jd-content-relation__metrics dt,
+.jd-content-relation__posting dt,
+.jd-content-relation__evidence > span {
+  color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+  line-height: 1.55;
+}
+
+.jd-content-relation__metrics dd,
+.jd-content-relation__posting dd {
+  margin: 2px 0 0;
+  color: var(--rw-ink);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.jd-content-relation__comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--rw-line);
+}
+
+.jd-content-relation__posting {
+  min-width: 0;
+  padding: var(--space-4) var(--space-4) 0 0;
+}
+
+.jd-content-relation__posting + .jd-content-relation__posting {
+  padding-right: 0;
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--rw-line);
+}
+
+.jd-content-relation__posting > strong,
+.jd-content-relation__posting > small {
+  display: block;
+}
+
+.jd-content-relation__posting > strong {
+  margin-top: var(--space-1);
+  color: var(--rw-ink);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.jd-content-relation__posting > small,
+.jd-content-relation__posting dd small {
+  margin-top: 2px;
+  color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+  line-height: 1.55;
+}
+
+.jd-content-relation__posting dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+.jd-content-relation__posting a {
+  color: var(--rw-accent-hover);
+  text-underline-offset: 2px;
+}
+
+.jd-content-relation__evidence {
+  margin-top: var(--space-3);
+}
+
+.jd-content-relation__evidence blockquote {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--rw-accent);
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
+
+@media (max-width: 780px) {
+  .jd-content-relation__metrics,
+  .jd-content-relation__posting dl {
+    grid-template-columns: 1fr;
+  }
+
+  .jd-content-relation__comparison {
+    grid-template-columns: 1fr;
+  }
+
+  .jd-content-relation__posting,
+  .jd-content-relation__posting + .jd-content-relation__posting {
+    padding: var(--space-4) 0 0;
+    border-left: 0;
+  }
+
+  .jd-content-relation__posting + .jd-content-relation__posting {
+    margin-top: var(--space-4);
+    border-top: 1px solid var(--rw-line);
+  }
+}
+
 .evidence-quality-comparison-intro {
   display: flex;
   align-items: flex-end;

@@ -33,6 +33,7 @@ import {
   formatEvidenceDateTime,
   formatEvidenceField,
   formatEvidenceLevel,
+  formatEvidenceRatio,
   formatEvidenceScore,
   formatEvidenceSourceType,
   formatRequirementType,
@@ -55,6 +56,7 @@ import type {
   EvidenceAssessmentStatus,
   EvidenceQualityJobContext,
   EvidenceQualityReport,
+  JobQualityContentRelation,
   JobQualityReasonDimensionDetail,
   JobQualityReasonDimensionKey,
   JobQualityReasons,
@@ -164,6 +166,133 @@ const jdReasonSourceLabels = {
   status_classifier: '状态判断',
   human: '人工复核',
 } as const
+
+const jdContentRelationLabels = {
+  UNIQUE_WITHIN_CORPUS: '跨源未见复用',
+  EXACT_CONTENT_DUPLICATE: '核心内容完全一致',
+  SAME_POSTING_REPOST: '同岗位重复发布',
+  REVISION_OF: '内容修订关系',
+  TEMPLATE_SIMILAR_TO: '同企业内容复用',
+  CONTENT_DERIVED_FROM_CANDIDATE: '跨岗位内容复用',
+  UNRELATED: '无关内容',
+  INCONCLUSIVE: '高相似但方向未定',
+} as const
+
+const jdContentRelationDirectionLabels = {
+  current_is_source: '当前 JD 发布时间更早',
+  current_is_derived: '当前 JD 发布时间更晚',
+  undirected: '无法确认来源方向',
+} as const
+
+function JdContentRelationPosting({
+  label,
+  relation,
+  side,
+}: {
+  label: string
+  relation: JobQualityContentRelation
+  side: 'current' | 'counterpart'
+}) {
+  const posting = relation[side]
+  const evidence = side === 'current'
+    ? relation.current_evidence
+    : relation.counterpart_evidence
+  const safeSourceUrl = getSafeSourceUrl(posting.source_url)
+  const sourceTypeLabel = formatEvidenceSourceType(posting.source_type)
+
+  return (
+    <section className="jd-content-relation__posting" aria-label={label}>
+      <span className="jd-content-relation__posting-label">{label}</span>
+      <strong>{posting.title}</strong>
+      {posting.company && <small>{posting.company}</small>}
+      <dl>
+        <div>
+          <dt>来源</dt>
+          <dd>
+            {safeSourceUrl ? (
+              <a href={safeSourceUrl} target="_blank" rel="noopener noreferrer">
+                {posting.source_name}
+              </a>
+            ) : posting.source_name}
+            {sourceTypeLabel !== posting.source_name && <small>{sourceTypeLabel}</small>}
+          </dd>
+        </div>
+        <div>
+          <dt>发布时间</dt>
+          <dd>{formatEvidenceDateTime(posting.published_at)}</dd>
+        </div>
+        <div>
+          <dt>采集时间</dt>
+          <dd>{formatEvidenceDateTime(posting.collected_at)}</dd>
+        </div>
+      </dl>
+      {evidence.length > 0 ? (
+        <div className="jd-content-relation__evidence">
+          <span>匹配原文</span>
+          {evidence.map((item, index) => (
+            <blockquote key={`${side}-${index}`}>{item.text}</blockquote>
+          ))}
+        </div>
+      ) : (
+        <p className="jd-score-panel__reason-muted">未返回可展示的匹配原文。</p>
+      )}
+    </section>
+  )
+}
+
+function JdContentRelations({
+  detail,
+}: {
+  detail: JobQualityReasonDimensionDetail
+}) {
+  return (
+    <section className="jd-content-relations" aria-label="跨源内容复用证据">
+      <div className="jd-content-relations__heading">
+        <div>
+          <strong>跨源内容复用证据</strong>
+          <p>同一数据源内的重复、重发和版本记录只做去重治理，不判定为内容复用风险。</p>
+        </div>
+        <span>{detail.relation_total} 组</span>
+      </div>
+      {detail.relations.length === 0 ? (
+        <p className="jd-score-panel__reason-muted">本次语料快照未检出可展示的跨数据源高相似关系。</p>
+      ) : (
+        <div className="jd-content-relations__list">
+          {detail.relations.map((relation, index) => (
+            <article
+              className="jd-content-relation"
+              key={`${relation.counterpart.source_name}-${relation.counterpart.title}-${index}`}
+            >
+              <div className="jd-content-relation__heading">
+                <div>
+                  <strong>{jdContentRelationLabels[relation.relation_type]}</strong>
+                  <span>{jdContentRelationDirectionLabels[relation.direction]}</span>
+                </div>
+                <span>{relation.status === 'auto_supported' ? '规则已支持' : '来源方向未确认'}</span>
+              </div>
+              <p>{relation.explanation}</p>
+              <dl className="jd-content-relation__metrics">
+                <div><dt>匹配片段占比</dt><dd>{formatEvidenceRatio(relation.copied_span_ratio)}</dd></div>
+                <div><dt>5-gram 重合</dt><dd>{formatEvidenceRatio(relation.ngram_jaccard)}</dd></div>
+                <div><dt>语义召回</dt><dd>{formatEvidenceRatio(relation.semantic_similarity)}</dd></div>
+                <div><dt>时间方向置信度</dt><dd>{formatEvidenceRatio(relation.chronology_confidence)}</dd></div>
+                <div><dt>模板内容占比</dt><dd>{formatEvidenceRatio(relation.template_overlap_ratio)}</dd></div>
+                <div><dt>方向性复用风险</dt><dd>{formatJdScore(relation.directional_derivation_risk_score)}</dd></div>
+              </dl>
+              <div className="jd-content-relation__comparison">
+                <JdContentRelationPosting label="当前 JD" relation={relation} side="current" />
+                <JdContentRelationPosting label="对照 JD" relation={relation} side="counterpart" />
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+      {detail.relation_has_more && (
+        <p className="jd-score-panel__reason-muted">还有更多跨源关系，本次仅显示当前页。</p>
+      )}
+    </section>
+  )
+}
 
 type JdReasonDetailCacheEntry = {
   cacheKey: string
@@ -448,6 +577,9 @@ function JdScorePanel({
                             </div>
                           ))}
                         </div>
+                        {detail.key === 'content_independence' && (
+                          <JdContentRelations detail={detail} />
+                        )}
                         {detail.findings.length === 0 ? (
                           <p className="jd-score-panel__reason-muted">该维度没有需要单独说明的问题项。</p>
                         ) : (
