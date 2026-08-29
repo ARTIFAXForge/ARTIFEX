@@ -4,13 +4,20 @@
 > 编写日期：2026-08-10
 > 适用范围：在现有 ARTIFEX（FastAPI + PostgreSQL + Neo4j + Qdrant + RBAC + 审核流）之上构建 AI 智能体能力的选型、架构与合规建议
 >
+> **历史使用边界（2026-08-28 核对）**：本文是 Agent 落地前的调研稿。当前主线已选定
+> LangGraph，实现会话/Run/事件、Action/Decision/Receipt 和 25 个精确 Tool；未建设通用
+> 自建 MCP Server，`review_for_me` / `full_access` 也未启用。正文“所有写操作一律走业务审核流”
+> 是当时建议，不是当前产品事实：新岗位生成和既有岗位优化现为证据门控后直接发布，
+> Agent R2 动作审批是另一条安全边界。现行事实只见 `docs/architecture/agent-runtime-spec.md`
+> 和 `docs/evaluation/current-implementation-status.md`。
+>
 > **抗幻觉声明**：本文所有对第三方项目、论文、许可证、法规的描述均逐一核实并附真实来源（GitHub 仓库页 / arXiv abs 页 / 官方文档 / gov.cn / gdpr-info.eu / IETF RFC 等）。调研过程中确认无法核实的条目（如流传中的 "MIA: Model Interference Analysis" 论文）已明确排除，不在正文引用。每章末尾附来源，正文不再重复贴 URL。
 
 ---
 
 ## 0. 摘要（结论先行）
 
-ARTIFEX 已经具备：多源 JD 导入 → 清洗 → LLM 抽取 → 技能解析（OpenFuse）→ 审核发布 → Outbox → Neo4j 图谱 → 人岗匹配 / 推荐 / 学习路径 → Label Studio 评测的完整链路，并且 **RBAC 中已预留 `agent.run`、`agent.configure` 权限和 Workspace 级 `reviewer_can_run_agent` 开关**（见 [permissions.py](file:///c:/Users/asd/Desktop/ARTIFEX/backend/src/artifex/identity/permissions.py#L43-L44)、[access.py](file:///c:/Users/asd/Desktop/ARTIFEX/backend/src/artifex/identity/access.py#L131)），说明智能体能力是既定方向。
+ARTIFEX 已经具备：多源 JD 导入 → 清洗 → LLM 抽取 → 技能解析（OpenFuse）→ 审核发布 → Outbox → Neo4j 图谱 → 人岗匹配 / 推荐 / 学习路径 → Label Studio 评测的完整链路，并且 **RBAC 中已预留 `agent.run`、`agent.configure` 权限和 Workspace 级 `reviewer_can_run_agent` 开关**（见 [permissions.py](../../backend/src/artifex/identity/permissions.py#L43-L44)、[access.py](../../backend/src/artifex/identity/access.py#L131)），说明智能体能力是既定方向。
 
 建议结论（详见第 3 章）：
 
@@ -30,9 +37,9 @@ Agent 的价值 = 工具 × 记忆 × 编排。ARTIFEX 现有能力逐项对照�
 |---|---|---|
 | 工具（Tool） | 已注册 18 条唯一 API 路径 / 24 个 HTTP 操作（健康、数据源、领域、导入、岗位、技能、统一审核、审计、简历、匹配、推荐） | 前端文档 `frontend/ARCHITECTURE.md` 的协同基线有记录；契约见 `contracts/api/openapi.yaml` |
 | 结构化记忆 | Neo4j 知识图谱（岗位、技能、领域、`REQUIRES`/`PREFERS`/`SUPPORTED_BY` 关系）+ Qdrant 向量 + PostgreSQL 事实表 | GraphRAG 论文（[arXiv:2404.16130](https://arxiv.org/abs/2404.16130)）证明图结构检索能补齐"全局性问题"短板，正好可用上现有图库 |
-| 语义抽取 | 多源 JD 抽取、简历解析、OpenFuse 技能归一（[docs/research/skill-resolution-algorithm.md](file:///c:/Users/asd/Desktop/ARTIFEX/docs/research/skill-resolution-algorithm.md)） | 这些算法本身即可作为 Agent 的"高价值工具"而非让 Agent 重写 |
+| 语义抽取 | 多源 JD 抽取、简历解析、OpenFuse 技能归一（[skill-resolution-algorithm.md](./skill-resolution-algorithm.md)） | 这些算法本身即可作为 Agent 的"高价值工具"而非让 Agent 重写 |
 | 人工复核（HITL） | 统一审核流 `draft → needs_review → approved → published → archived`，`expected_status` 乐观锁，审计日志 | 与 LangGraph 的 interrupt（执行暂停、人工审查、续跑）直接对应 |
-| 权限（RBAC） | Workspace 六角色 + `agent.run` / `agent.configure` 权限 + `reviewer_can_run_agent` | 见 [permissions.py](file:///c:/Users/asd/Desktop/ARTIFEX/backend/src/artifex/identity/permissions.py#L43-L44) |
+| 权限（RBAC） | Workspace 六角色 + `agent.run` / `agent.configure` 权限 + `reviewer_can_run_agent` | 见 [permissions.py](../../backend/src/artifex/identity/permissions.py#L43-L44) |
 | 评估（Eval） | `benchmarks/resume_matching` 基准、Label Studio 评测集、`docs/data/jd-extraction-finetuning-dataset.md` | 可扩展为 Agent 任务评测集 |
 | 后台任务 | 导入 Worker / 技能解析 Worker / 图同步 Worker（租约 + Outbox 幂等） | Agent 长任务可复用同一套调度与故障恢复模式 |
 
@@ -173,7 +180,7 @@ FastAPI /api/v1/agent/*（新 Router，复用响应信封、RBAC、X-Workspace-I
 └───────────────────────────────────────────────────────────────┘
 ```
 
-- 新代码只增加 `backend/src/artifex/agent/` 一个包 + `api/routers/agent.py` + MCP server 模块；复用现有 Dishka 容器、SQLAlchemy Session、Neo4j 驱动、审核服务与审计写入（遵守 [project-structure.md](file:///c:/Users/asd/Desktop/ARTIFEX/.trae/skills/develop-artifex/references/project-structure.md) 分层：AI Agent 编排属于业务编排层，LLM 交互细节放 `artifex/llm/`）。
+- 新代码只增加 `backend/src/artifex/agent/` 一个包 + `api/routers/agent.py` + MCP server 模块；复用现有 Dishka 容器、SQLAlchemy Session、Neo4j 驱动、审核服务与审计写入（按当时建议的分层：AI Agent 编排属于业务编排层，LLM 交互细节放 `artifex/llm/`）。
 - 执行状态表/会话表走 Alembic 迁移（append-only 历史），Outbox 事件 `agent.run.started / agent.run.finished` 用于审计与恢复。
 
 ### 3.4 场景设计（首期 3 个，可选 2 个）

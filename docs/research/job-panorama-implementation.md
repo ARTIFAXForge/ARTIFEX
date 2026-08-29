@@ -1,5 +1,8 @@
 # 新一代信息技术岗位全景图谱 · 实现说明
 
+> 当前实现核对：2026-08-28，主线 `origin/main@6ae554d`。本模块仍提供三条只读 Panorama API；
+> 它展示已发布/已批准岗位及技能的聚合视图，不替代 JD 质量门禁，也不把归档岗位计入当前图谱。
+
 > 对应路线图「一、核心功能 · 实现新一代信息技术岗位全景图谱」([artifex-capability-evolution-roadmap.md](../architecture/artifex-capability-evolution-roadmap.md))。
 > 本模块把已发布的岗位能力**细化到技能点级别**，并支持按**领域(行业)**、**技术栈(技能分类)**、**岗位级别**
 > 三个维度聚合查看，输出三类只读视图：总览、岗位列表、技能点需求。
@@ -55,8 +58,8 @@
 | 契约 | `contracts/api/openapi.yaml` | `panorama` 标签 3 端点 + 14 个 component schema |
 | 单测 | `backend/tests/unit/test_panorama.py` | 聚合算法 / 服务编排 / 查询编译回归 |
 
-与同学正在进行的 RAG 分支（`feature/knowledge-persistence-only`，涉及动态知识库表）**无冲突**：
-本模块只读既有 `jobs` / `job_versions` / `skills` / `occupation_fields` 静态表，不做写操作，两者可并行开发。
+当前边界：本模块只读既有 `jobs` / `job_versions` / `skills` / `occupation_fields` 事实表，不做写操作；
+GraphRAG 和动态图谱另有投影/查询链路，不能把 Panorama 聚合成功等同于 Neo4j/Qdrant 投影已经完成。
 
 ## 五、独立审查与修复要点
 

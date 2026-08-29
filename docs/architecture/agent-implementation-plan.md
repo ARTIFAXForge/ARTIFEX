@@ -10,6 +10,11 @@
 > 历史状态快照：以下阶段叙述记录 2026-08-14 的实施计划。当前状态（包括已启用的
 > Action/Decision/Tool）只见 [Agent 运行时规格](./agent-runtime-spec.md)。
 >
+> 2026-08-28 差异：Action/Decision/Receipt、decision wait、持久恢复和生产 Tool Registry 已落地；
+> 当前 registry 为 25 个精确 Tool（20 个 R1 读 Tool、5 个 R2 写 Tool），不再是“唯一
+> `matching.create_match`”阶段。`review_for_me`、`full_access`、通用长期记忆和任意 Shell/MCP
+> 仍未启用。下文所有“当前基线 / 尚未实现 / 首期唯一”均只描述历史实施阶段。
+>
 > 首个纵向切片：`ask_me` 人岗匹配审批闭环；首期唯一 R2 Tool 为 `matching.create_match`。
 >
 > 2026-08-13 决策更新：AI Reviewer 可以作为受委托的正式 Decision Actor，在有效 Workspace DecisionAuthority、ModeGrant、RunDecisionGrant 和 Tool 风险门限内实际 `approve` / `deny`，并以 `decision_source=ai` 落库；授权外或不确定结论转人工。AI 决定不能扩大原始用户权限，执行前仍须重新鉴权。具体基础框架以 [agent-foundation-framework.md](./agent-foundation-framework.md) 为准。本文件保留的 `ask_me` 首切范围不等于否定 AI 审批能力。
@@ -26,9 +31,9 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 
 这份方案的重点不是让模型获得更多自由，而是把模型的判断放进可以暂停、复核、重放和计量的工程流程。
 
-## 2. 当前基线
+## 2. 2026-08-14 历史基线
 
-### 2.1 已实现
+### 2.1 当时已实现
 
 | 能力 | 当前事实 | 对实施的影响 |
 | --- | --- | --- |
@@ -43,7 +48,7 @@ ARTIFEX 的 Agent 不再只是抽取模型的外壳，而是一个可恢复、�
 | 结构化 AI 工作流 | 岗位、简历、Skill ABSTAIN 复核和字段重标已统一使用 StructuredLLMRuntime + LangGraph | 叶子图不重复引入 Checkpoint；Worker / Outbox 继续负责耐久恢复 |
 | 工作台 | Session / Run / Event / Approval 的界面基线已经冻结 | 契约落地前不伪造运行；落地后在现有工作台解锁 |
 
-### 2.2 尚未实现
+### 2.2 当时尚未实现
 
 - 仓库已有 F0 内部 AgentRunEngine、F1a Session/持久 Run/监督会话/Router、F1b RunLease/Checkpoint/Worker，以及 F1c durable input wait 与 Message 恢复；尚无 decision wait、Runtime Approval 或真实业务 Tool。
 - `agent.run` 已被 Agent Router 使用，`agent.configure` 仍仅预留，也没有 `agent.supervise`。

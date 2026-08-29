@@ -1,5 +1,9 @@
 # Evidence RAG Phase 4：Evidence Retrieval Policy 开发工作记录
 
+> 历史 Phase 4 实施快照：本文保留 Policy 首次交付边界和当次测试；后续
+> Reranker、可观测性、Unified Retrieval 和检索强化已进入其他阶段。当前实测见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 范围与边界
 
 本阶段在 Phase 3 `HybridEvidenceRetriever` 完成 PostgreSQL hydration 后增加独立的 `EvidenceRetrievalPolicy`。Policy 只负责已找到 Evidence 的校验、归一化、排序和 TopK，不重新执行 FTS、Qdrant、Embedding 或 Knowledge Gate，也不修改 Evidence/Knowledge Truth，不新增数据库迁移。

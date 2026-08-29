@@ -1,8 +1,9 @@
 # Dashboard 后端能力与指标口径
 
-> 核对日期：2026-08-26（Asia/Shanghai）
+> 核对日期：2026-08-28（Asia/Shanghai），代码基线 `origin/main@6ae554d`
 > API Base：`/api/v1`
-> 数据库迁移：`20260825_0069_dashboard`（必须先在目标环境按发布流程执行；本文不代表迁移已应用）
+> 功能引入迁移：`20260825_0069_dashboard`；当前仓库单一 Alembic head 为
+> `20260828_0082`。目标环境必须升级到当前 head，不是只停在 `0069`；本文不代表目标库已应用迁移。
 
 ## 1. 可直接供 Dashboard 使用的接口
 
@@ -116,9 +117,11 @@ definition_version/source_run_id`。分母为 0 时必须是 `unavailable + null
 
 ## 7. 部署与前端使用约束
 
-- 先按发布流程升级 PostgreSQL 到 Alembic `20260825_0069_dashboard`；未升级时评测和进度接口会因缺表失败。
+- 先按发布流程升级 PostgreSQL 到仓库当前 Alembic head `20260828_0082`；`0069_dashboard`
+  只是 Dashboard 表的引入节点。未升级时评测和进度接口会因缺表失败。
 - Neo4j Dashboard 图谱依赖现有投影数据，不需要新 Neo4j Schema 迁移。
-- 静态 OpenAPI 与当前 FastAPI 运行时均为 122 条 path、141 个 HTTP operation。
+- 2026-08-28 已使用当前源码实例化 FastAPI OpenAPI：静态契约和运行时均为
+  133 条 path、152 个 HTTP operation。这是当次 checkout 契约对齐证据，不替代目标部署环境复验。
 - 所有空数据和缺少评测都通过空数组、零计数或 `unavailable` 表达；前端不得回退到 Mock 数字。
 - 前端应分别处理 400 查询错误、401 未登录、403 权限不足、404 资源不存在和 409 版本/复评冲突。
 - Dashboard 原有表结构使用追加式迁移；本次缓存优化不新增迁移，也不需要执行数据库升级。

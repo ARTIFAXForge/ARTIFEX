@@ -2,7 +2,10 @@
 
 > 版本：`artifex-agent-stream/1.0`
 > 适用范围：`ask_me` Agent，会话、Run、结构化追问、状态事件和 Workspace 事件流。
-> 当前实现：后端已实现；前端接入需要遵循本文的 HTTP + WebSocket 模式。
+> 当前实现：2026-08-28 已核对后端与前端；Session、Run、追问、暂停/恢复/取消和
+> Workspace WebSocket 已进入正式 `/app` 工作台。R2 Action 人工批准/拒绝后端已实现，
+> 前端目前只在开发态 `/agent-test` 验证页接入，尚待迁入正式工作台。
+> `review_for_me` / `full_access` 仍未开放。
 
 ## 1. 接入原则
 
@@ -116,14 +119,18 @@ WebSocket 只允许使用 Session Cookie，不允许使用 API Key。浏览器�
 | `GET` | `/agent/sessions/{session_id}/messages` | `200` | 首次加载或恢复会话消息 |
 | `POST` | `/agent/sessions/{session_id}/runs` | `202` | 创建并排队 Run |
 | `GET` | `/agent/runs/{run_id}` | `200` | 首次加载或 WebSocket 重连后的快照校准 |
+| `GET` | `/agent/actions/{action_id}` | `200` | 读取待审批 Action 的脱敏摘要和精确版本 |
+| `POST` | `/agent/actions/{action_id}/decision` | `202` | 提交绑定摘要与版本的批准/拒绝决定 |
 | `POST` | `/agent/runs/{run_id}/messages` | `202` | 提交结构化追问答案 |
 | `GET` | `/agent/runs/{run_id}/events` | `200` | Run 级事件恢复 |
 | `POST` | `/agent/runs/{run_id}/pause` | `202` | 请求暂停 |
 | `POST` | `/agent/runs/{run_id}/resume` | `202` | 请求恢复 |
 | `POST` | `/agent/runs/{run_id}/cancel` | `202` | 请求取消 |
 | `GET` | `/agent/events` | `200` | Workspace 级事件恢复 |
+| `GET` | `/agent/operations/observation` | `200` | 查询本机 Agent 观测摘要 |
+| `GET` | `/agent/operations/rollout` | `200` | 查询当前 Workspace 放量状态 |
 
-创建会话当前不要求 `Idempotency-Key`；创建 Run、提交答案、暂停、恢复和取消必须使用 `Idempotency-Key`。建议每次用户操作生成新的 Key，并在网络重试时复用同一个 Key。
+创建会话当前不要求 `Idempotency-Key`；创建 Run、提交答案、提交 Action 决定、暂停、恢复和取消必须使用 `Idempotency-Key`。建议每次用户操作生成新的 Key，并在网络重试时复用同一个 Key。
 
 ## 5. 会话 API
 
@@ -389,7 +396,45 @@ run.cancelled
 409 AGENT_CONTROL_IDEMPOTENCY_CONFLICT
 ```
 
-### 6.6 Workspace 事件恢复
+### 6.6 Action 查询与人工决定
+
+Run 进入 `waiting_decision` 后，先使用 Run 快照或 `run.action_requested` 的
+`pending_action_id` 查询服务端保存的脱敏摘要：
+
+```http
+GET /api/v1/agent/actions/{action_id}
+X-Workspace-ID: ws_default
+```
+
+前端必须确认返回的 `run_id`、`action_id`、`action_version` 和当前 Run 一致，再向用户展示
+`tool_name`、`tool_version`、`risk_level` 与 `summary`。原始 Tool 入参不由此接口下发。
+
+批准或拒绝使用：
+
+```http
+POST /api/v1/agent/actions/{action_id}/decision
+X-Workspace-ID: ws_default
+X-CSRF-Token: <csrf-token>
+Idempotency-Key: decision_01J...
+Content-Type: application/json
+```
+
+```json
+{
+  "outcome": "approve",
+  "expected_action_digest": "<64 lowercase hex characters>",
+  "expected_action_version": 1,
+  "reason": "已核对脱敏摘要"
+}
+```
+
+`outcome` 只接受 `approve` / `deny`。摘要或版本已经变化、Action 不再等待决定时返回
+`409 AGENT_ACTION_STATE_CONFLICT`；权限在提交时会再次校验，失败返回
+`403 AGENT_ACTION_PERMISSION_DENIED`。`202` 只表示 Decision、事件与唤醒消息已经持久化，
+不表示 Tool 已成功产生业务结果；页面必须继续等待 `run.action_decided`、
+`run.tool_succeeded` / `run.tool_failed` 以及最终 Run 状态。
+
+### 6.7 Workspace 事件恢复
 
 ```http
 GET /api/v1/agent/events?after_sequence=1040&limit=100
@@ -688,6 +733,10 @@ function connectAgentStream(workspaceId, afterSequence) {
 | `run.retry_scheduled` | 显示重试中和下一次尝试时间 |
 | `run.input_requested` | 从 `message.content.questions` 渲染问题表单 |
 | `run.input_received` | 清除提交中的问题状态，显示已收到答案 |
+| `run.action_requested` | 读取 `pending_action_id` 并加载服务端脱敏摘要，显示批准/拒绝界面 |
+| `run.action_decided` | 显示决定结果，等待后续 Tool 与 Run 事件，不提前包装为执行成功 |
+| `run.tool_succeeded` | 显示 Tool 已产生成功回执；最终业务事实仍可按资源 API 回读 |
+| `run.tool_failed` | 显示 Tool 执行失败与安全错误摘要，不自动重复批准 |
 | `run.pause_requested` | 显示暂停请求中 |
 | `run.paused` | 禁用运行中的操作，显示已暂停 |
 | `run.pause_cancelled` / `run.resumed` | 恢复运行状态 |
@@ -710,21 +759,25 @@ function connectAgentStream(workspaceId, afterSequence) {
 | `409` | `AGENT_CONTROL_IDEMPOTENCY_CONFLICT` | 使用与原操作相同的控制参数重试，或生成新 Key |
 | `409` | `AGENT_INPUT_STATE_CONFLICT` | 重新 GET 消息/Run，使用最新追问版本 |
 | `409` | `AGENT_RUN_STATE_CONFLICT` | 以最新 Run 快照为准，不强行覆盖状态 |
+| `409` | `AGENT_ACTION_STATE_CONFLICT` | 重新 GET Action/Run，不能对旧版本重复决定 |
+| `403` | `AGENT_ACTION_PERMISSION_DENIED` | 当前主体或业务权限不足，停止提交决定 |
 | `503` | `AGENT_RUNS_UNAVAILABLE` | 等待服务恢复；不要快速循环重试 |
 
 ## 10. 前端实现检查清单
 
-- [ ] HTTP 请求使用 `/api/v1`，并带 `credentials: "include"`。
-- [ ] HTTP 请求带 `X-Workspace-ID`；写请求带 `X-CSRF-Token`。
-- [ ] 创建 Run、提交答案、暂停、恢复、取消都带 `Idempotency-Key`。
-- [ ] WebSocket 使用 `workspace_id` 查询参数，不发送 API Key。
-- [ ] WebSocket 建立后再创建 Run，避免错过首个事件。
-- [ ] 只使用 `stream_sequence` 作为 Workspace 恢复游标。
-- [ ] 收到事件后先去重，再更新 UI，最后持久化游标。
-- [ ] 断线后通过 GET 恢复，再用恢复后的游标重连。
-- [ ] `connection.resync_required` 后不直接从旧游标重连。
-- [ ] 不通过 WebSocket 发送业务消息。
-- [ ] 删除现有 `setInterval`、`startPolling` 和 Run 周期轮询。
+- [x] HTTP 请求使用 `/api/v1`，并带 `credentials: "include"`。
+- [x] HTTP 请求带 `X-Workspace-ID`；写请求带 `X-CSRF-Token`。
+- [x] 创建 Run、提交答案、Action 决定、暂停、恢复、取消都带 `Idempotency-Key`。
+- [x] WebSocket 使用 `workspace_id` 查询参数，不发送 API Key。
+- [x] WebSocket 建立后再创建 Run，避免错过首个事件。
+- [x] 只使用 `stream_sequence` 作为 Workspace 恢复游标。
+- [x] 收到事件后先去重，再更新 UI，最后持久化游标。
+- [x] 断线后通过 GET 恢复，再用恢复后的游标重连。
+- [x] `connection.resync_required` 后不直接从旧游标重连。
+- [x] 不通过 WebSocket 发送业务消息。
+- [x] 不使用 `setInterval`、`startPolling` 做 Run 周期轮询。
+- [x] 开发态 `/agent-test` 的 R2 Action 只展示服务端脱敏摘要，并绑定最新 `action_digest` / `action_version` 决策。
+- [ ] 将同一 R2 Action 决策交互迁入正式 `/app` Agent 工作台，并补真实 Worker/Receipt E2E。
 
 ## 11. 参考契约和示例
 
@@ -735,3 +788,5 @@ function connectAgentStream(workspaceId, afterSequence) {
 - [WebSocket resync 示例](../../contracts/api/examples/agent-stream-resync-required.json)
 - [后端 Agent Router](../../backend/src/artifex/api/routers/agent.py)
 - [事件流查询与恢复服务](../../backend/src/artifex/agent/stream.py)
+- [当前 Agent 运行时规格](./agent-runtime-spec.md)
+- [当前实现与报告口径](../evaluation/current-implementation-status.md)

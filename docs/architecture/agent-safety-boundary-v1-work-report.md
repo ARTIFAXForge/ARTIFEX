@@ -1,5 +1,9 @@
 # ARTIFEX Agent Safety Boundary V1 工作说明
 
+> 历史工作报告：本文记录 Safety Boundary V1 当次实现、当次 52 项定向测试以及当时未执行的 E2E，
+> 不代表 2026-08-28 当前全仓测试状态。当前运行时模式、25 个精确 Tool、Decision/Receipt 和未交付项
+> 以 [Agent 运行时规格](./agent-runtime-spec.md) 为准。
+
 ## 1. 任务边界
 
 本次按《ARTIFEX Agent Safety Boundary V1 建设方案》执行，目标是把 Planner 的“想做什么”和 Runtime 的“允许做什么”分离。没有重写 Planner、WebSearch、GraphRAG、Matching、Job Import，也没有引入 OS Sandbox 或 LLM Guardian。

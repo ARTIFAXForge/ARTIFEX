@@ -1,5 +1,9 @@
 # Evidence RAG Phase 3 工作说明
 
+> 历史 Phase 3 实施快照：本文保留 Hybrid/RRF 首次交付边界；正文“未实现
+> Reranker/Policy”等只属于该阶段，后续 Phase 4—7 已扩展主线。当前实测见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 范围
 
 本次实现将现有 PostgreSQL Sparse Evidence Retrieval 与 Qdrant Dense Evidence Retrieval 组合为 `HybridEvidenceRetriever`，通过 Reciprocal Rank Fusion（RRF）按 `evidence_id` 去重、排序，并在返回前重新从 PostgreSQL 做权威 hydration。

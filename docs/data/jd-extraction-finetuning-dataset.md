@@ -1,7 +1,9 @@
 # JD 信息抽取微调数据集
 
-本流程复用生产 `JobExtractionResult 1.2.0`、segment evidence 校验、岗位抽取
-Prompt 和 `JobPostingExtractor`。它不会创建另一套训练 Schema，也不会把自动标注
+> 当前代码核对：2026-08-28，`origin/main@6ae554d`。
+
+本流程复用生产 `JobExtractionResult 1.3.0`、segment evidence 校验、岗位抽取
+Prompt `1.3.2` 和 `JobPostingExtractor`。它不会创建另一套训练 Schema，也不会把自动标注
 结果称为 Gold。
 
 ## 数据边界

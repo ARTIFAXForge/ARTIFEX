@@ -1,5 +1,9 @@
 # ARTIFEX Evidence RAG Phase 6 工作说明
 
+> 历史 Phase 6 实施/验收快照：下文测试数、指标和当时服务状态不会自动刷新。
+> 可观测与 Debug 契约可用源码核对；当前数据 readiness 和检索效果见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 目标
 
 在不改变 PostgreSQL、Qdrant、Sparse、Dense、RRF、Phase 4 Policy、Phase 5 Reranker 和 GraphRAG 职责的前提下，补齐可观测性、可复现评测和内部检索 Debug 能力。

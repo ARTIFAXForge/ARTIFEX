@@ -1,5 +1,9 @@
 # ARTIFEX Workspace Retrieval Readiness + Bootstrap 工作报告
 
+> 状态边界：下列 `51/24` Evidence、collection 名称、延迟和检索指标是 2026-08-27 当次
+> `ws_default` 实测快照，不是会自动更新的当前监控值。代码能力可以按当前主线引用；数据库数量和
+> benchmark 数字只能带日期引用，若用于正式提交需在锁定环境重新运行 readiness 与评测。
+
 > 2026-08-26 更新：在线 Graph readiness 现由 ARTIFEX PostgreSQL/Qdrant/Neo4j
 > retrieval-only 链路判定，不再以 Microsoft GraphRAG artifacts 或 Local Search
 > 作为上线前提。默认 bootstrap 不调用 completion model；只有显式传入

@@ -1,8 +1,15 @@
 # ARTIFEX 前端—远端后端只读核对报告
 
+> 历史审计边界：本文只保留 2026-08-17 的分支、远端服务与 OpenAPI 快照。
+> 其中 62/71 paths、75/83 operations、P1/P2 清单和“最新远端”都不是
+> 2026-08-28 现状，不得用于当前完成度评分。现行业务口径见
+> `docs/evaluation/current-implementation-status.md`，静态 OpenAPI 现为 133 paths / 152 operations；
+> 当前 checkout 实例化的 FastAPI 运行时也是 133/152，目标部署仍需重新验证。
+
 审计日期：2026-08-17
 审计范围：当前本地工作区前端 + 刚刷新得到的 origin/main 后端源码与运行时 OpenAPI
-机器版报告：[FRONTEND_BACKEND_AUDIT_2026-08-17.json](./FRONTEND_BACKEND_AUDIT_2026-08-17.json)
+机器版报告当时记为 `FRONTEND_BACKEND_AUDIT_2026-08-17.json`，但该 JSON 未随当前仓库保留，
+不得将本 Markdown 冒充为可机器复算的完整产物。
 
 ## 结论
 
@@ -47,33 +54,33 @@
 
 ### FE-BE-001：Vite WebSocket 代理丢失原始 Host
 
-本地 [frontend/vite.config.ts](../frontend/vite.config.ts) 的 /api 代理启用了 changeOrigin: true 和 ws: true，但没有最新 origin/main 中的 proxyReqWs Host 转发。远端 [access.py](../backend/src/artifex/identity/access.py) 会校验 Origin 和 Host 的主机、端口必须一致；因此从本地 Vite 地址连接 /agent/events 时，开发代理可能把 Host 改成后端目标地址，连接以 4403/403 失败。
+本地 [frontend/vite.config.ts](../../frontend/vite.config.ts) 的 /api 代理启用了 changeOrigin: true 和 ws: true，但没有最新 origin/main 中的 proxyReqWs Host 转发。远端 [access.py](../../backend/src/artifex/identity/access.py) 会校验 Origin 和 Host 的主机、端口必须一致；因此从本地 Vite 地址连接 /agent/events 时，开发代理可能把 Host 改成后端目标地址，连接以 4403/403 失败。
 
 下一步：恢复远端配置中的 Host 转发，并补一条“通过 Vite 代理建立 Agent WebSocket”的集成测试。无需改后端。
 
 ### FE-BE-002：忽略 reviewer 的工作区 Agent 开关
 
-本地 [permissions.ts](../frontend/src/features/auth/permissions.ts) 的 agent.run 只列出 owner、admin、data_manager、analyst；[App.tsx](../frontend/src/App.tsx) 和 [WorkspaceRail.tsx](../frontend/src/components/navigation/WorkspaceRail.tsx) 也只把角色传入权限判断。
+本地 [permissions.ts](../../frontend/src/features/auth/permissions.ts) 的 agent.run 只列出 owner、admin、data_manager、analyst；[App.tsx](../../frontend/src/App.tsx) 和 [WorkspaceRail.tsx](../../frontend/src/components/navigation/WorkspaceRail.tsx) 也只把角色传入权限判断。
 
-远端 [permissions.py](../backend/src/artifex/identity/permissions.py) 已支持 reviewer_can_run_agent=true。这个值在 WorkspaceData 中返回，但不在 /auth/me 的 WorkspaceAccessItem 中返回，所以当前前端的工作区上下文没有可靠的开关来源。
+远端 [permissions.py](../../backend/src/artifex/identity/permissions.py) 已支持 reviewer_can_run_agent=true。这个值在 WorkspaceData 中返回，但不在 /auth/me 的 WorkspaceAccessItem 中返回，所以当前前端的工作区上下文没有可靠的开关来源。
 
 下一步：先确认前端使用 GET /workspaces/{workspace_id} 读取，还是扩展 /auth/me 返回；随后让导航、概览、工作台共用同一个条件权限判断。后端仍会做最终授权，这不是越权问题，而是能力被错误隐藏。
 
 ### FE-BE-003：主 Agent 工作台没有 reasoning effort
 
-远端 [agent.py](../backend/src/artifex/api/schemas/agent.py) 已将 reasoning_effort 加入创建请求，并要求 Run 返回 requested_reasoning_effort、effective_reasoning_effort。本地 [agent/types.ts](../frontend/src/features/agent/types.ts)、[agent/api.ts](../frontend/src/features/agent/api.ts) 和 [useAgentRun.ts](../frontend/src/features/agent/useAgentRun.ts) 都没有接入这些字段。
+远端 [agent.py](../../backend/src/artifex/api/schemas/agent.py) 已将 reasoning_effort 加入创建请求，并要求 Run 返回 requested_reasoning_effort、effective_reasoning_effort。本地 [agent/types.ts](../../frontend/src/features/agent/types.ts)、[agent/api.ts](../../frontend/src/features/agent/api.ts) 和 [useAgentRun.ts](../../frontend/src/features/agent/useAgentRun.ts) 都没有接入这些字段。
 
 仓库中的一次性 Agent API 测试页已经有 reasoning 控件，但它不是主工作台。下一步应把枚举、请求字段、响应字段和展示状态并入共享 Agent 工作流；如果产品暂时不开放选择，至少要展示 effective 值并明确使用 provider default。
 
 ### FE-BE-004：固定工作流没有可发现契约
 
-本地 [TaskWorkbenchPage.tsx](../frontend/src/features/task-workbench/TaskWorkbenchPage.tsx) 固定发送 job_research/1。远端请求模型只校验标识格式，没有工作流清单接口；最新远端测试样本使用的是 person_job_matching/1。这不能直接证明 job_research 无效，但足以说明当前按钮没有端到端可执行保证。
+本地 [TaskWorkbenchPage.tsx](../../frontend/src/features/task-workbench/TaskWorkbenchPage.tsx) 固定发送 job_research/1。远端请求模型只校验标识格式，没有工作流清单接口；最新远端测试样本使用的是 person_job_matching/1。这不能直接证明 job_research 无效，但足以说明当前按钮没有端到端可执行保证。
 
 下一步：请后端确认 job_research/1 是否已部署可执行，或提供工作流清单/稳定约定。在确认前不要把它宣传成可任意选择的工作流。
 
 ### FE-BE-005：证据质量接口不存在，当前是诚实降级
 
-本地 [evidence-quality/api.ts](../frontend/src/features/evidence-quality/api.ts) 先请求 GET /jobs/{job_id}/evidence-quality，404 后回退 GET /jobs/{job_id}。远端运行时和静态 OpenAPI 都没有前一个接口；页面已经明确显示“岗位详情降级视图”，不会把客户端推导冒充服务端审计。
+本地 [evidence-quality/api.ts](../../frontend/src/features/evidence-quality/api.ts) 先请求 GET /jobs/{job_id}/evidence-quality，404 后回退 GET /jobs/{job_id}。远端运行时和静态 OpenAPI 都没有前一个接口；页面已经明确显示“岗位详情降级视图”，不会把客户端推导冒充服务端审计。
 
 这项不是当前前端的隐瞒性错误，而是后端能力边界：多源、清洗、时效、近重复和事实正确性审计尚未真实接通。若页面要成为正式能力，需要后端和正式契约同时补齐。
 
@@ -90,19 +97,22 @@
 
 ### FE-BE-007：协调文档过期
 
-[BACKEND_COORDINATION.md](../BACKEND_COORDINATION.md) 更新时间是 2026-08-14，仍写“80 个操作、72 条路由”。最新远端静态契约为 83 operations / 71 paths，运行时为 75 operations / 62 paths。继续使用旧数字会误判接口缺口和前端完成度。
+在 2026-08-17 审计当时，[BACKEND_COORDINATION.md](../../frontend/BACKEND_COORDINATION.md)
+仍停留在 2026-08-14 的“80 个操作、72 条路由”，而当时远端静态契约为
+83 operations / 71 paths、运行时为 75 operations / 62 paths。该问题已经在
+2026-08-28 的协调文档中修正；上述数字只保留为本次历史审计证据。
 
 下一步：更新协调清单的路由计数、双向差集、Agent reasoning、reviewer 条件权限和证据质量边界。
 
 ### FE-BE-008：Node 26 测试环境 Storage 兜底缺失
 
-当前环境为 Node v24.18.0，测试通过。本地 [src/test/setup.ts](../frontend/src/test/setup.ts) 只有 matchMedia 兜底；最新 origin/main 已加入针对 Node 26 opaque-origin jsdom 的 localStorage/sessionStorage memory fallback。
+当前环境为 Node v24.18.0，测试通过。本地 [src/test/setup.ts](../../frontend/src/test/setup.ts) 只有 matchMedia 兜底；最新 origin/main 已加入针对 Node 26 opaque-origin jsdom 的 localStorage/sessionStorage memory fallback。
 
 这不是本次环境中已经复现的产品故障，而是升级 Node 或改变 jsdom 启动方式后的测试稳定性风险。下一步恢复等价的 Storage 初始化，并加入 Node 26 CI 矩阵。
 
 ### FE-BE-009：共享 Mock 忽略 reasoning effort
 
-一次性 Agent 测试页的 [agentTestUtils.ts](../frontend/src/features/agent-test/agentTestUtils.ts) 可以发送 reasoning_effort，但 [mocks/server.mjs](../frontend/mocks/server.mjs) 创建 Run 时只返回 mode 和普通运行字段，不保存/返回 requested_reasoning_effort、effective_reasoning_effort。
+一次性 Agent 测试页的 [agentTestUtils.ts](../../frontend/src/features/agent-test/agentTestUtils.ts) 可以发送 reasoning_effort，但 [mocks/server.mjs](../../frontend/mocks/server.mjs) 创建 Run 时只返回 mode 和普通运行字段，不保存/返回 requested_reasoning_effort、effective_reasoning_effort。
 
 因此本地 Mock 上的 provider default 不能证明真实远端结果。下一步同步 Mock 的请求和响应字段，并补一条显式档位测试。
 

@@ -2,12 +2,19 @@
 
 ## 1. 文档定位
 
-- 状态：最终实施方案，当前尚未实现
+- 状态：历史最终方案；会话消息上下文已部分实现，完整 Typed Prompt Projection 尚未实现
 - 日期：2026-08-21
+- 当前核对：2026-08-28，`origin/main@6ae554d`
 - 适用范围：ARTIFEX Agent Planner 的模型输入上下文
 - 目标：降低长任务中的 Planner prompt 增长，同时不改变业务状态、权限边界、Tool 副作用和恢复语义
 
 本文是对 Codex 和 Claude Code 上下文压缩机制的评估结论，不是外部代码的直接移植说明。
+
+> **当前实现差异**：`backend/src/artifex/agent/context.py` 已实现同一 Session 的有序消息
+> 恢复、12,000 估算 token 预算、保留最近完整消息、旧消息确定性压缩和隐私值脱敏，
+> Planner 已接收 `context_history`。本方案中面向 Tool observation 的 `PromptProjection`、
+> `source_state_digest`、checkpoint 版本栅栏、模型语义摘要和独立持久化尚未落地。
+> 下文的“当前问题”仅表示 2026-08-21 的方案输入，不得跳过上述差异直接当作主线现状。
 
 ## 2. 最终结论
 

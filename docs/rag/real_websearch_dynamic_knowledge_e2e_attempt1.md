@@ -1,5 +1,7 @@
 # Real WebSearch -> Dynamic Knowledge E2E
 
+> 历史失败尝试 1：下列状态只用于还原当次运行，不表示当前服务状态。
+
 任务：查最近90天 AI Agent Engineer 新增了哪些技术技能，优先企业招聘官网和招聘平台，只保留多个独立来源支持的结果。
 
 ## 阶段结果

@@ -1,6 +1,11 @@
 # ARTIFEX Evidence RAG Phase 2：Qdrant Dense Retrieval 工作完成报告
 
-日期：2026-08-25
+历史实施日期：2026-08-25
+
+> 本文记录 Phase 2 首次交付，不是当前 RAG 总体状态。2026-08-27 后的在线 readiness、Outbox
+> 增量索引、中英 sparse、去重/多样化和图路径实测见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`；本文的 collection、维度和数量只能按
+> 当时环境解释。
 
 ## 一、返工结论
 
@@ -114,4 +119,5 @@ Projection Validator         PASS
 Dense Score / Rank           PASS
 ```
 
-旧的 pgvector Phase 2 方案已撤回；本报告是当前 Phase 2 的唯一有效实现说明。
+旧的 pgvector Phase 2 方案已撤回；本报告是 2026-08-25 Phase 2 首次交付的历史实现说明，
+现行总体状态应结合后续 readiness 报告和当前代码核对。
