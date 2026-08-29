@@ -27,7 +27,9 @@ def _prepare_local_llm_catalog() -> str:
     base_url = os.environ.get("ARTIFEX_LLM_BASE_URL") or env_values.get("ARTIFEX_LLM_BASE_URL")
     model = os.environ.get("ARTIFEX_LLM_MODEL") or env_values.get("ARTIFEX_LLM_MODEL")
     if key and base_url:
-        provider = catalog["providers"]["kimi"]
+        provider = catalog["providers"].pop("kimi")
+        catalog["providers"]["openrouter"] = provider
+        provider["name"] = "OpenRouter"
         provider["apiKey"] = key
         provider["options"]["baseURL"] = base_url
         if model:
@@ -36,7 +38,7 @@ def _prepare_local_llm_catalog() -> str:
             for profile in catalog["profiles"].values():
                 if isinstance(profile, dict) and isinstance(profile.get("model"), str):
                     suffix = "#thinking" if "#thinking" in profile["model"] else ""
-                    profile["model"] = f"kimi/{model}{suffix}"
+                    profile["model"] = f"openrouter/{model}{suffix}"
             planner_profile = catalog["profiles"].get("agent-planner")
             if isinstance(planner_profile, dict):
                 planner_settings = planner_profile.setdefault("settings", {})

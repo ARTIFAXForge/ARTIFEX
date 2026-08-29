@@ -10,6 +10,7 @@ from artifex.agent_benchmark.dataset import DatasetLoader
 from artifex.agent_benchmark.fixtures import FixtureManager
 from artifex.agent_benchmark.models import AgentBenchmarkCase, AgentBenchmarkResult
 from artifex.agent_benchmark.split import BenchmarkSplit, validate_split
+from artifex.agent.benchmark_result import classify_benchmark_result
 
 
 def _case(**expected):
@@ -50,3 +51,22 @@ def test_fixture_manager_blocks_path_escape(tmp_path: Path):
     manager = FixtureManager(tmp_path)
     with pytest.raises(ValueError, match="escapes"):
         manager.load_json("../secret.json")
+
+
+@pytest.mark.parametrize(
+    "error_code",
+    [
+        "PLANNER_TIMEOUT",
+        "PLANNER_PROVIDER_RATE_LIMITED",
+        "PLANNER_PROVIDER_PERMISSION_DENIED",
+    ],
+)
+def test_benchmark_classifies_provider_failures_separately(error_code: str) -> None:
+    assert (
+        classify_benchmark_result(
+            passed=False,
+            actual_status="failed",
+            error_code=error_code,
+        )
+        == "fail_provider"
+    )
