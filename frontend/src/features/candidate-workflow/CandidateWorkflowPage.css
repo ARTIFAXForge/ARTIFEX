@@ -238,6 +238,32 @@
   border-bottom: 1px solid var(--cw-line);
 }
 
+/* 档案范围切换：活跃 / 已归档。归档是软删除，两侧互斥，所以做成分段切换。 */
+.cw-rail-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--cw-line);
+}
+
+.cw-rail-scope button {
+  height: 28px;
+  border: 1px solid var(--cw-line);
+  border-radius: 6px;
+  background: var(--cw-face);
+  color: var(--cw-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cw-rail-scope button.is-active {
+  border-color: var(--cw-line-strong);
+  background: var(--cw-recessed);
+  color: var(--cw-title);
+  font-weight: 600;
+}
+
 .cw-search-field {
   display: flex;
   min-width: 0;

@@ -1,0 +1,1102 @@
+/*
+ * UI-M1/M2/M3 移动端 C 端三步流程（设计交付 XH-202621）。
+ * 设计稿为三部手机并排画板，落地为单手机（340px 壳）真实三步流程；
+ * 像素值以 design-mobile-and-flow.md「目标A」为准。
+ * 颜色一律引用 resumeParseShared.css 的 --rpx-* token；
+ * 手机壳阴影为设计稿标注的自带值（允许写死），其余无阴影。
+ */
+
+.rpx-mobile {
+  min-height: 100%;
+  background: var(--rpx-canvas);
+  padding: 26px 20px 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* ———— 手机壳上方注释行 ———— */
+
+.rpx-mobile-topbar {
+  width: 340px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-ink-3);
+  margin-bottom: 10px;
+}
+
+.rpx-mobile-topbar__note {
+  font-weight: 500;
+  color: var(--rpx-faint);
+}
+
+/* ———— 手机壳公共结构 ———— */
+
+.rpx-mobile-shell {
+  box-sizing: border-box;
+  width: 340px;
+  background: var(--rpx-white);
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 28px;
+  overflow: hidden;
+  /* 设计稿手机壳自带阴影（允许写死的唯一阴影值）。 */
+  box-shadow: 0 1px 0 rgba(27, 27, 25, 0.03);
+}
+
+.rpx-mobile-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 22px 8px;
+  font-family: var(--rpx-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-status__signal {
+  color: var(--rpx-ink-2);
+  letter-spacing: 2px;
+}
+
+.rpx-mobile-home {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 8px;
+}
+
+.rpx-mobile-home__bar {
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rpx-border);
+}
+
+/* ———— 步骤屏与 120ms 透明度过渡 ———— */
+
+.rpx-mobile-screen {
+  animation: rpx-mobile-fade 120ms ease;
+}
+
+@keyframes rpx-mobile-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.rpx-mobile-screen--m1 {
+  padding: 18px 22px 26px;
+}
+
+.rpx-mobile-screen--m2,
+.rpx-mobile-screen--m3 {
+  padding: 14px 22px 20px;
+}
+
+/* ———— M1 上传 ———— */
+
+.rpx-mobile-step {
+  margin: 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 12px;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-title {
+  margin: 8px 0 0;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-sub {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--rpx-ink-3);
+}
+
+.rpx-mobile-upload {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+  border: 1.5px dashed var(--rpx-muted);
+  border-radius: 14px;
+  background: var(--rpx-panel);
+  padding: 34px 16px;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.rpx-mobile-upload:disabled {
+  cursor: default;
+}
+
+.rpx-mobile-upload__icon {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto 10px;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 8px;
+  background: var(--rpx-white);
+  font-family: var(--rpx-font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-upload__title {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-upload__hint {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-upload__parsing {
+  display: block;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-ink-2);
+}
+
+.rpx-mobile-upload__progress {
+  display: block;
+  width: 180px;
+  margin: 12px auto 0;
+}
+
+.rpx-mobile-upload__progress .rpx-progress__fill {
+  display: block;
+}
+
+.rpx-mobile-upload__input {
+  display: none;
+}
+
+.rpx-mobile-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.rpx-mobile-divider__line {
+  flex: 1;
+  height: 1px;
+  background: var(--rpx-sep);
+}
+
+.rpx-mobile-divider__text {
+  font-size: 11px;
+  color: var(--rpx-muted);
+}
+
+.rpx-mobile-sample {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 14px;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 10px;
+  background: var(--rpx-white);
+  padding: 11px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rpx-ink-2);
+  text-align: center;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.rpx-mobile-sample:hover {
+  filter: brightness(0.97);
+}
+
+.rpx-mobile-recent {
+  margin-top: 22px;
+}
+
+.rpx-mobile-recent__label {
+  margin: 0 0 8px;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-recent__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--rpx-sep-2);
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rpx-mobile-recent__row:hover {
+  background: var(--rpx-panel);
+}
+
+.rpx-mobile-recent__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-recent__badge {
+  font-size: 10px;
+}
+
+.rpx-mobile-recent__date {
+  margin-left: auto;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-muted);
+  white-space: nowrap;
+}
+
+.rpx-mobile-privacy {
+  margin: 16px 0 0;
+  font-size: 10.5px;
+  color: var(--rpx-placeholder);
+}
+
+/* ———— M2/M3 公共：导航行与卡片 ———— */
+
+.rpx-mobile-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rpx-mobile-nav__back {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--rpx-faint);
+  cursor: pointer;
+}
+
+.rpx-mobile-nav__back:hover {
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-nav__step {
+  font-family: var(--rpx-font-mono);
+  font-size: 12px;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-nav__badge {
+  margin-left: auto;
+  font-size: 10px;
+}
+
+.rpx-mobile-card {
+  margin-top: 12px;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  background: var(--rpx-white);
+  overflow: hidden;
+}
+
+.rpx-mobile-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--rpx-panel);
+  border-bottom: 1px solid var(--rpx-sep);
+}
+
+.rpx-mobile-card__title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-card__hint {
+  font-family: var(--rpx-font-mono);
+  font-size: 10px;
+  color: var(--rpx-faint);
+  white-space: nowrap;
+}
+
+/* ———— M2 成功横幅 ———— */
+
+.rpx-mobile-banner {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--rpx-green-bg);
+  border: 1px solid var(--rpx-green-line);
+  border-radius: 10px;
+}
+
+.rpx-mobile-banner__check {
+  color: var(--rpx-green);
+  font-weight: 700;
+}
+
+.rpx-mobile-banner__text {
+  margin: 0;
+}
+
+.rpx-mobile-banner__title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-banner__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--rpx-green-2);
+}
+
+/* ———— M2 基本信息字段行 ———— */
+
+.rpx-mobile-field {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+
+.rpx-mobile-field + .rpx-mobile-field {
+  border-top: 1px solid var(--rpx-sep-3);
+}
+
+.rpx-mobile-field.is-low {
+  background: var(--rpx-amber-row);
+}
+
+.rpx-mobile-field__label {
+  width: 64px;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-field__value {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-field__value.is-low {
+  color: var(--rpx-amber);
+}
+
+.rpx-mobile-field__conf {
+  margin-left: auto;
+  font-family: var(--rpx-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--rpx-green);
+  white-space: nowrap;
+}
+
+.rpx-mobile-field__conf.is-low {
+  color: var(--rpx-amber);
+}
+
+.rpx-mobile-field__fix {
+  border: 1px solid var(--rpx-amber-2);
+  border-radius: 4px;
+  background: var(--rpx-white);
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--rpx-ink-2);
+  cursor: pointer;
+}
+
+.rpx-mobile-field__fix:hover {
+  filter: brightness(0.97);
+}
+
+.rpx-mobile-field__edit {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rpx-mobile-field__input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--rpx-amber-line);
+  border-radius: 4px;
+  background: var(--rpx-white);
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-field__input:focus {
+  outline: none;
+  border-color: var(--rpx-amber-frame);
+}
+
+.rpx-mobile-field__save {
+  border: 1px solid var(--rpx-ink);
+  border-radius: 4px;
+  background: var(--rpx-ink);
+  padding: 3px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--rpx-white);
+  cursor: pointer;
+}
+
+.rpx-mobile-field__save:hover {
+  filter: brightness(1.25);
+}
+
+/* ———— M2 技能 chips ———— */
+
+.rpx-mobile-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.rpx-mobile-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 5px;
+  background: var(--rpx-white);
+  padding: 4px 9px;
+  font-size: 12px;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-chip--normalized {
+  border-color: var(--rpx-green-line);
+  background: var(--rpx-green-bg);
+}
+
+.rpx-mobile-chip--low {
+  border-color: var(--rpx-amber-line);
+  background: var(--rpx-amber-bg);
+  color: var(--rpx-amber);
+}
+
+.rpx-mobile-chip__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.rpx-mobile-chip__level {
+  font-family: var(--rpx-font-mono);
+  font-size: 10px;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-chip--low .rpx-mobile-chip__level {
+  color: var(--rpx-amber);
+}
+
+.rpx-mobile-chip__x {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--rpx-muted);
+  cursor: pointer;
+}
+
+.rpx-mobile-chip__x:hover {
+  color: var(--rpx-red);
+}
+
+.rpx-mobile-chip--low .rpx-mobile-chip__x {
+  color: var(--rpx-amber);
+}
+
+.rpx-mobile-chip--add {
+  border: 1.5px dashed var(--rpx-line-strong);
+  background: var(--rpx-white);
+  color: var(--rpx-faint);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.rpx-mobile-chip--add:hover {
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-chip--add-form {
+  border: 1.5px dashed var(--rpx-line-strong);
+}
+
+.rpx-mobile-chip__input {
+  width: 88px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-chip__input:focus {
+  outline: none;
+}
+
+/* 长按弹出的等级浮层（扁平无阴影） */
+.rpx-mobile-chip__menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 6px;
+  background: var(--rpx-white);
+  overflow: hidden;
+}
+
+.rpx-mobile-chip__menu-item {
+  border: 0;
+  background: none;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--rpx-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rpx-mobile-chip__menu-item + .rpx-mobile-chip__menu-item {
+  border-left: 1px solid var(--rpx-sep);
+}
+
+.rpx-mobile-chip__menu-item:hover {
+  background: var(--rpx-panel);
+  color: var(--rpx-ink);
+}
+
+/* ———— M2 折叠行 ———— */
+
+.rpx-mobile-fold {
+  margin-top: 12px;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  background: var(--rpx-white);
+}
+
+.rpx-mobile-fold__head {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  padding: 10px 14px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rpx-mobile-fold__title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-fold__badge {
+  font-size: 10px;
+}
+
+.rpx-mobile-fold__arrow {
+  margin-left: auto;
+  color: var(--rpx-muted);
+}
+
+.rpx-mobile-fold__list {
+  margin: 0;
+  padding: 0 14px 10px;
+  list-style: none;
+}
+
+.rpx-mobile-fold__list li {
+  padding: 6px 0;
+  border-top: 1px solid var(--rpx-sep-3);
+  font-size: 12px;
+  color: var(--rpx-ink-3);
+}
+
+/* ———— 底部黑色大按钮（触控目标 ≥44px） ———— */
+
+.rpx-mobile-primary {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 14px;
+  border: 1px solid var(--rpx-ink);
+  border-radius: 10px;
+  background: var(--rpx-ink);
+  padding: 13px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--rpx-white);
+  text-align: center;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.rpx-mobile-primary:hover {
+  filter: brightness(1.25);
+}
+
+/* ———— M3 换岗位菜单 ———— */
+
+.rpx-mobile-nav__job {
+  position: relative;
+  margin-left: auto;
+}
+
+.rpx-mobile-jobswitch {
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 4px;
+  background: var(--rpx-white);
+  padding: 3px 8px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--rpx-ink-2);
+  cursor: pointer;
+}
+
+.rpx-mobile-jobswitch:hover {
+  filter: brightness(0.97);
+}
+
+.rpx-mobile-jobmenu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 6px;
+  background: var(--rpx-white);
+  overflow: hidden;
+}
+
+.rpx-mobile-jobmenu__item {
+  border: 0;
+  background: none;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--rpx-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rpx-mobile-jobmenu__item + .rpx-mobile-jobmenu__item {
+  border-top: 1px solid var(--rpx-sep);
+}
+
+.rpx-mobile-jobmenu__item:hover {
+  background: var(--rpx-panel);
+  color: var(--rpx-ink);
+}
+
+/* ———— M3 得分区 ———— */
+
+.rpx-mobile-score {
+  margin-top: 16px;
+  text-align: center;
+}
+
+.rpx-mobile-score__target {
+  margin: 0;
+  font-size: 12px;
+  color: var(--rpx-ink-3);
+}
+
+.rpx-mobile-score__graph {
+  margin-left: 6px;
+  font-family: var(--rpx-font-mono);
+  font-size: 10px;
+  color: var(--rpx-muted);
+}
+
+.rpx-mobile-score__value {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  margin: 2px 0 0;
+}
+
+.rpx-mobile-score__num {
+  font-family: var(--rpx-font-mono);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-score__den {
+  font-family: var(--rpx-font-mono);
+  font-size: 13px;
+  color: var(--rpx-muted);
+}
+
+.rpx-mobile-score__verdict {
+  margin-top: 6px;
+  font-size: 10.5px;
+}
+
+/* ———— M3 四维 2×2 迷你条 ———— */
+
+.rpx-mobile-dims {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 18px;
+  margin-top: 14px;
+}
+
+.rpx-mobile-dim__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--rpx-ink-3);
+}
+
+.rpx-mobile-dim__score {
+  font-family: var(--rpx-font-mono);
+}
+
+.rpx-mobile-dim__bar {
+  display: block;
+  margin-top: 4px;
+}
+
+.rpx-mobile-dim__bar .rpx-progress__fill {
+  display: block;
+}
+
+/* ———— M3 三分段 Tab 与差距清单 ———— */
+
+.rpx-mobile-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.rpx-mobile-tab {
+  flex: 1;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 6px;
+  background: var(--rpx-white);
+  padding: 7px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--rpx-faint);
+  text-align: center;
+  cursor: pointer;
+}
+
+.rpx-mobile-tab.is-active {
+  border-color: var(--rpx-line-2);
+  background: var(--rpx-panel);
+  color: var(--rpx-ink);
+  font-weight: 600;
+}
+
+.rpx-mobile-tab--missing.is-active {
+  border-color: var(--rpx-red-line);
+  background: var(--rpx-red-bg);
+  color: var(--rpx-red);
+}
+
+.rpx-mobile-missing {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  background: var(--rpx-white);
+  overflow: hidden;
+}
+
+.rpx-mobile-missing__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+}
+
+.rpx-mobile-missing__row:hover {
+  background: var(--rpx-panel);
+}
+
+.rpx-mobile-missing__row + .rpx-mobile-missing__row {
+  border-top: 1px solid var(--rpx-sep-3);
+}
+
+.rpx-mobile-missing__x {
+  color: var(--rpx-red);
+}
+
+.rpx-mobile-missing__name {
+  flex: 1;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-missing__tag {
+  font-family: var(--rpx-font-mono);
+  font-size: 9.5px;
+  border: 1px solid var(--rpx-border);
+  border-radius: 3px;
+  padding: 1px 6px;
+  color: var(--rpx-ink-3);
+  white-space: nowrap;
+}
+
+.rpx-mobile-missing__tag.is-must {
+  border-color: var(--rpx-red-line);
+  color: var(--rpx-red);
+}
+
+.rpx-mobile-tabnote {
+  margin: 18px 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-faint);
+  text-align: center;
+}
+
+.rpx-mobile-pathnote {
+  margin: 12px 0 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-green);
+  text-align: center;
+}
+
+/* ———— 真实请求状态与服务端结果补充样式 ———— */
+
+.rpx-mobile-upload__progress.is-indeterminate {
+  overflow: hidden;
+}
+
+.rpx-mobile-upload__progress.is-indeterminate .rpx-progress__fill {
+  width: 38%;
+  animation: rpx-mobile-indeterminate 1.1s ease-in-out infinite;
+}
+
+@keyframes rpx-mobile-indeterminate {
+  from {
+    transform: translateX(-115%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.rpx-mobile-inline-error {
+  margin: 10px 0 0;
+  border: 1px solid var(--rpx-red-line);
+  border-radius: 7px;
+  background: var(--rpx-red-bg);
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--rpx-red);
+}
+
+.rpx-mobile-empty,
+.rpx-mobile-report-state {
+  margin: 12px 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-faint);
+  text-align: center;
+}
+
+.rpx-mobile-report-state {
+  min-height: 260px;
+  display: grid;
+  place-items: center;
+}
+
+.rpx-mobile-recent__row:disabled,
+.rpx-mobile-field__fix:disabled,
+.rpx-mobile-chip button:disabled,
+.rpx-mobile-jobswitch:disabled,
+.rpx-mobile-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.rpx-mobile-jobsearch {
+  display: flex;
+  gap: 4px;
+  padding: 7px;
+  border-bottom: 1px solid var(--rpx-sep);
+}
+
+.rpx-mobile-jobsearch input {
+  box-sizing: border-box;
+  width: 105px;
+  min-width: 0;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 4px;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-jobsearch button {
+  border: 1px solid var(--rpx-ink);
+  border-radius: 4px;
+  background: var(--rpx-ink);
+  padding: 4px 7px;
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--rpx-white);
+  cursor: pointer;
+}
+
+.rpx-mobile-missing__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rpx-mobile-missing__note {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--rpx-faint);
+}
+
+.rpx-mobile-path {
+  margin-top: 12px;
+  border: 1px solid var(--rpx-green-line);
+  border-radius: 10px;
+  background: var(--rpx-green-bg);
+  padding: 12px 14px;
+}
+
+.rpx-mobile-path h2,
+.rpx-mobile-path p,
+.rpx-mobile-path ol {
+  margin: 0;
+}
+
+.rpx-mobile-path h2 {
+  font-size: 13px;
+  color: var(--rpx-ink);
+}
+
+.rpx-mobile-path p {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--rpx-green-2);
+}
+
+.rpx-mobile-path ol {
+  margin-top: 8px;
+  padding-left: 18px;
+}
+
+.rpx-mobile-path li {
+  padding: 4px 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--rpx-ink-3);
+}
+
+.rpx-mobile-path li strong,
+.rpx-mobile-path li span {
+  display: block;
+}
+
+/* 未选岗位时的岗位选择区：匹配必须由用户明确点选岗位才会发起。 */
+.rpx-mobile-jobpicker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 16px;
+}
+
+.rpx-mobile-jobpicker .rpx-mobile-jobmenu__item {
+  width: 100%;
+  text-align: left;
+}

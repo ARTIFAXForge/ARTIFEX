@@ -259,12 +259,15 @@ class ResumeExtractor:
         self,
         cleaning_result: ResumeCleaningResult,
         skill_candidates: list[ResumeSkillCandidate],
+        *,
+        hallucination_guard: bool = True,
     ) -> ResumeExtractionOutcome:
         candidate_map = {
             candidate.candidate_skill_id: candidate for candidate in skill_candidates
         }
         payload = {
             "schema_version": RESUME_SCHEMA_VERSION,
+            "hallucination_guard": hallucination_guard,
             "resume": {
                 "cleaning_schema_version": cleaning_result.schema_version,
                 "segments": [
@@ -294,7 +297,15 @@ class ResumeExtractor:
             async with asyncio.timeout(self._timeout_seconds):
                 run = await self._runtime.run(
                     output_type=ResumeLLMExtractionResult,
-                    instructions=RESUME_EXTRACTION_INSTRUCTIONS,
+                    instructions=(
+                        RESUME_EXTRACTION_INSTRUCTIONS
+                        + (
+                            "\n幻觉防控已开启：每项结论必须逐条与证据段交叉核验；"
+                            "证据不足时宁可标记不确定，也不得补全或猜测。"
+                            if hallucination_guard
+                            else "\n按基础证据约束抽取，不额外执行跨段交叉核验。"
+                        )
+                    ),
                     prompt=render_resume_extraction_prompt(payload),
                     validation_context=self._validation_context(dependencies),
                     retries=self._retries,
@@ -492,6 +503,9 @@ def build_resume_extraction_fingerprint(
     prompt_version: str,
     schema_version: str,
     extractor_version: str,
+    request_variant: str = "",
+    normalize_skills: bool = True,
+    hallucination_guard: bool = True,
 ) -> str:
     value = "\x1f".join(
         (
@@ -505,6 +519,9 @@ def build_resume_extraction_fingerprint(
             prompt_version,
             schema_version,
             extractor_version,
+            request_variant,
+            "normalize_skills=1" if normalize_skills else "normalize_skills=0",
+            "hallucination_guard=1" if hallucination_guard else "hallucination_guard=0",
         )
     )
     return sha256(value.encode("utf-8")).hexdigest()

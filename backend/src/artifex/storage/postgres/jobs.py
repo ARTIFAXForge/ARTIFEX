@@ -96,6 +96,13 @@ class JobDetailRow:
 
 
 @dataclass(frozen=True, slots=True)
+class JobSkillCountRow:
+    version: int
+    required_count: int
+    preferred_count: int
+
+
+@dataclass(frozen=True, slots=True)
 class JobSourceRow:
     source_id: str
     source_name: str
@@ -676,6 +683,47 @@ class JobRepository:
                 JobVersion.version == Job.current_version,
             )
         )
+
+    async def count_current_version_skills(
+        self, job_ids: tuple[str, ...]
+    ) -> dict[str, JobSkillCountRow]:
+        """Count required/preferred skills of each job's current version in one query."""
+
+        if not job_ids:
+            return {}
+        rows = await self._session.execute(
+            select(
+                Job.job_id,
+                JobVersion.version,
+                func.count(JobVersionSkill.job_version_skill_id).filter(
+                    JobVersionSkill.requirement_type == RequirementType.REQUIRED.value
+                ),
+                func.count(JobVersionSkill.job_version_skill_id).filter(
+                    JobVersionSkill.requirement_type == RequirementType.PREFERRED.value
+                ),
+            )
+            .join(
+                JobVersion,
+                and_(
+                    JobVersion.job_id == Job.job_id,
+                    JobVersion.version == Job.current_version,
+                ),
+            )
+            .outerjoin(
+                JobVersionSkill,
+                JobVersionSkill.job_version_id == JobVersion.job_version_id,
+            )
+            .where(Job.job_id.in_(job_ids))
+            .group_by(Job.job_id, JobVersion.version)
+        )
+        return {
+            job_id: JobSkillCountRow(
+                version=int(version),
+                required_count=int(required_count or 0),
+                preferred_count=int(preferred_count or 0),
+            )
+            for job_id, version, required_count, preferred_count in rows.all()
+        }
 
     async def get_by_id_with_version(self, job_id: str) -> JobDetailRow | None:
         result = await self._session.execute(

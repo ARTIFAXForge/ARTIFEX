@@ -1,0 +1,516 @@
+/*
+ * UI-W5 匹配诊断报告（设计交付 XH-202621）。
+ * 颜色一律引用 resumeParseShared.css 的 --rpx-* token；无阴影扁平风。
+ * 差距列条目分隔线是设计稿逐列指定的专用色（共享 token 无对应值），
+ * 按规范在本页根类上定义局部变量后引用。
+ */
+
+.rpx-report {
+  /* 差距列条目分隔线（设计稿：绿 #f2f7f4 / 琥珀 #f7f2e4 / 红 #f7ebe7） */
+  --rpx-report-gap-sep-green: #f2f7f4;
+  --rpx-report-gap-sep-amber: #f7f2e4;
+  --rpx-report-gap-sep-red: #f7ebe7;
+
+  padding: 20px 28px 26px;
+  min-height: 100%;
+}
+
+/* ———— 头部行 ———— */
+
+.rpx-report__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.rpx-report__pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.rpx-report__pair-arrow {
+  color: var(--rpx-muted);
+  font-weight: 400;
+}
+
+.rpx-report__time {
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+  white-space: nowrap;
+}
+
+.rpx-report__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 主按钮 padding 7px 16px（次按钮沿用共享 7px 14px） */
+.rpx-report__export {
+  padding: 7px 16px;
+}
+
+/* ———— 总分卡 ———— */
+
+.rpx-report__summary {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  background: var(--rpx-white);
+  padding: 20px 24px;
+  margin-bottom: 18px;
+}
+
+.rpx-report__score-block {
+  width: 200px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--rpx-sep-2);
+}
+
+.rpx-report__score {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-family: var(--rpx-font-mono);
+}
+
+.rpx-report__score-value {
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--rpx-ink);
+}
+
+.rpx-report__score-denominator {
+  font-size: 14px;
+  color: var(--rpx-muted);
+}
+
+.rpx-report__score-label {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--rpx-ink-3);
+}
+
+/* 结论徽标：mono 500 10.5px，padding 2px 8px（覆写共享徽标的 2px 7px） */
+.rpx-report__verdict {
+  margin-top: 8px;
+  padding: 2px 8px;
+}
+
+/* 右块 2×2 维度网格 */
+.rpx-report__dims {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px 32px;
+}
+
+.rpx-report__dim-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.rpx-report__dim-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rpx-report__dim-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-report__dim-weight {
+  font-family: var(--rpx-font-mono);
+  font-size: 10px;
+  color: var(--rpx-muted);
+  white-space: nowrap;
+}
+
+.rpx-report__dim-score {
+  font-family: var(--rpx-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-report__dim-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rpx-track);
+  overflow: hidden;
+}
+
+.rpx-report__dim-fill {
+  height: 100%;
+  background: var(--rpx-ink);
+  transition: width 300ms ease;
+}
+
+/* ———— 差距三列 ———— */
+
+.rpx-report__gaps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.rpx-report__gap-col {
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--rpx-white);
+}
+
+.rpx-report__gap-col--green {
+  border: 1px solid var(--rpx-green-line);
+}
+
+.rpx-report__gap-col--amber {
+  border: 1px solid var(--rpx-amber-line);
+}
+
+.rpx-report__gap-col--red {
+  border: 1px solid var(--rpx-red-line);
+}
+
+.rpx-report__gap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+.rpx-report__gap-col--green .rpx-report__gap-head {
+  background: var(--rpx-green-bg);
+  color: var(--rpx-green);
+}
+
+.rpx-report__gap-col--amber .rpx-report__gap-head {
+  background: var(--rpx-amber-bg);
+  color: var(--rpx-amber);
+}
+
+.rpx-report__gap-col--red .rpx-report__gap-head {
+  background: var(--rpx-red-bg);
+  color: var(--rpx-red);
+}
+
+.rpx-report__gap-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.rpx-report__gap-count {
+  margin-left: auto;
+  font-family: var(--rpx-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+}
+
+.rpx-report__gap-body {
+  padding: 6px 16px 12px;
+}
+
+.rpx-report__gap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rpx-report__gap-item {
+  padding: 7px 0;
+}
+
+/* 条目分隔线按列着色 */
+.rpx-report__gap-col--green .rpx-report__gap-item + .rpx-report__gap-item {
+  border-top: 1px solid var(--rpx-report-gap-sep-green);
+}
+
+.rpx-report__gap-col--amber .rpx-report__gap-item + .rpx-report__gap-item {
+  border-top: 1px solid var(--rpx-report-gap-sep-amber);
+}
+
+.rpx-report__gap-col--red .rpx-report__gap-item + .rpx-report__gap-item {
+  border-top: 1px solid var(--rpx-report-gap-sep-red);
+}
+
+.rpx-report__gap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.rpx-report__gap-icon {
+  width: 12px;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.rpx-report__gap-icon--green {
+  color: var(--rpx-green);
+}
+
+.rpx-report__gap-icon--amber {
+  color: var(--rpx-amber);
+}
+
+.rpx-report__gap-icon--red {
+  color: var(--rpx-red);
+}
+
+.rpx-report__gap-skill {
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+/* 已具备条目右侧注释 */
+.rpx-report__gap-note {
+  margin-left: auto;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+  white-space: nowrap;
+}
+
+/* 必备/加分 tag：mono 500 9.5px，radius 3，padding 1px 5px */
+.rpx-report__tag {
+  margin-left: auto;
+  font-family: var(--rpx-font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.rpx-report__tag--must {
+  color: var(--rpx-red);
+  border: 1px solid var(--rpx-red-line);
+  background: var(--rpx-red-bg);
+}
+
+.rpx-report__tag--bonus {
+  color: var(--rpx-ink-3);
+  border: 1px solid var(--rpx-border);
+  background: var(--rpx-sep-2);
+}
+
+/* 缺失列的「必备」tag 填充为白色（与待提升列不同） */
+.rpx-report__gap-col--red .rpx-report__tag--must {
+  background: var(--rpx-white);
+}
+
+/* 待提升/缺失条目次行 */
+.rpx-report__gap-sub {
+  margin-top: 3px;
+  padding-left: 20px;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+/* 缺失列「图谱依据」展开小卡 */
+.rpx-report__evidence {
+  margin: 6px 0 2px 20px;
+  padding: 7px 10px;
+  border: 1px solid var(--rpx-sep-2);
+  border-radius: 5px;
+  background: var(--rpx-panel);
+}
+
+.rpx-report__evidence-main {
+  margin: 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-ink-2);
+  line-height: 1.6;
+}
+
+/* 折叠行：11.5px #8a8a82 */
+.rpx-report__fold {
+  margin: 0;
+  padding-top: 8px;
+  font-size: 11.5px;
+  color: var(--rpx-faint);
+}
+
+/* ———— 学习路径卡 ———— */
+
+.rpx-report__path {
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  background: var(--rpx-white);
+  padding: 18px 22px;
+}
+
+.rpx-report__path-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.rpx-report__path-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-report__path-strategy {
+  margin-left: 8px;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-report__path-generate {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 5px;
+}
+
+/* 生成结果行内提示（按钮下方） */
+.rpx-report__plan-notice {
+  margin: -8px 0 12px;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-green);
+  text-align: right;
+}
+
+.rpx-report__plan-error {
+  margin: -8px 0 12px;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-red);
+  text-align: right;
+}
+
+/* 三阶段横排时间线 */
+.rpx-report__stages {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rpx-report__stage {
+  flex: 1;
+  min-width: 0;
+}
+
+.rpx-report__stage-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rpx-report__stage-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* 圆点黑 → 灰 → 浅灰；阶段标签同步减淡 */
+.rpx-report__stage:nth-child(1) .rpx-report__stage-dot {
+  background: var(--rpx-ink);
+}
+
+.rpx-report__stage:nth-child(2) .rpx-report__stage-dot {
+  background: var(--rpx-faint);
+}
+
+.rpx-report__stage:nth-child(3) .rpx-report__stage-dot {
+  background: var(--rpx-line-strong);
+}
+
+.rpx-report__stage-label {
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.rpx-report__stage:nth-child(1) .rpx-report__stage-label {
+  color: var(--rpx-ink);
+}
+
+.rpx-report__stage:nth-child(2) .rpx-report__stage-label {
+  color: var(--rpx-ink-3);
+}
+
+.rpx-report__stage:nth-child(3) .rpx-report__stage-label {
+  color: var(--rpx-faint);
+}
+
+/* 内容块：阶段一/二带左边线缩进，阶段三无边线 */
+.rpx-report__stage-body {
+  border-left: 1.5px solid var(--rpx-border);
+  margin-left: 4.5px;
+  padding: 8px 16px 2px;
+}
+
+.rpx-report__stage:last-child .rpx-report__stage-body {
+  border-left: 0;
+  margin-left: 6px;
+}
+
+.rpx-report__stage-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-report__stage-content {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--rpx-ink-3);
+  line-height: 1.6;
+}
+
+.rpx-report__stage-resources {
+  margin: 6px 0 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-report__stage-retest {
+  color: var(--rpx-green);
+  font-weight: 600;
+}
+
+/* ———— 打印：隐藏按钮行 ———— */
+
+@media print {
+  .rpx-report__no-print {
+    display: none !important;
+  }
+}

@@ -1,11 +1,13 @@
 import asyncio
+import inspect
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -17,11 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.resume_skills import unarchive_resume_skill
 from artifex.api.routers.resumes import (
+    add_resume_review_skill,
     get_resume,
     list_resumes,
     parse_resume,
     unarchive_resume,
 )
+from artifex.api.schemas.resume import ResumeSkillCreateRequest
 from artifex.cleaning import DocumentConversion
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.settings import LLMProfileSettings, Settings
@@ -42,6 +46,7 @@ from artifex.ingestion.resume_service import (
     ResumeConflictError,
     ResumeDetailResult,
     ResumeFileTooLargeError,
+    ResumeInvalidStateError,
     ResumeNotFoundError,
     ResumePageResult,
     ResumeService,
@@ -50,13 +55,16 @@ from artifex.ingestion.resume_service import (
 from artifex.ingestion.resume_worker import ResumeWorker
 from artifex.main import create_app
 from artifex.models import Base
+from artifex.models.outbox import OutboxEvent, OutboxEventType
 from artifex.models.resume import (
     RESUME_PARSE_PROCESSING_STAGES,
     Resume,
     ResumeParseRun,
     ResumeParseStage,
     ResumeParseStatus,
+    ResumeReview,
     ResumeRunSkill,
+    ResumeRunSkillReviewStatus,
     ResumeSkill,
     transition_resume_parse_run,
 )
@@ -81,7 +89,10 @@ from artifex.storage.postgres.resumes import (
     ResumeSummaryRow,
 )
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
-from artifex.storage.postgres.post_commit import run_post_commit_callbacks
+from artifex.storage.postgres.post_commit import (
+    run_post_commit_callbacks,
+    run_rollback_callbacks,
+)
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -197,6 +208,11 @@ def test_resume_claim_moves_run_into_a_constraint_valid_processing_state() -> No
         extractor_version="1.0.0",
         extraction_fingerprint="a" * 64,
         warnings=[],
+        source_object_key="resumes/resume_001/versions/2/source.pdf",
+        source_file_name="candidate-v2.pdf",
+        source_content_type="application/pdf",
+        source_file_sha256="c" * 64,
+        source_file_size=42,
     )
     resume = Resume(
         workspace_id="ws_default",
@@ -226,7 +242,112 @@ def test_resume_claim_moves_run_into_a_constraint_valid_processing_state() -> No
     assert run.progress == Decimal("0.0500")
     assert run.completed_stages == [ResumeParseStage.QUEUED.value]
     assert run.state_version == 1
+    assert claim.object_key == "resumes/resume_001/versions/2/source.pdf"
+    assert claim.file_name == "candidate-v2.pdf"
+    assert claim.media_type == "application/pdf"
+    assert claim.file_sha256 == "c" * 64
+    assert claim.file_size == 42
     session.flush.assert_awaited_once()
+
+
+def test_resume_claim_stage_advance_requires_owner_and_monotonic_state() -> None:
+    run = ResumeParseRun(
+        workspace_id="ws_default",
+        parse_run_id="rprun_advance",
+        resume_id="resume_advance",
+        run_no=1,
+        status=ResumeParseStatus.RUNNING.value,
+        attempt_count=2,
+        stage=ResumeParseStage.SOURCE_LOADING.value,
+        progress=Decimal("0.0500"),
+        completed_stages=[ResumeParseStage.QUEUED.value],
+        state_version=1,
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="a" * 64,
+        warnings=[],
+        locked_by="worker_current",
+        locked_until=datetime.now(UTC),
+    )
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=run)
+    session.flush = AsyncMock()
+    repository = ResumeRepository(session)
+
+    advanced = asyncio.run(
+        repository.advance_claim_stage(
+            parse_run_id=run.parse_run_id,
+            worker_id="worker_current",
+            attempt_count=2,
+            stage=ResumeParseStage.TEXT_EXTRACTION,
+            progress=Decimal("0.1500"),
+            completed_stages=[
+                ResumeParseStage.QUEUED.value,
+                ResumeParseStage.SOURCE_LOADING.value,
+            ],
+        )
+    )
+
+    assert advanced is True
+    assert run.stage == ResumeParseStage.TEXT_EXTRACTION.value
+    assert run.progress == Decimal("0.1500")
+    assert run.completed_stages == [
+        ResumeParseStage.QUEUED.value,
+        ResumeParseStage.SOURCE_LOADING.value,
+    ]
+    assert run.state_version == 2
+    session.flush.assert_awaited_once()
+
+    session.flush.reset_mock()
+    regressed = asyncio.run(
+        repository.advance_claim_stage(
+            parse_run_id=run.parse_run_id,
+            worker_id="worker_current",
+            attempt_count=2,
+            stage=ResumeParseStage.SOURCE_LOADING,
+            progress=Decimal("0.0500"),
+            completed_stages=[ResumeParseStage.QUEUED.value],
+        )
+    )
+    stale = asyncio.run(
+        repository.advance_claim_stage(
+            parse_run_id=run.parse_run_id,
+            worker_id="worker_stale",
+            attempt_count=2,
+            stage=ResumeParseStage.CLEANING,
+            progress=Decimal("0.3500"),
+            completed_stages=[
+                ResumeParseStage.QUEUED.value,
+                ResumeParseStage.SOURCE_LOADING.value,
+                ResumeParseStage.TEXT_EXTRACTION.value,
+            ],
+        )
+    )
+    stale_attempt = asyncio.run(
+        repository.advance_claim_stage(
+            parse_run_id=run.parse_run_id,
+            worker_id="worker_current",
+            attempt_count=1,
+            stage=ResumeParseStage.CLEANING,
+            progress=Decimal("0.3500"),
+            completed_stages=[
+                ResumeParseStage.QUEUED.value,
+                ResumeParseStage.SOURCE_LOADING.value,
+                ResumeParseStage.TEXT_EXTRACTION.value,
+            ],
+        )
+    )
+
+    assert regressed is False
+    assert stale is False
+    assert stale_attempt is False
+    assert run.stage == ResumeParseStage.TEXT_EXTRACTION.value
+    assert run.progress == Decimal("0.1500")
+    assert run.state_version == 2
+    session.flush.assert_not_awaited()
 
 
 def test_resume_state_transition_rejects_inconsistent_success() -> None:
@@ -327,6 +448,7 @@ def make_service(
         storage.delete = AsyncMock()
     session = MagicMock(spec=AsyncSession)
     session.info = {}
+    set_workspace_scope(session, "ws_default")
     session.rollback = AsyncMock()
     service = ResumeService(repository, session, storage, make_extractor(), 1024)
     return service, repository, storage, session
@@ -539,6 +661,7 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     worker = object.__new__(ResumeWorker)
     worker._stop_event = asyncio.Event()
     worker._poll_interval = 0
+    worker._cleanup_next_file = AsyncMock(return_value=False)
     claim = MagicMock()
     calls = 0
 
@@ -567,6 +690,112 @@ def test_resume_worker_continues_after_claim_and_processing_failures() -> None:
     assert process_calls == 2
 
 
+def test_resume_worker_persists_each_processing_stage_in_order() -> None:
+    worker = object.__new__(ResumeWorker)
+    worker._worker_id = "worker_001"
+    worker._llm_semaphore = asyncio.Semaphore(1)
+    worker._file_storage = MagicMock()
+    worker._file_storage.read = AsyncMock(return_value=b"resume")
+    cleaning = MagicMock(spec=ResumeCleaningResult)
+    # 这两个用例只关心阶段推进顺序；没有版面几何就没有页面预览要渲染。
+    cleaning.pages = []
+    worker._cleaner = MagicMock()
+    worker._cleaner.clean = AsyncMock(return_value=cleaning)
+    worker._recall_candidates = AsyncMock(return_value=[])
+    outcome = MagicMock(spec=ResumeExtractionOutcome)
+    worker._extractor = MagicMock()
+    worker._extractor.extract = AsyncMock(return_value=outcome)
+    worker._advance_claim_stage = AsyncMock(return_value=True)
+    worker._save_success = AsyncMock(return_value=True)
+    claim = ResumeParseClaim(
+        parse_run_id="rprun_stages",
+        resume_id="resume_stages",
+        attempt_count=1,
+        object_key="resumes/resume_stages/source.txt",
+        file_name="resume.txt",
+        media_type="text/plain",
+    )
+
+    asyncio.run(worker._parse_claim(claim))
+
+    assert [call.args[1] for call in worker._advance_claim_stage.await_args_list] == [
+        ResumeParseStage.SOURCE_LOADING,
+        ResumeParseStage.TEXT_EXTRACTION,
+        ResumeParseStage.CLEANING,
+        ResumeParseStage.SKILL_RECALL,
+        ResumeParseStage.LLM_EXTRACTION,
+        ResumeParseStage.POST_PROCESSING,
+        ResumeParseStage.PERSISTING,
+    ]
+    worker._file_storage.read.assert_awaited_once_with(claim.object_key)
+    worker._cleaner.clean.assert_awaited_once()
+    worker._recall_candidates.assert_awaited_once_with(cleaning, claim.workspace_id)
+    worker._extractor.extract.assert_awaited_once_with(
+        cleaning, [], hallucination_guard=True
+    )
+    worker._save_success.assert_awaited_once_with(claim, cleaning, outcome)
+
+
+def test_resume_worker_honors_normalization_and_hallucination_settings() -> None:
+    worker = object.__new__(ResumeWorker)
+    worker._llm_semaphore = asyncio.Semaphore(1)
+    worker._file_storage = MagicMock()
+    worker._file_storage.read = AsyncMock(return_value=b"resume")
+    cleaning = MagicMock(spec=ResumeCleaningResult)
+    # 这两个用例只关心阶段推进顺序；没有版面几何就没有页面预览要渲染。
+    cleaning.pages = []
+    worker._cleaner = MagicMock()
+    worker._cleaner.clean = AsyncMock(return_value=cleaning)
+    worker._recall_candidates = AsyncMock(return_value=[MagicMock()])
+    outcome = MagicMock(spec=ResumeExtractionOutcome)
+    worker._extractor = MagicMock()
+    worker._extractor.extract = AsyncMock(return_value=outcome)
+    worker._advance_claim_stage = AsyncMock(return_value=True)
+    worker._save_success = AsyncMock(return_value=True)
+    claim = ResumeParseClaim(
+        parse_run_id="rprun_settings",
+        resume_id="resume_settings",
+        attempt_count=1,
+        object_key="resumes/resume_settings/source.txt",
+        file_name="resume.txt",
+        media_type="text/plain",
+        normalize_skills=False,
+        hallucination_guard=False,
+    )
+
+    asyncio.run(worker._parse_claim(claim))
+
+    worker._recall_candidates.assert_not_awaited()
+    worker._extractor.extract.assert_awaited_once_with(
+        cleaning, [], hallucination_guard=False
+    )
+
+
+def test_resume_worker_rejects_source_that_does_not_match_run_snapshot() -> None:
+    worker = object.__new__(ResumeWorker)
+    worker._file_storage = MagicMock()
+    worker._file_storage.read = AsyncMock(return_value=b"changed")
+    worker._advance_claim_stage = AsyncMock(return_value=True)
+    worker._cleaner = MagicMock()
+    worker._cleaner.clean = AsyncMock()
+    claim = ResumeParseClaim(
+        parse_run_id="rprun_snapshot",
+        resume_id="resume_snapshot",
+        attempt_count=1,
+        object_key="resumes/resume_snapshot/versions/2/source.txt",
+        file_name="resume-v2.txt",
+        media_type="text/plain",
+        file_sha256="d" * 64,
+        file_size=7,
+    )
+
+    with pytest.raises(ValueError, match="摘要.*不一致"):
+        asyncio.run(worker._parse_claim(claim))
+
+    worker._file_storage.read.assert_awaited_once_with(claim.object_key)
+    worker._cleaner.clean.assert_not_awaited()
+
+
 def test_resume_worker_cancels_extraction_after_lease_ownership_is_lost() -> None:
     async def exercise() -> None:
         worker = object.__new__(ResumeWorker)
@@ -585,7 +814,7 @@ def test_resume_worker_cancels_extraction_after_lease_ownership_is_lost() -> Non
         extraction_cancelled = asyncio.Event()
         lease_checked = asyncio.Event()
 
-        async def block_extraction(*_args: object) -> None:
+        async def block_extraction(*_args: object, **_kwargs: object) -> None:
             extraction_started.set()
             try:
                 await asyncio.Event().wait()
@@ -1152,7 +1381,7 @@ def test_resume_extractor_reserves_retry_backoff_budget() -> None:
 
 
 def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
-    service, repository, storage, _ = make_service()
+    service, repository, storage, session = make_service()
 
     result = asyncio.run(
         service.create(
@@ -1190,6 +1419,147 @@ def test_service_accepts_valid_text_resume_and_creates_pending_run() -> None:
         extractor_version=extractor.extractor_version,
     )
     repository.flush.assert_awaited_once_with()
+    storage.delete.assert_not_awaited()
+
+    asyncio.run(run_rollback_callbacks(session))
+
+    storage.delete.assert_awaited_once_with("resumes/resume_test/source.txt")
+
+
+def test_service_persists_parse_settings_and_review_policy() -> None:
+    service, repository, _, session = make_service()
+    session.scalar = AsyncMock(return_value="job_backend")
+
+    result = asyncio.run(
+        service.create(
+            file_name="candidate.txt",
+            declared_content_type="text/plain",
+            content="Python 后端开发".encode(),
+            target_job_id="job_backend",
+            normalize_skills=False,
+            hallucination_guard=False,
+            auto_confirm_threshold=0.82,
+        )
+    )
+
+    run = repository.add_parse_run.call_args.args[0]
+    review = session.add.call_args.args[0]
+    assert result.parse_run_id == run.parse_run_id
+    assert run.target_job_id == "job_backend"
+    assert run.normalize_skills is False
+    assert run.hallucination_guard is False
+    assert run.trigger == "upload"
+    assert isinstance(review, ResumeReview)
+    assert review.parse_run_id == run.parse_run_id
+    assert review.auto_confirm_threshold == Decimal("0.82")
+    assert review.status == "pending"
+
+
+def test_service_reparse_with_new_file_inherits_and_overrides_settings() -> None:
+    original_content_hash = "a" * 64
+    resume = Resume(
+        resume_id="resume_001",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256=original_content_hash,
+        object_key="resumes/resume_001/source.txt",
+    )
+    previous = ResumeParseRun(
+        parse_run_id="rprun_001",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status=ResumeParseStatus.SUCCEEDED.value,
+        stage=ResumeParseStage.COMPLETED.value,
+        progress=Decimal("1"),
+        completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+        stage_updated_at=datetime.now(UTC),
+        state_version=7,
+        attempt_count=1,
+        skill_review_mode="auto",
+        target_job_id="job_original",
+        normalize_skills=True,
+        hallucination_guard=False,
+        request_variant="",
+        trigger="upload",
+        source_object_key="resumes/resume_001/source.txt",
+        source_file_name="candidate.txt",
+        source_content_type="text/plain",
+        source_file_sha256=original_content_hash,
+        source_file_size=10,
+        model_name="test-model",
+        parser_version="resume-cleaner/1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="llm-resume-extractor/1.0.0",
+        extraction_fingerprint="b" * 64,
+        warnings=[],
+    )
+    previous_review = ResumeReview(
+        review_id="review_001",
+        resume_id=resume.resume_id,
+        parse_run_id=previous.parse_run_id,
+        status="confirmed",
+        auto_confirm_threshold=Decimal("0.9"),
+        profile_overrides={},
+        confirmed_target_ids=[],
+        revision=1,
+    )
+    repository = MagicMock(spec=ResumeRepository)
+    repository.get_for_update = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=previous)
+    repository.flush = AsyncMock()
+    service, _, storage, session = make_service(repository=repository)
+    session.scalar = AsyncMock(side_effect=["job_updated", previous_review])
+    storage.version_object_key.return_value = "resumes/resume_001/versions/2/source.txt"
+    updated_content = b"updated Python resume"
+
+    result = asyncio.run(
+        service.reparse(
+            resume.resume_id,
+            file_name="candidate-v2.txt",
+            content=updated_content,
+            target_job_id="job_updated",
+            target_job_supplied=True,
+            normalize_skills=False,
+            hallucination_guard=None,
+            auto_confirm_threshold=0.78,
+            apply_settings=True,
+        )
+    )
+
+    new_run = repository.add_parse_run.call_args.args[0]
+    new_review = session.add.call_args.args[0]
+    assert result.run_no == 2
+    assert new_run.parent_parse_run_id == previous.parse_run_id
+    assert new_run.trigger == "reparse"
+    assert new_run.target_job_id == "job_updated"
+    assert new_run.normalize_skills is False
+    assert new_run.hallucination_guard is False
+    assert new_run.source_object_key == "resumes/resume_001/versions/2/source.txt"
+    assert new_run.source_file_name == "candidate-v2.txt"
+    assert new_run.source_content_type == "text/plain"
+    assert new_run.source_file_sha256 == sha256(updated_content).hexdigest()
+    assert new_run.source_file_size == len(updated_content)
+    assert new_review.auto_confirm_threshold == Decimal("0.78")
+    storage.version_object_key.assert_called_once_with(
+        resume.resume_id,
+        2,
+        "text/plain",
+    )
+    storage.save.assert_awaited_once_with(new_run.source_object_key, updated_content)
+
+    # A reparse creates an immutable source snapshot; it must not rewrite v1.
+    assert previous.target_job_id == "job_original"
+    assert previous.normalize_skills is True
+    assert previous.hallucination_guard is False
+    assert previous.source_object_key == "resumes/resume_001/source.txt"
+    assert previous.source_file_sha256 == original_content_hash
+    assert previous_review.auto_confirm_threshold == Decimal("0.9")
+
+    storage.delete.assert_not_awaited()
+    asyncio.run(run_rollback_callbacks(session))
+    storage.delete.assert_awaited_once_with(new_run.source_object_key)
 
 
 @pytest.mark.parametrize(
@@ -1222,6 +1592,31 @@ def test_service_removes_saved_resume_when_database_write_fails(
     storage.delete.assert_awaited_once_with("resumes/resume_test/source.txt")
 
 
+def test_service_batch_create_uses_savepoint_without_rolling_back_prior_files() -> None:
+    service, repository, storage, session = make_service()
+    repository.flush = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception("duplicate"))
+    )
+    savepoint = MagicMock()
+    savepoint.__aenter__ = AsyncMock(return_value=savepoint)
+    savepoint.__aexit__ = AsyncMock(return_value=False)
+    session.begin_nested.return_value = savepoint
+
+    with pytest.raises(ResumeConflictError):
+        asyncio.run(
+            service.create(
+                file_name="candidate.txt",
+                declared_content_type="text/plain",
+                content=b"Python backend",
+                isolated=True,
+            )
+        )
+
+    session.begin_nested.assert_called_once_with()
+    session.rollback.assert_not_awaited()
+    storage.delete.assert_awaited_once_with("resumes/resume_test/source.txt")
+
+
 def test_service_accepts_images_with_real_storage(tmp_path: Path) -> None:
     storage = ResumeFileStorage(tmp_path)
     service, repository, _, _ = make_service(storage=storage)
@@ -1247,6 +1642,17 @@ def test_service_accepts_images_with_real_storage(tmp_path: Path) -> None:
         assert resume.detected_content_type == media_type
         assert resume.object_key.endswith(f"/source{suffix}")
         assert (tmp_path / resume.object_key).read_bytes() == content
+
+
+def test_resume_storage_builds_distinct_version_source_keys() -> None:
+    first = ResumeFileStorage.version_object_key("resume_001", 2, "application/pdf")
+    second = ResumeFileStorage.version_object_key("resume_001", 3, "text/plain")
+
+    assert first == "resumes/resume_001/versions/2/source.pdf"
+    assert second == "resumes/resume_001/versions/3/source.txt"
+    assert first != ResumeFileStorage.object_key("resume_001", "application/pdf")
+    with pytest.raises(ValueError, match="版本号"):
+        ResumeFileStorage.version_object_key("resume_001", 0, "text/plain")
 
 
 def test_service_rejects_oversized_resume_before_storage_write() -> None:
@@ -1413,6 +1819,206 @@ def test_service_gets_enriched_independent_resume_skill() -> None:
     assert skill["mapped_job_skills"] == []
 
 
+def test_service_get_reapplies_field_and_experience_overrides_after_refresh() -> None:
+    now = datetime.now(UTC)
+    resume = Resume(
+        resume_id="resume_reviewed",
+        original_file_name="original-name.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_reviewed/source.txt",
+    )
+    original_profile = {
+        "schema_version": "1.0.0",
+        "candidate_fields": {"name": {"value": "原姓名"}},
+        "education": [{"degree": "本科"}],
+        "work_experience_years": 3.0,
+        "work_experiences": [
+            {
+                "company": "ARTIFEX",
+                "title": "工程师",
+                "name": "工程师",
+            }
+        ],
+        "project_experiences": [],
+        "skills": [],
+        "overall_confidence": 0.9,
+        "warnings": [],
+    }
+    run = ResumeParseRun(
+        parse_run_id="rprun_reviewed",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status=ResumeParseStatus.SUCCEEDED.value,
+        stage=ResumeParseStage.COMPLETED.value,
+        progress=Decimal("1"),
+        completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+        stage_updated_at=now,
+        state_version=7,
+        attempt_count=1,
+        skill_review_mode="auto",
+        normalize_skills=True,
+        hallucination_guard=True,
+        request_variant="",
+        trigger="upload",
+        source_object_key=resume.object_key,
+        source_file_name=resume.original_file_name,
+        source_content_type=resume.detected_content_type,
+        source_file_sha256=resume.file_sha256,
+        source_file_size=resume.file_size,
+        model_name="test-model",
+        parser_version="resume-cleaner/1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="llm-resume-extractor/1.0.0",
+        extraction_fingerprint="b" * 64,
+        parsed_result=original_profile,
+        warnings=[],
+        created_at=now,
+        updated_at=now,
+    )
+    review = ResumeReview(
+        review_id="review_refresh",
+        resume_id=resume.resume_id,
+        parse_run_id=run.parse_run_id,
+        status="pending",
+        auto_confirm_threshold=Decimal("0.9"),
+        profile_overrides={
+            "fields": {
+                "candidate_name": {"action": "update", "value": "新姓名"},
+                "work_experience_years": {
+                    "action": "update",
+                    "value": "8 年",
+                },
+            },
+            "experiences": {"exp_0": {"action": "update", "value": "高级工程师"}},
+        },
+        confirmed_target_ids=[],
+        revision=2,
+    )
+    repository = MagicMock(spec=ResumeRepository)
+    repository.get_active = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=run)
+    repository.list_run_skills = AsyncMock(return_value=[])
+    service, _, _, session = make_service(repository=repository)
+    session.scalar = AsyncMock(return_value=review)
+
+    refreshed = asyncio.run(service.get(resume.resume_id))
+
+    basic_fields = {item["key"]: item["value"] for item in refreshed.basic_fields}
+    assert refreshed.candidate_name == "新姓名"
+    assert basic_fields["candidate_name"] == "新姓名"
+    assert basic_fields["years"] == "8 年"
+    assert refreshed.experiences == [
+        {
+            "company": "ARTIFEX",
+            "title": "工程师",
+            "name": "高级工程师",
+            "review_id": "exp_0",
+            # 这条经历带着一条校对 patch，只有人能写出来，所以是 confirmed。
+            "review_status": "confirmed",
+            "origin": "extracted",
+            "review_value": "高级工程师",
+            # 抽取层不产出履历级置信度；这里必须是 null 而不是编出来的 1.0。
+            "confidence": None,
+            "block_id": "b_exp",
+        }
+    ]
+    assert refreshed.candidate_profile["review_fields"]["candidate_name"] == {
+        "action": "update",
+        "value": "新姓名",
+    }
+    assert refreshed.candidate_profile["work_experiences"][0]["name"] == ("高级工程师")
+    assert run.parsed_result == original_profile
+
+
+def test_review_skill_update_preserves_machine_extraction_and_shared_catalog() -> None:
+    now = datetime.now(UTC)
+    resume = Resume(
+        resume_id="resume_review",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_review/source.txt",
+    )
+    run = ResumeParseRun(
+        parse_run_id="rprun_review",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status="succeeded",
+        stage="completed",
+        progress=Decimal("1"),
+        completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+        stage_updated_at=now,
+        state_version=1,
+        attempt_count=1,
+        skill_review_mode="auto",
+        normalize_skills=True,
+        hallucination_guard=True,
+        trigger="upload",
+        model_name="test-model",
+        parser_version="1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="1.0.0",
+        extraction_fingerprint="b" * 64,
+        parsed_result={"schema_version": "1.0.0"},
+        warnings=[],
+    )
+    review = ResumeReview(
+        review_id="review_001",
+        resume_id=resume.resume_id,
+        parse_run_id=run.parse_run_id,
+        status="pending",
+        auto_confirm_threshold=Decimal("0.9"),
+        profile_overrides={},
+        confirmed_target_ids=[],
+        revision=0,
+    )
+    skill = ResumeRunSkill(
+        resume_run_skill_id="rrskill_001",
+        parse_run_id=run.parse_run_id,
+        source_skill_index=0,
+        resume_skill_id="rskill_python",
+        extracted_name="Python",
+        normalized_name="python",
+        extracted_category="programming_language",
+        confidence=Decimal("0.6"),
+        evidence_segment_ids=["seg_0123456789abcdef"],
+        resolution_status="resolved",
+        resolution_method="exact_name",
+        review_status="unreviewed",
+    )
+    repository = MagicMock(spec=ResumeRepository)
+    repository.get_for_update = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=run)
+    repository.list_run_skills = AsyncMock(return_value=[skill])
+    repository.flush = AsyncMock()
+    service, _, _, session = make_service(repository=repository)
+    session.scalar = AsyncMock(side_effect=[review, skill])
+
+    result = asyncio.run(
+        service.patch_review(
+            resume_id=resume.resume_id,
+            target_type="skill",
+            target_id=skill.resume_run_skill_id,
+            action="update",
+            value="Python 3",
+            actor_id="actor_reviewer",
+            expected_revision=0,
+        )
+    )
+
+    assert skill.extracted_name == "Python"
+    assert skill.resume_skill_id == "rskill_python"
+    assert skill.name_override == "Python 3"
+    assert skill.review_status == ResumeRunSkillReviewStatus.CONFIRMED.value
+    assert result.pending_count == 0
+    assert result.review_revision == 1
+
+
 def test_parse_endpoint_maps_file_size_error_to_contract_envelope() -> None:
     service = MagicMock(spec=ResumeService)
     service.max_file_size_bytes = 10
@@ -1424,6 +2030,107 @@ def test_parse_endpoint_maps_file_size_error_to_contract_envelope() -> None:
     assert isinstance(response, JSONResponse)
     assert response.status_code == 413
     assert json.loads(response.body)["error"]["code"] == "FILE_TOO_LARGE"
+
+
+def test_add_review_skill_endpoint_maps_blank_name_to_bad_request() -> None:
+    handler = add_resume_review_skill
+    service = MagicMock(spec=ResumeService)
+    service.add_review_skill = AsyncMock(
+        side_effect=ResumeInvalidStateError(
+            "INVALID_REVIEW_VALUE", "新增技能时必须提供有效名称"
+        )
+    )
+    request = SimpleNamespace(
+        state=SimpleNamespace(principal=SimpleNamespace(actor_id="actor_reviewer"))
+    )
+
+    response = asyncio.run(
+        handler(
+            resume_id="resume_manual",
+            payload=ResumeSkillCreateRequest(name="   "),
+            request=request,
+            service=service,
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 400
+    assert json.loads(response.body)["error"]["code"] == "INVALID_REVIEW_VALUE"
+
+
+def test_parse_endpoint_accepts_files_with_one_shared_json_settings_payload() -> None:
+    service = MagicMock(spec=ResumeService)
+    service.max_file_size_bytes = 1024
+    service.create = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                resume_id="resume_001",
+                parse_run_id="rprun_001",
+                file_name="alice.txt",
+            ),
+            InvalidResumeFileError("文件内容无法识别"),
+        ]
+    )
+    uploads = [
+        UploadFile(filename="alice.txt", file=BytesIO(b"Alice Python")),
+        UploadFile(filename="broken.txt", file=BytesIO(b"broken")),
+    ]
+    settings = json.dumps(
+        {
+            "target_job_id": "job_backend",
+            "normalize_skills": False,
+            "hallucination_guard": False,
+            "auto_confirm_threshold": 0.81,
+        }
+    )
+
+    response = asyncio.run(
+        parse_resume(
+            service=service,
+            files=uploads,
+            settings=settings,
+        )
+    )
+
+    assert response["data"]["accepted"] == 1
+    assert response["data"]["items"] == [
+        {
+            "id": "resume_001",
+            "resume_id": "resume_001",
+            "parse_run_id": "rprun_001",
+            "file_name": "alice.txt",
+            "status": "waiting",
+            "progress": 0.0,
+            "stage": "queued",
+            "stage_label": "等待解析",
+            "queue_position": None,
+        }
+    ]
+    assert response["data"]["rejected"] == [
+        {"file_name": "broken.txt", "reason": "文件内容无法识别"}
+    ]
+    assert service.create.await_args_list == [
+        call(
+            file_name="alice.txt",
+            declared_content_type=None,
+            content=b"Alice Python",
+            target_job_id="job_backend",
+            normalize_skills=False,
+            hallucination_guard=False,
+            auto_confirm_threshold=0.81,
+            isolated=True,
+        ),
+        call(
+            file_name="broken.txt",
+            declared_content_type=None,
+            content=b"broken",
+            target_job_id="job_backend",
+            normalize_skills=False,
+            hallucination_guard=False,
+            auto_confirm_threshold=0.81,
+            isolated=True,
+        ),
+    ]
 
 
 def test_get_endpoint_returns_nullable_pending_profile() -> None:
@@ -1494,6 +2201,8 @@ def test_resume_service_lists_summaries_with_filters() -> None:
         page_size=10,
         keyword="candidate",
         status=ResumeParseStatus.SUCCEEDED,
+        # 默认只列未归档：归档是软删除，档案视图要显式要另一侧。
+        archived=False,
     )
 
 
@@ -1551,6 +2260,7 @@ def test_list_endpoint_returns_paginated_resume_summaries() -> None:
         page_size=20,
         keyword="candidate",
         status=ResumeParseStatus.SUCCEEDED,
+        archived=False,
     )
 
 
@@ -1701,7 +2411,7 @@ def test_resume_archive_completes_cancelled_parse_run(parse_status: str) -> None
     repository.flush.assert_awaited_once_with()
 
 
-def test_resume_delete_locks_active_record_before_removing_file() -> None:
+def test_resume_delete_locks_active_record_and_removes_all_version_sources() -> None:
     service, repository, storage, session = make_service()
     resume = Resume(
         resume_id="resume_001",
@@ -1712,17 +2422,49 @@ def test_resume_delete_locks_active_record_before_removing_file() -> None:
         object_key="resumes/resume_001/source.txt",
     )
     repository.get_for_update = AsyncMock(return_value=resume)
-    repository.hard_delete = AsyncMock()
+    async def hard_delete(_resume: Resume) -> None:
+        assert session.add.call_count == 1
+
+    repository.hard_delete = AsyncMock(side_effect=hard_delete)
+    session.scalar = AsyncMock(return_value=None)
+    session.scalars = AsyncMock(
+        return_value=[
+            resume.object_key,
+            "resumes/resume_001/versions/2/source.pdf",
+            "resumes/resume_001/versions/3/source.txt",
+            "resumes/resume_001/versions/3/source.txt",
+        ]
+    )
 
     asyncio.run(service.delete(resume.resume_id))
 
     repository.get_for_update.assert_awaited_once_with(resume.resume_id)
     repository.hard_delete.assert_awaited_once_with(resume)
+    session.scalars.assert_awaited_once()
     storage.delete.assert_not_awaited()
+    deletion_event = session.add.call_args.args[0]
+    assert isinstance(deletion_event, OutboxEvent)
+    assert deletion_event.event_type == (
+        OutboxEventType.RESUME_FILE_DELETION_REQUESTED.value
+    )
+    assert deletion_event.aggregate_id == resume.resume_id
+    assert deletion_event.payload == {
+        "schema_version": 1,
+        "resume_id": resume.resume_id,
+        "object_keys": [
+            resume.object_key,
+            "resumes/resume_001/versions/2/source.pdf",
+            "resumes/resume_001/versions/3/source.txt",
+        ],
+    }
 
     asyncio.run(run_post_commit_callbacks(session))
 
-    storage.delete.assert_awaited_once_with(resume.object_key)
+    assert storage.delete.await_args_list == [
+        call(resume.object_key),
+        call("resumes/resume_001/versions/2/source.pdf"),
+        call("resumes/resume_001/versions/3/source.txt"),
+    ]
 
 
 def test_resume_service_unarchive_is_idempotent_for_active_resume() -> None:
@@ -1831,6 +2573,8 @@ def test_openapi_declares_async_resume_contract() -> None:
         "page_size",
         "keyword",
         "status",
+        # 归档是软删除，档案视图靠它切到另一侧。
+        "archived",
     }
     assert "202" in parse["responses"]
     assert "200" not in parse["responses"]
@@ -1844,7 +2588,15 @@ def test_openapi_declares_async_resume_contract() -> None:
     multipart_schema = schema["components"]["schemas"][
         multipart["$ref"].rsplit("/", 1)[-1]
     ]
-    assert set(multipart_schema["properties"]) == {"file"}
+    assert set(multipart_schema["properties"]) == {
+        "file",
+        "files",
+        "settings",
+        "target_job_id",
+        "normalize_skills",
+        "hallucination_guard",
+        "auto_confirm_threshold",
+    }
 
 
 def test_resume_models_are_registered_on_shared_metadata() -> None:
@@ -1858,3 +2610,57 @@ def test_resume_models_are_registered_on_shared_metadata() -> None:
         "resume_run_skills",
         "resume_job_skill_mappings",
     } <= set(Base.metadata.tables)
+
+
+# —— 归档：解析记录的只读档案 ——
+
+
+def test_listing_the_archive_asks_the_repository_for_the_other_side() -> None:
+    """归档是软删除，两侧互斥；archived=True 才看得到归档后的记录。
+
+    此前 deleted_at IS NULL 写死在查询里，归档之后简历在任何列表都查不到，
+    只能凭已知 ID 直接访问——档案视图因此根本无法列出内容。
+    """
+
+    archived_at = datetime(2026, 8, 20, tzinfo=UTC)
+    repository = MagicMock()
+    repository.list = AsyncMock(
+        return_value=(
+            [
+                ResumeSummaryRow(
+                    resume_id="resume_archived",
+                    file_name="old.pdf",
+                    parse_status="succeeded",
+                    created_at=datetime(2026, 8, 1, tzinfo=UTC),
+                    updated_at=archived_at,
+                    archived_at=archived_at,
+                )
+            ],
+            1,
+        )
+    )
+    repository.get_latest_run = AsyncMock(return_value=None)
+    service, _, _, _ = make_service(repository=repository)
+
+    result = asyncio.run(service.list(page=1, page_size=20, archived=True))
+
+    repository.list.assert_awaited_once_with(
+        page=1, page_size=20, keyword=None, status=None, archived=True
+    )
+    # 归档时间要一路带到摘要上，档案视图才能显示「什么时候归的档」。
+    assert result.items[0].archived_at == archived_at
+
+
+def test_an_archived_resume_can_still_be_read_but_not_reached_as_active() -> None:
+    """详情与历史版本走 get_readable（含已归档）；写路径仍走 get_active。"""
+
+    from artifex.ingestion.resume_service import ResumeService
+
+    source = inspect.getsource(ResumeService.get)
+    versions_source = inspect.getsource(ResumeService.versions)
+    confirm_source = inspect.getsource(ResumeService.confirm)
+
+    assert "get_readable" in source
+    assert "get_readable" in versions_source
+    # 确认入库是写操作：归档后必须打不开，否则档案就不是只读的。
+    assert "get_readable" not in confirm_source

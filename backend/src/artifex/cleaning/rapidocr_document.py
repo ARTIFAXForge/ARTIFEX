@@ -14,6 +14,12 @@ from PIL import Image, ImageSequence
 import pypdfium2 as pdfium
 
 from artifex.cleaning.conversion import DocumentConversion
+from artifex.cleaning.layout import (
+    DocumentLayout,
+    LayoutPage,
+    MAX_LAYOUT_PAGES,
+    normalized_line,
+)
 from artifex.cleaning.markitdown_document import MarkItDownDocumentConverter
 from artifex.cleaning.ocr_text import compact_ocr_markdown
 
@@ -186,20 +192,49 @@ class _RapidOcrPipeline:
                     filename=filename,
                 )
                 if _has_usable_digital_text(digital_markdown):
+                    # markitdown produced the text, but the geometry still has to
+                    # come from the PDF's own text layer.
                     return DocumentConversion(
                         markdown=digital_markdown,
                         warning="markitdown_conversion",
+                        layout=_build_layout(
+                            "digital_pdf",
+                            self._digital_pdf_layout_pages(content),
+                        ),
                     )
-            markdown, _ = self._convert_pdf(content)
+            markdown, _, layout_pages = self._convert_pdf(content)
         else:
-            markdown = self._convert_image(content)
+            markdown, layout_pages = self._convert_image(content)
 
         if not markdown:
             raise RapidOcrConversionError("RapidOCR returned an empty document")
         return DocumentConversion(
             markdown=markdown,
             warning="rapidocr_conversion",
+            layout=_build_layout("ocr", layout_pages),
         )
+
+    def _digital_pdf_layout_pages(self, content: bytes) -> list[LayoutPage]:
+        document = pdfium.PdfDocument(content)
+        try:
+            pages: list[LayoutPage] = []
+            for page_number in range(len(document)):
+                page = document[page_number]
+                try:
+                    width, height = page.get_size()
+                    layout_page = _digital_pdf_layout_page(
+                        page=page,
+                        page_no=page_number + 1,
+                        page_width=width,
+                        page_height=height,
+                    )
+                finally:
+                    page.close()
+                if layout_page is not None:
+                    pages.append(layout_page)
+            return pages
+        finally:
+            document.close()
 
     @staticmethod
     def _extract_digital_pdf(*, content: bytes, filename: str | None) -> str:
@@ -212,19 +247,22 @@ class _RapidOcrPipeline:
         except Exception:
             return ""
 
-    def _convert_pdf(self, content: bytes) -> tuple[str, bool]:
+    def _convert_pdf(
+        self, content: bytes
+    ) -> tuple[str, bool, list[LayoutPage]]:
         document = pdfium.PdfDocument(content)
         used_ocr = False
         try:
             page_count = len(document)
             self._validate_page_count(page_count)
             pages: list[str] = []
+            layout_pages: list[LayoutPage] = []
             for page_number in range(page_count):
                 page = document[page_number]
                 try:
+                    width, height = page.get_size()
                     page_text = self._extract_pdf_page_text(page)
                     if not _has_usable_digital_text(page_text):
-                        width, height = page.get_size()
                         self._validate_pixel_count(
                             width * self._pdf_render_scale,
                             height * self._pdf_render_scale,
@@ -232,15 +270,39 @@ class _RapidOcrPipeline:
                         )
                         bitmap = page.render(scale=self._pdf_render_scale)
                         try:
-                            page_text = self._ocr_image(bitmap.to_pil())
+                            image = bitmap.to_pil()
+                            page_text, rows = self._ocr_image_with_rows(image)
                             used_ocr = True
+                            # OCR boxes are in rendered-pixel space, so they
+                            # normalise against the bitmap, not the PDF page box.
+                            layout_page = _layout_page_from_boxes(
+                                page_no=page_number + 1,
+                                boxes=rows,
+                                box_space_width=float(image.width),
+                                box_space_height=float(image.height),
+                                page_width=width,
+                                page_height=height,
+                            )
                         finally:
                             bitmap.close()
+                    else:
+                        layout_page = _digital_pdf_layout_page(
+                            page=page,
+                            page_no=page_number + 1,
+                            page_width=width,
+                            page_height=height,
+                        )
                 finally:
                     page.close()
+                if layout_page is not None:
+                    layout_pages.append(layout_page)
                 if page_text:
                     pages.append(page_text)
-            return compact_ocr_markdown("\n\n".join(pages)), used_ocr
+            return (
+                compact_ocr_markdown("\n\n".join(pages)),
+                used_ocr,
+                layout_pages,
+            )
         finally:
             document.close()
 
@@ -268,11 +330,12 @@ class _RapidOcrPipeline:
         finally:
             text_page.close()
 
-    def _convert_image(self, content: bytes) -> str:
+    def _convert_image(self, content: bytes) -> tuple[str, list[LayoutPage]]:
         with Image.open(BytesIO(content)) as image:
             frame_count = getattr(image, "n_frames", 1)
             self._validate_page_count(frame_count)
             pages: list[str] = []
+            layout_pages: list[LayoutPage] = []
             for frame_number, frame in enumerate(
                 ImageSequence.Iterator(image), start=1
             ):
@@ -282,14 +345,31 @@ class _RapidOcrPipeline:
                     source=f"image frame {frame_number}",
                 )
                 with frame.convert("RGB") as rgb_image:
-                    page_text = self._ocr_image(rgb_image)
+                    page_text, rows = self._ocr_image_with_rows(rgb_image)
+                    # A bare image *is* its own page box, so pixels are the
+                    # source units here.
+                    layout_page = _layout_page_from_boxes(
+                        page_no=frame_number,
+                        boxes=rows,
+                        box_space_width=float(rgb_image.width),
+                        box_space_height=float(rgb_image.height),
+                        page_width=float(rgb_image.width),
+                        page_height=float(rgb_image.height),
+                    )
+                if layout_page is not None:
+                    layout_pages.append(layout_page)
                 if page_text:
                     pages.append(page_text)
-        return compact_ocr_markdown("\n\n".join(pages))
+        return compact_ocr_markdown("\n\n".join(pages)), layout_pages
 
     def _ocr_image(self, image: Image.Image) -> str:
+        return self._ocr_image_with_rows(image)[0]
+
+    def _ocr_image_with_rows(
+        self, image: Image.Image
+    ) -> tuple[str, list[_TextBox]]:
         result = self._get_ocr_engine()(image)
-        return _ocr_result_to_markdown(result)
+        return _ocr_result_to_rows(result)
 
     def _get_ocr_engine(self) -> _OcrEngine:
         if self._ocr_engine is None:
@@ -428,20 +508,29 @@ def _has_usable_digital_text(value: str) -> bool:
     )
 
 
-def _ocr_result_to_markdown(result: _OcrResult) -> str:
+def _ocr_result_to_rows(result: _OcrResult) -> tuple[str, list[_TextBox]]:
+    """Return reading-ordered markdown plus the box each output line occupies.
+
+    The row grouping already had to happen to recover reading order; keeping the
+    merged box for every row is what lets the review workbench point at the spot
+    on the page instead of only quoting the text back.  When the engine gives us
+    no usable boxes we still return the text, with an empty box list, so OCR
+    keeps working and the caller simply has no geometry to offer.
+    """
+
     texts = tuple(text.strip() for text in (result.txts or ()) if text.strip())
     if not texts:
-        return ""
+        return "", []
 
     boxes = getattr(result, "boxes", None)
     if boxes is None or len(boxes) != len(texts):
-        return "\n\n".join(texts)
+        return "\n\n".join(texts), []
 
     text_boxes: list[_TextBox] = []
     for text, box in zip(texts, boxes, strict=True):
         points = tuple(box)
         if not points:
-            return "\n\n".join(texts)
+            return "\n\n".join(texts), []
         x_values = tuple(float(point[0]) for point in points)
         y_values = tuple(float(point[1]) for point in points)
         text_boxes.append(
@@ -465,8 +554,111 @@ def _ocr_result_to_markdown(result: _OcrResult) -> str:
             column_layout.after,
         )
 
-    lines = [line for group in ordered_groups for line in _boxes_to_lines(group)]
-    return "\n\n".join(lines)
+    rows = [row for group in ordered_groups for row in _boxes_to_rows(group)]
+    return "\n\n".join(row.text for row in rows), rows
+
+
+def _ocr_result_to_markdown(result: _OcrResult) -> str:
+    return _ocr_result_to_rows(result)[0]
+
+
+def _build_layout(
+    source: str, pages: list[LayoutPage]
+) -> DocumentLayout | None:
+    """Wrap recovered pages, or return ``None`` when nothing was recovered."""
+
+    usable = [page for page in pages if page.lines][:MAX_LAYOUT_PAGES]
+    if not usable:
+        return None
+    return DocumentLayout(source=source, pages=usable)  # type: ignore[arg-type]
+
+
+def _layout_page_from_boxes(
+    *,
+    page_no: int,
+    boxes: list[_TextBox],
+    box_space_width: float,
+    box_space_height: float,
+    page_width: float,
+    page_height: float,
+) -> LayoutPage | None:
+    """Normalise boxes expressed in ``box_space`` onto a page of its own size."""
+
+    if not boxes or box_space_width <= 0 or box_space_height <= 0:
+        return None
+    lines = []
+    for box in boxes:
+        line = normalized_line(
+            text=box.text,
+            left=box.left,
+            top=box.top,
+            right=box.right,
+            bottom=box.bottom,
+            page_width=box_space_width,
+            page_height=box_space_height,
+        )
+        if line is not None:
+            lines.append(line)
+    if not lines:
+        return None
+    return LayoutPage(
+        page_no=page_no,
+        width=page_width,
+        height=page_height,
+        lines=lines,
+    )
+
+
+def _digital_pdf_layout_page(
+    *,
+    page: object,
+    page_no: int,
+    page_width: float,
+    page_height: float,
+) -> LayoutPage | None:
+    """Recover line boxes from a PDF's own text layer.
+
+    PDFium reports rects as ``(left, bottom, right, top)`` in user space, whose
+    origin sits at the bottom-left, so the vertical axis is flipped on the way
+    into the top-left space the viewer uses.
+    """
+
+    text_page = page.get_textpage()  # type: ignore[attr-defined]
+    try:
+        rect_count = text_page.count_rects()
+        boxes: list[_TextBox] = []
+        for index in range(rect_count):
+            try:
+                left, bottom, right, top = text_page.get_rect(index)
+                text = text_page.get_text_bounded(left, bottom, right, top)
+            except Exception:
+                # A single unreadable rect must not cost us the whole page.
+                continue
+            if not text.strip():
+                continue
+            boxes.append(
+                _TextBox(
+                    text=text.strip(),
+                    left=float(left),
+                    top=float(page_height - top),
+                    right=float(right),
+                    bottom=float(page_height - bottom),
+                )
+            )
+    finally:
+        text_page.close()
+
+    # PDF rects are already one-per-line often enough, but merging by row keeps
+    # the geometry consistent with the OCR path.
+    merged = _boxes_to_rows(tuple(boxes)) if boxes else []
+    return _layout_page_from_boxes(
+        page_no=page_no,
+        boxes=merged,
+        box_space_width=page_width,
+        box_space_height=page_height,
+        page_width=page_width,
+        page_height=page_height,
+    )
 
 
 def _detect_two_column_layout(
@@ -541,11 +733,26 @@ def _detect_two_column_layout(
     return None
 
 
+def _boxes_to_rows(text_boxes: tuple[_TextBox, ...]) -> list[_TextBox]:
+    """Merge each detected row into a single box carrying the joined text."""
+
+    merged: list[_TextBox] = []
+    for row in _group_rows(text_boxes):
+        ordered = sorted(row, key=lambda item: item.left)
+        merged.append(
+            _TextBox(
+                text=" ".join(item.text for item in ordered),
+                left=min(item.left for item in ordered),
+                top=min(item.top for item in ordered),
+                right=max(item.right for item in ordered),
+                bottom=max(item.bottom for item in ordered),
+            )
+        )
+    return merged
+
+
 def _boxes_to_lines(text_boxes: tuple[_TextBox, ...]) -> list[str]:
-    return [
-        " ".join(item.text for item in sorted(row, key=lambda item: item.left))
-        for row in _group_rows(text_boxes)
-    ]
+    return [row.text for row in _boxes_to_rows(text_boxes)]
 
 
 def _group_rows(

@@ -689,6 +689,7 @@ def test_canonical_skill_link_works_without_legacy_manual_mapping() -> None:
     resume_repo = MagicMock(spec=ResumeRepository)
     resume_repo.list_run_skills = AsyncMock(return_value=[run_skill])
     resume_repo.list_mappings = AsyncMock(return_value=[])
+    resume_repo.get_review = AsyncMock(return_value=None)
     resume_repo.get_candidate_evidence_run = AsyncMock(return_value=None)
     job_repo = MagicMock(spec=JobRepository)
     service = MatchingService(

@@ -8,10 +8,11 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from artifex.cleaning.document import DocumentDecodingError, DocumentMarkdownConverter
+from artifex.cleaning.layout import DocumentLayout, LayoutSource
 
 
-RESUME_PARSER_VERSION = "resume-cleaner/1.2.0"
-RESUME_CLEANING_SCHEMA_VERSION = "1.1.0"
+RESUME_PARSER_VERSION = "resume-cleaner/1.3.0"
+RESUME_CLEANING_SCHEMA_VERSION = "1.2.0"
 _BINARY_MEDIA_TYPES = {
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -71,6 +72,18 @@ class EmptyResumeError(ValueError):
     """Raised when conversion produces no usable resume text."""
 
 
+class SegmentBox(BaseModel):
+    """Where one segment sits on its page, in normalised top-left coordinates."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page_no: Annotated[int, Field(ge=1)]
+    left: Annotated[float, Field(ge=0.0, le=1.0)]
+    top: Annotated[float, Field(ge=0.0, le=1.0)]
+    width: Annotated[float, Field(gt=0.0, le=1.0)]
+    height: Annotated[float, Field(gt=0.0, le=1.0)]
+
+
 class ResumeSegment(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -79,16 +92,34 @@ class ResumeSegment(BaseModel):
     text: Annotated[str, StringConstraints(min_length=1)]
     section: ResumeSection = "other"
     position: Annotated[int, Field(ge=0)]
+    #: Only present when the converter recovered geometry *and* this segment's
+    #: text could be traced back to it. Absent means "we do not know where this
+    #: came from" — never a guess.
+    box: SegmentBox | None = None
+
+
+class ResumeCleaningPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page_no: Annotated[int, Field(ge=1)]
+    width: Annotated[float, Field(gt=0)]
+    height: Annotated[float, Field(gt=0)]
 
 
 class ResumeCleaningResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["1.1.0"] = RESUME_CLEANING_SCHEMA_VERSION
-    parser_version: Literal["resume-cleaner/1.2.0"] = RESUME_PARSER_VERSION
+    schema_version: Literal["1.2.0"] = RESUME_CLEANING_SCHEMA_VERSION
+    parser_version: Literal["resume-cleaner/1.3.0"] = RESUME_PARSER_VERSION
     content_hash: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
     segments: Annotated[list[ResumeSegment], Field(min_length=1)]
     warnings: list[str]
+    #: Page boxes for the pages the segments refer to, so a viewer can size its
+    #: overlay without re-opening the source document.
+    pages: list[ResumeCleaningPage] = []
+    #: ``digital_pdf`` boxes are exact; ``ocr`` boxes are a model's guess. Null
+    #: when no geometry was recovered at all.
+    layout_source: LayoutSource | None = None
 
 
 class ResumeCleaningService:
@@ -108,6 +139,8 @@ class ResumeCleaningService:
             except UnicodeDecodeError as error:
                 raise DocumentDecodingError("文本简历必须使用 UTF-8 编码") from error
             warnings: list[str] = []
+            # Plain text has no page box to point at.
+            layout: DocumentLayout | None = None
         elif media_type in _BINARY_MEDIA_TYPES:
             conversion = await self._converter.convert(
                 content=content,
@@ -116,6 +149,7 @@ class ResumeCleaningService:
             )
             text = conversion.markdown
             warnings = [conversion.warning]
+            layout = conversion.layout
         else:
             raise ValueError(f"不支持的简历类型: {media_type}")
 
@@ -126,10 +160,22 @@ class ResumeCleaningService:
         if not normalized:
             raise EmptyResumeError("简历没有可解析的文本内容")
         segments = _build_segments(normalized)
+        segments = _attach_boxes(segments, layout)
         return ResumeCleaningResult(
             content_hash=sha256(normalized.encode("utf-8")).hexdigest(),
             segments=segments,
             warnings=warnings,
+            pages=(
+                [
+                    ResumeCleaningPage(
+                        page_no=page.page_no, width=page.width, height=page.height
+                    )
+                    for page in layout.pages
+                ]
+                if layout is not None
+                else []
+            ),
+            layout_source=layout.source if layout is not None else None,
         )
 
 
@@ -195,6 +241,85 @@ def _build_segments(value: str) -> list[ResumeSegment]:
     return segments
 
 
+def _match_key(value: str) -> str:
+    """Collapse a string to what survives both conversion and normalisation.
+
+    The converter emits lines; the cleaner then joins, re-wraps and strips them
+    into paragraphs. Whitespace is therefore not comparable between the two, and
+    CJK text may lose the spaces OCR inserted between runs. Dropping whitespace
+    and case entirely leaves a key that still matches on real content.
+    """
+
+    return re.sub(r"\s+", "", value).casefold()
+
+
+def _attach_boxes(
+    segments: list[ResumeSegment], layout: DocumentLayout | None
+) -> list[ResumeSegment]:
+    """Tie each segment to the page region its text was recognised in.
+
+    A segment is matched to the layout lines whose text it contains. The union
+    of those lines' boxes becomes the segment box, restricted to the single page
+    that contributed the most lines — a highlight has to live on one page, and
+    spanning a page break is rare enough that picking the dominant page beats
+    inventing a box that covers neither.
+
+    Segments that match nothing keep ``box=None``. That is the honest outcome for
+    headings the converter merged, text the cleaner rewrote, or documents with no
+    geometry at all.
+    """
+
+    if layout is None:
+        return segments
+
+    keyed_lines: list[tuple[str, int, object]] = []
+    for page in layout.pages:
+        for line in page.lines:
+            key = _match_key(line.text)
+            if key:
+                keyed_lines.append((key, page.page_no, line))
+    if not keyed_lines:
+        return segments
+
+    attached: list[ResumeSegment] = []
+    for segment in segments:
+        segment_key = _match_key(segment.text)
+        if not segment_key:
+            attached.append(segment)
+            continue
+        by_page: dict[int, list[object]] = {}
+        for key, page_no, line in keyed_lines:
+            if key in segment_key:
+                by_page.setdefault(page_no, []).append(line)
+        if not by_page:
+            attached.append(segment)
+            continue
+        page_no, lines = max(by_page.items(), key=lambda item: len(item[1]))
+        left = min(line.left for line in lines)  # type: ignore[attr-defined]
+        top = min(line.top for line in lines)  # type: ignore[attr-defined]
+        right = max(line.right for line in lines)  # type: ignore[attr-defined]
+        bottom = max(line.bottom for line in lines)  # type: ignore[attr-defined]
+        width = min(1.0, right) - left
+        height = min(1.0, bottom) - top
+        if width <= 0 or height <= 0:
+            attached.append(segment)
+            continue
+        attached.append(
+            segment.model_copy(
+                update={
+                    "box": SegmentBox(
+                        page_no=page_no,
+                        left=left,
+                        top=top,
+                        width=width,
+                        height=height,
+                    )
+                }
+            )
+        )
+    return attached
+
+
 def _detect_section(paragraph: str) -> ResumeSection | None:
     first_line = paragraph.splitlines()[0]
     heading = unicodedata.normalize("NFKC", first_line).strip().casefold()
@@ -208,8 +333,10 @@ __all__ = [
     "EmptyResumeError",
     "RESUME_CLEANING_SCHEMA_VERSION",
     "RESUME_PARSER_VERSION",
+    "ResumeCleaningPage",
     "ResumeCleaningResult",
     "ResumeCleaningService",
     "ResumeSection",
     "ResumeSegment",
+    "SegmentBox",
 ]

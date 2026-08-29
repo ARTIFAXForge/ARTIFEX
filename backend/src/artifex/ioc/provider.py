@@ -197,7 +197,9 @@ from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.post_commit import (
     discard_post_commit_callbacks,
+    discard_rollback_callbacks,
     run_post_commit_callbacks,
+    run_rollback_callbacks,
 )
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
@@ -781,13 +783,26 @@ class AppProvider(Provider):
         try:
             exception = yield session
             if exception is None:
-                await session.commit()
+                try:
+                    await session.commit()
+                except BaseException:
+                    discard_post_commit_callbacks(session)
+                    try:
+                        await session.rollback()
+                    finally:
+                        await run_rollback_callbacks(session)
+                    raise
+                discard_rollback_callbacks(session)
                 await run_post_commit_callbacks(session)
             else:
                 discard_post_commit_callbacks(session)
-                await session.rollback()
+                try:
+                    await session.rollback()
+                finally:
+                    await run_rollback_callbacks(session)
         finally:
             discard_post_commit_callbacks(session)
+            discard_rollback_callbacks(session)
             await session.close()
 
     @provide(scope=Scope.REQUEST)
@@ -1337,6 +1352,7 @@ class AppProvider(Provider):
         file_storage: ResumeFileStorage,
         extractor: ResumeExtractor,
         settings: Settings,
+        outbox_repository: OutboxRepository,
     ) -> ResumeService:
         return ResumeService(
             repository,
@@ -1344,6 +1360,7 @@ class AppProvider(Provider):
             file_storage,
             extractor,
             settings.resume_max_file_size_bytes,
+            outbox_repository=outbox_repository,
         )
 
     @provide(scope=Scope.REQUEST)

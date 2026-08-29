@@ -50,6 +50,10 @@ const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((m
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
 const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
+const ResumeParsePage = lazy(() => import('../features/resume-parse/ResumeParsePage').then((module) => ({ default: module.ResumeParsePage })))
+const TalentLibraryPage = lazy(() => import('../features/resume-parse/TalentLibraryPage').then((module) => ({ default: module.TalentLibraryPage })))
+const TalentProfilePage = lazy(() => import('../features/resume-parse/TalentProfilePage').then((module) => ({ default: module.TalentProfilePage })))
+const MatchReportPage = lazy(() => import('../features/resume-parse/MatchReportPage').then((module) => ({ default: module.MatchReportPage })))
 const WorkspaceAdminPage = lazy(() => import('../features/workspace-admin/WorkspaceAdminPage').then((module) => ({ default: module.WorkspaceAdminPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
 const TaskWorkbenchPage = lazy(() => import('../features/task-workbench/TaskWorkbenchPage').then((module) => ({ default: module.TaskWorkbenchPage })))
@@ -355,24 +359,73 @@ function WorkbenchApp({
             }
           />
         )
+      case 'parse':
+        return (
+          <ResumeParsePage
+            view={route.parseView ?? 'import'}
+            reviewResumeId={route.reviewResumeId}
+            canManage={can('data.manage')}
+            onViewChange={(parseView) =>
+              commitRoute({ section: 'parse', parseView })
+            }
+            onOpenReview={(reviewResumeId) =>
+              commitRoute({ section: 'parse', parseView: 'review', reviewResumeId })
+            }
+            onOpenTalent={(talentId) =>
+              commitRoute({ section: 'talent', talentId })
+            }
+            onUploadPendingChange={handleResumeUploadPendingChange}
+          />
+        )
+      case 'talent':
+        if (route.matchReportId) {
+          return (
+            <MatchReportPage
+              key={route.matchReportId}
+              reportId={route.matchReportId}
+              onOpenTalent={(talentId) =>
+                commitRoute({ section: 'talent', talentId })
+              }
+            />
+          )
+        }
+        return route.talentId ? (
+          <TalentProfilePage
+            key={route.talentId}
+            talentId={route.talentId}
+            canAnalyze={can('analysis.run')}
+            onBack={() => commitRoute({ section: 'talent' })}
+            onOpenReport={(matchReportId) =>
+              commitRoute({ section: 'talent', matchReportId })
+            }
+          />
+        ) : (
+          <TalentLibraryPage
+            onOpenProfile={(talentId) =>
+              commitRoute({ section: 'talent', talentId })
+            }
+            onOpenReport={(matchReportId) =>
+              commitRoute({ section: 'talent', matchReportId })
+            }
+            onOpenParse={() =>
+              commitRoute({ section: 'parse', parseView: 'import' })
+            }
+          />
+        )
       case 'resumes':
         return (
           <CandidateWorkflowPage
             surface="resumes"
             initialResumeId={route.resumeId}
-            isSessionTransitionPending={
-              isLogoutPending || switchingWorkspaceId !== null
-            }
             canManageResumes={can('data.manage')}
             canAnalyze={can('analysis.run')}
-            onResumeSelected={(resumeId) =>
+            onResumeSelected={(resumeId: string) =>
               commitRoute({ section: 'resumes', resumeId })
             }
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
-            onStartMatch={(resumeId) =>
-              commitRoute({ section: 'matching', newAnalysis: true, resumeId })
+            onOpenParse={() =>
+              commitRoute({ section: 'parse', parseView: 'import' })
             }
-            onUploadPendingChange={handleResumeUploadPendingChange}
             onMatchSelected={(matchId) => commitRoute({ section: 'matching', matchId })}
             onMatchClosed={() => commitRoute({ section: 'matching' })}
           />
@@ -406,9 +459,8 @@ function WorkbenchApp({
             onViewChange={(view) => {
               if (route.matchId) commitRoute({ section: 'matching', matchId: route.matchId, developmentView: view })
             }}
-            onResumeSelected={(resumeId) => commitRoute({ section: 'resumes', resumeId })}
+            onResumeSelected={(resumeId: string) => commitRoute({ section: 'resumes', resumeId })}
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
-            onStartMatch={(resumeId) => commitRoute({ section: 'matching', resumeId })}
           />
         )
       case 'jobs':
@@ -633,7 +685,7 @@ function WorkbenchApp({
         <main
           ref={workspaceContentRef}
           id="workspace-content"
-          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'resumes' || activeSection === 'matching' ? ' workspace-content--candidate' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'resumes' || activeSection === 'matching' ? ' workspace-content--candidate' : ''}${activeSection === 'parse' || activeSection === 'talent' ? ' workspace-content--rpx' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
           aria-hidden={isNavigationOpen || undefined}
           inert={isNavigationOpen || undefined}
           aria-busy={isContentTransitioning || undefined}

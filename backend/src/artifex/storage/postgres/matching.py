@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -282,6 +283,91 @@ class MatchingRepository:
         ]
 
         return MatchListResult(items=items, total=total, page=page, page_size=page_size)
+
+    async def latest_matches_by_resume(
+        self,
+        *,
+        workspace_id: str,
+        resume_ids: Sequence[str],
+        status_filter: str | None = None,
+    ) -> dict[str, MatchListItemRow]:
+        """Latest non-archived match per resume, in one query.
+
+        The talent aggregates used to page through every match in the workspace
+        (100 rows × up to 100 pages) just to find each candidate's most recent
+        score. This keys straight off the resume ids already in the snapshot, so
+        the cost is bounded by that snapshot instead of by workspace history.
+        """
+
+        ids = list(dict.fromkeys(resume_ids))
+        if not ids:
+            return {}
+
+        ranked = (
+            select(
+                MatchResult.match_id.label("match_id"),
+                func.row_number()
+                .over(
+                    partition_by=MatchResult.resume_id,
+                    order_by=(
+                        MatchResult.created_at.desc(),
+                        MatchResult.match_id.desc(),
+                    ),
+                )
+                .label("rank"),
+            )
+            .where(
+                MatchResult.workspace_id == workspace_id,
+                MatchResult.archived_at.is_(None),
+                MatchResult.resume_id.in_(ids),
+            )
+        )
+        if status_filter is not None:
+            ranked = ranked.where(MatchResult.status == status_filter)
+        latest = ranked.subquery()
+
+        matched_version = aliased(JobVersion)
+        current_version = aliased(JobVersion)
+        query = (
+            select(
+                MatchResult,
+                func.coalesce(
+                    matched_version.job_name,
+                    current_version.job_name,
+                ).label("job_title"),
+            )
+            .join(latest, latest.c.match_id == MatchResult.match_id)
+            .outerjoin(
+                matched_version,
+                and_(
+                    matched_version.workspace_id == MatchResult.workspace_id,
+                    matched_version.job_id == MatchResult.target_job_id,
+                    matched_version.job_version_id == MatchResult.job_version_id,
+                ),
+            )
+            .outerjoin(
+                Job,
+                and_(
+                    Job.workspace_id == MatchResult.workspace_id,
+                    Job.job_id == MatchResult.target_job_id,
+                ),
+            )
+            .outerjoin(
+                current_version,
+                and_(
+                    current_version.workspace_id == Job.workspace_id,
+                    current_version.job_id == Job.job_id,
+                    current_version.version == Job.current_version,
+                ),
+            )
+            .where(latest.c.rank == 1)
+        )
+        rows = (await self._session.execute(query)).all()
+        return {
+            match.resume_id: MatchListItemRow(match=match, job_title=job_title)
+            for match, job_title in rows
+            if match.resume_id is not None
+        }
 
     async def get_recommendation_by_id(
         self, recommendation_id: str, workspace_id: str | None = None

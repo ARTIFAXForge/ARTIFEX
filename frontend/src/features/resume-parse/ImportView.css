@@ -1,0 +1,482 @@
+/*
+ * UI-W1 批量导入（设计交付 XH-202621）。
+ * 双栏 flex 左 1.6fr / 右 1fr，gap 20px；颜色一律引用 resumeParseShared.css
+ * 的 --rpx-* token；扁平风格，无阴影。
+ */
+
+.rpx-import {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.rpx-import-left {
+  flex: 1.6;
+  min-width: 0;
+}
+
+.rpx-import-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ———— 左栏 · 拖拽区 ———— */
+
+.rpx-import-dropzone {
+  border: 1.5px dashed var(--rpx-muted);
+  border-radius: 10px;
+  background: var(--rpx-panel);
+  padding: 44px 20px;
+  text-align: center;
+}
+
+.rpx-import-dropzone.is-dragover {
+  border-color: var(--rpx-line-strong);
+}
+
+.rpx-import-dropzone__icon {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 14px;
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 8px;
+  background: var(--rpx-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-import-dropzone__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-import-dropzone__hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--rpx-faint);
+}
+
+.rpx-import-dropzone__input {
+  display: none;
+}
+
+/* ———— 左栏 · 已选文件列表 ———— */
+
+.rpx-import-files {
+  margin-top: 16px;
+}
+
+.rpx-import-files__head {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--rpx-sep-2);
+}
+
+.rpx-import-files__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-import-files__total {
+  margin-left: 8px;
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-import-files__clear {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--rpx-faint);
+}
+
+.rpx-import-files__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rpx-import-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+}
+
+.rpx-import-file + .rpx-import-file {
+  border-top: 1px solid var(--rpx-sep-3);
+}
+
+.rpx-import-file__badge {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--rpx-ink-3);
+  background: var(--rpx-sep-2);
+  border-radius: 3px;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+.rpx-import-file__name {
+  font-size: 12.5px;
+  color: var(--rpx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rpx-import-file__ocr {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--rpx-amber);
+  background: var(--rpx-amber-bg);
+  border: 1px solid var(--rpx-amber-line);
+  border-radius: 3px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.rpx-import-file__error {
+  font-size: 12px;
+  color: var(--rpx-red);
+}
+
+.rpx-import-file__size {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--rpx-muted);
+  white-space: nowrap;
+}
+
+.rpx-import-file__remove {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--rpx-muted);
+  cursor: pointer;
+}
+
+.rpx-import-file__remove:hover {
+  color: var(--rpx-ink);
+}
+
+/* ———— 左栏 · 按钮排与提示 ———— */
+
+.rpx-import-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.rpx-import-actions__start {
+  font-size: 13px;
+  padding: 9px 20px;
+}
+
+.rpx-import-actions__draft {
+  padding: 9px 16px;
+}
+
+.rpx-import-actions__saved {
+  font-size: 11px;
+  color: var(--rpx-green);
+}
+
+.rpx-import-actions__error {
+  font-size: 12px;
+  color: var(--rpx-red);
+}
+
+.rpx-import-api {
+  margin: 18px 0 0;
+  font-size: 11px;
+  color: var(--rpx-faint);
+  background: var(--rpx-panel);
+  border: 1px solid var(--rpx-sep);
+  border-radius: 6px;
+  padding: 9px 12px;
+}
+
+.rpx-import-mobile {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--rpx-faint);
+}
+
+.rpx-import-mobile .rpx-link {
+  color: var(--rpx-faint);
+}
+
+.rpx-import-mobile .rpx-link:hover {
+  color: var(--rpx-green);
+}
+
+/* ———— 右栏 · 卡片 ———— */
+
+.rpx-import-card {
+  border: 1px solid var(--rpx-border-2);
+  border-radius: 8px;
+  background: var(--rpx-white);
+  padding: 16px;
+}
+
+.rpx-import-card__title {
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-import-card--stats .rpx-import-card__title {
+  margin-bottom: 12px;
+}
+
+/* ———— 右栏 · 解析设置 ———— */
+
+.rpx-import-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rpx-sep-2);
+}
+
+.rpx-import-setting__label {
+  font-size: 12.5px;
+  color: var(--rpx-ink-2);
+}
+
+.rpx-import-setting__notice {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--rpx-red);
+}
+
+/* 状态类提示（岗位结果被截断、无匹配岗位）用次要墨色，不是错误红。 */
+.rpx-import-setting__notice[role='status'] {
+  color: var(--rpx-ink-3, var(--rpx-ink-2));
+}
+
+.rpx-import-setting__search {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin-right: 8px;
+  padding: 4px 8px;
+  font-family: var(--rpx-font-sans);
+  font-size: 12px;
+  color: var(--rpx-ink-1);
+  background: var(--rpx-surface-1, #fff);
+  border: 1px solid var(--rpx-sep-2);
+  border-radius: 4px;
+}
+
+.rpx-import-setting__search:focus-visible {
+  outline: 2px solid var(--rpx-accent, #2563eb);
+  outline-offset: 1px;
+}
+
+.rpx-import-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.rpx-import-select__control {
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: var(--rpx-font-sans);
+  font-size: 12px;
+  color: var(--rpx-ink);
+  border: 1px solid var(--rpx-line-2);
+  border-radius: 5px;
+  background: var(--rpx-white);
+  padding: 4px 24px 4px 10px;
+  cursor: pointer;
+  max-width: 180px;
+}
+
+.rpx-import-select__control:disabled {
+  color: var(--rpx-muted);
+  cursor: default;
+}
+
+.rpx-import-select__arrow {
+  position: absolute;
+  right: 10px;
+  font-size: 12px;
+  color: var(--rpx-ink);
+  pointer-events: none;
+}
+
+/* 开关 32×18：开 = 黑底右白圆（设计稿仅给出开态；关态用轨道灰） */
+.rpx-import-switch {
+  position: relative;
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--rpx-track);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rpx-import-switch__knob {
+  position: absolute;
+  box-sizing: border-box;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--rpx-white);
+  border: 1px solid var(--rpx-line-2);
+}
+
+.rpx-import-switch.is-on {
+  background: var(--rpx-ink);
+}
+
+.rpx-import-switch.is-on .rpx-import-switch__knob {
+  left: auto;
+  right: 2px;
+  border: 0;
+}
+
+/* ———— 右栏 · 本地校对阈值 ———— */
+
+.rpx-import-threshold {
+  padding: 10px 0 4px;
+}
+
+.rpx-import-threshold__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.rpx-import-threshold__value {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+/* 滑杆：轨道 4px（已填充黑）+ 12px 白圆钮 1.5px 黑边。
+   --rpx-import-fill 由组件按当前值写入，仅表示填充比例。 */
+.rpx-import-slider {
+  --rpx-import-fill: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.rpx-import-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--rpx-ink) var(--rpx-import-fill),
+    var(--rpx-track) var(--rpx-import-fill)
+  );
+}
+
+.rpx-import-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--rpx-white);
+  border: 1.5px solid var(--rpx-ink);
+}
+
+.rpx-import-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rpx-track);
+}
+
+.rpx-import-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rpx-ink);
+}
+
+.rpx-import-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--rpx-white);
+  border: 1.5px solid var(--rpx-ink);
+}
+
+.rpx-import-threshold__note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--rpx-faint);
+}
+
+/* ———— 右栏 · 今日概览 ———— */
+
+.rpx-import-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.rpx-import-stat__value {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--rpx-ink);
+}
+
+.rpx-import-stat__value--green {
+  color: var(--rpx-green);
+}
+
+.rpx-import-stat__value--amber {
+  color: var(--rpx-amber);
+}
+
+.rpx-import-stat__label {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--rpx-faint);
+}
+
+.rpx-import-stats__scope {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  color: var(--rpx-amber);
+}

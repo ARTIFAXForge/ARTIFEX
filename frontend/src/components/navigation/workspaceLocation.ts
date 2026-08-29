@@ -14,6 +14,10 @@ export type WorkspaceRoute = {
   newAnalysis?: boolean
   developmentView?: DevelopmentPlanView
   recommendationId?: string
+  parseView?: ResumeParseView
+  reviewResumeId?: string
+  talentId?: string
+  matchReportId?: string
   graphField?: string
   graphJobId?: string
   snapshotId?: string
@@ -25,8 +29,10 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'agent',
   'data-sources',
   'imports',
+  'parse',
   'resumes',
   'matching',
+  'talent',
   'jobs',
   'fields',
   'skills',
@@ -74,6 +80,43 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
 
   if (segments[1] === 'agent' && segments.length === 2) {
     return { section: 'agent' }
+  }
+
+  if (segments[1] === 'parse') {
+    if (segments.length === 2) return { section: 'parse', parseView: 'import' }
+    if (segments.length === 3 && segments[2] === 'import') {
+      return { section: 'parse', parseView: 'import' }
+    }
+    if (segments.length === 3 && segments[2] === 'queue') {
+      return { section: 'parse', parseView: 'queue' }
+    }
+    if (segments.length === 3 && segments[2] === 'mobile') {
+      return { section: 'parse', parseView: 'mobile' }
+    }
+    if (segments.length === 4 && segments[2] === 'review') {
+      const reviewResumeId = decodePathSegment(segments[3])
+      return reviewResumeId
+        ? { section: 'parse', parseView: 'review', reviewResumeId }
+        : notFound()
+    }
+    return notFound()
+  }
+
+  if (segments[1] === 'talent') {
+    if (segments.length === 2) return { section: 'talent' }
+    if (segments.length === 4 && segments[3] === 'profile') {
+      const talentId = decodePathSegment(segments[2])
+      return talentId ? { section: 'talent', talentId } : notFound()
+    }
+    return notFound()
+  }
+
+  if (segments[1] === 'match' && segments[2] === 'report') {
+    if (segments.length !== 4) return notFound()
+    const matchReportId = decodePathSegment(segments[3])
+    return matchReportId
+      ? { section: 'talent', matchReportId }
+      : notFound()
   }
 
   if (segments[1] === 'resources') {
@@ -226,8 +269,10 @@ export function getWorkspaceHref(
     agent: '/app/agent',
     'data-sources': '/app/resources/data-sources',
     imports: '/app/runs/imports',
+    parse: '/app/parse/import',
     resumes: '/app/resources/resumes',
     matching: '/app/analysis/matches',
+    talent: '/app/talent',
     jobs: '/app/resources/jobs',
     fields: '/app/resources/fields',
     skills: '/app/resources/skills',
@@ -248,7 +293,19 @@ export function getWorkspaceRouteHref(
 ): string {
   let pathname = getWorkspaceHref(route.section)
 
-  if (route.section === 'data-sources' && route.sourceId) {
+  if (route.section === 'parse') {
+    if (route.parseView === 'review' && route.reviewResumeId) {
+      pathname = getParseReviewHref(route.reviewResumeId)
+    } else if (route.parseView === 'queue') {
+      pathname = getParseQueueHref()
+    } else if (route.parseView === 'mobile') {
+      pathname = getParseMobileHref()
+    }
+  } else if (route.section === 'talent' && route.matchReportId) {
+    pathname = getMatchReportHref(route.matchReportId)
+  } else if (route.section === 'talent' && route.talentId) {
+    pathname = getTalentProfileHref(route.talentId)
+  } else if (route.section === 'data-sources' && route.sourceId) {
     pathname = route.importTaskId
       ? getDataSourceImportTaskHref(route.sourceId, route.importTaskId)
       : getDataSourceImportsHref(route.sourceId)
@@ -333,6 +390,25 @@ export function getResumeHref(resumeId: string): string {
   return `${getWorkspaceHref('resumes')}/${encodeURIComponent(resumeId)}`
 }
 
+export function getParseQueueHref(): string {
+  return '/app/parse/queue'
+}
+
+export function getParseMobileHref(): string {
+  return '/app/parse/mobile'
+}
+
+export function getParseReviewHref(resumeId: string): string {
+  return `/app/parse/review/${encodeURIComponent(resumeId)}`
+}
+
+export function getTalentProfileHref(talentId: string): string {
+  return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/profile`
+}
+
+export function getMatchReportHref(reportId: string): string {
+  return `/app/match/report/${encodeURIComponent(reportId)}`
+}
 export function getMatchHref(matchId: string): string {
   return `${getWorkspaceHref('matching')}/${encodeURIComponent(matchId)}`
 }

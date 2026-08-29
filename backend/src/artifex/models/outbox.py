@@ -28,6 +28,11 @@ class OutboxStatus(StrEnum):
     FAILED = "failed"
 
 
+# 一条删除补偿事件最多携带多少个对象键。补偿 worker 会拒收超限事件（超限事件
+# 永远处理不掉，文件就永久泄漏），所以入队侧必须按同一个上限分片，两端不能各写一份。
+RESUME_FILE_DELETION_MAX_OBJECT_KEYS = 1000
+
+
 class OutboxEventType(StrEnum):
     EXTRACTION_REVISION_CHANGED = "extraction.revision.changed"
     JOB_PUBLISHED = "job.published"
@@ -53,6 +58,7 @@ class OutboxEventType(StrEnum):
     JOB_LOCATOR_CREATED = "job.locator.created@1"
     JOB_LOCATOR_UPDATED = "job.locator.updated@1"
     JOB_LOCATOR_UNRESOLVED = "job.locator.unresolved@1"
+    RESUME_FILE_DELETION_REQUESTED = "resume.file.deletion.requested@1"
 
 
 class OutboxEvent(WorkspaceScoped, Base):

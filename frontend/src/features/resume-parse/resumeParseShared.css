@@ -1,0 +1,309 @@
+/*
+ * 简历解析模块（设计交付 XH-202621）的共享样式。
+ *
+ * 本模块在 .rpx 作用域内定义局部 token（参照 .cw-workbench 的先例），页面内
+ * 一律引用 var(--rpx-*)，不写裸 hex。
+ *
+ * 这些局部 token 全部指向 styles/tokens.css 的全局阶梯，而不是写死交付稿里的
+ * 亮色值：全局 --n-* / --state-* 已经在「跟随系统 / 亮色 / 暗色」三种偏好下各自
+ * 翻转，所以本模块跟着一起换肤，并且表面、分隔线与文字层级与其他页面同源。
+ * 此前这里是一份固定亮色调色板，深色模式下整块内容区仍然是白的。
+ *
+ * 阴影仅用于人才库快览抽屉；其余全部无阴影。
+ */
+
+.rpx {
+  /* 中性色：文本 → 分隔线 → 面板，逐级对应全局 --n-* 阶梯 */
+  --rpx-ink: var(--n-900);
+  --rpx-ink-1: var(--n-800);
+  --rpx-ink-2: var(--n-600);
+  --rpx-ink-3: var(--n-500);
+  --rpx-faint: var(--n-500);
+  --rpx-placeholder: var(--n-400);
+  --rpx-muted: var(--n-400);
+  --rpx-line-strong: var(--n-300);
+  --rpx-line-2: var(--n-300);
+  --rpx-border: var(--n-200);
+  --rpx-border-2: var(--n-200);
+  --rpx-sep: var(--n-150);
+  --rpx-sep-2: var(--n-100);
+  --rpx-sep-3: var(--n-50);
+  --rpx-track: var(--n-150);
+  /* 卡面 → 主工作面 → 凹陷面 */
+  --rpx-white: var(--n-0);
+  --rpx-surface-1: var(--n-0);
+  --rpx-panel: var(--n-25);
+  --rpx-canvas: var(--n-50);
+  --rpx-accent: var(--accent);
+
+  /* 语义色：成功/绿、错误/红 —— 直接用全局状态色，两个主题下都已定义 */
+  --rpx-green: var(--state-success);
+  --rpx-green-bg: var(--state-success-soft);
+  --rpx-green-line: var(--state-success-line);
+  --rpx-green-2: var(--state-success);
+  --rpx-green-frame: var(--state-success-line);
+
+  --rpx-red: var(--state-error);
+  --rpx-red-bg: var(--state-error-soft);
+  --rpx-red-line: var(--state-error-line);
+  --rpx-red-2: var(--state-error);
+  --rpx-red-row: var(--state-error-soft);
+
+  /*
+   * 语义色：警示/琥珀。
+   *
+   * 这一组是本模块唯一保留自有色值的：全局 --state-warning 是灰的（亮色
+   * #525252 / 暗色 #d0d0d0），而「待确认」是本模块的核心状态，页面标注叠加层
+   * 还要靠琥珀与绿色区分待确认/已提取。用灰色会让这个区分消失。
+   * 因此这里保留琥珀，但按三种主题偏好各给一套值（见文件末尾的暗色分支）。
+   */
+  --rpx-amber: #96660a;
+  --rpx-amber-bg: #faf3e0;
+  --rpx-amber-line: #ead9ab;
+  --rpx-amber-2: #d9c48c;
+  --rpx-amber-frame: #d9a93c;
+  --rpx-amber-row: #fffdf6;
+  /* 标注框的 hover / 选中底色，需要半透明压在页面底图上。 */
+  --rpx-amber-tint: rgb(217 169 60 / 0.14);
+  --rpx-amber-tint-strong: rgb(217 169 60 / 0.26);
+
+  /* 字体 */
+  --rpx-font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    system-ui, sans-serif;
+  --rpx-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+
+  font-family: var(--rpx-font-sans);
+  color: var(--rpx-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  /* 主工作面，与 .cw-workbench 用 --cw-page 的取值一致。 */
+  background: var(--rpx-panel);
+}
+
+/* 模块页面接管整个内容区（同 .workspace-content--candidate 的先例）：
+ * 设计稿自带 22px 28px 页面留白，壳层不再叠加。 */
+.app-shell--workbench .workspace-content--rpx {
+  padding: 0;
+}
+
+.workspace-content--rpx > .rpx {
+  min-height: 100%;
+}
+
+/* ———— 通用原子 ———— */
+
+.rpx-mono {
+  font-family: var(--rpx-font-mono);
+}
+
+/* 徽标：mono 10.5px，padding 2px 7px，radius 4（W2 状态徽标规格） */
+.rpx-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--rpx-border);
+  background: var(--rpx-white);
+  color: var(--rpx-ink-3);
+  white-space: nowrap;
+}
+
+.rpx-badge--green {
+  background: var(--rpx-green-bg);
+  border-color: var(--rpx-green-line);
+  color: var(--rpx-green);
+}
+
+.rpx-badge--amber {
+  background: var(--rpx-amber-bg);
+  border-color: var(--rpx-amber-line);
+  color: var(--rpx-amber);
+}
+
+.rpx-badge--red {
+  background: var(--rpx-red-bg);
+  border-color: var(--rpx-red-line);
+  color: var(--rpx-red);
+}
+
+.rpx-badge--ink {
+  background: var(--rpx-sep);
+  border-color: var(--rpx-line-2);
+  color: var(--rpx-ink);
+}
+
+.rpx-badge--gray {
+  background: var(--rpx-sep-2);
+  border-color: var(--rpx-border);
+  color: var(--rpx-ink-3);
+}
+
+/* 按钮：主 = 黑底白字 600；次 = 白底 1px #d8d8d2；禁用字 #b9b9b2 边 #eeeee9 */
+.rpx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--rpx-font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--rpx-line-2);
+  background: var(--rpx-white);
+  color: var(--rpx-ink-2);
+  cursor: pointer;
+  transition: filter 120ms ease, background-color 120ms ease;
+}
+
+.rpx-btn:hover {
+  filter: brightness(0.97);
+}
+
+.rpx-btn--primary {
+  font-weight: 600;
+  border-color: var(--rpx-ink);
+  background: var(--rpx-ink);
+  color: var(--rpx-white);
+}
+
+.rpx-btn--primary:hover {
+  filter: brightness(1.25);
+}
+
+.rpx-btn:disabled,
+.rpx-btn--primary:disabled {
+  cursor: not-allowed;
+  border-color: var(--rpx-sep);
+  background: var(--rpx-white);
+  color: var(--rpx-muted);
+  filter: none;
+}
+
+/* 链接：hover 变绿（README 悬停规范） */
+.rpx-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rpx-link:hover {
+  color: var(--rpx-green);
+}
+
+/* 卡片：1px #eeeee9，radius 8 */
+.rpx-card {
+  border: 1px solid var(--rpx-sep);
+  border-radius: 8px;
+  background: var(--rpx-white);
+}
+
+/* 进度条：轨道 #ecece7、填充黑，宽度过渡 300ms（README 过渡规范） */
+.rpx-progress {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--rpx-track);
+  overflow: hidden;
+}
+
+.rpx-progress__fill {
+  height: 100%;
+  background: var(--rpx-ink);
+  transition: width 300ms ease;
+}
+
+/* 模块内 Tab（W1/W2 顶部）：13.5px，激活 700 + 2px 底边 */
+.rpx-tabs {
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--rpx-sep);
+}
+
+.rpx-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  font-family: var(--rpx-font-sans);
+  font-size: 13.5px;
+  color: var(--rpx-faint);
+  padding: 0 2px 10px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.rpx-tabs__tab.is-active {
+  color: var(--rpx-ink);
+  font-weight: 700;
+  border-bottom-color: var(--rpx-ink);
+}
+
+.rpx-tabs__count {
+  font-family: var(--rpx-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--rpx-amber);
+  background: var(--rpx-amber-bg);
+  border: 1px solid var(--rpx-amber-line);
+  border-radius: 8px;
+  padding: 1px 6px;
+}
+
+/* 页面级加载与错误行 */
+.rpx-loading,
+.rpx-error {
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-faint);
+  padding: 24px 0;
+  text-align: center;
+}
+
+.rpx-error {
+  color: var(--rpx-red);
+}
+
+/*
+ * 琥珀色的暗色取值。
+ *
+ * 三段式与 styles/tokens.css 保持一致：`system` 偏好不写 data-theme，靠
+ * prefers-color-scheme 命中（并用 :not([data-theme='light']) 让显式亮色仍能
+ * 覆盖系统）；显式暗色再写一遍，保证切换在两个方向上都生效。
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .rpx {
+    --rpx-amber: #e3b45c;
+    --rpx-amber-bg: #2f2718;
+    --rpx-amber-line: #4c3f24;
+    --rpx-amber-2: #7d6a37;
+    --rpx-amber-frame: #c99a34;
+    --rpx-amber-row: #272219;
+    --rpx-amber-tint: rgb(201 154 52 / 0.22);
+    --rpx-amber-tint-strong: rgb(201 154 52 / 0.38);
+  }
+}
+
+:root[data-theme='dark'] .rpx {
+  --rpx-amber: #e3b45c;
+  --rpx-amber-bg: #2f2718;
+  --rpx-amber-line: #4c3f24;
+  --rpx-amber-2: #7d6a37;
+  --rpx-amber-frame: #c99a34;
+  --rpx-amber-row: #272219;
+  --rpx-amber-tint: rgb(201 154 52 / 0.22);
+  --rpx-amber-tint-strong: rgb(201 154 52 / 0.38);
+}

@@ -399,12 +399,14 @@ def test_skill_coverage_uses_jd_weights_and_never_reports_skill_as_both_states()
             skill_name="C++",
             weight=Decimal("0.9"),
             evidence_ids=(),
+            requirement_type="required",
         ),
         SimpleNamespace(
             skill_id="skill_arm",
             skill_name="ARM",
             weight=Decimal("0.1"),
             evidence_ids=(),
+            requirement_type="required",
         ),
     ]
     service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
@@ -431,18 +433,21 @@ def test_missing_skills_are_sorted_by_job_importance() -> None:
             skill_name="文档归档",
             weight=Decimal("0.3"),
             evidence_ids=(),
+            requirement_type="required",
         ),
         SimpleNamespace(
             skill_id="skill_embedded",
             skill_name="嵌入式软件开发",
             weight=Decimal("1.0"),
             evidence_ids=(),
+            requirement_type="required",
         ),
         SimpleNamespace(
             skill_id="skill_driver",
             skill_name="外设驱动设计",
             weight=Decimal("0.8"),
             evidence_ids=(),
+            requirement_type="required",
         ),
     ]
 
@@ -475,6 +480,7 @@ def test_transferable_skill_counts_less_than_direct_job_experience() -> None:
         skill_name="汽车通信协议",
         weight=Decimal("1.0"),
         evidence_ids=(),
+        requirement_type="required",
     )
     service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
 
@@ -620,7 +626,13 @@ def test_create_match_batches_extra_skill_name_lookup() -> None:
 
     job_repo = MagicMock(spec=JobRepository)
     job_repo.get_by_id_with_version = AsyncMock(
-        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+        return_value=JobDetailRow(
+            job=SimpleNamespace(job_id="job_1"),
+            version=version,
+        )
+    )
+    job_repo.get_by_id_for_update = AsyncMock(
+        return_value=SimpleNamespace(job_id="job_1")
     )
     job_repo.get_skills_by_ids = AsyncMock(
         return_value=[
@@ -691,7 +703,13 @@ def test_create_match_resolves_manual_skill_by_normalized_name() -> None:
     ]
     job_repo = MagicMock(spec=JobRepository)
     job_repo.get_by_id_with_version = AsyncMock(
-        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+        return_value=JobDetailRow(
+            job=SimpleNamespace(job_id="job_1"),
+            version=version,
+        )
+    )
+    job_repo.get_by_id_for_update = AsyncMock(
+        return_value=SimpleNamespace(job_id="job_1")
     )
     job_repo.get_skills_by_normalized_names = AsyncMock(return_value={"python": python})
     match_repo = MagicMock(spec=MatchingRepository)
@@ -977,7 +995,10 @@ def test_create_match_commits_actionable_failed_record_before_reraising(
     version.skills = []
     job_repo = MagicMock(spec=JobRepository)
     job_repo.get_by_id_with_version = AsyncMock(
-        return_value=JobDetailRow(job=SimpleNamespace(), version=version)
+        return_value=JobDetailRow(
+            job=SimpleNamespace(job_id="job_1"),
+            version=version,
+        )
     )
     job_repo.get_skills_by_ids = AsyncMock(
         return_value=[
@@ -1124,7 +1145,8 @@ def test_create_match_rejects_missing_resume_before_persisting() -> None:
         return_value=JobDetailRow(job=SimpleNamespace(), version=version)
     )
     resume_repo = MagicMock(spec=ResumeRepository)
-    resume_repo.get_latest_run = AsyncMock(return_value=None)
+    resume_repo.get_active = AsyncMock(return_value=None)
+    resume_repo.get_latest_confirmed_run = AsyncMock(return_value=None)
     session = MagicMock(spec=AsyncSession)
 
     service = MatchingService(match_repo, job_repo, resume_repo, session)
@@ -1182,6 +1204,7 @@ def test_create_match_rejects_resume_without_succeeded_parse(
             status=parse_status,
         )
     )
+    resume_repo.get_latest_confirmed_run = AsyncMock(return_value=None)
     resume_repo.list_run_skills = AsyncMock(return_value=[])
     session = MagicMock(spec=AsyncSession)
     session.refresh = AsyncMock()
@@ -1200,6 +1223,8 @@ def test_create_match_rejects_resume_without_succeeded_parse(
 
     match_repo.add_match_result.assert_not_called()
     match_repo.flush.assert_not_awaited()
+    resume_repo.get_latest_confirmed_run.assert_awaited_once_with("resume_1")
+    resume_repo.get_latest_run.assert_not_awaited()
 
 
 def test_create_match_rejects_archived_resume_before_persisting() -> None:

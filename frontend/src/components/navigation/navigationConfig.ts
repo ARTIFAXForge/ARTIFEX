@@ -11,8 +11,10 @@ export type WorkspaceSection =
   | 'agent'
   | 'data-sources'
   | 'imports'
+  | 'parse'
   | 'resumes'
   | 'matching'
+  | 'talent'
   | 'jobs'
   | 'fields'
   | 'skills'
@@ -60,8 +62,10 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   agent: 'Agent 工作台',
   'data-sources': '数据源',
   imports: '导入运行',
-  resumes: '简历解析',
+  parse: '简历解析',
+  resumes: '解析记录',
   matching: '人岗匹配',
+  talent: '人才库',
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
@@ -79,11 +83,13 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   agent: '协作能力',
   'data-sources': '岗位',
   imports: '岗位',
+  parse: '候选人',
   jobs: '岗位',
   graphs: '岗位',
   graphrag: '岗位',
   resumes: '候选人',
   matching: '候选人',
+  talent: '候选人',
   fields: '治理',
   skills: '治理',
   'extraction-runs': '治理',
@@ -178,13 +184,13 @@ export const navigationGroups: NavigationGroup[] = [
     label: '候选人工作流',
     items: [
       {
-        id: 'resumes',
+        id: 'parse',
         label: '简历解析',
-        description: '上传简历并查看结构化技能证据',
+        description: '入库前的操作台：批量上传、解析队列、人工校对与确认入库',
         icon: 'resume',
         status: 'available',
-        section: 'resumes',
-        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        section: 'parse',
+        // 与简历资源同权限：解析工作台读写的是同一批简历数据。
         permission: 'data.manage',
       },
       {
@@ -195,6 +201,25 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'matching',
         permission: 'analysis.run',
+      },
+      {
+        id: 'talent',
+        label: '人才库',
+        description: '检索画像可用的候选人、查看技能证据并发起匹配诊断',
+        icon: 'database',
+        status: 'available',
+        section: 'talent',
+        permission: 'data.manage',
+      },
+      {
+        id: 'resumes',
+        label: '解析记录',
+        description: '入库后的只读档案：历史版本、证据链与归档恢复',
+        icon: 'history',
+        status: 'available',
+        section: 'resumes',
+        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        permission: 'data.manage',
       },
     ],
   },

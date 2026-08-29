@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from artifex.cleaning.layout import DocumentLayout
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentConversion:
@@ -10,6 +12,10 @@ class DocumentConversion:
 
     markdown: str
     warning: str
+    #: Page geometry, when the converter could recover it. Stays ``None`` for
+    #: formats that have no page box to point at (DOCX, plain text) — callers
+    #: must degrade rather than invent coordinates.
+    layout: DocumentLayout | None = None
 
 
 class DocumentMarkdownConverter(Protocol):

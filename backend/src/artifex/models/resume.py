@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -69,6 +70,33 @@ class ResumeSkillReviewMode(StrEnum):
     SKIP = "skip"
 
 
+class ResumeReviewStatus(StrEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+
+
+class ResumeRunSkillReviewStatus(StrEnum):
+    UNREVIEWED = "unreviewed"
+    CONFIRMED = "confirmed"
+    REMOVED = "removed"
+
+
+class ResumeWorkflowDisposition(StrEnum):
+    ACTIVE = "active"
+    IGNORED = "ignored"
+    MANUAL_ENTRY = "manual_entry"
+
+
+# 手工录入的简历同样是「工作台里还在处理的简历」：它有一条真实的 parse run，
+# 需要出现在队列、待校对和人才库里。只有 ignored 才退出工作台视图。
+# 这个元组是唯一的判定来源——之前每处过滤各写一遍 == "active"，
+# manual_entry 于是成了模型和数据库都认、却没有任何代码会写入的死值。
+WORKBENCH_VISIBLE_DISPOSITIONS: tuple[str, ...] = (
+    ResumeWorkflowDisposition.ACTIVE.value,
+    ResumeWorkflowDisposition.MANUAL_ENTRY.value,
+)
+
+
 class ResumeSkillResolutionStatus(StrEnum):
     RESOLVED = "resolved"
     NEEDS_REVIEW = "needs_review"
@@ -119,6 +147,10 @@ class Resume(WorkspaceScoped, Base):
             "purge_after IS NULL OR deleted_at IS NOT NULL",
             name="ck_resumes_purge_after_deleted",
         ),
+        CheckConstraint(
+            "workflow_disposition IN ('active', 'ignored', 'manual_entry')",
+            name="ck_resumes_workflow_disposition",
+        ),
         Index("ix_resumes_sha256", "file_sha256"),
         Index(
             "ix_resumes_active_created",
@@ -135,6 +167,12 @@ class Resume(WorkspaceScoped, Base):
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     object_key: Mapped[str] = mapped_column(Text, nullable=False)
+    workflow_disposition: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ResumeWorkflowDisposition.ACTIVE.value,
+        server_default=text("'active'"),
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -158,6 +196,12 @@ class ResumeParseRun(WorkspaceScoped, Base):
             "parse_run_id",
             name="uq_resume_parse_runs_workspace_resume_run",
         ),
+        ForeignKeyConstraint(
+            ["workspace_id", "target_job_id"],
+            ["jobs.workspace_id", "jobs.job_id"],
+            name="fk_resume_parse_runs_workspace_target_job",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("run_no > 0", name="ck_resume_parse_runs_run_no"),
         CheckConstraint(
             "attempt_count >= 0", name="ck_resume_parse_runs_attempt_count"
@@ -169,6 +213,22 @@ class ResumeParseRun(WorkspaceScoped, Base):
         CheckConstraint(
             "skill_review_mode IN ('auto', 'manual', 'skip')",
             name="ck_resume_parse_runs_skill_review_mode",
+        ),
+        CheckConstraint(
+            "trigger IN ('upload', 'retry', 'reparse')",
+            name="ck_resume_parse_runs_trigger",
+        ),
+        CheckConstraint(
+            "manual_retry_count >= 0",
+            name="ck_resume_parse_runs_manual_retry_count",
+        ),
+        CheckConstraint(
+            "source_file_size > 0",
+            name="ck_resume_parse_runs_source_file_size",
+        ),
+        CheckConstraint(
+            "char_length(source_file_sha256) = 64",
+            name="ck_resume_parse_runs_source_file_sha256_length",
         ),
         CheckConstraint(
             "overall_confidence IS NULL OR "
@@ -230,6 +290,7 @@ class ResumeParseRun(WorkspaceScoped, Base):
             unique=True,
             postgresql_where=text("status = 'succeeded'"),
         ),
+        Index("ix_resume_parse_parent", "parent_parse_run_id"),
     )
 
     parse_run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -274,6 +335,36 @@ class ResumeParseRun(WorkspaceScoped, Base):
     skill_review_mode: Mapped[str] = mapped_column(
         String(20), nullable=False, default="auto", server_default=text("'auto'")
     )
+    target_job_id: Mapped[str | None] = mapped_column(String)
+    normalize_skills: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    hallucination_guard: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    request_variant: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=text("''")
+    )
+    trigger: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="upload",
+        server_default=text("'upload'"),
+    )
+    manual_retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    parent_parse_run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("resume_parse_runs.parse_run_id", ondelete="SET NULL")
+    )
+    # Keep the exact source used by this parse run.  Resume.object_key remains
+    # the original upload for compatibility, while reparses may point at a new
+    # immutable object without changing what an older run parsed.
+    source_object_key: Mapped[str] = mapped_column(Text, nullable=False)
+    source_file_name: Mapped[str] = mapped_column(String(500), nullable=False)
+    source_content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    source_file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     cleaning_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     cleaned_content_hash: Mapped[str | None] = mapped_column(String(64))
     model_name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -345,6 +436,106 @@ def transition_resume_parse_run(
     run.stage_updated_at = timestamp
     run.state_version = (run.state_version or 0) + 1
     return timestamp
+
+
+class ResumeReview(WorkspaceScoped, Base):
+    __tablename__ = "resume_reviews"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "parse_run_id",
+            name="uq_resume_reviews_workspace_parse_run",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "resume_id", "parse_run_id"],
+            [
+                "resume_parse_runs.workspace_id",
+                "resume_parse_runs.resume_id",
+                "resume_parse_runs.parse_run_id",
+            ],
+            name="fk_resume_reviews_workspace_parse_run",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'confirmed')",
+            name="ck_resume_reviews_status",
+        ),
+        CheckConstraint(
+            "auto_confirm_threshold > 0 AND auto_confirm_threshold <= 1",
+            name="ck_resume_reviews_auto_confirm_threshold",
+        ),
+        CheckConstraint("revision >= 0", name="ck_resume_reviews_revision"),
+        CheckConstraint(
+            "jsonb_typeof(profile_overrides) = 'object'",
+            name="ck_resume_reviews_profile_overrides",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(confirmed_target_ids) = 'array'",
+            name="ck_resume_reviews_confirmed_target_ids",
+        ),
+        CheckConstraint(
+            "(status = 'pending' AND confirmation_source IS NULL "
+            "AND confirmed_at IS NULL) OR "
+            "(status = 'confirmed' AND confirmation_source IN ('auto', 'manual') "
+            "AND confirmed_at IS NOT NULL)",
+            name="ck_resume_reviews_confirmation_state",
+        ),
+        CheckConstraint(
+            "confirmation_source <> 'manual' OR confirmed_by_actor_id IS NOT NULL",
+            name="ck_resume_reviews_manual_actor",
+        ),
+        Index(
+            "ix_resume_reviews_workspace_status_updated",
+            "workspace_id",
+            "status",
+            text("updated_at DESC"),
+        ),
+        Index("ix_resume_reviews_resume", "resume_id", "parse_run_id"),
+    )
+
+    review_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    resume_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    parse_run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ResumeReviewStatus.PENDING.value,
+        server_default=text("'pending'"),
+    )
+    auto_confirm_threshold: Mapped[Decimal] = mapped_column(
+        Numeric(5, 4),
+        nullable=False,
+        default=Decimal("0.9"),
+        server_default=text("0.9"),
+    )
+    profile_overrides: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    confirmed_target_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
+    updated_by_actor_id: Mapped[str | None] = mapped_column(String(200))
+    confirmation_source: Mapped[str | None] = mapped_column(String(20))
+    confirmed_by_actor_id: Mapped[str | None] = mapped_column(String(200))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
 
 
 class ResumeSkill(WorkspaceScoped, Base):
@@ -544,6 +735,14 @@ class ResumeRunSkill(WorkspaceScoped, Base):
             name="ck_resume_run_skills_resolution_method",
         ),
         CheckConstraint(
+            "review_status IN ('unreviewed', 'confirmed', 'removed')",
+            name="ck_resume_run_skills_review_status",
+        ),
+        CheckConstraint(
+            "name_override IS NULL OR char_length(trim(name_override)) > 0",
+            name="ck_resume_run_skills_name_override",
+        ),
+        CheckConstraint(
             "(resolution_status = 'resolved' AND resume_skill_id IS NOT NULL) OR "
             "resolution_status = 'needs_review' OR "
             "(resolution_status IN ('unresolved', 'ambiguous') "
@@ -603,6 +802,19 @@ class ResumeRunSkill(WorkspaceScoped, Base):
     evidence_segment_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     resolution_status: Mapped[str] = mapped_column(String(20), nullable=False)
     resolution_method: Mapped[str | None] = mapped_column(String(30))
+    review_status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=ResumeRunSkillReviewStatus.UNREVIEWED.value,
+        server_default=text("'unreviewed'"),
+    )
+    name_override: Mapped[str | None] = mapped_column(String(200))
+    level_override: Mapped[str | None] = mapped_column(String(30))
+    is_manual: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    reviewed_by_actor_id: Mapped[str | None] = mapped_column(String(200))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -665,7 +877,10 @@ __all__ = [
     "ResumeParseStage",
     "ResumeParseStatus",
     "RESUME_PARSE_PROCESSING_STAGES",
+    "ResumeReview",
+    "ResumeReviewStatus",
     "ResumeRunSkill",
+    "ResumeRunSkillReviewStatus",
     "ResumeSkill",
     "ResumeSkillAlias",
     "ResumeSkillRelation",
@@ -675,5 +890,6 @@ __all__ = [
     "ResumeSkillReviewStatus",
     "ResumeSkillResolutionMethod",
     "ResumeSkillResolutionStatus",
+    "ResumeWorkflowDisposition",
     "transition_resume_parse_run",
 ]

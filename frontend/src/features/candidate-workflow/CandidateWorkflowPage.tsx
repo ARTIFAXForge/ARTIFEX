@@ -21,8 +21,6 @@ import {
   Search,
   Sparkles,
   Trash2,
-  Upload,
-  X,
 } from 'lucide-react'
 import {
   useCallback,
@@ -30,7 +28,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type DragEvent,
   type FormEvent,
   type ReactNode,
 } from 'react'
@@ -52,12 +49,13 @@ import {
   getRecommendation,
   getResume,
   getResumes,
-  parseResume,
   unarchiveMatch,
   unarchiveResume,
+  getResumeVersions,
 } from './api.ts'
 import type {
   CandidateResumeSkill,
+  ResumeVersionSummary,
   CandidateSkillInput,
   CreateRecommendationInput,
   EvidenceMatchReport,
@@ -83,11 +81,10 @@ type CandidateWorkflowPageProps = {
   initialDevelopmentView?: DevelopmentPlanView
   canManageResumes?: boolean
   canAnalyze?: boolean
-  isSessionTransitionPending?: boolean
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
-  onStartMatch: (resumeId?: string) => void
-  onUploadPendingChange?: (pending: boolean) => void
+  /** 解析记录只读；上传与校对都在「简历解析」，这里只提供跳转。 */
+  onOpenParse?: () => void
   onMatchSelected: (matchId: string) => void
   onMatchClosed: () => void
   onOpenResume?: (resumeId: string) => void
@@ -192,6 +189,12 @@ function getJobLabel(job: JobSummary, options: JobSummary[]): string {
   return sameLevel.length > 1
     ? `${job.job_name} · ${job.level} · ${shortId(job.job_id)}`
     : `${job.job_name} · ${job.level}`
+}
+
+const versionTriggerLabels: Record<'upload' | 'retry' | 'reparse', string> = {
+  upload: '首次上传',
+  retry: '失败重试',
+  reparse: '重新解析',
 }
 
 const resolutionStatusLabels: Record<CandidateResumeSkill['resolution_status'], string> = {
@@ -413,7 +416,7 @@ function RailHeader({
   eyebrow: string
   title: string
   count: number | null
-  action: ReactNode
+  action?: ReactNode
 }) {
   return (
     <div className="cw-rail-header">
@@ -462,30 +465,38 @@ function RecordPager({ page, hasNext, onChange }: { page: number; hasNext: boole
 function ResumeWorkspace({
   initialResumeId,
   canManageResumes,
-  canAnalyze,
-  isSessionTransitionPending,
   onResumeSelected,
   onResumeClosed,
-  onStartMatch,
-  onUploadPendingChange,
+  onOpenParse,
 }: {
   initialResumeId?: string
   canManageResumes: boolean
-  canAnalyze: boolean
-  isSessionTransitionPending: boolean
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
-  onStartMatch: (resumeId?: string) => void
-  onUploadPendingChange?: (pending: boolean) => void
+  /** 上传与校对都属于「简历解析」，这里只负责把人送过去。 */
+  onOpenParse: () => void
 }) {
   const [mobilePane, setMobilePane] = useState<MobilePane>('work')
-  const [view, setView] = useState<'upload' | 'detail' | 'empty'>(initialResumeId ? 'detail' : 'upload')
+  const [view, setView] = useState<'detail' | 'empty'>(initialResumeId ? 'detail' : 'empty')
   const [items, setItems] = useState<ResumeSummary[]>([])
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState<number | null>(null)
   const [hasNext, setHasNext] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState<ResumeParseStatus | ''>('')
+  /**
+   * 档案的两侧：活跃与已归档。归档是软删除，服务端两侧互斥，所以这是切换而不是
+   * 叠加的筛选项。
+   */
+  const [archivedOnly, setArchivedOnly] = useState(false)
+  /**
+   * 历史版本连同它属于哪条记录一起存：换记录时旧结果自然失效，effect 里不需要
+   * 再同步清一次 state。
+   */
+  const [loadedVersions, setLoadedVersions] = useState<{
+    resumeId: string
+    items: ResumeVersionSummary[]
+  } | null>(null)
   const [listLoading, setListLoading] = useState(true)
   const [listError, setListError] = useState<unknown>(null)
   const [listVersion, setListVersion] = useState(0)
@@ -514,7 +525,7 @@ function ResumeWorkspace({
     const timer = window.setTimeout(() => {
       setListLoading(true)
       setListError(null)
-      void getResumes({ page, pageSize: 30, keyword, status: statusFilter || undefined, signal: controller.signal })
+      void getResumes({ page, pageSize: 30, keyword, status: statusFilter || undefined, archived: archivedOnly, signal: controller.signal })
         .then((result) => {
           setItems(result.items)
           setTotal(result.total)
@@ -524,7 +535,7 @@ function ResumeWorkspace({
         .finally(() => { if (!controller.signal.aborted) setListLoading(false) })
     }, 220)
     return () => { window.clearTimeout(timer); controller.abort() }
-  }, [keyword, listVersion, page, statusFilter])
+  }, [archivedOnly, keyword, listVersion, page, statusFilter])
 
   useEffect(() => {
     if (!initialResumeId) {
@@ -577,6 +588,23 @@ function ResumeWorkspace({
     return () => { cancelled = true; controller.abort(); if (pollTimer) window.clearTimeout(pollTimer) }
   }, [detailVersion, initialResumeId])
 
+  // 历史版本：档案的核心内容之一，归档后依然可读。
+  useEffect(() => {
+    if (!initialResumeId) return
+    const resumeId = initialResumeId
+    const controller = new AbortController()
+    void getResumeVersions(resumeId, controller.signal)
+      .then((result) => setLoadedVersions({ resumeId, items: result.items }))
+      // 版本读不到不该挡住整条记录：详情仍然可用，这里安静降级。
+      .catch(() => setLoadedVersions({ resumeId, items: [] }))
+    return () => controller.abort()
+  }, [detailVersion, initialResumeId])
+
+  const versions =
+    loadedVersions && loadedVersions.resumeId === initialResumeId
+      ? loadedVersions.items
+      : []
+
   const selectedSkill = useMemo(() => {
     const skills = detail?.candidate_profile?.skills ?? []
     return skills.find((skill) => (skill.resume_skill_id ?? skill.skill_name) === selectedSkillId) ?? skills[0] ?? null
@@ -588,11 +616,6 @@ function ResumeWorkspace({
     onResumeSelected(resumeId)
   }, [onResumeSelected])
 
-  const openUpload = useCallback(() => {
-    setView('upload')
-    setMobilePane('work')
-    onResumeClosed()
-  }, [onResumeClosed])
 
   const handleDisposition = useCallback(async (next: 'archive' | 'restore') => {
     if (!initialResumeId || mutation) return
@@ -622,7 +645,7 @@ function ResumeWorkspace({
       await deleteResume(initialResumeId)
       setConfirmDelete(false)
       setDetail(null)
-      setView('upload')
+      setView('empty')
       setListVersion((value) => value + 1)
       onResumeClosed()
     } catch (error) {
@@ -634,12 +657,17 @@ function ResumeWorkspace({
 
   const records = (
     <>
-      <RailHeader eyebrow="候选人材料" title="解析记录" count={total} action={<button type="button" className="cw-rail-add" onClick={openUpload} disabled={!canManageResumes}><Plus size={15} />上传</button>} />
+      <RailHeader eyebrow="候选人材料" title="解析记录" count={total} />
       <div className="cw-rail-filters">
         <label className="cw-search-field"><Search size={14} aria-hidden="true" /><input value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1) }} placeholder="文件名" aria-label="搜索简历记录" /></label>
         <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as ResumeParseStatus | ''); setPage(1) }} aria-label="筛选解析状态">
           <option value="">全部状态</option><option value="pending">排队中</option><option value="running">处理中</option><option value="succeeded">已完成</option><option value="failed">失败</option><option value="cancelled">已取消</option>
         </select>
+      </div>
+      {/* 归档是软删除，服务端两侧互斥，所以这里是切换而不是叠加筛选。 */}
+      <div className="cw-rail-scope" role="tablist" aria-label="档案范围">
+        <button type="button" role="tab" aria-selected={!archivedOnly} className={archivedOnly ? undefined : 'is-active'} onClick={() => { setArchivedOnly(false); setPage(1) }}>活跃</button>
+        <button type="button" role="tab" aria-selected={archivedOnly} className={archivedOnly ? 'is-active' : undefined} onClick={() => { setArchivedOnly(true); setPage(1) }}>已归档</button>
       </div>
       {listError ? <Notice tone="warning" action={<button type="button" onClick={() => setListVersion((value) => value + 1)}>重试</button>}>列表读取失败：{errorText(listError)}</Notice> : null}
       <div className="cw-record-list" aria-busy={listLoading || undefined}>
@@ -656,20 +684,27 @@ function ResumeWorkspace({
     </>
   )
 
-  const canvas = view === 'upload' || !initialResumeId ? (
-    <ResumeUploadCanvas canManageResumes={canManageResumes} isSessionTransitionPending={isSessionTransitionPending} onAccepted={(resumeId) => { setView('detail'); setListVersion((value) => value + 1); onResumeSelected(resumeId) }} onPendingChange={onUploadPendingChange} onCancel={() => { setView('empty'); onResumeClosed() }} />
+  const canvas = !initialResumeId ? (
+    <div className="cw-canvas-state">
+      <EmptyPanel
+        icon={<FileSearch size={19} />}
+        title="选择一条解析记录"
+        description="这里是已入库简历的档案：查看历史版本、证据链，以及归档与恢复。要上传新简历或校对解析结果，请到「简历解析」。"
+        action={<Button variant="primary" onClick={onOpenParse}><ArrowRight size={14} />前往简历解析</Button>}
+      />
+    </div>
   ) : detailError && !detail ? (
     <div className="cw-canvas-state"><EmptyPanel icon={<CircleAlert size={19} />} title="无法打开解析记录" description={errorText(detailError)} action={<Button onClick={() => setDetailVersion((value) => value + 1)}>重新读取</Button>} /></div>
   ) : detailLoading && !detail ? (
     <div className="cw-canvas-state"><LoadingLine label="读取解析结果" /></div>
   ) : detail ? (
     <ResumeDetailCanvas
-      detail={detail} error={detailError} disposition={disposition} mutation={mutation} confirmDelete={confirmDelete} canManageResumes={canManageResumes} canAnalyze={canAnalyze} selectedSkillId={selectedSkillId}
+      detail={detail} error={detailError} disposition={disposition} mutation={mutation} confirmDelete={confirmDelete} canManageResumes={canManageResumes} selectedSkillId={selectedSkillId} versions={versions}
       onSelectSkill={(skillId) => { setSelectedSkillId(skillId); setInspectorTab('evidence'); setMobilePane('inspector') }}
-      onRefresh={() => setDetailVersion((value) => value + 1)} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} onRequestDelete={() => setConfirmDelete(true)} onCancelDelete={() => setConfirmDelete(false)} onDelete={() => void handleDelete()} onStartMatch={() => onStartMatch(detail.resume_id)}
+      onRefresh={() => setDetailVersion((value) => value + 1)} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} onRequestDelete={() => setConfirmDelete(true)} onCancelDelete={() => setConfirmDelete(false)} onDelete={() => void handleDelete()}
     />
   ) : (
-    <div className="cw-canvas-state"><EmptyPanel icon={<FileSearch size={19} />} title="选择一条解析记录" description="从左侧打开已有记录，或上传一份新简历开始解析。" action={<Button variant="primary" disabled={!canManageResumes} onClick={openUpload}><Upload size={14} />上传简历</Button>} /></div>
+    <div className="cw-canvas-state"><EmptyPanel icon={<FileSearch size={19} />} title="选择一条解析记录" description="从左侧打开一条已有记录。" /></div>
   )
 
   return (
@@ -679,62 +714,8 @@ function ResumeWorkspace({
   )
 }
 
-function ResumeUploadCanvas({
-  canManageResumes,
-  isSessionTransitionPending,
-  onAccepted,
-  onPendingChange,
-  onCancel,
-}: {
-  canManageResumes: boolean
-  isSessionTransitionPending: boolean
-  onAccepted: (resumeId: string) => void
-  onPendingChange?: (pending: boolean) => void
-  onCancel: () => void
-}) {
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [file, setFile] = useState<File | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  function stageFile(nextFile: File | null) {
-    setError(null)
-    if (!nextFile) { setFile(null); return }
-    if (nextFile.size > 10 * 1024 * 1024) { setFile(null); setError('文件超过 10 MB，请选择更小的文件。'); return }
-    setFile(nextFile)
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault(); setDragging(false); stageFile(event.dataTransfer.files[0] ?? null)
-  }
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!file || !canManageResumes || uploading) return
-    setUploading(true); setError(null); onPendingChange?.(true)
-    try { const accepted = await parseResume(file); onAccepted(accepted.resume_id) }
-    catch (nextError) { setError(errorText(nextError)) }
-    finally { setUploading(false); onPendingChange?.(false) }
-  }
-
-  return (
-    <form className="cw-upload" onSubmit={handleSubmit}>
-      <header className="cw-canvas-header cw-canvas-header--upload"><div><span className="cw-eyebrow">新建解析</span><h1>上传一份简历</h1></div><button type="button" className="cw-icon-button" onClick={onCancel} aria-label="关闭上传"><X size={16} /></button></header>
-      <div className={`cw-dropzone${dragging ? ' is-dragging' : ''}${file ? ' has-file' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true) }} onDragOver={(event) => event.preventDefault()} onDragLeave={() => setDragging(false)} onDrop={handleDrop}>
-        <input ref={inputRef} type="file" accept=".pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.tif,.tiff,.webp" onChange={(event) => stageFile(event.target.files?.[0] ?? null)} aria-label="选择简历文件" />
-        <span className="cw-dropzone__icon" aria-hidden="true"><Upload size={21} /></span>
-        {file ? <><strong>{file.name}</strong><p>{Math.max(1, Math.round(file.size / 1024))} KB · 已在本地暂存，尚未上传</p><button type="button" onClick={() => inputRef.current?.click()}>更换文件</button></> : <><strong>拖放文件到这里，或点击选择</strong><p>PDF、DOCX、TXT、Markdown 与常见图片格式</p><button type="button" onClick={() => inputRef.current?.click()}>选择文件</button></>}
-        <small>单个文件不超过 10 MB</small>
-      </div>
-      {error ? <Notice tone="danger">{error}</Notice> : null}
-      <footer className="cw-form-footer"><div><Button variant="quiet" onClick={onCancel}>取消</Button><Button type="submit" variant="primary" disabled={!file || !canManageResumes || uploading || isSessionTransitionPending}>{uploading ? <><LoaderCircle className="cw-spin" size={14} />正在上传</> : <>开始解析<ArrowRight size={14} /></>}</Button></div></footer>
-    </form>
-  )
-}
-
 function ResumeDetailCanvas({
-  detail, error, disposition, mutation, confirmDelete, canManageResumes, canAnalyze, selectedSkillId, onSelectSkill, onRefresh, onArchive, onRestore, onRequestDelete, onCancelDelete, onDelete, onStartMatch,
+  detail, error, disposition, mutation, confirmDelete, canManageResumes, selectedSkillId, versions, onSelectSkill, onRefresh, onArchive, onRestore, onRequestDelete, onCancelDelete, onDelete,
 }: {
   detail: ResumeDetail
   error: unknown
@@ -742,8 +723,8 @@ function ResumeDetailCanvas({
   mutation: 'archive' | 'restore' | 'delete' | null
   confirmDelete: boolean
   canManageResumes: boolean
-  canAnalyze: boolean
   selectedSkillId: string | null
+  versions: ResumeVersionSummary[]
   onSelectSkill: (skillId: string) => void
   onRefresh: () => void
   onArchive: () => void
@@ -751,7 +732,6 @@ function ResumeDetailCanvas({
   onRequestDelete: () => void
   onCancelDelete: () => void
   onDelete: () => void
-  onStartMatch: () => void
 }) {
   const profile = detail.candidate_profile
   const skills = profile?.skills ?? []
@@ -759,8 +739,9 @@ function ResumeDetailCanvas({
   const stageState = detail.parse_status
   return (
     <div className="cw-detail-canvas">
-      <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} />{disposition !== 'unknown' ? <span>{disposition === 'archived' ? '已归档' : '活跃'}</span> : null}</div><h1>{detail.file_name}</h1></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="secondary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? '归档中' : '归档'}</Button><Button variant="primary" disabled={!canAnalyze || detail.parse_status !== 'succeeded'} onClick={onStartMatch}>开始匹配<ArrowRight size={14} /></Button></div></header>
+      <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} />{disposition !== 'unknown' ? <span>{disposition === 'archived' ? '已归档' : '活跃'}</span> : null}</div><h1>{detail.file_name}</h1></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />刷新</Button><Button variant="primary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? '归档中' : '归档'}</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition !== 'archived'} onClick={onRestore}><RotateCcw size={14} />{mutation === 'restore' ? '恢复中' : '恢复'}</Button></div></header>
       {error ? <Notice tone="danger">{errorText(error)}</Notice> : null}
+      {detail.archived_at ? <Notice tone="warning">这条记录已于 {formatDate(detail.archived_at)} 归档，为只读档案。恢复后才会重新出现在「简历解析」队列里，也才能继续校对。</Notice> : null}
       {confirmDelete ? <Notice tone="danger" action={<div className="cw-inline-actions"><button type="button" onClick={onCancelDelete}>取消</button><button type="button" onClick={onDelete} disabled={mutation === 'delete'}>{mutation === 'delete' ? '删除中' : '确认删除'}</button></div>}>删除后这条解析记录无法从当前界面恢复。确认删除“{detail.file_name}”？</Notice> : null}
       <section className="cw-metric-row" aria-label="解析摘要"><div><span>技能</span><strong>{skills.length}</strong><small>已提取</small></div><div><span>工作年限</span><strong>{profile ? profile.work_experience_years.toFixed(1) : '暂无'}</strong><small>年</small></div><div><span>项目</span><strong>{profile?.project_experiences.length ?? '暂无'}</strong><small>条经历</small></div><div><span>整体置信度</span><strong>{formatScore(profile?.overall_confidence)}</strong><small>结构化提取</small></div><div><span>警告</span><strong>{warnings.length}</strong><small>需关注</small></div></section>
       <section className="cw-process-band">
@@ -769,6 +750,9 @@ function ResumeDetailCanvas({
       </section>
       <section className="cw-data-section"><div className="cw-section-title"><div><span>技能与证据</span><h2>解析技能表</h2></div><small>点击一行查看右侧证据</small></div>
         {skills.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>技能</th><th>分类</th><th>水平</th><th>经验</th><th>解析状态</th><th>置信度</th></tr></thead><tbody>{skills.map((skill) => { const key = skill.resume_skill_id ?? skill.skill_name; return <tr key={key} className={selectedSkillId === key ? 'is-selected' : undefined} onClick={() => onSelectSkill(key)}><td><button type="button" onClick={() => onSelectSkill(key)}><strong>{skill.skill_name}</strong></button></td><td>{skill.category ? getSkillCategoryLabel(skill.category) : '未分类'}</td><td>{skill.level ?? '未提供'}</td><td>{formatMonths(skill.experience_months)}</td><td><span className={`cw-resolution cw-resolution--${skill.resolution_status}`}>{resolutionStatusLabels[skill.resolution_status]}</span></td><td><strong>{formatScore(skill.confidence)}</strong></td></tr>})}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={detail.parse_status === 'succeeded' ? '没有提取到技能' : '等待解析结果'} description={detail.parse_status === 'succeeded' ? '解析完成，但没有发现技能。' : '解析完成后显示在这里。'} />}
+      </section>
+      <section className="cw-data-section"><div className="cw-section-title"><div><span>解析历史</span><h2>历史版本</h2></div><small>每次上传、重试与重新解析都会留下一个版本</small></div>
+        {versions.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>版本</th><th>触发方式</th><th>状态</th><th>整体置信度</th><th>完成时间</th></tr></thead><tbody>{versions.map((version) => <tr key={version.parse_run_id}><td><strong>v{version.run_no}</strong></td><td>{versionTriggerLabels[version.trigger ?? 'upload']}</td><td><StatusBadge status={version.parse_status} /></td><td>{formatScore(version.overall_confidence)}</td><td>{version.finished_at ? formatDate(version.finished_at) : '未完成'}</td></tr>)}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title="没有可显示的版本" description="解析版本读取失败或这条记录尚未产生解析运行。" />}
       </section>
       {profile?.evidence_profile?.episodes.length ? <section className="cw-data-section"><div className="cw-section-title"><div><span>项目、实习与工作经历</span><h2>真实交付经历与能力声明</h2></div><small>{profile.evidence_profile.capability_claims.length} 条证据支持的能力声明</small></div><div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>经历</th><th>个人动作与责任</th><th>技术使用方式</th><th>证据</th></tr></thead><tbody>{profile.evidence_profile.episodes.map((episode) => <tr key={episode.episode_id}><td><strong>{episode.title}</strong><small>{episodeTypeLabels[episode.episode_type] ?? '其他经历'}</small></td><td>{episode.actions.length ? episode.actions.join('；') : '材料未明确说明个人动作'}</td><td>{episode.technology_usage.length ? episode.technology_usage.map((item) => item.technology).join('、') : '未识别到可核实的技术使用方式'}</td><td>{episode.evidence_segment_ids.length} 段原文</td></tr>)}</tbody></table></div></section> : null}
       <footer className="cw-detail-actions"><div><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />恢复</Button><Button variant="danger" disabled={!canManageResumes || mutation !== null} onClick={onRequestDelete}><Trash2 size={14} />删除</Button></div></footer>
@@ -1349,8 +1333,8 @@ function RecommendationResult({ recommendation }: { recommendation: Recommendati
 }
 
 export function CandidateWorkflowPage({
-  surface, initialResumeId, initialMatchId, initialNewAnalysis = false, initialRecommendationId, initialDevelopmentView, canManageResumes = false, canAnalyze = false, isSessionTransitionPending = false, onResumeSelected, onResumeClosed, onStartMatch, onUploadPendingChange, onMatchSelected, onMatchClosed, onOpenResume, onOpenArtifact, onStartMatching, onViewChange,
+  surface, initialResumeId, initialMatchId, initialNewAnalysis = false, initialRecommendationId, initialDevelopmentView, canManageResumes = false, canAnalyze = false, onResumeSelected, onResumeClosed, onOpenParse, onMatchSelected, onMatchClosed, onOpenResume, onOpenArtifact, onStartMatching, onViewChange,
 }: CandidateWorkflowPageProps) {
-  if (surface === 'resumes') return <ResumeWorkspace initialResumeId={initialResumeId} canManageResumes={canManageResumes} canAnalyze={canAnalyze} isSessionTransitionPending={isSessionTransitionPending} onResumeSelected={onResumeSelected} onResumeClosed={onResumeClosed} onStartMatch={onStartMatch} onUploadPendingChange={onUploadPendingChange} />
+  if (surface === 'resumes') return <ResumeWorkspace initialResumeId={initialResumeId} canManageResumes={canManageResumes} onResumeSelected={onResumeSelected} onResumeClosed={onResumeClosed} onOpenParse={onOpenParse ?? (() => {})} />
   return <MatchingWorkspace initialMatchId={initialMatchId} initialNewAnalysis={initialNewAnalysis} initialResumeId={initialResumeId} initialRecommendationId={initialRecommendationId} initialDevelopmentView={initialDevelopmentView} canManageResumes={canManageResumes} canAnalyze={canAnalyze} onMatchSelected={onMatchSelected} onMatchClosed={onMatchClosed} onOpenResume={onOpenResume} onOpenArtifact={onOpenArtifact} onStartMatching={onStartMatching} onViewChange={onViewChange} />
 }
