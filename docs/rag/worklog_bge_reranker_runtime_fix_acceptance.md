@@ -1,5 +1,9 @@
 # BGE Reranker 真实运行态修复与验收工作说明
 
+> 历史中间验收：本文完成 BGE provider 独立运行诊断，但当时真实 HTTP Hybrid
+> 仍待重启。后续已执行 HTTP 评测，结论为部分查询在 CPU/20 候选/30 秒下超时并降级，
+> 见 `docs/rag/worklog_phase5_reranker_http_e2e_acceptance.md`。因此下文“待复验”是时序中间状态。
+
 ## 任务范围
 
 本次只处理 `BAAI/bge-reranker-v2-m3` 在真实 Hybrid Retrieval 中持续 `rerank_failed` 的运行态问题，不改 Sparse、Dense、RRF、PostgreSQL、Qdrant、Neo4j、GraphRAG 或 Debug API 安全模型。

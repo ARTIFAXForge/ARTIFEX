@@ -1,5 +1,8 @@
 # ARTIFEX Smoke Knowledge Gate 测试报告
 
+> 历史测试说明：本文记录一次 smoke profile 实现和受外部 LLM 连接阻断的运行，不代表当前
+> GraphRAG/Evidence RAG 的整体可用性；也不能把随后其他链路的成功反写成这次 E2E 已通过。
+
 ## 1. 结论
 
 已按《ARTIFEX Smoke Knowledge Gate 测试方案》实现独立的 Knowledge Gate smoke profile，并完成静态检查和单元测试。

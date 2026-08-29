@@ -3,7 +3,7 @@
 > 文档性质：**Living Spec**。本文件定义当前 ARTIFEX Agent 的跨层运行时边界、
 > 安全不变量和维护规则；它不是产品路线图，也不以计划替代实现。
 >
-> 最后按代码核对：2026-08-20。核对范围包括 `backend/src/artifex/agent/`、
+> 最后按代码核对：2026-08-28，`origin/main@6ae554d`。核对范围包括 `backend/src/artifex/agent/`、
 > `backend/src/artifex/models/agent*.py`、`contracts/api/openapi.yaml` 与当前
 > Alembic head。实现状态必须在每次 Agent 改动后重新核对，不能复用本文的日期或
 > 历史测试数量。
@@ -40,7 +40,7 @@
 | Worker、Outbox、Run lease、fencing、Checkpoint 恢复 | 已实现 | Worker 只在短事务中 claim/续租/结算；图执行期间不持有请求 Session。 |
 | 结构化追问 | 已实现 | `waiting_input` 绑定 input ID、版本和权威 checkpoint 版本。 |
 | 正式 Action/Decision/Receipt | 已实现 | R2 Tool 先生成不可变 Action，再等待正式 Decision。 |
-| 生产 Tool Registry | 已实现，八个精确 Tool | 当前注册 `F1B_TOOL_REGISTRY` 里的八个精确 Tool（R0/R1 只读查询与多个 R2 Action Tool）；不存在 wildcard 或动态发现。 |
+| 生产 Tool Registry | 已实现，25 个精确 Tool | 当前 `F1B_TOOL_REGISTRY` 注册 20 个 R1 只读 Tool 与 5 个 R2 Action Tool；不存在 wildcard 或动态发现。 |
 | 人工审批 | 已启用 | `ask_me` 下只允许当前 Run 创建者提交 Human approve/deny。 |
 | AI 审批 | 契约已预留，运行时未启用 | AI 是正式 Decision Actor，不是建议者；但尚无 Authority/Grant 和 `review_for_me` 执行链。 |
 | `review_for_me` / `full_access` | 未启用 | 请求 API、运行时 capability 与执行 Grant 均未放开。 |
@@ -49,6 +49,8 @@
 | `job_postings.import@1` | 已接入 | 绑定现有 DataSource 版本；批准后创建 ImportTask，后续复用现有 ImportWorker。审批摘要不含原始 JD。 |
 | `graphs.generate_job@1` | 已接入 | 绑定精确已发布 JobVersion；批准后只在事务中投递 `job.published` Outbox，Neo4j 写入由 GraphSyncWorker 完成。 |
 | `jobs.search@1` | 已接入，只读 | 按精确 ID、名称包含匹配、领域、级别和技能组合查询已发布 JD；Neo4j 只生成新鲜图谱候选，PostgreSQL 复核最终版本并返回有界安全投影。 |
+| 其他目录/状态/智能读 Tool | 已接入，只读 | 覆盖数据源、领域、技能、质量、状态、演化、图谱、导入、来源发现、匹配、推荐、成长路径、简历、新兴岗位、生态趋势、评测和 WebSearch 的有界投影。 |
+| `emerging_jobs.analyze@1` | 已接入 | 这是第 5 个 R2 Tool；批准后创建分析运行和候选记录，不直接创建或发布正式 `Job`。 |
 
 ## 3. 运行模型
 
@@ -139,11 +141,18 @@ canonical input -> exact Tool registry -> Schema validation -> current RBAC
 | `matching.create_match@1` | R2，本地事务，串行 | `agent.run` + `analysis.run` | 固定 JobVersion 与 ResumeParseRun；同一 Action 只创建一条派生分析结果，且明确 `employment_decision=false`。 |
 | `job_postings.import@1` | R2，本地事务，串行 | `agent.run` + `data.manage` | 单次 1–20 条、单条最多 100,000 字；固定 DataSource 版本；Action 摘要只保留内容 hash/长度，不复制原始 JD；批准后只创建 ImportTask。 |
 | `graphs.generate_job@1` | R2，本地事务，串行 | `agent.run` + `knowledge.rebuild` | 固定已发布 JobVersion 与内容 hash；批准后原子写 `job.published` Outbox + Receipt，返回 `queued` 不表示 Neo4j 已完成。 |
-| `jobs.search@1` | R1，无副作用，并行读 | `agent.run` + `catalog.read` | 无 Decision；支持 ID、名称、领域、级别、技能 ID/名称/别名组合筛选。图谱完整时按 Skill/Field 关系从 Neo4j 取候选，再由 PostgreSQL 校验已发布版本；投影不完整或 Neo4j 故障时回退到带索引的 SQL。无 COUNT/OFFSET，不返回 Evidence、原始 JD 或内部 note。 |
-| `web.search@1` | R0，无副作用，并行读 | `agent.run` + `data.read` | 无 Decision；只读元数据检索，返回有界 `title/url/snippet/source` 投影。数据通道可插拔 Provider：默认 `offline` 确定性数据源（离线可复现、不触网无密钥），可选 `duckduckgo` 实时源。实时源带 SSRF 防护：仅 http/https、解析一次并拒绝私网/环回/链路本地/组播/保留地址（含 `::1`、`fc00::/7`）、禁止跟随 30x 重定向。不落库，检索结果只进入既有 run 事件流供聊天回放。 |
+| `emerging_jobs.analyze@1` | R2，本地事务，串行 | `agent.run` + `catalog.edit` | 创建一次 `emerging-role-discovery/1.5` 分析运行和候选记录；不创建正式岗位，也不是岗位发布审批。 |
+| `data_sources.search@1`、`fields.search@1`、`skills.search@1`、`jobs.search@1` | R1，无副作用，并行读 | `agent.run` + 各自数据/目录读权限 | 返回有界业务投影；岗位候选可由 Neo4j 召回，但 PostgreSQL 必须复核 Workspace、发布版本和权限。 |
+| `jobs.quality@1`、`jobs.status@1`、`jobs.evolution.get@1`、`ecosystem.trends@1` | R1，无副作用，并行读 | `agent.run` + 目录/数据读权限 | 只读质量、状态、兼容演化分析和缓存生态趋势；不得据此绕过岗位生成/优化接口的证据门禁。 |
+| `graphs.get_job@1`、`graphs.get_field@1` | R1，无副作用，并行读 | `agent.run` + 图谱读权限 | 返回有界岗位/领域图谱；读取成功不等于投影已刷新。 |
+| `imports.status@1`、`source_discovery.runs@1`、`evaluations.get@1` | R1，无副作用，并行读 | `agent.run` + 对应数据/评测读权限 | 查询真实任务、发现运行和评测状态；`queued/running` 不解释为业务完成。 |
+| `matching.search@1`、`recommendations.get@1`、`learning_paths.get@1` | R1，无副作用，并行读 | `agent.run` + 分析读权限 | 读取已持久化的匹配和成长结果，不作录用决策。 |
+| `resumes.search@1`、`resumes.profile@1` | R1，无副作用，并行读 | `agent.run` + 简历读权限 | 返回受限候选人投影；不向 Planner 暴露无关个人信息或原始全文。 |
+| `emerging_jobs.candidates@1` | R1，无副作用，并行读 | `agent.run` + `catalog.read` | 查询分析候选列表/详情；候选状态不等于正式岗位状态。 |
+| `web.search@1` | R1，外部网络读，并行执行 | `agent.run` + `data.read` | 只读有界 `title/url/snippet/source` 元数据，带 SSRF 防护；不落库，搜索摘要不作为正式事实。 |
 
-四个 R2 Tool 的 ToolSpec 都允许 Human、AI 正式 Decision，但当前 runtime capability 只启用
-Human；AI Authority/Grant 尚未启用。`jobs.search@1` 没有 Decision source，授权通过后直接执行。
+五个 R2 Tool 的 ToolSpec 都允许 Human、AI 正式 Decision，但当前 runtime capability 只启用
+Human；AI Authority/Grant 尚未启用。全部 R1 只读 Tool 都没有 Decision source，授权通过后直接执行。
 
 `jobs.search@1` 采用 Claude Code 式“小目录、强类型、服务端执行”边界，不向 Planner 暴露
 SQL/Cypher。`job_ids`、`name_query`、`field_codes`/`field_query`、`levels`、
@@ -155,7 +164,7 @@ SQL/Cypher。`job_ids`、`name_query`、`field_codes`/`field_query`、`levels`�
 5 个场景和 40 个技能摘要，并标明截断状态与实际命中条件。
 
 在 Planner 给出 R2 ToolCall 后，`AutomaticToolDecisionService` 还会检查当前用户消息是否明确
-要求相应业务动作。创建数据源、人岗匹配、JD 导入和岗位图谱生成都必须有明确动作意图；
+要求相应业务动作。创建数据源、人岗匹配、JD 导入、岗位图谱生成和新兴岗位分析都必须有明确动作意图；
 否定句、教程询问、查询句不会自动进入 Action。这只是意图护栏，**不等于审批**；通过后
 仍必须经过正式 R2 Action Decision。
 
@@ -175,6 +184,11 @@ LLM。
 技能关系和抽取修订投影的摘要绑定到 Action。执行成功的线性化点是 `job.published` Outbox
 与 ToolReceipt 的同事务提交；GraphSyncWorker 消费事件并写 Neo4j，因此 Tool 返回
 `status=queued`，不能被前端解释成图谱已完成。
+
+`emerging_jobs.analyze@1` 只执行确定性候选分析并保存 `emerging_role_*` 记录。它不调用
+`generateAndPublishEmergingRole`，也不会把候选转成正式 `JobVersion`；当前正式新岗位的直接发布
+仍由岗位库产品接口独立负责。Agent 对这个 R2 Tool 的 Human Decision 是“是否运行一次写库分析”，
+不是“是否批准发布岗位”。
 
 ## 5. Action、Decision 与 Receipt
 

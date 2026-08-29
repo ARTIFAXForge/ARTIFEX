@@ -1,5 +1,10 @@
 # ARTIFEX Evidence RAG Phase 5 工作说明
 
+> 历史 Phase 5 快照：本文的“HTTP 尚未执行”后续已由
+> `docs/rag/worklog_phase5_reranker_http_e2e_acceptance.md` 取代。后续真实 HTTP 验收的结论仍是
+> `PARTIAL/FAIL`：CPU 下 20 候选 Cross-Encoder 可超过 30 秒并触发 fallback，不得包装为
+> Phase 5 生产 PASS。当前 RAG 实测快照见 `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 1. 范围与当前结论
 
 本阶段在现有 `Sparse/Dense -> RRF -> PostgreSQL Hydration -> Evidence Policy` 链路上增加 Cross-Encoder Reranker。没有重做召回、RRF、Qdrant、GraphRAG 或 Evidence 数据模型。

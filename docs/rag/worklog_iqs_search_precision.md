@@ -3,6 +3,9 @@
 日期：2026-08-23
 分支：`feature/rag-new`
 
+> 历史分支快照：本文的 IQS 结果、阈值、计数和 E2E 只属于当时分支与环境。
+> 不得把文中“当前”解释为 2026-08-28 主线实时状态。
+
 ## 任务边界
 
 按任务文档完成两项最小能力：IQS 返回后的 SearchHit Embedding Rerank，以及 Fetch 后进入 Dynamic Knowledge Extraction 前的正文 Chunk Relevance Gate。没有替换 IQS，也没有引入 Search Agent、LLM Reranker、CrossEncoder、数据库 Schema 改造或新的 Claim/Knowledge Gate。

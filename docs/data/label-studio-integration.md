@@ -1,8 +1,10 @@
 # Label Studio JD 抽取审核闭环
 
+> 当前代码核对：2026-08-28，`origin/main@6ae554d`。
+
 本流程使用 Label Studio 1.23.0 审核远程 LLM 的 JD 结构化抽取结果。Label
 Studio 只提供人工交互层；正式结果仍使用生产
-`artifex.extraction.JobExtractionResult` 1.2.0、生产 Prompt 1.2.0 和清洗后的
+`artifex.extraction.JobExtractionResult` 1.3.0、生产 Prompt 1.3.2 和清洗后的
 `segment_id` Evidence，不存在训练专用 Schema。
 
 ## 1. 原生安装与运行

@@ -1,5 +1,11 @@
 # GraphRAG / Qwen structured-output 兼容性修复工作文档
 
+> 历史工作快照：本文的“当前结论”属于当次 Microsoft GraphRAG indexing 排障。
+> 适配器后续已进入代码，但当次完整 index 仍受外部模型限速/响应兼容性阻断；
+> 不得把定向测试通过写成完整 indexing PASS。当前在线检索已改为
+> PostgreSQL/Qdrant/Neo4j retrieval-only，现行数据与 readiness 只见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 1. 当前结论
 
 本次 GraphRAG indexing 的主要缺陷已经定位：不是 \`qwen3.7-plus\` 模型选择错误，也不是 API Key 认证失败，而是 GraphRAG 发送的 structured-output 参数格式与当前 Qwen 兼容接口不一致。

@@ -8,6 +8,10 @@
 > checkout 的实现状态以 [Agent 运行时规格](./agent-runtime-spec.md)、迁移 head 和实际
 > 验证结果为准。
 >
+> 2026-08-28 差异：主线已有持久 Action/Decision/Receipt、decision wait、恢复、
+> 25 个精确 Tool（20 个 R1 读、5 个 R2 写）和单 Session 上下文。正文所写“唯一
+> `jobs.search@1` + 4 个 R2”是历史切片，不是当前 Registry。
+>
 > 设计输入：当前 [Agent 实施方案](./agent-implementation-plan.md) 的 D1–D9 决策，以及 `claude-code-main` 的 QueryEngine、query loop、Context、Typed Tool、权限管线和 AgentTool 结构；旧综合评审稿已归档。
 >
 > 关键修正：AI Reviewer 是受用户委托的正式决策主体，可以实际 `approve` / `deny`；它不是只能给建议。但 AI 决策不能创造业务权限，Tool 执行仍以发起人执行瞬间的 RBAC、Workspace、资源、用途和策略校验为准。
@@ -38,7 +42,7 @@ Claude Code 值得参考的是“会话引擎、显式循环、上下文编译�
 
 RAG、长期记忆和自由 Multi-Agent 都建立在这个框架之上，不属于基础框架的前置条件。
 
-## 1. 当前 checkout 基线
+## 1. 2026-08-14 历史 checkout 基线
 
 ### 1.1 已实现
 

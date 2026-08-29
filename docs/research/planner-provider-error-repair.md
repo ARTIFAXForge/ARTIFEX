@@ -1,5 +1,9 @@
 # PLANNER_PROVIDER_ERROR 排查与修复说明
 
+> 历史事件边界：本文只解释 `run_id=agrun_1ac8b930fd404da8be3be0ad343e4e92`
+> 当时的日志缺口和修复。它不表示 2026-08-28 当前 Provider 健康、Agent E2E 或部署状态；
+> 当前运行时能力见 `docs/architecture/agent-runtime-spec.md`，服务可用性必须用新 Run 复验。
+
 ## 任务目标
 
 针对 `run_id=agrun_1ac8b930fd404da8be3be0ad343e4e92`，沿 Agent Runtime → Planner → Provider Adapter → LLM Client 调用链定位最原始异常，并完善 Planner 的 Provider 错误诊断。

@@ -1,10 +1,16 @@
-# 既有岗位能力演化 v2 · 实现与验收说明
+# 既有岗位能力演化 v2 · 历史实现与验收说明
 
 > **历史基线说明（2026-08-25）**：本文保留 JD-heavy v2 的实现边界与旧验收证据。
-> 当前代码已在其上实现 developer-ecosystem-first v3；最新架构、真实 12 源考察、
+> 当前主线 `origin/main@6ae554d` 已在其上实现 developer-ecosystem-first v3；最新架构、真实 12 源考察、
 > Old vs New、时间回放、坏案例和性能结果见
 > `docs/evaluation/job-capability-ecosystem-evolution-report.md`。本文中的 30/5/2
 > readiness 仅代表历史方案；`capability-evolution/3.2` 已删除 JD、企业和来源计数门禁，并允许成熟生态热点通过已审核岗位族关系迁移，不要求旧岗位先出现热点关键词。
+
+> **当前产品语义（2026-08-28）**：岗位库页面调用
+> `POST /api/v1/jobs/{job_id}/evolution/optimize`，由 `job-optimization/1.3.0` 基于当前岗位、
+> 岗位证据和缓存生态趋势完整生成新版，并在逐项校验旧技能 retain/remove 后直接发布不可变
+> `JobVersion`；响应固定 `human_review_required=false`。下文的 analyze/latest/profile/approve
+> 仍是后端兼容的独立 RoleCapability 画像分析链，不是当前用户更新岗位的必经流程。
 
 > 状态：2026-08-24 已在独立 worktree 实现确定性主链、同 cohort 库内回放和叶子岗 WebSearch 补齐链路。
 > 真实老岗位的历史窗与当前窗已补到同一抽取 cohort；当前仍不宣称达到效果层生产标准，因为
@@ -12,9 +18,9 @@
 > 核心边界：复用现有 Skill 抽取结果，但不修改抽取 Prompt、Skill、Evidence、
 > `JobVersion` 或 `JobVersionSkill`。岗位能力画像是独立、可追溯、不可变的发布快照。
 
-## 一、最终技术路线
+## 一、v2 历史技术路线
 
-主链采用“确定性统计分析 → 候选评审 → 独立画像发布”：
+v2 当时采用“确定性统计分析 → 候选评审 → 独立画像发布”：
 
 1. 从成功且已审核的 extraction cohort 读取 JD、岗位归类和既有 Skill/Evidence；
 2. 叶子岗按 `normalized_name + field + level` 聚合同一逻辑岗位的全部独立 JD，而不是把
@@ -27,7 +33,8 @@
 7. 使用迟滞、连续窗口、BH-FDR、多来源和多企业门槛形成候选；
 8. 泛化词只作为 `context_only` 观测，不能直接进入画像；明确技术锚点可形成受限派生能力；
 9. 父岗位只从显式叶子子岗位合成，并做岗位构成分解，子岗位增长默认不得上卷；
-10. 人工审批完整划分候选，发布新的 `RoleCapabilityProfileVersion` 快照；
+10. 人工审批完整划分候选，发布新的 `RoleCapabilityProfileVersion` 快照；该步骤仅属于兼容画像链，
+    不等于当前岗位版本的业务发布流程；
 11. PostgreSQL 是当前事实源。v2 不生成尚无消费者的 Neo4j Outbox 事件；图谱批量投影留到
    projector 与幂等测试同时落地时再启用。
 
@@ -140,7 +147,9 @@ URL 后续处理复用最新主线的共享 `WebSearchService`：
 60 条库内 JD、最多处理 60 个 Web URL。
 这些是资源上限，不代表会把 60 条结果加入统计。
 
-## 五、API 与审批语义
+## 五、v2 兼容 API 与审批语义
+
+以下接口仍可用于统计分析和独立画像留痕，但当前岗位库主流程不会要求用户完成这次审批。
 
 | 端点 | 语义 |
 | --- | --- |

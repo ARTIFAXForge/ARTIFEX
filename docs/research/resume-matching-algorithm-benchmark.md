@@ -2,7 +2,10 @@
 
 > 生成时间：2026-08-09　|　分支：`feature/resume-matching-algorithm-benchmark`　|　基准样本：桌面《苏简浅简历.docx》
 
-> 历史基准说明：本文记录旧版词表与分类算法的离线对比，不再代表当前 ARTIFEX 的生产匹配策略。现行实现以岗位定义、核心职责、应用场景和候选人项目/实习/工作经历的逐项真实证据裁决为准，详见 `docs/evaluation/resume-evidence-matching.md`。
+> 历史基准说明：本文记录旧版词表与分类算法的离线对比，不再代表当前 ARTIFEX 的生产匹配策略。
+> 截至 2026-08-28，现行算法为 `evidence-grounded/2.2.0`，以岗位定义、核心职责、应用场景和候选人
+> 项目/实习/工作经历的逐项真实证据裁决为准；候选人私有语义向量只用于召回经历，不能直接决定匹配。
+> 详见 `docs/evaluation/resume-evidence-matching.md`。
 
 本报告对 **12 种**简历-岗位匹配算法/实现进行标准化评测，**v2 新增：极限难例测试（13 简历 × 10 JD）、简历信度评估、面试问题生成**。全部链接经联网校验（见附录 A）。所有测试脚本在 `benchmarks/resume_matching/` 下，可一键复现。
 

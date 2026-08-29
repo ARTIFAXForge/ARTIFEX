@@ -1,5 +1,9 @@
 # ARTIFEX E2E 运行资料清单
 
+> 历史 Windows 运行资料索引：下列 `D:\\888\\ARTIFEX` 路径只对当时主机有效，
+> 不是当前 macOS checkout 的可用路径，“最新”也只是当时命名。当前验收输入和证据状态见
+> `docs/evaluation/xh-202621-acceptance-test-plan.md` 与各带日期运行报告。
+
 ## 一、最新真实动态知识 E2E
 
 - `D:\\888\\ARTIFEX\\real_websearch_dynamic_knowledge_e2e.md`

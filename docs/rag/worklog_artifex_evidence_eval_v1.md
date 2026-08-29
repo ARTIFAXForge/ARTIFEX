@@ -1,5 +1,9 @@
 # ARTIFEX Evidence RAG Phase 3-4 Mini Eval v1 工作说明
 
+> 历史 Mini Eval v1 快照：下文 10 Query、Gold Evidence ID 和指标只适用于当时
+> `evidence_eval_v1`。当前评测集、数据就绪状态和检索实测见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`，不得将 v1 数字写成当前准确率。
+
 ## 1. 文档要求与执行范围
 
 附件 `artifex_evidence_eval_v1.json` 是评估数据集与指标规范，不是运行时业务规则。执行范围包括：读取 `ws_default` 的 10 条 Query，分别运行 `sparse`、`dense`、`hybrid_policy_off`、`hybrid_policy_on`，计算 TopK=5 的 Recall、MRR、Confidence、Source Trust 和 Freshness，并保存逐 Query 结果。
@@ -16,7 +20,8 @@
 
 ## 3. 评估结果
 
-结果文件：[artifex_evidence_eval_v1_result.json](../exports/artifex_evidence_eval_v1_result.json)
+当时结果文件记为 `exports/artifex_evidence_eval_v1_result.json`，但该 JSON 未随当前仓库保留；
+本 Markdown 不能替代原始结果做机器复算。
 
 | Run | Recall@5 | MRR | Avg Confidence@5 | Avg Source Trust@5 | Avg Freshness@5 |
 |---|---:|---:|---:|---:|---:|

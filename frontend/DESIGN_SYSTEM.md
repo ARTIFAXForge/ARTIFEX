@@ -1,8 +1,11 @@
 # ARTIFEX AI 原生工作台设计与接口协作规范
 
-> 文档状态：`v2.3`，2026-08-13 已补充单动作资源页例外，并保留 Cookie Session 认证闭环、统一审核写入能力与登录页基线。
+> 文档状态：历史 `v2.3` 设计与当前 V2 覆盖规则并存；最后按代码核对 2026-08-28。
 >
-> 产品方向：以仓库冻结的 `ARTIFEX-WORKBENCH-BASELINE-V1`、ARTIFEX 真实业务对象和两张黑色后端流程图为唯一设计输入。远端前端及第三方产品界面自 2026-08-07 起只保留为历史研究记录，不再指导样式、结构或交互实现。
+> 当前产品方向：`ARTIFEX-WORKBENCH-BASELINE-V2` 已取代 V1。现行唯一视觉与
+> 信息架构入口是 [UI 迁移追踪](../docs/rag/UI_MIGRATION_TRACKER.md)、
+> `frontend/src/styles/tokens.css` 和 `frontend/src/components/navigation/navigationConfig.ts`。
+> 正文中 V1 的米黄浅色、彩色主操作和旧分组规则只作为历史设计记录，不得再用于实现。
 >
 > 事实边界：本文件可以定义目标体验和拟议接口；能力必须同时依据正式 OpenAPI、真实后端实现和前端集成证据决定是否可用。Mock 只能证明本地预览和请求形状，不能代替 FastAPI、Cookie/CSRF、数据库事务、权限策略或第三方 SSO 的真实验证。
 
@@ -31,7 +34,7 @@
 
 ## 2. 历史研究与使用边界
 
-本章只解释冻结基线形成前的研究过程，不是当前实现的参考清单。发生任何冲突时，以 [`UI_MIGRATION_TRACKER.md`](../docs/UI_MIGRATION_TRACKER.md) 的冻结规则、仓库当前主界面和真实后端流程为准。
+本章只解释冻结基线形成前的研究过程，不是当前实现的参考清单。发生任何冲突时，以 [`UI_MIGRATION_TRACKER.md`](../docs/rag/UI_MIGRATION_TRACKER.md) 的冻结规则、仓库当前主界面和真实后端流程为准。
 
 ### 2.1 历史参考
 
@@ -81,10 +84,10 @@ ARTIFEX 只吸收成熟产品中可以解释业务价值的结构：
 
 本地 OpenCode 中文参考截图：
 
-- [首页、项目与会话空状态](../artifacts/opencode-ui/01-home-cn.png)
-- [通用设置与行为开关](../artifacts/opencode-ui/02-settings-cn.png)
-- [服务器连接与状态](../artifacts/opencode-ui/03-servers-cn.png)
-- [模型提供商分层](../artifacts/opencode-ui/04-providers-cn.png)
+- 当时研究截图 `artifacts/opencode-ui/01-home-cn.png`（当前仓库未保留）
+- 当时研究截图 `artifacts/opencode-ui/02-settings-cn.png`（当前仓库未保留）
+- 当时研究截图 `artifacts/opencode-ui/03-servers-cn.png`（当前仓库未保留）
+- 当时研究截图 `artifacts/opencode-ui/04-providers-cn.png`（当前仓库未保留）
 
 截图只能用于内部设计理解。实现前仍需结合官方资料确认当前产品能力，不能根据截图推断 ARTIFEX 已有对应后端。
 
