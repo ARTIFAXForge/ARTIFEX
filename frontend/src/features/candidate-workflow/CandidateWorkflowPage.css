@@ -2620,6 +2620,92 @@
   gap: var(--space-5);
 }
 
+.match-skill-group-list {
+  margin: 0 0 var(--space-6);
+  border-block: 1px solid var(--cw-line);
+}
+
+.match-skill-group {
+  padding: var(--space-4) 0;
+}
+
+.match-skill-group + .match-skill-group {
+  border-top: 1px solid var(--cw-line);
+}
+
+.match-skill-group__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.match-skill-group__heading strong {
+  color: var(--cw-title);
+  font-size: var(--text-sm);
+  font-weight: 660;
+}
+
+.match-skill-group__heading p {
+  max-width: 75ch;
+  margin: 5px 0 0;
+  color: var(--cw-copy);
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
+
+.match-skill-group__count {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.match-skill-group__count strong {
+  color: var(--cw-title);
+  font-size: var(--text-base);
+  font-weight: 660;
+}
+
+.match-skill-group__count span {
+  color: var(--cw-copy);
+}
+
+.match-skill-group .match-skill-chips > .is-supported {
+  color: var(--state-success);
+  background: var(--state-success-soft);
+}
+
+.match-skill-group__evidence {
+  margin-top: var(--space-3);
+  color: var(--cw-copy);
+  font-size: var(--text-xs);
+}
+
+.match-skill-group__evidence summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--cw-strong);
+  font-weight: 620;
+}
+
+.match-skill-group__evidence summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.match-skill-group__evidence p {
+  max-width: 75ch;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  color: var(--cw-copy);
+  background: var(--cw-recessed);
+  border-radius: var(--radius-sm);
+  line-height: 1.7;
+}
+
 .match-capability-groups h4 {
   display: flex;
   align-items: center;
@@ -2832,6 +2918,11 @@
 
   .match-section__heading {
     align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .match-skill-group__heading {
     flex-direction: column;
     gap: 8px;
   }

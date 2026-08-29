@@ -14,6 +14,10 @@
 > checkout 的实现清单。当前 Action/Decision/Tool 状态请只读
 > [Agent 运行时规格](./agent-runtime-spec.md)。
 >
+> 2026-08-28 差异：持久 Action/Decision/Receipt 和真实业务 Tool 已进入主线；当前精确 Tool
+> Registry 共 25 项，`ask_me` 是唯一启用监督模式，`review_for_me` / `full_access` 仍未启用。
+> 因此正文的“空 Registry”“尚无业务 Tool”“唯一匹配 Tool”只能作为方案演进历史。
+>
 > 阅读方式：汇报重点看方案摘要、人岗匹配案例、权限、价值与路线图；运行时契约请转读
 > [Agent 运行时规格](./agent-runtime-spec.md)，详细阶段验收请转读实施方案，不在本文重复维护。
 
@@ -489,7 +493,7 @@ LangGraph 本身不会降低模型费用。建设初期还会增加 checkpoint�
 
 - [Agent 基础框架](./agent-foundation-framework.md)：运行时边界、Tool/Decision 契约、授权、持久化、状态机、API 和恢复规则。
 - [Agent 实施方案](./agent-implementation-plan.md)：当前基线、阶段计划、RAG/记忆后续工作、成本和验收矩阵。
-- [前端设计基线](../../frontend/DESIGN_SYSTEM.md) 与 [UI 迁移追踪](../UI_MIGRATION_TRACKER.md)：前端命名和入口；其中 `/sessions`/`ai_*` 与 `/agent`/`agent_*` 的冲突尚未裁决，见下方“当前未裁决的冲突”。
+- [前端设计基线](../../frontend/DESIGN_SYSTEM.md) 与 [UI 迁移追踪](../rag/UI_MIGRATION_TRACKER.md)：前端命名和入口；其中 `/sessions`/`ai_*` 与 `/agent`/`agent_*` 的冲突尚未裁决，见下方“当前未裁决的冲突”。
 
 ### 当前未裁决的冲突
 

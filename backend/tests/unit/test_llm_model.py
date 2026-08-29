@@ -1325,6 +1325,140 @@ def test_langgraph_repairs_context_and_business_validation(
     assert "allowlist" in second_messages[-1]["content"]
 
 
+@pytest.mark.parametrize(
+    ("invalid_content", "finish_reason", "expected_reason"),
+    [
+        (
+            '{"value":"' + ("unfinished output " * 80),
+            "length",
+            "长度上限",
+        ),
+        (
+            (" ".join(f"loop_token_{index}" for index in range(50)) + " ") * 3,
+            "stop",
+            "循环输出",
+        ),
+    ],
+)
+def test_langgraph_fresh_regenerates_length_or_loop_output(
+    invalid_content: str,
+    finish_reason: str,
+    expected_reason: str,
+) -> None:
+    payloads: list[dict[str, Any]] = []
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        if len(payloads) == 1:
+            response = _completion_response("example-model", invalid_content)
+            body = json.loads(response.content)
+            body["choices"][0]["finish_reason"] = finish_reason
+            return httpx.Response(200, json=body)
+        return _completion_response("example-model", {"value": "regenerated"})
+
+    async def run_scenario():
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(
+                api_key="secret-key",
+                base_url="https://llm.example.com/v1",
+                http_client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(handle_request)
+                ),
+            ),
+            model_name="example-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="prompted_json",
+        )
+        try:
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return one value.",
+                prompt="value=regenerated",
+                regeneration_instructions=(
+                    "Rebuild the value from the original input without repeated blocks."
+                ),
+                retries=1,
+                model_settings={"temperature": 0.0, "seed": 42},
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.output.value == "regenerated"
+    assert result.usage.requests == 2
+    assert payloads[0]["temperature"] == 0.0
+    assert payloads[0]["seed"] == 42
+    assert payloads[1]["temperature"] == 0.0
+    assert payloads[1]["seed"] == 42
+    second_messages = payloads[1]["messages"]
+    assert [message["role"] for message in second_messages] == [
+        "system",
+        "user",
+        "user",
+    ]
+    assert all(message["content"] != invalid_content for message in second_messages)
+    assert "Discard the previous response completely" in second_messages[-1]["content"]
+    assert "without repeated blocks" in second_messages[-1]["content"]
+    assert expected_reason in second_messages[-1]["content"]
+    assert result.raw_response["retry"]["mode"] == "regenerate"
+    assert result.raw_response["retry"]["strategy"] == (
+        "fresh_context_same_decoding_settings"
+    )
+    assert expected_reason in result.raw_response["retry"]["reason"]
+    assert result.raw_response["request_settings"]["temperature"] == 0.0
+    assert result.raw_response["request_settings"]["seed"] == 42
+
+
+def test_langgraph_preserves_decoding_settings_for_each_fresh_regeneration() -> None:
+    payloads: list[dict[str, Any]] = []
+    loop_content = (" ".join(f"loop_token_{index}" for index in range(50)) + " ") * 3
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        if len(payloads) < 3:
+            return _completion_response("example-model", loop_content)
+        return _completion_response("example-model", {"value": "regenerated"})
+
+    async def run_scenario():
+        runtime = OpenAICompatibleRuntime(
+            AsyncOpenAI(
+                api_key="secret-key",
+                base_url="https://llm.example.com/v1",
+                http_client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(handle_request)
+                ),
+            ),
+            model_name="example-model",
+            provider="openai-compatible",
+            endpoint_hostname="llm.example.com",
+            output_strategy="prompted_json",
+        )
+        try:
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return one value.",
+                prompt="value=regenerated",
+                retries=2,
+                model_settings={"temperature": 0.0, "seed": 42},
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.output.value == "regenerated"
+    assert result.usage.requests == 3
+    assert [payload["temperature"] for payload in payloads] == [0.0, 0.0, 0.0]
+    assert [payload["seed"] for payload in payloads] == [42, 42, 42]
+    assert all(
+        [message["role"] for message in payload["messages"]]
+        == ["system", "user", "user"]
+        for payload in payloads[1:]
+    )
+
+
 def test_langgraph_preserves_provider_reasoning_on_repair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1,5 +1,11 @@
 # Claude Design：候选人工作流 Backend Truth Pack
 
+> **历史设计输入**：本文是 2026-08-21—25 给 Claude Design 的后端快照，不是
+> 2026-08-28 全产品事实源。正文所述“Agent 只有匹配 Tool”、115 paths / 133 operations
+> 和当时接口缺口已过时。当前 Agent 有 25 个精确 Tool；静态 OpenAPI 为
+> 133 paths / 152 operations。当前系统口径见 `docs/evaluation/current-implementation-status.md`，
+> Agent 见 `docs/architecture/agent-runtime-spec.md`。
+>
 > 初始审计基线：`367f40c`；Dashboard 后端能力于 2026-08-25 更新，详细口径见
 > `docs/api/dashboard-backend-support.md`。
 >
@@ -35,7 +41,8 @@
 - 前端 Mock。
 - 仅存在于设计文档、但当前运行时没有注册的能力。
 
-静态 OpenAPI 与当前 FastAPI 运行时均有 115 条 path、133 个 HTTP 操作；路由与方法集合已对齐，见第 13 节。
+该次快照中静态 OpenAPI 与 FastAPI 运行时均有 115 条 path、133 个 HTTP 操作；
+这只是当时对齐证据，见第 13 节。
 
 ## 2. 产品能力边界
 
@@ -431,8 +438,13 @@ ARTIFEX 有 Agent 控制面，可创建 Session/Run、发送消息、读取事�
 
 ## 13. 静态契约与运行时状态
 
-截至 2026-08-25，静态 OpenAPI 与 FastAPI 运行时的 path、HTTP 方法和 operationId 已对齐：
-115 条 path、133 个 HTTP operation。原先仅规划的 Emerging Job、岗位演化及 Evaluation 操作均已在运行时注册。
+截至 2026-08-25，当时静态 OpenAPI 与 FastAPI 运行时的 path、HTTP 方法和
+operationId 已对齐：115 条 path、133 个 HTTP operation。原先仅规划的 Emerging Job、
+岗位演化及 Evaluation 操作在该次快照中已注册。
+
+2026-08-28 主线静态 OpenAPI 已扩展为 133 条 path、152 个 HTTP operation；使用当前
+源码实例化的 FastAPI 运行时也是 133/152。这只证明当次 checkout 契约对齐，目标部署
+仍应重新执行静态/运行时契约比对。
 
 Evaluation 现在支持不可变人工真值数据集、确定性运行、结果和失败 Case；它不在请求内调用模型，
 因此不能把任意生产输出自动视为已认证准确率。Dashboard 评测汇总、增长、清洗验证和有界图谱接口

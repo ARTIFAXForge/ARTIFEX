@@ -1,5 +1,9 @@
 # ARTIFEX GraphRAG 第一阶段工作说明
 
+> 历史 Phase 1 实施快照：下文只说明当时动态知识到 Microsoft GraphRAG
+> 输入/本地检索的边界。当前在线 Graph 已收口为 PostgreSQL/Qdrant/Neo4j
+> retrieval-only，现行状态见 `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 1. 本次实现范围
 
 本次按《ARTIFEX GraphRAG 第一阶段实现方案》完成 PostgreSQL 动态知识到 GraphRAG 输入和本地检索的第一阶段边界：只接收现有动态知识落库链路产生的当前有效事实，不引入 ESCO、O*NET、JD、Resume 等静态或项目知识导入。

@@ -1,5 +1,10 @@
 # ARTIFEX Phase 5 Reranker 真实 HTTP E2E 验收说明
 
+> 历史运行快照：本文的 `PARTIAL/FAIL`、超时、降级数和延迟只属于当次
+> CPU/20 候选/30 秒配置与 10 Query 数据。它能证明 fallback 合约和当时性能瓶颈，
+> 不能自动外推为当前服务可用性或检索准确率。现行 readiness/检索快照见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 1. 验收范围
 
 本轮按照 Phase 5 Reranker 验收要求，对已经运行的 `8000` 后端执行真实 HTTP Hybrid Retrieval 验收。未修改 Sparse、Dense、RRF、Policy、Reranker 实现或验收参数。
@@ -58,7 +63,8 @@ Q07、Q08 在完整评测中的运行结果见下节；本轮未开启 debug API
 
 ## 4. 10 Query HTTP 结果
 
-结果文件：[artifex_evidence_eval_v1_phase5_http.json](../exports/artifex_evidence_eval_v1_phase5_http.json)
+当时结果文件记为 `exports/artifex_evidence_eval_v1_phase5_http.json`，但它未随当前仓库保留；
+本 Markdown 不能替代原始 JSON 做机器复算。
 
 | Query | HTTP | 结果数 | 总耗时 | Reranker 状态 |
 | --- | ---: | ---: | ---: | --- |

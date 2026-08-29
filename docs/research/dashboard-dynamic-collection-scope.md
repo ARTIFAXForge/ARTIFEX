@@ -1,10 +1,14 @@
 # Dashboard 正式开发：接口与文件白名单
 
-> 状态：当前唯一有效清单；已纳入 2026-08-25 新增的评测、增长、清洗验证和图谱接口。
+> 状态：2026-08-25 Dashboard 前端开发的历史读写白名单，不再是全仓当前唯一事实源。
 > 基线：从 `origin/main` 提交 `2c87037` 集成的 Dashboard API 实现。
 > 核对日期：2026-08-25（Asia/Shanghai）。
 > 目标页面：现有 /app 对应的 WorkspaceOverviewPage，在“岗位动态监测”区域补充真实只读 Dashboard。
 > 写入边界：本清单只授权前端与本文档变更；backend、database 和正式 API 契约保持只读。
+>
+> 2026-08-28 当前口径：Dashboard 已进入主线，后端指标见
+> `docs/api/dashboard-backend-support.md`，整体业务状态见 `docs/evaluation/current-implementation-status.md`。
+> 下文禁止扫描、允许修改哪些文件等只是当次开发任务边界，不得继续限制后续任务。
 
 ## 1. 后续任务的读取协议
 

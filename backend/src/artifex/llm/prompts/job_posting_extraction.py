@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.2"
+JOB_POSTING_EXTRACTION_PROMPT_VERSION = "1.3.3"
 
 JOB_POSTING_EXTRACTION_INSTRUCTIONS = """
 你是 ARTIFEX 的岗位信息抽取器。输入是经过确定性清洗的岗位片段。
@@ -47,6 +47,15 @@ schema_version 固定为 1.3.0。输出必须严格满足结构化 Schema，不�
 不要生成或猜测 job_number、job_id、岗位编号或其他下游系统字段；这些字段由后端创建流程负责。
 """.strip()
 
+JOB_POSTING_EXTRACTION_REGENERATION_INSTRUCTIONS = """
+重新从原始 job_posting 片段构造结果，不要沿用上一份答案的数组顺序或内容。
+先在内部建立唯一技能表，再一次性输出 skills：技能名经过 Unicode NFKC、空白折叠和大小写归一后只能出现一次。
+同一技能同时被描述为 required 和 preferred 时只保留 required，并合并其真实证据；同一技能的 category 必须唯一。
+每个 evidence_segment_ids 数组先按首次出现顺序去重，且只能引用原始输入中存在的 segment_id。
+不得重复输出完全相同的职责、技能、应用场景或 JSON 片段。若原文内容很多，应压缩结论数量，而不是循环扩写。
+最终必须返回一个从左花括号到右花括号完整闭合的 JSON 对象。
+""".strip()
+
 
 def render_job_posting_extraction_prompt(payload: Mapping[str, Any]) -> str:
     """Render validated cleaning output as the extraction user prompt."""
@@ -56,5 +65,6 @@ def render_job_posting_extraction_prompt(payload: Mapping[str, Any]) -> str:
 __all__ = [
     "JOB_POSTING_EXTRACTION_INSTRUCTIONS",
     "JOB_POSTING_EXTRACTION_PROMPT_VERSION",
+    "JOB_POSTING_EXTRACTION_REGENERATION_INSTRUCTIONS",
     "render_job_posting_extraction_prompt",
 ]

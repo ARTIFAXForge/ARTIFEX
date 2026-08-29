@@ -166,7 +166,12 @@ from artifex.rag.catalog_projection import CatalogProjectionBuilder
 from artifex.rag.hybrid_retrieval import HybridEvidenceRetriever
 from artifex.rag.evidence_policy import EvidencePolicySettings, EvidenceRetrievalPolicy
 from artifex.rag.evidence_projection_worker import EvidenceProjectionWorker
-from artifex.rag.reranker import BGERerankerProvider, EvidenceReranker
+from artifex.rag.reranker import (
+    BGERerankerProvider,
+    EvidenceReranker,
+    RemoteRerankerProvider,
+    RerankerProvider,
+)
 from artifex.rag.telemetry import RetrievalTelemetry
 from artifex.rag.graphrag.retriever import GraphRAGRetriever
 from artifex.rag.graphrag.artifex_adapter import (
@@ -191,6 +196,9 @@ from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.identity import IdentityRepository
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_comprehensive_quality import (
+    JobComprehensiveQualityRepository,
+)
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_status import JobStatusRepository
 from artifex.storage.postgres.matching import MatchingRepository
@@ -311,22 +319,42 @@ class AppProvider(Provider):
             )
 
     @provide(scope=Scope.APP)
-    def provide_bge_reranker_provider(self, settings: Settings) -> BGERerankerProvider:
-        return BGERerankerProvider(
-            model_name=settings.evidence_rerank_model,
-            batch_size=settings.evidence_rerank_batch_size,
-            use_fp16=settings.evidence_rerank_use_fp16,
-            timeout_ms=settings.evidence_rerank_timeout_ms,
-            device=settings.evidence_rerank_device,
-            cache_dir=settings.evidence_rerank_cache_dir,
-            max_length=settings.evidence_rerank_max_length,
-            query_max_length=settings.evidence_rerank_query_max_length,
-        )
+    async def provide_reranker_provider(
+        self,
+        settings: Settings,
+    ) -> AsyncIterator[RerankerProvider]:
+        provider: RerankerProvider
+        if settings.evidence_rerank_provider == "bge":
+            provider = BGERerankerProvider(
+                model_name=settings.evidence_rerank_model,
+                batch_size=settings.evidence_rerank_batch_size,
+                use_fp16=settings.evidence_rerank_use_fp16,
+                timeout_ms=settings.evidence_rerank_timeout_ms,
+                device=settings.evidence_rerank_device,
+                cache_dir=settings.evidence_rerank_cache_dir,
+                max_length=settings.evidence_rerank_max_length,
+                query_max_length=settings.evidence_rerank_query_max_length,
+            )
+        else:
+            provider = RemoteRerankerProvider(
+                base_url=settings.evidence_rerank_base_url,
+                api_key=(
+                    settings.evidence_rerank_api_key.get_secret_value()
+                    if settings.evidence_rerank_api_key is not None
+                    else None
+                ),
+                model_name=settings.evidence_rerank_model,
+                timeout_ms=settings.evidence_rerank_timeout_ms,
+            )
+        try:
+            yield provider
+        finally:
+            await provider.close()
 
     @provide(scope=Scope.REQUEST)
     def provide_evidence_reranker(
         self,
-        provider: BGERerankerProvider,
+        provider: RerankerProvider,
         telemetry: RetrievalTelemetry,
     ) -> EvidenceReranker:
         return EvidenceReranker(provider, telemetry=telemetry)
@@ -948,6 +976,13 @@ class AppProvider(Provider):
         return JobQualityEvaluationRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_comprehensive_quality_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobComprehensiveQualityRepository:
+        return JobComprehensiveQualityRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_job_status_repository(
         self,
         session: AsyncSession,
@@ -1281,6 +1316,7 @@ class AppProvider(Provider):
         session: AsyncSession,
         outbox_repository: OutboxRepository,
         quality_evaluation_repository: JobQualityEvaluationRepository,
+        comprehensive_quality_repository: JobComprehensiveQualityRepository,
         status_repository: JobStatusRepository,
     ) -> JobService:
         return JobService(
@@ -1289,6 +1325,7 @@ class AppProvider(Provider):
             outbox_repository,
             quality_evaluation_repository=quality_evaluation_repository,
             status_repository=status_repository,
+            comprehensive_quality_repository=comprehensive_quality_repository,
         )
 
     @provide(scope=Scope.REQUEST)

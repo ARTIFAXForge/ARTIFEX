@@ -43,7 +43,7 @@ from artifex.matching.limits import (
     MAX_MATCH_IDENTIFIER_CHARS,
     MAX_RESUME_IDENTIFIER_CHARS,
 )
-from artifex.matching.evidence_engine import RequirementAssessment
+from artifex.matching.evidence_engine import JobSkillGroup, RequirementAssessment
 from artifex.models.enums import RequirementType
 from artifex.models.job import JobVersion, JobVersionSkill
 from artifex.models.matching import (
@@ -199,8 +199,7 @@ def test_create_match_request_rejects_invalid_manual_skill(
             "candidate_skills": [
                 {
                     "skill_id": "skill_python",
-                    "proficiency_level": "高"
-                    * (MAX_CANDIDATE_PROFICIENCY_CHARS + 1),
+                    "proficiency_level": "高" * (MAX_CANDIDATE_PROFICIENCY_CHARS + 1),
                 }
             ],
         },
@@ -460,6 +459,94 @@ def test_missing_skills_are_sorted_by_job_importance() -> None:
         "外设驱动设计",
         "文档归档",
     ]
+
+
+def test_satisfied_alternative_group_does_not_require_every_member() -> None:
+    service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    skills = [
+        SimpleNamespace(
+            skill_id=f"skill_{name.casefold().replace('+', 'p')}",
+            skill_name=name,
+            weight=Decimal("1"),
+            evidence_ids=("evidence_languages",),
+        )
+        for name in ("C++", "Java", "Python")
+    ]
+    python_assessment = RequirementAssessment(
+        requirement_id="requirement_" + "3" * 24,
+        category=RequirementCategory.SKILL,
+        necessity=RequirementNecessity.REQUIRED,
+        statement="必需能力：Python",
+        verdict=RequirementVerdict.DIRECT,
+        confidence=0.95,
+        episode_ids=["episode_" + "1" * 24],
+        evidence_segment_ids=["seg_" + "2" * 16],
+        proven_facts=["在推荐服务中实际使用 Python 完成交付"],
+    )
+    group = JobSkillGroup(
+        skill_group_id="skill_group_" + "4" * 24,
+        necessity=RequirementNecessity.REQUIRED,
+        minimum_required=1,
+        member_requirement_ids=[
+            "requirement_" + "1" * 24,
+            "requirement_" + "2" * 24,
+            "requirement_" + "3" * 24,
+        ],
+        member_skill_ids=["skill_cpp", "skill_java", "skill_python"],
+        member_skill_names=["C++", "Java", "Python"],
+        statement="C++、Java、Python 中至少满足 1 项",
+        source_logic="原文要求掌握其中任意一种编程语言",
+        job_evidence_ids=["evidence_languages"],
+    )
+
+    coverage, matched, missing = service._score_skill_group(
+        skills,
+        {"skill_python": {"evidence": "使用 Python 完成交付"}},
+        {"skill_python": python_assessment},
+        [group],
+    )
+
+    assert coverage == 1
+    assert [item.skill_name for item in matched] == ["Python"]
+    assert missing == []
+
+
+def test_unsatisfied_alternative_group_reports_shared_minimum_once_per_option() -> None:
+    service = MatchingService(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    skills = [
+        SimpleNamespace(
+            skill_id=f"skill_{name.casefold()}",
+            skill_name=name,
+            weight=Decimal("1"),
+            evidence_ids=("evidence_clouds",),
+        )
+        for name in ("AWS", "Azure", "GCP")
+    ]
+    group = JobSkillGroup(
+        skill_group_id="skill_group_" + "5" * 24,
+        necessity=RequirementNecessity.REQUIRED,
+        minimum_required=1,
+        member_requirement_ids=[
+            "requirement_" + "4" * 24,
+            "requirement_" + "5" * 24,
+            "requirement_" + "6" * 24,
+        ],
+        member_skill_ids=["skill_aws", "skill_azure", "skill_gcp"],
+        member_skill_names=["AWS", "Azure", "GCP"],
+        statement="AWS、Azure、GCP 中至少满足 1 项",
+        source_logic="原文要求至少熟悉一种云平台",
+        job_evidence_ids=["evidence_clouds"],
+    )
+
+    coverage, matched, missing = service._score_skill_group(skills, {}, {}, [group])
+
+    assert coverage == 0
+    assert matched == []
+    assert len(missing) == 3
+    assert {item.reason for item in missing} == {
+        "岗位原文要求在AWS、Azure、GCP中至少满足 1 项；"
+        "当前有可核验证据 0 项，仍需补足 1 项"
+    }
 
 
 def test_transferable_skill_counts_less_than_direct_job_experience() -> None:
@@ -1330,6 +1417,7 @@ def test_repository_batches_evidence_report_children() -> None:
         job_id="job_1",
         job_version_id="jobv_1",
         builder_version="evidence-builder-v1",
+        skill_group_prompt_version="1.0.0",
         requirements=requirements,
         model_dump=lambda *, mode: {"requirements": []},  # noqa: ARG005
     )
@@ -1347,6 +1435,29 @@ def test_repository_batches_evidence_report_children() -> None:
     )
 
     assert session.execute.await_count == 3
+    profile_statement = session.execute.await_args_list[0].args[0]
+    assert "DO UPDATE SET status" in str(profile_statement.compile())
+
+
+def test_repository_reads_completed_job_profile_cache_by_workspace() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value={"job_profile_run_id": "jprofile_1"})
+    repository = MatchingRepository(session)
+
+    profile = asyncio.run(
+        repository.get_job_success_profile(
+            workspace_id="ws_a",
+            job_version_id="jobv_1",
+            builder_version="job-success-profile/1.1.0",
+        )
+    )
+
+    assert profile == {"job_profile_run_id": "jprofile_1"}
+    statement = session.scalar.await_args.args[0]
+    compiled = statement.compile()
+    assert {"ws_a", "jobv_1", "job-success-profile/1.1.0", "succeeded"} <= set(
+        compiled.params.values()
+    )
 
 
 def test_get_learning_path_uses_persisted_step_order_without_time() -> None:

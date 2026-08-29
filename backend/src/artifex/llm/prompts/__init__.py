@@ -3,6 +3,7 @@
 from artifex.llm.prompts.job_posting_extraction import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION,
+    JOB_POSTING_EXTRACTION_REGENERATION_INSTRUCTIONS,
     render_job_posting_extraction_prompt,
 )
 from artifex.llm.prompts.job_quality_evaluation import (
@@ -42,6 +43,7 @@ from artifex.llm.prompts.knowledge_discovery import (
 __all__ = [
     "JOB_POSTING_EXTRACTION_INSTRUCTIONS",
     "JOB_POSTING_EXTRACTION_PROMPT_VERSION",
+    "JOB_POSTING_EXTRACTION_REGENERATION_INSTRUCTIONS",
     "render_job_posting_extraction_prompt",
     "JOB_CONTENT_QUALITY_INSTRUCTIONS",
     "JOB_EXTRACTION_QUALITY_INSTRUCTIONS",

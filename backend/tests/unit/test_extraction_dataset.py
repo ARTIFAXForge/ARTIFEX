@@ -161,7 +161,7 @@ def test_quality_rejects_unknown_evidence_with_path() -> None:
     assert validation.invalid_paths
 
 
-def test_duplicate_normalized_skills_are_schema_invalid_not_business_warning() -> None:
+def test_duplicate_normalized_skills_are_safely_merged_before_quality_scoring() -> None:
     record = make_record("duplicate-skills")
     assert record.annotation is not None
     duplicate = dict(record.annotation["skills"][0])
@@ -174,10 +174,14 @@ def test_duplicate_normalized_skills_are_schema_invalid_not_business_warning() -
         published_field_codes={FIELD.code},
     )
 
-    assert result is None
-    assert not validation.schema_valid
+    assert isinstance(result, JobExtractionResult)
+    assert validation.schema_valid
+    assert validation.evidence_valid
+    assert len(result.skills) == 1
+    assert result.skills[0].name == "Python"
     assert "duplicate_normalized_skills" not in validation.business_warnings
-    assert quality.risk_reasons == ["schema_invalid"]
+    assert quality.score == pytest.approx(0.93)
+    assert quality.risk_reasons == []
 
 
 class FakeExtractor:

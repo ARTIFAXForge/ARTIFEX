@@ -1,18 +1,34 @@
 # ARTIFEX 新兴岗位发现模块实现报告
 
-> 版本：2026-08-22
+> 更新：2026-08-28；当前分析版本：`emerging-role-discovery/1.5`
 >
-> 算法类型：数据驱动的确定性规则算法（无 LLM、可离线复现）
+> 模块边界：候选分析是可离线复现的确定性规则算法；正式新岗位生成使用有界 LLM，
+> 但只允许复用已有岗位、技能、生态主题和 Evidence，并在校验后直接发布。
 >
 > 核心实现路径：`backend/src/artifex/discovery/`
 >
-> 适用范围：识别市场上正在萌芽、尚未标准化或逐渐兴起的新岗位，并生成可人工复核的候选岗位定义
+> 适用范围：一条分析链识别并保存新兴岗位候选；另一条产品链按用户方向生成并直接发布正式岗位。
 >
 > 对应路线图：`docs/architecture/artifex-capability-evolution-roadmap.md`「核心功能」两项
 > - [x] 实现新兴岗位发现
 > - [x] 评测新兴岗位发现效果
 
 ## 摘要
+
+当前实现必须区分两条相互关联但不等价的链路：
+
+| 链路 | 输入与输出 | 当前用途 | 发布语义 |
+| --- | --- | --- | --- |
+| 分析发现 | 已发布岗位技能画像 → `emerging-role-discovery/1.5` → `emerging_role_candidates` | 研究分析、候选比较、名称/摘要/状态编辑和历史留痕 | 候选不是正式 `Job`；没有候选自动晋升桥接 |
+| 定向生成 | 用户岗位方向 + 已发布岗位/技能 Evidence + 已缓存生态 Topic → 有界 LLM → 完整岗位版本 | 岗位库中的“生成新岗位”主流程 | 校验成功后直接发布 `JobVersion`，不进入人工审核；失败则 400/409/503 且不写岗位 |
+
+定向生成入口为 `POST /api/v1/emerging-jobs/generate`，operationId 为
+`generateAndPublishEmergingRole`，Prompt 版本为 `directed-job-generation/1.4.1`。系统自动创建或复用
+“AI 新岗位发现”数据源，保存参考岗位、技能 Evidence、生态 Topic、模型/Prompt/Token/耗时和幂等身份。
+WebSearch 结果只作为未验证的公开上下文；正式技能仍必须来自已有、可追溯的岗位技能证据。
+
+因此，候选表中的 `needs_review` 等状态只表达分析记录状态，不构成当前产品的人工作业队列，
+也不是正式岗位发布的前置条件。
 
 新兴岗位发现是"找到以前不存在、但开始出现的岗位"。这类岗位的识别与普通岗位
 **聚类/离群检测**不同：一个岗位"新不新"是相对"已有、常见的岗位"而言的，必须有一
@@ -21,9 +37,10 @@
 - 先按技能 / 标题相似度把已发布岗位聚成主题（cluster）；
 - 每个已发布领域提取"出现频次占比达阈值"的必需技能并集，作为该领域的**典型画像**；
 - 某主题的必需技能被这些典型画像覆盖得越少，其**新颖度越高**；
-- 新颖度超过阈值的主题即为潜在新兴岗位，生成候选定义，进入人工复核队列。
+- 新颖度超过阈值的主题即为潜在新兴岗位，生成可查询、可编辑的分析候选。
 
-整个算法是确定性纯函数，结果可离线复现、可用构造数据做单测，不依赖任何 AI/LLM。
+候选分析算法是确定性纯函数，结果可离线复现、可用构造数据做单测；正式岗位生成则调用受证据和
+结构化输出约束的 LLM。二者不能用同一条“候选审核发布”流程概括。
 
 ---
 
@@ -45,15 +62,16 @@
 - **数据自给**：只依赖已发布/已批准岗位，不需要外部行业知识库；
 - **可复现**：频次统计是确定性的，同一份数据总是得到同一份画像。
 
-### 1.3 保守原则（1.3 版修订）
+### 1.3 保守原则（1.3 引入，1.5 延续）
 
 **缺证据 ≠ 新颖**：当某主题**没有必需技能**、或领域**没有画像先验**（冷启动小语料）
 时，新颖度按 `0.0` 处理，不报出。
 
 早期版本（≤1.2）此处返回 `1.0`（"潜在新兴"优先报出），实际运行暴露出系统性误报：
 无技能画像的岗位、冷启动语料下的全部主题都会被判新兴，人工复核队列被噪声淹没。
-由于候选默认状态是 `needs_review`，"多报"仍消耗人工复核成本；改为保守口径后，
-端到端误报率（FPR）从不可用降至 0.02 量级（见 §12 评测）。
+历史版本把候选默认状态设为 `needs_review`，多报会使候选列表失去可用性；改为保守口径后，
+历史合成端到端误报率（FPR）降至 0.02 量级（见 §12）。该数值是 1.3 合成评测结果，
+不是 1.5 在真实市场上的准确率。
 
 ---
 
@@ -77,10 +95,10 @@
  ④ 条件粗细分层筛选         ── 母簇过线直接保留；不过线则高门槛(0.65)细化救回新兴子簇；
         │                    成员数 ∈ [2,5] 编码"市场萌芽规模"先验
         ▼
- ⑤ 候选定义                 ── 聚合名称/领域/摘要/技能画像/内聚度，状态=needs_review
+ ⑤ 候选定义                 ── 聚合名称/领域/摘要/技能画像/内聚度，保存分析状态
         │
         ▼
- 持久化到 emerging_role_* 四表，供 API 查询与人工复核
+ 持久化到 emerging_role_* 四表，供 API 查询、编辑与研究留痕
 ```
 
 ---
@@ -257,7 +275,10 @@ combined_novelty = max(coverage_novelty, pair_novelty)
 
 ### 4.8 编排（`pipeline.py::run_discovery`）
 
-组装以上步骤，返回 `DiscoveryAnalysisResult`（含 `analysis_version`、各项阈值/计数指标与候选集）。`ANALYSIS_VERSION = "emerging-role-discovery/1.3"`。
+组装以上步骤，返回 `DiscoveryAnalysisResult`（含 `analysis_version`、各项阈值/计数指标与候选集）。
+当前 `ANALYSIS_VERSION = "emerging-role-discovery/1.5"`。1.5 在 1.3 的完全连接、乘法门控、
+组合新颖和条件细化基础上，继续加入软技能清洗、最小组合新颖度 `0.4`、最小内聚度 `0.4`、
+可选语义候选对和技能动态信号；缺少动态样本时保持中性，不伪造增长。
 
 调用方注意事项：聚类为 O(n²) CPU 密集计算，服务层（`discovery/service.py`）与
 Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread` 在线程池
@@ -278,7 +299,8 @@ Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread
 
 要点：
 - 全部模型继承 `WorkspaceScoped`（多租户隔离）+ `Base`；
-- 迁移挂接主线迁移 `20260822_0051` 末尾，维持**单一 Alembic head**（避免多 head 破坏 `alembic upgrade head`）；
+- 历史迁移 `20260820_0042` 挂接在 `20260822_0051` 后并由后续主线继续串联；当前仓库单一
+  Alembic head 为 `20260828_0082`，不能把模块自身 revision 写成当前数据库 head；
 - 四张表均带 `workspace_id` 外键与工作区索引，供工作区作用域查询使用。
 
 ---
@@ -310,15 +332,21 @@ Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread
 
 ## 7. API
 
-`api/routers/emerging_jobs.py` 提供三个端点（遵循 `AccessControlledRoute` + `require_workspace` + `api_success/api_error` 约定，契约与 `contracts/api/openapi.yaml` 一致）：
+`api/routers/emerging_jobs.py` 提供一条正式生成链和四条分析候选链（遵循
+`AccessControlledRoute` + `require_workspace` + `api_success/api_error` 约定，契约与
+`contracts/api/openapi.yaml` 一致）：
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
+| `POST` | `/api/v1/emerging-jobs/generate` | `CATALOG_EDIT` | 从岗位方向和真实证据生成并直接发布正式岗位；需要 `Idempotency-Key`；成功返回 201/published |
 | `POST` | `/api/v1/emerging-jobs/analyze` | `CATALOG_EDIT` | 触发一轮分析，返回运行摘要（`novelty_threshold`、`min_cluster_members` 可选） |
 | `GET` | `/api/v1/emerging-jobs/candidates` | `CATALOG_READ` | 分页查询候选（`page`/`page_size`） |
 | `GET` | `/api/v1/emerging-jobs/candidates/{candidate_id}` | `CATALOG_READ` | 查询候选详情（成员 + 技能画像），不存在返回 404 |
+| `PATCH` | `/api/v1/emerging-jobs/candidates/{candidate_id}` | `CATALOG_EDIT` | 编辑分析候选的名称、摘要或状态；不创建正式岗位 |
 
-请求体模型 `EmergingRoleAnalyzeRequest` 继承项目统一的 `StrictRequestModel`（`extra=forbid`），并带边界校验。
+`EmergingRoleAnalyzeRequest`、`EmergingRoleGenerateRequest` 和候选编辑请求均继承项目统一的
+`StrictRequestModel`（`extra=forbid`），并带边界校验。生成请求的岗位方向为 8—1,000 个有效字符，
+可选 field、level 和 WebSearch 辅助开关；公开搜索不能替代正式技能 Evidence。
 
 工作区隔离由 `require_workspace` 鉴权 + 会话级 Workspace 作用域共同保证；服务方法不显式接收 `workspace_id`。
 
@@ -345,10 +373,14 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 | --- | --- |
 | `tests/unit/test_emerging_discovery.py` | 算法与管线单测（画像构建、新颖度、聚类、候选聚合、评测指标、边界条件） |
 | `tests/unit/test_emerging_discovery_e2e.py` | E2E 工具脚本的确定性纯逻辑（安全守卫、解析、报告结构、HTTP 调用分发） |
-| `tests/unit/test_migrations.py` | 迁移链单一 head 守卫（已更新为 `20260820_0042`） |
+| `tests/unit/test_migrations.py` | 迁移链与单一 head 守卫，包含 `0051 → 0042 → 0052` 历史链接及当前后续链 |
 | `tests/unit/test_main.py` / `test_contracts.py` | 路由注册与 OpenAPI 契约一致性 |
+| `tests/unit/test_directed_job_generation*.py` | 定向生成 API、Evidence/方向/质量 fail-closed、幂等与直接发布契约 |
 
-配套工具脚本 `tools/run_emerging_discovery_e2e.py`：面向本地开发库的 HTTP 冒烟验证，验证 `analyze` / `candidates` / `candidates/{id}` 三端点契约与工作区作用域，并在 `finally` 中按本次 `discovery_run_id` 精确清理并验证零残留。
+配套工具脚本 `tools/run_emerging_discovery_e2e.py`：面向本地开发库的候选分析 HTTP 冒烟验证，
+验证 `analyze` / `candidates` / `candidates/{id}` 三端点契约与工作区作用域，并在 `finally` 中按本次
+`discovery_run_id` 精确清理并验证零残留。它不覆盖当前新增的正式生成和候选编辑端点；这两条由
+定向单元/契约测试和正式业务 E2E 单独验证。
 
 ---
 
@@ -366,7 +398,7 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 | 建议 | candidates/skills 缺工作区索引 | 补 `workspace_id` / `(workspace_id,candidate_id)` 索引 |
 | 建议 | E2E 工具硬编码工作区、缺表报错含糊 | 工作区改从 `settings.auth_dev_workspace_id` 读取；缺表给出明确提示 |
 
-### 10.2 优化版（1.3）审核
+### 10.2 优化版（1.3）历史代码审核
 
 针对"误报严重、聚类过度合并"的 18 轮迭代优化（详见 §12），再次调用独立子 agent
 做只读审查。算法实现、评测指标数值复现、测试断言强度均通过核验；发现并修复：
@@ -399,6 +431,8 @@ Golden 约定：`mapping[job_id] -> True/False`（该岗位是否被人工判定
 | `DEFAULT_MAX_CLUSTER_MEMBERS` | `5` | 成熟规模上限（超过视为常规主题） |
 | `DEFAULT_MIN_SKILL_MEMBERS` | `1` | 技能计入候选所需最小出现次数 |
 | `DEFAULT_PAIR_NOVELTY_WEIGHT` | `0.5` | 组合新颖参与开关（<=0 纯覆盖 / >=1 纯组合 / 其间 max 融合） |
+| `DEFAULT_MIN_PAIR_NOVELTY` | `0.4` | 1.5 组合新颖硬下限，防止小语料画像稀疏造成覆盖误报 |
+| `DEFAULT_MIN_COHERENCE` | `0.4` | 1.5 候选内聚度下限，剔除通用技能导致的异质拼接 |
 
 这些参数在 `run_discovery()` 中可覆盖，便于按需调节并对稳定性做敏感性分析。
 
@@ -459,4 +493,10 @@ trap_longtail / trap_title 残留；漏报为 0。评测明细与全部历史轮
 | --- | --- | --- |
 | 1.1 | 单连接聚类、OR 融合、缺证据报 1.0、线性融合引入组合新颖 | 已被 1.3 替代 |
 | 1.2 | 参数微调 | 已被 1.3 替代 |
-| 1.3 | 完全连接 + 乘法门控 + 对级多数派/LOO/画像对先验 + max 融合 + 条件粗细分层 + 规模区间 [2,5] | 当前 |
+| 1.3 | 完全连接 + 乘法门控 + 对级多数派/LOO/画像对先验 + max 融合 + 条件粗细分层 + 规模区间 [2,5] | 历史基线 |
+| 1.4 | 软技能清洗、LLM 辅助评测、动态能力信号与候选编辑 | 历史真实 JD 评测版本 |
+| 1.5 | 最小组合新颖度、最小内聚度、语义候选对和动态样本中性边界 | **当前分析版本** |
+
+当前 1.5 尚未在独立大规模真实 Gold 上重新计算 Precision/Recall/F1；上文 1.3 合成结果与 1.4 的
+70 JD 只读结果均保留为历史证据，不得直接改写成 1.5 当前准确率。正式岗位是否发布由
+`generateAndPublishEmergingRole` 的证据和输出门禁决定，而不是候选状态。

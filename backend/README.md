@@ -1086,7 +1086,12 @@ JobVersion；共享 Skill 和完全相同内容复用的 JobVersion 只发布一
 调用模型；可用 `--max-import-attempts` 调整。批量导入与 Outbox 默认超时为 3600 秒，
 可用 `--timeout-seconds` 调整。单条完整 LLM 抽取（含结构化输出重试）的总时限为
 岗位抽取 profile 的 `settings.timeoutSeconds * (settings.maxRetries + 1)`，避免流式响应持续
-回传时无限阻塞整批任务。
+回传时无限阻塞整批任务。普通字段校验错误会携带原答案执行局部 repair；检测到规范化技能重复、
+证据 ID 重复、Provider 长度终止或循环片段时，会丢弃坏答案上下文，改从原始 JD 全量重新生成，
+并进入可复现的备用解码轨道：若生产 profile 显式配置了零温度和 seed，重生成会按尝试次数使用
+`temperature=0.2/0.4/...`（最高 0.6）以及确定性派生的新 seed，避免固定采样复现同一坏答案。
+首次请求和普通 repair 的生产参数不变；所有有效参数都记录在原始响应审计信息中。整个过程仍受
+同一 `maxRetries` 和总时限约束，不会把重复结果直接持久化为成功抽取。
 
 每次运行都会新建 `../outputs/pipeline-e2e/<run-id>/`，不会覆盖旧结果。核心文件：
 
@@ -1222,8 +1227,12 @@ Agent LLM 也可生成相同 Schema 的 Profile；若模型超时或输出不合
 
 Profile 不允许保存 Cookie、Token、签名查询参数、任意 JavaScript 或跨白名单地址；
 动态 API 中观察到的凭据会在离开 Crawl4AI 适配层前删除。站点要求登录、验证码或私有
-API 凭据时会明确失败，不会把当前浏览器会话固化为采集规则。之后可以通过以下 HTTP
-API 控制和查询：
+API 凭据时会明确失败，不会把当前浏览器会话固化为采集规则。Crawl4AI 与普通 HTTP
+抓取共用按域名的并发、最小请求间隔和 `429 Retry-After` 冷却。对已有激活 Profile
+的来源，超时、429、5xx 或 robots.txt 临时不可达会提前进入退避重试，不必等待完整
+抓取周期；默认从 30 秒指数增长并封顶 1 小时。持久化错误会删除 URL 查询参数、
+凭据、邮箱和手机号。
+之后可以通过以下 HTTP API 控制和查询：
 
 ```text
 POST /api/v1/data-sources/{source_id}/probe

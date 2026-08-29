@@ -1,5 +1,9 @@
 # ARTIFEX Evidence RAG Phase 1 集成验证报告
 
+> 历史验证说明：本文只记录 2026-08-24 `feature/rag-new` 的 Phase 1 恢复与验证，不是当前主线
+> RAG 完成度。现行在线 retrieval readiness 和增量索引状态见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 验证时间
 
 2026-08-24

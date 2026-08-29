@@ -1,5 +1,9 @@
 # ARTIFEX GraphRAG Phase 1 可视化工作说明
 
+> 历史 Phase 1 实施快照：本文描述的 Microsoft GraphRAG parquet 可视化是开发者/
+> 演示能力，不是当前在线 Graph readiness 的唯一来源。当前在线路径和实测见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 本次完成内容
 
 本次按《ARTIFEX GraphRAG Phase 1 可视化方案》实现了开发者/演示用途的只读可视化能力。页面只读取 Microsoft GraphRAG 3.1.1 已生成的 `entities`、`relationships`、`communities`、`text_units` parquet artifacts 和 ARTIFEX `document_metadata.jsonl` sidecar，不会在打开页面时重建索引，也不会生成第二套图谱。

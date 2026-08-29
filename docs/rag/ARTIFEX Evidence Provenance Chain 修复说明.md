@@ -1,5 +1,9 @@
 # ARTIFEX Evidence Provenance Chain 修复说明
 
+> 历史实施/验收快照：本文保留 KnowledgeSource provenance 修复和 2026-08-25
+> 真实批次证据。表计数、延迟和 PASS 只绑定该次环境；当前检索数据与 readiness 见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 结论
 
 本次修复补齐了 Knowledge 生产链中缺失的 `KnowledgeSource` 写入。接受（`ACCEPTED`）的动态知识在 PostgreSQL 中现在按同一事务边界生成并关联：

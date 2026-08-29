@@ -1,44 +1,50 @@
-# 既有岗位能力动态更新：当前技术实现总结
+# 既有岗位能力动态更新：JD-heavy 历史技术实现总结
 
 > **历史快照**：本文描述 `job-evolution/1.2` 的 JD-heavy 链路，不代表 2026-08-25
-> 之后的当前实现。`capability-evolution/3.2` 在删除 JD、企业和来源计数门禁的基础上，又将成熟热点的岗位族可迁移性与旧岗位关键词解耦；developer-ecosystem-first v3 的事实源、状态机、API、评测和
-> 实测性能见 `docs/evaluation/job-capability-ecosystem-evolution-report.md`。
+> 之后的当前实现。主线 `origin/main@6ae554d` 的岗位库主流程已经是
+> `POST /api/v1/jobs/{job_id}/evolution/optimize`：读取当前岗位版本、真实岗位证据和缓存生态趋势，
+> 调用有界 LLM 完整改写并逐项校验旧技能 retain/remove，然后直接发布不可变新 `JobVersion`；
+> 当前算法为 `capability-evolution/3.2`，Prompt 为 `job-optimization/1.3.0`，响应固定
+> `human_review_required=false`。现行总览见
+> `docs/evaluation/current-implementation-status.md`，developer-ecosystem-first 的实现、实测和风险见
+> `docs/evaluation/job-capability-ecosystem-evolution-report.md`。
 
-> 文档快照：2026-08-23；分析版本：`job-evolution/1.2`；归一版本：
+> 下文文档快照：2026-08-23；分析版本：`job-evolution/1.2`；归一版本：
 > `extraction-normalizer/1.1`；抽取器版本：`llm-job-extractor/1.5.0`；数据库迁移：
 > `20260823_0057`；技能融合器：`JointOpenWorldSkillResolver`（OpenFuse）。
 
-## 1. 当前结论
+## 1. 历史结论（仅适用于 `job-evolution/1.2`）
 
-既有岗位能力动态更新已经形成一个可验证的业务闭环：从 PostgreSQL 读取两个时间窗口内的
+当时的既有岗位能力动态更新形成了一个可验证的分析闭环：从 PostgreSQL 读取两个时间窗口内的
 真实 JD 与技能证据，完成样本去重、抽取版本对齐、技能归一和数据就绪度检查，再运行确定性
-统计检测；检测出的变化必须经过人工审批，才能发布新的岗位版本并通知下游投影。
+统计检测；检测出的变化必须经过人工审批，才能发布该历史方案中的新版本并通知下游投影。
+这不是当前 `optimizeAndPublishJob` 的直接发布流程。
 
-当前可用性应拆成两层判断：
+该历史快照的可用性拆成两层判断：
 
-| 层面 | 当前状态 | 结论 |
+| 层面 | 当时状态 | 结论 |
 | --- | --- | --- |
 | 检测、审批、版本发布代码 | 质量门槛、事务测试、迁移和纯计算性能均通过 | **有条件可用** |
 | 技能实体稳定性 | 同文真实 JD 在现有归一后平均 Jaccard 仅 24.93%；优化后的 OpenFuse 只读计划提升到 26.40% | **不足以单独支撑更新判定** |
-| 当前开发库的市场时序数据 | 181 条真实 JD 全部缺少 `published_at`，只有 91 份唯一内容，每个岗位版本仅 1 个来源 | **不可生成真实市场更新结论** |
+| 当时开发库的市场时序数据 | 181 条真实 JD 全部缺少 `published_at`，只有 91 份唯一内容，每个岗位版本仅 1 个来源 | **不可生成真实市场更新结论** |
 
-当前服务对此采用 fail-closed：数据不满足要求时返回 `409 EVOLUTION_NOT_READY` 和完整诊断，
+该历史分析服务对此采用 fail-closed：数据不满足要求时返回 `409 EVOLUTION_NOT_READY` 和完整诊断，
 不会把抽取差异、重复导入或来源变化写成岗位能力更新。
 
-## 2. 系统边界
+## 2. 历史系统边界
 
 本能力分析的是：
 
 > 在同一岗位、同一抽取口径、两个充分且可比的 JD 时间窗口中，某技能被岗位要求的占比是否
 > 发生了统计显著且具有业务幅度的变化。
 
-它当前不负责：
+该 `1.2` 链路不负责：
 
 - 直接从 JD 原文调用 LLM；分析使用已经落库的抽取结果和 Evidence；
 - 证明市场变化的因果关系；
 - 自动合并语义相似但存在歧义的技能；
 - 在没有真实发布时间、充分样本或统一抽取 cohort 时强行输出结果；
-- 未经人工审批直接改写已发布岗位版本；
+- 直接改写已发布岗位版本；该能力后来由独立的 `optimizeAndPublishJob` 主流程实现；
 - 直接写 Neo4j。PostgreSQL 是事实源，图谱等下游通过 Outbox 消费发布事件。
 
 当前检测器实际输出 `added`、`removed`、`strengthened`、`weakened` 四类变化；静态契约中的
@@ -207,7 +213,10 @@ z = (p_current - p_baseline)
 单条变化的 `confidence = 1 - 双尾 p-value`，之后再应用请求中的 `min_confidence`，默认 0.75。
 未通过任一守卫的技能视为稳定，不生成待审批变化。
 
-## 7. API 与权限
+## 7. 历史 API 与权限
+
+以下三个端点仍作为 RoleCapability 分析兼容链路保留，但不是当前岗位库页面的更新主流程；
+当前产品入口是 `/jobs/{job_id}/evolution/optimize`，成功后直接发布正式岗位版本。
 
 | 端点 | 权限 | 成功语义 | 主要失败语义 |
 | --- | --- | --- | --- |
@@ -226,7 +235,7 @@ API 通过 `require_workspace` 和数据库会话 Workspace Scope 实现租户�
 `backend/src/artifex/api/schemas/evolution.py`。同步分析已经使用 `200`，不再返回没有 Worker
 消费的虚假 `202 task_id`。
 
-## 8. 状态机、幂等与并发安全
+## 8. 历史分析状态机、幂等与并发安全
 
 ```text
 analyze ──没有变化──> no_change
@@ -286,7 +295,7 @@ Outbox 事件。全部拒绝只保存审计结果，不生成内容相同的新�
 `(workspace_id, published_at, source_id, content_hash)` 复合索引。旧运行回填为
 `job-evolution/1.0` 和 `legacy_run_missing_readiness`，可以查询，但不能作为新版本审批依据。
 
-## 10. 当前评测结果
+## 10. 历史评测结果
 
 ### 10.1 固定种子合成 Gold
 
@@ -331,7 +340,7 @@ ID、当前归一和 OpenFuse 回放的平均 Jaccard 依次为 21.78%、24.93%�
 这个结果说明：实体归一有真实改善，但只能消除少量一对一包装词差异，不能抵消模型粒度漂移；
 模型、Prompt、Schema、normalizer cohort 锁定必须保留；JD 数量只作为连续证据，不再是一票否决。
 
-当前开发库事实快照：
+当时开发库事实快照：
 
 - 原始 JD：181；唯一内容：91；
 - `published_at` 缺失：181/181；
@@ -379,9 +388,9 @@ Apple arm64、Python 3.12.13 的纯内存基准，不含 SQL 和网络：
 窗口 P95 <= 1,500 ms、窗口峰值 <= 256 MiB、检测 P95 <= 500 ms 三项门槛均通过。生产 API
 总延迟还包括 PostgreSQL 查询和连接池等待，不能把纯计算数字直接当成端到端 SLA。
 
-## 11. 验证状态
+## 11. 当时的验证状态
 
-当前实现快照已完成：
+该历史实现快照当时已完成：
 
 - 隔离运行的全量后端测试：1,836 passed、27 skipped；
 - 隔离 PostgreSQL 集成测试：通过；覆盖 60 条时间线数据、别名归一、全拒不增版本、并发幂等、
@@ -420,7 +429,7 @@ ARTIFEX_LOG_FILE_ENABLED=false uv run --project backend \
 只在内存应用拟合并簇。`resolve_skills.py --dry-run` 会执行事务路径后整体回滚，不提交业务行，
 但 PostgreSQL 序列可能正常前移；本轮报告实际使用的是无事务写入的只读内存计划。
 
-## 13. 上线前仍需完成
+## 13. 历史方案当时的上线前事项
 
 按优先级排序：
 
@@ -430,9 +439,11 @@ ARTIFEX_LOG_FILE_ENABLED=false uv run --project backend \
 3. 建立人工标注的真实跨期 Gold，评估地区、企业、来源、季节性和岗位分类偏差；
 4. 为 SkillProfile 增加可比较的 JD `content_hash` 语境，补中英别名召回，并将一对一同义、上下位、
    一对多拆分分别建模；不能通过统一降低 0.95 阈值扩大合并；
-5. 在灰度阶段保留人工审批，监控 `EVOLUTION_NOT_READY` 原因分布、变化接受率、拒绝率和回滚率；
+5. 当时方案建议在灰度阶段保留人工审批；该产品决策已经被“直接发布后编辑、归档或恢复”取代，
+   不再作为当前岗位更新主流程要求；
 6. 增加包含 PostgreSQL 查询、连接池、并发请求和 Outbox 消费的端到端性能测试；
 7. 数据量充足后再评估多窗口趋势、季节性分解和分层统计，不能直接用双窗口检验替代。
 
-最终上线口径应保持为：系统输出的是“在当前可比 JD 采样口径下，某技能需求占比发生了可复核
-变化”，而不是“已经证明整个市场因某事件发生了能力变化”。
+这条历史统计链路的对外口径仍应保持为：系统输出的是“在当前可比 JD 采样口径下，某技能需求占比
+发生了可复核变化”，而不是“已经证明整个市场因某事件发生了能力变化”。当前直接优化链路应表述为
+“基于现有岗位、生态趋势和证据生成并发布一个可追溯的新岗位版本”，同样不能冒充市场因果结论。

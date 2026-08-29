@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, replace
 from functools import partial
+from math import isfinite
 from time import perf_counter
 from typing import Protocol, Sequence
 
+import httpx2
 from loguru import logger
 
 from artifex.rag.hybrid_retrieval import HybridCandidate
@@ -36,6 +38,153 @@ class RerankerProvider(Protocol):
         documents: list[RerankDocument],
         top_k: int,
     ) -> list[RerankResult]: ...
+
+    async def warmup(self) -> None: ...
+
+    def diagnostics(self) -> dict[str, object]: ...
+
+    async def close(self) -> None: ...
+
+
+class RemoteRerankerProvider:
+    """Async client for the Text Embeddings Inference ``/rerank`` API."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str | None,
+        model_name: str,
+        timeout_ms: int,
+        client: httpx2.AsyncClient | None = None,
+    ) -> None:
+        if not base_url.strip():
+            raise ValueError("remote reranker base URL cannot be empty")
+        if not model_name.strip():
+            raise ValueError("remote reranker model cannot be empty")
+        if timeout_ms < 1:
+            raise ValueError("reranker timeout must be positive")
+        self.model_name = model_name
+        self.timeout_ms = timeout_ms
+        self.device = "remote"
+        self.fp16_effective: bool | None = None
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._client = client or httpx2.AsyncClient(
+            base_url=base_url.rstrip("/"),
+            headers=headers,
+            timeout=timeout_ms / 1000,
+        )
+        if client is not None and headers:
+            client.headers.update(headers)
+        self._owns_client = client is None
+        self._warmup_ms: int | None = None
+
+    async def warmup(self) -> None:
+        started = perf_counter()
+        await self.rerank(
+            query="warmup",
+            documents=[RerankDocument("warmup", "warmup evidence reranker")],
+            top_k=1,
+        )
+        self._warmup_ms = round((perf_counter() - started) * 1000)
+
+    def diagnostics(self) -> dict[str, object]:
+        return {
+            "provider": "remote",
+            "model": self.model_name,
+            "device": self.device,
+            "fp16_effective": self.fp16_effective,
+            "timeout_ms": self.timeout_ms,
+            "warmup_ms": self._warmup_ms,
+        }
+
+    async def rerank(
+        self,
+        *,
+        query: str,
+        documents: list[RerankDocument],
+        top_k: int,
+    ) -> list[RerankResult]:
+        if top_k < 1:
+            raise ValueError("top_k must be positive")
+        if not query.strip():
+            raise ValueError("reranker query cannot be empty")
+        if not documents:
+            return []
+        if any(not document.text.strip() for document in documents):
+            raise ValueError("reranker documents cannot be empty")
+
+        started = perf_counter()
+        try:
+            response = await self._client.post(
+                "/rerank",
+                json={
+                    "query": query,
+                    "texts": [document.text for document in documents],
+                    "raw_scores": False,
+                    "return_text": False,
+                },
+            )
+            response.raise_for_status()
+            payload: object = response.json()
+        except httpx2.HTTPStatusError as error:
+            raise RuntimeError(
+                "remote reranker request failed: "
+                f"http_status={error.response.status_code}"
+            ) from error
+        except Exception as error:
+            raise RuntimeError(
+                "remote reranker request failed: "
+                f"error_type={type(error).__name__}"
+            ) from error
+
+        if not isinstance(payload, list) or len(payload) != len(documents):
+            raise RuntimeError("remote reranker returned an invalid batch")
+        seen_indices: set[int] = set()
+        parsed: list[RerankResult] = []
+        try:
+            for item in payload:
+                if not isinstance(item, dict):
+                    raise TypeError("rank must be an object")
+                index = item["index"]
+                score = item["score"]
+                if isinstance(index, bool) or not isinstance(index, int):
+                    raise TypeError("rank index must be an integer")
+                if index < 0 or index >= len(documents) or index in seen_indices:
+                    raise ValueError("rank index is out of bounds or duplicated")
+                seen_indices.add(index)
+                parsed_score = float(score)
+                if not isfinite(parsed_score):
+                    raise ValueError("rank score must be finite")
+                parsed.append(
+                    RerankResult(
+                        evidence_id=documents[index].evidence_id,
+                        raw_score=None,
+                        score=_clamp(parsed_score),
+                        rank=0,
+                    )
+                )
+        except (KeyError, TypeError, ValueError, OverflowError) as error:
+            raise RuntimeError("remote reranker returned an invalid rank") from error
+
+        parsed.sort(key=lambda item: (-item.score, item.evidence_id))
+        ranked = [
+            replace(result, rank=rank)
+            for rank, result in enumerate(parsed[:top_k], start=1)
+        ]
+        logger.info(
+            "event=evidence_reranker_inference_completed provider=remote "
+            "model={} candidate_count={} inference_ms={} timeout_ms={}",
+            self.model_name,
+            len(documents),
+            round((perf_counter() - started) * 1000),
+            self.timeout_ms,
+        )
+        return ranked
+
+    async def close(self) -> None:
+        if self._owns_client:
+            await self._client.aclose()
 
 
 class BGERerankerProvider:
@@ -240,6 +389,10 @@ class BGERerankerProvider:
         )
         return [replace(result, rank=index) for index, result in enumerate(ranked[:top_k], start=1)]
 
+    async def close(self) -> None:
+        self._model = None
+        self._load_task = None
+
     def _prepare_pairs(self, model: object, query: str, documents: list[RerankDocument]) -> list[list[str]]:
         tokenizer = getattr(model, "tokenizer", None)
         if tokenizer is None:
@@ -372,4 +525,5 @@ __all__ = [
     "RerankDocument",
     "RerankResult",
     "RerankerProvider",
+    "RemoteRerankerProvider",
 ]

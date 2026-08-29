@@ -8227,6 +8227,86 @@ components:
           minimum: 0
           maximum: 100
 
+    JobQualityContentRelationPosting:
+      type: object
+      additionalProperties: false
+      required: [title, company, source_name, source_type, source_url, published_at, collected_at]
+      properties:
+        title:
+          type: string
+          minLength: 1
+        company:
+          type: [string, "null"]
+        source_name:
+          type: string
+          minLength: 1
+        source_type:
+          $ref: "#/components/schemas/SourceType"
+        source_url:
+          type: [string, "null"]
+        published_at:
+          type: [string, "null"]
+          format: date-time
+        collected_at:
+          type: string
+          format: date-time
+
+    JobQualityContentRelation:
+      type: object
+      additionalProperties: false
+      required: [relation_type, status, direction, explanation, current, counterpart, exact_content_match, copied_span_ratio, ngram_jaccard, semantic_similarity, template_overlap_ratio, chronology_confidence, directional_derivation_risk_score]
+      properties:
+        relation_type:
+          type: string
+          enum: [UNIQUE_WITHIN_CORPUS, EXACT_CONTENT_DUPLICATE, SAME_POSTING_REPOST, REVISION_OF, TEMPLATE_SIMILAR_TO, CONTENT_DERIVED_FROM_CANDIDATE, UNRELATED, INCONCLUSIVE]
+        status:
+          type: string
+          enum: [candidate, auto_supported]
+        direction:
+          type: string
+          enum: [current_is_source, current_is_derived, undirected]
+        explanation:
+          type: string
+          minLength: 1
+        current:
+          $ref: "#/components/schemas/JobQualityContentRelationPosting"
+        counterpart:
+          $ref: "#/components/schemas/JobQualityContentRelationPosting"
+        exact_content_match:
+          type: boolean
+        copied_span_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        ngram_jaccard:
+          type: number
+          minimum: 0
+          maximum: 1
+        semantic_similarity:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        template_overlap_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        chronology_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        directional_derivation_risk_score:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+        current_evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonEvidence"
+        counterpart_evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityReasonEvidence"
+
     JobQualityReasonDimensionSummary:
       type: object
       additionalProperties: false
@@ -8259,7 +8339,7 @@ components:
     JobQualityReasonDimensionDetail:
       type: object
       additionalProperties: false
-      required: [key, label, score, weight, summary, subscores, findings, offset, limit, has_more]
+      required: [key, label, score, weight, summary, subscores, findings, relation_total, relation_has_more, offset, limit, has_more]
       properties:
         key:
           type: string
@@ -8286,6 +8366,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/JobQualityReasonFinding"
+        relations:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobQualityContentRelation"
+        relation_total:
+          type: integer
+          minimum: 0
+        relation_has_more:
+          type: boolean
         offset:
           type: integer
           minimum: 0
@@ -12556,6 +12645,78 @@ components:
           items:
             type: string
 
+    JobEvidenceExcerpt:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, text]
+      properties:
+        evidence_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    JobSkillGroup:
+      type: object
+      additionalProperties: false
+      required:
+        - skill_group_id
+        - necessity
+        - minimum_required
+        - member_requirement_ids
+        - member_skill_ids
+        - member_skill_names
+        - statement
+        - source_logic
+        - job_evidence_ids
+      properties:
+        skill_group_id:
+          type: string
+          pattern: "^skill_group_[a-f0-9]{24}$"
+        necessity:
+          $ref: "#/components/schemas/RequirementNecessity"
+        minimum_required:
+          type: integer
+          minimum: 1
+        member_requirement_ids:
+          type: array
+          minItems: 2
+          items:
+            type: string
+            pattern: "^requirement_[a-f0-9]{24}$"
+        member_skill_ids:
+          type: array
+          minItems: 2
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        member_skill_names:
+          type: array
+          minItems: 2
+          items:
+            type: string
+            minLength: 1
+            maxLength: 1000
+        statement:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        source_logic:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        job_evidence_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+
     JobSuccessProfile:
       type: object
       additionalProperties: false
@@ -12585,6 +12746,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/JobMatchRequirementDraft"
+        job_evidence_catalog:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobEvidenceExcerpt"
+        skill_groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobSkillGroup"
+        skill_group_prompt_version:
+          type: [string, "null"]
+        skill_group_model_name:
+          type: [string, "null"]
 
     RequirementAssessment:
       type: object
@@ -12644,6 +12817,89 @@ components:
           items:
             type: string
 
+    SkillGroupAssessment:
+      type: object
+      additionalProperties: false
+      required:
+        - skill_group_id
+        - necessity
+        - minimum_required
+        - matched_skill_count
+        - satisfied
+      properties:
+        skill_group_id:
+          type: string
+          pattern: "^skill_group_[a-f0-9]{24}$"
+        necessity:
+          $ref: "#/components/schemas/RequirementNecessity"
+        minimum_required:
+          type: integer
+          minimum: 1
+        matched_skill_count:
+          type: integer
+          minimum: 0
+        satisfied:
+          type: boolean
+        supported_requirement_ids:
+          type: array
+          items:
+            type: string
+            pattern: "^requirement_[a-f0-9]{24}$"
+        direct_requirement_ids:
+          type: array
+          items:
+            type: string
+            pattern: "^requirement_[a-f0-9]{24}$"
+        supported_skill_ids:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        job_evidence_ids:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+
+    SkillCoverageSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        required_skill_count:
+          type: integer
+          minimum: 0
+          default: 0
+        required_skill_target_count:
+          type: integer
+          minimum: 0
+          default: 0
+        required_skill_matched_count:
+          type: integer
+          minimum: 0
+          default: 0
+        required_skill_effective_matched_count:
+          type: integer
+          minimum: 0
+          default: 0
+        preferred_skill_count:
+          type: integer
+          minimum: 0
+          default: 0
+        preferred_skill_target_count:
+          type: integer
+          minimum: 0
+          default: 0
+        preferred_skill_matched_count:
+          type: integer
+          minimum: 0
+          default: 0
+        preferred_skill_effective_matched_count:
+          type: integer
+          minimum: 0
+          default: 0
+
     EvidenceMatchReport:
       type: object
       additionalProperties: false
@@ -12667,6 +12923,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RequirementAssessment"
+        skill_group_assessments:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillGroupAssessment"
+        skill_coverage:
+          anyOf:
+            - $ref: "#/components/schemas/SkillCoverageSummary"
+            - type: "null"
         strongest_episode_ids:
           type: array
           items:

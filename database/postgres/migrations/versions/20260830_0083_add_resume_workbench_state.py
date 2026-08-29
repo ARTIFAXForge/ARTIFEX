@@ -1,6 +1,6 @@
 """Add durable resume workbench settings, reviews, and skill overrides.
 
-Revision ID: 20260828_0078
+Revision ID: 20260830_0083
 Revises: 20260827_0077
 Create Date: 2026-08-28
 """
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "20260828_0078"
-down_revision: str | Sequence[str] | None = "20260827_0077"
+revision: str = "20260830_0083"
+down_revision: str | Sequence[str] | None = "20260828_0082"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -1,7 +1,8 @@
 """Append current-version JD quality evaluations from persisted extractions.
 
 Run from ``backend/``. The default command is a read-only plan; ``--apply``
-performs LLM calls and appends immutable evaluations without re-extracting JDs::
+revalidates persisted LLM assessments and appends immutable evaluations without
+re-extracting JDs. Pass ``--refresh-llm`` only when a fresh model call is needed::
 
     uv run python tools/rescore_jd_quality.py
     uv run python tools/rescore_jd_quality.py --apply --limit 1
@@ -20,6 +21,7 @@ import json
 from statistics import mean
 from typing import Any, Sequence
 
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from artifex.core.settings import Settings
@@ -30,22 +32,25 @@ from artifex.evaluation.job_comprehensive_quality import (
     ContentCorpusRecord,
     JobComprehensiveEvaluationResult,
     QualityCorpusSnapshot,
-    StatusObservationInput,
     assess_content_independence,
+    build_content_projection,
     build_quality_corpus_snapshot,
     compose_comprehensive_evaluation,
     evaluate_temporal_quality,
 )
 from artifex.evaluation.job_quality import (
     JobQualityEvaluationContext,
+    JobQualityEvaluationError,
     JobQualityEvaluationOutcome,
     JobQualityEvaluator,
+    rebuild_job_quality_evaluation_from_assessment,
 )
 from artifex.extraction import JobExtractionOutcome, JobExtractionResult
 from artifex.ioc.container import create_container
 from artifex.models.data_source import DataSource
 from artifex.models.extraction import ExtractionRun
 from artifex.models.import_task import CleanedJobPosting
+from artifex.models.job_comprehensive_quality import JobContentLexicalIndexState
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.storage.postgres import AsyncSessionFactory
@@ -70,6 +75,7 @@ from artifex.storage.qdrant import (
 class RescoreTarget:
     context: JobQualityEvaluationContext
     extraction: JobExtractionOutcome
+    static_quality: JobQualityEvaluationOutcome
     extraction_id: str
     job_version_id: str
     extraction_model_name: str
@@ -102,7 +108,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="Call the configured Agent LLM and append score records.",
+        help="Append current-version score records.",
     )
     parser.add_argument(
         "--workspace-id",
@@ -125,6 +131,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=4,
         help="Concurrent JD evaluations. Default: 4.",
     )
+    parser.add_argument(
+        "--refresh-llm",
+        action="store_true",
+        help=(
+            "Call the configured quality LLM again. By default, revalidate "
+            "and reuse the persisted LLM assessment before recomputing "
+            "deterministic dimensions."
+        ),
+    )
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit <= 0:
         parser.error("--limit must be greater than zero")
@@ -133,14 +148,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
-async def _load_targets_and_corpus(
+async def _load_targets_and_index_count(
     *,
     session_factory: AsyncSessionFactory,
     evaluator: JobQualityEvaluator,
     workspace_id: str,
     raw_posting_ids: set[str] | None,
     limit: int | None,
-) -> tuple[list[RescoreTarget], tuple[ContentCorpusRecord, ...], int]:
+) -> tuple[list[RescoreTarget], int, int, int]:
     async with session_factory() as session:
         set_workspace_scope(session, workspace_id)
         evaluations = list(
@@ -198,9 +213,6 @@ async def _load_targets_and_corpus(
             not in current_identities
         ]
         skipped_current = len(latest) - len(candidates)
-        if limit is not None:
-            candidates = candidates[:limit]
-
         raw_by_id = {
             raw.raw_posting_id: raw
             for raw in (
@@ -249,97 +261,108 @@ async def _load_targets_and_corpus(
             ).all()
         }
         targets: list[RescoreTarget] = []
+        skipped_incompatible = 0
         for evaluation in candidates:
             raw = raw_by_id.get(evaluation.raw_posting_id)
             cleaned = cleaned_by_id.get(evaluation.cleaned_posting_id)
             extraction_run = extraction_by_id.get(evaluation.extraction_id)
             if raw is None or cleaned is None or extraction_run is None:
-                raise RuntimeError(
-                    "persisted score input is incomplete: "
-                    f"{evaluation.raw_posting_id}"
-                )
+                skipped_incompatible += 1
+                continue
             source = source_by_id.get(raw.source_id)
             if (
                 source is None
                 or extraction_run.parsed_result is None
                 or evaluation.job_version_id is None
             ):
-                raise RuntimeError(
-                    "persisted score provenance is incomplete: "
-                    f"{evaluation.raw_posting_id}"
-                )
+                skipped_incompatible += 1
+                continue
             versions = evaluation.evaluation_result.get("versions", {})
+            jd_id = evaluation.evaluation_result.get("jd_id")
+            if not isinstance(jd_id, str) or not jd_id:
+                skipped_incompatible += 1
+                continue
+            context = JobQualityEvaluationContext(
+                jd_id=jd_id,
+                raw_posting_id=raw.raw_posting_id,
+                cleaned_posting_id=cleaned.cleaned_posting_id,
+                source_id=raw.source_id,
+                external_id=raw.external_id,
+                title=raw.title,
+                company=raw.company,
+                location=raw.location,
+                raw_text=raw.raw_text,
+                source_url=raw.source_url,
+                raw_content_hash=raw.content_hash,
+                published_at=raw.published_at,
+                collected_at=raw.collected_at,
+                source_name=source.name,
+                source_type=source.source_type,
+                cleaned_content_hash=cleaned.content_hash,
+                canonical_raw_posting_id=cleaned.canonical_raw_posting_id,
+                dedup_status=cleaned.dedup_status,
+                cleaning_result=cleaned.cleaning_result,
+            )
+            extractor_version = str(
+                versions.get(
+                    "extractor_version",
+                    "llm-job-extractor/unknown",
+                )
+            )
+            try:
+                extraction = JobExtractionOutcome(
+                    result=JobExtractionResult.model_validate(
+                        extraction_run.parsed_result
+                    ),
+                    raw_response=extraction_run.raw_response or {},
+                    input_tokens=extraction_run.input_tokens or 0,
+                    output_tokens=extraction_run.output_tokens or 0,
+                    latency_ms=extraction_run.latency_ms or 0,
+                )
+                static_quality = rebuild_job_quality_evaluation_from_assessment(
+                    context,
+                    extraction,
+                    assessment_payload=evaluation.llm_assessment,
+                    extraction_model_name=extraction_run.model_name,
+                    extraction_prompt_version=extraction_run.prompt_version,
+                    extractor_version=extractor_version,
+                    source_evaluation_id=evaluation.evaluation_id,
+                )
+            except (ValidationError, JobQualityEvaluationError):
+                skipped_incompatible += 1
+                continue
             targets.append(
                 RescoreTarget(
-                    context=JobQualityEvaluationContext(
-                        jd_id=str(evaluation.evaluation_result["jd_id"]),
-                        raw_posting_id=raw.raw_posting_id,
-                        cleaned_posting_id=cleaned.cleaned_posting_id,
-                        source_id=raw.source_id,
-                        external_id=raw.external_id,
-                        title=raw.title,
-                        company=raw.company,
-                        location=raw.location,
-                        raw_text=raw.raw_text,
-                        source_url=raw.source_url,
-                        raw_content_hash=raw.content_hash,
-                        published_at=raw.published_at,
-                        collected_at=raw.collected_at,
-                        source_name=source.name,
-                        source_type=source.source_type,
-                        cleaned_content_hash=cleaned.content_hash,
-                        canonical_raw_posting_id=(
-                            cleaned.canonical_raw_posting_id
-                        ),
-                        dedup_status=cleaned.dedup_status,
-                        cleaning_result=cleaned.cleaning_result,
-                    ),
-                    extraction=JobExtractionOutcome(
-                        result=JobExtractionResult.model_validate(
-                            extraction_run.parsed_result
-                        ),
-                        raw_response=extraction_run.raw_response or {},
-                        input_tokens=extraction_run.input_tokens or 0,
-                        output_tokens=extraction_run.output_tokens or 0,
-                        latency_ms=extraction_run.latency_ms or 0,
-                    ),
+                    context=context,
+                    extraction=extraction,
+                    static_quality=static_quality,
                     extraction_id=evaluation.extraction_id,
                     job_version_id=evaluation.job_version_id,
                     extraction_model_name=extraction_run.model_name,
                     extraction_prompt_version=extraction_run.prompt_version,
-                    extractor_version=str(
-                        versions.get(
-                            "extractor_version",
-                            "llm-job-extractor/unknown",
-                        )
-                    ),
+                    extractor_version=extractor_version,
                 )
             )
 
-        corpus_records = await JobComprehensiveQualityRepository(
-            session
-        ).list_workspace_corpus_records(created_before=datetime.now(UTC))
-        await session.rollback()
-        return targets, corpus_records, skipped_current
+        if limit is not None:
+            targets = targets[:limit]
 
-
-async def _latest_status(
-    *,
-    session_factory: AsyncSessionFactory,
-    workspace_id: str,
-    raw_posting_id: str,
-    score_as_of: datetime,
-) -> StatusObservationInput | None:
-    async with session_factory() as session:
-        set_workspace_scope(session, workspace_id)
-        observation = status_observation_input(
-            await JobStatusRepository(session).get_latest_observation(
-                raw_posting_id,
-                observed_at_lte=score_as_of,
+        index_record_count = (
+            await session.scalar(
+                select(JobContentLexicalIndexState.record_count).where(
+                    JobContentLexicalIndexState.projection_version
+                    == PROJECTION_VERSION
+                )
             )
+            or 0
         )
         await session.rollback()
-        return observation
+        return (
+            targets,
+            index_record_count,
+            skipped_current,
+            skipped_incompatible,
+        )
 
 
 def _evaluation_id(
@@ -491,9 +514,8 @@ async def _rescore_target(
     session_factory: AsyncSessionFactory,
     settings: Settings,
     workspace_id: str,
-    corpus: QualityCorpusSnapshot,
     embedding_index: JobContentEmbeddingIndex | None,
-    semaphore: asyncio.Semaphore,
+    refresh_llm: bool,
 ) -> RescoreOutcome:
     evaluation_id = _evaluation_id(
         workspace_id=workspace_id,
@@ -501,7 +523,8 @@ async def _rescore_target(
         evaluator=evaluator,
     )
     try:
-        async with semaphore:
+        static = target.static_quality
+        if refresh_llm:
             static = await evaluator.evaluate(
                 target.context,
                 target.extraction,
@@ -510,21 +533,80 @@ async def _rescore_target(
                 extractor_version=target.extractor_version,
             )
         score_as_of = datetime.now(UTC)
+        target_record = ContentCorpusRecord(
+            raw_posting_id=target.context.raw_posting_id,
+            source_id=target.context.source_id,
+            title=target.context.title,
+            company=target.context.company,
+            location=target.context.location,
+            published_at=target.context.published_at,
+            collected_at=target.context.collected_at,
+            canonical_raw_posting_id=target.context.canonical_raw_posting_id,
+            cleaned_content_hash=target.context.cleaned_content_hash,
+            cleaning_result=target.context.cleaning_result,
+        )
+        target_projection = build_content_projection(target_record)
+        async with session_factory() as session:
+            set_workspace_scope(session, workspace_id)
+            await JobComprehensiveQualityRepository(
+                session
+            ).ensure_lexical_projection(
+                workspace_id=workspace_id,
+                record=target_record,
+                projection=target_projection,
+                indexed_at=score_as_of,
+            )
+            await session.commit()
+
         embedding: EmbeddingRecallOutcome | None = None
         embedding_error: str | None = None
         if embedding_index is not None:
             try:
                 embedding = await embedding_index.recall(
                     workspace_id=workspace_id,
-                    target_raw_posting_id=target.context.raw_posting_id,
-                    records=corpus.records,
+                    target=target_record,
                 )
             except JobContentEmbeddingError as error:
                 embedding_error = str(error)
-        target_record = next(
-            record
-            for record in corpus.records
-            if record.raw_posting_id == target.context.raw_posting_id
+
+        async with session_factory() as session:
+            set_workspace_scope(session, workspace_id)
+            comprehensive_repository = JobComprehensiveQualityRepository(session)
+            lexical_recall = await comprehensive_repository.recall_lexical_candidates(
+                target=target_record,
+                projection=target_projection,
+                created_before=score_as_of,
+                candidate_limit=settings.job_quality_lexical_candidate_limit,
+                trigram_threshold=settings.job_quality_trigram_recall_threshold,
+            )
+            semantic_records = await comprehensive_repository.list_corpus_records_by_ids(
+                raw_posting_ids=(
+                    tuple(embedding.candidates) if embedding is not None else ()
+                ),
+                created_before=score_as_of,
+            )
+            observation = status_observation_input(
+                await JobStatusRepository(session).get_latest_observation(
+                    target.context.raw_posting_id,
+                    observed_at_lte=score_as_of,
+                )
+            )
+            await session.rollback()
+
+        records_by_id = {
+            record.raw_posting_id: record
+            for record in (*lexical_recall.candidates, *semantic_records)
+        }
+        records_by_id[target_record.raw_posting_id] = target_record
+        corpus = build_quality_corpus_snapshot(
+            workspace_id=workspace_id,
+            records=tuple(records_by_id.values()),
+            corpus_record_count=lexical_recall.index.record_count,
+            index_revision=lexical_recall.index.index_revision,
+            minimum_source_time=lexical_recall.index.minimum_source_time,
+            maximum_source_time=lexical_recall.index.maximum_source_time,
+            candidate_limit=settings.job_quality_lexical_candidate_limit,
+            trigram_threshold=settings.job_quality_trigram_recall_threshold,
         )
         provenance = assess_content_independence(
             target_record,
@@ -546,6 +628,7 @@ async def _rescore_target(
                 if embedding is not None and embedding_index is not None
                 else None
             ),
+            corpus_record_count=corpus.record_count,
         )
         if embedding_error is not None:
             provenance = replace(
@@ -560,12 +643,6 @@ async def _rescore_target(
                     )
                 ),
             )
-        observation = await _latest_status(
-            session_factory=session_factory,
-            workspace_id=workspace_id,
-            raw_posting_id=target.context.raw_posting_id,
-            score_as_of=score_as_of,
-        )
         temporal = evaluate_temporal_quality(
             published_at=target.context.published_at,
             collected_at=target.context.collected_at,
@@ -628,7 +705,12 @@ async def run(args: argparse.Namespace) -> int:
         requested_ids = (
             set(args.raw_posting_ids) if args.raw_posting_ids else None
         )
-        targets, records, skipped_current = await _load_targets_and_corpus(
+        (
+            targets,
+            index_record_count,
+            skipped_current,
+            skipped_incompatible,
+        ) = await _load_targets_and_index_count(
             session_factory=session_factory,
             evaluator=evaluator,
             workspace_id=workspace_id,
@@ -644,18 +726,16 @@ async def run(args: argparse.Namespace) -> int:
             "score_policy_version": SCORE_POLICY_VERSION,
             "candidate_count": len(targets),
             "already_current_count": skipped_current,
-            "corpus_record_count": len(records),
+            "incompatible_legacy_count": skipped_incompatible,
+            "corpus_record_count": index_record_count,
             "concurrency": args.concurrency,
             "embedding_enabled": settings.embedding_enabled,
+            "llm_mode": "refresh" if args.refresh_llm else "reuse_persisted",
         }
         print(json.dumps({"plan": plan}, ensure_ascii=False), flush=True)
         if not args.apply or not targets:
             return 0
 
-        corpus = build_quality_corpus_snapshot(
-            workspace_id=workspace_id,
-            records=records,
-        )
         embedding_index = (
             await container.get(JobContentEmbeddingIndex)
             if settings.embedding_enabled
@@ -664,16 +744,16 @@ async def run(args: argparse.Namespace) -> int:
         semaphore = asyncio.Semaphore(args.concurrency)
 
         async def execute(target: RescoreTarget) -> RescoreOutcome:
-            outcome = await _rescore_target(
-                target=target,
-                evaluator=evaluator,
-                session_factory=session_factory,
-                settings=settings,
-                workspace_id=workspace_id,
-                corpus=corpus,
-                embedding_index=embedding_index,
-                semaphore=semaphore,
-            )
+            async with semaphore:
+                outcome = await _rescore_target(
+                    target=target,
+                    evaluator=evaluator,
+                    session_factory=session_factory,
+                    settings=settings,
+                    workspace_id=workspace_id,
+                    embedding_index=embedding_index,
+                    refresh_llm=args.refresh_llm,
+                )
             print(
                 json.dumps(
                     {"result": asdict(outcome)},

@@ -1,0 +1,268 @@
+name: artifex
+
+x-backend-environment: &backend-environment
+  ARTIFEX_ENV: ${ARTIFEX_ENV:-development}
+  ARTIFEX_LOG_FILE_PATH: /opt/artifex/runtime/logs/artifex.log
+  ARTIFEX_RESUME_STORAGE_PATH: /opt/artifex/runtime/resumes
+  ARTIFEX_GRAPHRAG_STORAGE_PATH: /opt/artifex/runtime/graphrag
+  ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH: /opt/artifex/runtime/bootstrap/owner-credentials.json
+  ARTIFEX_LLM_CONFIG_FILE: /run/secrets/llm.json
+  ARTIFEX_LLM_JOB_EXTRACTION_PROFILE: ${ARTIFEX_LLM_JOB_EXTRACTION_PROFILE:-job-extraction}
+  ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE: ${ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE:-job-field-relabel}
+  ARTIFEX_LLM_JOB_QUALITY_PROFILE: ${ARTIFEX_LLM_JOB_QUALITY_PROFILE:-job-quality}
+  ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE: ${ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE:-resume-extraction}
+  ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE: ${ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE:-skill-pair-review}
+  ARTIFEX_LLM_AGENT_PLANNER_PROFILE: ${ARTIFEX_LLM_AGENT_PLANNER_PROFILE:-agent-planner}
+  ARTIFEX_LLM_SOURCE_PROFILE_PROFILE: ${ARTIFEX_LLM_SOURCE_PROFILE_PROFILE:-source-profile}
+  ARTIFEX_LLM_JOB_STATUS_PROFILE: ${ARTIFEX_LLM_JOB_STATUS_PROFILE:-job-status}
+  ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE: ${ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE:-evolution-context}
+  ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE: ${ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE:-agent-eval-judge}
+  ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE: ${ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE:-offline-skill-evaluation}
+  ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: ${ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE:-offline-training-relabel}
+  ARTIFEX_EMBEDDED_WORKERS_ENABLED: ${ARTIFEX_EMBEDDED_WORKERS_ENABLED:-true}
+  ARTIFEX_AGENT_WORKER_ENABLED: ${ARTIFEX_AGENT_WORKER_ENABLED:-false}
+  ARTIFEX_AUTH_MODE: ${ARTIFEX_AUTH_MODE:-dev_auto_login}
+  ARTIFEX_AUTH_COOKIE_SECURE: ${ARTIFEX_AUTH_COOKIE_SECURE:-false}
+  ARTIFEX_POSTGRES_HOST: postgres
+  ARTIFEX_POSTGRES_PORT: "5432"
+  ARTIFEX_POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
+  ARTIFEX_POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set ARTIFEX_POSTGRES_PASSWORD in deployments/docker/.env}
+  ARTIFEX_POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+  ARTIFEX_NEO4J_URI: bolt://neo4j:7687
+  ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
+  ARTIFEX_NEO4J_PASSWORD: ${ARTIFEX_NEO4J_PASSWORD:?set ARTIFEX_NEO4J_PASSWORD in deployments/docker/.env}
+  ARTIFEX_NEO4J_DB: ${ARTIFEX_NEO4J_DB:-neo4j}
+  ARTIFEX_QDRANT_HOST: qdrant
+  ARTIFEX_QDRANT_PORT: "6333"
+  ARTIFEX_QDRANT_GRPC_PORT: "6334"
+  ARTIFEX_QDRANT_PREFER_GRPC: "false"
+  ARTIFEX_QDRANT_HTTPS: "false"
+  ARTIFEX_EMBEDDING_ENABLED: ${ARTIFEX_EMBEDDING_ENABLED:-true}
+  ARTIFEX_EMBEDDING_BACKEND: openai
+  ARTIFEX_EMBEDDING_BASE_URL: http://embedding:80/v1
+  ARTIFEX_EMBEDDING_API_KEY: ${ARTIFEX_EMBEDDING_API_KEY:-}
+  ARTIFEX_EMBEDDING_MODEL: ${ARTIFEX_EMBEDDING_CLIENT_MODEL:-text-embeddings-inference}
+  ARTIFEX_EMBEDDING_DIMENSION: ${ARTIFEX_EMBEDDING_DIMENSION:-1024}
+  ARTIFEX_EMBEDDING_TIMEOUT_SECONDS: ${ARTIFEX_EMBEDDING_TIMEOUT_SECONDS:-120}
+  ARTIFEX_EVIDENCE_RERANK_ENABLED: ${ARTIFEX_EVIDENCE_RERANK_ENABLED:-false}
+  ARTIFEX_EVIDENCE_RERANK_PROVIDER: remote
+  ARTIFEX_EVIDENCE_RERANK_BASE_URL: http://reranker:80
+  ARTIFEX_EVIDENCE_RERANK_API_KEY: ${ARTIFEX_EVIDENCE_RERANK_API_KEY:-}
+  ARTIFEX_EVIDENCE_RERANK_MODEL: ${ARTIFEX_RERANK_MODEL_ID:-BAAI/bge-reranker-v2-m3}
+  ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS: ${ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS:-30000}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
+      POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set ARTIFEX_POSTGRES_PASSWORD in deployments/docker/.env}
+      POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  neo4j:
+    image: neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: ${ARTIFEX_NEO4J_USER:-neo4j}/${ARTIFEX_NEO4J_PASSWORD:?set ARTIFEX_NEO4J_PASSWORD in deployments/docker/.env}
+      ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
+      ARTIFEX_NEO4J_PASSWORD: ${ARTIFEX_NEO4J_PASSWORD:?set ARTIFEX_NEO4J_PASSWORD in deployments/docker/.env}
+      NEO4J_server_memory_heap_initial__size: ${NEO4J_HEAP_INITIAL_SIZE:-256m}
+      NEO4J_server_memory_heap_max__size: ${NEO4J_HEAP_MAX_SIZE:-512m}
+      NEO4J_server_memory_pagecache_size: ${NEO4J_PAGECACHE_SIZE:-256m}
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          cypher-shell -a bolt://127.0.0.1:7687
+          -u "$${ARTIFEX_NEO4J_USER}"
+          -p "$${ARTIFEX_NEO4J_PASSWORD}"
+          "RETURN 1;" >/dev/null 2>&1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bash -ec 'exec 3<>/dev/tcp/127.0.0.1/6333;
+          printf "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3;
+          grep -q "200 OK" <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  embedding:
+    image: ${ARTIFEX_EMBEDDING_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07}
+    environment:
+      RAYON_NUM_THREADS: ${ARTIFEX_EMBEDDING_THREADS:-4}
+    command:
+      - --model-id
+      - ${ARTIFEX_EMBEDDING_MODEL_ID:-BAAI/bge-m3}
+      - --revision
+      - ${ARTIFEX_EMBEDDING_MODEL_REVISION:-5617a9f61b028005a4858fdac845db406aefb181}
+      - --served-model-name
+      - ${ARTIFEX_EMBEDDING_CLIENT_MODEL:-text-embeddings-inference}
+      - --dtype
+      - ${ARTIFEX_EMBEDDING_DTYPE:-float32}
+      - --tokenization-workers
+      - ${ARTIFEX_EMBEDDING_TOKENIZATION_WORKERS:-1}
+      - --max-batch-tokens
+      - ${ARTIFEX_EMBEDDING_MAX_BATCH_TOKENS:-4096}
+      - --auto-truncate
+      - --max-client-batch-size
+      - ${ARTIFEX_EMBEDDING_MAX_CLIENT_BATCH_SIZE:-64}
+    volumes:
+      - embedding-models:/data
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - http://127.0.0.1:80/health
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20m
+    init: true
+    restart: unless-stopped
+
+  reranker:
+    profiles:
+      - rerank
+    image: ${ARTIFEX_RERANK_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07}
+    environment:
+      RAYON_NUM_THREADS: ${ARTIFEX_RERANK_THREADS:-4}
+    command:
+      - --model-id
+      - ${ARTIFEX_RERANK_MODEL_ID:-BAAI/bge-reranker-v2-m3}
+      - --revision
+      - ${ARTIFEX_RERANK_MODEL_REVISION:-953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e}
+      - --dtype
+      - ${ARTIFEX_RERANK_DTYPE:-float32}
+      - --tokenization-workers
+      - ${ARTIFEX_RERANK_TOKENIZATION_WORKERS:-1}
+      - --max-batch-tokens
+      - ${ARTIFEX_RERANK_MAX_BATCH_TOKENS:-4096}
+      - --auto-truncate
+      - --max-client-batch-size
+      - ${ARTIFEX_RERANK_MAX_CLIENT_BATCH_SIZE:-32}
+    volumes:
+      - reranker-models:/data
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - http://127.0.0.1:80/health
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20m
+    init: true
+    restart: unless-stopped
+
+  migration:
+    image: artifex-backend:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        DEBIAN_MIRROR: ${ARTIFEX_DEBIAN_MIRROR:-http://deb.debian.org/debian}
+        DEBIAN_SECURITY_MIRROR: ${ARTIFEX_DEBIAN_SECURITY_MIRROR:-http://deb.debian.org/debian-security}
+    environment:
+      <<: *backend-environment
+      ARTIFEX_EMBEDDED_WORKERS_ENABLED: "false"
+      ARTIFEX_AGENT_WORKER_ENABLED: "false"
+    secrets:
+      - source: artifex-llm-config
+        target: llm.json
+    volumes:
+      - artifex-runtime:/opt/artifex/runtime
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        alembic upgrade head
+        python tools/setup_agent_checkpoints.py
+        python tools/neo4j_migrate.py upgrade head
+        python tools/neo4j_migrate.py check
+    restart: "no"
+
+  backend:
+    image: artifex-backend:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        DEBIAN_MIRROR: ${ARTIFEX_DEBIAN_MIRROR:-http://deb.debian.org/debian}
+        DEBIAN_SECURITY_MIRROR: ${ARTIFEX_DEBIAN_SECURITY_MIRROR:-http://deb.debian.org/debian-security}
+    environment: *backend-environment
+    secrets:
+      - source: artifex-llm-config
+        target: llm.json
+    volumes:
+      - artifex-runtime:/opt/artifex/runtime
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+      qdrant:
+        condition: service_healthy
+      embedding:
+        condition: service_healthy
+    init: true
+    shm_size: 1gb
+    restart: unless-stopped
+
+  frontend:
+    image: artifex-frontend:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    ports:
+      - ${ARTIFEX_HTTP_BIND:-127.0.0.1}:${ARTIFEX_HTTP_PORT:-8080}:80
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  artifex-llm-config:
+    file: ${ARTIFEX_LLM_CONFIG_FILE_HOST:-./configs/llm.json}
+
+volumes:
+  artifex-runtime:
+  neo4j-data:
+  neo4j-logs:
+  postgres-data:
+  qdrant-data:
+  embedding-models:
+  reranker-models:

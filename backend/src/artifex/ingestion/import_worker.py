@@ -40,10 +40,12 @@ from artifex.evaluation.job_comprehensive_quality import (
     PROJECTION_VERSION,
     RUBRIC_VERSION as JOB_QUALITY_RUBRIC_VERSION,
     SCORE_POLICY_VERSION as JOB_QUALITY_SCORE_POLICY_VERSION,
+    ContentCorpusRecord,
     ContentRelationAssessment,
     JobComprehensiveEvaluationResult,
     QualityCorpusSnapshot,
     assess_content_independence,
+    build_content_projection,
     build_quality_corpus_snapshot,
     compose_comprehensive_evaluation,
     evaluate_temporal_quality,
@@ -207,6 +209,12 @@ class ImportWorker:
         self._status_repository_factory = status_repository_factory
         self._embedding_index = embedding_index
         self._quality_lexical_threshold = settings.job_quality_lexical_threshold
+        self._quality_trigram_recall_threshold = (
+            getattr(settings, "job_quality_trigram_recall_threshold", 0.30)
+        )
+        self._quality_lexical_candidate_limit = (
+            getattr(settings, "job_quality_lexical_candidate_limit", 100)
+        )
         self._skill_resolution_notifier = skill_resolution_notifier
         self._worker_id = worker_id or (
             f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}"
@@ -867,46 +875,40 @@ class ImportWorker:
         static_quality: JobQualityEvaluationOutcome,
     ) -> _ComprehensiveQualityOutcome:
         score_as_of = datetime.now(UTC)
+        workspace_id = self._required_workspace_id()
+        target = ContentCorpusRecord(
+            raw_posting_id=item.raw_posting_id,
+            source_id=item.source_id,
+            title=item.title,
+            company=item.company,
+            location=item.location,
+            published_at=item.published_at,
+            collected_at=item.collected_at,
+            canonical_raw_posting_id=item.canonical_raw_posting_id,
+            cleaned_content_hash=item.content_hash,
+            cleaning_result=item.cleaning_result,
+        )
+        target_projection = build_content_projection(target)
         async with self._database_session(
-            operation="load_quality_corpus",
+            operation="index_quality_projection",
             task_id=task_id,
             job_id=static_quality.result.jd_id,
             attempt_count=item.attempt_count,
         ) as (session, _wait_ms):
             repository = self._comprehensive_quality_repository_factory(session)
-            status_repository = self._status_repository_factory(session)
-            records = await repository.list_workspace_corpus_records(
-                created_before=score_as_of
+            await repository.ensure_lexical_projection(
+                workspace_id=workspace_id,
+                record=target,
+                projection=target_projection,
+                indexed_at=score_as_of,
             )
-            latest_observation = status_observation_input(
-                await status_repository.get_latest_observation(
-                    item.raw_posting_id,
-                    observed_at_lte=score_as_of,
-                )
-            )
-            await session.rollback()
-
-        corpus = build_quality_corpus_snapshot(
-            workspace_id=self._required_workspace_id(),
-            records=records,
-        )
-        target = next(
-            (
-                record
-                for record in corpus.records
-                if record.raw_posting_id == item.raw_posting_id
-            ),
-            None,
-        )
-        if target is None:
-            raise JobQualityEvaluationError("当前 JD 不在评分语料快照中")
+            await session.commit()
         embedding: EmbeddingRecallOutcome | None = None
         if self._embedding_index is not None:
             try:
                 embedding = await self._embedding_index.recall(
-                    workspace_id=self._required_workspace_id(),
-                    target_raw_posting_id=item.raw_posting_id,
-                    records=corpus.records,
+                    workspace_id=workspace_id,
+                    target=target,
                 )
             except JobContentEmbeddingError as error:
                 logger.warning(
@@ -916,6 +918,51 @@ class ImportWorker:
                     item.raw_posting_id,
                     error,
                 )
+
+        async with self._database_session(
+            operation="recall_quality_candidates",
+            task_id=task_id,
+            job_id=static_quality.result.jd_id,
+            attempt_count=item.attempt_count,
+        ) as (session, _wait_ms):
+            repository = self._comprehensive_quality_repository_factory(session)
+            status_repository = self._status_repository_factory(session)
+            lexical_recall = await repository.recall_lexical_candidates(
+                target=target,
+                projection=target_projection,
+                created_before=score_as_of,
+                candidate_limit=self._quality_lexical_candidate_limit,
+                trigram_threshold=self._quality_trigram_recall_threshold,
+            )
+            semantic_records = await repository.list_corpus_records_by_ids(
+                raw_posting_ids=(
+                    tuple(embedding.candidates) if embedding is not None else ()
+                ),
+                created_before=score_as_of,
+            )
+            latest_observation = status_observation_input(
+                await status_repository.get_latest_observation(
+                    item.raw_posting_id,
+                    observed_at_lte=score_as_of,
+                )
+            )
+            await session.rollback()
+
+        records_by_id = {
+            record.raw_posting_id: record
+            for record in (*lexical_recall.candidates, *semantic_records)
+        }
+        records_by_id[target.raw_posting_id] = target
+        corpus = build_quality_corpus_snapshot(
+            workspace_id=workspace_id,
+            records=tuple(records_by_id.values()),
+            corpus_record_count=lexical_recall.index.record_count,
+            index_revision=lexical_recall.index.index_revision,
+            minimum_source_time=lexical_recall.index.minimum_source_time,
+            maximum_source_time=lexical_recall.index.maximum_source_time,
+            candidate_limit=self._quality_lexical_candidate_limit,
+            trigram_threshold=self._quality_trigram_recall_threshold,
+        )
 
         provenance = assess_content_independence(
             target,
@@ -935,6 +982,7 @@ class ImportWorker:
                 if embedding is not None and self._embedding_index is not None
                 else None
             ),
+            corpus_record_count=corpus.record_count,
         )
         if self._embedding_index is not None and embedding is None:
             provenance = replace(

@@ -45,12 +45,12 @@
     "interview_recommendation": "conditional_review",
     "eligibility_status": "pass",
     "evidence_report": {
-      "algorithm_version": "evidence-grounded/2.0.0",
-      "prompt_version": "1.0.0",
+      "algorithm_version": "evidence-grounded/2.3.0",
+      "prompt_version": "1.2.0",
       "evaluator": "structured_llm",
       "model_name": "example-structured-review-model",
       "job_profile": {
-        "builder_version": "job-success-profile/1.0.0",
+        "builder_version": "job-success-profile/1.1.0",
         "job_profile_run_id": "jprofile_0123456789abcdef01234567",
         "job_id": "job_ai_application_engineer",
         "job_version_id": "jv_ai_application_engineer_v3",
@@ -91,8 +91,55 @@
             "canonical_skill_name": "向量数据库",
             "job_evidence_ids": [],
             "mechanisms": []
+          },
+          {
+            "requirement_id": "requirement_000000000000000000000004",
+            "category": "skill",
+            "necessity": "required",
+            "priority": 2,
+            "statement": "必需能力：Java",
+            "canonical_skill_id": "skill_java",
+            "canonical_skill_name": "Java",
+            "job_evidence_ids": ["ev_001"],
+            "mechanisms": []
+          },
+          {
+            "requirement_id": "requirement_000000000000000000000005",
+            "category": "skill",
+            "necessity": "required",
+            "priority": 2,
+            "statement": "必需能力：C++",
+            "canonical_skill_id": "skill_cpp",
+            "canonical_skill_name": "C++",
+            "job_evidence_ids": ["ev_001"],
+            "mechanisms": []
           }
-        ]
+        ],
+        "job_evidence_catalog": [
+          {
+            "evidence_id": "ev_001",
+            "text": "熟悉 C++、Java、Python 中任意一种编程语言"
+          }
+        ],
+        "skill_groups": [
+          {
+            "skill_group_id": "skill_group_0123456789abcdef01234567",
+            "necessity": "required",
+            "minimum_required": 1,
+            "member_requirement_ids": [
+              "requirement_000000000000000000000005",
+              "requirement_000000000000000000000004",
+              "requirement_000000000000000000000002"
+            ],
+            "member_skill_ids": ["skill_cpp", "skill_java", "skill_python"],
+            "member_skill_names": ["C++", "Java", "Python"],
+            "statement": "C++、Java、Python 中至少满足 1 项",
+            "source_logic": "原文要求 C++、Java、Python 中任意一种。",
+            "job_evidence_ids": ["ev_001"]
+          }
+        ],
+        "skill_group_prompt_version": "1.0.0",
+        "skill_group_model_name": "example-structured-review-model"
       },
       "recommendation": "conditional_review",
       "eligibility": "pass",
@@ -147,17 +194,86 @@
           "transfer_reason": null,
           "unknowns": ["材料没有提供向量数据库实际使用经历"],
           "missing_aspects": ["向量数据库开发或运维"],
-          "interview_questions": ["是否实际接入过向量数据库？请说明项目背景和个人责任。"],
-          "advocate_findings": [],
-          "skeptic_concerns": ["不能从一般 Python 经验推断向量数据库生产经验"]
-        }
-      ],
-      "strongest_episode_ids": ["episode_0123456789abcdef01234567"],
+            "interview_questions": ["是否实际接入过向量数据库？请说明项目背景和个人责任。"],
+            "advocate_findings": [],
+            "skeptic_concerns": ["不能从一般 Python 经验推断向量数据库生产经验"]
+          },
+          {
+            "requirement_id": "requirement_000000000000000000000004",
+            "category": "skill",
+            "necessity": "required",
+            "statement": "必需能力：Java",
+            "verdict": "no_evidence",
+            "confidence": 1,
+            "evidence_segment_ids": [],
+            "episode_ids": [],
+            "claim_ids": [],
+            "proven_facts": [],
+            "transfer_reason": null,
+            "unknowns": ["当前材料未证明 Java 项目经历"],
+            "missing_aspects": ["Java 项目经历"],
+            "interview_questions": [],
+            "advocate_findings": [],
+            "skeptic_concerns": []
+          },
+          {
+            "requirement_id": "requirement_000000000000000000000005",
+            "category": "skill",
+            "necessity": "required",
+            "statement": "必需能力：C++",
+            "verdict": "no_evidence",
+            "confidence": 1,
+            "evidence_segment_ids": [],
+            "episode_ids": [],
+            "claim_ids": [],
+            "proven_facts": [],
+            "transfer_reason": null,
+            "unknowns": ["当前材料未证明 C++ 项目经历"],
+            "missing_aspects": ["C++ 项目经历"],
+            "interview_questions": [],
+            "advocate_findings": [],
+            "skeptic_concerns": []
+          }
+        ],
+        "skill_group_assessments": [
+          {
+            "skill_group_id": "skill_group_0123456789abcdef01234567",
+            "necessity": "required",
+            "minimum_required": 1,
+            "matched_skill_count": 1,
+            "satisfied": true,
+            "supported_requirement_ids": [
+              "requirement_000000000000000000000002"
+            ],
+            "direct_requirement_ids": [
+              "requirement_000000000000000000000002"
+            ],
+            "supported_skill_ids": ["skill_python"],
+            "job_evidence_ids": ["ev_001"]
+          }
+        ],
+        "skill_coverage": {
+          "required_skill_count": 4,
+          "required_skill_target_count": 2,
+          "required_skill_matched_count": 1,
+          "required_skill_effective_matched_count": 1,
+          "preferred_skill_count": 0,
+          "preferred_skill_target_count": 0,
+          "preferred_skill_matched_count": 0,
+          "preferred_skill_effective_matched_count": 0
+        },
+        "strongest_episode_ids": ["episode_0123456789abcdef01234567"],
       "critical_gaps": ["必需能力：向量数据库"],
       "unknowns": ["生产规模未在材料中明确说明", "材料没有提供向量数据库实际使用经历"],
       "interview_questions": ["是否实际接入过向量数据库？请说明项目背景和个人责任。"],
       "decision_reasons": ["Python 后端交付具备真实经历证据，向量数据库能力需面试核实"],
-      "warnings": []
+      "warnings": [],
+      "retrieval_metadata": {
+        "candidate_evidence_scope": "private_in_memory",
+        "skill_group_candidate_count": 1,
+        "skill_group_count": 1,
+        "skill_group_error": null
+      }
     }
   },
   "error": null,

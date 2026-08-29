@@ -15,7 +15,7 @@
     "temporal_score": 93.5,
     "content_independence_score": 100.0,
     "jd_snapshot_quality_score": 90.9,
-    "jd_overall_score": 92.8
+    "jd_overall_score": 91.5
   },
   "dimension_scores": {
     "data_record": {
@@ -56,7 +56,7 @@
     "market_freshness_score": 99.2,
     "capture_lag_hours": 48.0,
     "basis": "observed_status",
-    "policy_version": "temporal-policy-v1"
+    "policy_version": "temporal-policy-v2"
   },
   "status": {
     "observed_status": "active",
@@ -75,7 +75,7 @@
     "corpus_snapshot_id": "jdcorpus_lexical",
     "corpus_record_count": 2,
     "candidate_recall_mode": "lexical_only",
-    "detector_version": "jd-provenance-detector-v2",
+    "detector_version": "jd-provenance-detector-v4",
     "embedding_model": null,
     "embedding_dimension": null,
     "review_status": "auto_supported"
@@ -127,17 +127,18 @@
     "未从外部数据源核实企业身份",
     "实体归一化分数尚未使用 Gold 标注集校准",
     "内容独立性只在当前 corpus_snapshot_id 指定的授权语料范围内成立",
-    "本次候选召回未使用 Embedding 语义增强"
+    "本次候选召回未使用 Embedding 语义增强",
+    "同一数据源内的重复、重发和版本记录不参与跨源内容复用风险判定"
   ],
   "versions": {
-    "score_policy_version": "jd-overall-policy-v2",
+    "score_policy_version": "jd-overall-policy-v4",
     "cleaning_schema_version": "1.0.0",
     "extraction_schema_version": "1.3.0",
     "extractor_version": "llm-job-extractor/1.4.0",
     "verifier_version": "jd-quality-evaluator/1.2.0",
     "ontology_version": null,
-    "temporal_policy_version": "temporal-policy-v1",
-    "provenance_detector_version": "jd-provenance-detector-v2",
+    "temporal_policy_version": "temporal-policy-v2",
+    "provenance_detector_version": "jd-provenance-detector-v4",
     "projection_version": "jd-content-projection-v1",
     "embedding_model_version": null
   }

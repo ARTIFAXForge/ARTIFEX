@@ -1,5 +1,11 @@
 # ARTIFEX Phase 7：Unified Retrieval 工作说明
 
+> 历史 Phase 7 工作快照：下文“实施中”是当次阶段状态，不是 2026-08-28
+> 当前实现结论。主线已完成 SQL/Evidence/Graph 统一编排和 retrieval-only Graph 收口；
+> 但工作区数据 readiness、版本隔离能否验收仍必须按新快照判定。现行唯一运行快照见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`；不得把本文的旧 `PARTIAL` 或后来的某次
+> readiness 自动写成当前生产 PASS。
+
 ## 状态
 
 当前状态：**实施中，尚未宣称 Phase 7 PASS**。

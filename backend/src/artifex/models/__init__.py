@@ -63,6 +63,8 @@ from artifex.models.job import Job, JobSkillEvidence, JobVersion, JobVersionSkil
 from artifex.models.job_comprehensive_quality import (
     JobContentCorpusMember,
     JobContentCorpusSnapshot,
+    JobContentLexicalIndexState,
+    JobContentLexicalProjection,
     JobContentRelation,
     JobEmbeddingProjectionState,
     JobStatusObservation,
@@ -281,6 +283,8 @@ __all__ = [
     "JobVersionSkill",
     "JobContentCorpusMember",
     "JobContentCorpusSnapshot",
+    "JobContentLexicalIndexState",
+    "JobContentLexicalProjection",
     "JobContentRelation",
     "JobEmbeddingProjectionState",
     "GeneratedJobQualityEvaluation",

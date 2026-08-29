@@ -1012,6 +1012,11 @@ function MatchDiagnosisCanvas({ match, job, resume, error, canAnalyze, archivePe
   const core = report?.assessments.filter((item) => item.category !== 'skill' && ['hard_gate', 'core', 'required'].includes(item.necessity)) ?? []
   const supportedCore = core.filter((item) => ['direct', 'equivalent', 'transferable'].includes(item.verdict))
   const episodes = resume?.candidate_profile?.evidence_profile?.episodes ?? []
+  const evidenceEpisodeCount = episodes.length || new Set(
+    report?.assessments.flatMap((item) => item.episode_ids) ?? [],
+  ).size
+  const requiredSkillMatched = report?.skill_coverage?.required_skill_matched_count ?? match.matched_skills.length
+  const requiredSkillTarget = report?.skill_coverage?.required_skill_target_count
 
   return <div className="match-diagnosis">
     <header className="match-report-heading">
@@ -1029,7 +1034,7 @@ function MatchDiagnosisCanvas({ match, job, resume, error, canAnalyze, archivePe
         <div className="match-decision__score"><strong>{formatPercent(match.overall_score)}</strong><span>岗位综合证据覆盖</span></div>
       </section>
 
-      <div className="match-fact-strip" aria-label="匹配摘要"><div><span>核心职责</span><strong>{supportedCore.length} / {core.length}</strong><small>有真实经历支撑</small></div><div><span>可核验经历</span><strong>{episodes.length}</strong><small>项目、科研或工作</small></div><div><span>已验证能力</span><strong>{supported.length}</strong><small>直接、等价或可迁移</small></div><div><span>待核实事项</span><strong>{report?.critical_gaps.length ?? match.missing_skills.length}</strong><small>不能直接当成不会</small></div></div>
+      <div className="match-fact-strip" aria-label="匹配摘要"><div><span>核心职责</span><strong>{supportedCore.length} / {core.length}</strong><small>有真实经历支撑</small></div><div><span>可核验经历</span><strong>{evidenceEpisodeCount}</strong><small>项目、科研或工作</small></div><div><span>已满足技能</span><strong>{requiredSkillMatched} 项</strong><small>{requiredSkillTarget === undefined ? supported.length + ' 项能力有证据' : requiredSkillTarget > 0 ? '必需技能最低需 ' + requiredSkillTarget + ' 项' : '该岗位未设置必需技能'}</small></div><div><span>待核实事项</span><strong>{report?.critical_gaps.length ?? match.missing_skills.length}</strong><small>不能直接当成不会</small></div></div>
 
       {report?.job_profile.mission ? <p className="match-role-mission"><strong>岗位使命</strong>{report.job_profile.mission}</p> : null}
       <WorkspaceTabs value="diagnosis" onChange={onViewChange} />
@@ -1080,11 +1085,20 @@ function EvidenceReviewSection({ report, match, resume, onOpenResume }: {
     eligibility: '硬性要求',
   }
   const supportedVerdicts = new Set(['direct', 'equivalent', 'transferable'])
+  const skillGroups = report.job_profile.skill_groups ?? []
   const keyEvidence = report.assessments.filter((item) =>
     item.category !== 'skill' && supportedVerdicts.has(item.verdict),
   ).slice(0, 6)
+  const groupedRequirementIds = new Set(
+    skillGroups.flatMap((group) => group.member_requirement_ids),
+  )
+  const groupedSkillIds = new Set(
+    skillGroups.flatMap((group) => group.member_skill_ids),
+  )
   const unsupportedCore = report.assessments.filter((item) =>
-    ['hard_gate', 'core', 'required'].includes(item.necessity) && !supportedVerdicts.has(item.verdict),
+    ['hard_gate', 'core', 'required'].includes(item.necessity)
+      && !groupedRequirementIds.has(item.requirement_id)
+      && !supportedVerdicts.has(item.verdict),
   )
   const strongestIds = new Set(report.strongest_episode_ids)
   const episodes = (resume?.candidate_profile?.evidence_profile?.episodes ?? [])
@@ -1094,8 +1108,14 @@ function EvidenceReviewSection({ report, match, resume, onOpenResume }: {
     ...report.critical_gaps,
     ...unsupportedCore.map((item) => item.statement),
   ])).slice(0, 7)
-  const prioritizedMissingSkills = [...match.missing_skills].sort(
-    (left, right) => right.importance - left.importance,
+  const prioritizedMissingSkills = match.missing_skills
+    .filter((skill) => !groupedSkillIds.has(skill.skill_id))
+    .sort((left, right) => right.importance - left.importance)
+  const groupAssessments = new Map(
+    (report.skill_group_assessments ?? []).map((assessment) => [assessment.skill_group_id, assessment]),
+  )
+  const jobEvidence = new Map(
+    (report.job_profile.job_evidence_catalog ?? []).map((evidence) => [evidence.evidence_id, evidence.text]),
   )
 
   return <>
@@ -1105,7 +1125,55 @@ function EvidenceReviewSection({ report, match, resume, onOpenResume }: {
 
     {episodes.length ? <section className="match-section" aria-label="候选人相关经历"><div className="match-section__heading"><div><h3>最相关的候选人经历</h3><p>{resume?.candidate_profile?.work_experience_years ? `${resume.candidate_profile.work_experience_years} 年正式工作经历` : '简历未提供正式工作经历；以下结论来自真实项目或科研。'}</p></div>{resume && onOpenResume ? <button type="button" className="match-inline-action" onClick={() => onOpenResume(resume.resume_id)}><FileText size={14} />打开简历</button> : null}</div><div className="match-episode-list">{episodes.map((episode) => <article key={episode.episode_id}><h4>{episode.title}</h4><p>{episode.actions.slice(0, 3).join('；') || '原始材料没有明确记录个人交付动作。'}</p>{episode.technology_usage.length ? <div className="match-skill-chips">{episode.technology_usage.map((technology) => <span key={`${episode.episode_id}-${technology.technology}`}>{technology.technology}</span>)}</div> : null}</article>)}</div></section> : null}
 
-    <section className="match-section match-capability-section" aria-label="能力覆盖"><div className="match-section__heading"><div><h3>能力覆盖与未验证项</h3><p>直接使用、等价经验和可迁移能力分别计分，缺少材料保持待核实。</p></div><span>{formatPercent(match.dimension_scores.required_skills)} 必备能力覆盖</span></div><div className="match-capability-groups"><div><h4><Check size={15} />已有经历支持</h4>{match.matched_skills.length ? <div className="match-skill-chips match-skill-chips--verified">{match.matched_skills.map((skill) => <span key={skill.skill_id} title={skill.candidate_evidence}>{skill.skill_name}<small>{skill.match_type === 'related' ? '可迁移 · ' : skill.match_type === 'equivalent' ? '等价 · ' : ''}{formatPercent(skill.score)}</small></span>)}</div> : <p>当前没有可核验的岗位技能经历。</p>}</div><div><h4><CircleAlert size={15} />优先核实的岗位能力</h4>{prioritizedMissingSkills.length ? <div className="match-skill-chips match-skill-chips--unknown">{prioritizedMissingSkills.slice(0, 8).map((skill) => <span key={skill.skill_id}>{skill.skill_name}</span>)}</div> : <p>没有发现尚待核实的必要技能。</p>}</div></div></section>
+    <section className="match-section match-capability-section" aria-label="能力覆盖">
+      <div className="match-section__heading">
+        <div>
+          <h3>能力覆盖与未验证项</h3>
+          <p>技能组按岗位原文的最低数量聚合；缺少材料仍保持待核实。</p>
+        </div>
+        <span>{formatPercent(match.dimension_scores.required_skills)} 必备能力覆盖</span>
+      </div>
+
+      {skillGroups.length ? <div className="match-skill-group-list" aria-label="岗位技能组">
+        {skillGroups.map((group) => {
+          const assessment = groupAssessments.get(group.skill_group_id)
+          const supportedSkillIds = new Set(assessment?.supported_skill_ids ?? [])
+          const evidenceText = group.job_evidence_ids
+            .map((evidenceId) => jobEvidence.get(evidenceId))
+            .filter((text): text is string => Boolean(text))
+            .join('\n')
+          const satisfied = assessment?.satisfied ?? false
+          return <article key={group.skill_group_id} className="match-skill-group">
+            <div className="match-skill-group__heading">
+              <div>
+                <strong>{group.member_skill_names.join(' / ')}</strong>
+                <p>{group.source_logic}</p>
+              </div>
+              <span className={satisfied ? 'match-verdict match-verdict--direct' : 'match-verdict'}>{satisfied ? '已满足' : '待核实'}</span>
+            </div>
+            <div className="match-skill-group__count" aria-label={'已满足 ' + (assessment?.matched_skill_count ?? 0) + ' 项，最低需要 ' + group.minimum_required + ' 项'}>
+              <strong>已满足 {assessment?.matched_skill_count ?? 0} 项</strong>
+              <span>最低需 {group.minimum_required} 项</span>
+            </div>
+            <div className="match-skill-chips">
+              {group.member_skill_names.map((name, index) => <span className={supportedSkillIds.has(group.member_skill_ids[index]) ? 'is-supported' : undefined} key={group.member_skill_ids[index]}>{supportedSkillIds.has(group.member_skill_ids[index]) ? <Check size={13} aria-hidden="true" /> : null}{name}</span>)}
+            </div>
+            {evidenceText ? <details className="match-skill-group__evidence"><summary>查看 JD 原文依据</summary><p>{evidenceText}</p></details> : null}
+          </article>
+        })}
+      </div> : null}
+
+      <div className="match-capability-groups">
+        <div>
+          <h4><Check size={15} />已有经历支持</h4>
+          {match.matched_skills.length ? <div className="match-skill-chips match-skill-chips--verified">{match.matched_skills.map((skill) => <span key={skill.skill_id} title={skill.candidate_evidence}>{skill.skill_name}<small>{skill.match_type === 'related' ? '可迁移 · ' : skill.match_type === 'equivalent' ? '等价 · ' : ''}{formatPercent(skill.score)}</small></span>)}</div> : <p>当前没有可核验的岗位技能经历。</p>}
+        </div>
+        <div>
+          <h4><CircleAlert size={15} />优先核实的独立技能</h4>
+          {prioritizedMissingSkills.length ? <div className="match-skill-chips match-skill-chips--unknown">{prioritizedMissingSkills.slice(0, 8).map((skill) => <span key={skill.skill_id}>{skill.skill_name}</span>)}</div> : <p>没有其他尚待核实的独立技能。</p>}
+        </div>
+      </div>
+    </section>
 
     <div className="match-review-grid"><section className="match-section" aria-label="关键风险"><div className="match-section__heading"><div><h3>面试前需要确认</h3><p>{report.eligibility === 'unknown' ? '硬性条件待核实，不代表候选人不符合。' : report.eligibility === 'fail' ? '存在已证实的硬性条件冲突。' : '没有发现已证实的硬性条件冲突。'}</p></div></div>{coreGaps.length ? <ul className="match-risk-list">{coreGaps.map((gap) => <li key={gap}>{gap.replace(/^必需能力：/, '')}</li>)}</ul> : <p className="match-section__empty">现有核心要求均有真实经历支持。</p>}</section>
       <section className="match-section" aria-label="面试追问"><div className="match-section__heading"><div><h3>建议这样追问</h3><p>问题直接围绕职责边界、迁移条件和缺失证据。</p></div></div>{report.interview_questions.length ? <ol className="match-question-list">{report.interview_questions.slice(0, 6).map((question) => <li key={question}>{question}</li>)}</ol> : <p className="match-section__empty">当前没有额外的定向追问。</p>}</section></div>

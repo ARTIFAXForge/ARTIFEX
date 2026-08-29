@@ -4,20 +4,20 @@
   "snapshot_id": "raw_job_001",
   "rubric_version": "jd_comprehensive_rubric_v3.0",
   "score_scope": "as_of_comprehensive",
-  "score_status": "partial",
+  "score_status": "scored",
   "score_as_of": "2026-08-22T08:00:00Z",
   "valid_until": "2026-08-23T06:00:00Z",
   "missing_dimensions": [
     "content_independence"
   ],
   "scores": {
-    "data_record_score": 85.0,
+    "data_record_score": 92.0,
     "content_quality_score": 88.5,
     "extraction_evidence_score": 94.0,
     "temporal_score": 93.5,
     "content_independence_score": null,
-    "jd_snapshot_quality_score": 88.8,
-    "jd_overall_score": null
+    "jd_snapshot_quality_score": 90.9,
+    "jd_overall_score": 91.5
   },
   "dimension_scores": {
     "data_record": {
@@ -25,7 +25,7 @@
       "a2_source_metadata": 100.0,
       "a3_time_and_version": 60.0,
       "a4_reproducibility": 100.0,
-      "a5_deduplication_and_lineage": 65.0
+      "a5_deduplication_and_lineage": 100.0
     },
     "content_quality": {
       "b1_core_content_completeness": 80.0,
@@ -58,7 +58,7 @@
     "market_freshness_score": 99.2,
     "capture_lag_hours": 48.0,
     "basis": "observed_status",
-    "policy_version": "temporal-policy-v1"
+    "policy_version": "temporal-policy-v2"
   },
   "status": {
     "observed_status": "active",
@@ -77,7 +77,7 @@
     "corpus_snapshot_id": "jdcorpus_inconclusive",
     "corpus_record_count": 2,
     "candidate_recall_mode": "lexical_only",
-    "detector_version": "jd-provenance-detector-v2",
+    "detector_version": "jd-provenance-detector-v4",
     "embedding_model": null,
     "embedding_dimension": null,
     "review_status": "candidate"
@@ -123,19 +123,9 @@
       "source": "llm"
     },
     {
-      "dimension": "A5_deduplication_and_lineage",
-      "severity": "minor",
-      "message": "近重复检测已执行，但来源方向或谱系关系仍需复核。",
-      "evidence_segment_ids": [],
-      "evidence_not_available": true,
-      "machine_reason_code": "DEDUPLICATION_RELATION_INCONCLUSIVE",
-      "remediation": null,
-      "source": "rule"
-    },
-    {
       "dimension": "E_content_independence",
       "severity": "major",
-      "message": "检测到高相似候选，但来源方向或关系证据不足。",
+      "message": "检测到高相似候选，但自动规则缺少可靠的来源方向证据，本次不确认内容派生关系。",
       "evidence_segment_ids": [
         "seg_257da5bde5af2cd3",
         "seg_885d84c444a1e7e8"
@@ -152,17 +142,19 @@
     "未从外部数据源核实企业身份",
     "实体归一化分数尚未使用 Gold 标注集校准",
     "内容独立性只在当前 corpus_snapshot_id 指定的授权语料范围内成立",
-    "本次候选召回未使用 Embedding 语义增强"
+    "本次候选召回未使用 Embedding 语义增强",
+    "同一数据源内的重复、重发和版本记录不参与跨源内容复用风险判定",
+    "自动规则证据不足的高相似关系仅标记为无法确认，不进入人工复核流程"
   ],
   "versions": {
-    "score_policy_version": "jd-overall-policy-v2",
+    "score_policy_version": "jd-overall-policy-v4",
     "cleaning_schema_version": "1.0.0",
     "extraction_schema_version": "1.3.0",
     "extractor_version": "llm-job-extractor/1.4.0",
     "verifier_version": "jd-quality-evaluator/1.2.0",
     "ontology_version": null,
-    "temporal_policy_version": "temporal-policy-v1",
-    "provenance_detector_version": "jd-provenance-detector-v2",
+    "temporal_policy_version": "temporal-policy-v2",
+    "provenance_detector_version": "jd-provenance-detector-v4",
     "projection_version": "jd-content-projection-v1",
     "embedding_model_version": null
   }

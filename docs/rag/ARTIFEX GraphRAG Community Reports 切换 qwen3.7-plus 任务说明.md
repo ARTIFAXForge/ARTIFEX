@@ -1,5 +1,12 @@
 # ARTIFEX GraphRAG Community Reports 切换 qwen3.7-plus 任务说明
 
+> 历史任务书：本文记录 Microsoft GraphRAG `create_community_reports` 的一次修复目标，
+> 不是当前上线状态。后续 structured-output 适配与受外部 Provider 限速的实测见
+> `docs/rag/worklog_graphrag_qwen_structured_output_fix.md` 和
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。当前在线 Graph 路径为
+> PostgreSQL/Qdrant/Neo4j retrieval-only，Microsoft GraphRAG Index/Local Search 是显式离线运维能力，
+> 不是在线 readiness 必要条件。
+
 ## 1. 任务目标
 
 修复 ARTIFEX 当前 GraphRAG Index 在 `create_community_reports` 阶段的真实 E2E 阻塞问题。

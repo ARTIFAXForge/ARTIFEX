@@ -5,7 +5,7 @@
 公开网页能力分为两层：
 
 - `artifex.websearch.WebSearchService`：后端代码可直接调用的搜索、HTML 抓取和清洗服务；
-- `web.search@1`：Agent 的 R0 只读元数据适配层，不暴露网页正文。
+- `web.search@1`：Agent 的 R1 外部网络只读元数据适配层，不暴露网页正文。
 
 两层都不落库，默认使用离线 Provider，只有显式切换到 `duckduckgo` 才发起真实外网搜索。
 这样既能补充公开市场信息，又保持单测、演示和竞赛评审的离线可复现性。

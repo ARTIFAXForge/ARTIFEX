@@ -1,5 +1,9 @@
 # ARTIFEX Evidence RAG Phase 1：Sparse Natural Language Query 修复说明
 
+> 历史 Sparse 修复快照：本文保留当次查询归一化和四模式评测证据；后续中英
+> sparse、dense、hybrid、policy 和多样化已继续演进。当前指标见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 范围
 
 本次只修复 Sparse Query Construction。Dense、Qdrant、EmbeddingProvider、RRF、Evidence Retrieval Policy、Knowledge Gate、Evidence Truth、provenance schema、migration 和 Eval Gold 均未修改。
@@ -46,7 +50,9 @@ ruff check 相关 Sparse/Hybrid/API/测试文件
 
 ## 四模式评估结果
 
-使用原始 `artifex_evidence_eval_v1.json` 重跑完成，结果文件为：[artifex_evidence_eval_v1_result_after_sparse_fix.json](../exports/artifex_evidence_eval_v1_result_after_sparse_fix.json)。
+使用原始 `artifex_evidence_eval_v1.json` 重跑完成，当时结果文件记为
+`exports/artifex_evidence_eval_v1_result_after_sparse_fix.json`；该 JSON 未随当前仓库保留，
+本 Markdown 不能替代原始结果做机器复算。
 
 | Run | Recall@5 | MRR | Avg Confidence@5 |
 |---|---:|---:|---:|

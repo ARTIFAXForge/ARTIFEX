@@ -1,10 +1,14 @@
-# ARTIFEX Smoke Knowledge Gate 最新运行报告
+# ARTIFEX Smoke Knowledge Gate 历史运行报告
+
+> 文件名保留历史兼容，但本文已经不是“最新状态”。该次运行停在外部 DeepSeek 连接；后续 RAG
+> readiness 和本地 Embedding 实测已经单独完成，见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。下文失败事实仅属于当次 smoke run。
 
 ## 结论
 
 本次运行已修复 PostgreSQL 持久化接口缺失问题。`KnowledgeStoreRepository` 已补充 `add_entity()`，相关代码检查和单元测试通过。
 
-真实 E2E 当前仍被外部 DeepSeek HTTP 连接阻断，因此尚未完成网页搜索、Knowledge Gate、PostgreSQL 写入和 GraphRAG 后续阶段。
+该次真实 E2E 被外部 DeepSeek HTTP 连接阻断，因此当时尚未完成网页搜索、Knowledge Gate、PostgreSQL 写入和 GraphRAG 后续阶段。
 
 ## 本次修复
 
@@ -29,7 +33,7 @@ Python compile: passed
 
 该错误已修复。
 
-## 最新真实 E2E 状态
+## 当次真实 E2E 状态
 
 运行配置：
 
@@ -37,7 +41,7 @@ Python compile: passed
 ARTIFEX_KNOWLEDGE_GATE_PROFILE=smoke
 ```
 
-最新运行结果：
+当次运行结果：
 
 ```text
 TASK_UNDERSTANDING: FAIL
@@ -53,7 +57,7 @@ KNOWLEDGE_VERSION: NOT_REACHED
 OUTBOX: NOT_REACHED
 ```
 
-当前错误：
+当次错误：
 
 ```text
 APIConnectionError: Connection error.

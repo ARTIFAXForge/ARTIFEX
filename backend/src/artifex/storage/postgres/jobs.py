@@ -889,6 +889,26 @@ class JobRepository:
         )
         return list(result.all())
 
+    async def get_evidence_texts_by_ids(
+        self, evidence_ids: list[str]
+    ) -> dict[str, str]:
+        if not evidence_ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(
+                    Evidence.evidence_id,
+                    Evidence.source_text,
+                    Evidence.text_span,
+                ).where(Evidence.evidence_id.in_(evidence_ids))
+            )
+        ).all()
+        return {
+            str(evidence_id): value
+            for evidence_id, source_text, text_span in rows
+            if (value := str(source_text or text_span or "").strip())
+        }
+
     async def get_version_skills(self, job_version_id: str) -> list[JobSkillRow]:
         stmt = (
             select(JobVersionSkill)

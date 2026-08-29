@@ -169,6 +169,27 @@ Pull Request 描述至少包括：
 - 已解决明显的代码冲突。
 - 提交记录清晰。
 
+## 覆盖率门禁
+
+所有非 Draft Pull Request 都必须通过正式覆盖率门禁：后端综合覆盖率最低 70%，前端 statements、lines、functions、branches 最低 60%。门禁属于合并前置条件，不能用局部测试或只统计已加载模块的覆盖率替代。
+
+后端从 `backend/` 运行，对完整 `artifex` 包统计语句和分支覆盖率：
+
+```bash
+uv run coverage erase
+uv run coverage run -m pytest
+uv run coverage report --format=total
+uv run coverage xml -o coverage.xml
+```
+
+前端从 `frontend/` 运行，覆盖全部生产 `.ts` 和 `.tsx` 文件；测试文件、类型声明文件和测试初始化目录不进入分母：
+
+```bash
+npm run test:coverage
+```
+
+前端门禁同时要求 statements、lines、functions、branches 四项均不低于 60%。日常开发可以先运行局部测试，但提交前必须运行对应的完整覆盖率命令。
+
 ## 合并规范
 
 检查内容包括：

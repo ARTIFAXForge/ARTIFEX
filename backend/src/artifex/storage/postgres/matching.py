@@ -101,6 +101,23 @@ class MatchingRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
+    async def get_job_success_profile(
+        self,
+        *,
+        workspace_id: str,
+        job_version_id: str,
+        builder_version: str,
+    ) -> dict[str, object] | None:
+        profile = await self._session.scalar(
+            select(JobSuccessProfileBuildRun.profile).where(
+                JobSuccessProfileBuildRun.workspace_id == workspace_id,
+                JobSuccessProfileBuildRun.job_version_id == job_version_id,
+                JobSuccessProfileBuildRun.builder_version == builder_version,
+                JobSuccessProfileBuildRun.status == EvidenceBuildStatus.SUCCEEDED.value,
+            )
+        )
+        return dict(profile) if isinstance(profile, dict) else None
+
     async def persist_evidence_report(
         self,
         *,
@@ -120,13 +137,26 @@ class MatchingRepository:
             "profile": profile.model_dump(mode="json"),
             "finished_at": datetime.now(UTC),
         }
-        await self._session.execute(
-            postgresql_insert(JobSuccessProfileBuildRun)
-            .values(**profile_values)
-            .on_conflict_do_nothing(
+        profile_insert = postgresql_insert(JobSuccessProfileBuildRun).values(
+            **profile_values
+        )
+        if getattr(profile, "skill_group_prompt_version", None):
+            profile_statement = profile_insert.on_conflict_do_update(
+                index_elements=[JobSuccessProfileBuildRun.job_profile_run_id],
+                set_={
+                    "status": profile_insert.excluded.status,
+                    "profile": profile_insert.excluded.profile,
+                    "finished_at": profile_insert.excluded.finished_at,
+                },
+            )
+        else:
+            # A temporary grouping failure is still persisted so requirement and
+            # assessment foreign keys remain auditable, but it must never replace
+            # an already enriched profile. A later successful build upgrades it.
+            profile_statement = profile_insert.on_conflict_do_nothing(
                 index_elements=[JobSuccessProfileBuildRun.job_profile_run_id]
             )
-        )
+        await self._session.execute(profile_statement)
         requirement_values: dict[str, dict[str, object]] = {
             requirement.requirement_id: {
                 "workspace_id": workspace_id,

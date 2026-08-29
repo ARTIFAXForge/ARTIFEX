@@ -690,6 +690,7 @@ class JobQualityEvaluator:
             latency_ms=latency_ms,
         )
 
+
     async def _run_cached(
         self,
         *,
@@ -751,6 +752,76 @@ class JobQualityEvaluator:
                 self._run_cache.pop(next(iter(self._run_cache)))
             return result
         return _cache_hit_result(result, fingerprint=fingerprint)
+
+
+def rebuild_job_quality_evaluation_from_assessment(
+    context: JobQualityEvaluationContext,
+    extraction: JobExtractionOutcome,
+    *,
+    assessment_payload: dict[str, Any],
+    extraction_model_name: str,
+    extraction_prompt_version: str,
+    extractor_version: str,
+    source_evaluation_id: str,
+) -> JobQualityEvaluationOutcome:
+    """Revalidate a persisted LLM assessment and recompute deterministic scores."""
+
+    try:
+        document = _CLEANING_RESULT_ADAPTER.validate_python(
+            context.cleaning_result
+        )
+    except Exception as error:
+        raise JobQualityEvaluationError(
+            "持久化的岗位清洗结果不符合评分输入契约"
+        ) from error
+
+    segment_ids = frozenset(segment.segment_id for segment in document.segments)
+    unknown_evidence = extraction.result.evidence_segment_ids() - segment_ids
+    if unknown_evidence:
+        raise JobQualityEvaluationError(
+            "岗位抽取结果引用了当前快照之外的 evidence segment"
+        )
+    extraction_payload = _build_extraction_validation_payload(
+        document=document,
+        extraction=extraction,
+    )
+    try:
+        assessment = JobQualityLLMAssessment.model_validate(
+            assessment_payload,
+            context={
+                "claim_ids": extraction_payload.claim_ids,
+                "relation_claim_ids": extraction_payload.relation_claim_ids,
+                "normalization_claim_ids": (
+                    extraction_payload.normalization_claim_ids
+                ),
+                "evidence_segment_ids": extraction_payload.evidence_segment_ids,
+            },
+        )
+    except Exception as error:
+        raise JobQualityEvaluationError(
+            "持久化的 LLM JD 评分不符合当前验证契约"
+        ) from error
+
+    result = _build_evaluation_result(
+        context=context,
+        document=document,
+        extraction=extraction,
+        assessment=assessment,
+        extraction_model_name=extraction_model_name,
+        extraction_prompt_version=extraction_prompt_version,
+        extractor_version=extractor_version,
+    )
+    return JobQualityEvaluationOutcome(
+        result=result,
+        llm_assessment=assessment,
+        raw_response={
+            "kind": "persisted_job_quality_assessment_reuse",
+            "source_evaluation_id": source_evaluation_id,
+        },
+        input_tokens=0,
+        output_tokens=0,
+        latency_ms=0,
+    )
 
 
 def _cache_hit_result(
@@ -1370,4 +1441,5 @@ __all__ = [
     "JobQualityLLMAssessment",
     "RUBRIC_VERSION",
     "SCHEMA_VERSION",
+    "rebuild_job_quality_evaluation_from_assessment",
 ]

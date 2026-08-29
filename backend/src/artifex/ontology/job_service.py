@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -62,6 +62,10 @@ from artifex.storage.postgres.jobs import (
     JobSkillRow,
     JobSourceRow,
     JobSummaryRow,
+)
+from artifex.storage.postgres.job_comprehensive_quality import (
+    ContentRelationDetailRecord,
+    JobComprehensiveQualityRepository,
 )
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.job_status import (
@@ -131,11 +135,57 @@ QualityReasonDimensionKey = Literal[
 ]
 QualityReasonFindingSeverity = Literal["info", "minor", "major", "critical"]
 QualityReasonFindingSource = Literal["rule", "llm", "status_classifier", "human"]
+QualityContentRelationType = Literal[
+    "UNIQUE_WITHIN_CORPUS",
+    "EXACT_CONTENT_DUPLICATE",
+    "SAME_POSTING_REPOST",
+    "REVISION_OF",
+    "TEMPLATE_SIMILAR_TO",
+    "CONTENT_DERIVED_FROM_CANDIDATE",
+    "UNRELATED",
+    "INCONCLUSIVE",
+]
+QualityContentRelationStatus = Literal["candidate", "auto_supported"]
+QualityContentRelationDirection = Literal[
+    "current_is_source",
+    "current_is_derived",
+    "undirected",
+]
 
 
 @dataclass(frozen=True, slots=True)
 class JobQualityReasonEvidenceResult:
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityContentRelationPostingResult:
+    title: str
+    company: str | None
+    source_name: str
+    source_type: str
+    source_url: str | None
+    published_at: datetime | None
+    collected_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class JobQualityContentRelationResult:
+    relation_type: QualityContentRelationType
+    status: QualityContentRelationStatus
+    direction: QualityContentRelationDirection
+    explanation: str
+    current: JobQualityContentRelationPostingResult
+    counterpart: JobQualityContentRelationPostingResult
+    exact_content_match: bool
+    copied_span_ratio: float
+    ngram_jaccard: float
+    semantic_similarity: float | None
+    template_overlap_ratio: float
+    chronology_confidence: float
+    directional_derivation_risk_score: float | None
+    current_evidence: list[JobQualityReasonEvidenceResult]
+    counterpart_evidence: list[JobQualityReasonEvidenceResult]
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +228,9 @@ class JobQualityReasonDimensionDetailResult:
     summary: str
     subscores: list[JobQualityReasonSubscoreResult]
     findings: list[JobQualityReasonFindingResult]
+    relations: list[JobQualityContentRelationResult]
+    relation_total: int
+    relation_has_more: bool
     offset: int
     limit: int
     has_more: bool
@@ -424,11 +477,18 @@ class JobService:
         job_number_generator: JobNumberGenerator | None = None,
         quality_evaluation_repository: JobQualityEvaluationRepository | None = None,
         status_repository: JobStatusRepository | None = None,
+        comprehensive_quality_repository: (
+            JobComprehensiveQualityRepository | None
+        ) = None,
     ) -> None:
         self._repository = repository
         self._session = session
         self._outbox_repository = outbox_repository
         self._quality_evaluation_repository = quality_evaluation_repository
+        self._comprehensive_quality_repository = (
+            comprehensive_quality_repository
+            or JobComprehensiveQualityRepository(session)
+        )
         self._status_repository = status_repository or JobStatusRepository(session)
         self._job_number_generator = job_number_generator or JobNumberGenerator(
             session
@@ -747,6 +807,26 @@ class JobService:
                     if text:
                         evidence_by_segment[evidence.segment_id] = text
 
+            relation_results: list[JobQualityContentRelationResult] = []
+            relation_total = 0
+            raw_posting_id = getattr(evaluation, "raw_posting_id", None)
+            if dimension == "content_independence" and raw_posting_id:
+                relation_rows, relation_total = (
+                    await self._comprehensive_quality_repository
+                    .list_relation_details_for_posting(
+                        raw_posting_id,
+                        offset=offset,
+                        limit=limit,
+                    )
+                )
+                relation_results = [
+                    _quality_content_relation(
+                        row,
+                        include_evidence=include_evidence,
+                    )
+                    for row in relation_rows
+                ]
+
             detail = JobQualityReasonDimensionDetailResult(
                 key=spec.key,
                 label=spec.label,
@@ -778,6 +858,11 @@ class JobService:
                     )
                     for finding_index, finding in paged_findings
                 ],
+                relations=relation_results,
+                relation_total=relation_total,
+                relation_has_more=(
+                    offset + len(relation_results) < relation_total
+                ),
                 offset=offset,
                 limit=limit,
                 has_more=offset + len(paged_findings) < len(grouped_findings),
@@ -1481,6 +1566,139 @@ def _quality_reason_finding(
     )
 
 
+def _quality_content_relation(
+    row: ContentRelationDetailRecord,
+    *,
+    include_evidence: bool,
+) -> JobQualityContentRelationResult:
+    relation = row.relation
+    source_raw_posting_id = relation.candidate_source_raw_posting_id
+    if source_raw_posting_id == row.current.raw_posting_id:
+        direction: QualityContentRelationDirection = "current_is_source"
+    elif source_raw_posting_id == row.counterpart.raw_posting_id:
+        direction = "current_is_derived"
+    else:
+        direction = "undirected"
+
+    if row.current.raw_posting_id == relation.left_raw_posting_id:
+        current_segment_ids = relation.left_evidence_segment_ids
+        counterpart_segment_ids = relation.right_evidence_segment_ids
+    else:
+        current_segment_ids = relation.right_evidence_segment_ids
+        counterpart_segment_ids = relation.left_evidence_segment_ids
+
+    return JobQualityContentRelationResult(
+        relation_type=cast(QualityContentRelationType, relation.relation_type),
+        status=cast(QualityContentRelationStatus, relation.review_status),
+        direction=direction,
+        explanation=_quality_content_relation_explanation(
+            relation_type=relation.relation_type,
+            status=relation.review_status,
+            direction=direction,
+        ),
+        current=JobQualityContentRelationPostingResult(
+            title=row.current.title,
+            company=row.current.company,
+            source_name=row.current.source_name,
+            source_type=row.current.source_type,
+            source_url=row.current.source_url,
+            published_at=row.current.published_at,
+            collected_at=row.current.collected_at,
+        ),
+        counterpart=JobQualityContentRelationPostingResult(
+            title=row.counterpart.title,
+            company=row.counterpart.company,
+            source_name=row.counterpart.source_name,
+            source_type=row.counterpart.source_type,
+            source_url=row.counterpart.source_url,
+            published_at=row.counterpart.published_at,
+            collected_at=row.counterpart.collected_at,
+        ),
+        exact_content_match=relation.exact_hash_match,
+        copied_span_ratio=float(relation.copied_span_ratio),
+        ngram_jaccard=float(relation.ngram_jaccard),
+        semantic_similarity=(
+            float(relation.semantic_similarity)
+            if relation.semantic_similarity is not None
+            else None
+        ),
+        template_overlap_ratio=float(relation.template_overlap_ratio),
+        chronology_confidence=float(relation.chronology_confidence),
+        directional_derivation_risk_score=(
+            float(relation.directional_derivation_risk_score)
+            if relation.directional_derivation_risk_score is not None
+            else None
+        ),
+        current_evidence=_quality_content_relation_evidence(
+            row.current.cleaning_result,
+            current_segment_ids,
+            include_evidence=include_evidence,
+        ),
+        counterpart_evidence=_quality_content_relation_evidence(
+            row.counterpart.cleaning_result,
+            counterpart_segment_ids,
+            include_evidence=include_evidence,
+        ),
+    )
+
+
+def _quality_content_relation_evidence(
+    cleaning_result: dict[str, object],
+    segment_ids: list[str],
+    *,
+    include_evidence: bool,
+) -> list[JobQualityReasonEvidenceResult]:
+    if not include_evidence:
+        return []
+    requested = set(segment_ids[:12])
+    segments = cleaning_result.get("segments")
+    if not isinstance(segments, list):
+        return []
+    evidence: list[JobQualityReasonEvidenceResult] = []
+    seen: set[str] = set()
+    for segment in segments:
+        if not isinstance(segment, dict) or segment.get("segment_id") not in requested:
+            continue
+        raw_text = segment.get("source_text") or segment.get("text")
+        if not isinstance(raw_text, str):
+            continue
+        safe_text = raw_text.strip()
+        if not safe_text or safe_text in seen:
+            continue
+        seen.add(safe_text)
+        evidence.append(
+            JobQualityReasonEvidenceResult(
+                text=(safe_text if len(safe_text) <= 500 else f"{safe_text[:497]}...")
+            )
+        )
+        if len(evidence) == 3:
+            break
+    return evidence
+
+
+def _quality_content_relation_explanation(
+    *,
+    relation_type: str,
+    status: str,
+    direction: QualityContentRelationDirection,
+) -> str:
+    if status != "auto_supported" or direction == "undirected":
+        return (
+            "跨数据源的非模板核心内容高度相似，但发布时间缺失、相同或不足以形成可靠先后关系，"
+            "系统不判断复用方向。"
+        )
+    relation_label = {
+        "EXACT_CONTENT_DUPLICATE": "核心内容完全一致",
+        "SAME_POSTING_REPOST": "同一岗位内容重复发布",
+        "REVISION_OF": "内容呈现前后修订关系",
+        "TEMPLATE_SIMILAR_TO": "同企业岗位存在高比例核心内容复用",
+        "CONTENT_DERIVED_FROM_CANDIDATE": "核心内容存在高比例复用",
+    }.get(relation_type, "核心内容存在可验证重合")
+    if direction == "current_is_derived":
+        return f"跨数据源比较显示当前 JD 发布时间更晚，且{relation_label}，规则支持内容复用方向。"
+    return f"跨数据源比较显示当前 JD 发布时间更早，另一条 JD {relation_label}。"
+
+
 __all__ = [
     "CreateJobCommand",
     "JobConflictError",
@@ -1492,6 +1710,8 @@ __all__ = [
     "JobNumberGenerator",
     "JobNotFoundError",
     "JobPageResult",
+    "JobQualityContentRelationPostingResult",
+    "JobQualityContentRelationResult",
     "JobQualityReasonDimensionDetailResult",
     "JobQualityReasonDimensionSummaryResult",
     "JobQualityReasonEvidenceResult",

@@ -1,10 +1,10 @@
 # JD 综合质量、时效与内容独立性评测 Rubric
 
-> 文档状态：v3 基线实现说明与后续增强边界
+> 文档状态：v3 Rubric + v4 综合策略/跨源内容检测的当前实现说明
 > 当前运行时 Rubric：jd_comprehensive_rubric_v3.0
 > 历史 Rubric：jd_offline_rubric_v2.0，仅保留历史数据，不再由现有接口适配
 > 适用范围：单条招聘 JD 快照、指定时点的岗位状态证据，以及指定语料范围内的内容来源关系
-> 更新时间：2026-08-22
+> 更新时间：2026-08-28
 
 ## 1. 文档目的
 
@@ -16,9 +16,9 @@
 4. 这条数据从发布、采集到最近一次状态观察是否足够及时？
 5. 这份 JD 在明确语料范围内有多少独立内容，是否属于转载、模板复用或内容派生？
 
-这五个问题都进入 v3 综合分，但不能只保留一个笼统总分。一个 JD 可能正文写得很好，却已经长期没有活跃证据；也可能来源记录完整，但正文大量复制自其他岗位；还可能整体质量很高，但某一条技能关系被模型错误抽取。因此，系统必须同时保留五个子分数、计算基准时间、语料范围、证据、风险原因和使用限制。
+前四个问题进入当前 JD 综合分；第五项是独立的**跨数据源内容复用风险信号**，不参与综合分、抽取门禁或人工审核流程。同一数据源内的重复、重发或版本更新不进入该判定，也不得标为“抄袭”。一个 JD 可能正文写得很好，却已经长期没有活跃证据；也可能来源记录完整，但正文大量复用了另一数据源的岗位内容；还可能整体质量很高，但某一条技能关系被模型错误抽取。因此，系统仍须保留五个子分数、计算基准时间、语料范围、证据、风险原因和使用限制，不能用一个总分覆盖不同业务含义。
 
-本文直接修订原有三维方案，新增时效性和内容独立性两个一级维度，并定义五维综合分。当前代码已在原 `ImportWorker` 中接入 `jd_comprehensive_rubric_v3.0`：岗位抽取完成后复用 Agent LLM 配置计算 A/B/C，再以确定性规则计算 D/E；同一条 `job_quality_evaluations` 记录保存不可变 v3 快照。人工发布新的岗位版本时，由独立的 `JobQualityScoringWorker` 消费评分 Outbox 请求，使用同一套评分器把结果绑定到新版本。状态刷新通用基础设施、单一明确证据分类器和查询时动态重算已实现，详见第 14 节和 `jd-status-refresh-design.md`。
+本文直接修订原有三维方案，新增时效性和内容独立性两个一级维度。当前代码已在原 `ImportWorker` 中接入 `jd_comprehensive_rubric_v3.0`：岗位抽取完成后复用 Agent LLM 配置计算 A/B/C，再以确定性规则计算 D/E；`jd-overall-policy-v4` 只用 A/B/C/D 形成综合分，E 独立输出，并把同源重复排除在跨源内容复用判定之外。通过手工创建、编辑、恢复、AI 新岗位生成或 AI 既有岗位优化发布新的岗位版本时，由独立的 `JobQualityScoringWorker` 消费评分 Outbox 请求，使用同一套评分器把结果绑定到新版本。状态刷新通用基础设施、单一明确证据分类器和查询时动态重算已实现，详见第 14 节和 `jd-status-refresh-design.md`。
 
 ## 2. 核心原则
 
@@ -58,9 +58,9 @@ AI 不负责：
 - 根据常识补齐缺失字段；
 - 仅凭文本相似度断言法律意义上的抄袭。
 
-### 2.4 子分数必须独立，综合分必须纳入时效和内容独立性
+### 2.4 子分数必须独立，内容复用风险不得污染综合分
 
-JD 文本质量、岗位当前状态、内容来源关系和图谱发布资格是不同概念。v3 把时效性和内容独立性纳入综合分，但不能把它们混入静态内容分：
+JD 文本质量、岗位当前状态、内容来源关系和图谱发布资格是不同概念。`jd-overall-policy-v4` 把时效性纳入综合分，但把内容独立性保留为仅供 JD 内容复用检测使用的独立信号：
 
 - 已关闭的 JD 仍可能是高质量历史数据；
 - 同一岗位的多平台副本不一定是低质量数据；
@@ -72,7 +72,7 @@ JD 文本质量、岗位当前状态、内容来源关系和图谱发布资格�
 - `jd_snapshot_quality_score`：只评价固定快照、文本和抽取证据，可重复计算且不随日期自然衰减；
 - `temporal_score`：以 `score_as_of` 为基准评价采集延迟和状态证据新鲜度；
 - `content_independence_score`：在指定 `corpus_snapshot_id` 范围内评价该记录的独立内容；
-- `jd_overall_score`：把五个一级维度按固定权重合并，供当前业务排序和筛选使用；
+- `jd_overall_score`：只合并 A/B/C/D，供当前业务排序和筛选使用；
 - `current_active_count_eligible` 与 `graph_eligibility`：硬门槛，不等于任何总分。
 
 ### 2.5 没有证据的事实不能进入正式图谱
@@ -128,13 +128,13 @@ Schema、evidence segment 与业务约束校验
         ↓
 关闭数据库会话后执行可选 Embedding Top-K
         ↓
-规则计算时效与内容独立性；边界候选标为 INCONCLUSIVE
+规则计算时效与内容独立性；边界候选自动标为 INCONCLUSIVE
         ↓
 计算 temporal_score、content_independence_score
         ↓
-生成指定 score_as_of 的 jd_overall_score，并保存一条权威 v3 评分
+生成指定 score_as_of 的 A/B/C/D 综合分，并保存一条权威 v3 评分
         ↓
-人工复核、当前在招门禁和图谱发布门禁
+当前在招门禁和图谱发布门禁；E 仅作为内容复用诊断
 ~~~
 
 导入路径仍由 `ImportWorker` 在抽取事务边界内完成“岗位解析 → A/B/C LLM 评测 → D/E 规则评测 → 保存岗位与评分”。人工修订或恢复并发布新 `JobVersion` 时，事务同时写入独立的评分 Outbox 请求；`JobQualityScoringWorker` 在租约下读取不可变岗位版本、来源和抽取快照，关闭会话后执行评分，再在新的短事务中以确定性 ID 追加 `ExtractionRun`、`Evidence` 和 `JobQualityEvaluation`。评分请求与图谱发布事件分离，避免多个消费者争抢同一事件。Embedding/Qdrant 不可用时降级为 `lexical_only` 并记录 limitation；A/B/C 评分失败不会保存伪造的零分或不完整评分结果。
@@ -147,13 +147,13 @@ Schema、evidence segment 与业务约束校验
 
 v3 的五个一级分数均使用 0 到 100 的范围：
 
-| 一级分数 | 满分 | v3 权重 | 含义 | 默认责任边界 |
+| 一级分数 | 满分 | 综合分权重 | 含义 | 默认责任边界 |
 | --- | ---: | ---: | --- | --- |
 | data_record_score | 100 | 20% | 记录是否完整、可追溯、可复现 | 后端规则 |
 | content_quality_score | 100 | 30% | JD 是否完整、具体、一致、干净、可抽取 | LLM 与规则 |
 | extraction_evidence_score | 100 | 20% | 抽取声明是否受到原文支持并通过约束 | 验证器与规则 |
 | temporal_score | 100 | 15% | 数据采集是否及时、岗位状态证据是否新鲜 | 时间规则与状态观察 |
-| content_independence_score | 100 | 15% | 在指定语料范围内是否包含独立的非模板岗位信息 | 去重、Embedding、规则与复核 |
+| content_independence_score | 100 | 不参与 | 在指定语料范围内是否包含独立的非模板岗位信息 | 去重、Embedding 与自动规则 |
 
 五项必须单独保存。任何消费者都不得只保存总分后删除分项、证据基准或版本信息。
 
@@ -175,17 +175,16 @@ jd_snapshot_quality_score =
 - 现有岗位详情和导入条目接口只查询 v3，不对历史 v2 行做字段回退或响应适配；
 - v3 的 `jd_snapshot_quality_score` 由 A/B/C 固定权重确定性复算，不能由 LLM 直接提交。
 
-### 4.3 v3 五维综合分
+### 4.3 v3 综合分与独立跨源内容复用信号
 
-五项均已完成评测时：
+A/B/C/D 均已完成评测时，沿用原四项相对权重并归一化：
 
 ~~~text
 jd_overall_score =
-    0.20 × data_record_score
+  ( 0.20 × data_record_score
   + 0.30 × content_quality_score
   + 0.20 × extraction_evidence_score
-  + 0.15 × temporal_score
-  + 0.15 × content_independence_score
+  + 0.15 × temporal_score ) / 0.85
 ~~~
 
 示例：
@@ -198,12 +197,12 @@ temporal_score              = 64
 content_independence_score  = 70
 
 jd_snapshot_quality_score = 85.9
-jd_overall_score = 0.20 × 88 + 0.30 × 81 + 0.20 × 92
-                 + 0.15 × 64 + 0.15 × 70
-                 = 80.4
+jd_overall_score = (0.20 × 88 + 0.30 × 81 + 0.20 × 92
+                 + 0.15 × 64) / 0.85
+                 = 82.2
 ~~~
 
-这组权重是 v3 初始业务策略，不是统计校准结论。上线前必须在人工标注集上比较排序稳定性、时效预测和内容来源分类表现；任何权重调整都必须升级 `rubric_version` 或 `score_policy_version`，不能静默修改。
+`content_independence_score=70` 仍单独展示，但不会改变上述 82.2 分。该边界由 `jd-overall-policy-v4` 固定；旧 `jd-overall-policy-v2` / `jd-overall-policy-v3` 历史快照仍按各自语料范围和权重解释，不能静默覆盖。
 
 ### 4.4 缺失值和评测状态
 
@@ -218,11 +217,11 @@ expired
 
 规则：
 
-1. 五项都有有效结果且动态评测未过期时，`score_status=scored`；
-2. 静态分已完成，但时效或内容独立性缺失时，`score_status=partial`，`jd_overall_score=null`；
+1. A/B/C/D 都有有效结果且动态评测未过期时，`score_status=scored`；
+2. 静态分已完成但时效缺失时，`score_status=partial`，`jd_overall_score=null`；内容独立性缺失仍在 `missing_dimensions` 中明示，但不阻断综合分；
 3. 静态评分本身未完成时，`score_status=not_assessed`；
 4. 查询使用的 `as_of` 晚于旧评测的 `valid_until` 后，该综合评测为 `expired`，不得继续作为“当前”分数使用；
-5. 缺失分项不能补 0，也不能动态重新归一化权重；
+5. 缺失分项不能补 0；A/B/C/D 权重只按 `jd-overall-policy-v4` 固定归一化一次；
 6. `unknown` 状态、`not_assessed` 评测、缺失分数 `null` 和真实 0 分必须严格区分。
 
 `expired` 是查询时根据请求时点和 `valid_until` 得出的有效状态，或由一次新的追加评测显式记录；不得为了标记过期而修改旧评测的原始 `score_as_of`、分数和证据。
@@ -894,7 +893,7 @@ job_status_observations
 
 ## 9. E 类评分：内容独立性（100 分）
 
-`content_independence_score` 是 v3 综合分的一级维度，用于评价当前 JD 在指定语料快照内包含多少独立的非模板岗位信息。它不是法律意义上的原创性或抄袭结论。
+`content_independence_score` 是独立的 JD 内容复用检测维度，用于评价当前 JD 在指定语料快照内包含多少独立的非模板岗位信息。它不参与 `jd-overall-policy-v4` 综合分，也不是法律意义上的原创性或抄袭结论。
 
 方向性定义：
 
@@ -926,7 +925,7 @@ UNRELATED
 INCONCLUSIVE
 ~~~
 
-`EXACT_CONTENT_DUPLICATE` 只表达正文哈希相同；它不能单独证明两个页面属于同一岗位，也不能单独决定哪个公司是来源。`CONTENT_DERIVED_FROM_CANDIDATE` 是风险候选，复核前不得改名为 `PLAGIARIZED`。
+`EXACT_CONTENT_DUPLICATE` 只表达正文哈希相同；它不能单独证明两个页面属于同一岗位，也不能单独决定哪个公司是来源。`CONTENT_DERIVED_FROM_CANDIDATE` 只在自动规则证据充分时成立；证据不足时输出 `INCONCLUSIVE`，不得改名为 `PLAGIARIZED`。
 
 ### 9.2 文本投影与模板剥离
 
@@ -940,6 +939,8 @@ INCONCLUSIVE
 6. 保存 projection 到原始 `evidence_segment_ids` 的映射，使每个复制片段都能回到原文。
 
 B5 和 E 类评分的边界不同：B5 评价单份 JD 内模板噪声是否压低信息密度；E 类比较多份 JD 的非模板核心内容是否存在来源派生。模板段落不能在 E 类中再次作为“复制证据”重复扣分。
+
+E 类只比较不同 `source_id` 的 JD。同一数据源内出现的重复、重发和版本更新由确定性去重与谱系治理处理，不生成跨源内容复用关系，也不降低内容独立性分。该约束同时由 PostgreSQL 候选召回、Qdrant 过滤、规则验证器和数据库写入保护执行。
 
 建议保存：
 
@@ -960,7 +961,9 @@ template_token_count
     ↓
 SHA-256 精确重复
     ↓
-模板剥离后的 5-gram、MinHash/LSH 近重复候选
+排除同一 source_id
+    ↓
+PostgreSQL `pg_trgm` GiST KNN Top-K 近重复候选
     ↓
 可选 Embedding + Qdrant Top-K 语义候选
     ↓
@@ -968,31 +971,30 @@ SHA-256 精确重复
     ↓
 结合企业、标题、地点、时间和来源上下文的方向性判断
     ↓
-高置信规则自动决策；边界候选进入 LLM 或人工复核
+高置信规则自动确认；证据不足自动输出 INCONCLUSIVE
     ↓
 生成内容关系、来源谱系和独立性分数
 ~~~
 
 不同企业之间，即使正文高度相似，也不能只凭文本相似度合并为一个岗位事件。
 
-候选召回是为了减少成对比较数量，不是最终证据。现有离线 `dataset_clustering.py` 的 MinHash/LSH 可以复用其确定性思路，但运行时必须增加 Workspace 过滤、模板剥离、方向性关系、版本字段和持久化契约。
+候选召回是为了减少成对比较数量，不是最终证据。`jd-provenance-detector-v4` 复用 PostgreSQL `pg_trgm`：每份 JD 只增量维护一条版本化文本投影；精确哈希走 B-tree，近重复召回走包含 `workspace_id + projection_version + projection_text` 的复合 GiST 索引，以 `<->` KNN 排序且最多返回配置的 Top-K（默认 100）。召回时先排除同一 `source_id`，结果仍须回到原始 5-gram 集合和复制片段做精确校验，不能把 trigram 相似度直接当作抄袭结论。迁移只在首次建索引时按 500 条 keyset 批次回填历史数据；正常新增岗位不重建、不遍历整个 Workspace 语料。
 
 ### 9.4 Embedding 模型与 Qdrant 方案
 
 Embedding 是语义候选召回增强，不是内容独立性评分的硬依赖。当前行为：
 
-- `lexical_only`：精确哈希、MinHash/LSH、n-gram 和复制片段验证完整可用；
+- `lexical_only`：精确哈希、PostgreSQL `pg_trgm` GiST KNN、n-gram 和复制片段验证完整可用；
 - `lexical_and_embedding`：在词法候选之外，补充措辞不同但职责结构相近的 Top-K 候选；
 - Embedding 或 Qdrant 暂时不可用时，降级为 `lexical_only` 并记录 limitation，不使已成功的 JD 解析失败；
 - Embedding 相似度绝不能直接生成重复关系或“抄袭”结论。
 
-当前 ARTIFEX 已有 OpenAI-compatible `EmbeddingProvider`、Qdrant 客户端和独立 Embedding 设置，默认配置模型为 `Qwen/Qwen3-Embedding-0.6B`、向量维度为 1024，但 `embedding_enabled` 默认关闭。v3 已复用这套基础设施，没有新建第二套客户端。
+当前 ARTIFEX 已有 OpenAI-compatible `EmbeddingProvider`、Qdrant 客户端和独立 Embedding 设置，默认配置模型为 `Qwen/Qwen3-Embedding-0.6B`、向量维度为 1024，但 `embedding_enabled` 默认关闭。v4 已复用这套基础设施，没有新建第二套客户端，并在 point payload 中保存 `source_id`，召回时排除同源向量。
 
 Embedding 配置和 Agent 聊天 LLM 的边界：
 
 - 可以使用同一服务商或网络出口；
 - Embedding 使用 `/embeddings`、独立模型名、维度、批量和超时配置；
-- 边界候选的结构化 LLM 分类可以复用 Agent LLM profile，但必须使用独立 Prompt、输出 Schema 和版本；
 - 不能把 Agent 聊天模型名称直接当成 Embedding 模型；
 - 任一模型变更都需要新建或重建对应 Qdrant collection，禁止在同一 collection 混用不同维度或投影版本。
 
@@ -1019,7 +1021,7 @@ embedding_model
 embedding_dimension
 ~~~
 
-point ID 由 `workspace_id + raw_posting_id + projection_hash + embedding_model` 确定性生成，相同正文和模型可跨评测复用，不为每条 JD 重复嵌入整套语料。查询必须同时按 `workspace_id` 和本次 PostgreSQL `corpus_snapshot` 成员对应的精确 point ID 集合过滤，因此旧投影、其他 Workspace 和快照外记录都不能进入候选。Qdrant 是可重建检索投影；关系、评分、证据片段和复核状态的权威记录仍在 PostgreSQL。
+point ID 由 `workspace_id + raw_posting_id + projection_hash + embedding_model` 确定性生成，相同正文和模型可跨评测复用。新增 JD 只生成并 upsert 当前目标的一条向量，然后借助持久化 payload index，按 `workspace_id + projection_version + embedding_model + embedding_dimension` 过滤执行 Qdrant Top-K，并在查询阶段排除当前 `raw_posting_id` 的全部历史 point；不会为每次评分重新读取或嵌入整套语料。返回的 ID 必须再按当前 Workspace 从 PostgreSQL 显式取回原文并执行词法证据校验。Qdrant 是可重建检索投影；关系、评分、证据片段和自动决策状态的权威记录仍在 PostgreSQL。
 
 初始执行参数可从以下范围开始压测，而不是作为永久契约：
 
@@ -1027,8 +1029,9 @@ point ID 由 `workspace_id + raw_posting_id + projection_hash + embedding_model`
 | --- | --- |
 | Embedding batch size | 32–128 |
 | Qdrant Top-K | 20–50 |
-| 词法近重复阈值 | 0.82 起步，按标注集校准 |
-| LLM 复核对象 | 只处理规则无法确定的候选对 |
+| 5-gram Jaccard 主阈值 | 0.82 起步，按标注集校准 |
+| 轻微改写兜底 | Jaccard 不低于 `max(0.50, 主阈值 - 0.30)`，且复制片段覆盖率不低于 0.65 |
+| 自动未决策略 | 方向或复制证据不足时输出 `INCONCLUSIVE`，不创建审核任务 |
 
 ### 9.5 成对证据与方向性风险
 
@@ -1042,6 +1045,10 @@ template_overlap_ratio
 metadata_consistency
 chronology_confidence
 ~~~
+
+`copied_span_ratio` 不再把“相似段落”整段按 100% 复制计数。v3 使用 `RapidFuzz` 的 LCS 对齐和 matching blocks，在归一化段落对之间寻找长度至少为 5 个字符的实际匹配块，只保留复制覆盖达到 50% 的段落，并按目标 JD 中实际匹配字符占核心字符数的比例累计。这样既能容忍局部改词，也不会因一个相似段落把整份 JD 的复制覆盖率抬到 100%。
+
+成对词法验证采用双路径：`ngram_jaccard` 达到配置主阈值即可进入关系分类；未达到主阈值时，只有同时满足轻微改写 Jaccard 下限和 0.65 复制片段覆盖率才可继续。自动支持还要求复制片段覆盖率不低于 0.65 且来源方向可信；否则只保留候选或不生成关系。
 
 其中 `semantic_similarity` 必须经过模型和语料校准映射到 0 到 1，不能把原始 cosine 值直接当概率。模板剥离后的初始文本复用信号：
 
@@ -1078,31 +1085,27 @@ content_independence_score = round(100 - max_directional_risk, 1)
 | 精确正文重复的非根记录 | EXACT_CONTENT_DUPLICATE | 0 |
 | 同企业模板复用、核心岗位内容不同 | TEMPLATE_SIMILAR_TO | 按非模板独立内容比例计算 |
 | 跨企业大量复用、来源方向可信且关系已支持 | CONTENT_DERIVED_FROM_CANDIDATE | 100 - directional_derivation_risk_score |
-| 派生候选尚未达到自动支持或人工支持 | CONTENT_DERIVED_FROM_CANDIDATE | null |
+| 派生候选尚未达到自动支持 | INCONCLUSIVE | null |
 | 相似度高但来源方向不可信 | INCONCLUSIVE | null |
 | 没有足够语料覆盖 | 不生成结论 | null |
 
 `UNIQUE_WITHIN_CORPUS=100` 不代表全网原创。结果必须和 `corpus_scope`、`corpus_snapshot_id`、候选召回模式一起展示。
 
-关系复核状态建议统一为：
+为兼容既有 v2 JSON，字段名暂保留为 `review_status`，但当前运行时只允许两个自动状态：
 
 ~~~text
 candidate
 auto_supported
-human_supported
-disputed
-rejected
 ~~~
 
-只有 `auto_supported` 或 `human_supported` 的方向性关系可以确定 lineage root 和独立支持权重；`candidate` 只能用于风险提示，不能作为法律结论。
+`auto_supported` 表示确定性规则证据足以支持关系；`candidate` 表示自动规则无法确认。两者都不会创建人工任务，只有 `auto_supported` 的方向性关系可以确定 lineage root 和独立支持权重。
 
-对于自动规则和 LLM：
+对于自动规则：
 
 - 精确哈希和可定位的近重复片段可以形成高置信自动关系；
-- LLM 只接收候选对、结构化元数据和已定位片段，不接收全库，也不负责检索；
-- LLM 输出只能是关系候选、理由和引用，不能提交最终总分；
-- 低置信或高业务风险结果进入人工复核；
-- 人工确认必须保留原结果、修订结果、理由、复核人和时间。
+- Embedding 只补充 Top-K 候选召回，不能直接提交关系或最终总分；
+- 来源方向、复制片段或阈值不足时自动输出 `INCONCLUSIVE`；
+- 内容复用检测不提供 LLM 裁决、人工复核命令、审核队列或审核人字段。
 
 ### 9.7 统计权重
 
@@ -1159,9 +1162,6 @@ detector_version
 embedding_model_version
 decision_source
 review_status
-reviewer_id
-reviewed_at
-review_reason
 assessed_at
 ~~~
 
@@ -1169,7 +1169,7 @@ assessed_at
 
 - 左右 ID 使用确定性顺序保存，并用方向字段表达来源和目标；
 - 对 `(workspace_id, ordered_pair, detector_version, corpus_snapshot_id)` 建唯一约束；
-- 分数、关系、证据和复核状态存 PostgreSQL；
+- 分数、关系、证据和自动决策状态存 PostgreSQL；`decision_source` 固定为 `rule`，`review_status` 仅允许 `candidate/auto_supported`；
 - Qdrant 只保存可重建向量和过滤 payload；
 - 当前在关闭数据库会话后，以确定性 point ID 同步 upsert Qdrant，再在最终保存事务中记录 PostgreSQL 投影状态；保存失败后的 point 不具业务权威，重试会直接复用；
 - 若运行规模或故障恢复要求提高，可把这一步迁移到 Outbox，但不能把 Qdrant 当成评分权威；
@@ -1180,23 +1180,23 @@ assessed_at
 ~~~text
 ImportWorker 完成 JD 抽取和 A/B/C 评分
     ↓
-短会话读取状态证据和语料成员为不可变 DTO
+短会话读取状态证据并构建当前 JD 的不可变 DTO
     ↓
 关闭数据库会话
     ↓
 执行精确哈希和词法候选召回
     ↓
-若启用 Embedding：批量生成/读取向量并查询 Qdrant Top-K
+若启用 Embedding：只生成/复用当前 JD 向量并查询 Qdrant Top-K
     ↓
 定位复制片段并计算成对指标
     ↓
-规则决策；边界候选保持 INCONCLUSIVE，后续可接 LLM/人工复核
+规则自动决策；边界候选保持 INCONCLUSIVE，不生成审核任务
     ↓
-计算指定 score_as_of 的 D/E 与综合分
+计算指定 score_as_of 的 D、独立 E 结果与 A/B/C/D 综合分
     ↓
 原 ImportWorker 在保存事务中复核 claim，保存岗位、证据和一条 v3 评分
 
-人工发布新岗位版本时，流程改为：
+通过手工创建/编辑/恢复或 AI 生成/优化发布新岗位版本时，流程改为：
 
 ~~~text
 ExtractionRevisionService 发布新的 JobVersion
@@ -1216,7 +1216,7 @@ JobQualityScoringWorker 租约认领并读取版本、来源、清洗结果和�
 降级规则：
 
 - Embedding API 失败、维度不匹配或 Qdrant 不可用：回退 `lexical_only`，记录明确 limitation；
-- LLM 失败：确定性高置信关系仍可保存，边界关系保持 `INCONCLUSIVE`；
+- 内容复用检测本身不调用 LLM；A/B/C 评测 LLM 失败时按评分任务重试，E 的确定性高置信关系和 `INCONCLUSIVE` 状态不受影响；
 - 语料快照不完整：`content_independence_score=null`，不能给 100；
 - PostgreSQL 关系、语料快照和评分使用确定性 ID、唯一约束或 claim 复核保持幂等；
 - Qdrant point 使用与评测无关的确定性 ID，相同投影不会重复嵌入；
@@ -1335,9 +1335,9 @@ JSON Schema 可以检查：
 | observed_status=closed 或 inactive | `current_active_count_eligible=false`，静态快照分不变 |
 | temporal_score=null | `jd_overall_score=null`，显示缺失依据 |
 | temporal 评测超过 valid_until | `score_status=expired`，触发刷新 |
-| content_independence_score=null | `jd_overall_score=null`，进入语料增强或复核队列 |
+| content_independence_score=null | 仅在内容复用区域显示“无法确认”，不改变 `jd_overall_score`，不创建审核任务 |
 | SAME_POSTING_REPOST 或 EXACT_CONTENT_DUPLICATE | 事实支持度按 lineage root 去重 |
-| CONTENT_DERIVED_FROM_CANDIDATE 未复核 | 不作为法律结论，不自动删除 JD |
+| INCONCLUSIVE | 不作为内容派生结论，不自动删除 JD |
 
 实际阈值必须按任务和风险分级配置。例如，技能提及和新技能实体的自动发布阈值不应相同。
 
@@ -1400,7 +1400,7 @@ JSON Schema 可以检查：
     "corpus_snapshot_id": "jdcorpus_20260822_001",
     "corpus_record_count": 5000,
     "candidate_recall_mode": "lexical_and_embedding",
-    "detector_version": "jd-provenance-detector-v2",
+    "detector_version": "jd-provenance-detector-v4",
     "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
     "embedding_dimension": 1024,
     "review_status": "auto_supported"
@@ -1425,14 +1425,14 @@ JSON Schema 可以检查：
     "TEMPLATE_SIMILAR_TO 不构成法律意义上的抄袭结论"
   ],
   "versions": {
-    "score_policy_version": "jd-overall-policy-v2",
+    "score_policy_version": "jd-overall-policy-v4",
     "cleaning_schema_version": "1.0.0",
     "extraction_schema_version": "1.3.0",
     "extractor_version": "extractor_v1",
     "verifier_version": "verifier_v1",
     "ontology_version": "ontology_v1",
     "temporal_policy_version": "temporal-policy-v2",
-    "provenance_detector_version": "jd-provenance-detector-v2",
+    "provenance_detector_version": "jd-provenance-detector-v4",
     "embedding_model_version": "Qwen/Qwen3-Embedding-0.6B"
   }
 }
@@ -1460,7 +1460,7 @@ JSON Schema 可以检查：
 - 完整 `evaluation_result` 当前只保存在 PostgreSQL，尚未新增独立 HTTP 详情接口；
 - 成对内容关系和复制片段通过分页审计资源查询，不能无限嵌入 JobDetail；
 - `score_as_of`、模型版本、策略版本、系统分数和 relation 均为 response-only，客户端不能直接 PATCH；
-- 人工复核使用独立命令，提交 decision、reason 和期望版本，不允许直接覆盖系统生成 JSON；
+- 内容复用关系没有人工复核命令，客户端不能覆盖系统生成的关系和证据；
 - 前端必须同时展示“快照质量”和“截至某时点的综合分”，并在 `partial`、`expired`、`lexical_only` 或有限语料覆盖时展示原因；
 - 排序时不得把 `null` 当 0，也不得把旧 v2 的 `jd_quality_score` 和新 v3 的 `jd_overall_score` 混在同一列比较。
 
@@ -1565,19 +1565,18 @@ async def evaluate_content_independence(
 
 
 def compose_v3(snapshot, temporal, provenance, *, score_as_of):
+    missing = []
+    if temporal.score is None:
+        missing.append("temporal")
+    if provenance.content_independence_score is None:
+        missing.append("content_independence")
     required = [
         snapshot.data_record_score,
         snapshot.content_quality_score,
         snapshot.extraction_evidence_score,
         temporal.score,
-        provenance.content_independence_score,
     ]
     if any(score is None for score in required):
-        missing = []
-        if temporal.score is None:
-            missing.append("temporal")
-        if provenance.content_independence_score is None:
-            missing.append("content_independence")
         return ComprehensiveScores(
             jd_snapshot_quality_score=snapshot.jd_snapshot_quality_score,
             temporal_score=temporal.score,
@@ -1590,11 +1589,12 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
         )
 
     overall = round(
-        0.20 * snapshot.data_record_score
-        + 0.30 * snapshot.content_quality_score
-        + 0.20 * snapshot.extraction_evidence_score
-        + 0.15 * temporal.score
-        + 0.15 * provenance.content_independence_score,
+        (
+            0.20 * snapshot.data_record_score
+            + 0.30 * snapshot.content_quality_score
+            + 0.20 * snapshot.extraction_evidence_score
+            + 0.15 * temporal.score
+        ) / 0.85,
         1,
     )
     return ComprehensiveScores(
@@ -1603,6 +1603,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
         content_independence_score=provenance.content_independence_score,
         jd_overall_score=overall,
         score_status="scored",
+        missing_dimensions=missing,
         score_as_of=score_as_of,
         valid_until=temporal.valid_until,
         graph_eligibility=snapshot.graph_eligibility,
@@ -1624,12 +1625,12 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 | 抽取结果 evidence 引用校验 | backend/src/artifex/evaluation/dataset_quality.py、backend/src/artifex/extraction/job_posting.py | 已校验 evidence_segment_ids 是否存在 |
 | 统一 JD 评分契约 | contracts/data/jd-quality-evaluation.schema.json | v2.0.0，严格五维 v3 Schema，`additionalProperties=false` |
 | A/B/C 后置评分器 | backend/src/artifex/evaluation/job_quality.py | 抽取成功后隔离调用 B 文本评测与 C 声明验证；C2-C4、findings 和总分由服务端确定性计算 |
-| D/E 与 v3 组合器 | backend/src/artifex/evaluation/job_comprehensive_quality.py | 版本化时效规则、内容投影、候选关系、固定权重、partial/expired 与摘要投影 |
+| D/E 与 v3 组合器 | backend/src/artifex/evaluation/job_comprehensive_quality.py | 版本化时效规则、内容投影、自动候选关系、A/B/C/D 综合分、partial/expired 与摘要投影 |
 | 评分 Prompt | backend/src/artifex/llm/prompts/job_quality_evaluation.py | 版本 1.4.0，B/C 输入物理隔离并按不可信数据处理 |
 | 评分持久化 | backend/src/artifex/models/job_quality.py | 原 `job_quality_evaluations` 直接承载 v3 结果、完整 JSON、LLM 原始响应和用量；完整版本身份允许追加重评 |
 | 证据持久化 | backend/src/artifex/models/job_comprehensive_quality.py | 状态观察、语料快照/成员、成对内容关系和 Embedding 投影状态 |
-| 数据库迁移 | database/postgres/migrations/versions/20260822_0053_upgrade_job_quality_to_v3.py、20260822_0056_merge_main_and_job_quality.py | 从共同祖先保留 main 与 JD v3 两条历史分支后合并为单一 head；升级原表且不创建第二张综合评分表 |
-| Worker 接入 | backend/src/artifex/ingestion/import_worker.py、backend/src/artifex/ingestion/job_quality_worker.py | 导入由 `ImportWorker` 完成 v3 评分；人工发布的新岗位版本由独立评分 Worker 消费 Outbox 请求并追加绑定到该版本的权威评分记录 |
+| 数据库迁移 | database/postgres/migrations/versions/20260822_0053_upgrade_job_quality_to_v3.py、20260828_0078_add_incremental_jd_content_index.py 至 20260828_0082_reconcile_jd_quality_validity_window.py | v3 评分表、增量内容索引、自动关系、跨数据源约束、v4 快照身份和有效期约束均已迁移；当前单 head 为 `20260828_0082` |
+| Worker 接入 | backend/src/artifex/ingestion/import_worker.py、backend/src/artifex/ingestion/job_quality_worker.py | 导入由 `ImportWorker` 完成 v3/v4 评分；任何新建、编辑、恢复、AI 生成或 AI 优化发布的新岗位版本由独立评分 Worker 消费 Outbox 请求并追加绑定到该版本的权威评分记录 |
 | LLM 配置 | backend/src/artifex/ioc/provider.py | 评分器直接注入 `LLM_JOB_QUALITY_COMPONENT`，使用 `.env` 的 `job_quality` 场景路由到单一 `llm.json` profile |
 | JD Embedding | backend/src/artifex/storage/qdrant/job_content.py | 版本化 collection、Workspace/语料过滤、确定性 point ID 和 Top-K 召回；关闭或失败时词法降级 |
 | 查询摘要 | GET /api/v1/imports/{task_id}/items、GET /api/v1/jobs/{job_id} | 沿用现有 URL，`quality_scores` 破坏性升级为同一份 v3 摘要 |
@@ -1640,11 +1641,11 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 
 ### 14.2 当前运行时语义
 
-当前生产者固定输出 `rubric_version=jd_comprehensive_rubric_v3.0`、`schema_version=2.0.0` 和 `score_scope=as_of_comprehensive`。A/B/C 完整时计算 `jd_snapshot_quality_score`；只有 A/B/C/D/E 全部存在时才计算 `jd_overall_score`。任何缺失维度保持 `null`，状态为 `partial` 或 `not_assessed`，不补 0、不重算权重。查询时间超过 `valid_until` 时，API 投影为 `expired`，保留五个分项和静态快照分，但把当前综合分置为 `null`。
+当前生产者固定输出 `rubric_version=jd_comprehensive_rubric_v3.0`、`schema_version=2.0.0`、`score_scope=as_of_comprehensive` 和 `score_policy_version=jd-overall-policy-v4`。A/B/C 完整时计算 `jd_snapshot_quality_score`；A/B/C/D 完整时计算 `jd_overall_score`。E 缺失仍保持 `null` 并进入 `missing_dimensions`，但不改变 `score_status` 或综合分。查询时间超过 `valid_until` 时，API 投影为 `expired`，保留五个分项和静态快照分，但把当前综合分置为 `null`。
 
 数据记录规则、证据引用、结构约束、D/E 和两个加权总分由服务端决定。B1–B7 由只看到正文与清洗片段的结构化 LLM 调用评测；C 调用只看到原子化声明及其引用证据，并只返回逐声明语义支持、关系强度和实体归一化判定，C2-C4 由服务端按固定公式计算。LLM 不能提交综合分、改写抽取结果或直接写数据库。全局 `ARTIFEX_LLM_CONCURRENCY` 同时约束解析、评分和状态语义 fallback；状态分类复用 Agent profile，但使用独立低 Token Prompt、最多 3,200 字符的相关页面文本、512 completion token 上限和零语义修复重试。模型名、Prompt 版本、用量和延迟进入 observation 证据。评分器同样复用 Agent 的 base URL、API key、model、timeout、retries、temperature、thinking 和 reasoning 配置，但保留独立 Prompt、输出模型和审计版本。进程内对完全相同的评分结构化请求执行有界缓存和并发 singleflight；缓存命中不重复计入 Token，数据库缓存则按岗位快照、抽取、Rubric、模型、Prompt、评测器和综合分策略的完整身份判断。
 
-`ImportWorker` 先用短只读会话取得 Workspace 语料和最近状态观察，关闭会话后再访问 Embedding/Qdrant；保存前重新校验原导入 claim。人工发布版本的 `JobQualityScoringWorker` 使用同样的短会话、租约和确定性持久化边界。`embedding_enabled=false` 或调用失败时仍运行词法关系检测，并把 `candidate_recall_mode` 和 limitation 写入结果。A/B/C LLM 失败时，导入条目或版本评分任务按各自的失败/重试语义处理；D/E 缺少可评测证据时生成合法 partial，而不是使解析结果伪装成零分。
+`ImportWorker` 先用短只读会话取得 Workspace 语料和最近状态观察，关闭会话后再访问 Embedding/Qdrant；保存前重新校验原导入 claim。所有非导入路径发布版本时使用的 `JobQualityScoringWorker` 采用同样的短会话、租约和确定性持久化边界。`embedding_enabled=false` 或调用失败时仍运行词法关系检测，并把 `candidate_recall_mode` 和 limitation 写入结果。A/B/C LLM 失败时，导入条目或版本评分任务按各自的失败/重试语义处理；D 缺失时生成合法 partial，E 缺失时只保留独立的无法确认状态，二者都不能伪装成零分。
 
 ### 14.3 仍未实现或仍是近似值的能力
 
@@ -1654,7 +1655,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 - 独立外网出口、跨实例共享的来源限流/熔断和来源级监控告警；
 - 没有观察时仍只使用发布时间/采集时间规则，绝不猜测 active；
 - 状态变化不会新增或覆盖 `job_quality_evaluations`；当前摘要在查询时确定性重算，静态评测行保持不变；
-- SAME_POSTING_REPOST、REVISION_OF、TEMPLATE_SIMILAR_TO 等关系已有确定性候选规则，但尚未经过人工 Gold 集校准，边界候选也未接入 LLM/人工复核闭环；
+- SAME_POSTING_REPOST、REVISION_OF、TEMPLATE_SIMILAR_TO 等关系已有确定性候选规则，但尚未经过离线 Gold 集校准；边界候选按产品要求自动保持 `INCONCLUSIVE`，不建设 LLM/人工复核闭环；
 - 近重复跨平台岗位事件归并、模板段落库和经校准的 lineage 独立计权；
 - 字符级复制片段坐标；当前关系证据仍以左右 evidence segment ID 表达；
 - Embedding/Qdrant 采用同步、幂等投影和词法回验，尚未改造成独立可恢复 Outbox；
@@ -1672,7 +1673,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 4. 当前 near_duplicate_cluster 表示近重复聚类信息，不等于已经完成岗位事件级别的重复关系判断。
 5. `embedding_enabled=false` 时结果明确为 `lexical_only`；健康检查本身仍不能证明某条 JD 已成功建立向量投影。
 
-## 15. v3 已落地结构与后续顺序
+## 15. v3 Rubric 与 v4 策略已落地结构及后续顺序
 
 ### 15.1 基线：导入路径沿用原 ImportWorker 的 v3 评分，已完成
 
@@ -1680,12 +1681,12 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 
 1. 复用 raw_text、cleaning_result、content_hash 和 extraction result；
 2. 解析结束后复用 Agent LLM profile，分别执行隔离的 B 文本评测和 C 原子声明验证；
-3. 服务端规则计算数据记录、结构约束、证据引用、D/E 和两个固定权重总分；
+3. 服务端规则计算数据记录、结构约束、证据引用、D/E、静态快照分和 A/B/C/D 综合分；
 4. 保存完整 v3 JSON、原始模型响应、Token、延迟、语料快照和算法版本；
 5. 沿用导入条目和岗位详情 URL，`quality_scores` 直接返回 v3 摘要；
 6. 正式 Schema 为 `contracts/data/jd-quality-evaluation.schema.json` v2.0.0；
 7. 导入路径不新增第二张评分表，不双写同一评测；已发布岗位版本使用独立评分 Outbox/Worker 复用同一结果表和评分契约。
-8. 人工修订或恢复会创建新的岗位版本，并把评分请求与图谱发布事件分开投递；评分结果按岗位版本绑定，失败可由 Outbox 重试。
+8. 手工创建、修订、恢复以及 AI 生成/优化都会创建新的岗位版本，并把评分请求与图谱发布事件分开投递；评分结果按岗位版本绑定，失败可由 Outbox 重试。
 
 历史 v2 JSON 保留在数据库中，但现有接口只读取 `score_scope=as_of_comprehensive`，不提供兼容回退。
 
@@ -1730,7 +1731,7 @@ def compose_v3(snapshot, temporal, provenance, *, score_as_of):
 
 #### job_content_relations
 
-保存成对来源关系、方向性指标、复制片段和复核状态，字段见第 9.8 节。左右记录都必须属于当前 Workspace 或明确授权的共享语料范围。
+保存成对来源关系、方向性指标、复制片段和自动决策状态，字段见第 9.8 节。左右记录都必须属于当前 Workspace 或明确授权的共享语料范围。
 
 #### job_content_corpus_snapshots
 
@@ -1807,12 +1808,17 @@ created_at
 约束：
 
 - 0–100 分数使用明确 CHECK；
-- `scored` 时五项和两个总分必须非空；
-- `partial`、`not_assessed`、`expired` 的 nullability 由 CHECK 与 Pydantic 同步约束；
+- policy-v3 的 `scored` 要求 A/B/C/D 和两个总分非空；E 可为 `null`，且不改变综合状态；
+- policy-v2 历史记录继续要求 A/B/C/D/E 完整；`partial`、`not_assessed`、`expired` 的 nullability 由版本化 CHECK 与 Pydantic 同步约束；
 - 时间列使用 UTC 时区时间；
 - 评分、状态观察和语料快照受同一 Workspace 边界约束；
 - 以 `(workspace_id, raw_posting_id, extraction_id, rubric_version)` 保证同一次解析只写一条 v3 评分；
 - JD v3 迁移 `20260822_0053` 与 main 的 `20260820_0042 → 20260822_0052` 均接在共同祖先 `20260822_0051` 后，由 `20260822_0056` 合并为单一 head；隔离 PostgreSQL 已覆盖旧 `0055` 分支到 head 的 upgrade/downgrade/upgrade；
+- 增量内容索引迁移 `20260828_0078` 接在当前共同基线 `20260827_0077` 后，已覆盖 500 条 keyset 批次回填、复合 GiST KNN 索引以及 `0078 → 0077 → 0078` 往返；
+- 自动判定迁移 `20260828_0079` 删除未使用的人工复核字段，把内容关系约束收窄为 `rule + candidate/auto_supported`，并按 policy-v2/v3 分别约束综合分；若发现人工决策数据则拒绝迁移，避免静默丢失；
+- 跨源约束迁移 `20260828_0080` 清理并拒绝同一 `source_id` 的内容关系，从数据库层固定“同源不判跨源复用”；
+- v4 快照迁移 `20260828_0081` 将跨源语料范围和评分策略版本纳入不可变评分身份，防止旧 v2/v3 结果被静默解释为 v4；
+- 有效期迁移 `20260828_0082` 对评分 `valid_until` 与当前状态证据窗口做一致性收口；当前 Alembic 单 head 为 `20260828_0082`；
 - Neo4j 和 Qdrant 均为可重建投影，PostgreSQL 是权威。
 
 ### 15.4 已完成基础设施：来源状态刷新与动态组合
@@ -1832,7 +1838,7 @@ created_at
 
 1. 建立版本化 content projection 和模板段落识别；
 2. 复用 SHA-256 精确重复；
-3. 以字符 n-gram、签名 band 和阈值形成 Workspace 隔离的运行时候选召回；
+3. 以 PostgreSQL `pg_trgm` 复合 GiST KNN 索引形成 Workspace 隔离、Top-K 有界的运行时候选召回；
 4. 计算复制片段覆盖率、n-gram Jaccard、企业/标题/地点和时间特征；
 5. 保存实际左右 evidence segment；
 6. 输出高置信关系、`lexical_only` 覆盖信息和独立性分数；
@@ -1840,17 +1846,17 @@ created_at
 
 Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只有当前 JD 或关系方向证据不足时保持 `null`/`INCONCLUSIVE`。
 
-### 15.6 已完成基础、仍待校准：Embedding 和边界候选复核
+### 15.6 已完成基础、仍待校准：Embedding 和自动未决策略
 
 1. 复用现有 `EmbeddingProvider` 和 Qdrant 客户端；
 2. 为 JD 建立独立、版本化、Workspace 隔离的 collection；
-3. 当前由 `ImportWorker` 查询已有 point，只为缺失投影批量生成向量并同步 upsert；相同成员清单复用同一 PostgreSQL 语料快照；
+3. 当前由 `ImportWorker` 只为目标 JD 生成或复用一条 point 并同步 upsert，再以 payload 过滤查询 Top-K；不加载或重新向量化全量语料；
 4. 对未命中强词法规则的 JD 执行 Top-K 召回；
 5. 词法重新验证每个语义候选，生成可定位复制片段；
-6. 规则无法决定的候选当前保持 `INCONCLUSIVE`；边界 LLM/人工复核尚未接入；
-7. 若后续接入边界 LLM，继续复用 Agent LLM 连接配置，但使用独立 Prompt、Schema、审计版本和限流；
+6. 规则无法决定的候选保持 `INCONCLUSIVE`，自动标记为无法确认，不进入人工或 LLM 审核；
+7. PostgreSQL 约束只允许 `decision_source=rule` 和 `review_status=candidate|auto_supported`，不保存审核人、审核时间或审核理由；
 8. Embedding 使用独立 `ARTIFEX_EMBEDDING_*` 模型和维度配置；
-9. 后续按运行规模决定是否改为 Outbox，并记录生成吞吐、Qdrant p95、候选扩张率、LLM 调用率、成本和失败降级比例。
+9. 后续按运行规模决定是否改为 Outbox，并记录生成吞吐、Qdrant p95、候选扩张率和失败降级比例。
 
 ### 15.7 已完成：现有 JD 回填与批量重评工具
 
@@ -1861,15 +1867,15 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 1. 保留已有 v2 JSON，不把它伪装成 v3；回填时新增真正执行过的 v3 行；
 2. 可将 `collected_at` 回填为 `first_seen_at` 的代理，但必须标记 `observation_origin=backfill`；
 3. 不根据 `collected_at` 伪造 active、last_seen 或 status_observed_at；
-4. 构建固定 `corpus_snapshot_id`，先跑精确哈希和 lexical-only 全量评测；
+4. 按增量词法索引 revision 构建固定 `corpus_snapshot_id`，先跑精确哈希和 lexical-only 有界候选评测；
 5. Embedding 可用后只补充语义候选，不重写旧 Detector 版本；
 6. 需要实时状态的来源按访问预算分批刷新；
-7. 无状态证据或无语料覆盖的 JD 返回 partial，而不是补 0；
+7. 无状态证据的 JD 返回 partial；无语料覆盖只让 E 为 null，不阻断 A/B/C/D 综合分；两者都不补 0；
 8. 输出计划、进度、成功、跳过、失败、Token 和 LLM 延迟统计；评分后另行审计五维 scored/partial、状态覆盖率、语料覆盖率和关系分布。
 
 批量任务必须先跑小样本 dry-run，明确输入规模、并发、Embedding/LLM 配额、预计写入和停止条件，再扩大到全部 JD。典型命令为 `uv run python tools/rescore_jd_quality.py`；确认计划后才使用 `--apply`。
 
-### 15.8 阶段七：人工校准、业务门禁和图谱计权
+### 15.8 阶段七：离线校准、业务门禁和图谱计权
 
 人工标注集至少覆盖：
 
@@ -1887,7 +1893,6 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 - v3 综合分默认排序；
 - 当前在招存量统计；
 - 根据 lineage root 的独立事实支持度；
-- 低时效、高派生风险和高抽取风险的人工复核队列；
 - 正式图谱发布门禁。
 
 只有满足以下条件的声明才允许投影正式图谱：
@@ -1962,10 +1967,9 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 - 模板段落识别 Precision、Recall、F1；
 - 复制片段边界 IoU 或 Token 覆盖误差；
 - `content_independence_score` 与人工评分的一致性；
-- `INCONCLUSIVE` 比例和人工确认率；
+- `INCONCLUSIVE` 比例和自动未决率；
 - lexical-only 与 lexical-and-embedding 的候选 Recall 差异；
 - Embedding Top-K Recall、Qdrant p95 和无效候选扩张率；
-- LLM 复核调用率、成本、时延和修订率；
 - 语料覆盖率和 corpus snapshot 可复现率。
 
 误合并率应受到更严格控制，因为把两个真实岗位错误合并会永久损失招聘需求信息。
@@ -2022,6 +2026,7 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 ### 17.4 内容独立性、Embedding 和来源谱系
 
 - [x] 精确正文重复能够确定性、幂等地生成关系；
+- [x] PostgreSQL、Qdrant、规则层和数据库约束均排除同一 `source_id`，同源重复不会生成跨源关系；
 - [ ] 同岗位跨平台、同企业模板、跨企业复制和普通语义相似有独立 fixture；
 - [ ] 模板段落从主相似度排除，但仍保留原文映射；
 - [x] 每个派生风险都有左右 evidence segment，证据不足时保持 INCONCLUSIVE；
@@ -2040,7 +2045,7 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 ### 17.5 持久化、Worker 和幂等性
 
 - [x] PostgreSQL 模型、Alembic、Repository、Schema 和 API 枚举一致；
-- [ ] job_status_observations 和 job_content_relations 是追加式审计记录；
+- [x] `job_status_observations` 和 `job_content_relations` 是追加式、版本化且幂等的审计记录；
 - [x] 原 `job_quality_evaluations` 是唯一评分结果表；历史 v2 JSON 不被 v3 改写；
 - [x] Qdrant 是可重建投影，PostgreSQL 保存业务权威和投影状态；
 - [x] 外部调用前提交认领事务，保存前重新验证完整 claim identity；
@@ -2052,7 +2057,7 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 
 ### 17.6 校准、批量回填和业务验收
 
-- [ ] 时效衰减、来源 SLA、相似度阈值和五维权重经过人工样本校准；
+- [ ] 时效衰减、来源 SLA、A/B/C/D 综合分策略和 E 相似度阈值经过离线样本校准；
 - [ ] 有重复对、方向、模板和复制片段的 Precision、Recall、F1；
 - [ ] 有 active/closed 分类和 current-active 资格的误纳入/漏纳入指标；
 - [ ] 有 lexical-only 与 Embedding 增强的 Recall 和成本对比；
@@ -2069,8 +2074,8 @@ Embedding 未启用或故障时，结果明确记录 `lexical_only`；语料只�
 > - 无时间证据，不把岗位计入当前在招统计。
 > - 复制来源，不重复增加独立支持度。
 > - 模型预测，不伪装成观测事实。
-> - 时效和内容独立性进入 v3 综合分，但不改写静态快照质量。
+> - 时效进入 v3 综合分；内容独立性只服务 JD 内容复用检测，不改写综合分或静态快照质量。
 > - Embedding 只召回候选，不直接证明复制或抄袭。
 > - 100 分内容独立性只在声明的 corpus snapshot 内成立。
-> - 缺失维度不补零、不重分权重，综合分返回 null。
+> - 缺失维度不补零；A/B/C/D 缺失时综合分返回 null，E 缺失只显示无法确认。
 > - 总分不能替代字段级证据、状态判断、来源谱系和发布硬门槛。

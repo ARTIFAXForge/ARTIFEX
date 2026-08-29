@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from hashlib import blake2b, sha256
+from hashlib import sha256
 import json
 import math
 import re
@@ -18,6 +18,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from rapidfuzz.distance import LCSseq
 
 from artifex.cleaning import JobCleaningResult, SegmentKind
 from artifex.evaluation.job_quality import (
@@ -26,13 +27,16 @@ from artifex.evaluation.job_quality import (
     ExtractionEvidenceDimensionScores,
     JobQualityEvaluationResult,
 )
+from artifex.evaluation.similarity import jaccard_similarity
 
 
 SCHEMA_VERSION = "2.0.0"
 RUBRIC_VERSION = "jd_comprehensive_rubric_v3.0"
-SCORE_POLICY_VERSION = "jd-overall-policy-v2"
+LEGACY_SCORE_POLICY_VERSION = "jd-overall-policy-v2"
+PREVIOUS_SCORE_POLICY_VERSION = "jd-overall-policy-v3"
+SCORE_POLICY_VERSION = "jd-overall-policy-v4"
 TEMPORAL_POLICY_VERSION = "temporal-policy-v2"
-PROVENANCE_DETECTOR_VERSION = "jd-provenance-detector-v2"
+PROVENANCE_DETECTOR_VERSION = "jd-provenance-detector-v4"
 PROJECTION_VERSION = "jd-content-projection-v1"
 
 Score = Annotated[float, Field(ge=0, le=100)]
@@ -71,10 +75,8 @@ ContentRelationType = Literal[
 ContentReviewStatus = Literal[
     "candidate",
     "auto_supported",
-    "human_supported",
-    "disputed",
-    "rejected",
 ]
+AutomaticContentDecisionStatus = Literal["candidate", "auto_supported"]
 RelationDirection = Literal["left_to_right", "right_to_left", "undirected"]
 FindingSeverity = Literal["info", "minor", "major", "critical"]
 FindingSource = Literal["rule", "llm", "status_classifier", "human"]
@@ -114,8 +116,12 @@ _TEMPLATE_RE = re.compile(
     r"完成领导安排的其他工作|服从公司安排)",
     re.IGNORECASE,
 )
-_SIGNATURE_SIZE = 24
-_BAND_SIZE = 4
+_FUZZY_JACCARD_DISCOUNT = 0.30
+_MIN_FUZZY_JACCARD = 0.50
+_MIN_FUZZY_COPIED_SPAN_RATIO = 0.65
+_MIN_AUTO_SUPPORTED_COPIED_SPAN_RATIO = 0.65
+_MIN_MATCHING_BLOCK_SIZE = 5
+_MIN_SEGMENT_COPIED_RATIO = 0.50
 _AUTO_DIRECTION_CONFIDENCE_THRESHOLD = 1.0
 _CLEANING_RESULT_ADAPTER = TypeAdapter(JobCleaningResult)
 
@@ -182,6 +188,15 @@ class ContentProvenanceAssessment(_StrictModel):
     embedding_model: str | None
     embedding_dimension: int | None = Field(default=None, ge=1)
     review_status: ContentReviewStatus | None
+
+    @model_validator(mode="after")
+    def _current_detector_is_automatic(self) -> ContentProvenanceAssessment:
+        if (
+            self.detector_version == PROVENANCE_DETECTOR_VERSION
+            and self.review_status not in {None, "candidate", "auto_supported"}
+        ):
+            raise ValueError("当前 JD 内容复用检测器只允许自动决策状态")
+        return self
 
 
 class JobComprehensiveUsage(_StrictModel):
@@ -307,35 +322,34 @@ class JobComprehensiveEvaluationResult(_StrictModel):
         elif scores.jd_snapshot_quality_score is not None:
             raise ValueError("静态分项缺失时快照总分必须为 null")
 
-        all_dimensions_present = not expected_missing
+        required_dimensions_present = _required_overall_dimensions_present(
+            scores=scores,
+            score_policy_version=self.versions.score_policy_version,
+        )
         if self.score_status == "scored":
-            if not all_dimensions_present or scores.jd_overall_score is None:
-                raise ValueError("scored 必须具有五个分项和综合分")
+            if not required_dimensions_present or scores.jd_overall_score is None:
+                raise ValueError("scored 必须具有当前策略要求的分项和综合分")
         elif self.score_status == "partial":
             if any(value is None for value in static_values):
                 raise ValueError("partial 必须先完成三个静态分项")
-            if not expected_missing or scores.jd_overall_score is not None:
-                raise ValueError("partial 必须缺少动态分项且综合分为 null")
+            if required_dimensions_present or scores.jd_overall_score is not None:
+                raise ValueError("partial 必须缺少当前策略要求的动态分项")
         elif self.score_status == "not_assessed":
             if all(value is not None for value in static_values):
                 raise ValueError("not_assessed 必须至少缺少一个静态分项")
             if scores.jd_overall_score is not None:
                 raise ValueError("not_assessed 的综合分必须为 null")
         elif self.score_status == "expired":
-            if not all_dimensions_present or scores.jd_overall_score is not None:
-                raise ValueError("expired 保留五个分项，但当前综合分必须为 null")
+            if not required_dimensions_present or scores.jd_overall_score is not None:
+                raise ValueError("expired 保留策略所需分项，但当前综合分必须为 null")
 
-        if all_dimensions_present and self.score_status == "scored":
-            expected_overall = round(
-                0.20 * float(scores.data_record_score)
-                + 0.30 * float(scores.content_quality_score)
-                + 0.20 * float(scores.extraction_evidence_score)
-                + 0.15 * float(scores.temporal_score)
-                + 0.15 * float(scores.content_independence_score),
-                1,
+        if required_dimensions_present and self.score_status == "scored":
+            expected_overall = _overall_score(
+                scores=scores,
+                score_policy_version=self.versions.score_policy_version,
             )
             if abs(float(scores.jd_overall_score) - expected_overall) > 0.001:
-                raise ValueError("jd_overall_score 与 v3 固定权重不一致")
+                raise ValueError("jd_overall_score 与版本化评分策略不一致")
 
         if (
             self.valid_until is not None
@@ -757,6 +771,7 @@ class ContentProjection:
 @dataclass(frozen=True, slots=True)
 class ContentCorpusRecord:
     raw_posting_id: str
+    source_id: str
     title: str
     company: str | None
     location: str | None
@@ -774,6 +789,10 @@ class QualityCorpusSnapshot:
     projections: dict[str, ContentProjection]
     filter_definition: dict[str, Any]
     filter_digest: str
+    record_count: int
+    minimum_source_time: datetime | None
+    maximum_source_time: datetime | None
+    index_revision: int | None
 
 
 class ContentRelationAssessment(_StrictModel):
@@ -798,7 +817,7 @@ class ContentRelationAssessment(_StrictModel):
     candidate_recall_mode: CandidateRecallMode
     detector_version: str
     embedding_model_version: str | None
-    decision_source: Literal["rule", "llm_candidate", "human"]
+    decision_source: Literal["rule"]
     review_status: ContentReviewStatus
     assessed_at: datetime
 
@@ -811,6 +830,15 @@ class ContentRelationAssessment(_StrictModel):
         if len(values) != len(set(values)):
             raise ValueError("关系证据 segment 不能重复")
         return values
+
+    @model_validator(mode="after")
+    def _current_detector_is_rule_only(self) -> ContentRelationAssessment:
+        if self.detector_version == PROVENANCE_DETECTOR_VERSION and (
+            self.decision_source != "rule"
+            or self.review_status not in {"candidate", "auto_supported"}
+        ):
+            raise ValueError("当前 JD 内容复用检测器不接受人工决策")
+        return self
 
 
 @dataclass(frozen=True, slots=True)
@@ -868,6 +896,12 @@ def build_quality_corpus_snapshot(
     *,
     workspace_id: str,
     records: tuple[ContentCorpusRecord, ...],
+    corpus_record_count: int | None = None,
+    index_revision: int | None = None,
+    minimum_source_time: datetime | None = None,
+    maximum_source_time: datetime | None = None,
+    candidate_limit: int | None = None,
+    trigram_threshold: float | None = None,
 ) -> QualityCorpusSnapshot:
     ordered_records = tuple(
         sorted(records, key=lambda record: record.raw_posting_id)
@@ -876,21 +910,41 @@ def build_quality_corpus_snapshot(
         record.raw_posting_id: build_content_projection(record)
         for record in ordered_records
     }
-    filter_definition = {
+    effective_record_count = (
+        len(ordered_records)
+        if corpus_record_count is None
+        else corpus_record_count
+    )
+    if effective_record_count < len(ordered_records):
+        raise ValueError("corpus_record_count 不能小于已验证候选记录数")
+    verified_manifest = [
+        {
+            "raw_posting_id": record.raw_posting_id,
+            "source_id": record.source_id,
+            "cleaned_content_hash": record.cleaned_content_hash,
+            "projection_hash": projections[record.raw_posting_id].projection_hash,
+        }
+        for record in ordered_records
+    ]
+    filter_definition: dict[str, Any] = {
         "corpus_scope": "workspace",
         "workspace_id": workspace_id,
         "detector_policy_version": PROVENANCE_DETECTOR_VERSION,
-        "member_manifest": [
-            {
-                "raw_posting_id": record.raw_posting_id,
-                "cleaned_content_hash": record.cleaned_content_hash,
-                "projection_hash": projections[
-                    record.raw_posting_id
-                ].projection_hash,
-            }
-            for record in ordered_records
-        ],
     }
+    if index_revision is None:
+        filter_definition["member_manifest"] = verified_manifest
+    else:
+        filter_definition.update(
+            {
+                "candidate_recall": "postgres_pg_trgm_gist_knn_v1",
+                "projection_version": PROJECTION_VERSION,
+                "index_revision": index_revision,
+                "corpus_record_count": effective_record_count,
+                "candidate_limit": candidate_limit,
+                "trigram_threshold": trigram_threshold,
+                "verified_candidate_manifest": verified_manifest,
+            }
+        )
     filter_digest = sha256(
         json.dumps(
             filter_definition,
@@ -905,6 +959,10 @@ def build_quality_corpus_snapshot(
         projections=projections,
         filter_definition=filter_definition,
         filter_digest=filter_digest,
+        record_count=effective_record_count,
+        minimum_source_time=minimum_source_time,
+        maximum_source_time=maximum_source_time,
+        index_revision=index_revision,
     )
 
 
@@ -919,6 +977,7 @@ def assess_content_independence(
     semantic_candidates: dict[str, float] | None = None,
     embedding_model: str | None = None,
     embedding_dimension: int | None = None,
+    corpus_record_count: int | None = None,
 ) -> ContentIndependenceOutcome:
     _require_aware(assessed_at, "assessed_at")
     if not 0 < lexical_threshold <= 1:
@@ -926,6 +985,11 @@ def assess_content_independence(
     records_by_id = {record.raw_posting_id: record for record in corpus}
     if target.raw_posting_id not in records_by_id:
         raise ValueError("目标 JD 必须属于 corpus snapshot")
+    effective_record_count = (
+        len(corpus) if corpus_record_count is None else corpus_record_count
+    )
+    if effective_record_count < len(corpus):
+        raise ValueError("corpus_record_count 不能小于候选记录数")
     projections = {
         record_id: build_content_projection(record)
         for record_id, record in records_by_id.items()
@@ -943,9 +1007,15 @@ def assess_content_independence(
     comparable_ids = sorted(
         record_id
         for record_id in set(records_by_id) - {target.raw_posting_id}
-        if projections[record_id].projection_text
+        if (
+            projections[record_id].projection_text
+            and records_by_id[record_id].source_id != target.source_id
+        )
     )
-    if not target_projection.projection_text or not comparable_ids:
+    limitations.append("同一数据源内的重复、重发和版本记录不参与跨源内容复用风险判定")
+    if not target_projection.projection_text or (
+        not comparable_ids and effective_record_count <= 1
+    ):
         target_missing = not target_projection.projection_text
         finding = _finding(
             dimension="E_content_independence",
@@ -968,7 +1038,7 @@ def assess_content_independence(
             independent_signal_weight=None,
             corpus_scope=corpus_scope,
             corpus_snapshot_id=corpus_snapshot_id,
-            corpus_record_count=len(corpus),
+            corpus_record_count=effective_record_count,
             candidate_recall_mode=recall_mode,
             detector_version=PROVENANCE_DETECTOR_VERSION,
             embedding_model=embedding_model,
@@ -986,24 +1056,17 @@ def assess_content_independence(
         )
 
     target_shingles = _shingles(target_projection.projection_text)
-    target_signature = _signature(target_shingles)
-    candidate_ids: set[str] = set()
-    for candidate_id in comparable_ids:
-        candidate_projection = projections[candidate_id]
-        if candidate_projection.projection_hash == target_projection.projection_hash:
-            candidate_ids.add(candidate_id)
-            continue
-        candidate_signature = _signature(
-            _shingles(candidate_projection.projection_text)
-        )
-        if _shares_lsh_band(target_signature, candidate_signature):
-            candidate_ids.add(candidate_id)
-    if semantic_candidates:
-        candidate_ids.update(
-            candidate_id
-            for candidate_id in semantic_candidates
-            if candidate_id in records_by_id and candidate_id != target.raw_posting_id
-        )
+    shingles_by_id = {
+        target.raw_posting_id: target_shingles,
+        **{
+            candidate_id: _shingles(projections[candidate_id].projection_text)
+            for candidate_id in comparable_ids
+        },
+    }
+    # Candidate recall is deliberately outside this verifier. Production passes
+    # only the bounded union returned by PostgreSQL pg_trgm and Qdrant; offline
+    # callers may pass their already bounded corpus directly.
+    candidate_ids = set(comparable_ids)
 
     relations: list[ContentRelationAssessment] = []
     for candidate_id in sorted(candidate_ids):
@@ -1013,21 +1076,26 @@ def assess_content_independence(
             target_projection.projection_hash == candidate_projection.projection_hash
             or target.cleaned_content_hash == candidate.cleaned_content_hash
         )
-        candidate_shingles = _shingles(candidate_projection.projection_text)
-        jaccard = _jaccard(target_shingles, candidate_shingles)
+        candidate_shingles = shingles_by_id[candidate_id]
+        jaccard = jaccard_similarity(target_shingles, candidate_shingles)
         semantic_similarity = (
             _bounded(semantic_candidates[candidate_id])
             if semantic_candidates and candidate_id in semantic_candidates
             else None
         )
-        if not exact and jaccard < lexical_threshold:
-            # Embedding is only a recall signal.  Without a lexical span this
-            # pair cannot support a content-derived relation.
-            continue
         target_evidence, candidate_evidence, copied_ratio = _copied_segments(
             target_projection,
             candidate_projection,
         )
+        if not exact and not _passes_lexical_verification(
+            jaccard=jaccard,
+            copied_ratio=copied_ratio,
+            lexical_threshold=lexical_threshold,
+        ):
+            # Database trigram search and embeddings are recall signals only. A
+            # pair still needs either strong n-gram overlap or high copied-span
+            # coverage before it can support a content-derived relation.
+            continue
         metadata = _metadata_consistency(target, candidate)
         source_id, target_id, chronology = _direction(target, candidate)
         if chronology < _AUTO_DIRECTION_CONFIDENCE_THRESHOLD:
@@ -1040,6 +1108,7 @@ def assess_content_independence(
             jaccard=jaccard,
             copied_ratio=copied_ratio,
             source_id=source_id,
+            lexical_threshold=lexical_threshold,
         )
         text_reuse = _bounded(
             0.55 * copied_ratio
@@ -1133,7 +1202,7 @@ def assess_content_independence(
     dominant: ContentRelationAssessment | None = None
     score: float | None
     if unresolved and not any(
-        relation.review_status in {"auto_supported", "human_supported"}
+        relation.review_status == "auto_supported"
         and relation.directional_derivation_risk_score is not None
         for relation in incoming
     ):
@@ -1146,7 +1215,10 @@ def assess_content_independence(
             _finding(
                 dimension="E_content_independence",
                 severity="major",
-                message="检测到高相似候选，但来源方向或关系证据不足。",
+                message=(
+                    "检测到高相似候选，但自动规则缺少可靠的来源方向证据，"
+                    "本次不确认内容派生关系。"
+                ),
                 reason="CONTENT_RELATION_INCONCLUSIVE",
                 evidence_segment_ids=(
                     dominant.left_evidence_segment_ids
@@ -1159,7 +1231,7 @@ def assess_content_independence(
         supported_incoming = [
             relation
             for relation in incoming
-            if relation.review_status in {"auto_supported", "human_supported"}
+            if relation.review_status == "auto_supported"
             and relation.directional_derivation_risk_score is not None
         ]
         if supported_incoming:
@@ -1198,7 +1270,7 @@ def assess_content_independence(
         if dominant is not None
         else 0.0
     )
-    review_status: ContentReviewStatus = (
+    review_status: AutomaticContentDecisionStatus = (
         dominant.review_status if dominant is not None else "auto_supported"
     )
     independent_weight = (
@@ -1217,7 +1289,7 @@ def assess_content_independence(
         independent_signal_weight=independent_weight,
         corpus_scope=corpus_scope,
         corpus_snapshot_id=corpus_snapshot_id,
-        corpus_record_count=len(corpus),
+        corpus_record_count=effective_record_count,
         candidate_recall_mode=recall_mode,
         detector_version=PROVENANCE_DETECTOR_VERSION,
         embedding_model=embedding_model,
@@ -1231,7 +1303,14 @@ def assess_content_independence(
         ),
         relations=tuple(relations),
         findings=tuple(findings),
-        limitations=tuple(limitations),
+        limitations=tuple(
+            (
+                *limitations,
+                "自动规则证据不足的高相似关系仅标记为无法确认，不进入人工复核流程",
+            )
+            if unresolved
+            else limitations
+        ),
     )
 
 
@@ -1245,12 +1324,10 @@ def _score_deduplication_process(
     if assessment.corpus_record_count > 1:
         score += 20.0
     if assessment.relation is not None:
-        score += 25.0
-    if (
-        assessment.review_status in {"auto_supported", "human_supported"}
-        and assessment.lineage_root_id is not None
-    ):
-        score += 35.0
+        # A5 measures whether the bounded detection process ran and produced an
+        # explicit machine outcome. It must not reward or punish whether the
+        # cross-source reuse detector could prove a source direction.
+        score += 60.0
     return score
 
 
@@ -1262,6 +1339,93 @@ def _score_data_record(dimensions: DataRecordDimensionScores) -> float:
         + 0.15 * dimensions.a4_reproducibility
         + 0.20 * dimensions.a5_deduplication_and_lineage,
         1,
+    )
+
+
+def _required_overall_values_present(
+    *,
+    values: dict[MissingDimension, float | None],
+    score_policy_version: str,
+) -> bool:
+    required: tuple[MissingDimension, ...]
+    if score_policy_version == LEGACY_SCORE_POLICY_VERSION:
+        required = (
+            "data_record",
+            "content_quality",
+            "extraction_evidence",
+            "temporal",
+            "content_independence",
+        )
+    elif score_policy_version in {
+        PREVIOUS_SCORE_POLICY_VERSION,
+        SCORE_POLICY_VERSION,
+    }:
+        required = (
+            "data_record",
+            "content_quality",
+            "extraction_evidence",
+            "temporal",
+        )
+    else:
+        raise ValueError(f"不支持的 JD 综合评分策略: {score_policy_version}")
+    return all(values[name] is not None for name in required)
+
+
+def _required_overall_dimensions_present(
+    *,
+    scores: JobComprehensiveScores,
+    score_policy_version: str,
+) -> bool:
+    return _required_overall_values_present(
+        values={
+            "data_record": scores.data_record_score,
+            "content_quality": scores.content_quality_score,
+            "extraction_evidence": scores.extraction_evidence_score,
+            "temporal": scores.temporal_score,
+            "content_independence": scores.content_independence_score,
+        },
+        score_policy_version=score_policy_version,
+    )
+
+
+def _overall_score_from_values(
+    *,
+    values: dict[MissingDimension, float | None],
+    score_policy_version: str,
+) -> float:
+    if not _required_overall_values_present(
+        values=values,
+        score_policy_version=score_policy_version,
+    ):
+        raise ValueError("当前评分策略要求的 JD 综合分项不完整")
+    weighted = (
+        0.20 * float(values["data_record"])
+        + 0.30 * float(values["content_quality"])
+        + 0.20 * float(values["extraction_evidence"])
+        + 0.15 * float(values["temporal"])
+    )
+    if score_policy_version == LEGACY_SCORE_POLICY_VERSION:
+        weighted += 0.15 * float(values["content_independence"])
+        return round(weighted, 1)
+    # Policies v3-v4 keep the relative A/B/C/D weights from v2 but treat the E
+    # content-reuse signal as a standalone diagnostic instead of a global score.
+    return round(weighted / 0.85, 1)
+
+
+def _overall_score(
+    *,
+    scores: JobComprehensiveScores,
+    score_policy_version: str,
+) -> float:
+    return _overall_score_from_values(
+        values={
+            "data_record": scores.data_record_score,
+            "content_quality": scores.content_quality_score,
+            "extraction_evidence": scores.extraction_evidence_score,
+            "temporal": scores.temporal_score,
+            "content_independence": scores.content_independence_score,
+        },
+        score_policy_version=score_policy_version,
     )
 
 
@@ -1293,24 +1457,29 @@ def compose_comprehensive_evaluation(
         missing.append("temporal")
     if independence_score is None:
         missing.append("content_independence")
+    required_missing = temporal_score is None
     expired = (
-        not missing
+        not required_missing
         and temporal.valid_until is not None
         and temporal.valid_until <= score_as_of
     )
     status: ScoreStatus = (
-        "partial" if missing else "expired" if expired else "scored"
+        "partial" if required_missing else "expired" if expired else "scored"
     )
     overall_score = (
         None
         if status != "scored"
-        else round(
-            0.20 * data_record_score
-            + 0.30 * static_scores.content_quality_score
-            + 0.20 * static_scores.extraction_evidence_score
-            + 0.15 * float(temporal_score)
-            + 0.15 * float(independence_score),
-            1,
+        else _overall_score(
+            scores=JobComprehensiveScores(
+                data_record_score=data_record_score,
+                content_quality_score=static_scores.content_quality_score,
+                extraction_evidence_score=static_scores.extraction_evidence_score,
+                temporal_score=temporal_score,
+                content_independence_score=independence_score,
+                jd_snapshot_quality_score=snapshot_score,
+                jd_overall_score=None,
+            ),
+            score_policy_version=SCORE_POLICY_VERSION,
         )
     )
     findings = [
@@ -1323,16 +1492,8 @@ def compose_comprehensive_evaluation(
             _finding(
                 dimension="A5_deduplication_and_lineage",
                 severity="minor",
-                message=(
-                    "近重复检测已执行，但来源方向或谱系关系仍需复核。"
-                    if provenance.assessment.relation is not None
-                    else "当前语料缺少可比较的非模板内容，来源谱系未完整评测。"
-                ),
-                reason=(
-                    "DEDUPLICATION_RELATION_INCONCLUSIVE"
-                    if provenance.assessment.relation is not None
-                    else "DEDUPLICATION_CORPUS_NOT_COMPARABLE"
-                ),
+                message="当前语料缺少可比较的非模板内容，来源谱系未完整评测。",
+                reason="DEDUPLICATION_CORPUS_NOT_COMPARABLE",
             )
         )
     findings.extend(temporal.findings)
@@ -1430,8 +1591,13 @@ def recompose_comprehensive_evaluation(
         values[name] is None
         for name in ("data_record", "content_quality", "extraction_evidence")
     )
+    score_policy_version = snapshot.versions.score_policy_version
+    required_dimensions_present = _required_overall_values_present(
+        values=values,
+        score_policy_version=score_policy_version,
+    )
     expired = (
-        not missing
+        required_dimensions_present
         and temporal.valid_until is not None
         and temporal.valid_until <= score_as_of
     )
@@ -1439,19 +1605,15 @@ def recompose_comprehensive_evaluation(
         "not_assessed"
         if static_missing
         else "partial"
-        if missing
+        if not required_dimensions_present
         else "expired"
         if expired
         else "scored"
     )
     overall_score = (
-        round(
-            0.20 * float(values["data_record"])
-            + 0.30 * float(values["content_quality"])
-            + 0.20 * float(values["extraction_evidence"])
-            + 0.15 * float(values["temporal"])
-            + 0.15 * float(values["content_independence"]),
-            1,
+        _overall_score_from_values(
+            values=values,
+            score_policy_version=score_policy_version,
         )
         if status == "scored"
         else None
@@ -1559,7 +1721,8 @@ def _classify_relation(
     jaccard: float,
     copied_ratio: float,
     source_id: str | None,
-) -> tuple[ContentRelationType, ContentReviewStatus]:
+    lexical_threshold: float,
+) -> tuple[ContentRelationType, AutomaticContentDecisionStatus]:
     if source_id is None:
         return "INCONCLUSIVE", "candidate"
     same_company = _same_text(target.company, candidate.company)
@@ -1568,7 +1731,14 @@ def _classify_relation(
         if same_company and same_title:
             return "SAME_POSTING_REPOST", "auto_supported"
         return "EXACT_CONTENT_DUPLICATE", "auto_supported"
-    high_confidence = jaccard >= 0.90 and copied_ratio >= 0.75
+    high_confidence = (
+        copied_ratio >= _MIN_AUTO_SUPPORTED_COPIED_SPAN_RATIO
+        and _passes_lexical_verification(
+            jaccard=jaccard,
+            copied_ratio=copied_ratio,
+            lexical_threshold=lexical_threshold,
+        )
+    )
     if same_company and same_title:
         return (
             "REVISION_OF",
@@ -1615,19 +1785,25 @@ def _copied_segments(
     right_ids: set[str] = set()
     copied_characters = 0
     for left_segment in left.core_segments:
-        left_shingles = _shingles(left_segment.normalized_text)
-        best: tuple[float, str] | None = None
+        best: tuple[int, str] | None = None
         for right_segment in right.core_segments:
-            similarity = _jaccard(
-                left_shingles,
-                _shingles(right_segment.normalized_text),
+            matching_characters = sum(
+                block.size
+                for block in LCSseq.opcodes(
+                    left_segment.normalized_text,
+                    right_segment.normalized_text,
+                ).as_matching_blocks()
+                if block.size >= _MIN_MATCHING_BLOCK_SIZE
             )
-            if best is None or similarity > best[0]:
-                best = (similarity, right_segment.segment_id)
-        if best is not None and best[0] >= 0.50:
+            if best is None or matching_characters > best[0]:
+                best = (matching_characters, right_segment.segment_id)
+        if best is None:
+            continue
+        copied_ratio = best[0] / len(left_segment.normalized_text)
+        if copied_ratio >= _MIN_SEGMENT_COPIED_RATIO:
             left_ids.add(left_segment.segment_id)
             right_ids.add(best[1])
-            copied_characters += len(left_segment.normalized_text)
+            copied_characters += best[0]
     ratio = (
         min(copied_characters / left.core_token_count, 1.0)
         if left.core_token_count
@@ -1680,30 +1856,25 @@ def _shingles(value: str, size: int = 5) -> set[str]:
     return {compact[index : index + size] for index in range(len(compact) - size + 1)}
 
 
-def _signature(shingles: set[str]) -> tuple[int, ...]:
-    values = sorted(
-        int.from_bytes(blake2b(value.encode(), digest_size=8).digest())
-        for value in shingles
-    )
-    if not values:
-        values = [0]
-    return tuple((values + [values[-1]] * _SIGNATURE_SIZE)[:_SIGNATURE_SIZE])
-
-
-def _shares_lsh_band(left: tuple[int, ...], right: tuple[int, ...]) -> bool:
-    return any(
-        left[offset : offset + _BAND_SIZE]
-        == right[offset : offset + _BAND_SIZE]
-        for offset in range(0, _SIGNATURE_SIZE, _BAND_SIZE)
+def _fuzzy_jaccard_threshold(lexical_threshold: float) -> float:
+    return max(
+        _MIN_FUZZY_JACCARD,
+        lexical_threshold - _FUZZY_JACCARD_DISCOUNT,
     )
 
 
-def _jaccard(left: set[str], right: set[str]) -> float:
-    if not left and not right:
-        return 1.0
-    if not left or not right:
-        return 0.0
-    return len(left & right) / len(left | right)
+def _passes_lexical_verification(
+    *,
+    jaccard: float,
+    copied_ratio: float,
+    lexical_threshold: float,
+) -> bool:
+    if jaccard >= lexical_threshold:
+        return True
+    return (
+        jaccard >= _fuzzy_jaccard_threshold(lexical_threshold)
+        and copied_ratio >= _MIN_FUZZY_COPIED_SPAN_RATIO
+    )
 
 
 def _same_text(left: str | None, right: str | None) -> bool:
@@ -1775,6 +1946,7 @@ __all__ = [
     "JobComprehensiveEvaluationResult",
     "JobQualityScoreSummary",
     "PROJECTION_VERSION",
+    "PREVIOUS_SCORE_POLICY_VERSION",
     "PROVENANCE_DETECTOR_VERSION",
     "QualityCorpusSnapshot",
     "RUBRIC_VERSION",

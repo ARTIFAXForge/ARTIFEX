@@ -23,6 +23,70 @@ from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
 
 
+_LEGACY_JD_STATUS_SCORE_SHAPE = (
+    "((score_status = 'scored' AND data_record_score IS NOT NULL "
+    "AND content_quality_score IS NOT NULL "
+    "AND extraction_evidence_score IS NOT NULL "
+    "AND temporal_score IS NOT NULL "
+    "AND content_independence_score IS NOT NULL "
+    "AND jd_snapshot_quality_score IS NOT NULL "
+    "AND jd_overall_score IS NOT NULL) OR "
+    "(score_status = 'partial' AND data_record_score IS NOT NULL "
+    "AND content_quality_score IS NOT NULL "
+    "AND extraction_evidence_score IS NOT NULL "
+    "AND (temporal_score IS NULL OR content_independence_score IS NULL) "
+    "AND jd_snapshot_quality_score IS NOT NULL "
+    "AND jd_overall_score IS NULL) OR "
+    "(score_status = 'not_assessed' "
+    "AND (data_record_score IS NULL OR content_quality_score IS NULL "
+    "OR extraction_evidence_score IS NULL) "
+    "AND jd_overall_score IS NULL) OR "
+    "(score_status = 'expired' AND data_record_score IS NOT NULL "
+    "AND content_quality_score IS NOT NULL "
+    "AND extraction_evidence_score IS NOT NULL "
+    "AND temporal_score IS NOT NULL "
+    "AND content_independence_score IS NOT NULL "
+    "AND jd_snapshot_quality_score IS NOT NULL "
+    "AND jd_overall_score IS NULL))"
+)
+
+_CURRENT_JD_STATUS_SCORE_SHAPE = (
+    "((score_status = 'scored' AND data_record_score IS NOT NULL "
+    "AND content_quality_score IS NOT NULL "
+    "AND extraction_evidence_score IS NOT NULL "
+    "AND temporal_score IS NOT NULL "
+    "AND jd_snapshot_quality_score IS NOT NULL "
+    "AND jd_overall_score IS NOT NULL) OR "
+    "(score_status = 'partial' AND data_record_score IS NOT NULL "
+    "AND content_quality_score IS NOT NULL "
+    "AND extraction_evidence_score IS NOT NULL "
+    "AND temporal_score IS NULL "
+    "AND jd_snapshot_quality_score IS NOT NULL "
+    "AND jd_overall_score IS NULL) OR "
+    "(score_status = 'not_assessed' "
+    "AND (data_record_score IS NULL OR content_quality_score IS NULL "
+    "OR extraction_evidence_score IS NULL) "
+    "AND jd_overall_score IS NULL) OR "
+    "(score_status = 'expired' AND data_record_score IS NOT NULL "
+    "AND content_quality_score IS NOT NULL "
+    "AND extraction_evidence_score IS NOT NULL "
+    "AND temporal_score IS NOT NULL "
+    "AND jd_snapshot_quality_score IS NOT NULL "
+    "AND jd_overall_score IS NULL))"
+)
+
+_JD_STATUS_SCORES_CHECK = (
+    "score_scope != 'as_of_comprehensive' OR "
+    "(score_policy_version IS NOT NULL AND score_as_of IS NOT NULL AND "
+    "((score_policy_version = 'jd-overall-policy-v2' AND "
+    + _LEGACY_JD_STATUS_SCORE_SHAPE
+    + ") OR ((score_policy_version = 'jd-overall-policy-v3' OR "
+    "score_policy_version = 'jd-overall-policy-v4') AND "
+    + _CURRENT_JD_STATUS_SCORE_SHAPE
+    + ")))"
+)
+
+
 class JobQualityEvaluation(WorkspaceScoped, Base):
     __tablename__ = "job_quality_evaluations"
     __table_args__ = (
@@ -87,32 +151,7 @@ class JobQualityEvaluation(WorkspaceScoped, Base):
             name="ck_job_quality_evaluations_validity_window",
         ),
         CheckConstraint(
-            "score_scope != 'as_of_comprehensive' OR "
-            "(score_policy_version IS NOT NULL AND score_as_of IS NOT NULL AND "
-            "((score_status = 'scored' AND data_record_score IS NOT NULL "
-            "AND content_quality_score IS NOT NULL "
-            "AND extraction_evidence_score IS NOT NULL "
-            "AND temporal_score IS NOT NULL "
-            "AND content_independence_score IS NOT NULL "
-            "AND jd_snapshot_quality_score IS NOT NULL "
-            "AND jd_overall_score IS NOT NULL) OR "
-            "(score_status = 'partial' AND data_record_score IS NOT NULL "
-            "AND content_quality_score IS NOT NULL "
-            "AND extraction_evidence_score IS NOT NULL "
-            "AND (temporal_score IS NULL OR content_independence_score IS NULL) "
-            "AND jd_snapshot_quality_score IS NOT NULL "
-            "AND jd_overall_score IS NULL) OR "
-            "(score_status = 'not_assessed' "
-            "AND (data_record_score IS NULL OR content_quality_score IS NULL "
-            "OR extraction_evidence_score IS NULL) "
-            "AND jd_overall_score IS NULL) OR "
-            "(score_status = 'expired' AND data_record_score IS NOT NULL "
-            "AND content_quality_score IS NOT NULL "
-            "AND extraction_evidence_score IS NOT NULL "
-            "AND temporal_score IS NOT NULL "
-            "AND content_independence_score IS NOT NULL "
-            "AND jd_snapshot_quality_score IS NOT NULL "
-            "AND jd_overall_score IS NULL)))",
+            _JD_STATUS_SCORES_CHECK,
             name="ck_job_quality_evaluations_status_scores",
         ),
         CheckConstraint(

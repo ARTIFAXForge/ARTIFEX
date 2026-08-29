@@ -105,7 +105,41 @@ const jobDetail: JobDetail = {
     evidence_ids: ['ev_001'],
   }],
   preferred_skills: [],
-  quality_scores: null,
+  quality_scores: {
+    snapshot_evaluation_id: 'jdeval_job_001',
+    rubric_version: 'jd_comprehensive_rubric_v3.0',
+    schema_version: '2.0.0',
+    score_scope: 'as_of_comprehensive',
+    score_status: 'scored',
+    data_record_score: 83,
+    content_quality_score: 88.5,
+    extraction_evidence_score: 94,
+    temporal_score: 93.5,
+    content_independence_score: 100,
+    jd_snapshot_quality_score: 88.2,
+    jd_overall_score: 91,
+    score_as_of: '2026-07-09T02:00:00Z',
+    valid_until: '2026-07-10T02:00:00Z',
+    status_observation_id: 'jobobs_job_001',
+    observed_status: 'active',
+    status_observed_at: '2026-07-09T00:00:00Z',
+    status_confidence: 0.96,
+    market_freshness_score: 99.2,
+    temporal_basis: 'observed_status',
+    current_active_count_eligible: true,
+    missing_dimensions: [],
+    corpus_scope: 'workspace',
+    corpus_snapshot_id: 'jdcorpus_001',
+    corpus_record_count: 2,
+    candidate_recall_mode: 'lexical_and_embedding',
+    embedding_model: 'Qwen/Qwen3-Embedding-0.6B',
+    embedding_dimension: 1024,
+    score_policy_version: 'jd-overall-policy-v1',
+    temporal_policy_version: 'temporal-policy-v1',
+    provenance_detector_version: 'jd-provenance-detector-v1',
+    projection_version: 'jd-content-projection-v1',
+    embedding_model_version: 'Qwen/Qwen3-Embedding-0.6B',
+  },
   generated_quality: null,
   created_at: '2026-07-09T02:30:00Z',
   published_at: '2026-07-09T02:00:00Z',
@@ -1229,7 +1263,7 @@ describe('JobsPage detail actions', () => {
       await screen.findByRole('heading', { name: jobDetail.job_name }),
     ).toBeVisible()
 
-    const dialog = screen.getByRole('dialog', { name: jobDetail.job_name })
+    const dialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
     const header = dialog.querySelector('.rw-drawer__header')
     const actions = dialog.querySelector('.jobs-page__drawer-actions')
 
@@ -1402,5 +1436,38 @@ describe('JobsPage detail actions', () => {
     // 权重与置信度由服务端返回，界面必须原样呈现而不是丢弃。
     expect(within(requiredGroup).getByText(/权重 80% · 置信度 90%/)).toBeVisible()
     expect(within(preferredGroup).getByText(/权重 60% · 置信度 86%/)).toBeVisible()
+  })
+
+  it('renders the server JD quality score snapshot in the detail drawer', async () => {
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(within(dialog).getByRole('heading', { name: 'JD 质量评分' })).toBeVisible()
+    expect(within(dialog).getByText('91')).toBeVisible()
+    expect(within(dialog).getByText(/jd_comprehensive_rubric_v3\.0/)).toBeVisible()
+    expect(within(dialog).getByText(/jdeval_job_001/)).toBeVisible()
+    expect(within(dialog).getByRole('progressbar', { name: '内容质量' })).toHaveAttribute('aria-valuenow', '88.5')
+    expect(within(dialog).getByRole('progressbar', { name: '内容独立性' })).toHaveAttribute('aria-valuenow', '100')
+  })
+
+  it('explains when the current job version has no JD quality score', async () => {
+    mockedGetJob.mockResolvedValue({ ...jobDetail, quality_scores: null })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    expect(within(dialog).getByText(/当前岗位版本还没有可用的评分/)).toBeVisible()
   })
 })

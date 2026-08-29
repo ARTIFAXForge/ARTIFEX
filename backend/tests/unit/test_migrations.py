@@ -16,6 +16,9 @@ from artifex.models.job_quality import (
     JobQualityEvaluation,
 )
 from artifex.models.job_comprehensive_quality import (
+    JobContentLexicalIndexState,
+    JobContentLexicalProjection,
+    JobContentRelation,
     JobStatusObservation,
     JobStatusRefreshState,
 )
@@ -50,7 +53,11 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260827_0077"]
+    assert script.get_heads() == ["20260830_0083"]
+    assert script.get_revision("20260828_0082").down_revision == "20260828_0081"
+    assert script.get_revision("20260830_0083").down_revision == "20260828_0082"
+    assert script.get_revision("20260828_0079").down_revision == "20260828_0078"
+    assert script.get_revision("20260828_0078").down_revision == "20260827_0077"
     assert script.get_revision("20260827_0077").down_revision == "20260827_0076"
     assert script.get_revision("20260827_0076").down_revision == "20260826_0075"
     assert script.get_revision("20260826_0075").down_revision == "20260826_0074"
@@ -299,6 +306,171 @@ def test_job_search_migration_adds_indexed_fuzzy_and_relation_paths() -> None:
     assert "ix_job_version_skills_skill_workspace_lookup" in source
     assert "ix_graph_projection_states_workspace_freshness" in source
     assert "DROP EXTENSION" not in source
+
+
+def test_incremental_jd_content_index_is_bounded_and_model_aligned() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0078_add_incremental_jd_content_index.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    assert "job_content_lexical_projections" in upgrade
+    assert "job_content_lexical_index_states" in upgrade
+    assert "ix_job_content_lexical_projections_trgm_gist" in upgrade
+    assert "public.gist_trgm_ops(siglen=64)" in upgrade
+    assert "CREATE EXTENSION IF NOT EXISTS btree_gist" in upgrade
+    assert "ANALYZE job_content_lexical_projections" in upgrade
+    assert "LIMIT :batch_size" in source
+    assert "_BATCH_SIZE = 500" in source
+    assert "20260827_0077" in source
+
+    projection_indexes = {
+        index.name for index in JobContentLexicalProjection.__table__.indexes
+    }
+    assert "ix_job_content_lexical_projections_trgm_gist" in projection_indexes
+    assert "ix_job_content_lexical_projections_lookup" in projection_indexes
+    assert JobContentLexicalIndexState.__table__.c.record_count.server_default
+
+
+def test_jd_content_relations_are_automatic_only() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0079_make_jd_content_detection_automatic.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "拒绝自动删除" in upgrade
+    assert "decision_source = 'rule'" in upgrade
+    assert "review_status IN ('candidate', 'auto_supported')" in upgrade
+    assert 'op.drop_column(_RELATION_TABLE, "reviewer_id")' in upgrade
+    assert 'op.drop_column(_RELATION_TABLE, "reviewed_at")' in upgrade
+    assert 'op.drop_column(_RELATION_TABLE, "review_reason")' in upgrade
+    assert "human_supported" not in upgrade
+    assert "human_supported" in downgrade
+    assert "ck_job_quality_evaluations_status_scores" in upgrade
+    assert "jd-overall-policy-v2" in source
+    assert "jd-overall-policy-v3" in source
+    assert "拒绝降级" in downgrade
+
+    columns = JobContentRelation.__table__.c
+    assert "reviewer_id" not in columns
+    assert "reviewed_at" not in columns
+    assert "review_reason" not in columns
+    checks = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in JobContentRelation.__table__.constraints
+        if hasattr(constraint, "sqltext")
+    }
+    assert checks["ck_job_content_relations_decision_source"] == (
+        "decision_source = 'rule'"
+    )
+    assert checks["ck_job_content_relations_review_status"] == (
+        "review_status IN ('candidate', 'auto_supported')"
+    )
+    score_shape = next(
+        str(constraint.sqltext)
+        for constraint in JobQualityEvaluation.__table__.constraints
+        if constraint.name == "ck_job_quality_evaluations_status_scores"
+    )
+    assert "score_policy_version = 'jd-overall-policy-v2'" in score_shape
+    assert "score_policy_version = 'jd-overall-policy-v3'" in score_shape
+    current_shape = score_shape.split(
+        "score_policy_version = 'jd-overall-policy-v3'", maxsplit=1
+    )[1]
+    assert "content_independence_score" not in current_shape
+
+
+def test_same_source_jd_relations_are_removed_and_rejected() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0080_scope_jd_content_relations_cross_source.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "DELETE FROM job_content_relations" in upgrade
+    assert "left_posting.source_id = right_posting.source_id" in upgrade
+    assert "job_content_relations only supports cross-source pairs" in upgrade
+    assert "CREATE TRIGGER" in upgrade
+    assert "DROP TRIGGER IF EXISTS" in downgrade
+    assert "does not invent" in downgrade
+
+
+def test_cross_source_jd_score_policy_is_versioned() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0081_version_cross_source_jd_score_snapshots.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "jd-overall-policy-v2" in source
+    assert "jd-overall-policy-v3" in source
+    assert "jd-overall-policy-v4" in source
+    assert "include_v4=True" in upgrade
+    assert "score_policy_version = 'jd-overall-policy-v4'" in downgrade
+    assert "拒绝降级" in downgrade
+
+    score_shape = next(
+        str(constraint.sqltext)
+        for constraint in JobQualityEvaluation.__table__.constraints
+        if constraint.name == "ck_job_quality_evaluations_status_scores"
+    )
+    assert "score_policy_version = 'jd-overall-policy-v3'" in score_shape
+    assert "score_policy_version = 'jd-overall-policy-v4'" in score_shape
+    v4_shape = score_shape.split(
+        "score_policy_version = 'jd-overall-policy-v4'", maxsplit=1
+    )[1]
+    assert "content_independence_score" not in v4_shape
+
+
+def test_jd_quality_validity_window_accepts_expired_snapshots() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260828_0082_reconcile_jd_quality_validity_window.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert "score_status = 'expired' AND valid_until <= score_as_of" in source
+    assert "score_status <> 'expired' AND valid_until > score_as_of" in source
+    assert "_CURRENT_CHECK" in upgrade
+    assert "expired_count" in downgrade
+    assert "拒绝恢复旧有效期约束" in downgrade
+
+    validity_shape = next(
+        str(constraint.sqltext)
+        for constraint in JobQualityEvaluation.__table__.constraints
+        if constraint.name == "ck_job_quality_evaluations_validity_window"
+    )
+    assert "score_status = 'expired' AND valid_until <= score_as_of" in validity_shape
 
 
 def test_job_quality_migration_persists_scores_provenance_and_raw_output() -> None:

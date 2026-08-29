@@ -13,6 +13,7 @@ from artifex.evaluation import (
     JobQualityEvaluationContext,
     JobQualityEvaluationError,
     JobQualityEvaluator,
+    rebuild_job_quality_evaluation_from_assessment,
 )
 from artifex.extraction import JobExtractionOutcome, JobExtractionResult
 from tests.fakes import FakeStructuredLLMRuntime
@@ -238,6 +239,48 @@ def test_job_quality_evaluator_recomputes_weighted_scores_and_uses_agent_profile
         "rule",
         "llm",
     }
+
+
+def test_persisted_assessment_rebuild_revalidates_without_llm_call() -> None:
+    cleaning_result, extraction, context = _inputs()
+    title_segment_id = str(cleaning_result["segments"][0]["segment_id"])
+    runtime = FakeStructuredLLMRuntime(
+        responses=[
+            _content_assessment(finding_segment_id=title_segment_id),
+            _extraction_assessment(),
+        ]
+    )
+    evaluator = JobQualityEvaluator(runtime, _llm_profile())
+    original = asyncio.run(
+        evaluator.evaluate(
+            context,
+            extraction,
+            extraction_model_name="job-model",
+            extraction_prompt_version="1.3.2",
+            extractor_version="llm-job-extractor/1.4.0",
+        )
+    )
+
+    rebuilt = rebuild_job_quality_evaluation_from_assessment(
+        context,
+        extraction,
+        assessment_payload=original.llm_assessment.model_dump(mode="json"),
+        extraction_model_name="job-model",
+        extraction_prompt_version="1.3.2",
+        extractor_version="llm-job-extractor/1.4.0",
+        source_evaluation_id="jdeval_v3_source",
+    )
+
+    assert rebuilt.result == original.result
+    assert rebuilt.llm_assessment == original.llm_assessment
+    assert rebuilt.input_tokens == 0
+    assert rebuilt.output_tokens == 0
+    assert rebuilt.latency_ms == 0
+    assert rebuilt.raw_response == {
+        "kind": "persisted_job_quality_assessment_reuse",
+        "source_evaluation_id": "jdeval_v3_source",
+    }
+    assert len(runtime.calls) == 2
 
 
 def test_data_record_score_does_not_require_company_name() -> None:

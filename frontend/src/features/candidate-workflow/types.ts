@@ -372,6 +372,46 @@ export type RequirementAssessment = {
   skeptic_concerns: string[]
 }
 
+export type JobEvidenceExcerpt = {
+  evidence_id: string
+  text: string
+}
+
+export type JobSkillGroup = {
+  skill_group_id: string
+  necessity: RequirementAssessment['necessity']
+  minimum_required: number
+  member_requirement_ids: string[]
+  member_skill_ids: string[]
+  member_skill_names: string[]
+  statement: string
+  source_logic: string
+  job_evidence_ids: string[]
+}
+
+export type SkillGroupAssessment = {
+  skill_group_id: string
+  necessity: RequirementAssessment['necessity']
+  minimum_required: number
+  matched_skill_count: number
+  satisfied: boolean
+  supported_requirement_ids: string[]
+  direct_requirement_ids: string[]
+  supported_skill_ids: string[]
+  job_evidence_ids: string[]
+}
+
+export type SkillCoverageSummary = {
+  required_skill_count: number
+  required_skill_target_count: number
+  required_skill_matched_count: number
+  required_skill_effective_matched_count: number
+  preferred_skill_count: number
+  preferred_skill_target_count: number
+  preferred_skill_matched_count: number
+  preferred_skill_effective_matched_count: number
+}
+
 export type EvidenceMatchReport = {
   algorithm_version: string
   prompt_version: string | null
@@ -386,6 +426,10 @@ export type EvidenceMatchReport = {
     mission: string | null
     core_responsibilities: string[]
     application_scenarios: string[]
+    job_evidence_catalog?: JobEvidenceExcerpt[]
+    skill_groups?: JobSkillGroup[]
+    skill_group_prompt_version?: string | null
+    skill_group_model_name?: string | null
     requirements: Array<{
       requirement_id: string
       category: RequirementAssessment['category']
@@ -401,6 +445,8 @@ export type EvidenceMatchReport = {
   recommendation: InterviewRecommendation
   eligibility: 'pass' | 'fail' | 'unknown'
   assessments: RequirementAssessment[]
+  skill_group_assessments?: SkillGroupAssessment[]
+  skill_coverage?: SkillCoverageSummary | null
   strongest_episode_ids: string[]
   critical_gaps: string[]
   unknowns: string[]

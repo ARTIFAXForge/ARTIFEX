@@ -54,8 +54,12 @@ jobs:
       - name: Run Ruff
         run: uv run ruff check src tests tools
 
-      - name: Run tests
-        run: uv run pytest
+      - name: Run tests with coverage gate
+        run: |
+          uv run coverage erase
+          uv run coverage run -m pytest
+          uv run coverage report --format=total
+          uv run coverage xml -o coverage.xml
 
       - name: Run PostgreSQL integration tests
         env:
@@ -98,8 +102,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
-        run: npm test
+      - name: Run tests with coverage gate
+        run: npm run test:coverage
 
       - name: Run ESLint
         run: npm run lint

@@ -1,8 +1,8 @@
 # 既有岗位能力演化 v3：开发者生态优先的效果迭代与验收报告
 
-> 执行日期：2026-08-25  
+> 历史执行日期：2026-08-25
 > 分支：`feature/job-capability-evolution`  
-> 算法：`capability-evolution/3.1`  
+> 当时算法：`capability-evolution/3.1`
 > 主题与来源策略：`ecosystem-topics/1.1` / `ecosystem-sources/1.2`  
 > 数据库迁移：`20260825_0067`  
 > 结论边界：真实公开源扫描、隔离 PostgreSQL、共享开发 PostgreSQL、确定性回放、Fake LLM
@@ -10,9 +10,17 @@
 > 已通过新增的 LLM 直接优化接口从 v1 发布到 v3。既有 RoleCapabilityProfile 人工审批接口没有被
 > 调用，未部署生产环境，也没有把回放夹具冒充真实市场标注。
 
-## 1. 最终结论
+> **当前实现核对（2026-08-28，`origin/main@6ae554d`）**：主线算法已经升级为
+> `capability-evolution/3.2`，成熟热点可通过已审核岗位族关系迁移，不要求旧岗位文本先命中热点关键词；
+> 当前岗位更新主入口仍为 `optimizeAndPublishJob`，Prompt 已到 `job-optimization/1.3.0`，成功后直接发布
+> 不可变 `JobVersion`，响应固定 `human_review_required=false`。旧
+> `analyze/latest/profile/approve` 只保留为独立 RoleCapability 分析兼容链，不是用户发布岗位的必经流程。
+> 本报告的扫描 ID、岗位版本、Token、耗时和数据库计数仍是 2026-08-25 历史实测，不因代码升级而改写。
+> 当前总览见 `docs/evaluation/current-implementation-status.md`。
 
-旧链路既把 JD 当成趋势的主要触发器，也把 `30 / 5 / 2` 写成一票否决。v3.1 已从 JD 主链删除
+## 1. 2026-08-25 执行结论
+
+旧链路既把 JD 当成趋势的主要触发器，也把 `30 / 5 / 2` 写成一票否决。当时的 v3.1 已从 JD 主链删除
 JD 数量、企业数和来源数硬门禁，并将主链改为：
 
 ```text
@@ -42,14 +50,15 @@ JD 数量、企业数和来源数硬门禁，并将主链改为：
   海外站点；清华 Homebrew 镜像异常时，只在南京大学、阿里云和腾讯云国内镜像之间切换；
 - 历史隔离库 Top-30 快照只有 13 条匹配证据和 6 个主题，对 10 类岗位全部弃权；随后共享开发库
   9 源手动 Top-50 和 6 源实际定时 Top-50 均得到 22 条匹配证据和 7 个主题，结合真实 JD 原文后，
-  后端开发与大模型 Infra 两个岗位均获得真实 LLM `SUPPORT`，新增同一个待人工审批的稳定能力；
-- 当前国内五源真实定时扫描得到 211 条原始证据、21 条匹配证据和 7 个主题，AI Coding 主题获得
+  后端开发与大模型 Infra 两个岗位均获得真实 LLM `SUPPORT`，在当时的兼容分析链中形成同一个
+  `needs_review` 能力候选；它不是当前岗位库的发布待办；
+- 该次国内五源真实定时扫描得到 211 条原始证据、21 条匹配证据和 7 个主题，AI Coding 主题获得
   五个来源共同佐证，状态为 `established`、confidence 为 `0.897565`。
 
 ## 2. 旧实现的实际瓶颈
 
 v2 历史实现的入口位于 `backend/src/artifex/evolution/capability_engine.py`，当时默认配置包含每窗口
-有效样本 30、企业 5、来源 2。当前 v3.1 文件中这些配置项和对应 reason code 已删除。历史服务曾把
+有效样本 30、企业 5、来源 2。v3.1 当时已删除这些配置项和对应 reason code。历史服务曾把
 这套门禁当成整个分析的 readiness：
 
 1. 新技术尚未进入足够 JD 时，候选阶段就被截断；
@@ -148,8 +157,9 @@ corroboration，不增加独立事件数。
 - `TOOL` 关系必须达到 `established` 且得到较强 JD 确认，才能成为正式能力；
 - Backend 的 Rust、Frontend 的 Agent 交互等 `DOMAIN_DEPENDENCY/ADJACENT` 候选要求更高状态或
   JD 确认；
-- 发布仍经过原有人工审批，并复用 `RoleCapabilityProfileVersion.previous_profile_version_id` 创建
-  不可变新版本，不覆盖历史。
+- 在兼容 RoleCapability 分析链中，画像发布仍经过原有人工审批，并复用
+  `RoleCapabilityProfileVersion.previous_profile_version_id` 创建不可变新版本，不覆盖历史；
+  当前正式岗位更新则走 3.7 节直接发布 `JobVersion` 的独立主流程。
 
 ### 3.5 有界 LLM，而非自由预测
 
@@ -223,9 +233,10 @@ Homebrew 故障也不会自动连接 `formulae.brew.sh`。固定小时 bucket、
 
 ### 3.7 自然语言岗位优化与直接发布
 
-新增 `POST /api/v1/jobs/{job_id}/evolution/optimize`。调用方提交 1—4,000 字的自然语言
-`direction` 和 `Idempotency-Key`，配置的真实 LLM 返回新版本的完整岗位定义、职责、应用场景和
-技能集合。它不是原有 `approveJobEvolution` 的别名：旧审批只发布
+`POST /api/v1/jobs/{job_id}/evolution/optimize` 是当前岗位库的直接更新入口。调用方提交严格空对象和
+`Idempotency-Key`；服务端根据当前岗位定义、职责、技能、相关生态主题与真实岗位证据自动构造有界优化方向，
+配置的真实 LLM 返回新版本的完整岗位定义、职责、应用场景和技能集合。它不是原有
+`approveJobEvolution` 的别名：旧审批只发布
 `RoleCapabilityProfileVersion`，新接口复用 `ExtractionRevisionService` 的事实写入链，单事务完成：
 
 ```text
@@ -243,10 +254,13 @@ Homebrew 故障也不会自动连接 `formulae.brew.sh`。固定小时 bucket、
 ```
 
 Prompt 位于 `backend/src/artifex/llm/prompts/job_optimization.py`，当前版本
-`job-optimization/1.1.0`。输出是新版本的**完整技能集合**，不是增量建议；模型必须对每个当前技能
+`job-optimization/1.3.0`。输出是新版本的**完整技能集合**，不是增量建议；模型必须对每个当前技能
 原名选择 `retain` 或放入 `removed_skills`，静默遗漏会触发一次结构化 LLM 修复，仍不合格则接口
 返回 503。Provider 连接、超时或结构化输出失败时不生成 JobVersion，也没有规则模板、旧画像或
 “AI 辅助软件开发”自动降级。
+
+下节 Java v2/v3 的 Prompt `1.0.0` / `1.1.0`、输入输出 Token 和延迟是 2026-08-25 的历史实测，
+用于证明直接发布链当时已经真实写入；不能把这些历史调用数据改标成当前 `1.3.0` 的重新验证结果。
 
 真实环境发现 macOS 系统代理 `127.0.0.1:7897` 对阿里云模型主机发生 TLS 连接失败，而同一主机
 直连正常。运行时新增 `ARTIFEX_LLM_TRUST_ENV_PROXY`；当前 git 忽略的 `.env` 设置为 `false`，
@@ -402,7 +416,7 @@ Evidence，而不是每轮复制原文。
 
 ### 5.3 共享开发库与真实 LLM 验证
 
-共享开发 PostgreSQL 当前位于迁移 head `20260825_0067`。首先实际运行
+共享开发 PostgreSQL 在该次实验时位于迁移 head `20260825_0067`。首先实际运行
 `tools/run_ecosystem_trend_scan.py --max-items 50 --source-concurrency 4`，产生 9 源手动扫描
 `ecoscan_1c2f9c608f19492080613664`；随后真实运行中的 `uvicorn` 服务按 `.env` 配置自动完成 6 源
 定时扫描 `ecoscan_sched_f90716ad5d3d59fbeb2743d0`：
@@ -430,8 +444,8 @@ Settings、`.env` 和 `.env.example` 的单源深度统一为 50，并把抓取�
 
 | 岗位 | 真实 JD 确认证据 | LLM 判断 | LLM confidence | 规则 confidence | 状态 |
 | --- | --- | --- | ---: | ---: | --- |
-| 后端开发工程师 | “有大型后端项目AI-Coding提效经验的优先” | `SUPPORT` | 0.66 | 0.772207 | `needs_review`，未发布 |
-| 大模型 Infra 工程师 | “能主动用 coding agents 提升开发效率。” | `SUPPORT` | 0.78 | 0.772207 | `needs_review`，未发布 |
+| 后端开发工程师 | “有大型后端项目AI-Coding提效经验的优先” | `SUPPORT` | 0.66 | 0.772207 | 历史兼容分析候选 `needs_review`，未写岗位版本 |
+| 大模型 Infra 工程师 | “能主动用 coding agents 提升开发效率。” | `SUPPORT` | 0.78 | 0.772207 | 历史兼容分析候选 `needs_review`，未写岗位版本 |
 | 后端服务可观测性 | 无对应 JD；生态证据偏 AI 产品调试 | `AMBIGUOUS` | 0.55 | 0.665100 | 不可发布 |
 
 两条通过项都是 `derived_capability=cap_ai_assisted_development`，展示名称“AI 辅助软件开发”，
@@ -454,10 +468,10 @@ Settings、`.env` 和 `.env.example` 的单源深度统一为 50，并把抓取�
 `job_versions=141`、`job_version_skills=2,032`、`skills=1,309`、
 `role_capability_profile_versions=0`；版本增长只来自该岗位的两次可追溯发布。
 
-### 5.4 审核通过岗位的优化后画像
+### 5.4 兼容分析候选的推荐画像（未发布）
 
-以下“优化后”表示原始岗位 Skill 与真实 LLM `SUPPORT` 的待审派生能力合并后的推荐展示，不表示
-已经执行人工审批或写入正式 `job_version_skills`。
+以下“推荐画像”表示原始岗位 Skill 与真实 LLM `SUPPORT` 的兼容分析候选合并展示，不表示
+已经执行旧画像审批或写入正式 `job_version_skills`，更不构成当前岗位库中的人工发布待办。
 
 #### 后端开发工程师：16 项原始 Skill + 1 项待审派生能力
 
@@ -547,7 +561,7 @@ SSH 登录权限，因此未从生产部署主机本身逐一验证出站连通�
 
 这里的 19/19 是回放 acceptance contract，不能解释为真实市场 precision=100%。它证明代码能在
 给定多源证据下召回岗位相关能力，同时证明 6/3/1 不再被计数门禁拦截，并仍阻止指定负例。
-表中的 OLD 指当前 `job-evolution/1.3` / `capability-evolution/3.1` 的 count-free JD-only 输出，
+表中的 OLD 指该次实验时 `job-evolution/1.3` / `capability-evolution/3.1` 的 count-free JD-only 输出，
 不是已删除的历史 30/5/2 门禁实现；两侧差异来自证据体系，而不是故意让旧侧被数量门槛卡住。
 
 主要岗位输出：
@@ -670,7 +684,7 @@ uv run pytest -q tests/unit/test_ecosystem_evolution.py \
 OpenAPI 路径清单缺少两个新端点。二者均已修复并通过精确回归。最终还验证了补充 worker 与 API
 共用 Reviewer 的容器装配、全量变更 Python 的 Ruff，以及 `git diff --check`。
 
-本次收口也尝试重跑 `evaluate_real_jd_replay.py`；当前开发库中固定 10 条样本实际为 0/10，工具按设计
+本次收口也尝试重跑 `evaluate_real_jd_replay.py`；当时开发库中固定 10 条样本实际为 0/10，工具按设计
 失败而没有生成新结果。仓库内既有真实 JD 快照只更新到 `job-evolution/1.3` 的 count-free 判定口径，
 不把它声明为本次实时数据库复跑。
 
@@ -696,9 +710,9 @@ OpenAPI 路径清单缺少两个新端点。二者均已修复并通过精确回
 9. **独立质量评分仍在重试**：v2/v3 发布均已落库和完成图投影，但 Job Quality 使用的 OpenRouter
    上游 `stealth/ox-alpha` 返回 429；岗位优化主链不能把该外部评分声明为完成。
 
-## 12. 停止判断
+## 12. 当时的停止判断
 
-在当前代码与可获得数据范围内，本轮满足“明显更合理、更可靠、更高效”：
+在当时代码与可获得数据范围内，本轮满足“明显更合理、更可靠、更高效”：
 
 - 能在 JD 不足时形成生态候选；
 - 岗位误关联有明确场景层和负例；

@@ -3,6 +3,10 @@
 日期：2026-08-25
 范围：移除 `POST /api/v1/retrieval/query` 的 HTTP 暴露，保留 Phase 7 Unified Retrieval 内部服务能力。
 
+> 历史变更记录：本文只说明该 HTTP surface 移除的当次范围与验收，不是
+> 当前 Unified Retrieval 数据 readiness 报告。当前路由应以 OpenAPI/源码为准，运行快照见
+> `docs/rag/workspace_retrieval_readiness_bootstrap_report.md`。
+
 ## 目标与边界
 
 本次变更只移除 HTTP surface，不重构或删除 Unified Retrieval。最终调用方向为：

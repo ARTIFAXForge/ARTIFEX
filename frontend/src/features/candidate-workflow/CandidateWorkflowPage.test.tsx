@@ -385,6 +385,177 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
     expect(screen.queryByRole('complementary', { name: '详情检查器' })).not.toBeInTheDocument()
   })
 
+  it('shows alternative skill counts and the original JD evidence', async () => {
+    const requirementIds = [
+      'requirement_000000000000000000000001',
+      'requirement_000000000000000000000002',
+      'requirement_000000000000000000000003',
+    ]
+    const skillIds = ['skill_cpp', 'skill_java', 'skill_python']
+    const skillNames = ['C++', 'Java', 'Python']
+    const groupId = 'skill_group_0123456789abcdef01234567'
+    const evidenceId = 'evidence_languages'
+    const jdText = '掌握 C++、Java、Python 中任意一种编程语言。'
+    const match: MatchDetail = {
+      match_id: 'match_skill_group',
+      target_job_id: 'job_skill_group',
+      resume_id: null,
+      candidate_name: '候选人',
+      overall_score: 1,
+      match_level: 'excellent',
+      dimension_scores: {
+        required_skills: 1,
+        preferred_skills: 0,
+        project_experience: 0,
+        domain_experience: 0,
+      },
+      matched_skills: [{
+        skill_id: 'skill_python',
+        skill_name: 'Python',
+        candidate_evidence: '在推荐项目中实际使用 Python 完成交付',
+        job_evidence_ids: [evidenceId],
+        score: 0.96,
+        match_type: 'exact',
+      }],
+      missing_skills: [],
+      advantage_skills: [],
+      status: 'succeeded',
+      error_message: null,
+      created_at: '2026-08-28T00:00:00Z',
+      updated_at: '2026-08-28T00:00:00Z',
+      interview_recommendation: 'strong_interview_recommendation',
+      eligibility_status: 'pass',
+      evidence_report: {
+        algorithm_version: 'evidence-grounded/2.3.0',
+        prompt_version: '1.2.0',
+        evaluator: 'structured_llm',
+        model_name: 'evidence-review-model',
+        job_profile: {
+          builder_version: 'job-success-profile/1.1.0',
+          job_profile_run_id: 'jprofile_skill_group',
+          job_id: 'job_skill_group',
+          job_version_id: 'jobv_skill_group',
+          job_title: '多语言后端工程师',
+          mission: null,
+          core_responsibilities: [],
+          application_scenarios: [],
+          requirements: skillNames.map((skillName, index) => ({
+            requirement_id: requirementIds[index],
+            category: 'skill' as const,
+            necessity: 'required' as const,
+            priority: 1,
+            statement: '必需能力：' + skillName,
+            canonical_skill_id: skillIds[index],
+            canonical_skill_name: skillName,
+            job_evidence_ids: [evidenceId],
+            mechanisms: [],
+          })),
+          job_evidence_catalog: [{ evidence_id: evidenceId, text: jdText }],
+          skill_groups: [{
+            skill_group_id: groupId,
+            necessity: 'required',
+            minimum_required: 1,
+            member_requirement_ids: requirementIds,
+            member_skill_ids: skillIds,
+            member_skill_names: skillNames,
+            statement: 'C++、Java、Python 中至少满足 1 项',
+            source_logic: '原文要求三种编程语言中任意一种。',
+            job_evidence_ids: [evidenceId],
+          }],
+          skill_group_prompt_version: '1.0.0',
+          skill_group_model_name: 'evidence-review-model',
+        },
+        recommendation: 'strong_interview_recommendation',
+        eligibility: 'pass',
+        assessments: skillNames.map((skillName, index) => ({
+          requirement_id: requirementIds[index],
+          category: 'skill' as const,
+          necessity: 'required' as const,
+          statement: '必需能力：' + skillName,
+          verdict: index === 2 ? 'direct' as const : 'no_evidence' as const,
+          confidence: index === 2 ? 0.96 : 1,
+          evidence_segment_ids: index === 2 ? ['seg_0123456789abcdef'] : [],
+          episode_ids: index === 2 ? ['episode_0123456789abcdef01234567'] : [],
+          claim_ids: [],
+          proven_facts: index === 2 ? ['实际使用 Python 完成交付'] : [],
+          transfer_reason: null,
+          unknowns: index === 2 ? [] : ['当前材料未证明该备选技能'],
+          missing_aspects: index === 2 ? [] : ['备选技能经历'],
+          interview_questions: [],
+          advocate_findings: index === 2 ? ['存在 Python 交付动作'] : [],
+          skeptic_concerns: [],
+        })),
+        skill_group_assessments: [{
+          skill_group_id: groupId,
+          necessity: 'required',
+          minimum_required: 1,
+          matched_skill_count: 1,
+          satisfied: true,
+          supported_requirement_ids: [requirementIds[2]],
+          direct_requirement_ids: [requirementIds[2]],
+          supported_skill_ids: ['skill_python'],
+          job_evidence_ids: [evidenceId],
+        }],
+        skill_coverage: {
+          required_skill_count: 3,
+          required_skill_target_count: 1,
+          required_skill_matched_count: 1,
+          required_skill_effective_matched_count: 1,
+          preferred_skill_count: 0,
+          preferred_skill_target_count: 0,
+          preferred_skill_matched_count: 0,
+          preferred_skill_effective_matched_count: 0,
+        },
+        strongest_episode_ids: ['episode_0123456789abcdef01234567'],
+        critical_gaps: [],
+        unknowns: [],
+        interview_questions: [],
+        decision_reasons: ['必需技能组已经满足最低数量'],
+        warnings: [],
+      },
+    }
+
+    vi.mocked(getMatches).mockResolvedValue({
+      items: [],
+      page: 1,
+      page_size: 30,
+      total: 0,
+      has_next: false,
+    })
+    vi.mocked(getMatch).mockResolvedValue(match)
+    vi.mocked(getJob).mockResolvedValue({
+      job_id: 'job_skill_group',
+      job_name: '多语言后端工程师',
+      job_number: 'JOB-GROUP',
+      version: 1,
+    } as Awaited<ReturnType<typeof getJob>>)
+
+    render(
+      <CandidateWorkflowPage
+        surface="matching"
+        initialMatchId="match_skill_group"
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onStartMatch={() => undefined}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+
+    const matchedSummary = await screen.findByText('已满足技能')
+    expect(within(matchedSummary.closest('div') as HTMLElement).getByText('1 项')).toBeVisible()
+    const evidenceSummary = screen.getByText('可核验经历')
+    expect(within(evidenceSummary.closest('div') as HTMLElement).getByText('1')).toBeVisible()
+    expect(screen.getByText('必需技能最低需 1 项')).toBeVisible()
+    expect(screen.getByText('C++ / Java / Python')).toBeVisible()
+    expect(screen.getByText('已满足 1 项')).toBeVisible()
+    expect(screen.getByText('最低需 1 项')).toBeVisible()
+    fireEvent.click(screen.getByText('查看 JD 原文依据'))
+    expect(screen.getByText(jdText)).toBeVisible()
+    expect(screen.queryByText('优先核实的岗位能力')).not.toBeInTheDocument()
+  })
+
   it('explains operational failures without pretending they are a zero-percent match', async () => {
     const failed: MatchDetail = {
       match_id: 'match_failed',
