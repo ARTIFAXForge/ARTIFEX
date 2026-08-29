@@ -13,6 +13,7 @@ from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from artifex.core.retry import capped_exponential_backoff
 from artifex.models.data_source import DataSource, DataSourceStatus
 from artifex.models.import_task import (
     ImportItemStatus,
@@ -949,15 +950,11 @@ class SourceDiscoveryRepository:
                 source.next_discovery_at is None or source.next_discovery_at <= now
             )
             run_type = CrawlRunType.FULL if full_scan_due else CrawlRunType.INCREMENTAL
-            interval_seconds = (
-                int(full_scan_interval.total_seconds())
-                if full_scan_due
-                else source.crawl_interval_seconds
-            )
-            window = int(now.timestamp()) // max(interval_seconds, 300)
             profile_id = source.active_profile_id
+            scheduled_for = now if full_scan_due else source.next_discovery_at or now
             dedupe_key = (
-                f"scheduled:{run_type.value}:{source.source_id}:{profile_id}:{window}"
+                f"{_scheduled_run_dedupe_key(source.source_id, scheduled_for)}:"
+                f"{run_type.value}:{profile_id}"
             )
             run_values.append(
                 {
@@ -1761,20 +1758,26 @@ class SourceDiscoveryRepository:
         claim: CrawlRunClaim,
         *,
         now: datetime,
-        error: BaseException,
+        error_summary: str,
         source_status: DataSourceStatus = DataSourceStatus.DEGRADED,
+        retryable: bool,
+        retry_base: timedelta,
+        retry_max: timedelta,
+        error_code: str | None = None,
+        endpoint_reports: Sequence[dict[str, Any]] = (),
     ) -> bool:
         run = await self._lock_active_run_claim(claim, now=now, allow_expired=True)
         if run is None:
             return False
         run.status = CrawlRunStatus.FAILED.value
         run.finished_at = now
-        run.error_summary = f"{type(error).__name__}: {error}"[:4000]
-        endpoint_reports = getattr(error, "endpoint_reports", ())
+        run.error_summary = error_summary[:4000]
         if endpoint_reports:
             failure_stats = deepcopy(run.stats_json)
-            failure_stats["error_code"] = getattr(error, "code", type(error).__name__)
-            failure_stats["retryable"] = bool(getattr(error, "retryable", False))
+            failure_stats["error_code"] = (error_code or "SOURCE_DISCOVERY_FAILED")[
+                :100
+            ]
+            failure_stats["retryable"] = retryable
             failure_stats["endpoints"] = [
                 {
                     "endpoint_id": str(report.get("endpoint_id") or "")[:200],
@@ -1802,6 +1805,21 @@ class SourceDiscoveryRepository:
                 CrawlRunType.REPROFILE.value,
             }:
                 source.last_probe_at = now
+            if (
+                retryable
+                and source.crawl_enabled
+                and source.active_profile_id is not None
+            ):
+                retry_at = now + _capped_retry_delay(
+                    retry_base,
+                    retry_max,
+                    consecutive_failures=source.consecutive_failures,
+                )
+                if (
+                    source.next_discovery_at is None
+                    or retry_at < source.next_discovery_at
+                ):
+                    source.next_discovery_at = retry_at
         return True
 
     async def save_active_profile(
@@ -2060,7 +2078,8 @@ class SourceDiscoveryRepository:
         claim: CandidateClaim,
         *,
         now: datetime,
-        error: BaseException,
+        error_summary: str,
+        error_code: str,
         retryable: bool,
         retry_after: timedelta,
         max_attempts: int,
@@ -2075,7 +2094,7 @@ class SourceDiscoveryRepository:
             else CandidateStatus.PERMANENT_FAILED.value
         )
         candidate.next_retry_at = now + retry_after if can_retry else None
-        candidate.last_error = f"{type(error).__name__}: {error}"[:4000]
+        candidate.last_error = error_summary[:4000]
         candidate.updated_at = now
         _clear_candidate_lease(candidate)
         if not can_retry and candidate.import_task_id is not None:
@@ -2095,10 +2114,8 @@ class SourceDiscoveryRepository:
             )
             if item is not None and task is not None:
                 item.status = ImportItemStatus.REJECTED.value
-                item.error_code = str(getattr(error, "code", "CANDIDATE_PREP_FAILED"))[
-                    :100
-                ]
-                item.error_message = str(error)[:4000]
+                item.error_code = error_code[:100]
+                item.error_message = error_summary[:4000]
                 item.updated_at = now
                 task.accepted_count = max(0, task.accepted_count - 1)
                 task.rejected_count += 1
@@ -2660,6 +2677,25 @@ class SourceDiscoveryRepository:
                 observed_at=observed_at,
             )
         )
+
+
+def _scheduled_run_dedupe_key(source_id: str, scheduled_for: datetime) -> str:
+    return f"scheduled:{source_id}:{scheduled_for.isoformat(timespec='microseconds')}"
+
+
+def _capped_retry_delay(
+    base: timedelta,
+    maximum: timedelta,
+    *,
+    consecutive_failures: int,
+) -> timedelta:
+    if base <= timedelta(0) or maximum <= timedelta(0):
+        raise ValueError("source discovery retry delays must be positive")
+    return capped_exponential_backoff(
+        base_seconds=min(base.total_seconds(), maximum.total_seconds()),
+        maximum_seconds=maximum.total_seconds(),
+        retry_count=max(consecutive_failures - 1, 0),
+    )
 
 
 def _endpoint_record(item: DataSourceEndpoint) -> EndpointRecord:

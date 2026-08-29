@@ -1227,8 +1227,12 @@ Agent LLM 也可生成相同 Schema 的 Profile；若模型超时或输出不合
 
 Profile 不允许保存 Cookie、Token、签名查询参数、任意 JavaScript 或跨白名单地址；
 动态 API 中观察到的凭据会在离开 Crawl4AI 适配层前删除。站点要求登录、验证码或私有
-API 凭据时会明确失败，不会把当前浏览器会话固化为采集规则。之后可以通过以下 HTTP
-API 控制和查询：
+API 凭据时会明确失败，不会把当前浏览器会话固化为采集规则。Crawl4AI 与普通 HTTP
+抓取共用按域名的并发、最小请求间隔和 `429 Retry-After` 冷却。对已有激活 Profile
+的来源，超时、429、5xx 或 robots.txt 临时不可达会提前进入退避重试，不必等待完整
+抓取周期；默认从 30 秒指数增长并封顶 1 小时。持久化错误会删除 URL 查询参数、
+凭据、邮箱和手机号。
+之后可以通过以下 HTTP API 控制和查询：
 
 ```text
 POST /api/v1/data-sources/{source_id}/probe

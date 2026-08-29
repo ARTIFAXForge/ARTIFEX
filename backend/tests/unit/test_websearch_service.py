@@ -339,6 +339,42 @@ def test_crawl_page_fails_when_crawl4ai_adapter_is_not_configured() -> None:
     asyncio.run(run())
 
 
+def test_crawl_page_429_starts_shared_domain_cooldown() -> None:
+    class _RateLimitedBrowserCrawler(_FakeBrowserCrawler):
+        async def fetch(self, request, **kwargs):
+            self.calls.append(
+                (
+                    request,
+                    kwargs["allowed_domains"],
+                    kwargs["blocked_domains"],
+                )
+            )
+            raise WebFetchError(
+                "browser source returned HTTP 429",
+                code="HTTP_429",
+                retryable=True,
+                status_code=429,
+                retry_after="120",
+            )
+
+    crawler = _RateLimitedBrowserCrawler()
+    service = WebSearchService(browser_crawler=crawler)
+
+    async def run() -> None:
+        request = WebCrawlRequest(url="https://jobs.example.com/openings")
+        with pytest.raises(WebFetchError) as first:
+            await service.crawl_page(request, allowed_domains=("example.com",))
+        assert first.value.code == "HTTP_429"
+
+        with pytest.raises(WebFetchError) as second:
+            await service.crawl_page(request, allowed_domains=("example.com",))
+        assert second.value.code == "SOURCE_COOLDOWN"
+        assert len(crawler.calls) == 1
+        await service.close()
+
+    asyncio.run(run())
+
+
 def test_crawl4ai_readiness_and_json_document_normalization() -> None:
     request = WebCrawlRequest(
         url="https://example.com/jobs",

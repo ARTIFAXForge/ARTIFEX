@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from artifex.core.settings import LLMProfileSettings
+from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.ingestion.source_discovery.identity import (
     build_source_job_identity,
     normalize_candidate_url,
@@ -49,7 +49,12 @@ from artifex.ingestion.source_discovery.profiler import (
     _profile_matches_sample,
 )
 from artifex.ingestion.source_discovery.service import SourceDiscoveryService
-from artifex.ingestion.source_discovery.worker import SourceDiscoveryWorker
+from artifex.ingestion.source_discovery.worker import (
+    SourceDiscoveryWorker,
+    _is_retryable_source_error,
+    _safe_endpoint_reports,
+    _safe_error_summary,
+)
 from artifex.models.data_source import DataSourceStatus
 from artifex.models.outbox import OutboxEventType
 from artifex.models.import_task import (
@@ -73,8 +78,10 @@ from artifex.storage.postgres.source_discovery import (
     EndpointRecord,
     LocatorRecord,
     SourceDiscoveryRepository,
+    _capped_retry_delay,
     _fully_scanned_endpoint_ids,
     _locator_fingerprint,
+    _scheduled_run_dedupe_key,
 )
 from artifex.websearch import (
     InvalidWebUrlError,
@@ -145,6 +152,236 @@ class _FakeWebSearch:
             body=self.crawl_body,
             content_type=self.content_type,
         )
+
+
+def test_source_discovery_error_summary_is_bounded_and_redacted() -> None:
+    error = WebFetchError(
+        "GET https://jobs.example.com/openings?token=url-secret#trace "
+        "token=body-secret owner@example.com 13812345678",
+        code="HTTP_429",
+        retryable=True,
+        status_code=429,
+    )
+
+    summary = _safe_error_summary(error)
+
+    assert summary.startswith("HTTP_429: GET https://jobs.example.com/openings")
+    assert "url-secret" not in summary
+    assert "body-secret" not in summary
+    assert "owner@example.com" not in summary
+    assert "13812345678" not in summary
+    assert "token=<redacted>" in summary
+
+
+def test_source_discovery_retryability_follows_nested_web_fetch_error() -> None:
+    try:
+        try:
+            raise WebFetchError(
+                "source timed out",
+                code="FETCH_TIMEOUT",
+                retryable=True,
+            )
+        except WebFetchError as error:
+            raise CrawlParseError("robots.txt 暂时无法访问") from error
+    except CrawlParseError as error:
+        assert _is_retryable_source_error(error) is True
+
+    assert _is_retryable_source_error(RuntimeError("bug")) is False
+
+
+def test_source_discovery_schedule_keys_and_retry_delays_allow_early_retry() -> None:
+    scheduled_for = datetime(2026, 8, 24, 1, 2, 3, tzinfo=UTC)
+
+    assert _scheduled_run_dedupe_key("source_1", scheduled_for) != (
+        _scheduled_run_dedupe_key(
+            "source_1",
+            scheduled_for.replace(second=33),
+        )
+    )
+    assert _capped_retry_delay(
+        timedelta(seconds=30),
+        timedelta(hours=1),
+        consecutive_failures=1,
+    ) == timedelta(seconds=30)
+    assert _capped_retry_delay(
+        timedelta(seconds=30),
+        timedelta(hours=1),
+        consecutive_failures=2,
+    ) == timedelta(seconds=60)
+    assert _capped_retry_delay(
+        timedelta(seconds=30),
+        timedelta(hours=1),
+        consecutive_failures=20,
+    ) == timedelta(hours=1)
+
+
+def test_source_profiler_preserves_retryable_crawl_failure() -> None:
+    class _Executor:
+        async def ensure_robots_allowed(self, _url, **_kwargs) -> None:
+            return None
+
+    class _UnavailableWebSearch(_FakeWebSearch):
+        async def crawl_page(self, _request, **_kwargs):
+            raise WebFetchError(
+                "source is in cooldown",
+                code="SOURCE_COOLDOWN",
+                retryable=True,
+                status_code=429,
+            )
+
+    profiler = object.__new__(SourceProfiler)
+    profiler._executor = _Executor()
+    profiler._web_search = _UnavailableWebSearch()
+    endpoint = EndpointRecord(
+        endpoint_id="endpoint_retryable",
+        source_id="src_1",
+        name="Jobs",
+        url="https://jobs.example.com/openings",
+        endpoint_type="listing",
+        fetch_mode="browser",
+        scope_json={},
+        priority=100,
+        enabled=True,
+        endpoint_status="pending",
+    )
+
+    async def run() -> None:
+        with pytest.raises(SourceProfileError) as caught:
+            await profiler._profile_endpoint(
+                endpoint,
+                allowed_domains=("example.com",),
+            )
+        assert caught.value.code == "SOURCE_TEMPORARILY_UNAVAILABLE"
+        assert caught.value.retryable is True
+
+    asyncio.run(run())
+
+
+def test_source_profiler_preserves_retryability_across_endpoint_aggregation() -> None:
+    profiler = object.__new__(SourceProfiler)
+    profiler._profile_endpoint = AsyncMock(  # type: ignore[method-assign]
+        side_effect=SourceProfileError(
+            "SOURCE_COOLDOWN",
+            "source is in cooldown",
+            retryable=True,
+        )
+    )
+    context = SimpleNamespace(
+        endpoints=(
+            EndpointRecord(
+                endpoint_id="endpoint_retryable",
+                source_id="src_1",
+                name="Jobs",
+                url="https://jobs.example.com/openings",
+                endpoint_type="listing",
+                fetch_mode="browser",
+                scope_json={},
+                priority=100,
+                enabled=True,
+                endpoint_status="pending",
+            ),
+        ),
+        allowed_domains=("example.com",),
+    )
+
+    async def run() -> None:
+        with pytest.raises(SourceProfileError) as caught:
+            await profiler.generate(context)
+        assert caught.value.code == "SOURCE_PROFILE_REPLAY_FAILED"
+        assert caught.value.retryable is True
+        assert caught.value.source_status == "degraded"
+
+    asyncio.run(run())
+
+
+def test_source_discovery_worker_propagates_retryable_run_failure() -> None:
+    worker = SourceDiscoveryWorker(
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        Settings(_env_file=None),
+        worker_id="source-worker-test",
+    )
+    claim = CrawlRunClaim(
+        run_id="run_retryable",
+        workspace_id="ws_1",
+        source_id="source_1",
+        run_type=CrawlRunType.INCREMENTAL.value,
+        worker_id="source-worker-test",
+        attempt_count=1,
+        reclaimed=False,
+    )
+    worker._maintain_run_lease = AsyncMock()  # type: ignore[method-assign]
+    worker._load_run_context = AsyncMock(  # type: ignore[method-assign]
+        return_value=SimpleNamespace(active_profile_id="profile_1")
+    )
+    worker._discover_source = AsyncMock(  # type: ignore[method-assign]
+        side_effect=WebFetchError(
+            "source timed out",
+            code="FETCH_TIMEOUT",
+            retryable=True,
+        )
+    )
+    fail_run = AsyncMock()
+    worker._fail_run = fail_run  # type: ignore[method-assign]
+
+    asyncio.run(worker._process_run_with_lease(claim))
+
+    fail_run.assert_awaited_once()
+    assert fail_run.await_args.kwargs["retryable"] is True
+
+
+def test_source_discovery_worker_cancellation_releases_run_claim() -> None:
+    worker = SourceDiscoveryWorker(
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+        Settings(_env_file=None),
+        worker_id="source-worker-test",
+    )
+    claim = CrawlRunClaim(
+        run_id="run_cancelled",
+        workspace_id="ws_1",
+        source_id="source_1",
+        run_type=CrawlRunType.INCREMENTAL.value,
+        worker_id="source-worker-test",
+        attempt_count=1,
+        reclaimed=False,
+    )
+    discovery_started = asyncio.Event()
+
+    async def maintain_lease(_claim, _lease_lost) -> None:
+        await asyncio.Future()
+
+    async def discover(_claim, _context) -> None:
+        discovery_started.set()
+        await asyncio.Future()
+
+    worker._maintain_run_lease = maintain_lease  # type: ignore[method-assign]
+    worker._load_run_context = AsyncMock(  # type: ignore[method-assign]
+        return_value=SimpleNamespace(active_profile_id="profile_1")
+    )
+    worker._discover_source = discover  # type: ignore[method-assign]
+    release_run = AsyncMock()
+    worker._release_run = release_run  # type: ignore[method-assign]
+    fail_run = AsyncMock()
+    worker._fail_run = fail_run  # type: ignore[method-assign]
+
+    async def exercise() -> None:
+        task = asyncio.create_task(worker._process_run_with_lease(claim))
+        await discovery_started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(exercise())
+
+    release_run.assert_awaited_once_with(claim)
+    fail_run.assert_not_awaited()
 
 
 def test_crawl_executor_replays_html_profile_through_crawl4ai_facade() -> None:
@@ -1588,6 +1825,7 @@ def test_failed_probe_persists_bounded_endpoint_diagnostics() -> None:
         consecutive_failures=0,
         health_score=1,
         last_probe_at=None,
+        crawl_enabled=False,
     )
     repository = SourceDiscoveryRepository(MagicMock())
     repository._lock_active_run_claim = AsyncMock(  # type: ignore[method-assign]
@@ -1619,7 +1857,12 @@ def test_failed_probe_persists_bounded_endpoint_diagnostics() -> None:
                 run_type=CrawlRunType.PROBE.value,
             ),
             now=now,
-            error=error,
+            error_summary=_safe_error_summary(error),
+            retryable=True,
+            retry_base=timedelta(seconds=30),
+            retry_max=timedelta(hours=1),
+            error_code=error.code,
+            endpoint_reports=_safe_endpoint_reports(error),
         )
     )
 

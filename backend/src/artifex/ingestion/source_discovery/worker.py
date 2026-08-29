@@ -5,8 +5,10 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 import json
 import os
+import re
 import socket
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from bs4 import BeautifulSoup
@@ -14,6 +16,7 @@ from loguru import logger
 
 from artifex.cleaning import JobPostingCleaner
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
+from artifex.core.retry import capped_exponential_backoff
 from artifex.core.settings import Settings
 from artifex.ingestion.import_service import (
     DiscoveryImportPreparationError,
@@ -63,6 +66,22 @@ from artifex.websearch import (
 )
 
 
+_ERROR_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+_ERROR_SECRET_RE = re.compile(
+    r"\b(cookie|authorization|access[_-]?token|refresh[_-]?token|token|secret|"
+    r"password|api[_-]?key|signature|credential|jwt|session)\b\s*[:=]\s*"
+    r"(?:bearer\s+)?[^\s,;]+",
+    re.IGNORECASE,
+)
+_ERROR_EMAIL_RE = re.compile(
+    r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
+    re.IGNORECASE,
+)
+_ERROR_PHONE_RE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
+_ERROR_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]+")
+_ERROR_WHITESPACE_RE = re.compile(r"\s+")
+
+
 class CandidateProcessingError(RuntimeError):
     def __init__(self, code: str, message: str, *, retryable: bool) -> None:
         super().__init__(message)
@@ -100,6 +119,7 @@ class SourceDiscoveryWorker:
         self._retry_base = timedelta(
             seconds=settings.source_discovery_retry_base_seconds
         )
+        self._retry_max = timedelta(hours=1)
         self._import_check_after = timedelta(
             seconds=settings.source_discovery_import_check_seconds
         )
@@ -268,10 +288,15 @@ class SourceDiscoveryWorker:
                 claim,
                 error,
                 source_status=source_status,
+                retryable=error.retryable,
             )
         except Exception as error:
             await _cancel_tasks(processing, heartbeat, lost_waiter)
-            await self._fail_run(claim, error)
+            await self._fail_run(
+                claim,
+                error,
+                retryable=_is_retryable_source_error(error),
+            )
         else:
             await _cancel_tasks(heartbeat, lost_waiter)
 
@@ -867,15 +892,22 @@ class SourceDiscoveryWorker:
         error: BaseException,
         *,
         source_status: DataSourceStatus = DataSourceStatus.DEGRADED,
+        retryable: bool,
     ) -> None:
+        error_code = _error_code(error)
         async with self._session_factory() as session:
             set_workspace_scope(session, claim.workspace_id)
             try:
                 failed = await SourceDiscoveryRepository(session).fail_run(
                     claim,
                     now=datetime.now(UTC),
-                    error=error,
+                    error_summary=_safe_error_summary(error),
                     source_status=source_status,
+                    retryable=retryable,
+                    retry_base=self._retry_base,
+                    retry_max=self._retry_max,
+                    error_code=error_code,
+                    endpoint_reports=_safe_endpoint_reports(error),
                 )
                 if failed:
                     OutboxRepository(session).enqueue(
@@ -885,7 +917,9 @@ class SourceDiscoveryWorker:
                         payload={
                             "source_id": claim.source_id,
                             "crawl_run_id": claim.run_id,
+                            "error_code": error_code,
                             "error_type": type(error).__name__,
+                            "retryable": retryable,
                         },
                     )
                     await session.commit()
@@ -902,10 +936,13 @@ class SourceDiscoveryWorker:
         *,
         retryable: bool,
     ) -> None:
-        multiplier = 2 ** max(claim.attempt_count - 1, 0)
-        retry_after = min(
-            self._retry_base * multiplier,
-            timedelta(hours=1),
+        retry_after = capped_exponential_backoff(
+            base_seconds=min(
+                self._retry_base.total_seconds(),
+                self._retry_max.total_seconds(),
+            ),
+            maximum_seconds=self._retry_max.total_seconds(),
+            retry_count=max(claim.attempt_count - 1, 0),
         )
         async with self._session_factory() as session:
             set_workspace_scope(session, claim.workspace_id)
@@ -913,7 +950,8 @@ class SourceDiscoveryWorker:
                 await SourceDiscoveryRepository(session).fail_candidate(
                     claim,
                     now=datetime.now(UTC),
-                    error=error,
+                    error_summary=_safe_error_summary(error),
+                    error_code=_error_code(error),
                     retryable=retryable,
                     retry_after=retry_after,
                     max_attempts=self._max_candidate_attempts,
@@ -1038,6 +1076,62 @@ async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
                 task.exception()
             continue
         await cancel_and_wait(task)
+
+
+def _error_code(error: BaseException) -> str:
+    raw = getattr(error, "code", None)
+    value = raw if isinstance(raw, str) and raw.strip() else type(error).__name__
+    normalized = re.sub(r"[^A-Z0-9_]+", "_", value.upper()).strip("_")
+    return normalized[:100] or "SOURCE_DISCOVERY_FAILED"
+
+
+def _safe_error_summary(error: BaseException) -> str:
+    message = _redact_error_message(str(error))
+    return f"{_error_code(error)}: {message or type(error).__name__}"[:4000]
+
+
+def _redact_error_message(message: str) -> str:
+    message = _ERROR_URL_RE.sub(_redact_error_url, message)
+    message = _ERROR_SECRET_RE.sub(r"\1=<redacted>", message)
+    message = _ERROR_EMAIL_RE.sub("<redacted-email>", message)
+    message = _ERROR_PHONE_RE.sub("<redacted-phone>", message)
+    message = _ERROR_CONTROL_RE.sub(" ", message)
+    return _ERROR_WHITESPACE_RE.sub(" ", message).strip()
+
+
+def _safe_endpoint_reports(error: BaseException) -> tuple[dict[str, Any], ...]:
+    reports = getattr(error, "endpoint_reports", ())
+    if not isinstance(reports, (list, tuple)):
+        return ()
+    return tuple(
+        {
+            "endpoint_id": str(report.get("endpoint_id") or "")[:200],
+            "status": str(report.get("status") or "failed")[:30],
+            "error_code": str(report.get("error_code") or "")[:100],
+            "message": _redact_error_message(str(report.get("message") or ""))[:500],
+            "retryable": bool(report.get("retryable", False)),
+        }
+        for report in reports[:50]
+        if isinstance(report, dict)
+    )
+
+
+def _redact_error_url(match: re.Match[str]) -> str:
+    parsed = urlsplit(match.group(0))
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", "", ""))
+
+
+def _is_retryable_source_error(error: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, SourceProfileError):
+            return current.retryable
+        if isinstance(current, WebFetchError):
+            return current.retryable
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _checkpoint_type(profile: EndpointProfile) -> str:
