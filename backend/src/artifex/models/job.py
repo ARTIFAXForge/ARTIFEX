@@ -28,6 +28,11 @@ from artifex.models.occupation_field import OccupationField
 class Job(WorkspaceScoped, Base):
     __tablename__ = "jobs"
     __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "job_id",
+            name="uq_jobs_workspace_job_id",
+        ),
         UniqueConstraint("job_number", name="uq_jobs_job_number"),
         CheckConstraint(
             "level IN ('intern', 'junior', 'intermediate', 'senior', 'expert')",

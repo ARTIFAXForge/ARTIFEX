@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -18,6 +19,10 @@ from artifex.models.data_source import DataSource
 from artifex.models.base import DEFAULT_WORKSPACE_ID
 from artifex.models.enums import ReviewStatus
 from artifex.models.extraction import Evidence
+from artifex.models.graph_projection import (
+    GraphProjectionState,
+    GraphProjectionStatus,
+)
 from artifex.models.import_task import RawJobPosting
 from artifex.models.job import (
     Job,
@@ -361,7 +366,120 @@ def _batches(values: Sequence[str], size: int) -> tuple[Sequence[str], ...]:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class GraphProjectionFreshnessSummary:
+    synced_count: int
+    pending_count: int
+    failed_count: int
+    max_revision_lag: int
+    oldest_pending_since: datetime | None
+    last_synced_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class GraphProjectionFailureRow:
+    resource_id: str
+    desired_revision_no: int
+    synced_revision_no: int
+    retry_count: int
+    next_retry_at: datetime | None
+    updated_at: datetime
+    last_error: str | None
+
+
+class GraphProjectionFreshnessRepository:
+    """Aggregate projection lag for one workspace's rebuildable graph resources."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def summarize(self) -> GraphProjectionFreshnessSummary:
+        """
+        统计投影新鲜度。
+
+        ``workspace_id`` 由 do_orm_execute 事件注入，配合显式的 ``resource_type``
+        过滤命中 ``ix_graph_projection_states_workspace_freshness``。
+        """
+        lag = (
+            GraphProjectionState.desired_revision_no
+            - GraphProjectionState.synced_revision_no
+        )
+        row = (
+            await self._session.execute(
+                select(
+                    func.count()
+                    .filter(
+                        GraphProjectionState.status
+                        == GraphProjectionStatus.SYNCED.value
+                    )
+                    .label("synced_count"),
+                    func.count()
+                    .filter(
+                        GraphProjectionState.status
+                        == GraphProjectionStatus.PENDING.value
+                    )
+                    .label("pending_count"),
+                    func.count()
+                    .filter(
+                        GraphProjectionState.status
+                        == GraphProjectionStatus.FAILED.value
+                    )
+                    .label("failed_count"),
+                    func.max(lag).label("max_revision_lag"),
+                    func.min(GraphProjectionState.updated_at)
+                    .filter(
+                        GraphProjectionState.status
+                        == GraphProjectionStatus.PENDING.value
+                    )
+                    .label("oldest_pending_since"),
+                    func.max(GraphProjectionState.last_synced_at).label(
+                        "last_synced_at"
+                    ),
+                ).where(GraphProjectionState.resource_type == "job")
+            )
+        ).one()
+        return GraphProjectionFreshnessSummary(
+            synced_count=int(row.synced_count or 0),
+            pending_count=int(row.pending_count or 0),
+            failed_count=int(row.failed_count or 0),
+            max_revision_lag=max(int(row.max_revision_lag or 0), 0),
+            oldest_pending_since=row.oldest_pending_since,
+            last_synced_at=row.last_synced_at,
+        )
+
+    async def list_failures(self, limit: int) -> tuple[GraphProjectionFailureRow, ...]:
+        if limit <= 0:
+            return ()
+        rows = await self._session.scalars(
+            select(GraphProjectionState)
+            .where(
+                GraphProjectionState.resource_type == "job",
+                GraphProjectionState.status == GraphProjectionStatus.FAILED.value,
+            )
+            .order_by(
+                GraphProjectionState.updated_at.desc(),
+                GraphProjectionState.state_id.desc(),
+            )
+            .limit(limit)
+        )
+        return tuple(
+            GraphProjectionFailureRow(
+                resource_id=state.resource_id,
+                desired_revision_no=int(state.desired_revision_no),
+                synced_revision_no=int(state.synced_revision_no),
+                retry_count=int(state.retry_count),
+                next_retry_at=state.next_retry_at,
+                updated_at=state.updated_at,
+                last_error=state.last_error,
+            )
+            for state in rows.all()
+        )
+
+
 __all__ = [
+    "GraphProjectionFailureRow",
+    "GraphProjectionFreshnessRepository",
+    "GraphProjectionFreshnessSummary",
     "GraphProjectionNotFoundError",
     "GraphProjectionNotPublishedError",
     "GraphProjectionRepository",

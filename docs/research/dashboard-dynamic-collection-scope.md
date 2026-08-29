@@ -1,20 +1,25 @@
 # Dashboard 正式开发：接口与文件白名单
 
-> 状态：2026-08-25 Dashboard 前端开发的历史读写白名单，不再是全仓当前唯一事实源。
-> 基线：从 `origin/main` 提交 `2c87037` 集成的 Dashboard API 实现。
-> 核对日期：2026-08-25（Asia/Shanghai）。
-> 目标页面：现有 /app 对应的 WorkspaceOverviewPage，在“岗位动态监测”区域补充真实只读 Dashboard。
-> 写入边界：本清单只授权前端与本文档变更；backend、database 和正式 API 契约保持只读。
->
-> 2026-08-28 当前口径：Dashboard 已进入主线，后端指标见
-> `docs/api/dashboard-backend-support.md`，整体业务状态见 `docs/evaluation/current-implementation-status.md`。
-> 下文禁止扫描、允许修改哪些文件等只是当次开发任务边界，不得继续限制后续任务。
+> 状态：当前唯一有效清单；已纳入 2026-08-25 新增的评测、增长、清洗验证和图谱接口。
+> 2026-08-29 按「岗位动态独立成页」四期方案扩展写入边界，详见第 6 至第 9 节。
+> 基线：从 `origin/main` 提交 `2c87037` 集成的 Dashboard API 实现；本轮扩展基线为 `main` @ `f2bb596`。
+> 核对日期：2026-08-25 首次；2026-08-29 扩展核对（Asia/Shanghai）。
+> 目标页面：`/app` 路由当前挂载的是 `DashboardPanoramaPage`（`frontend/src/routes/WorkbenchRoute.tsx`），
+> 不再是 `WorkspaceOverviewPage`——后者已下线，仅 `api.ts` 仍被引用。本轮新增 `/app/insights/job-dynamics`
+> 对应 `JobDynamicsPage`，并把运维口径下沉到 `discovery-records`。
+> 写入边界：前端（含全局导航与 /app 路由）、`backend` 的 dashboard 子系统、`contracts/api` 与本文档均在写入范围；
+> 其余 backend 模块保持只读。
+> 权威计划：`docs/research/job-dynamics-delivery-plan.md`（四期方案）。本文件与该计划冲突时以该计划为准，
+> 并须同步回写本文件。
 
 ## 1. 后续任务的读取协议
 
-后续 Dashboard 开发必须先读本文件，然后只读取第 7 节列出的文件。
+后续 Dashboard 开发必须先读本文件；执行「岗位动态独立成页」四期方案时，还必须先完整读
+`docs/research/job-dynamics-delivery-plan.md`，再读取第 7 节列出的文件。
 
-1. 禁止先做全仓扫描，包括无路径限制的 rg、rg --files、git grep、Get-ChildItem -Recurse。
+1. 禁止先做无目的的全仓扫描，包括无路径限制的 rg、rg --files、git grep、Get-ChildItem -Recurse。
+   例外：为新增 `WorkspaceSection` 做穷尽性改点排查、以及确认某文件是否已无引用（删除前的死引用检查），
+   允许对 `frontend/src` 与 `backend/src` 做限定路径的符号级检索。
 2. 默认只读“核心白名单”；只有满足明确触发条件时，才读“条件白名单”中的对应文件。
 3. 若白名单不足，先把“新增文件、原因、影响”补到本文件，再读取该单个文件；不得顺手扩展到整个目录。
 4. frontend/.env.local 只由 Vite 在运行时加载，不读取、不打印、不复制。接口地址继续由现有 api/client.ts 使用 VITE_API_BASE_URL；响应契约以 OpenAPI 和示例为准，不以 env 为准。
@@ -143,12 +148,27 @@ GET /api/v1/panorama/skills 保留为技能详情或后续下钻接口。当前�
 ## 6. 前端实现边界
 
 - 所有请求继续经过 frontend/src/api/client.ts；不要新建第二套 fetch、Cookie、Workspace Header 或错误 envelope 处理。
-- 建议新增 dashboardApi.ts，集中定义三个聚合接口和运行列表的 TypeScript 契约；现有 api.ts 继续只承载 Panorama。
-- 建议新增 DashboardDynamicsSection.tsx，将动态区域从已较长的 WorkspaceOverviewPage.tsx 中拆出。
-- 图表首选现有 CSS 与原生 SVG，不新增图表依赖，因此默认不读取或修改 package.json、锁文件。
-- 三个主接口必须有独立 loading、error、empty 状态；quality 或 attention 无权限时，不应让 Panorama 和 dynamics 一起失败。
-- 首版只读。不得从 Dashboard 触发采集、探测、重跑、导入审核或任何远程数据写入。
-- 不改变全局 Shell、左侧导航和 /app 路由；只替换当前“岗位动态监测”空栏的内容。
+- 图表首选现有 CSS 与原生 SVG，不新增图表依赖，因此不修改 package.json、锁文件。
+- 每个聚合接口必须有独立 loading、error、empty 状态；任一接口无权限或报错时，不得让其它面板一起失败。
+- Dashboard 与岗位动态页只读。不得触发采集、探测、重跑、导入审核或任何远程写入。
+- **允许改动全局导航、`/app` 路由与 `WorkspaceRoute`**：本轮任务明确要求「岗位动态」独立成页。
+  这条取代了旧版“不改变全局 Shell、左侧导航和 /app 路由”的限制。
+- 新增 `WorkspaceSection` 必须在同一个 PR 内改完全部改点，不得分两步：
+  `navigationConfig.ts` 的联合类型 / labels / groups / 导航条目 status 与 badge、
+  `workspaceLocation.ts` 的 `legacyWorkspaceSections` / `getWorkspaceRoute` 分支 / `getWorkspaceHref` / `getWorkspaceRouteHref`、
+  `recentNavigation.ts` 的 `workspaceSections` Set、`WorkbenchRoute.tsx` 的 lazy import 与 switch 分支。
+  原因：`RecentNavigationPanel.tsx` 读 `navigationItemBySection[entry.section]` 时不判空，
+  而该面板渲染在 `AppErrorBoundary` 之外，半成品状态会让整个 Shell 在“最近访问”里崩溃。
+- `renderWorkspaceContent()` 的 switch 必须补穷尽检查（`assertNever`）：
+  `frontend/tsconfig.app.json` 未开启 `strict` 与 `noImplicitReturns`，漏一个 case 的表现是
+  “路由能进、导航高亮正确、主内容区空白、构建通过、测试全绿”。
+- 页面级筛选状态一律进 `WorkspaceRoute`，**不使用 `useSearchParams`**：
+  `WorkbenchRoute.tsx` 每次路由变化都会 `replaceState` 重写地址栏，
+  未被 `getWorkspaceRouteHref` 复现的查询参数会被静默抹掉。
+- 新增路由参数必须按白名单校验，未知值走 `notFound()`，与 `getDevelopmentPlanView` 的既有做法一致。
+- 概览页 → 深度页的筛选状态单向传递；深度页不回写概览（概览的 `category` 在动态页没有对应物，双向同步会引入一致性问题）。
+- 跨页跳转统一走 `onNavigate`，其签名从 `(section: WorkspaceSection)` 扩为 `(route: WorkspaceRoute)`，
+  以便携带 `resource_id`、`sourceId`、时间窗等下钻参数。
 
 ## 7. 唯一文件白名单
 
@@ -205,11 +225,20 @@ GET /api/v1/panorama/skills 保留为技能详情或后续下钻接口。当前�
 - contracts/api/examples/dashboard-graph.json
 - docs/api/dashboard-backend-support.md
 
+本轮（岗位动态独立成页）额外纳入核心白名单，可读可改：
+
+- docs/research/job-dynamics-delivery-plan.md（权威计划）
+- frontend/src/features/dashboard-panorama/ 全部文件
+- frontend/src/features/discovery-records/ 全部文件
+- frontend/src/components/navigation/ 全部文件
+- frontend/src/routes/WorkbenchRoute.tsx
+- frontend/src/components/shell/AppErrorBoundary.tsx（只读，用于确认边界范围）
+- frontend/tsconfig.app.json（只读，用于确认 strict 未开启）
+
 计划新增后即进入核心白名单：
 
-- frontend/src/features/workspace-overview/dashboardApi.ts
-- frontend/src/features/workspace-overview/DashboardDynamicsSection.tsx
-- frontend/src/features/workspace-overview/DashboardDynamicsSection.test.tsx
+- frontend/src/components/data-display/*（从 DashboardPanoramaPage 抽出的公共展示组件与新增 TimeSeriesChart）
+- frontend/src/features/job-dynamics/*（新页：Page、api、types、css、测试）
 
 ### 7.2 条件白名单：只有对应功能启用时才读
 
@@ -246,44 +275,95 @@ GET /api/v1/panorama/skills 保留为技能详情或后续下钻接口。当前�
 - backend/tests/unit/test_discovery_records.py
 - backend/tests/unit/test_contracts.py
 
-只有路由或运行配置真的失败时：
+运行配置：
 
-- frontend/src/routes/WorkbenchRoute.tsx，仅检查现有 WorkspaceOverviewPage 挂载
 - frontend/.env.example，仅检查变量名称；不得读取、打印或复制 frontend/.env.local
+- backend/.env.example，仅在需要自造本地 .env 起真实后端时读取
 
-### 7.3 允许修改或创建的前端文件
+只有执行第 4 期（后端补齐）时才读写以下后端文件：
 
-默认允许修改：
+- backend/src/artifex/api/routers/dashboard.py
+- backend/src/artifex/api/schemas/dashboard.py
+- backend/src/artifex/dashboard/schema.py
+- backend/src/artifex/dashboard/service.py
+- backend/src/artifex/dashboard/cache.py
+- backend/src/artifex/storage/postgres/dashboard.py
+- backend/src/artifex/models/raw_job_posting.py、job_candidate.py（只读，确认列与索引）
+- backend/tests/unit/test_dashboard.py、test_contracts.py
+- contracts/api/openapi.yaml、contracts/api/examples/dashboard-*.json
+- database 迁移目录，仅为新增索引追加迁移
 
-- frontend/src/features/workspace-overview/WorkspaceOverviewPage.tsx
-- frontend/src/features/workspace-overview/WorkspaceOverviewPage.css
-- frontend/src/features/workspace-overview/WorkspaceOverviewPage.test.tsx
-- frontend/src/api/featureApis.test.ts
+### 7.3 允许修改或创建的文件
 
-默认允许创建：
+按四期分别授权。每期只在本期范围内写入。
 
-- frontend/src/features/workspace-overview/dashboardApi.ts
-- frontend/src/features/workspace-overview/DashboardDynamicsSection.tsx
-- frontend/src/features/workspace-overview/DashboardDynamicsSection.test.tsx
+**第 0 期（本节所在文档）**
 
-仅实现对应下钻时允许修改：
+- docs/research/dashboard-dynamic-collection-scope.md
+- docs/research/job-dynamics-delivery-plan.md
 
-- frontend/src/features/discovery-records/api.ts
+**第 1 期 · 修口径（零后端）**
 
-其余白名单文件均只读。后端、数据库、正式契约与示例不在本 Dashboard 前端任务的写入范围。
+- frontend/src/features/dashboard-panorama/types.ts
+- frontend/src/features/dashboard-panorama/DashboardPanoramaPage.tsx
+- frontend/src/features/dashboard-panorama/DashboardPanoramaPage.css
+- frontend/src/features/dashboard-panorama/DashboardPanoramaPage.test.tsx
+
+**第 2 期 · 建页（零后端）**
+
+- 允许创建：frontend/src/components/data-display/*
+- 允许创建：frontend/src/features/job-dynamics/*
+- 允许修改：frontend/src/components/navigation/navigationConfig.ts
+- 允许修改：frontend/src/components/navigation/workspaceLocation.ts
+- 允许修改：frontend/src/components/navigation/workspaceLocation.test.ts
+- 允许修改：frontend/src/components/navigation/recentNavigation.ts
+- 允许修改：frontend/src/components/navigation/navigationPermissions.test.ts
+- 允许修改：frontend/src/components/navigation/RecentNavigationPanel.tsx（补判空）
+- 允许修改：frontend/src/routes/WorkbenchRoute.tsx
+- 允许修改：frontend/src/features/dashboard-panorama/*（移出区块、换入口卡）
+- 允许修改：所有实现 `onNavigate` 的调用方（签名扩展的连带改动）
+
+**第 3 期 · 运维口径归位（零后端）**
+
+- 允许修改：frontend/src/features/discovery-records/*
+- 允许修改：frontend/src/features/dashboard-panorama/*
+- 允许删除：frontend/src/features/workspace-overview/WorkspaceOverviewPage.tsx / .css / .test.tsx
+- **必须保留或迁移**：frontend/src/features/workspace-overview/api.ts
+  （被 dashboard-panorama/api.ts 与 api/featureApis.test.ts 引用；删除前须改完全部 import）
+- 允许修改：frontend/src/api/featureApis.test.ts
+
+**第 4 期 · 后端补齐（需后端）**
+
+- backend/src/artifex/api/routers/dashboard.py
+- backend/src/artifex/api/schemas/dashboard.py
+- backend/src/artifex/dashboard/schema.py、service.py、cache.py
+- backend/src/artifex/storage/postgres/dashboard.py
+- database 迁移目录（仅新增索引 / 表达式索引）
+- contracts/api/openapi.yaml、contracts/api/examples/dashboard-*.json
+- backend/tests/unit/test_dashboard.py、test_contracts.py
+- 对应的前端跟进文件（job-dynamics 页）
+
+其余文件只读。任何超出上述范围的写入，必须先回来更新本节。
 
 ## 8. 明确排除
 
-正常 Dashboard 开发不读取或修改：
+即使在四期扩展后，以下仍然不读取、不修改：
 
-- backend/src/artifex/dashboard/service.py、storage/postgres/dashboard.py、ioc/provider.py；
-- backend/models、database、migrations、workers、outbox、Neo4j、Qdrant、LLM、Label Studio；
-- frontend/mocks、其他 feature 目录、旧 Dashboard 源码或历史设计截图；
+- backend 的 agent、matching、resume、extraction、cleaning、ingestion 子系统；
+- workers、outbox、Neo4j、Qdrant、LLM、Label Studio 的运行时行为改造；
+- frontend/mocks（不作为真实联调依据；`npm run dev:mock` 无法验证字段名，禁止用它做第 1 期验收）；
 - package.json、锁文件、node_modules、构建产物、output；
-- frontend/.env.local 及任何密钥文件；
-- 整个 backend、frontend、contracts、docs 或 tests 目录。
+- frontend/.env.local、backend/.env 及任何密钥文件；
+- 与岗位动态无关的 feature 目录（agent、resume、matching、skills、fields 等）；
+- 历史设计截图与已下线的 V1 源码。
 
-不得使用以下写接口来“丰富”首屏数据：创建/更新/归档数据源、probe、start discovery、reprofile、导入审核、重跑或其他 POST/PUT/PATCH/DELETE。
+不得使用以下写接口来“丰富”页面数据：创建/更新/归档数据源、probe、start discovery、reprofile、导入审核、重跑或其他 POST/PUT/PATCH/DELETE。
+
+第 4 期新增后端接口时的硬约束：
+
+- 不新增薪资相关列或抽取逻辑（模型层根本没有该列，属独立工程，不在本次范围）；
+- 不对自由文本 `company` 直接做分组统计（未规范化、无索引）；
+- 新增按时间过滤的接口必须同时提供可用索引（表达式索引或物化列），不得留下确定的全表扫描。
 
 ## 9. 允许扩展白名单的触发条件
 
@@ -294,6 +374,14 @@ GET /api/v1/panorama/skills 保留为技能详情或后续下钻接口。当前�
 3. 现有 TypeScript 编译错误明确指向白名单外的直接依赖；
 4. 用户明确授权补充后端接口或字段；
 5. 当前接口返回 404、403 或契约错误，且已排除查询参数与权限问题。
+
+已触发并已记录的扩展：
+
+| 日期 | 触发条件 | 扩展内容 | 是否只读 | 能否移回排除范围 |
+|---|---|---|---|---|
+| 2026-08-29 | 条件 2：用户要求「岗位动态」独立成页并完成四期 | 全局导航、/app 路由、WorkspaceRoute、features/job-dynamics、features/discovery-records、features/dashboard-panorama、components/data-display | 否，可写 | 否，成为长期范围 |
+| 2026-08-29 | 条件 4：用户要求完成第 4 期后端补齐 | backend dashboard 子系统、contracts/api、database 索引迁移 | 否，可写 | 第 4 期结束后可移回只读 |
+| 2026-08-29 | 条件 1：`DashboardRoleGrowthItem` 前端类型与后端实际键名不一致（契约示例含真实条目，前端却按猜测键名渲染，7 列中 4 列恒为 `—`） | 允许改 dashboard-panorama/types.ts 与渲染层 | 否，可写 | 是 |
 
 扩展记录至少写明：文件路径、为什么必须读、是否只读、读完是否可移回排除范围。
 

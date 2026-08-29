@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CirclePause, CirclePlay, CircleX, SendHorizontal } from 'lucide-react'
+import { AgentActionDecisionCard } from './AgentActionDecisionCard'
 import {
   canCancelAgentRun,
   canPauseAgentRun,
@@ -16,6 +17,7 @@ import {
   isAgentStreamDegraded,
 } from './agentLogic'
 import type {
+  AgentAction,
   AgentMessage,
   AgentPendingInput,
   AgentRun,
@@ -158,12 +160,17 @@ export type AgentRunTimelineProps = {
   events: AgentTimelineEvent[]
   messages: AgentMessage[]
   pendingInput: AgentPendingInput | null
+  action: AgentAction | null
   answerErrors: Record<string, string>
+  actionError: string | null
   isControlPending: boolean
   isAnswering: boolean
+  isActionLoading: boolean
+  isDecidingAction: boolean
   streamStatus: AgentStreamStatus
   onControl: (action: 'pause' | 'resume' | 'cancel') => void
   onAnswer: (answers: Record<string, string>) => void
+  onDecideAction: (outcome: 'approve' | 'deny', reason?: string) => void
 }
 
 export function AgentRunTimeline({
@@ -171,12 +178,17 @@ export function AgentRunTimeline({
   events,
   messages,
   pendingInput,
+  action,
   answerErrors,
+  actionError,
   isControlPending,
   isAnswering,
+  isActionLoading,
+  isDecidingAction,
   streamStatus,
   onControl,
   onAnswer,
+  onDecideAction,
 }: AgentRunTimelineProps) {
   return (
     <section className="agent-run" aria-label="Agent 运行">
@@ -194,10 +206,17 @@ export function AgentRunTimeline({
         </span>
       </header>
 
-      {run.status === 'waiting_decision' && (
-        <p className="agent-run__notice" role="status">
-          正在等待人工决策。
-        </p>
+      {(run.status === 'waiting_decision' || action) && (
+        <AgentActionDecisionCard
+          key={action
+            ? `${action.action_id}:${action.action_version}`
+            : `${run.pending_action_id ?? 'pending'}:${run.pending_action_version ?? 0}`}
+          action={action}
+          isLoading={isActionLoading}
+          isDeciding={isDecidingAction}
+          error={actionError}
+          onDecide={onDecideAction}
+        />
       )}
 
       {isAgentStreamDegraded(streamStatus) && (

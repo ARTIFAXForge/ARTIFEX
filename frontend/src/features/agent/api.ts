@@ -1,21 +1,30 @@
 import { apiRequest } from '../../api/client.ts'
 import type {
+  AgentAction,
   AgentMessagePage,
   AgentRun,
+  AgentRunArtifactList,
   AgentRunEventPage,
+  AgentRuntimeReadiness,
   AgentSession,
+  AgentSessionPage,
   AgentWorkspaceEventPage,
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
+  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
+  ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,
+  SubmitAgentActionDecisionInput,
 } from './types.ts'
 
 const sessionsPath = '/agent/sessions'
+const readinessPath = '/agent/operations/readiness'
 const runsPath = '/agent/runs'
 const workspaceEventsPath = '/agent/events'
+const actionsPath = '/agent/actions'
 
 function buildCursorQuery(
   afterSequence: number | undefined,
@@ -50,11 +59,36 @@ export function buildWorkspaceEventsPath(
   return `${workspaceEventsPath}?${query}`
 }
 
+export function buildSessionsPath(
+  options: ListAgentSessionsOptions = {},
+): string {
+  const query = new URLSearchParams({ limit: String(options.limit ?? 30) })
+  // The server rejects a cursor it did not mint, so only forward a real one.
+  if (options.cursor) query.set('cursor', options.cursor)
+  return `${sessionsPath}?${query.toString()}`
+}
+
+export function buildRunArtifactsPath(
+  runId: string,
+  options: ListAgentRunArtifactsOptions = {},
+): string {
+  const query = new URLSearchParams({ limit: String(options.limit ?? 50) })
+  return `${runsPath}/${encodeURIComponent(runId)}/artifacts?${query.toString()}`
+}
+
 export function buildRunControlPath(
   runId: string,
   action: 'pause' | 'resume' | 'cancel',
 ): string {
   return `${runsPath}/${encodeURIComponent(runId)}/${action}`
+}
+
+export function buildAgentActionPath(actionId: string): string {
+  return `${actionsPath}/${encodeURIComponent(actionId)}`
+}
+
+export function buildAgentActionDecisionPath(actionId: string): string {
+  return `${buildAgentActionPath(actionId)}/decision`
 }
 
 export function createAgentSession(
@@ -97,6 +131,70 @@ export function getAgentRun(
   return apiRequest<AgentRun>(`${runsPath}/${encodeURIComponent(runId)}`, {
     signal,
   })
+}
+
+export function getAgentAction(
+  actionId: string,
+  signal?: AbortSignal,
+): Promise<AgentAction> {
+  return apiRequest<AgentAction>(buildAgentActionPath(actionId), { signal })
+}
+
+/**
+ * Records a human decision for the exact immutable Action projection shown in
+ * the UI. A 202 response means the Run was queued for wake-up; it does not mean
+ * the tool has already finished.
+ */
+export function decideAgentAction(
+  actionId: string,
+  input: SubmitAgentActionDecisionInput,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<AgentAction> {
+  return apiRequest<AgentAction>(buildAgentActionDecisionPath(actionId), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(input),
+    signal,
+  })
+}
+
+/**
+ * Task-track history. The list is a recovery read, not a live feed: run state
+ * still arrives on the Workspace WebSocket.
+ */
+/**
+ * Whether the server will accept a durable Run right now. This is a live
+ * readiness proof, not configuration: it flips to false when the Agent worker
+ * exits, and the workbench disables its composer rather than letting a submit
+ * fail with 503.
+ */
+export function getAgentRuntimeReadiness(
+  signal?: AbortSignal,
+): Promise<AgentRuntimeReadiness> {
+  return apiRequest<AgentRuntimeReadiness>(readinessPath, { signal })
+}
+
+export function listAgentSessions(
+  options: ListAgentSessionsOptions = {},
+): Promise<AgentSessionPage> {
+  return apiRequest<AgentSessionPage>(buildSessionsPath(options), {
+    signal: options.signal,
+  })
+}
+
+/**
+ * Entities this Run produced, so the artifact panel can rebind to a real read
+ * endpoint. Read-only runs legitimately return an empty list.
+ */
+export function listAgentRunArtifacts(
+  runId: string,
+  options: ListAgentRunArtifactsOptions = {},
+): Promise<AgentRunArtifactList> {
+  return apiRequest<AgentRunArtifactList>(
+    buildRunArtifactsPath(runId, options),
+    { signal: options.signal },
+  )
 }
 
 export function listAgentSessionMessages(
@@ -196,22 +294,33 @@ export function cancelAgentRun(
 }
 
 export type {
+  AgentAction,
   AgentBudget,
   AgentBudgetUsage,
   AgentMessage,
   AgentMessagePage,
   AgentRun,
+  AgentRunArtifact,
+  AgentRunArtifactKind,
+  AgentRunArtifactLink,
+  AgentRunArtifactList,
   AgentRunEvent,
   AgentRunEventPage,
   AgentRunStatus,
+  AgentRunSummary,
   AgentSession,
+  AgentSessionPage,
+  AgentSessionSummary,
   AgentWorkspaceEvent,
   AgentWorkspaceEventPage,
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
+  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
+  ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,
+  SubmitAgentActionDecisionInput,
   SupervisionMode,
 } from './types.ts'

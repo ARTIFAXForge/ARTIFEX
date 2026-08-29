@@ -1,0 +1,254 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
+import { Layers } from 'lucide-react'
+
+import type { WorkspaceRoute } from '../../components/navigation/workspaceLocation.ts'
+import { CreateSnapshotDialog } from './CreateSnapshotDialog.tsx'
+import { GraphFreshnessBadge } from './GraphFreshnessBadge.tsx'
+import { GraphsPage } from './GraphsPage'
+import { GraphWorkbenchRail } from './GraphWorkbenchRail'
+import { SnapshotDirectory } from './SnapshotDirectory.tsx'
+import { readRecentSnapshotId } from './graphPreferences.ts'
+import { useGraphPreferences } from './useGraphPreferences.ts'
+import { useGraphRoute, type GraphNavigate } from './useGraphRoute.ts'
+import './GraphWorkbench.css'
+
+export type GraphWorkbenchProps = {
+  canRebuild?: boolean
+  workspaceId: string
+  route: WorkspaceRoute
+  onNavigate: GraphNavigate
+}
+
+const levelLabels = {
+  directory: '快照目录',
+  snapshot: '快照全景',
+  field: '领域透镜',
+  job: '岗位透镜',
+  skill: '技能透镜',
+} as const
+
+/**
+ * 图谱工作台的三区常驻外壳。
+ *
+ * 它取代的是「双分支 + 双层 key」：`WorkbenchRoute` 用 `workspaceId:snapshot|field|job`
+ * 拼过一次 key，`GraphsPage` 又给 GraphExplorer 拼过第二次，结果是点一次面包屑
+ * 就销毁重建整棵子树——画布的选中、支点、跳数、筛选、视口全部归零并重发三条
+ * 请求。这里只保留 workspaceId 一层租户隔离，钻取一律只换数据不换壳。
+ *
+ * 布局是 CSS Grid：第一行 GraphTopBar 跨全宽，第二行 ContextRail | GraphStage |
+ * Inspector。窄屏塌陷规则复用 GraphWorkbench.css 里的断点，不在 JS 里判断宽度。
+ */
+export function GraphWorkbench({
+  canRebuild = true,
+  workspaceId,
+  route,
+  onNavigate,
+}: GraphWorkbenchProps) {
+  const graphRoute = useGraphRoute(route, onNavigate)
+  const {
+    preferences,
+    setRailWidth,
+    rememberSnapshot,
+    forgetSnapshot,
+  } = useGraphPreferences(workspaceId)
+  const restoredWorkspaceRef = useRef('')
+  const [isCreateSnapshotOpen, setIsCreateSnapshotOpen] = useState(false)
+
+  /**
+   * 本地记住的快照必须先补进 URL 才算数。否则同一条 /app/graphs 链接在不同人、
+   * 不同设备打开看到的是不同快照，而事实源藏在 localStorage 里没人看得见。
+   *
+   * 每个工作区只补一次：补完之后用户仍然可以点面包屑的「快照目录」退回来，
+   * 不会被自己的历史记录一路弹回快照层级。
+   */
+  useEffect(() => {
+    if (restoredWorkspaceRef.current === workspaceId) return
+    restoredWorkspaceRef.current = workspaceId
+    if (graphRoute.level !== 'directory') return
+
+    const recentSnapshotId = readRecentSnapshotId(workspaceId)
+    if (!recentSnapshotId) return
+
+    onNavigate(
+      { section: 'graphs', snapshotId: recentSnapshotId },
+      { replace: true },
+    )
+  }, [graphRoute.level, onNavigate, workspaceId])
+
+  useEffect(() => {
+    if (graphRoute.snapshotId) rememberSnapshot(graphRoute.snapshotId)
+  }, [graphRoute.snapshotId, rememberSnapshot])
+
+  const openField = useCallback(
+    (field: string) => graphRoute.openField(field),
+    [graphRoute],
+  )
+  const openJob = useCallback(
+    (jobId: string) => graphRoute.openJob(jobId),
+    [graphRoute],
+  )
+
+  /**
+   * 删掉一份快照之后还有两件事必须做，否则用户会被送回一个已经不存在的东西上：
+   *
+   * 1. 从「最近查看」和它的旧键里抹掉。留着的话，下一次冷启动的自动恢复会直接
+   *    把用户扔进一个 404 的快照层级，而他完全不知道自己什么时候选过它。
+   * 2. 如果删的正是地址栏里那一份，退回目录层。停在一个指向已删快照的地址上，
+   *    刷新一次就是一堵墙。
+   *
+   * 列表刷新由 SnapshotDirectory 自己在删除成功后 refetch。
+   */
+  const handleSnapshotDeleted = useCallback((snapshotId: string) => {
+    forgetSnapshot(snapshotId)
+    if (snapshotId === graphRoute.snapshotId) graphRoute.openDirectory()
+  }, [forgetSnapshot, graphRoute])
+
+  const trail = [
+    {
+      key: 'directory',
+      label: levelLabels.directory,
+      onSelect: graphRoute.openDirectory,
+    },
+    ...(graphRoute.snapshotId
+      ? [{
+        key: 'snapshot',
+        label: `快照 ${graphRoute.snapshotId}`,
+        onSelect: () => graphRoute.openSnapshot(graphRoute.snapshotId),
+      }]
+      : []),
+    ...(graphRoute.field
+      ? [{
+        key: 'field',
+        label: `领域 ${graphRoute.field}`,
+        onSelect: () => graphRoute.openField(graphRoute.field),
+      }]
+      : []),
+    ...(graphRoute.jobId
+      ? [{
+        key: 'job',
+        label: `岗位 ${graphRoute.jobId}`,
+        onSelect: () => graphRoute.openJob(graphRoute.jobId),
+      }]
+      : []),
+    ...(graphRoute.skillId
+      ? [{
+        key: 'skill',
+        label: `技能 ${graphRoute.skillId}`,
+        onSelect: () => graphRoute.openSkill(graphRoute.skillId),
+      }]
+      : []),
+  ]
+
+  return (
+    <div
+      className={`graph-workbench is-level-${graphRoute.level}`}
+      style={{
+        '--graphs-rail-width': `${preferences.railWidth}px`,
+      } as CSSProperties}
+    >
+      <header className="graph-workbench__topbar">
+        <nav aria-label="图谱层级路径" className="graph-workbench__breadcrumb">
+          <ol>
+            {trail.map((step, index) => {
+              const isCurrent = index === trail.length - 1
+              return (
+                <li key={step.key}>
+                  <button
+                    type="button"
+                    onClick={step.onSelect}
+                    aria-current={isCurrent ? 'page' : undefined}
+                  >
+                    {step.label}
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        </nav>
+
+        {/* 实时切片与快照切片长得一模一样，不标注就没人知道自己在看哪一份数据。 */}
+        <p
+          className={`graph-workbench__source${graphRoute.isLive ? ' is-live' : ''}`}
+          data-testid="graph-workbench-source"
+        >
+          <Layers size={13} aria-hidden="true" />
+          {graphRoute.isLive
+            ? '实时数据，非快照'
+            : graphRoute.snapshotId
+              ? `快照数据 ${graphRoute.snapshotId}`
+              : '尚未选择快照'}
+        </p>
+
+        {/*
+          「你看的这张图落后事实源多少」此前在界面上完全没有信号：
+          `graph_projection_states` 在 API 层零暴露，用户会把「岗位改了但图上没改」
+          读成「图上是对的」。它属于 TopBar，因为它讲的是整个工作台在看什么。
+        */}
+        <div className="graph-workbench__freshness">
+          <GraphFreshnessBadge />
+        </div>
+
+      </header>
+
+      <GraphWorkbenchRail
+        graphRoute={graphRoute}
+        recentSnapshots={preferences.recentSnapshots}
+        railWidth={preferences.railWidth}
+        onRailWidthChange={setRailWidth}
+      />
+
+      <div className="graph-workbench__stage">
+        {graphRoute.level === 'directory' ? (
+          /*
+            目录层是这条 IA 的第一层，之前它落到 GraphsPage 的「暂无全景快照」空态
+            ——一个只会说「没有」的页面，既列不出已有快照，也没有删除与导出。
+          */
+          <SnapshotDirectory
+            canRebuild={canRebuild}
+            recentSnapshotIds={preferences.recentSnapshots}
+            onOpenSnapshot={graphRoute.openSnapshot}
+            onCreateSnapshot={() => setIsCreateSnapshotOpen(true)}
+            onSnapshotDeleted={handleSnapshotDeleted}
+          />
+        ) : (
+          /*
+            常驻舞台：这里**不能**出现任何随路由变化的 key。GraphsPage 与它内部的
+            GraphExplorer 都用 effect 响应 props，换领域只是换一次数据。
+          */
+          <GraphsPage
+            canRebuild={canRebuild}
+            workspaceId={workspaceId}
+            snapshotId={graphRoute.snapshotId || undefined}
+            graphField={graphRoute.field || undefined}
+            graphJobId={graphRoute.jobId || undefined}
+            showBreadcrumb={false}
+            autoRestoreSnapshot={false}
+            onOpenOverview={graphRoute.openDirectory}
+            onOpenSnapshot={graphRoute.openSnapshot}
+            onOpenField={openField}
+            onOpenJob={openJob}
+          />
+        )}
+      </div>
+
+      {/* 目录层的「新建快照」复用快照层那一套流程，包括「先重建」的二次确认。 */}
+      <CreateSnapshotDialog
+        open={isCreateSnapshotOpen}
+        onRequestClose={() => setIsCreateSnapshotOpen(false)}
+        onCreated={(data) => {
+          setIsCreateSnapshotOpen(false)
+          rememberSnapshot(data.snapshot_id)
+          graphRoute.openSnapshot(data.snapshot_id)
+        }}
+      />
+
+
+    </div>
+  )
+}

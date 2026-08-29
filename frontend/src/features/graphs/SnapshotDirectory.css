@@ -1,0 +1,115 @@
+/*
+ * 快照目录只补两件设计系统里没有的东西：这一张表的列宽，以及六个计数的排布。
+ * 其余全部沿用 `.rw-*` 原语，不在这里重画按钮、药丸或空态。
+ */
+
+.snapshot-directory .rw-directory__head,
+.snapshot-directory .rw-source-row {
+  grid-template-columns:
+    minmax(220px, 1.6fr) 96px minmax(112px, 0.7fr) minmax(240px, 1.4fr) auto;
+}
+
+/* 快照 ID 是等宽的可复制标识，不是一段正文 */
+.snapshot-directory__id {
+  min-height: 24px;
+  margin-top: 3px;
+  padding: 0 6px 0 0;
+  border: 0;
+  gap: 6px;
+  background: transparent;
+}
+
+.snapshot-directory__id code {
+  color: var(--rw-ink-faint);
+  font-family: var(--artifex-font-mono);
+  font-size: var(--text-xs);
+}
+
+.snapshot-directory__id:hover:not(:disabled) code {
+  color: var(--rw-ink-soft);
+}
+
+/* 复制回执只说给读屏听，视觉上不占位 */
+.snapshot-directory__copied {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.snapshot-directory__time {
+  color: var(--rw-ink-soft);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.snapshot-directory__time small {
+  display: block;
+  margin-top: 3px;
+  color: var(--rw-ink-faint);
+}
+
+/*
+ * 六个计数横排成一组「标签 + 数字」。数字用等宽数位，多行之间才对得齐；
+ * 缺失的计数由 formatCount 输出 `—`，不会显示成 0。
+ */
+.snapshot-directory__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.snapshot-directory__counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.snapshot-directory__counts dt {
+  color: var(--rw-ink-faint);
+  font-size: var(--text-2xs);
+}
+
+.snapshot-directory__counts dd {
+  margin: 0;
+  color: var(--rw-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.snapshot-directory__actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.snapshot-directory__confirm {
+  color: var(--rw-danger);
+  font-size: var(--text-2xs);
+}
+
+@media (max-width: 900px) {
+  .snapshot-directory .rw-directory__head {
+    display: none;
+  }
+
+  .snapshot-directory .rw-source-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .snapshot-directory__actions {
+    justify-content: flex-start;
+  }
+}
+
+/* 「最近查看」是本机浏览痕迹，不是数据状态，所以用弱提示而非状态药丸。 */
+.snapshot-directory__recent {
+  color: var(--n-500);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}

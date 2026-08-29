@@ -26,7 +26,12 @@ from artifex.agent.contracts import (
     DecisionSource,
     VersionedRef,
 )
-from artifex.agent.control import AgentRuntimeReadiness, AgentRunsUnavailableError
+from artifex.agent.artifacts import AgentRunArtifact, project_receipt_artifact
+from artifex.agent.control import (
+    AgentRunNotFoundError,
+    AgentRuntimeReadiness,
+    AgentRunsUnavailableError,
+)
 from artifex.agent.decisions import HumanDecisionActor, create_action_decision
 from artifex.agent.digest import canonical_digest
 from artifex.agent.events import agent_run_event_hash
@@ -172,6 +177,45 @@ class AgentActionService:
         if decision is not None:
             _validate_decision_integrity(decision, action)
         return _action_snapshot(action, invocation, decision)
+
+    async def list_run_artifacts(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        run_id: str,
+        limit: int,
+    ) -> tuple[AgentRunArtifact, ...]:
+        """Project the artifacts one owner's Run produced, oldest-first.
+
+        Raises :class:`AgentRunNotFoundError` when the Run is not the caller's,
+        so a foreign Run is indistinguishable from a missing one. Read-only
+        Runs return an empty tuple: R0/R1 Tools write no receipt.
+        """
+
+        rows = await self._repository.list_owned_run_receipts(
+            workspace_id=workspace_id,
+            run_id=run_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            limit=limit,
+        )
+        if rows is None:
+            raise AgentRunNotFoundError(run_id)
+        artifacts = []
+        for invocation, receipt in rows:
+            artifact = project_receipt_artifact(
+                tool_name=invocation.tool_name,
+                tool_version=invocation.tool_version,
+                action_id=receipt.action_id,
+                invocation_id=invocation.invocation_id,
+                output=receipt.output,
+                produced_at=receipt.completed_at,
+            )
+            if artifact is not None:
+                artifacts.append(artifact)
+        return tuple(artifacts)
 
     async def decide(
         self,

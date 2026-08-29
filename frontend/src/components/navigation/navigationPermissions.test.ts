@@ -115,13 +115,14 @@ describe('navigation permission gating', () => {
     )
   })
 
-  it('keeps Agent separate, permission-gated and visibly marked as preview', () => {
+  it('keeps Agent separate, pinned and permission-gated', () => {
     assert.equal(
       navigationGroups.find((group) => group.id === 'agent-capability')?.pinned,
       true,
     )
     assert.equal(navigationItemBySection.agent.permission, 'agent.run')
-    assert.equal(navigationItemBySection.agent.badge, '预览')
+    // 能力边界由 Agent 页自身说明，侧栏条目不挂角标。
+    assert.equal(navigationItemBySection.agent.badge, undefined)
     for (const role of workspaceRoles) {
       const expected = ['owner', 'admin', 'data_manager', 'analyst'].includes(role)
       assert.equal(canRoleReachSection(role, 'agent'), expected, role)

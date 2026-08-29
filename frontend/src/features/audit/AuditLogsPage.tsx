@@ -4,22 +4,28 @@ import {
   type FormEvent,
 } from 'react'
 import {
-  AlertCircle,
-  Check,
-  Clock,
   ChevronDown,
   ChevronUp,
+  Clock3,
   RefreshCw,
   Search,
-  X,
 } from 'lucide-react'
-import { ApiRequestError } from '../../api/client'
+import {
+  getApiErrorMessage,
+  isAbortError,
+} from '../../shared/errors/apiError.ts'
+import {
+  ResourceEmpty,
+  ResourceFeedback,
+  ResourcePageHeader,
+  ResourcePagination,
+} from '../../components/workspace/ResourceWorkspace.tsx'
 import {
   getAuditLogs,
   type AuditLogItem,
   type AuditLogPage,
 } from './api'
-import { getAuditSummary } from './auditSummary'
+import { getAuditSummary, type AuditOutcomeTone } from './auditSummary'
 import './AuditLogsPage.css'
 
 type AuditLogsState =
@@ -64,20 +70,11 @@ const outcomeLabels: Record<string, string> = {
   succeeded: '成功',
 }
 
-function getAuditErrorMessage(error: unknown): string {
-  if (error instanceof ApiRequestError) {
-    return error.message
-  }
-
-  if (error instanceof TypeError) {
-    return '审计服务暂不可用，请稍后重试'
-  }
-
-  if (error instanceof Error) {
-    return error.message
-  }
-
-  return '加载审计记录时发生未知错误'
+/* 结果标记复用全站状态药丸；neutral 走 .rw-pill 的默认中性态。 */
+const outcomePillModifiers: Record<AuditOutcomeTone, string> = {
+  success: ' rw-pill--success',
+  danger: ' rw-pill--danger',
+  neutral: '',
 }
 
 function formatDateTime(value: string): string {
@@ -108,14 +105,14 @@ function getActorId(item: AuditLogItem): string {
   return getActorType(item)
 }
 
-function getPaginationLabel(data: AuditLogPage): string {
+function getRangeLabel(data: AuditLogPage): string {
   if (data.total === 0 || data.items.length === 0) {
     return '暂无记录'
   }
 
   const start = (data.page - 1) * data.page_size + 1
   const end = Math.min(data.page * data.page_size, data.total)
-  return `显示 ${start}-${end} 条 · 共 ${data.total} 条`
+  return `当前显示 ${start}–${end}`
 }
 
 function AuditEvent({
@@ -126,83 +123,59 @@ function AuditEvent({
   const summary = getAuditSummary(item)
 
   return (
-    <article
-      className={`audit-event${expanded ? ' audit-event--expanded' : ''}`}
-      data-tone={summary.tone}
-    >
+    <article className={`audit-row${expanded ? ' is-expanded' : ''}`}>
       <button
-        className="audit-event__row"
+        className="audit-row__summary"
         type="button"
         aria-expanded={expanded}
         aria-controls={`audit-detail-${item.audit_id}`}
         onClick={onToggle}
       >
-        <span className="audit-event__cell audit-event__time">
-          <span className="audit-event__mobile-label">时间</span>
+        <span className="audit-row__cell audit-row__time">
+          <span className="audit-row__label">时间</span>
           <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
         </span>
-        <span className="audit-event__cell audit-event__actor">
-          <span className="audit-event__mobile-label">操作者</span>
+        <span className="audit-row__cell audit-row__actor">
+          <span className="audit-row__label">操作者</span>
           <strong>{getActorId(item)}</strong>
-          {item.actor_id?.includes('@') && <span>{getActorType(item)}</span>}
+          {item.actor_id?.includes('@') && <small>{getActorType(item)}</small>}
         </span>
-        <span className="audit-event__cell audit-event__action">
-          <span className="audit-event__mobile-label">动作</span>
+        <span className="audit-row__cell audit-row__action">
+          <span className="audit-row__label">动作</span>
           <strong>{summary.label}</strong>
         </span>
-        <span className="audit-event__cell audit-event__resource">
-          <span className="audit-event__mobile-label">资源</span>
+        <span className="audit-row__cell audit-row__resource">
+          <span className="audit-row__label">资源</span>
           <strong>{resourceTypeLabels[item.resource_type] ?? '系统资源'}</strong>
         </span>
-        <span className={`audit-event__cell audit-event__outcome audit-event__outcome--${summary.tone}`}>
-          <span className="audit-event__mobile-label">结果</span>
-          <span className="audit-event__outcome-value">
+        <span className="audit-row__cell audit-row__outcome">
+          <span className="audit-row__label">结果</span>
+          <span className={`rw-pill${outcomePillModifiers[summary.tone]}`}>
             {outcomeLabels[summary.outcome.toLowerCase()] ?? summary.outcome}
-            {summary.tone === 'success' && <Check size={15} aria-hidden="true" />}
           </span>
         </span>
-        <span className="audit-event__toggle" aria-hidden="true">
-          {expanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+        <span className="audit-row__chevron" aria-hidden="true">
+          {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </span>
       </button>
 
       {expanded && (
-        <div
-          className="audit-event__detail"
-          id={`audit-detail-${item.audit_id}`}
-        >
-          <div className="audit-event__summary">
-            <div className="audit-event__summary-copy">
-              <span className="audit-detail-label">记录摘要</span>
-              <p>{summary.description}</p>
+        <div className="audit-row__detail" id={`audit-detail-${item.audit_id}`}>
+          <dl className="audit-row__facts">
+            <div>
+              <dt>记录摘要</dt>
+              <dd>{summary.description}</dd>
             </div>
-
-            {summary.reason && <dl className="audit-event__facts">
+            {summary.reason && (
               <div>
                 <dt>变更原因</dt>
                 <dd>{summary.reason}</dd>
               </div>
-            </dl>}
-          </div>
+            )}
+          </dl>
         </div>
       )}
     </article>
-  )
-}
-
-function AuditLogsSkeleton() {
-  return (
-    <div className="audit-list audit-list--skeleton" aria-label="正在加载审计记录">
-      {[1, 2, 3].map((row) => (
-        <div className="audit-skeleton-row" key={row}>
-          <span />
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -232,16 +205,17 @@ export function AuditLogsPage() {
         }
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({
-            status: 'error',
-            message: getAuditErrorMessage(error),
-          })
-        }
+        if (isAbortError(error) || controller.signal.aborted) return
+        setState({
+          status: 'error',
+          message: getApiErrorMessage(error, '审计记录'),
+        })
       })
 
     return () => controller.abort()
   }, [filters, page, requestVersion])
+
+  const hasActiveFilters = filters.resourceType !== ''
 
   function resetExpandedState() {
     setExpandedAuditId(null)
@@ -308,138 +282,119 @@ export function AuditLogsPage() {
   }
 
   return (
-    <main className="audit-page" aria-labelledby="audit-logs-heading">
-      <div className="audit-page__inner">
-        <header className="audit-page__header">
-          <div>
-            <p className="audit-page__eyebrow">治理</p>
-            <div className="audit-page__title-row">
-              <h1 id="audit-logs-heading" className="audit-page__title">
-                <span className="audit-page__title-icon" aria-hidden="true">
-                  <Clock size={22} strokeWidth={1.8} />
-                </span>
-                <span>审计记录</span>
-              </h1>
-            </div>
-          </div>
-
-          <button className="audit-page__reload" type="button" onClick={reloadAuditLogs}>
-            <RefreshCw size={16} aria-hidden="true" />
-            重新加载
+    <section className="resource-page audit-page" aria-labelledby="audit-logs-heading">
+      <ResourcePageHeader
+        icon={Clock3}
+        headingId="audit-logs-heading"
+        eyebrow="标准与治理"
+        title="审计记录"
+        actions={(
+          <button className="rw-button rw-button--quiet" type="button" onClick={reloadAuditLogs}>
+            <RefreshCw size={15} aria-hidden="true" />刷新
           </button>
-        </header>
+        )}
+        context="按资源类型追踪工作区内的审核、认证与数据变更事件。"
+      />
 
-        <form className="audit-filter" onSubmit={applyFilters}>
-          <label className="audit-field">
-            <span>资源类型</span>
-            <select
-              value={resourceTypeInput}
-              onChange={(event) => setResourceTypeInput(event.target.value)}
-            >
-              <option value="">全部资源</option>
-              {Object.entries(resourceTypeLabels).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
+      <form className="rw-commandbar" role="search" onSubmit={applyFilters}>
+        <div className="rw-commandbar__lead">
+          <strong>事件索引</strong>
+        </div>
 
-          <div className="audit-filter__actions">
-            <button className="audit-button audit-button--primary" type="submit">
-              <Search size={15} aria-hidden="true" />
-              应用筛选
-            </button>
-            <button className="audit-button audit-button--quiet" type="button" onClick={clearFilters}>
-              <X size={15} aria-hidden="true" />
+        <label className="rw-control rw-control--wide">
+          <span>资源类型</span>
+          <select
+            value={resourceTypeInput}
+            onChange={(event) => setResourceTypeInput(event.target.value)}
+          >
+            <option value="">全部资源</option>
+            {Object.entries(resourceTypeLabels).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+
+        <div className="rw-inline-actions">
+          {hasActiveFilters && (
+            <button className="rw-button rw-button--quiet" type="button" onClick={clearFilters}>
               清除
             </button>
+          )}
+          <button className="rw-button" type="submit">
+            <Search size={15} aria-hidden="true" />应用
+          </button>
+        </div>
+      </form>
+
+      {state.status === 'loading' && (
+        <ResourceFeedback tone="loading">正在读取审计记录……</ResourceFeedback>
+      )}
+
+      {state.status === 'error' && (
+        <ResourceFeedback
+          tone="error"
+          title="审计记录不可用"
+          action={<button className="rw-button" type="button" onClick={reloadAuditLogs}>重新加载</button>}
+        >
+          {state.message}
+        </ResourceFeedback>
+      )}
+
+      {state.status === 'success' && state.data.items.length === 0 && (
+        <ResourceEmpty
+          title={hasActiveFilters ? '没有匹配的审计记录' : '暂无审计记录'}
+          description={
+            hasActiveFilters
+              ? '调整或清除筛选条件后重试。'
+              : '工作区发生审核、认证或数据变更后，事件会显示在这里。'
+          }
+          action={hasActiveFilters ? <button className="rw-button" type="button" onClick={clearFilters}>清除筛选</button> : undefined}
+        />
+      )}
+
+      {state.status === 'success' && state.data.items.length > 0 && (
+        <div className="rw-collection audit-list" aria-live="polite">
+          <div className="rw-collection__titlebar">
+            <div>
+              <h2>审计事件</h2>
+              <p>共 {state.data.total} 条记录</p>
+            </div>
           </div>
-        </form>
 
-        <section className="audit-results" aria-labelledby="audit-results-heading">
-            <div className="audit-results__heading">
-              <div>
-                <h2 id="audit-results-heading">审计事件</h2>
-              </div>
-            </div>
+          <div className="audit-list__head" aria-hidden="true">
+            <span>时间</span>
+            <span>操作者</span>
+            <span>动作</span>
+            <span>资源</span>
+            <span>结果</span>
+            <span />
+          </div>
 
-          {state.status === 'loading' && <AuditLogsSkeleton />}
+          {state.data.items.map((item) => (
+            <AuditEvent
+              key={item.audit_id}
+              item={item}
+              expanded={expandedAuditId === item.audit_id}
+              onToggle={() => {
+                const nextExpanded = expandedAuditId === item.audit_id ? null : item.audit_id
+                setExpandedAuditId(nextExpanded)
+              }}
+            />
+          ))}
+        </div>
+      )}
 
-          {state.status === 'error' && (
-            <div className="audit-state audit-state--error" role="alert">
-              <div className="audit-state__icon" aria-hidden="true">
-                <AlertCircle size={18} />
-              </div>
-              <div>
-                <h3>审计记录暂时不可用</h3>
-                <p>{state.message}</p>
-              </div>
-              <button className="audit-button audit-button--quiet" type="button" onClick={reloadAuditLogs}>
-                <RefreshCw size={15} aria-hidden="true" />
-                重新加载
-              </button>
-            </div>
-          )}
-
-          {state.status === 'success' && state.data.items.length === 0 && (
-            <div className="audit-state audit-state--empty">
-              <div>
-                <h3>没有找到审计记录</h3>
-                <p>可清除筛选后重试。</p>
-              </div>
-              <button className="audit-button audit-button--quiet" type="button" onClick={clearFilters}>
-                清除筛选
-              </button>
-            </div>
-          )}
-
-          {state.status === 'success' && state.data.items.length > 0 && (
-            <div className="audit-list" aria-live="polite">
-              <div className="audit-list__head" aria-hidden="true">
-                <span>时间</span>
-                <span>操作者</span>
-                <span>动作</span>
-                <span>资源</span>
-                <span>结果</span>
-                <span />
-              </div>
-              {state.data.items.map((item) => (
-                <AuditEvent
-                  key={item.audit_id}
-                  item={item}
-                  expanded={expandedAuditId === item.audit_id}
-                  onToggle={() => {
-                    const nextExpanded = expandedAuditId === item.audit_id ? null : item.audit_id
-                    setExpandedAuditId(nextExpanded)
-                  }}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {state.status === 'success' && state.data.total > 0 && (
-          <nav className="audit-pagination" aria-label="审计记录分页">
-            <button
-              className="audit-button audit-button--pagination"
-              type="button"
-              disabled={state.data.page <= 1}
-              onClick={() => goToPage(state.data.page - 1)}
-            >
-              上一页
-            </button>
-            <span className="audit-pagination__page" aria-current="page">{state.data.page}</span>
-            <button
-              className="audit-button audit-button--pagination"
-              type="button"
-              disabled={!state.data.has_next}
-              onClick={() => goToPage(state.data.page + 1)}
-            >
-              下一页
-            </button>
-            <span className="audit-pagination__label">{getPaginationLabel(state.data)}</span>
-          </nav>
-        )}
-      </div>
-    </main>
+      {state.status === 'success' && state.data.total > 0 && (
+        <ResourcePagination
+          page={state.data.page}
+          total={state.data.total}
+          rangeLabel={getRangeLabel(state.data)}
+          hasNext={state.data.has_next}
+          label="审计记录分页"
+          onPrevious={() => goToPage(state.data.page - 1)}
+          onNext={() => goToPage(state.data.page + 1)}
+        />
+      )}
+    </section>
   )
 }

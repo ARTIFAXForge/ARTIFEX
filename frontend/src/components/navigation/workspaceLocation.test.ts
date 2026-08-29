@@ -2,23 +2,32 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  getAgentRunHref,
   getDataSourceImportsHref,
   getDataSourceImportTaskHref,
   getImportTaskHref,
   getGraphFieldHref,
   getGraphJobHref,
+  getGraphSkillHref,
   getGraphSnapshotHref,
   getJobEvidenceQualityHref,
+  getJobDynamicsHref,
   getJobHref,
   getJobVersionsHref,
   getMatchDevelopmentHref,
   getMatchHref,
   getMatchRecommendationHref,
+  getMatchReportHref,
+  getParseMobileHref,
+  getParseQueueHref,
+  getParseReviewHref,
   getResumeHref,
+  getTalentProfileHref,
   getWorkspaceHref,
   getWorkspaceRouteHref,
   getWorkspaceRoute,
   getWorkspaceSectionFromSearch,
+  upgradeLegacyGraphRoute,
 } from './workspaceLocation.ts'
 
 describe('workspace location helpers', () => {
@@ -49,6 +58,22 @@ describe('workspace location helpers', () => {
     assert.equal(getWorkspaceHref('audit'), '/app/audit')
   })
 
+  it('round-trips a restorable Agent Run link', () => {
+    assert.equal(getAgentRunHref('run/中文'), '/app/agent/runs/run%2F%E4%B8%AD%E6%96%87')
+    assert.deepEqual(getWorkspaceRoute('/app/agent/runs/run_01'), {
+      section: 'agent',
+      agentRunId: 'run_01',
+    })
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'agent', agentRunId: 'run_01' }),
+      '/app/agent/runs/run_01',
+    )
+    assert.deepEqual(getWorkspaceRoute('/app/agent/runs/%ZZ'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+  })
+
   it('round-trips the extraction records route', () => {
     assert.deepEqual(
       getWorkspaceRoute('/app/governance/extraction-runs'),
@@ -68,6 +93,87 @@ describe('workspace location helpers', () => {
     assert.equal(
       getWorkspaceRouteHref({ section: 'discovery-records' }),
       '/app/governance/discovery-records',
+    )
+  })
+
+  it('round-trips the resume parse workbench routes', () => {
+    assert.equal(getWorkspaceHref('parse'), '/app/parse/import')
+    assert.deepEqual(
+      getWorkspaceRoute('/app/parse'),
+      { section: 'parse', parseView: 'import' },
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/parse/import'),
+      { section: 'parse', parseView: 'import' },
+    )
+    assert.equal(getParseQueueHref(), '/app/parse/queue')
+    assert.deepEqual(
+      getWorkspaceRoute('/app/parse/queue'),
+      { section: 'parse', parseView: 'queue' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'parse', parseView: 'queue' }),
+      '/app/parse/queue',
+    )
+    assert.equal(getParseMobileHref(), '/app/parse/mobile')
+    assert.deepEqual(
+      getWorkspaceRoute('/app/parse/mobile'),
+      { section: 'parse', parseView: 'mobile' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'parse', parseView: 'mobile' }),
+      '/app/parse/mobile',
+    )
+    assert.equal(getParseReviewHref('简历/01'), '/app/parse/review/%E7%AE%80%E5%8E%86%2F01')
+    assert.deepEqual(
+      getWorkspaceRoute('/app/parse/review/%E7%AE%80%E5%8E%86%2F01'),
+      { section: 'parse', parseView: 'review', reviewResumeId: '简历/01' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'parse',
+        parseView: 'review',
+        reviewResumeId: '简历/01',
+      }),
+      '/app/parse/review/%E7%AE%80%E5%8E%86%2F01',
+    )
+    assert.deepEqual(getWorkspaceRoute('/app/parse/unknown'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+  })
+
+  it('round-trips the talent library and match report routes', () => {
+    assert.equal(getWorkspaceHref('talent'), '/app/talent')
+    assert.deepEqual(getWorkspaceRoute('/app/talent'), { section: 'talent' })
+    assert.equal(getTalentProfileHref('1024'), '/app/talent/1024/profile')
+    assert.deepEqual(
+      getWorkspaceRoute('/app/talent/1024/profile'),
+      { section: 'talent', talentId: '1024' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'talent', talentId: '1024' }),
+      '/app/talent/1024/profile',
+    )
+    assert.deepEqual(getWorkspaceRoute('/app/talent/1024'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    // 匹配报告归属人才线：它只从人才库 / 人才画像进入，走的是简历工作台那套
+    // 视觉。挂在 matching 下会让同一个入口按来路渲染出两套设计。
+    assert.equal(getMatchReportHref('2088'), '/app/match/report/2088')
+    assert.deepEqual(
+      getWorkspaceRoute('/app/match/report/2088'),
+      { section: 'talent', matchReportId: '2088' },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'talent', matchReportId: '2088' }),
+      '/app/match/report/2088',
+    )
+    // 人才画像与报告是人才线上的两个页面，各自有自己的地址。
+    assert.equal(
+      getWorkspaceRouteHref({ section: 'talent', talentId: 't_1' }),
+      '/app/talent/t_1/profile',
     )
   })
 
@@ -128,29 +234,153 @@ describe('workspace location helpers', () => {
     })
     assert.equal(
       getGraphSnapshotHref('snapshot/01'),
-      '/app/graphs/snapshots/snapshot%2F01',
+      '/app/graphs/s/snapshot%2F01',
     )
     assert.deepEqual(
-      getWorkspaceRoute('/app/graphs/snapshots/snapshot%2F01'),
+      getWorkspaceRoute('/app/graphs/s/snapshot%2F01'),
       { section: 'graphs', snapshotId: 'snapshot/01' },
     )
+    // 透镜挂在快照下面，面包屑才能从领域一路回到它所属的那个快照。
     assert.equal(
-      getGraphFieldHref('人工智能/AI'),
-      '/app/graphs/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+      getGraphFieldHref('人工智能/AI', 'snapshot/01'),
+      '/app/graphs/s/snapshot%2F01/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
     )
     assert.deepEqual(
       getWorkspaceRoute(
-        '/app/graphs/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+        '/app/graphs/s/snapshot%2F01/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
       ),
-      { section: 'graphs', graphField: '人工智能/AI' },
+      { section: 'graphs', snapshotId: 'snapshot/01', graphField: '人工智能/AI' },
     )
     assert.equal(
-      getGraphJobHref('岗位/01'),
-      '/app/graphs/jobs/%E5%B2%97%E4%BD%8D%2F01',
+      getGraphJobHref('岗位/01', 'snapshot/01'),
+      '/app/graphs/s/snapshot%2F01/jobs/%E5%B2%97%E4%BD%8D%2F01',
     )
     assert.deepEqual(
-      getWorkspaceRoute('/app/graphs/jobs/%E5%B2%97%E4%BD%8D%2F01'),
-      { section: 'graphs', graphJobId: '岗位/01' },
+      getWorkspaceRoute('/app/graphs/s/snapshot%2F01/jobs/%E5%B2%97%E4%BD%8D%2F01'),
+      { section: 'graphs', snapshotId: 'snapshot/01', graphJobId: '岗位/01' },
+    )
+    assert.equal(
+      getGraphSkillHref('skill/01', 'snapshot/01'),
+      '/app/graphs/s/snapshot%2F01/skills/skill%2F01',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/graphs/s/snapshot%2F01/skills/skill%2F01'),
+      { section: 'graphs', snapshotId: 'snapshot/01', graphSkillId: 'skill/01' },
+    )
+  })
+
+  it('keeps live slices distinguishable from snapshot slices', () => {
+    assert.equal(
+      getGraphFieldHref('人工智能/AI'),
+      '/app/graphs/live/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/graphs/live/jobs/job_1'),
+      { section: 'graphs', graphLive: true, graphJobId: 'job_1' },
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/graphs/live/skills/skill_1'),
+      { section: 'graphs', graphLive: true, graphSkillId: 'skill_1' },
+    )
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/live'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+  })
+
+  it('upgrades legacy graph links instead of answering 404', () => {
+    // 旧形状照样解析得出层级，只是带上 legacy 标记等待补齐。
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/fields/ai'), {
+      section: 'graphs',
+      graphLegacy: true,
+      graphField: 'ai',
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/graphs/snapshots/snap_1'), {
+      section: 'graphs',
+      graphLegacy: true,
+      snapshotId: 'snap_1',
+    })
+
+    // 有最近快照就补进层级；补不出来才落到实时切片。
+    assert.deepEqual(
+      upgradeLegacyGraphRoute(getWorkspaceRoute('/app/graphs/fields/ai'), 'snap_9'),
+      { section: 'graphs', graphField: 'ai', snapshotId: 'snap_9' },
+    )
+    assert.deepEqual(
+      upgradeLegacyGraphRoute(getWorkspaceRoute('/app/graphs/fields/ai'), ''),
+      { section: 'graphs', graphField: 'ai', graphLive: true },
+    )
+    assert.deepEqual(
+      upgradeLegacyGraphRoute(getWorkspaceRoute('/app/graphs/snapshots/snap_1'), 'snap_9'),
+      { section: 'graphs', snapshotId: 'snap_1' },
+    )
+
+    // 升级后的 route 序列化出来就是新形状——地址栏的 replaceState 对账免费拿到升级。
+    assert.equal(
+      getWorkspaceRouteHref(
+        upgradeLegacyGraphRoute(getWorkspaceRoute('/app/graphs/jobs/job_1'), 'snap_9'),
+      ),
+      '/app/graphs/s/snap_9/jobs/job_1',
+    )
+    assert.equal(
+      getWorkspaceRouteHref(
+        upgradeLegacyGraphRoute(getWorkspaceRoute('/app/graphs/jobs/job_1'), ''),
+      ),
+      '/app/graphs/live/jobs/job_1',
+    )
+  })
+
+  it('round-trips the canvas view query and refuses element ids in shared links', () => {
+    const href = getWorkspaceRouteHref({
+      section: 'graphs',
+      snapshotId: 'snap_1',
+      graphField: 'ai',
+      graphQuery: {
+        view: 'table',
+        color: 'level',
+        pivot: 'job_1',
+        hops: 2,
+        sel: 'skill_1',
+        kinds: ['Job', 'Skill'],
+        q: '推荐',
+      },
+    })
+    assert.equal(
+      href,
+      '/app/graphs/s/snap_1/fields/ai'
+        + '?view=table&color=level&pivot=job_1&hops=2&sel=skill_1'
+        + '&kinds=Job%2CSkill&q=%E6%8E%A8%E8%8D%90',
+    )
+    const [pathname, search] = href.split('?')
+    assert.deepEqual(getWorkspaceRoute(pathname, `?${search}`), {
+      section: 'graphs',
+      snapshotId: 'snap_1',
+      graphField: 'ai',
+      graphQuery: {
+        view: 'table',
+        color: 'level',
+        pivot: 'job_1',
+        hops: 2,
+        sel: 'skill_1',
+        kinds: ['Job', 'Skill'],
+        q: '推荐',
+      },
+    })
+
+    // element_id 在 rebuild 后会变，写进链接会让分享出去的地址静默指向不存在的
+    // 节点。解析与序列化两侧都必须丢掉它，而不是原样保留。
+    const elementId = '4:9f0f6f52-4a5c-4a5f-9b3e-2f0f6f52d3a1:1234'
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'graphs',
+        snapshotId: 'snap_1',
+        graphQuery: { pivot: elementId, sel: elementId },
+      }),
+      '/app/graphs/s/snap_1',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/graphs/s/snap_1', `?pivot=${elementId}&hops=9&view=nope`),
+      { section: 'graphs', snapshotId: 'snap_1' },
     )
   })
 
@@ -285,15 +515,19 @@ describe('workspace location helpers', () => {
         section: 'graphs',
         snapshotId: 'snapshot/01',
       }),
-      '/app/graphs/snapshots/snapshot%2F01',
+      '/app/graphs/s/snapshot%2F01',
     )
     assert.equal(
-      getWorkspaceRouteHref({ section: 'graphs', graphField: '人工智能/AI' }),
-      '/app/graphs/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
+      getWorkspaceRouteHref({
+        section: 'graphs',
+        snapshotId: 'snapshot/01',
+        graphField: '人工智能/AI',
+      }),
+      '/app/graphs/s/snapshot%2F01/fields/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD%2FAI',
     )
     assert.equal(
       getWorkspaceRouteHref({ section: 'graphs', graphJobId: '岗位/01' }),
-      '/app/graphs/jobs/%E5%B2%97%E4%BD%8D%2F01',
+      '/app/graphs/live/jobs/%E5%B2%97%E4%BD%8D%2F01',
     )
   })
 
@@ -433,5 +667,88 @@ describe('workspace location helpers', () => {
       section: 'dashboard',
       isNotFound: true,
     })
+  })
+})
+
+describe('job dynamics route', () => {
+  it('parses the page and both of its filters', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics'), {
+      section: 'job-dynamics',
+    })
+    assert.deepEqual(
+      getWorkspaceRoute('/app/insights/job-dynamics', '?window=90'),
+      { section: 'job-dynamics', dynamicsWindowDays: 90 },
+    )
+    assert.deepEqual(
+      getWorkspaceRoute(
+        '/app/insights/job-dynamics',
+        '?window=7&source=src%2F1',
+      ),
+      { section: 'job-dynamics', dynamicsWindowDays: 7, dynamicsSource: 'src/1' },
+    )
+  })
+
+  it('rejects a window value we never generate instead of rounding it', () => {
+    // 白名单外的值不是「就近取整」，是一个我们没生成过的链接。
+    assert.deepEqual(
+      getWorkspaceRoute('/app/insights/job-dynamics', '?window=45'),
+      { section: 'dashboard', isNotFound: true },
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/insights/job-dynamics', '?window=abc'),
+      { section: 'dashboard', isNotFound: true },
+    )
+    // 参数缺省仍然合法：页面用自己的默认值。
+    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics', '?source='), {
+      section: 'job-dynamics',
+    })
+  })
+
+  it('rejects extra path segments', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics/extra'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/insights'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+  })
+
+  it('builds hrefs that percent-encode the source id', () => {
+    assert.equal(getJobDynamicsHref(), '/app/insights/job-dynamics')
+    assert.equal(
+      getJobDynamicsHref({ windowDays: 90 }),
+      '/app/insights/job-dynamics?window=90',
+    )
+    assert.equal(
+      getJobDynamicsHref({ windowDays: 7, sourceId: 'src/1' }),
+      '/app/insights/job-dynamics?window=7&source=src%2F1',
+    )
+  })
+
+  /*
+   * WorkbenchRoute 每次路由变化都会用 getWorkspaceRouteHref(route) 重写地址栏。
+   * 如果 href 和 parse 不是一对一的，地址栏会在渲染之间来回跳，或者悄悄丢掉筛选。
+   */
+  it('round-trips route -> href -> route', () => {
+    const routes = [
+      { section: 'job-dynamics' as const },
+      { section: 'job-dynamics' as const, dynamicsWindowDays: 30 as const },
+      {
+        section: 'job-dynamics' as const,
+        dynamicsWindowDays: 7 as const,
+        dynamicsSource: 'src/1',
+      },
+    ]
+    for (const route of routes) {
+      const href = getWorkspaceRouteHref(route)
+      const [pathname, search] = href.split('?')
+      assert.deepEqual(
+        getWorkspaceRoute(pathname, search ? `?${search}` : ''),
+        route,
+        href,
+      )
+    }
   })
 })

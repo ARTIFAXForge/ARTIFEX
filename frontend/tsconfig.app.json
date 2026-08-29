@@ -23,5 +23,6 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
+  /* 测试文件不是没人检查：它们由 tsconfig.test.json 以 node/vitest 类型另行检查。 */
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
 }

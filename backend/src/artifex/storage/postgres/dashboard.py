@@ -26,9 +26,13 @@ from artifex.dashboard.schema import (
     EvaluationSummaryRow,
     ImportAttentionRow,
     QualityFindingSeverity,
+    PostingTrendRow,
+    PublishedAtCoverageRow,
     QualityPopulationRow,
     RecordAggregateRow,
     RoleGrowthPopulationRow,
+    RoleGrowthSourceCellRow,
+    RoleGrowthSourceTotalRow,
     RunAggregateRow,
     RunAttentionRow,
     SourceAttentionRow,
@@ -957,10 +961,7 @@ class DashboardRepository:
             CleanedJobPosting.canonical_raw_posting_id,
             RawJobPosting.raw_posting_id,
         ).label("canonical_posting_id")
-        event_time = func.coalesce(
-            RawJobPosting.published_at,
-            RawJobPosting.collected_at,
-        ).label("event_time")
+        event_time = self._role_growth_event_time().label("event_time")
         query = (
             select(
                 Job.job_id,
@@ -1022,9 +1023,108 @@ class DashboardRepository:
             query = query.where(Job.field == field)
         if level is not None:
             query = query.where(Job.level == level)
-        return query.subquery("dashboard_role_growth_population")
+        # CTE 而不是 subquery：下面那条语句要引用它三次（逐岗位聚合 + 两个总体
+        # 计数），PostgreSQL 对被多次引用的 CTE 会物化一份，于是这套五表 DISTINCT
+        # 连接每次请求只跑一遍，不再是过去的两遍。
+        return query.cte("dashboard_role_growth_population")
 
-    def _role_growth_totals_query(
+    def _role_growth_event_time(self) -> Any:
+        """事件时间：优先站点发布时间，缺失时回落到我们的采集时间。
+
+        这个 COALESCE 表达式对普通 b-tree 索引不可用，所以迁移
+        ``20260830_0080`` 为它建了一条同名的表达式索引；改这里的表达式就必须
+        同步改那条索引，否则窗口过滤会静默退化成全表扫描。
+        """
+
+        return func.coalesce(
+            RawJobPosting.published_at,
+            RawJobPosting.collected_at,
+        )
+
+    def _role_growth_by_source_base(
+        self,
+        *,
+        baseline_from: datetime,
+        current_to: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> Any:
+        """按来源统计时用的总体，去重口径和跨来源那套**故意不同**。
+
+        主口径按 ``canonical_raw_posting_id`` 去重，为的是「同一个岗位帖在三个站
+        重复出现只算一次」。可那个 canonical 只会落在其中一个来源上，直接拿它
+        分组，等于把跨站重复的功劳全记给被选中的那个站，另外两个站系统性归零。
+
+        所以这里改成按 ``(source_id, raw_posting_id)`` 计数：问题变成「这个站自己
+        登了多少条」，分母也换成该来源在同窗口内的自有帖数。每个来源内部份额各自
+        加总为 1，跨来源比较的是「各站内部的结构变化」，而不是被去重规则扭曲过的
+        绝对量。
+
+        另一处刻意的差异：这里不 INNER JOIN ``CleanedJobPosting``。主口径需要它
+        才能拿到 canonical id，代价是清洗完成率低的来源会被系统性少算；本口径不
+        需要 canonical，于是把这个偏差整个去掉。
+        """
+
+        mapped_version = aliased(JobVersion)
+        current_version = aliased(JobVersion)
+        event_time = self._role_growth_event_time().label("event_time")
+        query = (
+            select(
+                Job.job_id,
+                current_version.job_name,
+                Job.field,
+                Job.level,
+                RawJobPosting.source_id,
+                RawJobPosting.raw_posting_id,
+                RawJobPosting.published_at,
+                event_time,
+            )
+            .join(
+                mapped_version,
+                and_(
+                    mapped_version.job_id == Job.job_id,
+                    mapped_version.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                JobVersionSource,
+                and_(
+                    JobVersionSource.job_version_id == mapped_version.job_version_id,
+                    JobVersionSource.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                RawJobPosting,
+                and_(
+                    RawJobPosting.raw_posting_id == JobVersionSource.raw_posting_id,
+                    RawJobPosting.workspace_id == Job.workspace_id,
+                ),
+            )
+            .join(
+                current_version,
+                and_(
+                    current_version.job_id == Job.job_id,
+                    current_version.workspace_id == Job.workspace_id,
+                    current_version.version == Job.current_version,
+                ),
+            )
+            .where(
+                Job.identity_type == "concept",
+                Job.status.in_(CURATED_STATUSES),
+                mapped_version.review_status.in_(CURATED_STATUSES),
+                current_version.review_status.in_(CURATED_STATUSES),
+                event_time >= baseline_from,
+                event_time < current_to,
+            )
+            .distinct()
+        )
+        if field is not None:
+            query = query.where(Job.field == field)
+        if level is not None:
+            query = query.where(Job.level == level)
+        return query.cte("dashboard_role_growth_by_source")
+
+    async def role_growth_source_totals(
         self,
         *,
         baseline_from: datetime,
@@ -1032,23 +1132,55 @@ class DashboardRepository:
         current_to: datetime,
         field: str | None,
         level: str | None,
-    ) -> Any:
-        population = self._role_growth_base_query(
+    ) -> list[RoleGrowthSourceTotalRow]:
+        population = self._role_growth_by_source_base(
             baseline_from=baseline_from,
             current_to=current_to,
             field=field,
             level=level,
         )
-        return select(
-            func.count(func.distinct(population.c.canonical_posting_id))
-            .filter(population.c.event_time < current_from)
-            .label("baseline_total"),
-            func.count(func.distinct(population.c.canonical_posting_id))
-            .filter(population.c.event_time >= current_from)
-            .label("current_total"),
+        query = (
+            select(
+                population.c.source_id,
+                func.coalesce(DataSource.name, population.c.source_id).label(
+                    "source_name"
+                ),
+                func.count(func.distinct(population.c.raw_posting_id))
+                .filter(population.c.event_time < current_from)
+                .label("baseline_total"),
+                func.count(func.distinct(population.c.raw_posting_id))
+                .filter(population.c.event_time >= current_from)
+                .label("current_total"),
+                # published_at 覆盖率：没有它，上面两个窗口的时间轴可信度无法他证。
+                func.count(func.distinct(population.c.raw_posting_id))
+                .filter(population.c.published_at.isnot(None))
+                .label("published_at_numerator"),
+                func.count(func.distinct(population.c.raw_posting_id)).label(
+                    "published_at_denominator"
+                ),
+            )
+            .select_from(population)
+            .outerjoin(
+                DataSource,
+                DataSource.source_id == population.c.source_id,
+            )
+            .group_by(population.c.source_id, DataSource.name)
+            .order_by(population.c.source_id)
         )
+        result = await self._session.execute(query)
+        return [
+            RoleGrowthSourceTotalRow(
+                source_id=str(row.source_id),
+                source_name=str(row.source_name),
+                baseline_total=int(row.baseline_total or 0),
+                current_total=int(row.current_total or 0),
+                published_at_numerator=int(row.published_at_numerator or 0),
+                published_at_denominator=int(row.published_at_denominator or 0),
+            )
+            for row in result.all()
+        ]
 
-    async def role_growth_totals(
+    async def role_growth_source_cells(
         self,
         *,
         baseline_from: datetime,
@@ -1056,18 +1188,239 @@ class DashboardRepository:
         current_to: datetime,
         field: str | None,
         level: str | None,
-    ) -> tuple[int, int]:
-        result = await self._session.execute(
-            self._role_growth_totals_query(
-                baseline_from=baseline_from,
-                current_from=current_from,
-                current_to=current_to,
-                field=field,
-                level=level,
-            )
+    ) -> list[RoleGrowthSourceCellRow]:
+        population = self._role_growth_by_source_base(
+            baseline_from=baseline_from,
+            current_to=current_to,
+            field=field,
+            level=level,
         )
-        row = result.one()
-        return int(row.baseline_total or 0), int(row.current_total or 0)
+        query = (
+            select(
+                population.c.source_id,
+                population.c.job_id,
+                population.c.job_name,
+                population.c.field,
+                population.c.level,
+                func.count(func.distinct(population.c.raw_posting_id))
+                .filter(population.c.event_time < current_from)
+                .label("baseline_count"),
+                func.count(func.distinct(population.c.raw_posting_id))
+                .filter(population.c.event_time >= current_from)
+                .label("current_count"),
+            )
+            .select_from(population)
+            .group_by(
+                population.c.source_id,
+                population.c.job_id,
+                population.c.job_name,
+                population.c.field,
+                population.c.level,
+            )
+            .order_by(population.c.job_id, population.c.source_id)
+        )
+        result = await self._session.execute(query)
+        return [
+            RoleGrowthSourceCellRow(
+                source_id=str(row.source_id),
+                job_id=str(row.job_id),
+                job_name=str(row.job_name),
+                field=str(row.field),
+                level=str(row.level),
+                baseline_count=int(row.baseline_count or 0),
+                current_count=int(row.current_count or 0),
+            )
+            for row in result.all()
+        ]
+
+    async def posting_trend_rows(
+        self,
+        *,
+        from_utc: datetime,
+        to_utc: datetime,
+        bucket: DashboardTimeBucket,
+        timezone_name: str,
+        field: str | None,
+        level: str | None,
+        published_only: bool,
+    ) -> list[PostingTrendRow]:
+        """招聘帖按时间桶 × 来源计数。
+
+        ``published_only`` 决定时间轴的语义，也决定这条查询能不能走索引：
+
+        * ``True`` —— 只统计站点给了 ``published_at`` 的帖子，按发布时间分桶。
+          过滤条件是列本身，走 ``ix_raw_job_postings_workspace_published_source``。
+          这是唯一能诚实叫「市场发布节奏」的口径。
+        * ``False`` —— 按 ``collected_at`` 分桶，也就是我们的采集节奏，走
+          ``ix_raw_job_postings_workspace_collected``。
+
+        两条路都不用 COALESCE，因此都不会退化成全表扫描。想要「有发布时间就用、
+        没有就回落」的混合口径请走 role-growth，那条路有自己的表达式索引。
+        """
+
+        mapped_version = aliased(JobVersion)
+        time_column = (
+            RawJobPosting.published_at if published_only else RawJobPosting.collected_at
+        )
+        local_timestamp = func.timezone(timezone_name, time_column)
+        bucket_start = func.date_trunc(bucket.value, local_timestamp).label(
+            "bucket_start"
+        )
+        posting = (
+            select(
+                RawJobPosting.raw_posting_id,
+                RawJobPosting.source_id,
+                bucket_start,
+            )
+            .join(
+                JobVersionSource,
+                and_(
+                    JobVersionSource.raw_posting_id == RawJobPosting.raw_posting_id,
+                    JobVersionSource.workspace_id == RawJobPosting.workspace_id,
+                ),
+            )
+            .join(
+                mapped_version,
+                and_(
+                    mapped_version.job_version_id == JobVersionSource.job_version_id,
+                    mapped_version.workspace_id == JobVersionSource.workspace_id,
+                ),
+            )
+            .join(
+                Job,
+                and_(
+                    Job.job_id == mapped_version.job_id,
+                    Job.workspace_id == mapped_version.workspace_id,
+                ),
+            )
+            .where(
+                Job.identity_type == "concept",
+                Job.status.in_(CURATED_STATUSES),
+                mapped_version.review_status.in_(CURATED_STATUSES),
+                time_column >= from_utc,
+                time_column < to_utc,
+            )
+            .distinct()
+        )
+        if published_only:
+            posting = posting.where(RawJobPosting.published_at.isnot(None))
+        if field is not None:
+            posting = posting.where(Job.field == field)
+        if level is not None:
+            posting = posting.where(Job.level == level)
+        subquery = posting.subquery("dashboard_posting_trend")
+        query = (
+            select(
+                subquery.c.bucket_start,
+                subquery.c.source_id,
+                func.coalesce(DataSource.name, subquery.c.source_id).label(
+                    "source_name"
+                ),
+                func.count(func.distinct(subquery.c.raw_posting_id)).label(
+                    "posting_count"
+                ),
+            )
+            .select_from(subquery)
+            .outerjoin(DataSource, DataSource.source_id == subquery.c.source_id)
+            .group_by(subquery.c.bucket_start, subquery.c.source_id, DataSource.name)
+            .order_by(subquery.c.bucket_start, subquery.c.source_id)
+        )
+        result = await self._session.execute(query)
+        return [
+            PostingTrendRow(
+                bucket_start=row.bucket_start,
+                source_id=str(row.source_id),
+                source_name=str(row.source_name),
+                posting_count=int(row.posting_count or 0),
+            )
+            for row in result.all()
+        ]
+
+    async def published_at_coverage_rows(
+        self,
+        *,
+        from_utc: datetime,
+        to_utc: datetime,
+        field: str | None,
+        level: str | None,
+    ) -> list[PublishedAtCoverageRow]:
+        """每个来源在窗口内有多少帖子真的带发布时间。
+
+        没有这个数字，上面两个接口的时间轴可信度就只能靠信任。窗口按
+        ``collected_at`` 划：这是唯一对所有帖子都存在的时间，用 published_at
+        划窗口会把「没有发布时间」的帖子直接排除在分母之外，覆盖率恒等于 1。
+        """
+
+        mapped_version = aliased(JobVersion)
+        posting = (
+            select(
+                RawJobPosting.raw_posting_id,
+                RawJobPosting.source_id,
+                RawJobPosting.published_at,
+            )
+            .join(
+                JobVersionSource,
+                and_(
+                    JobVersionSource.raw_posting_id == RawJobPosting.raw_posting_id,
+                    JobVersionSource.workspace_id == RawJobPosting.workspace_id,
+                ),
+            )
+            .join(
+                mapped_version,
+                and_(
+                    mapped_version.job_version_id == JobVersionSource.job_version_id,
+                    mapped_version.workspace_id == JobVersionSource.workspace_id,
+                ),
+            )
+            .join(
+                Job,
+                and_(
+                    Job.job_id == mapped_version.job_id,
+                    Job.workspace_id == mapped_version.workspace_id,
+                ),
+            )
+            .where(
+                Job.identity_type == "concept",
+                Job.status.in_(CURATED_STATUSES),
+                mapped_version.review_status.in_(CURATED_STATUSES),
+                RawJobPosting.collected_at >= from_utc,
+                RawJobPosting.collected_at < to_utc,
+            )
+            .distinct()
+        )
+        if field is not None:
+            posting = posting.where(Job.field == field)
+        if level is not None:
+            posting = posting.where(Job.level == level)
+        subquery = posting.subquery("dashboard_published_coverage")
+        query = (
+            select(
+                subquery.c.source_id,
+                func.coalesce(DataSource.name, subquery.c.source_id).label(
+                    "source_name"
+                ),
+                func.count(func.distinct(subquery.c.raw_posting_id))
+                .filter(subquery.c.published_at.isnot(None))
+                .label("published_count"),
+                func.count(func.distinct(subquery.c.raw_posting_id)).label(
+                    "posting_count"
+                ),
+            )
+            .select_from(subquery)
+            .outerjoin(DataSource, DataSource.source_id == subquery.c.source_id)
+            .group_by(subquery.c.source_id, DataSource.name)
+            .order_by(subquery.c.source_id)
+        )
+        result = await self._session.execute(query)
+        return [
+            PublishedAtCoverageRow(
+                source_id=str(row.source_id),
+                source_name=str(row.source_name),
+                published_count=int(row.published_count or 0),
+                posting_count=int(row.posting_count or 0),
+            )
+            for row in result.all()
+        ]
 
     def _role_growth_population_query(
         self,
@@ -1083,6 +1436,22 @@ class DashboardRepository:
             current_to=current_to,
             field=field,
             level=level,
+        )
+        # 两个总体计数作为标量子查询挂在同一条语句上。它们不是逐岗位计数之和：
+        # 一个帖子可以同时支撑多个标准岗位，按岗位分组后再相加会重复计算。
+        baseline_total = (
+            select(func.count(func.distinct(population.c.canonical_posting_id)))
+            .select_from(population)
+            .where(population.c.event_time < current_from)
+            .scalar_subquery()
+            .label("baseline_total")
+        )
+        current_total = (
+            select(func.count(func.distinct(population.c.canonical_posting_id)))
+            .select_from(population)
+            .where(population.c.event_time >= current_from)
+            .scalar_subquery()
+            .label("current_total")
         )
         return (
             select(
@@ -1102,7 +1471,10 @@ class DashboardRepository:
                 func.count(func.distinct(population.c.company))
                 .filter(population.c.event_time >= current_from)
                 .label("support_company_count"),
+                baseline_total,
+                current_total,
             )
+            .select_from(population)
             .group_by(
                 population.c.job_id,
                 population.c.job_name,
@@ -1112,7 +1484,7 @@ class DashboardRepository:
             .order_by(population.c.job_id)
         )
 
-    async def role_growth_population_rows(
+    async def role_growth_population(
         self,
         *,
         baseline_from: datetime,
@@ -1120,7 +1492,16 @@ class DashboardRepository:
         current_to: datetime,
         field: str | None,
         level: str | None,
-    ) -> list[RoleGrowthPopulationRow]:
+    ) -> tuple[int, int, list[RoleGrowthPopulationRow]]:
+        """逐岗位计数与两个窗口的总体计数，一条语句一起取回。
+
+        过去这是两次调用，各自重建同一个五表 DISTINCT 连接并各跑一遍。
+        返回顺序是 ``(baseline_total, current_total, rows)``。
+
+        总体为空时 GROUP BY 不产生任何行，标量子查询也就无从读起——这没问题，
+        总体为空本来就意味着两个总数都是 0。
+        """
+
         result = await self._session.execute(
             self._role_growth_population_query(
                 baseline_from=baseline_from,
@@ -1130,19 +1511,26 @@ class DashboardRepository:
                 level=level,
             )
         )
-        return [
-            RoleGrowthPopulationRow(
-                job_id=str(row.job_id),
-                job_name=str(row.job_name),
-                field=str(row.field),
-                level=str(row.level),
-                baseline_count=int(row.baseline_count or 0),
-                current_count=int(row.current_count or 0),
-                support_source_count=int(row.support_source_count or 0),
-                support_company_count=int(row.support_company_count or 0),
-            )
-            for row in result.all()
-        ]
+        rows = result.all()
+        if not rows:
+            return 0, 0, []
+        return (
+            int(rows[0].baseline_total or 0),
+            int(rows[0].current_total or 0),
+            [
+                RoleGrowthPopulationRow(
+                    job_id=str(row.job_id),
+                    job_name=str(row.job_name),
+                    field=str(row.field),
+                    level=str(row.level),
+                    baseline_count=int(row.baseline_count or 0),
+                    current_count=int(row.current_count or 0),
+                    support_source_count=int(row.support_source_count or 0),
+                    support_company_count=int(row.support_company_count or 0),
+                )
+                for row in rows
+            ],
+        )
 
     def _latest_extraction_attempts(self) -> Any:
         return (

@@ -54,6 +54,18 @@ class DashboardTimeBucket(StrEnum):
     MONTH = "month"
 
 
+class PostingTimeBasis(StrEnum):
+    """招聘帖时间轴的两种口径。
+
+    PUBLISHED 只统计站点自己给了发布时间的帖子，是唯一能诚实叫「市场发布节奏」
+    的那条；COLLECTED 按我们抓到的时间统计，衡量的是自家调度。两者都直接过滤
+    真实存在的列，因此都能走索引，也都不会被 COALESCE 掩盖成一条含义不清的合成轴。
+    """
+
+    PUBLISHED = "published"
+    COLLECTED = "collected"
+
+
 class QualityFindingSeverity(StrEnum):
     INFO = "info"
     MINOR = "minor"
@@ -266,6 +278,43 @@ class RoleGrowthPopulationRow:
     current_count: int
     support_source_count: int
     support_company_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoleGrowthSourceTotalRow:
+    source_id: str
+    source_name: str
+    baseline_total: int
+    current_total: int
+    published_at_numerator: int
+    published_at_denominator: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoleGrowthSourceCellRow:
+    source_id: str
+    job_id: str
+    job_name: str
+    field: str
+    level: str
+    baseline_count: int
+    current_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class PostingTrendRow:
+    bucket_start: datetime
+    source_id: str
+    source_name: str
+    posting_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class PublishedAtCoverageRow:
+    source_id: str
+    source_name: str
+    published_count: int
+    posting_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -508,6 +557,85 @@ class RoleGrowthView:
     page_size: int
     total: int
     has_next: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RoleGrowthSourceTotalsView:
+    source_id: str
+    source_name: str
+    baseline_total: int
+    current_total: int
+    published_at_coverage: RatioView
+
+
+@dataclass(frozen=True, slots=True)
+class RoleGrowthSourceCellView:
+    source_id: str
+    job_id: str
+    job_name: str
+    field: str
+    level: str
+    baseline_count: int
+    current_count: int
+    baseline_share: float
+    current_share: float
+    delta_pp: float
+    growth_rate: float | None
+    trend: str
+    change_p_value: float | None
+    change_significant: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RoleGrowthBySourceView:
+    as_of: datetime
+    baseline_window: TimeWindowView
+    current_window: TimeWindowView
+    dedupe_basis: str
+    minimum_window_sample: int
+    job_limit: int
+    total_jobs: int
+    truncated: bool
+    sources: tuple[RoleGrowthSourceTotalsView, ...]
+    cells: tuple[RoleGrowthSourceCellView, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PostingTrendSourceView:
+    source_id: str
+    source_name: str
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class PostingTrendBucketView:
+    start: datetime
+    end: datetime
+    complete: bool
+    total: int
+    by_source: dict[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class PostingTrendScopeView:
+    from_: datetime
+    to: datetime
+    bucket: str
+    timezone: str
+    field: str | None
+    level: str | None
+    time_basis: str
+    dedupe_basis: str
+
+
+@dataclass(frozen=True, slots=True)
+class PostingTrendView:
+    as_of: datetime
+    scope: PostingTrendScopeView
+    sources: tuple[PostingTrendSourceView, ...]
+    buckets: tuple[PostingTrendBucketView, ...]
+    published_at_coverage: RatioView
+    published_at_coverage_by_source: tuple[RoleGrowthSourceTotalsView, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1348,6 +1476,227 @@ def _attention_item(
         remediation=remediation,
         observed_at=observed_at,
         affected_count=affected_count,
+    )
+
+
+POSTING_TREND_DEDUPE_BASIS = "per_source_posting"
+ROLE_GROWTH_BY_SOURCE_DEDUPE_BASIS = "per_source_posting"
+ROLE_GROWTH_BY_SOURCE_DEFAULT_JOB_LIMIT = 10
+ROLE_GROWTH_BY_SOURCE_MAX_JOB_LIMIT = 50
+
+
+def build_role_growth_by_source(
+    *,
+    source_rows: list[RoleGrowthSourceTotalRow],
+    cell_rows: list[RoleGrowthSourceCellRow],
+    as_of: datetime,
+    baseline_window: TimeWindowView,
+    current_window: TimeWindowView,
+    job_limit: int,
+    minimum_window_sample: int = ROLE_GROWTH_MINIMUM_WINDOW_SAMPLE,
+) -> RoleGrowthBySourceView:
+    """按来源的份额变化。
+
+    份额的分母是**该来源自己**在同一窗口内的帖数，不是全体来源的合计。这是唯一
+    能让跨来源比较成立的做法：各来源的抓取覆盖天差地别，用同一个全局分母的话，
+    这张表读出来的只是「谁被我们抓得多」。
+
+    岗位数按跨来源合计的份额变化排序后截断到 ``job_limit``：不做分页，是因为这张
+    表要被读成一个透视（岗位 × 来源），把某个岗位的一部分来源分到下一页去，读者
+    没有任何办法把它拼回来。截断了就把 ``truncated`` 摆出来。
+    """
+
+    totals_by_source = {row.source_id: row for row in source_rows}
+
+    # 排序键：各来源份额变化的合计。等权相加而不是按帖数加权——加权等于让抓得最
+    # 多的那个站决定排序，正是这个接口要避免的偏差。
+    overall_delta: dict[str, float] = {}
+    job_names: dict[str, str] = {}
+    for cell in cell_rows:
+        totals = totals_by_source.get(cell.source_id)
+        if totals is None:
+            continue
+        baseline_share = (
+            cell.baseline_count / totals.baseline_total if totals.baseline_total else 0.0
+        )
+        current_share = (
+            cell.current_count / totals.current_total if totals.current_total else 0.0
+        )
+        overall_delta[cell.job_id] = overall_delta.get(cell.job_id, 0.0) + (
+            current_share - baseline_share
+        )
+        job_names.setdefault(cell.job_id, cell.job_name)
+
+    ranked_jobs = sorted(
+        overall_delta,
+        key=lambda job_id: (-overall_delta[job_id], job_names.get(job_id, ""), job_id),
+    )
+    selected = set(ranked_jobs[:job_limit])
+
+    cells: list[RoleGrowthSourceCellView] = []
+    for cell in cell_rows:
+        if cell.job_id not in selected:
+            continue
+        totals = totals_by_source.get(cell.source_id)
+        if totals is None:
+            continue
+        baseline_share = (
+            cell.baseline_count / totals.baseline_total if totals.baseline_total else 0.0
+        )
+        current_share = (
+            cell.current_count / totals.current_total if totals.current_total else 0.0
+        )
+        delta = current_share - baseline_share
+        growth_rate = current_share / baseline_share - 1 if baseline_share > 0 else None
+        p_value = _two_proportion_p_value(
+            baseline_count=cell.baseline_count,
+            baseline_total=totals.baseline_total,
+            current_count=cell.current_count,
+            current_total=totals.current_total,
+            minimum_window_sample=minimum_window_sample,
+        )
+        significant = p_value is not None and p_value < 0.05
+        if baseline_share == 0 and current_share > 0:
+            trend = RoleGrowthTrend.NEW.value
+        elif not significant or delta == 0:
+            trend = RoleGrowthTrend.STABLE.value
+        elif delta > 0:
+            trend = RoleGrowthTrend.GROWING.value
+        else:
+            trend = RoleGrowthTrend.DECLINING.value
+        cells.append(
+            RoleGrowthSourceCellView(
+                source_id=cell.source_id,
+                job_id=cell.job_id,
+                job_name=cell.job_name,
+                field=cell.field,
+                level=cell.level,
+                baseline_count=cell.baseline_count,
+                current_count=cell.current_count,
+                baseline_share=round(baseline_share, 6),
+                current_share=round(current_share, 6),
+                delta_pp=round(delta, 6),
+                growth_rate=(round(growth_rate, 6) if growth_rate is not None else None),
+                trend=trend,
+                change_p_value=(round(p_value, 6) if p_value is not None else None),
+                change_significant=significant,
+            )
+        )
+    cells.sort(key=lambda cell: (cell.job_id, cell.source_id))
+
+    sources = tuple(
+        RoleGrowthSourceTotalsView(
+            source_id=row.source_id,
+            source_name=row.source_name,
+            baseline_total=row.baseline_total,
+            current_total=row.current_total,
+            published_at_coverage=_ratio(
+                row.published_at_numerator,
+                row.published_at_denominator,
+            ),
+        )
+        for row in sorted(source_rows, key=lambda row: row.source_id)
+    )
+
+    return RoleGrowthBySourceView(
+        as_of=_aware_utc(as_of),
+        baseline_window=baseline_window,
+        current_window=current_window,
+        dedupe_basis=ROLE_GROWTH_BY_SOURCE_DEDUPE_BASIS,
+        minimum_window_sample=minimum_window_sample,
+        job_limit=job_limit,
+        total_jobs=len(ranked_jobs),
+        truncated=len(ranked_jobs) > job_limit,
+        sources=sources,
+        cells=tuple(cells),
+    )
+
+
+def build_posting_trend(
+    *,
+    rows: list[PostingTrendRow],
+    coverage_rows: list[PublishedAtCoverageRow],
+    as_of: datetime,
+    prepared: PreparedDynamicsScope,
+    field: str | None,
+    level: str | None,
+    published_only: bool,
+) -> PostingTrendView:
+    """招聘帖按时间桶与来源计数。
+
+    ``published_only`` 决定时间轴到底在说什么，所以它被原样写进 ``scope``：
+    ``published`` 是站点发布节奏（只统计给了发布时间的帖子），``collected``
+    是我们的采集节奏。两者不做「有就用、没有就回落」的合成——那种合成量在覆盖率
+    变化时会自己动，读者无法分辨是市场变了还是我们的抓取变了。
+
+    分桶边界直接复用 dynamics 那套日历分桶，连夏令时的处理都是同一份代码。
+    """
+
+    counts: dict[str, dict[str, int]] = {}
+    source_totals: dict[str, int] = {}
+    source_names: dict[str, str] = {}
+    for row in rows:
+        key = _bucket_key(
+            row.bucket_start, prepared.timezone_info, prepared.view.bucket
+        )
+        source_names[row.source_id] = row.source_name
+        source_totals[row.source_id] = (
+            source_totals.get(row.source_id, 0) + row.posting_count
+        )
+        bucket_counts = counts.setdefault(key, {})
+        bucket_counts[row.source_id] = (
+            bucket_counts.get(row.source_id, 0) + row.posting_count
+        )
+
+    bucket_views: list[PostingTrendBucketView] = []
+    for item in prepared.buckets:
+        key = _bucket_key(item.key, prepared.timezone_info, prepared.view.bucket)
+        by_source = counts.get(key, {})
+        bucket_views.append(
+            PostingTrendBucketView(
+                start=item.start.astimezone(UTC),
+                end=item.end.astimezone(UTC),
+                complete=item.boundary_end.astimezone(UTC) <= as_of,
+                total=sum(by_source.values()),
+                by_source=dict(sorted(by_source.items())),
+            )
+        )
+
+    published_numerator = sum(row.published_count for row in coverage_rows)
+    published_denominator = sum(row.posting_count for row in coverage_rows)
+
+    return PostingTrendView(
+        as_of=_aware_utc(as_of),
+        scope=PostingTrendScopeView(
+            from_=prepared.view.from_,
+            to=prepared.view.to,
+            bucket=prepared.view.bucket,
+            timezone=prepared.view.timezone,
+            field=field,
+            level=level,
+            time_basis="published" if published_only else "collected",
+            dedupe_basis=POSTING_TREND_DEDUPE_BASIS,
+        ),
+        sources=tuple(
+            PostingTrendSourceView(
+                source_id=source_id,
+                source_name=source_names.get(source_id, source_id),
+                total=total,
+            )
+            for source_id, total in sorted(source_totals.items())
+        ),
+        buckets=tuple(bucket_views),
+        published_at_coverage=_ratio(published_numerator, published_denominator),
+        published_at_coverage_by_source=tuple(
+            RoleGrowthSourceTotalsView(
+                source_id=row.source_id,
+                source_name=row.source_name,
+                baseline_total=0,
+                current_total=row.posting_count,
+                published_at_coverage=_ratio(row.published_count, row.posting_count),
+            )
+            for row in sorted(coverage_rows, key=lambda row: row.source_id)
+        ),
     )
 
 

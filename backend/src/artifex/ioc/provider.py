@@ -100,7 +100,12 @@ from artifex.llm import (
     create_llm_runtime,
     model_reasoning_profile,
 )
-from artifex.dashboard.cache import DASHBOARD_CACHE_SESSION_KEY, DashboardCache
+from artifex.dashboard.cache import (
+    DASHBOARD_CACHE_SESSION_KEY,
+    DashboardCache,
+    dashboard_cache_max_entries,
+    dashboard_cache_ttl_seconds,
+)
 from artifex.dashboard.service import DashboardService
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.evaluation.service import EvaluationService
@@ -447,7 +452,12 @@ class AppProvider(Provider):
 
     @provide(scope=Scope.APP)
     def provide_dashboard_cache(self) -> DashboardCache:
-        return DashboardCache()
+        # 尺寸从环境读，不写死：默认的 512 条要被所有工作区和所有块类型共享，
+        # 工作区一多就只剩 LRU 抖动。坏值回落默认，不让运维旋钮阻止启动。
+        return DashboardCache(
+            ttl_seconds=dashboard_cache_ttl_seconds(),
+            max_entries=dashboard_cache_max_entries(),
+        )
 
     @provide(scope=Scope.APP)
     async def provide_agent_checkpoint_resource(

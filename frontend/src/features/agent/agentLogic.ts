@@ -1,7 +1,10 @@
 import type {
+  AgentAction,
+  AgentActionStatus,
   AgentInputQuestion,
   AgentMessage,
   AgentPendingInput,
+  AgentPendingActionRef,
   AgentRun,
   AgentRunEvent,
   AgentRunStatus,
@@ -214,6 +217,46 @@ export function mergeStreamRun(
   }
 }
 
+/**
+ * Applies the fields that are intentionally omitted from AgentStreamRun but
+ * are present in the event payload. This keeps the suspension identity current
+ * without pretending the stream projection is a complete AgentRun snapshot.
+ */
+export function mergeWorkspaceEventRun(
+  current: AgentRun | null,
+  event: AgentWorkspaceEvent,
+): AgentRun | null {
+  const merged = event.run ? mergeStreamRun(current, event.run) : current
+  if (!merged || merged.run_id !== event.run_id) return merged
+
+  if (event.event_type === 'run.action_requested') {
+    const actionId = readString(event.payload, 'action_id')
+    const actionVersion = readInteger(event.payload, 'action_version')
+    return actionId && actionVersion !== null
+      ? {
+          ...merged,
+          pending_action_id: actionId,
+          pending_action_version: actionVersion,
+        }
+      : merged
+  }
+  if (event.event_type === 'run.action_decided') {
+    return {
+      ...merged,
+      pending_action_id: null,
+      pending_action_version: null,
+    }
+  }
+  if (event.event_type === 'run.input_received') {
+    return {
+      ...merged,
+      pending_input_id: null,
+      pending_input_version: null,
+    }
+  }
+  return merged
+}
+
 function readString(source: Record<string, unknown>, key: string): string | null {
   const value = source[key]
   return typeof value === 'string' && value.trim() ? value : null
@@ -311,6 +354,35 @@ export function derivePendingInput(
   }
 }
 
+/**
+ * Resolves the immutable Action identity from the authoritative Run snapshot,
+ * with a live event as a short bridge until the next snapshot is fetched.
+ */
+export function derivePendingActionRef(
+  run: AgentRun | null,
+  events: AgentTimelineEvent[],
+): AgentPendingActionRef | null {
+  if (!run || run.status !== 'waiting_decision') return null
+  if (run.pending_action_id && run.pending_action_version !== null) {
+    return {
+      action_id: run.pending_action_id,
+      action_version: run.pending_action_version,
+    }
+  }
+
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event.event_type === 'run.action_decided') return null
+    if (event.event_type !== 'run.action_requested') continue
+    const actionId = readString(event.payload, 'action_id')
+    const actionVersion = readInteger(event.payload, 'action_version')
+    if (actionId && actionVersion !== null) {
+      return { action_id: actionId, action_version: actionVersion }
+    }
+  }
+  return null
+}
+
 export type ValidationResult<T> =
   | { ok: true; value: T }
   | { ok: false; errors: Record<string, string> }
@@ -402,6 +474,86 @@ export function formatBudgetUsage(run: AgentRun): string {
   ].join(' · ')
 }
 
+const actionStatusLabels: Record<AgentActionStatus, string> = {
+  waiting_decision: '待审批',
+  approved: '已批准',
+  denied: '已拒绝',
+  executing: '执行中',
+  succeeded: '已完成',
+  failed: '执行失败',
+  invalidated: '已失效',
+  manual_repair: '需人工修复',
+}
+
+const actionToolLabels: Record<string, string> = {
+  'data_sources.create': '创建数据源',
+  'job_postings.import': '导入岗位 JD',
+  'graphs.generate_job': '生成岗位能力图谱',
+  'matching.create_match': '创建人岗匹配分析',
+  'emerging_jobs.analyze': '分析新兴岗位',
+}
+
+const actionFieldLabels: Record<string, string> = {
+  name: '名称',
+  source_type: '数据源类型',
+  base_url: '地址',
+  license: '许可',
+  trust_level: '可信等级',
+  description: '说明',
+  source_id: '数据源 ID',
+  source: '来源',
+  submitted_count: '提交数量',
+  total_character_count: '文本总字符数',
+  items: '条目',
+  job_id: '岗位 ID',
+  job_version_id: '岗位版本 ID',
+  job_name: '岗位名称',
+  version: '版本',
+  review_status: '审核状态',
+  skill_count: '技能数量',
+  resume_id: '简历 ID',
+  match_id: '匹配 ID',
+  field: '领域',
+  region: '地区',
+  time_window: '时间范围',
+}
+
+export type AgentActionSummaryRow = {
+  key: string
+  label: string
+  value: string
+}
+
+export function getAgentActionStatusLabel(status: AgentActionStatus): string {
+  return actionStatusLabels[status] ?? status
+}
+
+export function getAgentActionToolLabel(toolName: string): string {
+  return actionToolLabels[toolName] ?? toolName
+}
+
+function formatActionSummaryValue(value: unknown): string {
+  if (value === null || value === undefined) return '未提供'
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (typeof value === 'string' || typeof value === 'number') return String(value)
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+
+/** Turns the server's safe summary into a readable review list. */
+export function getAgentActionSummaryRows(
+  action: AgentAction,
+): AgentActionSummaryRow[] {
+  return Object.entries(action.summary).map(([key, value]) => ({
+    key,
+    label: actionFieldLabels[key] ?? key,
+    value: formatActionSummaryValue(value),
+  }))
+}
+
 export type AgentSubmission = {
   purpose: string
   userMessage: string
@@ -435,7 +587,7 @@ export function validateAgentSubmission(
   }
 }
 
-export type AgentIdempotencyScope = 'run' | 'answer' | 'control'
+export type AgentIdempotencyScope = 'run' | 'answer' | 'control' | 'decision'
 
 /**
  * A stable key per user action. Retrying the same action replays the original

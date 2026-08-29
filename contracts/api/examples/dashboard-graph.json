@@ -7,7 +7,32 @@
     "category": null,
     "job_limit": 80,
     "edge_limit": 400,
+    "edge_priority": "semantic",
+    "per_job_edge_floor": 3,
+    "job_offset": 0,
     "truncated": false,
+    "truncation": {
+      "jobs": {"returned": 0, "total": 0, "truncated": false, "offset": 0},
+      "edges": {
+        "returned": 0,
+        "total": 0,
+        "truncated": false,
+        "by_edge_type": [
+          {"edge_type": "requires", "returned": 0, "total": 0},
+          {"edge_type": "belongs_to_field", "returned": 0, "total": 0},
+          {"edge_type": "prefers", "returned": 0, "total": 0}
+        ]
+      },
+      "skills": {"returned": 0, "total": 0, "truncated": false},
+      "fields": {"returned": 0, "total": 0, "truncated": false}
+    },
+    "cache": {
+      "hit": false,
+      "as_of": "2026-08-25T00:00:00Z",
+      "stale_seconds": 0.0,
+      "ttl_seconds": 300.0
+    },
+    "suggested_filters": [],
     "nodes": [],
     "edges": [],
     "stats": {
@@ -17,6 +42,7 @@
       "returned_edge_count": 0,
       "total_job_count": 0,
       "total_skill_count": 0,
+      "total_field_count": 0,
       "total_edge_count": 0
     }
   },

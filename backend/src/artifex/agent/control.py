@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from base64 import urlsafe_b64decode, urlsafe_b64encode
+from binascii import Error as BinasciiError
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -42,12 +44,28 @@ from artifex.storage.postgres.outbox import OutboxRepository
 _MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
 _BUDGET_SCHEMA_VERSION = "artifex-agent-budget/1.0"
+_TERMINAL_RUN_STATUSES = frozenset(
+    {
+        AgentRunStatus.COMPLETED,
+        AgentRunStatus.FAILED,
+        AgentRunStatus.MANUAL_REPAIR,
+        AgentRunStatus.CANCELLED,
+    }
+)
+# The repository filters on the wire values, not the enum members.
+_TERMINAL_RUN_STATUS_VALUES = tuple(
+    sorted(status.value for status in _TERMINAL_RUN_STATUSES)
+)
 _CONTROL_REASON_DOMAIN = "artifex.agent-control-reason.v1"
 _CONTROL_REQUEST_DOMAIN = "artifex.agent-control-command.v1"
 
 
 class AgentSessionNotFoundError(LookupError):
     pass
+
+
+class AgentSessionCursorError(ValueError):
+    """The opaque Session page cursor was not produced by this service."""
 
 
 class AgentRunNotFoundError(LookupError):
@@ -223,6 +241,46 @@ class AgentRunSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class AgentRunSummaryResult:
+    """Enough of a Run to draw one task-track row without loading the Run."""
+
+    run_id: str
+    session_id: str
+    workflow_name: str
+    workflow_version: str
+    purpose: str
+    status: AgentRunStatus
+    last_event_sequence: int
+    budget_usage: BudgetState
+    terminal_reason: str | None
+    error_code: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSessionSummaryResult:
+    session_id: str
+    workspace_id: str
+    created_by_actor_id: str
+    title: str | None
+    run_count: int
+    active_run_count: int
+    latest_run: AgentRunSummaryResult | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSessionPageResult:
+    items: tuple[AgentSessionSummaryResult, ...]
+    next_cursor: str | None
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AgentRunEventResult:
     event_id: str
     run_id: str
@@ -302,6 +360,76 @@ class RunControlService:
         self._repository.add_session(session)
         await self._repository.flush()
         return _session_result(session)
+
+    async def list_sessions(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        cursor: str | None,
+        limit: int,
+    ) -> AgentSessionPageResult:
+        """Page the caller's own Sessions newest-first, with Run counters.
+
+        The task track needs a Session's live Run state to draw its status dot
+        and elapsed time, so each row carries the newest Run plus the counts a
+        client would otherwise have to derive by fetching every Run.
+        """
+
+        keyset = _decode_session_cursor(cursor)
+        sessions = await self._repository.list_sessions_for_owner(
+            workspace_id=workspace_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            before_updated_at=keyset[0] if keyset else None,
+            before_session_id=keyset[1] if keyset else None,
+            limit=limit + 1,
+        )
+        has_more = len(sessions) > limit
+        selected = sessions[:limit]
+
+        # The counters and the newest Run are computed in the database. Loading
+        # every Run of every Session on the page just to fold three integers out
+        # of them made the cost of this page unbounded in Runs-per-Session.
+        rollups = await self._repository.summarize_runs_for_sessions(
+            workspace_id=workspace_id,
+            session_ids=tuple(session.session_id for session in selected),
+            terminal_statuses=_TERMINAL_RUN_STATUS_VALUES,
+        )
+        by_session = {rollup.session_id: rollup for rollup in rollups}
+
+        items: list[AgentSessionSummaryResult] = []
+        for session in selected:
+            rollup = by_session.get(session.session_id)
+            items.append(
+                AgentSessionSummaryResult(
+                    session_id=session.session_id,
+                    workspace_id=session.workspace_id,
+                    created_by_actor_id=session.owner_actor_id,
+                    title=session.title,
+                    run_count=rollup.run_count if rollup else 0,
+                    active_run_count=rollup.active_run_count if rollup else 0,
+                    latest_run=(
+                        _build_run_summary(rollup.latest_run)
+                        if rollup is not None and rollup.latest_run is not None
+                        else None
+                    ),
+                    created_at=session.created_at,
+                    updated_at=session.updated_at,
+                )
+            )
+
+        last = selected[-1] if selected else None
+        return AgentSessionPageResult(
+            items=tuple(items),
+            next_cursor=(
+                _encode_session_cursor(last.updated_at, last.session_id)
+                if last is not None and has_more
+                else None
+            ),
+            has_more=has_more,
+        )
 
     async def create_run(
         self,
@@ -1151,6 +1279,47 @@ def _session_result(session: AgentSession) -> AgentSessionResult:
         title=session.title,
         created_at=session.created_at,
         updated_at=session.updated_at,
+    )
+
+
+def _encode_session_cursor(updated_at: datetime, session_id: str) -> str:
+    """Opaque keyset cursor. Clients must echo it, never parse or build it."""
+
+    raw = f"{updated_at.isoformat()}|{session_id}".encode()
+    return urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _decode_session_cursor(cursor: str | None) -> tuple[datetime, str] | None:
+    if cursor is None:
+        return None
+    padded = cursor + "=" * (-len(cursor) % 4)
+    try:
+        raw = urlsafe_b64decode(padded.encode("ascii")).decode()
+        timestamp, _, session_id = raw.partition("|")
+        parsed = datetime.fromisoformat(timestamp)
+    except (ValueError, UnicodeDecodeError, BinasciiError) as error:
+        raise AgentSessionCursorError("Agent 会话游标无法解析") from error
+    if not session_id or parsed.tzinfo is None:
+        raise AgentSessionCursorError("Agent 会话游标缺少会话标识或时区")
+    return parsed, session_id
+
+
+def _build_run_summary(run: AgentRun) -> AgentRunSummaryResult:
+    return AgentRunSummaryResult(
+        run_id=run.run_id,
+        session_id=run.session_id,
+        workflow_name=run.workflow_name,
+        workflow_version=run.workflow_version,
+        purpose=run.purpose,
+        status=AgentRunStatus(run.status),
+        last_event_sequence=run.event_sequence,
+        budget_usage=BudgetState.model_validate(run.budget_state),
+        terminal_reason=run.terminal_reason,
+        error_code=run.error_code,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
     )
 
 

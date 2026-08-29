@@ -192,7 +192,9 @@ def test_generation_static_openapi_matches_runtime_operation_and_schemas() -> No
     from artifex.main import create_app
 
     root = Path(__file__).resolve().parents[3]
-    static = yaml.safe_load((root / "contracts/api/openapi.yaml").read_text())
+    static = yaml.safe_load(
+        (root / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
+    )
     runtime = create_app().openapi()
     static_operation = static["paths"]["/emerging-jobs/generate"]["post"]
     runtime_operation = runtime["paths"]["/api/v1/emerging-jobs/generate"]["post"]

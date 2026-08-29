@@ -1,57 +1,55 @@
 import {
   useEffect,
+  useMemo,
   useState,
   type FormEvent,
 } from 'react'
-import {
-  RefreshCw,
-  Search,
-} from 'lucide-react'
-import { ApiRequestError } from '../../api/client'
+import { useResource } from '../../api/resource'
+import { GraphApiErrorNotice } from './GraphApiErrorNotice'
 import {
   ResourceEmpty,
   ResourceFeedback,
-  ResourcePagination,
 } from '../../components/workspace/ResourceWorkspace'
-import {
-  getOccupationFields,
-  type OccupationField,
-} from '../fields/api'
+import { getOccupationFields } from '../fields/api'
 import {
   getJobs,
   type JobSummary,
-  type JobPage,
 } from '../jobs/api'
 import {
   getFieldGraph,
   getJobGraph,
 } from './api'
 import { GraphCanvas } from './GraphCanvas'
+import { GraphJobPicker } from './GraphJobPicker'
+import { jobTitle } from './jobLabels'
 import {
   buildGraphAxisLegend,
-  jobLevelLabels,
   type GraphExplorerView,
 } from './graphAxis'
 import {
+  applyGraphJobQuery,
+  buildGraphJobsQuery,
   buildGraphSnapshotFromData,
+  graphExplorerJobPageSize,
+  readGraphJobQuery,
   selectDefaultField,
   type GraphExplorerQueryKind,
 } from './graphExplorerLogic'
+import { useDebouncedValue } from './useDebouncedValue'
 import {
   buildGraphModel,
+  readString,
+  resolveNodeIdentifier,
   type GraphViewNode,
-} from './graphModel'
-import type {
-  GraphSnapshotExport,
-  JsonObject,
-} from './types'
+} from '../../components/graph/model'
+import type { FieldGraphData, JobGraphData } from './types'
 import './GraphExplorer.css'
 
-type AsyncState<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success'; data: T }
-  | { status: 'error'; message: string }
+/**
+ * 关键词防抖窗口。低于这个值会在连续输入中间发出大量注定被丢弃的请求，
+ * 高于它则会让「输入完了列表还没动」看起来像卡死。
+ */
+const jobQueryDebounceMs = 300
 
 export type GraphExplorerProps = {
   graphField?: string
@@ -60,48 +58,19 @@ export type GraphExplorerProps = {
   onOpenField?: (field: string) => void
   onOpenJob?: (jobId: string) => void
   onManualQuery: (kind: GraphExplorerQueryKind, identifier: string) => void
+  /**
+   * GraphWorkbench 的 TopBar 已经渲染了跨层级的完整面包屑（快照 › 领域 › 岗位 ›
+   * 技能）。再渲染这一条就是**第二个 navigation 地标**，读屏用户要在两条讲同一件
+   * 事的路径里挑一条。外壳接管时关掉它。
+   *
+   * 关掉的只是那条路径本身：领域下拉是这一层唯一的换领域入口，TopBar 没有对应
+   * 控件，所以它留在原地，只是不再包在 <nav> 里。
+   */
+  showBreadcrumb?: boolean
 }
 
-function getErrorMessage(error: unknown, resource: string): string {
-  if (error instanceof ApiRequestError) {
-    return error.message
-  }
-  if (error instanceof TypeError) {
-    return `${resource}服务暂不可用，请稍后重试`
-  }
-  if (error instanceof Error) return error.message
-  return `加载${resource}时发生未知错误`
-}
-
-function jobTitle(job: JobSummary): string {
-  return job.job_name || '未命名岗位'
-}
-
-function jobMeta(job: JobSummary): string {
-  const field = job.field || '未归类领域'
-  const level = jobLevelLabels[job.level] ?? job.level
-  return `${field} · ${level} · 置信度 ${Math.round(job.confidence * 100)}%`
-}
-
-function readRecordString(
-  record: JsonObject | null | undefined,
-  keys: string[],
-): string | null {
-  for (const key of keys) {
-    const value = record?.[key]
-    if (typeof value === 'string' && value.trim()) return value.trim()
-  }
-  return null
-}
-
-function graphNodeIdentifier(node: GraphViewNode): string | null {
-  if (node.kind === 'Field') {
-    return readRecordString(node.properties, ['code', 'field_code'])
-  }
-  if (node.kind === 'Job') {
-    return readRecordString(node.properties, ['job_id', 'id'])
-  }
-  return null
+function currentRelativeHref(): string {
+  return `${window.location.pathname}${window.location.search}${window.location.hash}`
 }
 
 export function GraphExplorer({
@@ -111,144 +80,143 @@ export function GraphExplorer({
   onOpenField,
   onOpenJob,
   onManualQuery,
+  showBreadcrumb = true,
 }: GraphExplorerProps) {
   const [fallbackSource, setFallbackSource] =
     useState<GraphExplorerQueryKind>('field')
   const [fallbackFieldCode, setFallbackFieldCode] = useState('')
   const [fallbackJobId, setFallbackJobId] = useState('')
   const [selectedJob, setSelectedJob] = useState<JobSummary | null>(null)
+  const [activeView, setActiveView] = useState<GraphExplorerView>('technology')
+  const [activeSkill, setActiveSkill] = useState<GraphViewNode | null>(null)
+  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null)
+  const [manualIdentifier, setManualIdentifier] = useState('')
+  const [manualError, setManualError] = useState('')
+
   const graphSource: GraphExplorerQueryKind = graphJobId
     ? 'job'
     : graphField
       ? 'field'
       : fallbackSource
-  const selectedFieldCode = graphField ?? fallbackFieldCode
+
+  /*
+   * 领域字典。以前每次进出下钻都要重新拉一遍（effect 依赖 graphField/graphJobId），
+   * 现在交给查询层按 (workspaceId, key) 缓存：「领域 A → 岗位 → 退回领域 A」
+   * 不再重放整条网络链路。
+   */
+  const fieldsQuery = useResource(
+    ['graphs', 'explorer', 'fields'],
+    ({ signal }) => getOccupationFields({ page: 1, pageSize: 100, signal }),
+    { staleTime: 120_000 },
+  )
+  const fields = useMemo(
+    () => fieldsQuery.data?.items ?? [],
+    [fieldsQuery.data],
+  )
+  const fieldsFailed = fieldsQuery.status === 'error'
+
+  /*
+   * 默认领域是「派生值」而不是「effect 里回写的 state」：取数完成后再 setState
+   * 会多跑一轮渲染，并且在缓存命中时那一轮根本不会发生，行为就分叉了。
+   */
+  const isFallbackRoute = !graphField && !graphJobId
+  const resolvedFallbackFieldCode =
+    isFallbackRoute && !fields.some((field) => field.code === fallbackFieldCode)
+      ? selectDefaultField(fields)?.code ?? fallbackFieldCode
+      : fallbackFieldCode
+  const selectedFieldCode = graphField ?? resolvedFallbackFieldCode
   const selectedJobId = graphJobId ?? fallbackJobId
 
-  const [fieldsState, setFieldsState] = useState<AsyncState<OccupationField[]>>({
-    status: 'loading',
-  })
-  const [graphState, setGraphState] = useState<AsyncState<GraphSnapshotExport>>({
-    status: 'idle',
-  })
-  const [graphRetry, setGraphRetry] = useState(0)
-  const [activeView, setActiveView] = useState<GraphExplorerView>('technology')
-  const [activeSkill, setActiveSkill] = useState<GraphViewNode | null>(null)
-  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null)
-  const [jobListQuery, setJobListQuery] = useState('')
+  const [jobListQuery, setJobListQuery] = useState(
+    () => (typeof window === 'undefined'
+      ? ''
+      : readGraphJobQuery(window.location.search)),
+  )
+  const debouncedJobQuery = useDebouncedValue(
+    jobListQuery.trim(),
+    jobQueryDebounceMs,
+  )
   const [jobPage, setJobPage] = useState(1)
-  const [jobsState, setJobsState] = useState<AsyncState<JobPage>>({
-    status: 'loading',
+
+  /*
+   * 换关键词必须回到第一页，否则「第 3 页 + 新关键词」会直接落到一个空页上。
+   * 用 React 官方的「渲染期按派生值调整 state」写法，避免 effect 里 setState。
+   */
+  const [pagedJobQuery, setPagedJobQuery] = useState(debouncedJobQuery)
+  if (pagedJobQuery !== debouncedJobQuery) {
+    setPagedJobQuery(debouncedJobQuery)
+    setJobPage(1)
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const current = currentRelativeHref()
+    const next = applyGraphJobQuery(current, debouncedJobQuery)
+    if (next === current) return
+    // replaceState 而不是 pushState：逐字符输入不该在浏览器后退栈里堆出一串条目。
+    window.history.replaceState(window.history.state, '', next)
+  }, [debouncedJobQuery])
+
+  const jobsEnabled = graphSource === 'field' && selectedFieldCode !== ''
+  const jobsRequest = buildGraphJobsQuery({
+    keyword: debouncedJobQuery,
+    field: selectedFieldCode,
+    level: '',
+    page: jobPage,
+    pageSize: graphExplorerJobPageSize,
   })
-  const [jobsRetry, setJobsRetry] = useState(0)
-  const [manualIdentifier, setManualIdentifier] = useState('')
-  const [manualError, setManualError] = useState('')
+  const jobsQuery = useResource(
+    [
+      'graphs',
+      'explorer',
+      'jobs',
+      selectedFieldCode,
+      jobPage,
+      debouncedJobQuery,
+    ],
+    ({ signal }) => getJobs({ ...jobsRequest, signal }),
+    { enabled: jobsEnabled },
+  )
+  const jobsPage = jobsQuery.data ?? null
+  const jobsFailed = jobsQuery.status === 'error'
+  // 领域字典还没回来时同样算「岗位列表加载中」：那一刻连领域代码都没有，
+  // 空着一块比写「当前领域没有岗位」诚实。
+  const jobsLoading = graphSource === 'field' && (jobsEnabled
+    ? jobsPage === null && !jobsFailed
+    : fieldsQuery.data === undefined && !fieldsFailed)
 
-  useEffect(() => {
-    const controller = new AbortController()
+  const graphIdentifier = graphSource === 'job'
+    ? selectedJobId
+    : selectedFieldCode
+  const graphQuery = useResource<FieldGraphData | JobGraphData>(
+    ['graphs', 'explorer', 'slice', graphSource, graphIdentifier],
+    ({ signal }) => (graphSource === 'job'
+      ? getJobGraph(graphIdentifier, signal)
+      : getFieldGraph(graphIdentifier, signal)),
+    // 实时切片的卖点就是「实时」：缓存只用来消除返回时的白屏，
+    // staleTime 0 保证每次进入都会重新向 Neo4j 投影要一份。
+    { enabled: graphIdentifier !== '', staleTime: 0 },
+  )
+  const graphSnapshot = useMemo(
+    () => (graphQuery.data === undefined || graphIdentifier === ''
+      ? null
+      : buildGraphSnapshotFromData(
+        graphSource,
+        graphQuery.data,
+        graphIdentifier,
+      )),
+    [graphIdentifier, graphQuery.data, graphSource],
+  )
+  const graphFailed = graphQuery.status === 'error'
+  const graphLoading =
+    graphIdentifier !== '' && graphSnapshot === null && !graphFailed
 
-    void getOccupationFields({
-      page: 1,
-      pageSize: 100,
-      signal: controller.signal,
-    }).then((page) => {
-      if (controller.signal.aborted) return
-      setFieldsState({ status: 'success', data: page.items })
-      if (!graphField && !graphJobId) {
-        const preferred = selectDefaultField(page.items)
-        setFallbackFieldCode((current) => (
-          page.items.some((field) => field.code === current)
-            ? current
-            : preferred?.code ?? ''
-        ))
-      }
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setFieldsState({
-          status: 'error',
-          message: getErrorMessage(error, '领域'),
-        })
-      }
-    })
-
-    return () => controller.abort()
-  }, [graphField, graphJobId])
-
-  useEffect(() => {
-    if (graphSource !== 'field' || !selectedFieldCode) return
-
-    const controller = new AbortController()
-
-    void getJobs({
-      page: jobPage,
-      pageSize: 100,
-      field: selectedFieldCode,
-      signal: controller.signal,
-    }).then((page) => {
-      if (!controller.signal.aborted) setJobsState({ status: 'success', data: page })
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setJobsState({
-          status: 'error',
-          message: getErrorMessage(error, '岗位'),
-        })
-      }
-    })
-
-    return () => controller.abort()
-  }, [graphSource, jobPage, jobsRetry, selectedFieldCode])
-
-  useEffect(() => {
-    const identifier = graphSource === 'job'
-      ? selectedJobId
-      : selectedFieldCode
-    if (!identifier) return
-
-    const controller = new AbortController()
-    void Promise.resolve().then(() => {
-      if (!controller.signal.aborted) setGraphState({ status: 'loading' })
-    })
-    const request = graphSource === 'job'
-      ? getJobGraph(identifier, controller.signal)
-      : getFieldGraph(identifier, controller.signal)
-
-    void request.then((data) => {
-      if (!controller.signal.aborted) {
-        setGraphState({
-          status: 'success',
-          data: buildGraphSnapshotFromData(graphSource, data, identifier),
-        })
-      }
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setGraphState({
-          status: 'error',
-          message: getErrorMessage(
-            error,
-            graphSource === 'job' ? '岗位图谱' : '领域图谱',
-          ),
-        })
-      }
-    })
-
-    return () => controller.abort()
-  }, [graphRetry, graphSource, selectedFieldCode, selectedJobId])
-
-  const fields = fieldsState.status === 'success' ? fieldsState.data : []
-  const graphModel = graphState.status === 'success'
-    ? buildGraphModel(graphState.data)
-    : null
+  const graphModel = useMemo(
+    () => (graphSnapshot === null ? null : buildGraphModel(graphSnapshot)),
+    [graphSnapshot],
+  )
   const skillNodes = graphSource === 'job' && graphModel
     ? graphModel.nodes.filter((node) => node.kind === 'Skill')
-    : []
-  const normalizedJobListQuery = jobListQuery.trim().toLocaleLowerCase('zh-CN')
-  const visibleJobs = jobsState.status === 'success'
-    ? jobsState.data.items.filter((job) => (
-      !normalizedJobListQuery
-      || `${jobTitle(job)} ${jobMeta(job)}`
-        .toLocaleLowerCase('zh-CN')
-        .includes(normalizedJobListQuery)
-    ))
     : []
   const legend = graphModel
     ? buildGraphAxisLegend(graphModel, activeView)
@@ -256,16 +224,16 @@ export function GraphExplorer({
   const fieldRecord = graphModel?.nodes.find((node) => node.kind === 'Field')?.properties ?? null
   const jobRecord = graphModel?.nodes.find((node) => node.kind === 'Job')?.properties ?? null
   const resolvedFieldCode = selectedFieldCode
-    || readRecordString(fieldRecord, ['code', 'field_code'])
-    || readRecordString(jobRecord, ['field_code', 'field'])
+    || readString(fieldRecord, ['code', 'field_code'])
+    || readString(jobRecord, ['field_code', 'field'])
     || ''
   const selectedField = fields.find((field) => field.code === resolvedFieldCode) ?? null
   const resolvedFieldName = selectedField?.display_name
-    ?? readRecordString(fieldRecord, ['display_name', 'name', 'field_name', 'label', 'code'])
+    ?? readString(fieldRecord, ['display_name', 'name', 'field_name', 'label', 'code'])
     ?? resolvedFieldCode
   const resolvedJobName = selectedJob?.job_id === selectedJobId
     ? jobTitle(selectedJob)
-    : readRecordString(jobRecord, ['name', 'job_name'])
+    : readString(jobRecord, ['name', 'job_name'])
       ?? selectedJobId
 
   function handleFieldChange(value: string) {
@@ -278,7 +246,6 @@ export function GraphExplorer({
       onOpenField(value)
       return
     }
-    setGraphState({ status: 'loading' })
     setFallbackFieldCode(value)
     setFallbackJobId('')
     setSelectedJob(null)
@@ -292,7 +259,6 @@ export function GraphExplorer({
       onOpenJob(job.job_id)
       return
     }
-    setGraphState({ status: 'loading' })
     setFallbackJobId(job.job_id)
     setSelectedJob(job)
     setFallbackSource('job')
@@ -310,7 +276,7 @@ export function GraphExplorer({
   }
 
   function handleNodeDrillDown(node: GraphViewNode): boolean {
-    const identifier = graphNodeIdentifier(node)
+    const identifier = resolveNodeIdentifier(node)
     if (!identifier) return false
     if (node.kind === 'Field' && onOpenField) {
       onOpenField(identifier)
@@ -333,31 +299,46 @@ export function GraphExplorer({
     setFocusedNodeId(null)
   }
 
+  /**
+   * 换领域的唯一入口。它长在面包屑里，但它不是路径的一段而是一个控件——
+   * 所以外壳接管面包屑之后它要能单独活下来。
+   */
+  const fieldSelect = resolvedFieldCode ? (
+    <select
+      className="graphs-breadcrumb__field-select"
+      aria-label={`选择图谱领域，当前为${resolvedFieldName}`}
+      title={resolvedFieldCode}
+      aria-current={
+        showBreadcrumb && !selectedJobId && !activeSkill ? 'page' : undefined
+      }
+      value={resolvedFieldCode}
+      disabled={fieldsQuery.status !== 'success' || fields.length === 0}
+      onChange={(event) => handleFieldChange(event.target.value)}
+    >
+      {!fields.some((field) => field.code === resolvedFieldCode) && (
+        <option value={resolvedFieldCode}>{resolvedFieldName}</option>
+      )}
+      {fields.map((field) => (
+        <option key={field.code} value={field.code}>
+          {field.display_name}
+        </option>
+      ))}
+    </select>
+  ) : null
+
   return (
     <div className="graph-explorer">
+      {!showBreadcrumb && fieldSelect && (
+        // 没有 <nav>：外壳的「图谱层级路径」是这一层唯一的导航地标。
+        <div className="graphs-breadcrumb">{fieldSelect}</div>
+      )}
+      {showBreadcrumb && (
       <nav className="graphs-breadcrumb" aria-label="图谱下钻路径">
         <button type="button" onClick={onOpenOverview}>全景</button>
-        {resolvedFieldCode && (
+        {fieldSelect && (
           <>
             <span aria-hidden="true">›</span>
-            <select
-              className="graphs-breadcrumb__field-select"
-              aria-label={`选择图谱领域，当前为${resolvedFieldName}`}
-              title={resolvedFieldCode}
-              aria-current={!selectedJobId && !activeSkill ? 'page' : undefined}
-              value={resolvedFieldCode}
-              disabled={fieldsState.status !== 'success' || fields.length === 0}
-              onChange={(event) => handleFieldChange(event.target.value)}
-            >
-              {!fields.some((field) => field.code === resolvedFieldCode) && (
-                <option value={resolvedFieldCode}>{resolvedFieldName}</option>
-              )}
-              {fields.map((field) => (
-                <option key={field.code} value={field.code}>
-                  {field.display_name}
-                </option>
-              ))}
-            </select>
+            {fieldSelect}
           </>
         )}
         {selectedJobId && (
@@ -389,6 +370,7 @@ export function GraphExplorer({
           </>
         )}
       </nav>
+      )}
 
       <header className="graph-explorer__heading">
         <div>
@@ -398,6 +380,13 @@ export function GraphExplorer({
           </h2>
           <p>沿领域、岗位和技能逐层下钻，图谱轴与呈现方式在每一层保持可切换。</p>
         </div>
+        {/* 这一页读的是实时 Neo4j 投影，不是任何一份冻结的快照；两者的数字随时
+            可能对不上，界面上必须说清楚，否则用户会拿它当快照去做比对。 */}
+        <p className="graph-explorer__live-badge" role="note">
+          <span className="graph-explorer__live-dot" aria-hidden="true" />
+          实时投影 · 非快照
+          <small>数据直接来自当前图谱投影，随写入实时变化，不可用于版本比对。</small>
+        </p>
       </header>
 
       <div className="graph-explorer__layout">
@@ -414,117 +403,38 @@ export function GraphExplorer({
             </header>
 
             {graphSource === 'field' && (
-              <div className="graph-explorer__source-content">
-                <div className="graph-explorer__source-heading">
-                  <span>岗位入口</span>
-                  <span className="graph-explorer__source-heading-actions">
-                    {jobsState.status === 'success' && <small>{jobsState.data.total} 项</small>}
-                    {jobsState.status === 'success' && jobsState.data.total > 12 && (
-                      <label className="graph-explorer__inline-search">
-                        <Search size={13} aria-hidden="true" />
-                        <span className="sr-only">筛选岗位列表</span>
-                        <input
-                          type="search"
-                          aria-label="筛选岗位列表"
-                          placeholder="筛选岗位"
-                          value={jobListQuery}
-                          onChange={(event) => setJobListQuery(event.target.value)}
-                        />
-                      </label>
-                    )}
-                  </span>
-                </div>
-                {jobsState.status === 'loading' && (
-                  <ResourceFeedback tone="loading">正在读取岗位列表……</ResourceFeedback>
-                )}
-                {jobsState.status === 'error' && (
-                  <ResourceFeedback
-                    tone="error"
-                    title="岗位列表读取失败"
-                    action={(
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setJobsState({ status: 'loading' })
-                          setJobsRetry((value) => value + 1)
-                        }}
-                      >
-                        <RefreshCw size={13} aria-hidden="true" /> 重试
-                      </button>
-                    )}
-                  >
-                    {jobsState.message}
-                  </ResourceFeedback>
-                )}
-                {jobsState.status === 'success' && jobsState.data.items.length === 0 && (
-                  <ResourceEmpty
-                    headingLevel={4}
-                    title="当前领域没有岗位"
-                    description="该领域暂时没有可下钻的岗位节点。"
-                  />
-                )}
-                {jobsState.status === 'success' && jobsState.data.items.length > 0 && visibleJobs.length === 0 && (
-                  <ResourceEmpty
-                    headingLevel={4}
-                    title="没有匹配岗位"
-                    description="换一个岗位名称或关键词试试。"
-                  />
-                )}
-                {jobsState.status === 'success' && visibleJobs.length > 0 && (
-                  <>
-                    <ul className="graph-explorer__drilldown-list graph-explorer__job-list">
-                      {visibleJobs.map((job) => (
-                        <li key={job.job_id}>
-                          <button
-                            type="button"
-                            className={selectedJobId === job.job_id ? 'is-selected' : undefined}
-                            aria-pressed={selectedJobId === job.job_id}
-                            onClick={() => handleJobSelect(job)}
-                          >
-                            <strong>{jobTitle(job)}</strong>
-                            <span>{jobMeta(job)}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    {(jobsState.data.page > 1 || jobsState.data.has_next) && (
-                      <ResourcePagination
-                        page={jobsState.data.page}
-                        total={jobsState.data.total}
-                        hasNext={jobsState.data.has_next}
-                        label="图谱岗位分页"
-                        onPrevious={() => {
-                          setJobsState({ status: 'loading' })
-                          setJobPage((page) => Math.max(1, page - 1))
-                        }}
-                        onNext={() => {
-                          setJobsState({ status: 'loading' })
-                          setJobPage((page) => page + 1)
-                        }}
-                      />
-                    )}
-                  </>
-                )}
-              </div>
+              <GraphJobPicker
+                query={jobListQuery}
+                onQueryChange={setJobListQuery}
+                appliedQuery={debouncedJobQuery}
+                page={jobsPage}
+                isLoading={jobsLoading}
+                hasFailed={jobsFailed}
+                error={jobsQuery.error}
+                onRetry={() => { void jobsQuery.refetch() }}
+                selectedJobId={selectedJobId}
+                onSelectJob={handleJobSelect}
+                onChangePage={setJobPage}
+              />
             )}
 
             {graphSource === 'job' && (
               <div className="graph-explorer__source-content">
                 <div className="graph-explorer__source-heading">
                   <span>技能点入口</span>
-                  {graphState.status === 'success' && <small>{skillNodes.length} 项</small>}
+                  {graphSnapshot !== null && <small>{skillNodes.length} 项</small>}
                 </div>
-                {graphState.status === 'loading' && (
+                {graphLoading && (
                   <ResourceFeedback tone="loading">正在读取技能节点……</ResourceFeedback>
                 )}
-                {graphState.status === 'success' && skillNodes.length === 0 && (
+                {graphSnapshot !== null && skillNodes.length === 0 && (
                   <ResourceEmpty
                     headingLevel={4}
                     title="当前岗位没有技能点"
                     description="图谱投影暂未返回可下钻的技能节点。"
                   />
                 )}
-                {graphState.status === 'success' && skillNodes.length > 0 && (
+                {skillNodes.length > 0 && (
                   <ul className="graph-explorer__drilldown-list graph-explorer__skill-list">
                     {skillNodes.map((skill) => (
                       <li key={skill.id}>
@@ -541,6 +451,14 @@ export function GraphExplorer({
                   </ul>
                 )}
               </div>
+            )}
+
+            {fieldsFailed && (
+              <GraphApiErrorNotice
+                error={fieldsQuery.error}
+                classifyOptions={{ resource: '领域' }}
+                onRetry={() => { void fieldsQuery.refetch() }}
+              />
             )}
 
             <details className="graph-explorer__advanced">
@@ -576,7 +494,7 @@ export function GraphExplorer({
                 {graphSource === 'job' ? resolvedJobName : resolvedFieldName}
               </h3>
             </div>
-            {graphState.status === 'success' && (
+            {graphSnapshot !== null && (
               <div className="graph-explorer__canvas-dock">
                 <div className="graph-explorer__view-switch" role="group" aria-label="图谱颜色维度">
                   <button
@@ -596,45 +514,47 @@ export function GraphExplorer({
                     按级别
                   </button>
                 </div>
-                <span className="graph-explorer__canvas-stats" aria-live="polite">
-                  {graphModel?.nodes.length.toLocaleString() ?? 0} 个节点 · {graphModel?.edges.length.toLocaleString() ?? 0} 条关系
+                {/*
+                 * 这里给的是整片切片的分母。画布工具条上的「当前显示 …… ·
+                 * 筛选隐藏 ……」才是筛选后的分子，两者合起来才是一组诚实的计数；
+                 * 以前这行不带「切片共」三个字，读起来就像画布上正在显示的数量。
+                 */}
+                <span
+                  className="graph-explorer__canvas-stats"
+                  aria-live="polite"
+                  title="画布筛选后的实时数量见画布工具条的「当前显示」。"
+                >
+                  切片共 {graphModel?.nodes.length.toLocaleString() ?? 0} 个节点 · {graphModel?.edges.length.toLocaleString() ?? 0} 条关系
                 </span>
               </div>
             )}
           </header>
 
-          {!selectedFieldCode && !selectedJobId && (
+          {selectedFieldCode === '' && selectedJobId === '' && (
             <ResourceEmpty
               headingLevel={4}
               title="请选择图谱切片"
               description="从全景进入领域，或使用岗位直达入口。"
             />
           )}
-          {graphState.status === 'loading' && (
+          {graphLoading && (
             <ResourceFeedback tone="loading">正在读取实时图谱结构……</ResourceFeedback>
           )}
-          {graphState.status === 'error' && (
-            <ResourceFeedback
-              tone="error"
-              title="实时图谱读取失败"
-              action={(
-                <button
-                  type="button"
-                  onClick={() => setGraphRetry((value) => value + 1)}
-                >
-                  <RefreshCw size={13} aria-hidden="true" /> 重试
-                </button>
-              )}
-            >
-              {graphState.message}
-            </ResourceFeedback>
+          {graphFailed && (
+            <GraphApiErrorNotice
+              error={graphQuery.error}
+              classifyOptions={{
+                resource: graphSource === 'job' ? '岗位图谱' : '领域图谱',
+              }}
+              onRetry={() => { void graphQuery.refetch() }}
+            />
           )}
-          {graphState.status === 'success' && (
+          {graphSnapshot !== null && (
             <div className="graph-explorer__canvas-frame">
               <div className="graph-explorer__canvas">
                 <GraphCanvas
-                  key={graphState.data.snapshot_id}
-                  snapshot={graphState.data}
+                  key={graphSnapshot.snapshot_id}
+                  snapshot={graphSnapshot}
                   colorMode={activeView}
                   allowDisclosureModeSwitch
                   focusNodeId={graphSource === 'job' ? focusedNodeId : null}
@@ -655,6 +575,7 @@ export function GraphExplorer({
                   <span className="graph-explorer__legend-title">
                     {activeView === 'technology' ? '技术栈图例' : '岗位级别图例'}
                   </span>
+                  <span className="graph-explorer__legend-scope">切片全量</span>
                 </summary>
                 <div className="graph-explorer__legend-list">
                   {legend.length > 0
@@ -666,6 +587,9 @@ export function GraphExplorer({
                     ))
                     : <span className="graph-explorer__legend-empty">当前图谱没有可用于该维度的节点</span>}
                 </div>
+                <p className="graph-explorer__legend-note">
+                  计数按整片切片统计；画布筛选生效后的数量以工具条的「当前显示」为准。
+                </p>
               </details>
             </div>
           )}

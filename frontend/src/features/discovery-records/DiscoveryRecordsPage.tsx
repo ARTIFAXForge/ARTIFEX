@@ -20,12 +20,37 @@ import {
   type DataSource,
 } from '../data-sources/api.ts'
 import {
+  discoveryRunStatusChoices,
+  type DiscoveryRunStatusFilter,
+  type JobDynamicsWindowDays,
+} from '../../components/navigation/workspaceLocation.ts'
+import {
   getDiscoveryRunRecords,
   type DiscoveryRunRecord,
   type DiscoveryRunRecordPage,
   type DiscoveryRunStatus,
 } from './api.ts'
+import { CollectionHealthSection } from './CollectionHealthSection.tsx'
 import './DiscoveryRecordsPage.css'
+
+/*
+ * 路由那侧的状态白名单必须和这里的运行状态联合类型一字不差，否则深链会静默
+ * 落到「全部状态」。两个方向都断言一次，任何一侧改动都会在编译期炸出来。
+ */
+const _statusFilterMatchesApi: DiscoveryRunStatus =
+  discoveryRunStatusChoices[0] satisfies DiscoveryRunStatusFilter
+const _apiMatchesStatusFilter: DiscoveryRunStatusFilter =
+  'succeeded' satisfies DiscoveryRunStatus
+void _statusFilterMatchesApi
+void _apiMatchesStatusFilter
+
+export type DiscoveryRecordsPageProps = {
+  /** 来自路由的下钻参数：从待关注事项或岗位动态跳过来时预置筛选。 */
+  initialSourceId?: string
+  initialStatus?: DiscoveryRunStatusFilter
+  healthWindowDays?: JobDynamicsWindowDays
+  onHealthWindowChange?: (windowDays: JobDynamicsWindowDays) => void
+}
 
 type RecordsState =
   | { status: 'loading' }
@@ -248,14 +273,21 @@ function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
   )
 }
 
-export function DiscoveryRecordsPage() {
+export function DiscoveryRecordsPage({
+  initialSourceId,
+  initialStatus,
+  healthWindowDays = 30,
+  onHealthWindowChange,
+}: DiscoveryRecordsPageProps = {}) {
   const [keywordInput, setKeywordInput] = useState('')
-  const [sourceInput, setSourceInput] = useState('')
-  const [statusInput, setStatusInput] = useState<DiscoveryRunStatus | ''>('')
+  const [sourceInput, setSourceInput] = useState(initialSourceId ?? '')
+  const [statusInput, setStatusInput] = useState<DiscoveryRunStatus | ''>(
+    initialStatus ?? '',
+  )
   const [filters, setFilters] = useState<AppliedFilters>({
     keyword: '',
-    sourceId: '',
-    status: '',
+    sourceId: initialSourceId ?? '',
+    status: initialStatus ?? '',
   })
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
@@ -331,6 +363,16 @@ export function DiscoveryRecordsPage() {
             <RefreshCw size={15} aria-hidden="true" />刷新
           </button>
         )}
+      />
+
+      {/*
+        运维口径的汇总从工作区概览搬到这里：先看管线整体好不好，再往下看逐条运行。
+        概览只保留一行摘要与入口。
+      */}
+      <CollectionHealthSection
+        windowDays={healthWindowDays}
+        sourceId={filters.sourceId || undefined}
+        onWindowChange={(days) => onHealthWindowChange?.(days)}
       />
 
       <form className="rw-commandbar discovery-records-commandbar" role="search" onSubmit={applyFilters}>

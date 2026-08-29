@@ -1,0 +1,258 @@
+/*
+ * 三区常驻工作台。
+ *
+ * 行 1 是跨全宽的 TopBar，行 2 是 ContextRail | GraphStage | Inspector。
+ * 断点与 GraphsPage.css 保持同一套：≥1280 三栏并列，960–1279 Inspector 覆盖式
+ * 滑入，768–959 ContextRail 抽屉化，<768 单列。
+ */
+.graph-workbench {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns:
+    clamp(280px, var(--graphs-rail-width, 320px), 420px)
+    minmax(0, 1fr);
+  grid-template-areas:
+    'topbar topbar'
+    'rail stage';
+  width: 100%;
+  min-block-size: 0;
+  block-size: 100%;
+  gap: 12px;
+}
+
+.graph-workbench__topbar {
+  display: flex;
+  grid-area: topbar;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
+  border-radius: 12px;
+  background: var(--rw-surface, transparent);
+}
+
+.graph-workbench__breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph-workbench__breadcrumb li + li::before {
+  margin-inline-end: 4px;
+  content: '›';
+  opacity: 0.55;
+}
+
+.graph-workbench__breadcrumb button {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.graph-workbench__breadcrumb button[aria-current='page'] {
+  font-weight: 650;
+  cursor: default;
+}
+
+.graph-workbench__source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+/* 实时切片必须一眼看得出来：它和快照切片渲染出的画布长得完全一样。 */
+.graph-workbench__source.is-live {
+  border-color: currentcolor;
+  font-weight: 650;
+}
+
+/*
+ * 新鲜度徽标在 TopBar 里要横着排：它在自己页面上是一块竖排的 grid，
+ * 那个形状会把整条工具条撑成三行。这里只压排版，不动它的内容。
+ */
+.graph-workbench__freshness {
+  min-width: 0;
+}
+
+.graph-workbench__freshness .graph-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.graph-workbench__freshness .graph-freshness__metrics {
+  gap: 2px 12px;
+}
+
+/* 失败清单和快照说明是整行的内容，展开时另起一行而不是挤进工具条。 */
+.graph-workbench__freshness .graph-freshness__failures,
+.graph-workbench__freshness .graph-freshness__snapshot {
+  flex-basis: 100%;
+}
+
+.graph-workbench__topbar-actions,
+.graph-workbench__icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-workbench__icon-button {
+  padding: 4px 9px;
+  border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.graph-workbench__rail {
+  position: relative;
+  display: flex;
+  grid-area: rail;
+  flex-direction: column;
+  gap: 14px;
+  min-inline-size: 0;
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
+  border-radius: 12px;
+}
+
+.graph-workbench__rail h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.graph-workbench__rail .rw-segmented {
+  margin-block-end: 8px;
+}
+
+.graph-workbench__rail-search {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.graph-workbench__rail-search input {
+  min-block-size: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
+  border-radius: 8px;
+}
+
+.graph-workbench__rail-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph-workbench__rail-list button {
+  inline-size: 100%;
+  padding: 5px 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.graph-workbench__rail-list button[aria-current='true'] {
+  border-color: var(--rw-line, rgb(0 0 0 / 0.12));
+  font-weight: 650;
+}
+
+.graph-workbench__rail-resizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 14px;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+}
+
+.graph-workbench__stage {
+  display: flex;
+  grid-area: stage;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+/* 960–1279：与桌面同为两列，右侧不再有独立面板。 */
+@media (min-width: 960px) and (max-width: 1279px) {
+  .graph-workbench {
+    grid-template-columns:
+      clamp(280px, var(--graphs-rail-width, 320px), 420px)
+      minmax(0, 1fr);
+    grid-template-areas:
+      'topbar topbar'
+      'rail stage';
+  }
+
+  }
+
+/* 768–959：ContextRail 抽屉化。 */
+@media (min-width: 768px) and (max-width: 959px) {
+  .graph-workbench {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'topbar'
+      'stage';
+  }
+
+  .graph-workbench__rail {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 3;
+    inline-size: min(320px, 85vw);
+    background: var(--rw-surface-strong, canvas);
+  }
+}
+
+/* <768：单列，上下文栏与画布纵向排开。 */
+@media (max-width: 767px) {
+  .graph-workbench {
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'topbar'
+      'rail'
+      'stage';
+  }
+
+  .graph-workbench__rail-resizer {
+    display: none;
+  }
+}

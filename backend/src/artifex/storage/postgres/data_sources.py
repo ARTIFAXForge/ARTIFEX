@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.data_source import (
@@ -15,6 +15,7 @@ from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.import_task import CleanedJobPosting, ImportTask
 from artifex.models.job import Job, JobVersion, JobVersionSource
 from artifex.models.raw_job_posting import RawJobPosting
+from artifex.models.resume import ResumeParseRun
 from artifex.models.source_discovery import JobCandidate, JobSourceBinding
 
 
@@ -231,6 +232,14 @@ class DataSourceRepository:
                     GraphProjectionState.resource_type == "job",
                     GraphProjectionState.resource_id.in_(exclusive_job_ids),
                 )
+            )
+            # 简历解析运行会记录「本次针对哪个岗位解析」。该外键是 RESTRICT，
+            # 不先解绑就删岗位会直接抛完整性错误（删除数据源变成 500）。
+            # target_job_id 本就可空，解析记录本身不应该阻挡数据源清理。
+            await self._session.execute(
+                update(ResumeParseRun)
+                .where(ResumeParseRun.target_job_id.in_(exclusive_job_ids))
+                .values(target_job_id=None)
             )
             await self._session.execute(
                 delete(Job).where(Job.job_id.in_(exclusive_job_ids))

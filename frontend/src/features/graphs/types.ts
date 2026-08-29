@@ -1,13 +1,87 @@
-export type JsonPrimitive = string | number | boolean | null
+/*
+ * 快照传输形状与 JSON 原语已迁至 `src/components/graph/model/graphTypes.ts`：
+ * 内核不能反向依赖 features/graphs，否则「抽出可复用内核」这件事只是换了个目录。
+ * 这里保留 API 层专有的请求/响应形状，并原样转发迁走的那部分。
+ */
 
-export type JsonValue =
-  | JsonPrimitive
-  | JsonObject
-  | JsonValue[]
+export type {
+  GraphSnapshotEdge,
+  GraphSnapshotExport,
+  GraphSnapshotNode,
+  GraphSnapshotStats,
+  JsonObject,
+  JsonPrimitive,
+  JsonValue,
+} from '../../components/graph/model/index.ts'
 
-export type JsonObject = {
-  [key: string]: JsonValue
-}
+/*
+ * 快照目录与图导航这两批端点的形状按主题拆进了两个模块 —— 全塞在这里会直接撞上
+ * `src/features/graphs/**` 的 400 行体量 ratchet。这里原样转发，调用点仍然只
+ * import `./types`，不必知道类型住在哪个文件。
+ */
+export type {
+  GraphFreshness,
+  GraphFreshnessLevel,
+  GraphFreshnessParams,
+  GraphFreshnessSnapshotRef,
+  GraphProjectionFailure,
+  GraphSnapshotComposition,
+  GraphSnapshotDetail,
+  GraphSnapshotExportInclude,
+  GraphSnapshotExportPage,
+  GraphSnapshotExportParams,
+  GraphSnapshotExportPart,
+  GraphSnapshotExportResult,
+  GraphSnapshotListOrderBy,
+  GraphSnapshotListPage,
+  GraphSnapshotNodeKindShare,
+  GraphSnapshotRelTypeShare,
+  GraphSnapshotStatus,
+  GraphSnapshotSummary,
+  ListGraphSnapshotsParams,
+} from './snapshotTypes.ts'
+
+export { maxExcludeNodeIds } from './graphNavigationTypes.ts'
+
+export type {
+  GraphEdgeTypeName,
+  GraphFacetAppliedFilters,
+  GraphFacetBucket,
+  GraphFacetGroups,
+  GraphFacetName,
+  GraphFacetsParams,
+  GraphFacetsResult,
+  GraphMatchedOn,
+  GraphNeighborCenter,
+  GraphNeighborEdge,
+  GraphNeighborKindShare,
+  GraphNeighborNode,
+  GraphNeighborOrderBy,
+  GraphNeighborRelTypeShare,
+  GraphNeighborTruncation,
+  GraphNeighborsResult,
+  GraphNodeHit,
+  GraphNodeKindCount,
+  GraphNodeKindName,
+  GraphNodeNeighborsParams,
+  GraphNodeSearchResult,
+  GraphNodeTypeName,
+  GraphRelTypeName,
+  GraphSkillHub,
+  GraphSkillHubCoOccurrence,
+  GraphSkillHubDemand,
+  GraphSkillHubEvidenceItem,
+  GraphSkillHubFieldShare,
+  GraphSkillHubJobItem,
+  GraphSkillHubJobs,
+  GraphSkillHubLevelShare,
+  GraphSkillHubParams,
+  GraphSkillHubSkill,
+  GraphSkillRequirement,
+  SearchGraphNodesParams,
+} from './graphNavigationTypes.ts'
+
+import type { JsonObject } from '../../components/graph/model/index.ts'
 
 export type JobSkillGraphEdge = {
   relationship: JsonObject
@@ -45,43 +119,7 @@ export type GraphSnapshotBuildResult = {
   field_count: number
   evidence_count: number
   source_count: number
-  edge_count: number
   created_at: string
   rebuild_performed: boolean
-}
-
-export type GraphSnapshotNode = {
-  /**
-   * 图数据库中的稳定标识，与 GraphSnapshotEdge 的两个端点对应。
-   * 服务端在补上该字段前导出的旧快照没有它，因此保持可选并在模型层降级处理。
-   */
-  element_id?: string
-  labels: string[]
-  properties: JsonObject
-}
-
-export type GraphSnapshotEdge = {
-  source_element_id: string
-  target_element_id: string
-  relationship_id: string
-  rel_type: string
-  properties: JsonObject
-}
-
-export type GraphSnapshotStats = {
-  job_count: number
-  skill_count: number
-  field_count: number
-  evidence_count: number
-  source_count: number
-  edge_count: number | null
-}
-
-export type GraphSnapshotExport = {
-  snapshot_id: string
-  label: string | null
-  created_at: string
-  nodes: GraphSnapshotNode[]
-  edges: GraphSnapshotEdge[]
-  stats: GraphSnapshotStats
+  edge_count: number
 }

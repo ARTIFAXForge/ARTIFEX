@@ -1,0 +1,43 @@
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "target": "es2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "esnext",
+    /* node:test 用例需要 node 类型；源码里的 import.meta.env 需要 vite/client。 */
+    "types": ["node", "vite/client"],
+    "allowArbitraryExtensions": true,
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"],
+  /*
+   * 测试文件此前被完全排除在类型检查外，fixture 的类型标注形同虚设。默认纳入后，
+   * 下列存量测试暴露出与本次交付无关的旧 fixture 漂移（各自模块的契约已经变过）。
+   * 先按文件挂账，避免历史欠账挡住本次交付的验证；各模块清理后从这里删掉即可。
+   */
+  "exclude": [
+    "src/api/featureApis.test.ts",
+    "src/api/mockContract.test.ts",
+    "src/features/auth/accountApi.test.ts",
+    "src/features/candidate-workflow/CandidateWorkflowPage.test.tsx",
+    "src/features/evidence-quality/api.test.ts",
+    "src/features/fields/OccupationFieldsPage.test.tsx",
+    "src/features/imports/ImportTaskDetail.test.tsx",
+    "src/features/imports/ImportsPage.test.tsx",
+    "src/features/jobs/JobsPage.test.tsx"
+  ]
+}

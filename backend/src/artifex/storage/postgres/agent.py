@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import exists, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.agent import (
@@ -35,6 +36,16 @@ _RUNNABLE_RUN_STATUSES = (
     AgentRunStatus.RUNNING.value,
     AgentRunStatus.CANCELLING.value,
 )
+@dataclass(frozen=True, slots=True)
+class AgentSessionRunRollup:
+    """Per-Session Run counters plus the newest Run, without hydrating the rest."""
+
+    session_id: str
+    run_count: int
+    active_run_count: int
+    latest_run: AgentRun | None
+
+
 _MESSAGE_SCHEMA_VERSION = "artifex-agent-message/1.0"
 _EVENT_SCHEMA_VERSION = "artifex-agent-event/1.0"
 
@@ -400,6 +411,118 @@ class AgentControlRepository:
                 AgentRunControlReceipt.idempotency_key == idempotency_key,
             )
         )
+
+    async def list_sessions_for_owner(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        before_updated_at: datetime | None,
+        before_session_id: str | None,
+        limit: int,
+    ) -> tuple[AgentSession, ...]:
+        """Page one owner's Sessions newest-first with a keyset cursor.
+
+        ``updated_at`` moves whenever a Run appends to the Session, so an
+        offset cursor would skip or repeat rows between page loads. The
+        ``(updated_at, session_id)`` keyset is stable under that churn.
+        """
+
+        statement = select(AgentSession).where(
+            AgentSession.workspace_id == workspace_id,
+            AgentSession.owner_actor_type == actor_type,
+            AgentSession.owner_actor_id == actor_id,
+        )
+        if before_updated_at is not None and before_session_id is not None:
+            statement = statement.where(
+                (AgentSession.updated_at < before_updated_at)
+                | (
+                    (AgentSession.updated_at == before_updated_at)
+                    & (AgentSession.session_id < before_session_id)
+                )
+            )
+        result = await self._session.scalars(
+            statement.order_by(
+                AgentSession.updated_at.desc(),
+                AgentSession.session_id.desc(),
+            ).limit(limit)
+        )
+        return tuple(result.all())
+
+    async def summarize_runs_for_sessions(
+        self,
+        *,
+        workspace_id: str,
+        session_ids: tuple[str, ...],
+        terminal_statuses: tuple[str, ...],
+    ) -> tuple[AgentSessionRunRollup, ...]:
+        """Fold each Session's Runs into the three values the task track needs.
+
+        The HTTP surface puts no ceiling on how many Runs one Session may
+        carry, so hydrating them all just to produce two counters and one row
+        made the cost of a Session page unbounded. Both queries below stay on
+        ``ix_agent_runs_session_created`` and return at most one row per
+        Session on the page.
+        """
+
+        if not session_ids:
+            return ()
+
+        counts = await self._session.execute(
+            select(
+                AgentRun.session_id,
+                func.count().label("run_count"),
+                func.count()
+                .filter(AgentRun.status.not_in(terminal_statuses))
+                .label("active_run_count"),
+            )
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.session_id.in_(session_ids),
+            )
+            .group_by(AgentRun.session_id)
+        )
+        tallies = {
+            row.session_id: (row.run_count, row.active_run_count)
+            for row in counts
+        }
+        if not tallies:
+            return ()
+
+        # DISTINCT ON keeps the first row of each Session group, so the ORDER BY
+        # has to lead with session_id and then repeat the newest-first tiebreak
+        # the previous full hydration relied on.
+        latest = await self._session.scalars(
+            select(AgentRun)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.session_id.in_(session_ids),
+            )
+            .ext(distinct_on(AgentRun.session_id))
+            .order_by(
+                AgentRun.session_id,
+                AgentRun.created_at.desc(),
+                AgentRun.run_id.desc(),
+            )
+        )
+        newest = {run.session_id: run for run in latest}
+
+        rollups: list[AgentSessionRunRollup] = []
+        for session_id in session_ids:
+            tally = tallies.get(session_id)
+            if tally is None:
+                continue
+            run_count, active_run_count = tally
+            rollups.append(
+                AgentSessionRunRollup(
+                    session_id=session_id,
+                    run_count=run_count,
+                    active_run_count=active_run_count,
+                    latest_run=newest.get(session_id),
+                )
+            )
+        return tuple(rollups)
 
     async def list_messages(
         self,
@@ -2284,6 +2407,7 @@ def _build_lease_claim(
 __all__ = [
     "AgentControlRepository",
     "AgentAttemptOutcome",
+    "AgentSessionRunRollup",
     "AgentAttemptSettlementResult",
     "AgentRunLeaseIntegrityError",
     "AgentRunLeaseRepository",

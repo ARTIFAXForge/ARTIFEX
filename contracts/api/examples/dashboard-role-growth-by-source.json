@@ -1,0 +1,98 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-29T05:00:00Z",
+    "baseline_window": {
+      "from": "2026-06-30T00:00:00Z",
+      "to": "2026-07-30T00:00:00Z"
+    },
+    "current_window": {
+      "from": "2026-07-30T00:00:00Z",
+      "to": "2026-08-29T00:00:00Z"
+    },
+    "dedupe_basis": "per_source_posting",
+    "minimum_window_sample": 30,
+    "job_limit": 10,
+    "total_jobs": 2,
+    "truncated": false,
+    "sources": [
+      {
+        "source_id": "src_lagou",
+        "source_name": "拉勾网",
+        "baseline_total": 420,
+        "current_total": 512,
+        "published_at_coverage": {
+          "value": 0.912109,
+          "numerator": 467,
+          "denominator": 512
+        }
+      },
+      {
+        "source_id": "src_zhipin",
+        "source_name": "BOSS 直聘",
+        "baseline_total": 890,
+        "current_total": 964,
+        "published_at_coverage": {
+          "value": 0.41805,
+          "numerator": 403,
+          "denominator": 964
+        }
+      }
+    ],
+    "cells": [
+      {
+        "source_id": "src_lagou",
+        "job_id": "job_llm_app_engineer",
+        "job_name": "大模型应用工程师",
+        "field": "artificial_intelligence",
+        "level": "senior",
+        "baseline_count": 12,
+        "current_count": 41,
+        "baseline_share": 0.028571,
+        "current_share": 0.080078,
+        "delta_pp": 0.051507,
+        "growth_rate": 1.802734,
+        "trend": "growing",
+        "change_p_value": 0.000212,
+        "change_significant": true
+      },
+      {
+        "source_id": "src_zhipin",
+        "job_id": "job_llm_app_engineer",
+        "job_name": "大模型应用工程师",
+        "field": "artificial_intelligence",
+        "level": "senior",
+        "baseline_count": 31,
+        "current_count": 44,
+        "baseline_share": 0.034831,
+        "current_share": 0.045643,
+        "delta_pp": 0.010812,
+        "change_p_value": 0.244318,
+        "growth_rate": 0.310406,
+        "trend": "stable",
+        "change_significant": false
+      },
+      {
+        "source_id": "src_lagou",
+        "job_id": "job_data_engineer",
+        "job_name": "数据工程师",
+        "field": "artificial_intelligence",
+        "level": "intermediate",
+        "baseline_count": 38,
+        "current_count": 27,
+        "baseline_share": 0.090476,
+        "current_share": 0.052734,
+        "delta_pp": -0.037742,
+        "growth_rate": -0.41715,
+        "trend": "declining",
+        "change_p_value": 0.019004,
+        "change_significant": true
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_dashboard_role_growth_by_source_1",
+    "timestamp": "2026-08-29T05:00:00Z"
+  }
+}

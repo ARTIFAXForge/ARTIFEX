@@ -1,6 +1,16 @@
 /** Mirrors SupervisionMode in backend/src/artifex/agent/contracts.py. */
 export type SupervisionMode = 'ask_me' | 'review_for_me' | 'full_access'
 
+/** Mirrors ReasoningEffort in backend/src/artifex/core/reasoning.py. */
+export type AgentReasoningEffort =
+  | 'off'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max'
+
 /** Mirrors AgentRunStatus in backend/src/artifex/models/agent.py. */
 export type AgentRunStatus =
   | 'queued'
@@ -75,6 +85,8 @@ export type AgentRun = {
   purpose: string
   requested_mode: SupervisionMode
   effective_mode: SupervisionMode
+  requested_reasoning_effort: AgentReasoningEffort | null
+  effective_reasoning_effort: AgentReasoningEffort | null
   status: AgentRunStatus
   revision: number
   command_sequence: number
@@ -86,11 +98,47 @@ export type AgentRun = {
    */
   pending_input_id: string | null
   pending_input_version: number | null
+  pending_action_id: string | null
+  pending_action_version: number | null
   checkpoint_version: number | null
   budget_limits: AgentBudget
   budget_usage: AgentBudgetUsage
   terminal_reason: string | null
   error_code: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** Mirrors AgentActionStatus in backend/src/artifex/models/agent_action.py. */
+export type AgentActionStatus =
+  | 'waiting_decision'
+  | 'approved'
+  | 'denied'
+  | 'executing'
+  | 'succeeded'
+  | 'failed'
+  | 'invalidated'
+  | 'manual_repair'
+
+export type AgentDecisionSource = 'human' | 'ai' | 'policy'
+export type AgentDecisionOutcome = 'approve' | 'deny' | 'escalate' | 'abstain'
+
+/** Safe, server-projected Action data. Raw tool arguments are never returned. */
+export type AgentAction = {
+  action_id: string
+  run_id: string
+  invocation_id: string
+  tool_name: string
+  tool_version: string
+  action_version: number
+  action_digest: string
+  input_digest: string
+  risk_level: number
+  status: AgentActionStatus
+  summary: Record<string, unknown>
+  current_decision_id: string | null
+  current_decision_source: AgentDecisionSource | null
+  current_decision_outcome: AgentDecisionOutcome | null
   created_at: string
   updated_at: string
 }
@@ -262,6 +310,7 @@ export type CreateAgentRunInput = {
    * in the contract but are not accepted by the create endpoint yet.
    */
   mode?: 'ask_me'
+  reasoning_effort?: AgentReasoningEffort
   user_message: string
   budget?: Partial<AgentBudget>
 }
@@ -273,12 +322,125 @@ export type SubmitAgentAnswersInput = {
   answers: Record<string, string>
 }
 
+export type SubmitAgentActionDecisionInput = {
+  outcome: 'approve' | 'deny'
+  expected_action_digest: string
+  expected_action_version: number
+  reason?: string
+}
+
+export type AgentPendingActionRef = {
+  action_id: string
+  action_version: number
+}
+
 /** The suspension point the composer answers, joined from run and message. */
 export type AgentPendingInput = {
   pending_input_id: string
   pending_input_version: number
   checkpoint_version: number
   questions: AgentInputQuestion[]
+}
+
+/**
+ * Task-track projection of a Run. Deliberately smaller than `AgentRun`: the
+ * list endpoint cannot answer the suspension point, so those fields are absent
+ * rather than null. Read the full run with `getAgentRun` before acting on it.
+ */
+export type AgentRunSummary = {
+  run_id: string
+  session_id: string
+  workflow_name: string
+  workflow_version: string
+  purpose: string
+  status: AgentRunStatus
+  last_event_sequence: number
+  budget_usage: AgentBudgetUsage
+  terminal_reason: string | null
+  error_code: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AgentSessionSummary = {
+  session_id: string
+  workspace_id: string
+  created_by_actor_id: string
+  title: string | null
+  run_count: number
+  /** Non-terminal runs; drives the design's 运行中 grouping. */
+  active_run_count: number
+  latest_run: AgentRunSummary | null
+  created_at: string
+  updated_at: string
+}
+
+export type AgentSessionPage = {
+  items: AgentSessionSummary[]
+  /** Opaque. Echo it back verbatim; never parse or construct one. */
+  next_cursor: string | null
+  has_more: boolean
+}
+
+/** Components the server proves live before it will accept a durable Run. */
+export type AgentRuntimeComponent =
+  | 'agent_worker'
+  | 'postgres_checkpointer'
+  | 'run_lease'
+
+/**
+ * Server-owned readiness proof. `accepts_runs` is only true after every live
+ * probe passed, and flips back to false if the worker exits mid-process, so a
+ * client can disable the composer instead of letting the user earn a 503.
+ */
+export type AgentRuntimeReadiness = {
+  accepts_runs: boolean
+  missing_components: AgentRuntimeComponent[]
+}
+
+/** Entities an approved tool produced, projected from its durable receipt. */
+export type AgentRunArtifactKind =
+  | 'emerging_role_analysis'
+  | 'job_graph'
+  | 'match_report'
+  | 'job_posting_import'
+  | 'data_source'
+
+export type AgentRunArtifactRelation = 'job' | 'job_version' | 'resume'
+
+export type AgentRunArtifactLink = {
+  relation: AgentRunArtifactRelation
+  target_id: string
+}
+
+export type AgentRunArtifact = {
+  artifact_kind: AgentRunArtifactKind
+  artifact_id: string
+  invocation_id: string
+  action_id: string
+  tool_name: string
+  tool_version: string
+  /** Whitelisted scalars only; raw tool output is never sent. */
+  attributes: Record<string, unknown>
+  links: AgentRunArtifactLink[]
+  produced_at: string
+}
+
+export type AgentRunArtifactList = {
+  items: AgentRunArtifact[]
+}
+
+export type ListAgentSessionsOptions = {
+  cursor?: string | null
+  limit?: number
+  signal?: AbortSignal
+}
+
+export type ListAgentRunArtifactsOptions = {
+  limit?: number
+  signal?: AbortSignal
 }
 
 export type ListAgentRunEventsOptions = {

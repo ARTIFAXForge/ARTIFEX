@@ -10,7 +10,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react'
-import { ApiRequestError } from '../../api/client.ts'
+import { getApiErrorMessage } from '../../shared/errors/apiError.ts'
 import {
   ResourceEmpty,
   ResourceDrawer,
@@ -79,14 +79,6 @@ function formatTokens(record: ExtractionRunRecord): string {
   return `${record.input_tokens ?? 0} 输入 / ${record.output_tokens ?? 0} 输出`
 }
 
-function getErrorMessage(error: unknown): string {
-  if (error instanceof ApiRequestError) {
-    return error.message
-  }
-  if (error instanceof Error) return error.message
-  return '加载抽取记录时发生未知错误'
-}
-
 export function ExtractionRunsPage({
   canManage = false,
   onOpenJob,
@@ -117,7 +109,7 @@ export function ExtractionRunsPage({
       .then((data) => setState({ status: 'success', data }))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        setState({ status: 'error', message: getErrorMessage(error) })
+        setState({ status: 'error', message: getApiErrorMessage(error, '抽取记录') })
       })
 
     return () => controller.abort()
@@ -158,7 +150,7 @@ export function ExtractionRunsPage({
       setState({ status: 'loading' })
       setRequestVersion((current) => current + 1)
     } catch (error) {
-      setClearError(getErrorMessage(error))
+      setClearError(getApiErrorMessage(error, '抽取记录'))
     } finally {
       setIsClearing(false)
     }

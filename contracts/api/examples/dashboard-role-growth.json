@@ -12,7 +12,7 @@
         "job_id": "job_backend_engineer",
         "job_name": "后端开发工程师",
         "field": "software_engineering",
-        "level": "mid",
+        "level": "intermediate",
         "baseline_count": 30,
         "current_count": 60,
         "baseline_share": 0.25,

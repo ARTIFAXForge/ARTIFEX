@@ -328,8 +328,12 @@ def test_rapidocr_converter_only_ocrs_scanned_pages_in_hybrid_pdf() -> None:
     digital_text_page.get_text_bounded.return_value = (
         "Digital resume page with sufficient embedded text"
     )
+    # The digital branch now also reads the page box and its text rects so it can
+    # report where each line sits; no rects means no geometry, which is allowed.
+    digital_text_page.count_rects.return_value = 0
     digital_page = MagicMock()
     digital_page.get_textpage.return_value = digital_text_page
+    digital_page.get_size.return_value = (100, 100)
     scanned_text_page = MagicMock()
     scanned_text_page.get_text_bounded.return_value = ""
     scanned_page = MagicMock()
@@ -346,12 +350,15 @@ def test_rapidocr_converter_only_ocrs_scanned_pages_in_hybrid_pdf() -> None:
         "artifex.cleaning.rapidocr_document.pdfium.PdfDocument",
         return_value=document,
     ):
-        markdown, used_ocr = pipeline._convert_pdf(b"%PDF-hybrid")
+        markdown, used_ocr, layout_pages = pipeline._convert_pdf(b"%PDF-hybrid")
 
     assert markdown == (
         "Digital resume page with sufficient embedded text\n\nSCANNED PAGE"
     )
     assert used_ocr is True
+    # This engine returns no boxes, so there is nothing to place on the page and
+    # the converter reports no geometry rather than guessing one.
+    assert layout_pages == []
     ocr_engine.assert_called_once()
     digital_page.render.assert_not_called()
     scanned_page.render.assert_called_once()

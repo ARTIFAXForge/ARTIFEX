@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import type { WorkspaceSection } from '../../components/navigation/navigationConfig'
 import { AgentRunTimeline } from '../agent/AgentRunTimeline'
+import { isAgentRunTerminal } from '../agent/agentLogic'
 import { useAgentRun } from '../agent/useAgentRun'
 import { getHealth } from '../health/api'
 import { getImportTasks, type ImportTaskSummary } from '../imports/api'
@@ -47,6 +48,11 @@ type TaskWorkbenchPageProps = {
    * header, so the id has to travel with the connection instead.
    */
   workspaceId?: string
+  initialRunId?: string
+  onRunChange?: (
+    runId: string | null,
+    options?: { replace?: boolean },
+  ) => void
 }
 
 type RailGroup =
@@ -75,7 +81,7 @@ const isDesktopPreview =
 const dataItems: ResourceItem[] = [
   { section: 'data-sources', label: '数据源', icon: Database, badge: 'JD' },
   { section: 'imports', label: '导入运行', icon: Download },
-  { section: 'resumes', label: '简历解析', icon: FileUser },
+  { section: 'resumes', label: '解析记录', icon: FileUser },
 ]
 
 const knowledgeItems: ResourceItem[] = [
@@ -192,12 +198,15 @@ export function TaskWorkbenchPage({
   embedded = false,
   canRunAgent = false,
   workspaceId,
+  initialRunId,
+  onRunChange,
 }: TaskWorkbenchPageProps) {
   const [taskDraft, setTaskDraft] = useState('')
   const agent = useAgentRun({
     workflowName: defaultWorkflowName,
     workflowVersion: defaultWorkflowVersion,
     workspaceId,
+    initialRunId,
   })
   const [isRailOpen, setIsRailOpen] = useState(false)
   const [isCompactLayout, setIsCompactLayout] = useState(() =>
@@ -312,6 +321,33 @@ export function TaskWorkbenchPage({
     onNavigate(section)
   }
 
+  function handleStartNewTask() {
+    if (!agent.startNewSession()) return
+    setTaskDraft('')
+    setIsRailOpen(false)
+    onRunChange?.(null)
+    window.requestAnimationFrame(() => {
+      document.getElementById('task-workbench-input')?.focus()
+    })
+  }
+
+  const hasActiveRun = Boolean(
+    agent.run && !isAgentRunTerminal(agent.run.status),
+  )
+  const isComposerLocked = Boolean(agent.run) || agent.isRestoring
+  const visibleRunId = agent.run?.run_id
+
+  useEffect(() => {
+    if (!visibleRunId || visibleRunId === initialRunId) return
+    let active = true
+    queueMicrotask(() => {
+      if (active) onRunChange?.(visibleRunId, { replace: true })
+    })
+    return () => {
+      active = false
+    }
+  }, [initialRunId, onRunChange, visibleRunId])
+
   const serviceLabel =
     serviceState === 'ready'
       ? '服务在线'
@@ -389,13 +425,12 @@ export function TaskWorkbenchPage({
               <button
                 className="task-workbench__rail-tool"
                 type="button"
-                disabled={!canRunAgent}
-                title={canRunAgent ? '开始一项新任务' : '当前角色没有 Agent 运行权限'}
-                onClick={() => {
-                  agent.reset()
-                  setTaskDraft('')
-                  document.getElementById('task-workbench-input')?.focus()
-                }}
+                aria-label="快速发起 Agent 任务"
+                disabled={!canRunAgent || hasActiveRun}
+                title={hasActiveRun
+                  ? '当前任务尚未结束，请先取消或等待完成'
+                  : canRunAgent ? '开始一项新任务' : '当前角色没有 Agent 运行权限'}
+                onClick={handleStartNewTask}
               >
                 <Plus aria-hidden="true" size={16} />
               </button>
@@ -405,14 +440,11 @@ export function TaskWorkbenchPage({
           <button
             className="task-workbench__new-task"
             type="button"
-            disabled={!canRunAgent}
-            title={canRunAgent ? '清空当前运行并开始新任务' : '当前角色没有 Agent 运行权限'}
-            onClick={() => {
-              agent.reset()
-              setTaskDraft('')
-              setIsRailOpen(false)
-              document.getElementById('task-workbench-input')?.focus()
-            }}
+            disabled={!canRunAgent || hasActiveRun}
+            title={hasActiveRun
+              ? '当前任务尚未结束，请先取消或等待完成'
+              : canRunAgent ? '开始新任务' : '当前角色没有 Agent 运行权限'}
+            onClick={handleStartNewTask}
           >
             <Plus aria-hidden="true" size={16} strokeWidth={1.8} />
             发起 Agent 任务
@@ -459,13 +491,12 @@ export function TaskWorkbenchPage({
               <div className="task-workbench__agent-eyebrow">
                 <Bot size={16} strokeWidth={1.7} aria-hidden="true" />
                 <span>Agent 工作台</span>
-                <em>预览</em>
               </div>
               <h1 id="task-workbench-title">发起岗位研究任务</h1>
-              <p>描述目标后提交，运行过程中可暂停、恢复或取消。</p>
+              <p>描述目标后提交；涉及写入的高风险操作会在执行前展示服务端脱敏摘要，由你批准或拒绝。</p>
               <div className="task-workbench__agent-scope" aria-label="Agent 当前能力范围">
                 <span><strong>运行模式</strong> Ask me</span>
-                <span><strong>监督能力</strong> 暂停、恢复、取消、追问</span>
+                <span><strong>监督能力</strong> 暂停、恢复、取消、追问、操作审批</span>
               </div>
             </header>
             <form
@@ -474,8 +505,11 @@ export function TaskWorkbenchPage({
               onSubmit={(event) => {
                 event.preventDefault()
                 if (!canRunAgent) return
-                void agent.submit(taskDraft).then((accepted) => {
-                  if (accepted) setTaskDraft('')
+                void agent.submit(taskDraft).then((created) => {
+                  if (created) {
+                    setTaskDraft('')
+                    onRunChange?.(created.run_id)
+                  }
                 })
               }}
             >
@@ -483,7 +517,7 @@ export function TaskWorkbenchPage({
               <textarea
                 id="task-workbench-input"
                 value={taskDraft}
-                disabled={!canRunAgent || agent.isSubmitting}
+                disabled={!canRunAgent || agent.isSubmitting || isComposerLocked}
                 placeholder={
                   canRunAgent
                     ? '描述你要交给 Agent 的岗位任务，例如「梳理后端工程师岗位的核心技能要求」。'
@@ -501,7 +535,7 @@ export function TaskWorkbenchPage({
                 <button
                   className="task-workbench__send-button"
                   type="submit"
-                  disabled={!canRunAgent || agent.isSubmitting || !taskDraft.trim()}
+                  disabled={!canRunAgent || agent.isSubmitting || isComposerLocked || !taskDraft.trim()}
                   title={canRunAgent ? '发起任务（Ctrl/Cmd + Enter）' : '当前角色没有 Agent 运行权限'}
                   aria-label={agent.isSubmitting ? '正在发起任务' : '发起任务'}
                 >
@@ -517,18 +551,27 @@ export function TaskWorkbenchPage({
               </p>
             )}
 
+            {agent.isRestoring && !agent.run && (
+              <p className="agent-run__notice" role="status">正在从服务端恢复运行…</p>
+            )}
+
             {agent.run ? (
               <AgentRunTimeline
                 run={agent.run}
                 events={agent.events}
                 messages={agent.messages}
                 pendingInput={agent.pendingInput}
+                action={agent.action}
                 answerErrors={agent.answerErrors}
+                actionError={agent.actionError}
                 isControlPending={agent.isControlPending}
                 isAnswering={agent.isAnswering}
+                isActionLoading={agent.isActionLoading}
+                isDecidingAction={agent.isDecidingAction}
                 streamStatus={agent.streamStatus}
                 onControl={(action) => void agent.control(action)}
                 onAnswer={(answers) => void agent.answer(answers)}
+                onDecideAction={(outcome, reason) => void agent.decideAction(outcome, reason)}
               />
             ) : null}
           </div>

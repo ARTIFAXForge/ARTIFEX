@@ -40,6 +40,7 @@ from artifex.matching import (
     MatchAnalysisUnavailableError,
     MatchArchiveConflictError,
     MatchDetailResult,
+    MatchInputChangedError,
     MatchNotFoundError,
     MatchingService,
     ResumeNotFoundError,
@@ -176,6 +177,10 @@ async def list_matches(
             "model": ErrorResponse,
             "description": "岗位或简历不存在",
         },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "匹配期间岗位或简历校对版本发生变化",
+        },
         status.HTTP_502_BAD_GATEWAY: {
             "model": ErrorResponse,
             "description": "模型返回的结构化结果无效，失败记录已经保存",
@@ -253,6 +258,15 @@ async def create_match(
             content=api_error(
                 "DUPLICATE_CANDIDATE_SKILL",
                 "候选技能不能重复: " + ", ".join(error.skill_names),
+            ),
+        )
+    except MatchInputChangedError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error(
+                "MATCH_INPUT_CHANGED",
+                str(error),
+                details=[{"field": "match_id", "reason": error.match_id}],
             ),
         )
     except MatchAnalysisUnavailableError as error:

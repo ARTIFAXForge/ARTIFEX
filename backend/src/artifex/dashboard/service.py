@@ -17,14 +17,19 @@ from artifex.dashboard.schema import (
     EvaluationSummaryRow,
     EvaluationSummaryView,
     QualityFindingSeverity,
+    PostingTrendView,
     QualitySummaryView,
+    ROLE_GROWTH_BY_SOURCE_DEFAULT_JOB_LIMIT,
+    RoleGrowthBySourceView,
     RoleGrowthView,
     build_attention_page,
     build_dynamics_view,
     build_evaluation_summary,
     build_cleaning_validation,
+    build_posting_trend,
     build_quality_summary,
     build_role_growth,
+    build_role_growth_by_source,
     prepare_comparison_windows,
     prepare_dynamics_scope,
 )
@@ -332,21 +337,12 @@ class DashboardService:
 
         async def load() -> RoleGrowthView:
             now = as_of or await self._repository.snapshot_as_of()
-            baseline_total, current_total = await self._cached(
-                DashboardCacheBlock.ROLE_GROWTH_TOTALS,
-                population_key,
-                lambda: self._repository.role_growth_totals(
-                    baseline_from=baseline_window.from_,
-                    current_from=current_window.from_,
-                    current_to=current_window.to,
-                    field=field,
-                    level=level,
-                ),
-            )
-            rows = await self._cached(
+            # 一次取数拿回逐岗位计数与两个窗口的总体计数。过去这里是两个缓存块，
+            # 各自重建同一套五表 DISTINCT 连接并各跑一遍。
+            baseline_total, current_total, rows = await self._cached(
                 DashboardCacheBlock.ROLE_GROWTH_POPULATION,
                 population_key,
-                lambda: self._repository.role_growth_population_rows(
+                lambda: self._repository.role_growth_population(
                     baseline_from=baseline_window.from_,
                     current_from=current_window.from_,
                     current_to=current_window.to,
@@ -368,6 +364,154 @@ class DashboardService:
         return await self._cached(
             DashboardCacheBlock.ROLE_GROWTH,
             (*population_key, page, page_size, as_of),
+            load,
+        )
+
+    async def role_growth_by_source(
+        self,
+        *,
+        from_: datetime,
+        to: datetime,
+        field: str | None = None,
+        level: str | None = None,
+        job_limit: int = ROLE_GROWTH_BY_SOURCE_DEFAULT_JOB_LIMIT,
+        as_of: datetime | None = None,
+    ) -> RoleGrowthBySourceView:
+        """按来源拆开的份额变化。
+
+        和 :meth:`role_growth` 是**两个不同的去重口径**，不是同一个接口的分组视图：
+        主口径按跨来源 canonical 帖去重，本口径按 (来源, 帖) 计数，各来源用自己的
+        分母。响应里的 ``dedupe_basis`` 就是为了让读者知道自己拿的是哪一个，
+        两个接口的数字不能相加，也不能互相校验。
+        """
+
+        baseline_window, current_window = prepare_comparison_windows(
+            from_=from_,
+            to=to,
+        )
+        population_key = (
+            baseline_window.from_,
+            current_window.from_,
+            current_window.to,
+            field,
+            level,
+        )
+
+        async def load() -> RoleGrowthBySourceView:
+            now = as_of or await self._repository.snapshot_as_of()
+            source_rows = await self._cached(
+                DashboardCacheBlock.ROLE_GROWTH_SOURCE_TOTALS,
+                population_key,
+                lambda: self._repository.role_growth_source_totals(
+                    baseline_from=baseline_window.from_,
+                    current_from=current_window.from_,
+                    current_to=current_window.to,
+                    field=field,
+                    level=level,
+                ),
+            )
+            cell_rows = await self._cached(
+                DashboardCacheBlock.ROLE_GROWTH_SOURCE_CELLS,
+                population_key,
+                lambda: self._repository.role_growth_source_cells(
+                    baseline_from=baseline_window.from_,
+                    current_from=current_window.from_,
+                    current_to=current_window.to,
+                    field=field,
+                    level=level,
+                ),
+            )
+            return build_role_growth_by_source(
+                source_rows=source_rows,
+                cell_rows=cell_rows,
+                as_of=now,
+                baseline_window=baseline_window,
+                current_window=current_window,
+                job_limit=job_limit,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.ROLE_GROWTH_BY_SOURCE,
+            (*population_key, job_limit, as_of),
+            load,
+        )
+
+    async def posting_trend(
+        self,
+        *,
+        from_: datetime,
+        to: datetime,
+        bucket: DashboardTimeBucket = DashboardTimeBucket.DAY,
+        timezone_name: str = "UTC",
+        field: str | None = None,
+        level: str | None = None,
+        published_only: bool = True,
+        as_of: datetime | None = None,
+    ) -> PostingTrendView:
+        """招聘帖到达量的时间序列，按来源分组。
+
+        默认 ``published_only=True``：只有站点自己给了发布时间的帖子才进这条
+        时间轴，所以它可以诚实地叫「市场发布节奏」。想看我们自己的采集节奏就传
+        ``published_only=False``，两条轴各自都是可索引的列过滤，都不会退化成
+        全表扫描。响应里的 ``published_at_coverage`` 告诉读者前者丢掉了多少。
+        """
+
+        prepared = prepare_dynamics_scope(
+            from_=from_,
+            to=to,
+            bucket=bucket,
+            timezone_name=timezone_name,
+            source_id=None,
+            include_maintenance=False,
+        )
+        scope_key = (
+            prepared.view.from_,
+            prepared.view.to,
+            prepared.view.bucket,
+            prepared.view.timezone,
+            field,
+            level,
+            published_only,
+        )
+
+        async def load() -> PostingTrendView:
+            now = as_of or await self._repository.snapshot_as_of()
+            rows = await self._cached(
+                DashboardCacheBlock.POSTING_TREND_ROWS,
+                scope_key,
+                lambda: self._repository.posting_trend_rows(
+                    from_utc=prepared.view.from_,
+                    to_utc=prepared.view.to,
+                    bucket=bucket,
+                    timezone_name=prepared.view.timezone,
+                    field=field,
+                    level=level,
+                    published_only=published_only,
+                ),
+            )
+            coverage_rows = await self._cached(
+                DashboardCacheBlock.PUBLISHED_AT_COVERAGE,
+                (prepared.view.from_, prepared.view.to, field, level),
+                lambda: self._repository.published_at_coverage_rows(
+                    from_utc=prepared.view.from_,
+                    to_utc=prepared.view.to,
+                    field=field,
+                    level=level,
+                ),
+            )
+            return build_posting_trend(
+                rows=rows,
+                coverage_rows=coverage_rows,
+                as_of=now,
+                prepared=prepared,
+                field=field,
+                level=level,
+                published_only=published_only,
+            )
+
+        return await self._cached(
+            DashboardCacheBlock.POSTING_TREND,
+            (*scope_key, as_of),
             load,
         )
 

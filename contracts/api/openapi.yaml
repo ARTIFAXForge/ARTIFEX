@@ -220,6 +220,50 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    get:
+      tags: [agent]
+      summary: 按更新时间倒序分页本人 Agent 会话
+      description: >-
+        仅返回当前登录主体在本 Workspace 创建的会话，用于任务轨道的历史恢复。
+        每条会话附带 Run 计数与最新一条 Run 的摘要，避免客户端为画一行而逐个
+        拉取 Run。cursor 是不透明键集游标，只能原样回传；客户端不得解析或自行
+        构造。该接口不用于周期轮询，实时状态仍由 Workspace 事件流下发。
+      operationId: listAgentSessions
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+            nullable: true
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        "200":
+          description: Agent 会话页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionPageResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-session-page.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /agent/sessions/{session_id}/runs:
     post:
@@ -581,6 +625,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /agent/runs/{run_id}/artifacts:
+    get:
+      tags: [agent]
+      summary: 查询本人 Agent Run 已产出的工件引用
+      description: >-
+        事件流的 summary 会剥离实体标识，因此本接口从已审批 Tool 的持久化
+        Receipt 投影出可打开的工件引用（岗位图谱、匹配报告、新兴岗位分析等），
+        供工件面板换绑。仅投影经评审登记的 Tool 与白名单字段，不下发原始 Tool
+        参数或结果正文。只读 Run 没有 Receipt，返回空列表。
+      operationId: listAgentRunArtifacts
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentRunId"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: 按产出时间升序排列的工件引用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunArtifactListResponse"
+              examples:
+                default:
+                  externalValue: ./examples/agent-run-artifacts.json
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /agent/runs/{run_id}/events:
     get:
       tags: [agent]
@@ -763,6 +849,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentObservationSummaryResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /agent/operations/readiness:
+    get:
+      tags: [agent]
+      summary: 查询 Agent 运行时是否接受新的 Run
+      description: >-
+        返回本进程运行时生命周期持有的就绪证明：worker、Postgres Checkpointer
+        与 Run 租约三项活体探测是否都已通过。worker 中途退出会把 accepts_runs
+        翻回 false，工作台据此禁用指令输入区并说明缺哪一项，而不是等用户提交后
+        才返回 503。就绪位只由运行时置位，配置项与请求数据不作为就绪证据。
+      operationId: getAgentRuntimeReadiness
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      responses:
+        "200":
+          description: Agent 运行时就绪状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRuntimeReadinessResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
         "401":
@@ -2012,6 +2125,113 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/dashboard-role-growth.json
+        "400":
+          $ref: "#/components/responses/QueryValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /dashboard/role-growth-by-source:
+    get:
+      tags: [dashboard]
+      summary: 按数据来源拆开的标准岗位需求份额变化
+      description: >-
+        需要 catalog.read 权限。返回岗位 × 来源的透视表，不分页：把一个岗位的部分来源
+        分到下一页，读者无法拼回来；岗位数按跨来源合计的份额变化排序后截断到 job_limit，
+        截断时 truncated 为 true。
+        去重口径与 /dashboard/role-growth 不同，见响应中的 dedupe_basis：本接口按
+        (来源, 原始帖) 计数，份额分母是该来源自身在同窗口内的帖数，因此各来源内部
+        份额各自加总为 1；主接口按跨来源 canonical 帖去重，两者的数字不可相加也不可互校。
+        sources[].published_at_coverage 给出各来源真正带发布时间的帖子占比，
+        用于判断时间轴的可信度。
+      operationId: getDashboardRoleGrowthBySource
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: field
+          in: query
+          schema:
+            $ref: "#/components/schemas/Field"
+        - name: level
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobLevel"
+        - name: job_limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        "200":
+          description: 当前与基准等长窗口内按来源拆分的份额变化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardRoleGrowthBySourceResponse"
+              examples:
+                default:
+                  externalValue: ./examples/dashboard-role-growth-by-source.json
+        "400":
+          $ref: "#/components/responses/QueryValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /dashboard/posting-trend:
+    get:
+      tags: [dashboard]
+      summary: 招聘帖到达量时间序列（按来源分组）
+      description: >-
+        需要 catalog.read 权限。time_basis 决定时间轴的含义：published 只统计站点自身
+        提供了 published_at 的帖子，是唯一可称为「市场发布节奏」的口径；collected 按
+        我们的采集时间统计，衡量自身调度。两者都直接过滤真实列，均可走索引，不做
+        COALESCE 合成——合成量会在覆盖率变化时自行移动，读者无法分辨是市场变化还是
+        抓取变化。published_at_coverage 给出 published 口径丢弃了多少帖子。
+      operationId: getDashboardPostingTrend
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: bucket
+          in: query
+          schema:
+            $ref: "#/components/schemas/DashboardTimeBucket"
+        - name: timezone
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 100, default: UTC}
+        - name: field
+          in: query
+          schema:
+            $ref: "#/components/schemas/Field"
+        - name: level
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobLevel"
+        - name: time_basis
+          in: query
+          schema:
+            $ref: "#/components/schemas/PostingTimeBasis"
+      responses:
+        "200":
+          description: 按时间桶与来源分组的招聘帖计数
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardPostingTrendResponse"
+              examples:
+                default:
+                  externalValue: ./examples/dashboard-posting-trend.json
         "400":
           $ref: "#/components/responses/QueryValidationError"
         "401":
@@ -3621,8 +3841,22 @@ paths:
       summary: 查询 Dashboard 有界岗位能力图谱
       description: >-
         需要 catalog.read 权限。只返回已投影到当前 Workspace Neo4j 业务图中的岗位、领域、
-        技能与岗位技能边；不返回 Evidence 正文。job_limit 与 edge_limit 对结果做确定性截断，
-        data.truncated 明确指出是否存在更多节点或边。
+        技能与岗位技能边；不返回 Evidence 正文。
+
+
+        category 的真实语义是「至少拥有一个该类目技能的岗位」的全量岗位集合，
+        不是「只含该类目技能的子图」。
+
+
+        边按语义优先级截断（requires > belongs_to_field > prefers），不再按字母序 ——
+        字母序会把最重要的硬技能边整体截掉，前端因此收到一张「这些岗位没有硬技能要求」的假图。
+        per_job_edge_floor 给每个返回岗位保底若干条技能边；job_offset 把纯截断升级为可分页窗口。
+        孤立岗位一律保留（隐藏会制造「这个领域没有这些岗位」的更严重误读），节点上的
+        truncated_edge_count 与 has_more_neighbors 指示还有多少条边未画出。
+
+
+        data.truncation 给出 jobs / edges / skills / fields 四个维度的返回量与总量，
+        data.cache 指出 as_of 是否来自缓存条目。
       operationId: getDashboardGraph
       parameters:
         - name: field
@@ -3643,6 +3877,19 @@ paths:
         - name: edge_limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 1000, default: 400}
+        - name: edge_priority
+          in: query
+          description: 边截断的排序口径；semantic 按语义优先级，weight 按权重，balanced 取折中
+          schema:
+            $ref: "#/components/schemas/DashboardEdgePriority"
+        - name: per_job_edge_floor
+          in: query
+          description: 每个返回岗位至少保留的技能边数；受 edge_limit 约束
+          schema: {type: integer, minimum: 0, maximum: 20, default: 3}
+        - name: job_offset
+          in: query
+          description: 岗位窗口起始位置，配合 job_limit 翻页
+          schema: {type: integer, minimum: 0, default: 0}
       responses:
         "200":
           description: 可直接用于力导向图、关系图或聚类图的节点与边
@@ -3660,7 +3907,376 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /graphs/nodes:
+    get:
+      tags: [graphs]
+      summary: 跨类型服务端节点搜索
+      description: >-
+        需要 catalog.read 权限。在 Job / Field / Skill 之间做统一排名的服务端搜索：
+        精确 > 前缀 > 包含 > 正文；Skill 同时按 skill_aliases 反查别名，命中别名时
+        matched_on=alias。level 只作用于 Job、category 只作用于 Skill、field 只作用于
+        Job 与 Field —— 给了某个维度即把结果收敛到该维度所属的节点类型。
+        给了 snapshot_id 就在该快照内搜，缺省搜实时 Neo4j 投影。
+      operationId: searchGraphNodes
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: [string, "null"]
+            minLength: 1
+            maxLength: 200
+        - name: node_kinds
+          in: query
+          description: 缺省为 [Job, Field, Skill]
+          schema:
+            type: [array, "null"]
+            items:
+              type: string
+              enum: [Job, Field, Skill, Evidence, Source]
+        - name: field
+          in: query
+          schema:
+            $ref: "#/components/schemas/Field"
+        - name: level
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobLevel"
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/SkillCategory"
+        - name: snapshot_id
+          in: query
+          schema:
+            type: [string, "null"]
+            minLength: 1
+            maxLength: 64
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+        - name: page_size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "200":
+          description: 命中的节点分页，附按 kind 的总数分布
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphNodeSearchResponse"
+        "400":
+          $ref: "#/components/responses/QueryValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /graphs/nodes/{node_id}/neighbors:
+    get:
+      tags: [graphs]
+      summary: 增量展开节点邻域
+      description: >-
+        需要 catalog.read 权限。以 node_id（形如 job:job_1 / skill:skill_python）为中心
+        做 1..3 跳遍历。exclude_node_ids 是前端已加载的节点：这些节点不会重复出现在
+        nodes 里，但连向它们的边仍会出现在 edges 里，避免前端拼图断线。
+        truncation 给出本次返回量与总量的对照及 next_cursor；节点上的
+        has_more_neighbors 指示该节点外面还有未展开的邻居。
+        边只返回 evidence_count，不返回证据正文与 evidence_ids 全量数组。
+      operationId: getGraphNodeNeighbors
+      parameters:
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string, minLength: 3}
+        - name: hops
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 3, default: 1}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: cursor
+          in: query
+          schema:
+            type: [string, "null"]
+            minLength: 1
+            maxLength: 200
+        - name: node_kinds
+          in: query
+          description: 缺省为全部业务标签
+          schema:
+            type: [array, "null"]
+            items:
+              type: string
+              enum: [Job, Field, Skill, Evidence, Source]
+        - name: rel_types
+          in: query
+          description: 缺省为全部可遍历关系类型
+          schema:
+            type: [array, "null"]
+            items:
+              type: string
+              enum: [REQUIRES, PREFERS, BELONGS_TO_FIELD, SUPPORTED_BY, FROM_SOURCE]
+        - name: min_weight
+          in: query
+          schema:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 1
+        - name: min_confidence
+          in: query
+          schema:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 1
+        - name: exclude_node_ids
+          in: query
+          description: 前端已加载的节点，最多 500 个；超出返回 400 TOO_MANY_EXCLUDED_NODES
+          schema:
+            type: [array, "null"]
+            items: {type: string}
+        - name: snapshot_id
+          in: query
+          schema:
+            type: [string, "null"]
+            minLength: 1
+            maxLength: 64
+        - name: order_by
+          in: query
+          schema:
+            type: string
+            enum: [weight, confidence, degree]
+            default: weight
+      responses:
+        "200":
+          description: 中心节点、本页邻居节点、连接边与截断信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphNeighborsResponse"
+        "400":
+          $ref: "#/components/responses/QueryValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /graphs/facets:
+    get:
+      tags: [graphs]
+      summary: 图导航分面计数
+      description: >-
+        需要 catalog.read 权限。过滤参数与 GET /graphs/nodes、GET /graphs/dashboard
+        共用同一套，保证计数与实际结果同源。
+        每个分面的 count 采用 OLAP facet 口径：计算某个分面时排除该分面自身的过滤条件，
+        其余条件仍然生效——因此用户勾了「高级」之后，level 分面里的「初级/中级」仍显示
+        真实可选数量而不是 0。
+        节点分面（node_kind / field / level / skill_category）走与 /graphs/nodes 完全一致的
+        节点谓词，node_kind 只覆盖可搜索的 Job / Field / Skill；边分面（rel_type /
+        confidence_bucket）走邻域展开的边谓词，端点按 dashboard 图的口径收敛：field/level
+        只约束 Job 端点、category 只约束 Skill 端点，q 不参与边计数。
+        field 分面的 label 取自 PostgreSQL occupation_fields.display_name，不是机器码。
+        applied_filters 回显服务端补齐默认值之后实际生效的过滤条件。
+        未被 facets 请求的维度返回空数组，键位始终齐全。
+      operationId: getGraphFacets
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: [string, "null"]
+            minLength: 1
+            maxLength: 200
+        - name: node_kinds
+          in: query
+          description: 缺省为 [Job, Field, Skill]
+          schema:
+            type: [array, "null"]
+            items:
+              type: string
+              enum: [Job, Field, Skill, Evidence, Source]
+        - name: rel_types
+          in: query
+          description: 缺省为全部可遍历关系类型
+          schema:
+            type: [array, "null"]
+            items:
+              type: string
+              enum: [REQUIRES, PREFERS, BELONGS_TO_FIELD, SUPPORTED_BY, FROM_SOURCE]
+        - name: field
+          in: query
+          schema:
+            $ref: "#/components/schemas/Field"
+        - name: level
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobLevel"
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/SkillCategory"
+        - name: min_weight
+          in: query
+          schema:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 1
+        - name: min_confidence
+          in: query
+          schema:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 1
+        - name: snapshot_id
+          in: query
+          schema:
+            type: [string, "null"]
+            minLength: 1
+            maxLength: 64
+        - name: facets
+          in: query
+          description: 缺省为全部六个分面
+          schema:
+            type: [array, "null"]
+            items:
+              type: string
+              enum: [node_kind, rel_type, field, level, skill_category, confidence_bucket]
+      responses:
+        "200":
+          description: 各分面的计数分布、实际生效的过滤条件与节点/边总量
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphFacetsResponse"
+        "400":
+          $ref: "#/components/responses/QueryValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /graphs/skills/{skill_id}:
+    get:
+      tags: [graphs]
+      summary: 技能中心视图
+      description: >-
+        需要 catalog.read 权限。单个技能点的中心视图：需求强度、领域/级别分布、
+        代表岗位与共现技能，全部走 PostgreSQL 的「已发布岗位 × 最新已发布版本技能」扫描面。
+        skill 带上 aliases 与 merged_into_skill_id，前端据此把散在图上的同义技能节点
+        认回同一个技能。demand.coverage_rate 与它的分母 total_job_count 一起给出。
+        requirement 只收敛锚定技能所在的岗位集合，不过滤伙伴技能自身的必备/加分属性。
+        co_occurring_skills 由一次 SQL 自连接 GROUP BY 得出，共现次数不足 2 的长尾在
+        HAVING 里就被掐掉。evidence_preview 仅在 include_evidence=true 时返回，最多 5 条，
+        且只给证据短片段，不给 source_text 原文。
+      operationId: getGraphSkillHub
+      parameters:
+        - name: skill_id
+          in: path
+          required: true
+          schema: {type: string, minLength: 1}
+        - name: requirement
+          in: query
+          schema:
+            type: string
+            enum: [any, required, preferred]
+            default: any
+        - name: field
+          in: query
+          schema:
+            $ref: "#/components/schemas/Field"
+        - name: level
+          in: query
+          schema:
+            $ref: "#/components/schemas/JobLevel"
+        - name: job_limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: co_occurrence_limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: include_evidence
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        "200":
+          description: 技能画像、需求强度、分布、代表岗位与共现技能
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillHubResponse"
+        "400":
+          $ref: "#/components/responses/QueryValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /graphs/snapshots:
+    get:
+      tags: [graphs]
+      summary: 分页查询图谱快照元数据
+      description: >-
+        需要 catalog.read 权限。只返回快照元数据与统计计数，响应体不包含 payload；
+        完整图数据请走 /graphs/snapshots/{snapshot_id}/export。
+      operationId: listGraphSnapshots
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+        - name: page_size
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: status
+          in: query
+          schema:
+            type: [string, "null"]
+            enum: [ready, building, failed, null]
+        - name: label_contains
+          in: query
+          schema:
+            type: [string, "null"]
+            maxLength: 200
+        - name: created_after
+          in: query
+          schema:
+            type: [string, "null"]
+            format: date-time
+        - name: created_before
+          in: query
+          schema:
+            type: [string, "null"]
+            format: date-time
+        - name: order_by
+          in: query
+          schema:
+            type: string
+            enum: [created_at, job_count, edge_count]
+            default: created_at
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        "200":
+          description: 图谱快照元数据分页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnapshotListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
     post:
       tags: [graphs]
       summary: 构建图谱快照
@@ -3691,13 +4307,134 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /graphs/freshness:
+    get:
+      tags: [graphs]
+      summary: 查询图投影新鲜度
+      description: >-
+        需要 catalog.read 权限。汇总当前 Workspace 岗位图投影相对 PostgreSQL 的落后情况：
+        overall=fresh 表示无待同步无失败，lagging 表示有待同步无失败，degraded 表示存在失败。
+        failures 仅在 include_failures=true 时返回，last_error 已脱敏并截断。
+      operationId: getGraphFreshness
+      parameters:
+        - name: include_failures
+          in: query
+          schema: {type: boolean, default: false}
+        - name: failure_limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        "200":
+          description: 投影新鲜度汇总
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphFreshnessResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /graphs/snapshots/{snapshot_id}:
+    get:
+      tags: [graphs]
+      summary: 查询图谱快照元数据
+      description: >-
+        需要 catalog.read 权限。返回快照元数据、节点/边构成分布与 payload 物理字节数，
+        响应体不包含 payload。status=ready 的快照不可变，附带 ETag 与长期缓存头。
+      operationId: getGraphSnapshot
+      parameters:
+        - $ref: "#/components/parameters/SnapshotId"
+      responses:
+        "200":
+          description: 图谱快照元数据
+          headers:
+            ETag:
+              description: 快照不可变标识（仅 status=ready 时返回）
+              schema:
+                type: string
+            Cache-Control:
+              description: 仅 status=ready 时返回 private, max-age=86400, immutable
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnapshotDetailResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [graphs]
+      summary: 删除图谱快照
+      description: >-
+        需要 knowledge.rebuild 权限。删除会写入 graph_snapshot.deleted 审计日志；
+        构建中的快照返回 409 SNAPSHOT_BUILDING。
+      operationId: deleteGraphSnapshot
+      parameters:
+        - $ref: "#/components/parameters/SnapshotId"
+      responses:
+        "204":
+          description: 快照已删除
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /graphs/snapshots/{snapshot_id}/export:
     get:
       tags: [graphs]
       summary: 导出图谱快照
+      description: >-
+        需要 catalog.read 权限。敏感字段默认全不含：evidence_text（证据原文）、
+        source_url（来源地址）、job_definition（岗位定义正文）只有显式写进 include
+        才会带出，且额外要求 data.manage。
+
+
+        未带出的敏感属性一律置 null 而非删键，并按原因分列到三个互斥清单里：
+        data.included（实际返回）、data.omitted（未请求，补 include 即可拿到）、
+        data.redacted_fields（权限不足，需 data.manage）。三者并集覆盖全部敏感字段，
+        绝不静默留空 —— 前端据此分别显示「未加载（点此加载）」与「需更高权限查看原文」。
+
+
+        part / cursor / limit 提供游标分页，data.page 回报本页与总量。响应带弱 ETag
+        与 Cache-Control: private, max-age=86400, immutable；快照一旦生成即不可变，
+        If-None-Match 命中返回 304。
       operationId: exportGraphSnapshot
       parameters:
         - $ref: "#/components/parameters/SnapshotId"
+        - name: include
+          in: query
+          description: 要带出的敏感字段；默认空数组，即三项全不含
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/SnapshotExportInclude"
+        - name: part
+          in: query
+          description: 只取图数据的一部分，减少单次传输量
+          schema:
+            $ref: "#/components/schemas/SnapshotExportPart"
+        - name: cursor
+          in: query
+          description: 上一页返回的 page.next_cursor
+          schema: {type: string, minLength: 1, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 20000, default: 5000}
       responses:
         "200":
           description: 持久化图谱快照数据
@@ -3708,8 +4445,271 @@ paths:
               examples:
                 default:
                   externalValue: ./examples/graph-snapshot-export.json
+        "304":
+          description: If-None-Match 命中，快照内容未变
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resume-workbench/stats/today:
+    get:
+      tags: [resume-workbench]
+      summary: 查询今日解析统计
+      operationId: getResumeWorkbenchTodayStats
+      parameters:
+        - name: timezone
+          in: query
+          required: false
+          description: IANA 时区名，用于界定“今日”的自然日边界
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+            default: Asia/Shanghai
+      responses:
+        "200":
+          description: 今日解析统计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchTodayStatsResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /resume-workbench/jobs:
+    get:
+      tags: [resume-workbench]
+      summary: 查询工作台可选岗位
+      operationId: listResumeWorkbenchJobs
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: query
+          in: query
+          required: false
+          description: 岗位名称关键词；留空返回该页全部已发布岗位（不是全量）
+          schema:
+            type: [string, "null"]
+            maxLength: 200
+      responses:
+        "200":
+          description: 当前工作区已发布岗位
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchJobListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /resume-workbench/match:
+    post:
+      tags: [resume-workbench]
+      summary: 生成人才与岗位的匹配报告
+      operationId: createResumeWorkbenchMatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkbenchMatchRequest"
+      responses:
+        "201":
+          description: 已基于确认人才与已发布岗位生成真实匹配报告
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchMatchCreatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          description: 匹配模型返回无效结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: 匹配模型限流或暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "504":
+          description: 匹配模型超时
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /resume-workbench/match/reports/{report_id}:
+    get:
+      tags: [resume-workbench]
+      summary: 查询匹配诊断报告
+      operationId: getResumeWorkbenchMatchReport
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      responses:
+        "200":
+          description: 真实匹配诊断报告
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchMatchReportResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resume-workbench/learning-paths:
+    post:
+      tags: [resume-workbench]
+      summary: 从匹配报告生成学习路径
+      operationId: createResumeWorkbenchLearningPath
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkbenchLearningPathRequest"
+      responses:
+        "201":
+          description: 已从真实匹配报告生成学习路径
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchLearningPathResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          description: 学习路径生成失败
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /resume-workbench/queue:
+    get:
+      tags: [resume-workbench]
+      summary: 查询简历解析队列
+      operationId: getResumeWorkbenchQueue
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: status
+          in: query
+          required: false
+          description: 队列状态过滤；parsing 同时覆盖 waiting 与 parsing 两种运行态
+          schema:
+            type: [string, "null"]
+            enum: [parsing, review, confirmed, failed, null]
+        - name: keyword
+          in: query
+          required: false
+          description: 对简历 id、文件名与候选人姓名做大小写不敏感的包含匹配
+          schema:
+            type: [string, "null"]
+            maxLength: 200
+      responses:
+        "200":
+          description: 服务端筛选和分页后的解析队列
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchQueueResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /resume-workbench/talents:
+    get:
+      tags: [resume-workbench]
+      summary: 查询已确认人才列表
+      operationId: listResumeWorkbenchTalents
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: keyword
+          in: query
+          required: false
+          description: 对候选人姓名与源文件名做大小写不敏感的包含匹配
+          schema:
+            type: [string, "null"]
+            maxLength: 200
+        - name: skill
+          in: query
+          required: false
+          description: 对已确认画像中的技能名做大小写不敏感的包含匹配
+          schema:
+            type: [string, "null"]
+            maxLength: 200
+        - name: job
+          in: query
+          required: false
+          description: 对最近一次成功匹配的岗位名做大小写不敏感的包含匹配
+          schema:
+            type: [string, "null"]
+            maxLength: 200
+      responses:
+        "200":
+          description: 已确认人才分页列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchTalentListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /resume-workbench/talents/{talent_id}:
+    get:
+      tags: [resume-workbench]
+      summary: 查询人才画像
+      operationId: getResumeWorkbenchTalent
+      parameters:
+        - $ref: "#/components/parameters/TalentId"
+      responses:
+        "200":
+          description: 人才画像与解析版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkbenchTalentResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3760,6 +4760,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
   /resumes/parse:
     post:
       tags: [resumes]
@@ -3822,6 +4823,7 @@ paths:
           $ref: "#/components/responses/FileTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedFileType"
+
   /resumes/{resume_id}:
     get:
       tags: [resumes]
@@ -3862,6 +4864,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
   /resumes/{resume_id}/archive:
     post:
       tags: [resumes]
@@ -3882,6 +4885,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
   /resumes/{resume_id}/unarchive:
     post:
       tags: [resumes]
@@ -3902,6 +4906,363 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /resumes/{resume_id}/progress:
+    get:
+      tags: [resumes]
+      summary: 查询简历解析进度
+      operationId: getResumeParseProgress
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 当前解析阶段和真实进度
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeProgressResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resumes/{resume_id}/versions:
+    get:
+      tags: [resumes]
+      summary: 查询简历解析版本
+      operationId: listResumeParseVersions
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 全部解析运行版本，按 run_no 倒序
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeVersionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resumes/{resume_id}/fields:
+    patch:
+      tags: [resumes]
+      summary: 校对简历字段、经历或技能
+      operationId: patchResumeReviewItem
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResumeReviewPatchRequest"
+      responses:
+        "200":
+          description: 字段、经历或技能校对已持久化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeReviewMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/skills:
+    post:
+      tags: [resumes]
+      summary: 人工补录简历技能
+      operationId: addResumeReviewSkill
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: 技能名称；去除首尾空白并规范化后必须非空
+                level: {type: [string, "null"], maxLength: 30}
+                evidence_text: {type: [string, "null"], maxLength: 4000}
+                expected_revision: {type: [integer, "null"], minimum: 0}
+              additionalProperties: false
+      responses:
+        "201":
+          description: 人工技能已持久化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeReviewMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/profile-items:
+    post:
+      tags: [resumes]
+      summary: 人工补录简历经历条目
+      operationId: addResumeReviewProfileItem
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_type, value]
+              properties:
+                target_type:
+                  type: string
+                  enum: [experience, education, project]
+                value: {type: string, minLength: 1, maxLength: 1000}
+                expected_revision: {type: [integer, "null"], minimum: 0}
+              additionalProperties: false
+      responses:
+        "201":
+          description: 人工资料已持久化
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeReviewMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/confirm:
+    post:
+      tags: [resumes]
+      summary: 确认简历校对结果入库
+      operationId: confirmResumeReview
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+        - name: expected_revision
+          in: query
+          required: false
+          description: 期望的校对版本号；与服务端当前版本不一致时返回 409，用于阻止覆盖他人校对
+          schema:
+            type: [integer, "null"]
+            minimum: 0
+      responses:
+        "200":
+          description: 校对结果已确认入库
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeConfirmResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/retry:
+    post:
+      tags: [resumes]
+      summary: 重试失败的简历解析
+      operationId: retryResumeParse
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "202":
+          description: 已从失败运行创建新版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkflowResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/reparse:
+    post:
+      tags: [resumes]
+      summary: 用新文件或新设置重新解析简历
+      operationId: reparseResume
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: [string, "null"]
+                  format: binary
+                  description: 可选的新源文件；不提供时复用上一版本文件
+                settings:
+                  type: [string, "null"]
+                  description: JSON 编码的解析设置
+                target_job_id:
+                  type: [string, "null"]
+                  maxLength: 200
+                normalize_skills:
+                  type: [boolean, "null"]
+                hallucination_guard:
+                  type: [boolean, "null"]
+                auto_confirm_threshold:
+                  type: [number, "null"]
+                  exclusiveMinimum: 0
+                  maximum: 1
+      responses:
+        "202":
+          description: 已创建重新解析版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkflowResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedFileType"
+
+  /resumes/{resume_id}/cancel:
+    post:
+      tags: [resumes]
+      summary: 取消进行中的简历解析
+      operationId: cancelResumeParse
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 解析已取消但源文件仍保留
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkflowResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/ignore:
+    post:
+      tags: [resumes]
+      summary: 忽略解析失败的简历
+      operationId: ignoreResumeParse
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 已忽略并保留记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkflowResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resumes/{resume_id}/pages/{page_no}/image:
+    get:
+      tags: [resumes]
+      summary: 获取简历某一页的预览底图
+      description: >-
+        返回解析时渲染的页面预览图，供校对工作台叠加坐标标注。图片是 parse run
+        的派生产物，跟随简历的工作区隔离与权限。没有渲染成功的页返回 404，不返回
+        占位图，以免看起来像「这页是空白的」。
+      operationId: getResumePageImage
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+        - name: page_no
+          in: path
+          required: true
+          description: 1 起的页码
+          schema: {type: integer, minimum: 1, maximum: 30}
+      responses:
+        "200":
+          description: 该页的预览图（WebP）
+          content:
+            image/webp:
+              schema: {type: string, format: binary}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resumes/{resume_id}/manual-entry:
+    post:
+      tags: [resumes]
+      summary: 将简历转为人工录入
+      operationId: markResumeForManualEntry
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      responses:
+        "200":
+          description: 已转人工录入并保留源文件
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeWorkflowResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /resume-skills/{resume_skill_id}/archive:
     post:
       tags: [resume-skills]
@@ -4026,6 +5387,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "502":
           description: 模型返回无效结构化结果，失败记录已保存
           content:
@@ -4568,622 +5931,6 @@ paths:
               schema: {$ref: "#/components/schemas/GraphRAGProvenanceResponse"}
         "404": {$ref: "#/components/responses/NotFound"}
 
-  /resume-workbench/stats/today:
-    get:
-      tags: [resume-workbench]
-      summary: 查询今日解析统计
-      operationId: getResumeWorkbenchTodayStats
-      parameters:
-        - name: timezone
-          in: query
-          required: false
-          description: IANA 时区名，用于界定“今日”的自然日边界
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 100
-            default: Asia/Shanghai
-      responses:
-        "200":
-          description: 今日解析统计
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchTodayStatsResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /resume-workbench/jobs:
-    get:
-      tags: [resume-workbench]
-      summary: 查询工作台可选岗位
-      operationId: listResumeWorkbenchJobs
-      parameters:
-        - $ref: "#/components/parameters/Page"
-        - $ref: "#/components/parameters/PageSize"
-        - name: query
-          in: query
-          required: false
-          description: 岗位名称关键词；留空返回该页全部已发布岗位（不是全量）
-          schema:
-            type: [string, "null"]
-            maxLength: 200
-      responses:
-        "200":
-          description: 当前工作区已发布岗位
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchJobListResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /resume-workbench/match:
-    post:
-      tags: [resume-workbench]
-      summary: 生成人才与岗位的匹配报告
-      operationId: createResumeWorkbenchMatch
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/WorkbenchMatchRequest"
-      responses:
-        "201":
-          description: 已基于确认人才与已发布岗位生成真实匹配报告
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchMatchCreatedResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "502":
-          description: 匹配模型返回无效结果
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "503":
-          description: 匹配模型限流或暂不可用
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "504":
-          description: 匹配模型超时
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /resume-workbench/match/reports/{report_id}:
-    get:
-      tags: [resume-workbench]
-      summary: 查询匹配诊断报告
-      operationId: getResumeWorkbenchMatchReport
-      parameters:
-        - $ref: "#/components/parameters/ReportId"
-      responses:
-        "200":
-          description: 真实匹配诊断报告
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchMatchReportResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resume-workbench/learning-paths:
-    post:
-      tags: [resume-workbench]
-      summary: 从匹配报告生成学习路径
-      operationId: createResumeWorkbenchLearningPath
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/WorkbenchLearningPathRequest"
-      responses:
-        "201":
-          description: 已从真实匹配报告生成学习路径
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchLearningPathResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "502":
-          description: 学习路径生成失败
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /resume-workbench/queue:
-    get:
-      tags: [resume-workbench]
-      summary: 查询简历解析队列
-      operationId: getResumeWorkbenchQueue
-      parameters:
-        - $ref: "#/components/parameters/Page"
-        - $ref: "#/components/parameters/PageSize"
-        - name: status
-          in: query
-          required: false
-          description: 队列状态过滤；parsing 同时覆盖 waiting 与 parsing 两种运行态
-          schema:
-            type: [string, "null"]
-            enum: [parsing, review, confirmed, failed, null]
-        - name: keyword
-          in: query
-          required: false
-          description: 对简历 id、文件名与候选人姓名做大小写不敏感的包含匹配
-          schema:
-            type: [string, "null"]
-            maxLength: 200
-      responses:
-        "200":
-          description: 服务端筛选和分页后的解析队列
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchQueueResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /resume-workbench/talents:
-    get:
-      tags: [resume-workbench]
-      summary: 查询已确认人才列表
-      operationId: listResumeWorkbenchTalents
-      parameters:
-        - $ref: "#/components/parameters/Page"
-        - $ref: "#/components/parameters/PageSize"
-        - name: keyword
-          in: query
-          required: false
-          description: 对候选人姓名与源文件名做大小写不敏感的包含匹配
-          schema:
-            type: [string, "null"]
-            maxLength: 200
-        - name: skill
-          in: query
-          required: false
-          description: 对已确认画像中的技能名做大小写不敏感的包含匹配
-          schema:
-            type: [string, "null"]
-            maxLength: 200
-        - name: job
-          in: query
-          required: false
-          description: 对最近一次成功匹配的岗位名做大小写不敏感的包含匹配
-          schema:
-            type: [string, "null"]
-            maxLength: 200
-      responses:
-        "200":
-          description: 已确认人才分页列表
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchTalentListResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /resume-workbench/talents/{talent_id}:
-    get:
-      tags: [resume-workbench]
-      summary: 查询人才画像
-      operationId: getResumeWorkbenchTalent
-      parameters:
-        - $ref: "#/components/parameters/TalentId"
-      responses:
-        "200":
-          description: 人才画像与解析版本
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkbenchTalentResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /resumes/{resume_id}/progress:
-    get:
-      tags: [resumes]
-      summary: 查询简历解析进度
-      operationId: getResumeParseProgress
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "200":
-          description: 当前解析阶段和真实进度
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeProgressResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /resumes/{resume_id}/versions:
-    get:
-      tags: [resumes]
-      summary: 查询简历解析版本
-      operationId: listResumeParseVersions
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "200":
-          description: 全部解析运行版本，按 run_no 倒序
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeVersionsResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /resumes/{resume_id}/fields:
-    patch:
-      tags: [resumes]
-      summary: 校对简历字段、经历或技能
-      operationId: patchResumeReviewItem
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ResumeReviewPatchRequest"
-      responses:
-        "200":
-          description: 字段、经历或技能校对已持久化
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeReviewMutationResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resumes/{resume_id}/skills:
-    post:
-      tags: [resumes]
-      summary: 人工补录简历技能
-      operationId: addResumeReviewSkill
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name:
-                  type: string
-                  minLength: 1
-                  maxLength: 200
-                  description: 技能名称；去除首尾空白并规范化后必须非空
-                level: {type: [string, "null"], maxLength: 30}
-                evidence_text: {type: [string, "null"], maxLength: 4000}
-                expected_revision: {type: [integer, "null"], minimum: 0}
-              additionalProperties: false
-      responses:
-        "201":
-          description: 人工技能已持久化
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeReviewMutationResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resumes/{resume_id}/profile-items:
-    post:
-      tags: [resumes]
-      summary: 人工补录简历经历条目
-      operationId: addResumeReviewProfileItem
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [target_type, value]
-              properties:
-                target_type:
-                  type: string
-                  enum: [experience, education, project]
-                value: {type: string, minLength: 1, maxLength: 1000}
-                expected_revision: {type: [integer, "null"], minimum: 0}
-              additionalProperties: false
-      responses:
-        "201":
-          description: 人工资料已持久化
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeReviewMutationResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resumes/{resume_id}/confirm:
-    post:
-      tags: [resumes]
-      summary: 确认简历校对结果入库
-      operationId: confirmResumeReview
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-        - name: expected_revision
-          in: query
-          required: false
-          description: 期望的校对版本号；与服务端当前版本不一致时返回 409，用于阻止覆盖他人校对
-          schema:
-            type: [integer, "null"]
-            minimum: 0
-      responses:
-        "200":
-          description: 校对结果已确认入库
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeConfirmResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resumes/{resume_id}/retry:
-    post:
-      tags: [resumes]
-      summary: 重试失败的简历解析
-      operationId: retryResumeParse
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "202":
-          description: 已从失败运行创建新版本
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkflowResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resumes/{resume_id}/reparse:
-    post:
-      tags: [resumes]
-      summary: 用新文件或新设置重新解析简历
-      operationId: reparseResume
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      requestBody:
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              properties:
-                file:
-                  type: [string, "null"]
-                  format: binary
-                  description: 可选的新源文件；不提供时复用上一版本文件
-                settings:
-                  type: [string, "null"]
-                  description: JSON 编码的解析设置
-                target_job_id:
-                  type: [string, "null"]
-                  maxLength: 200
-                normalize_skills:
-                  type: [boolean, "null"]
-                hallucination_guard:
-                  type: [boolean, "null"]
-                auto_confirm_threshold:
-                  type: [number, "null"]
-                  exclusiveMinimum: 0
-                  maximum: 1
-      responses:
-        "202":
-          description: 已创建重新解析版本
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkflowResponse"
-        "400":
-          $ref: "#/components/responses/ValidationError"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/FileTooLarge"
-        "415":
-          $ref: "#/components/responses/UnsupportedFileType"
-
-  /resumes/{resume_id}/cancel:
-    post:
-      tags: [resumes]
-      summary: 取消进行中的简历解析
-      operationId: cancelResumeParse
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "200":
-          description: 解析已取消但源文件仍保留
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkflowResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-
-  /resumes/{resume_id}/ignore:
-    post:
-      tags: [resumes]
-      summary: 忽略解析失败的简历
-      operationId: ignoreResumeParse
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "200":
-          description: 已忽略并保留记录
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkflowResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /resumes/{resume_id}/pages/{page_no}/image:
-    get:
-      tags: [resumes]
-      summary: 获取简历某一页的预览底图
-      description: >-
-        返回解析时渲染的页面预览图，供校对工作台叠加坐标标注。图片是 parse run
-        的派生产物，跟随简历的工作区隔离与权限。没有渲染成功的页返回 404，不返回
-        占位图，以免看起来像「这页是空白的」。
-      operationId: getResumePageImage
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-        - name: page_no
-          in: path
-          required: true
-          description: 1 起的页码
-          schema: {type: integer, minimum: 1, maximum: 30}
-      responses:
-        "200":
-          description: 该页的预览图（WebP）
-          content:
-            image/webp:
-              schema: {type: string, format: binary}
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /resumes/{resume_id}/manual-entry:
-    post:
-      tags: [resumes]
-      summary: 将简历转为人工录入
-      operationId: markResumeForManualEntry
-      parameters:
-        - $ref: "#/components/parameters/ResumeId"
-      responses:
-        "200":
-          description: 已转人工录入并保留源文件
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResumeWorkflowResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
 components:
   securitySchemes:
     SessionCookie:
@@ -5365,6 +6112,20 @@ components:
       name: resume_id
       in: path
       required: true
+      schema:
+        type: string
+    TalentId:
+      name: talent_id
+      in: path
+      required: true
+      description: 已确认入库的人才 id，与其来源简历 id 相同
+      schema:
+        type: string
+    ReportId:
+      name: report_id
+      in: path
+      required: true
+      description: 匹配诊断报告 id，与 match_id 相同
       schema:
         type: string
     MatchId:
@@ -5610,7 +6371,8 @@ components:
         message:
           type: string
         details:
-          type: array
+          # 运行时模型是 list[dict] | None：api_error 不带 details 时省略该键。
+          type: [array, "null"]
           items:
             type: object
             additionalProperties: true
@@ -6727,6 +7489,186 @@ components:
           type: string
           format: date-time
 
+    AgentRunSummaryData:
+      type: object
+      additionalProperties: false
+      description: >-
+        任务轨道用的 Run 摘要投影；完整 Run 状态仍需调用 getAgentRun。
+      required:
+        - run_id
+        - session_id
+        - workflow_name
+        - workflow_version
+        - purpose
+        - status
+        - last_event_sequence
+        - budget_usage
+        - terminal_reason
+        - error_code
+        - started_at
+        - finished_at
+        - created_at
+        - updated_at
+      properties:
+        run_id:
+          type: string
+        session_id:
+          type: string
+        workflow_name:
+          type: string
+        workflow_version:
+          type: string
+        purpose:
+          type: string
+        status:
+          $ref: "#/components/schemas/AgentRunStatus"
+        last_event_sequence:
+          type: integer
+          minimum: 0
+        budget_usage:
+          $ref: "#/components/schemas/AgentBudgetUsage"
+        terminal_reason:
+          type: [string, "null"]
+        error_code:
+          type: [string, "null"]
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AgentSessionSummaryData:
+      type: object
+      additionalProperties: false
+      required:
+        - session_id
+        - workspace_id
+        - created_by_actor_id
+        - title
+        - run_count
+        - active_run_count
+        - latest_run
+        - created_at
+        - updated_at
+      properties:
+        session_id:
+          type: string
+        workspace_id:
+          type: string
+        created_by_actor_id:
+          type: string
+        title:
+          type: [string, "null"]
+        run_count:
+          type: integer
+          minimum: 0
+        active_run_count:
+          type: integer
+          minimum: 0
+          description: 非终态 Run 数量，用于任务轨道的“运行中”分组计数。
+        latest_run:
+          oneOf:
+            - $ref: "#/components/schemas/AgentRunSummaryData"
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AgentSessionPageData:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentSessionSummaryData"
+        next_cursor:
+          type: [string, "null"]
+          description: >-
+            不透明游标：仅可原样回传给下一次请求，客户端不得解析、拼接或自行
+            构造。has_more 为 false 时恒为 null。
+        has_more:
+          type: boolean
+
+    AgentRunArtifactLinkData:
+      type: object
+      additionalProperties: false
+      required: [relation, target_id]
+      properties:
+        relation:
+          type: string
+          enum: [job, job_version, resume]
+        target_id:
+          type: string
+
+    AgentRunArtifactData:
+      type: object
+      additionalProperties: false
+      description: >-
+        已审批 Tool 产出的一个实体引用，从持久化 Receipt 投影而来。仅经评审
+        登记的 Tool 会产生工件，且只有白名单字段进入 attributes；原始 Tool
+        输出永不下发。
+      required:
+        - artifact_kind
+        - artifact_id
+        - invocation_id
+        - action_id
+        - tool_name
+        - tool_version
+        - attributes
+        - links
+        - produced_at
+      properties:
+        artifact_kind:
+          type: string
+          enum:
+            - emerging_role_analysis
+            - job_graph
+            - match_report
+            - job_posting_import
+            - data_source
+        artifact_id:
+          type: string
+        invocation_id:
+          type: string
+        action_id:
+          type: string
+        tool_name:
+          type: string
+        tool_version:
+          type: string
+        attributes:
+          type: object
+          additionalProperties: true
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRunArtifactLinkData"
+        produced_at:
+          type: string
+          format: date-time
+
+    AgentRunArtifactListData:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRunArtifactData"
+
     AgentRunEventPageData:
       type: object
       additionalProperties: false
@@ -6983,6 +7925,31 @@ components:
             data:
               $ref: "#/components/schemas/AgentObservationSummaryData"
 
+    AgentRuntimeReadinessData:
+      type: object
+      additionalProperties: false
+      required: [accepts_runs, missing_components]
+      properties:
+        accepts_runs:
+          type: boolean
+          description: >-
+            三项活体探测全部通过时为 true。只由运行时生命周期置位，配置项与请求
+            数据不作为就绪证据。
+        missing_components:
+          type: array
+          description: 尚未就绪的组件；accepts_runs 为 true 时为空数组。
+          items:
+            type: string
+            enum: [agent_worker, postgres_checkpointer, run_lease]
+
+    AgentRuntimeReadinessResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentRuntimeReadinessData"
+
     AgentRolloutStateData:
       type: object
       additionalProperties: false
@@ -7110,6 +8077,22 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentSessionData"
+
+    AgentSessionPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentSessionPageData"
+
+    AgentRunArtifactListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentRunArtifactListData"
 
     AgentRunResponse:
       allOf:
@@ -9621,6 +10604,156 @@ components:
         total: {type: integer, minimum: 0}
         has_next: {type: boolean}
 
+    PostingTimeBasis:
+      type: string
+      enum: [published, collected]
+      description: >-
+        published 只统计站点提供了发布时间的帖子；collected 按我们抓到的时间统计。
+        两条时间轴回答的不是同一个问题，不可混用。
+
+    DashboardSourceCoverage:
+      type: object
+      additionalProperties: false
+      required: [source_id, source_name, baseline_total, current_total, published_at_coverage]
+      properties:
+        source_id: {type: string, minLength: 1}
+        source_name: {type: string, minLength: 1}
+        baseline_total:
+          type: integer
+          minimum: 0
+          description: 该来源在基准窗口内的去重帖数；发帖趋势接口不使用基准窗口，恒为 0。
+        current_total:
+          type: integer
+          minimum: 0
+          description: 该来源在当前窗口内的去重帖数，也是该来源份额的分母。
+        published_at_coverage:
+          $ref: "#/components/schemas/DashboardRateMetric"
+
+    DashboardRoleGrowthSourceCell:
+      type: object
+      additionalProperties: false
+      required: [source_id, job_id, job_name, field, level, baseline_count, current_count, baseline_share, current_share, delta_pp, growth_rate, trend, change_p_value, change_significant]
+      properties:
+        source_id: {type: string, minLength: 1}
+        job_id: {type: string, minLength: 1}
+        job_name: {type: string, minLength: 1}
+        field:
+          $ref: "#/components/schemas/Field"
+        level:
+          $ref: "#/components/schemas/JobLevel"
+        baseline_count: {type: integer, minimum: 0}
+        current_count: {type: integer, minimum: 0}
+        baseline_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 分母是该来源自身在基准窗口内的帖数，不是全体来源合计。
+        current_share: {type: number, minimum: 0, maximum: 1}
+        delta_pp:
+          type: number
+          description: current_share-baseline_share；按 0..1 份额表示。
+        growth_rate:
+          type: [number, "null"]
+          description: baseline_share 为 0 时为 null。
+        trend:
+          $ref: "#/components/schemas/RoleGrowthTrend"
+        change_p_value: {type: [number, "null"], minimum: 0, maximum: 1}
+        change_significant: {type: boolean}
+
+    DashboardRoleGrowthBySourceData:
+      type: object
+      additionalProperties: false
+      required: [as_of, baseline_window, current_window, dedupe_basis, minimum_window_sample, job_limit, total_jobs, truncated, sources, cells]
+      properties:
+        as_of: {type: string, format: date-time}
+        baseline_window:
+          $ref: "#/components/schemas/DashboardTimeWindow"
+        current_window:
+          $ref: "#/components/schemas/DashboardTimeWindow"
+        dedupe_basis:
+          type: string
+          minLength: 1
+          description: >-
+            per_source_posting：按 (来源, 原始帖) 计数。与 /dashboard/role-growth 的
+            跨来源 canonical 去重是两个口径，两边的数字不能相加，也不能互相校验。
+        minimum_window_sample: {type: integer, minimum: 1}
+        job_limit: {type: integer, minimum: 1, maximum: 50}
+        total_jobs: {type: integer, minimum: 0}
+        truncated:
+          type: boolean
+          description: 匹配到的岗位数超过 job_limit 时为 true。
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardSourceCoverage"
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardRoleGrowthSourceCell"
+
+    DashboardPostingTrendScope:
+      type: object
+      additionalProperties: false
+      required: [from, to, bucket, timezone, field, level, time_basis, dedupe_basis]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        bucket:
+          $ref: "#/components/schemas/DashboardTimeBucket"
+        timezone: {type: string, minLength: 1}
+        field: {type: [string, "null"]}
+        level: {type: [string, "null"]}
+        time_basis:
+          $ref: "#/components/schemas/PostingTimeBasis"
+        dedupe_basis: {type: string, minLength: 1}
+
+    DashboardPostingTrendSource:
+      type: object
+      additionalProperties: false
+      required: [source_id, source_name, total]
+      properties:
+        source_id: {type: string, minLength: 1}
+        source_name: {type: string, minLength: 1}
+        total: {type: integer, minimum: 0}
+
+    DashboardPostingTrendBucket:
+      type: object
+      additionalProperties: false
+      required: [start, end, complete, total, by_source]
+      properties:
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        complete:
+          type: boolean
+          description: 桶的结束边界晚于 as_of 时为 false；进行中的桶不能与已走完的桶直接比大小。
+        total: {type: integer, minimum: 0}
+        by_source:
+          type: object
+          additionalProperties: {type: integer, minimum: 0}
+
+    DashboardPostingTrendData:
+      type: object
+      additionalProperties: false
+      required: [as_of, scope, sources, buckets, published_at_coverage, published_at_coverage_by_source]
+      properties:
+        as_of: {type: string, format: date-time}
+        scope:
+          $ref: "#/components/schemas/DashboardPostingTrendScope"
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardPostingTrendSource"
+        buckets:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardPostingTrendBucket"
+        published_at_coverage:
+          $ref: "#/components/schemas/DashboardRateMetric"
+        published_at_coverage_by_source:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardSourceCoverage"
+
     DashboardValidationMetric:
       type: object
       additionalProperties: false
@@ -11715,7 +12848,7 @@ components:
     DashboardGraphNode:
       type: object
       additionalProperties: false
-      required: [node_id, node_type, label, field, level, category, properties]
+      required: [node_id, node_type, label, field, level, category, truncated_edge_count, has_more_neighbors, properties]
       properties:
         node_id: {type: string, minLength: 1}
         node_type:
@@ -11725,6 +12858,15 @@ components:
         field: {type: [string, "null"]}
         level: {type: [string, "null"]}
         category: {type: [string, "null"]}
+        truncated_edge_count:
+          type: integer
+          minimum: 0
+          description: >-
+            该节点还有多少条边没画进本次结果。孤立岗位不会被隐藏，前端据此打角标并接
+            邻域展开接口取回余下的边。
+        has_more_neighbors:
+          type: boolean
+          description: 等价于 truncated_edge_count 大于 0
         properties:
           type: object
           additionalProperties: true
@@ -11749,7 +12891,7 @@ components:
     DashboardGraphStats:
       type: object
       additionalProperties: false
-      required: [returned_job_count, returned_field_count, returned_skill_count, returned_edge_count, total_job_count, total_skill_count, total_edge_count]
+      required: [returned_job_count, returned_field_count, returned_skill_count, returned_edge_count, total_job_count, total_skill_count, total_field_count, total_edge_count]
       properties:
         returned_job_count: {type: integer, minimum: 0}
         returned_field_count: {type: integer, minimum: 0}
@@ -11757,12 +12899,115 @@ components:
         returned_edge_count: {type: integer, minimum: 0}
         total_job_count: {type: integer, minimum: 0}
         total_skill_count: {type: integer, minimum: 0}
+        total_field_count:
+          type: integer
+          minimum: 0
+          description: 过滤条件下的领域总数；没有它就无从判断领域维度被截断了多少
         total_edge_count: {type: integer, minimum: 0}
+
+    DashboardEdgePriority:
+      type: string
+      enum: [semantic, weight, balanced]
+      default: semantic
+
+    DashboardSuggestionDimension:
+      type: string
+      enum: [field, level, skill_category]
+
+    DashboardTruncationWindow:
+      type: object
+      additionalProperties: false
+      required: [returned, total, truncated]
+      properties:
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+        truncated: {type: boolean}
+
+    DashboardJobTruncation:
+      type: object
+      additionalProperties: false
+      required: [returned, total, truncated, offset]
+      properties:
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+        truncated: {type: boolean}
+        offset:
+          type: integer
+          minimum: 0
+          description: 本次岗位窗口在全量排序里的起始位置
+
+    DashboardEdgeTypeShare:
+      type: object
+      additionalProperties: false
+      required: [edge_type, returned, total]
+      properties:
+        edge_type:
+          type: string
+          enum: [requires, belongs_to_field, prefers]
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+
+    DashboardEdgeTruncation:
+      type: object
+      additionalProperties: false
+      required: [returned, total, truncated, by_edge_type]
+      properties:
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+        truncated: {type: boolean}
+        by_edge_type:
+          type: array
+          description: 按边类型拆开的返回量与总量，用来发现某一类边是否被整体截掉
+          items:
+            $ref: "#/components/schemas/DashboardEdgeTypeShare"
+
+    DashboardGraphTruncation:
+      type: object
+      additionalProperties: false
+      required: [jobs, edges, skills, fields]
+      properties:
+        jobs:
+          $ref: "#/components/schemas/DashboardJobTruncation"
+        edges:
+          $ref: "#/components/schemas/DashboardEdgeTruncation"
+        skills:
+          $ref: "#/components/schemas/DashboardTruncationWindow"
+        fields:
+          $ref: "#/components/schemas/DashboardTruncationWindow"
+
+    DashboardGraphCache:
+      type: object
+      additionalProperties: false
+      required: [hit, as_of, stale_seconds, ttl_seconds]
+      properties:
+        hit:
+          type: boolean
+          description: true 表示 as_of 来自缓存条目，不是本次读库时刻
+        as_of: {type: string, format: date-time}
+        stale_seconds: {type: number, minimum: 0}
+        ttl_seconds:
+          type: [number, "null"]
+          minimum: 0
+          description: 缓存条目存活时长；未启用缓存时为 null
+
+    DashboardSuggestedFilter:
+      type: object
+      additionalProperties: false
+      required: [dimension, value, label, would_return]
+      properties:
+        dimension:
+          $ref: "#/components/schemas/DashboardSuggestionDimension"
+        value: {type: string, minLength: 1}
+        label: {type: string, minLength: 1}
+        would_return:
+          type: integer
+          minimum: 0
+          description: 本次返回窗口内该取值的节点数，是量级提示而非全库精确总数
 
     DashboardGraphData:
       type: object
       additionalProperties: false
-      required: [as_of, field, level, category, job_limit, edge_limit, truncated, nodes, edges, stats]
+      required: [as_of, field, level, category, job_limit, edge_limit, edge_priority, per_job_edge_floor, job_offset, truncated, truncation, cache, suggested_filters, nodes, edges, stats]
       properties:
         as_of: {type: string, format: date-time}
         field: {type: [string, "null"]}
@@ -11770,7 +13015,21 @@ components:
         category: {type: [string, "null"]}
         job_limit: {type: integer, minimum: 1, maximum: 200}
         edge_limit: {type: integer, minimum: 1, maximum: 1000}
-        truncated: {type: boolean}
+        edge_priority:
+          $ref: "#/components/schemas/DashboardEdgePriority"
+        per_job_edge_floor: {type: integer, minimum: 0, maximum: 20}
+        job_offset: {type: integer, minimum: 0}
+        truncated:
+          type: boolean
+          description: 向后兼容的粗粒度标记；细节看 truncation
+        truncation:
+          $ref: "#/components/schemas/DashboardGraphTruncation"
+        cache:
+          $ref: "#/components/schemas/DashboardGraphCache"
+        suggested_filters:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardSuggestedFilter"
         nodes:
           type: array
           items:
@@ -11781,6 +13040,411 @@ components:
             $ref: "#/components/schemas/DashboardGraphEdge"
         stats:
           $ref: "#/components/schemas/DashboardGraphStats"
+
+    GraphNodeHit:
+      type: object
+      additionalProperties: false
+      required: [node_id, node_type, label, sublabel, field, field_name, level, category, degree, matched_on, business_id, drilldown_href]
+      properties:
+        node_id: {type: string, minLength: 1}
+        node_type:
+          type: string
+          enum: [job, field, skill, evidence, source]
+        label: {type: string, minLength: 1}
+        sublabel: {type: [string, "null"]}
+        field: {type: [string, "null"]}
+        field_name:
+          type: [string, "null"]
+          description: 领域展示名，来自 PostgreSQL occupation_fields；图上没有则为 null
+        level: {type: [string, "null"]}
+        category: {type: [string, "null"]}
+        degree: {type: integer, minimum: 0}
+        matched_on:
+          type: string
+          enum: [name, alias, code, text]
+        business_id: {type: string, minLength: 1}
+        drilldown_href: {type: string, minLength: 1}
+
+    GraphNodeKindCount:
+      type: object
+      additionalProperties: false
+      required: [kind, count]
+      properties:
+        kind:
+          type: string
+          enum: [Job, Field, Skill, Evidence, Source]
+        count: {type: integer, minimum: 0}
+
+    GraphNodeSearchData:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_more, by_kind]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNodeHit"
+        page: {type: integer, minimum: 1}
+        page_size: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, minimum: 0}
+        has_more: {type: boolean}
+        by_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNodeKindCount"
+
+    GraphNeighborCenter:
+      type: object
+      additionalProperties: false
+      required: [node_id, node_type, label, degree]
+      properties:
+        node_id: {type: string, minLength: 1}
+        node_type:
+          type: string
+          enum: [job, field, skill, evidence, source]
+        label: {type: string, minLength: 1}
+        degree: {type: integer, minimum: 0}
+
+    GraphNeighborNode:
+      type: object
+      additionalProperties: false
+      required: [node_id, node_type, label, sublabel, field, level, category, degree, has_more_neighbors, business_id, properties]
+      properties:
+        node_id: {type: string, minLength: 1}
+        node_type:
+          type: string
+          enum: [job, field, skill, evidence, source]
+        label: {type: string, minLength: 1}
+        sublabel: {type: [string, "null"]}
+        field: {type: [string, "null"]}
+        level: {type: [string, "null"]}
+        category: {type: [string, "null"]}
+        degree: {type: integer, minimum: 0}
+        has_more_neighbors:
+          type: boolean
+          description: 度数大于本次返回的相连边数，前端据此画虚线外环
+        business_id: {type: string, minLength: 1}
+        properties:
+          type: object
+          additionalProperties: true
+          description: 白名单属性，不含 definition / source_text 等长正文
+
+    GraphNeighborEdge:
+      type: object
+      additionalProperties: false
+      required: [edge_id, source_node_id, target_node_id, edge_type, weight, confidence, evidence_count]
+      properties:
+        edge_id: {type: string, minLength: 1}
+        source_node_id: {type: string, minLength: 1}
+        target_node_id: {type: string, minLength: 1}
+        edge_type:
+          type: string
+          enum: [requires, prefers, belongs_to_field, supported_by, from_source]
+        weight: {type: [number, "null"], minimum: 0, maximum: 1}
+        confidence: {type: [number, "null"], minimum: 0, maximum: 1}
+        evidence_count:
+          type: integer
+          minimum: 0
+          description: 只给计数，证据正文与 evidence_ids 全量数组不出该接口
+
+    GraphNeighborKindShare:
+      type: object
+      additionalProperties: false
+      required: [kind, returned, total]
+      properties:
+        kind:
+          type: string
+          enum: [Job, Field, Skill, Evidence, Source]
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+
+    GraphNeighborRelTypeShare:
+      type: object
+      additionalProperties: false
+      required: [rel_type, returned, total]
+      properties:
+        rel_type:
+          type: string
+          enum: [REQUIRES, PREFERS, BELONGS_TO_FIELD, SUPPORTED_BY, FROM_SOURCE]
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+
+    GraphNeighborTruncation:
+      type: object
+      additionalProperties: false
+      required: [returned_node_count, total_neighbor_count, truncated, next_cursor, by_kind, by_rel_type]
+      properties:
+        returned_node_count: {type: integer, minimum: 0}
+        total_neighbor_count: {type: integer, minimum: 0}
+        truncated: {type: boolean}
+        next_cursor: {type: [string, "null"]}
+        by_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNeighborKindShare"
+        by_rel_type:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNeighborRelTypeShare"
+
+    GraphNeighborsData:
+      type: object
+      additionalProperties: false
+      required: [center, nodes, edges, truncation]
+      properties:
+        center:
+          $ref: "#/components/schemas/GraphNeighborCenter"
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNeighborNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNeighborEdge"
+        truncation:
+          $ref: "#/components/schemas/GraphNeighborTruncation"
+
+    GraphFacetBucket:
+      type: object
+      additionalProperties: false
+      required: [value, label, count, share, selected]
+      properties:
+        value: {type: string, minLength: 1}
+        label: {type: string, minLength: 1}
+        count: {type: integer, minimum: 0}
+        share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 该桶在本分面内的占比，分母是同一分面各桶计数之和
+        selected:
+          type: boolean
+          description: 该取值是否命中当前请求里该分面自身的过滤条件
+
+    GraphFacetGroups:
+      type: object
+      additionalProperties: false
+      required: [node_kind, rel_type, field, level, skill_category, confidence_bucket]
+      properties:
+        node_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphFacetBucket"
+        rel_type:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphFacetBucket"
+        field:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphFacetBucket"
+        level:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphFacetBucket"
+        skill_category:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphFacetBucket"
+        confidence_bucket:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphFacetBucket"
+
+    GraphFacetAppliedFilters:
+      type: object
+      additionalProperties: false
+      description: 服务端补齐默认值之后实际生效的过滤条件，用于排查前后端口径漂移
+      required: [snapshot_id, q, field, level, category, node_kinds, rel_types, min_weight, min_confidence, facets]
+      properties:
+        snapshot_id: {type: [string, "null"]}
+        q: {type: [string, "null"]}
+        field: {type: [string, "null"]}
+        level: {type: [string, "null"]}
+        category: {type: [string, "null"]}
+        node_kinds:
+          type: array
+          items:
+            type: string
+            enum: [Job, Field, Skill, Evidence, Source]
+        rel_types:
+          type: array
+          items:
+            type: string
+            enum: [REQUIRES, PREFERS, BELONGS_TO_FIELD, SUPPORTED_BY, FROM_SOURCE]
+        min_weight: {type: [number, "null"], minimum: 0, maximum: 1}
+        min_confidence: {type: [number, "null"], minimum: 0, maximum: 1}
+        facets:
+          type: array
+          items:
+            type: string
+            enum: [node_kind, rel_type, field, level, skill_category, confidence_bucket]
+
+    GraphFacetsData:
+      type: object
+      additionalProperties: false
+      required: [as_of, applied_filters, total_node_count, total_edge_count, facets]
+      properties:
+        as_of: {type: string, format: date-time}
+        applied_filters:
+          $ref: "#/components/schemas/GraphFacetAppliedFilters"
+        total_node_count: {type: integer, minimum: 0}
+        total_edge_count: {type: integer, minimum: 0}
+        facets:
+          $ref: "#/components/schemas/GraphFacetGroups"
+
+    SkillHubSkill:
+      type: object
+      additionalProperties: false
+      required: [skill_id, name, normalized_name, category, category_label, description, status, aliases, merged_into_skill_id]
+      properties:
+        skill_id: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        normalized_name: {type: string, minLength: 1}
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        category_label: {type: string, minLength: 1}
+        description: {type: [string, "null"]}
+        status: {type: string, minLength: 1}
+        aliases:
+          type: array
+          description: 同义技能在图上散成多点时，前端靠别名把它们认回同一个技能
+          items: {type: string}
+        merged_into_skill_id:
+          type: [string, "null"]
+          description: 该技能已被合并到的目标技能；非空表示图上的这一点是历史别名
+
+    SkillHubDemand:
+      type: object
+      additionalProperties: false
+      required: [demand_job_count, demand_field_count, required_job_count, preferred_job_count, avg_weight, avg_confidence, coverage_rate, total_job_count]
+      properties:
+        demand_job_count: {type: integer, minimum: 0}
+        demand_field_count: {type: integer, minimum: 0}
+        required_job_count: {type: integer, minimum: 0}
+        preferred_job_count: {type: integer, minimum: 0}
+        avg_weight: {type: [number, "null"], minimum: 0, maximum: 1}
+        avg_confidence: {type: [number, "null"], minimum: 0, maximum: 1}
+        coverage_rate:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: demand_job_count / total_job_count，分母同时给出
+        total_job_count:
+          type: integer
+          minimum: 0
+          description: coverage_rate 的分母：同一过滤范围内的在册岗位总数
+
+    SkillHubFieldShare:
+      type: object
+      additionalProperties: false
+      required: [field, field_name, job_count, share]
+      properties:
+        field:
+          $ref: "#/components/schemas/Field"
+        field_name: {type: string, minLength: 1}
+        job_count: {type: integer, minimum: 0}
+        share: {type: number, minimum: 0, maximum: 1}
+
+    SkillHubLevelShare:
+      type: object
+      additionalProperties: false
+      required: [level, level_label, job_count, share]
+      properties:
+        level:
+          $ref: "#/components/schemas/JobLevel"
+        level_label: {type: string, minLength: 1}
+        job_count: {type: integer, minimum: 0}
+        share: {type: number, minimum: 0, maximum: 1}
+
+    SkillHubJobItem:
+      type: object
+      additionalProperties: false
+      required: [job_id, job_name, field, field_name, level, requirement, weight, confidence, evidence_count]
+      properties:
+        job_id: {type: string, minLength: 1}
+        job_name: {type: string, minLength: 1}
+        field: {type: [string, "null"]}
+        field_name: {type: [string, "null"]}
+        level: {type: [string, "null"]}
+        requirement:
+          type: string
+          enum: [required, preferred]
+        weight: {type: number, minimum: 0, maximum: 1}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        evidence_count: {type: integer, minimum: 0}
+
+    SkillHubJobs:
+      type: object
+      additionalProperties: false
+      required: [items, returned, total, truncated]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillHubJobItem"
+        returned: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+        truncated: {type: boolean}
+
+    SkillHubCoOccurrence:
+      type: object
+      additionalProperties: false
+      required: [skill_id, name, category, co_occurrence_count, jaccard, lift]
+      properties:
+        skill_id: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        category:
+          $ref: "#/components/schemas/SkillCategory"
+        co_occurrence_count:
+          type: integer
+          minimum: 2
+          description: 共现岗位数；只共现一次的长尾在 SQL 的 HAVING 里就被掐掉了
+        jaccard: {type: number, minimum: 0, maximum: 1}
+        lift: {type: number, minimum: 0}
+
+    SkillHubEvidenceItem:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, job_id, job_name, text_span, confidence]
+      properties:
+        evidence_id: {type: string, minLength: 1}
+        job_id: {type: string, minLength: 1}
+        job_name: {type: string, minLength: 1}
+        text_span:
+          type: string
+          description: 证据短片段；source_text 原文不出该接口
+        confidence: {type: number, minimum: 0, maximum: 1}
+
+    SkillHubData:
+      type: object
+      additionalProperties: false
+      required: [skill, demand, by_field, by_level, jobs, co_occurring_skills, evidence_preview]
+      properties:
+        skill:
+          $ref: "#/components/schemas/SkillHubSkill"
+        demand:
+          $ref: "#/components/schemas/SkillHubDemand"
+        by_field:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillHubFieldShare"
+        by_level:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillHubLevelShare"
+        jobs:
+          $ref: "#/components/schemas/SkillHubJobs"
+        co_occurring_skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillHubCoOccurrence"
+        evidence_preview:
+          type: [array, "null"]
+          description: 仅 include_evidence=true 时返回，最多 5 条；否则为 null
+          items:
+            $ref: "#/components/schemas/SkillHubEvidenceItem"
 
     SnapshotNode:
       type: object
@@ -11852,10 +13516,13 @@ components:
     SnapshotBuildResultData:
       type: object
       additionalProperties: false
-      required: [snapshot_id, job_count, skill_count, field_count, evidence_count, source_count, edge_count, created_at, rebuild_performed]
+      required: [snapshot_id, label, job_count, skill_count, field_count, evidence_count, source_count, edge_count, created_at, rebuild_performed]
       properties:
         snapshot_id:
           type: string
+        label:
+          type: [string, "null"]
+          description: 回执客户端提交的 label；缺了它客户端无从确认标签已生效
         job_count:
           type: integer
           minimum: 0
@@ -11880,10 +13547,36 @@ components:
         rebuild_performed:
           type: boolean
 
+    SnapshotExportInclude:
+      type: string
+      enum: [evidence_text, source_url, job_definition]
+
+    SnapshotExportPart:
+      type: string
+      enum: [all, nodes, edges, stats]
+      default: all
+
+    SnapshotExportPage:
+      type: object
+      additionalProperties: false
+      required: [returned_node_count, returned_edge_count, total_node_count, total_edge_count, next_cursor, has_more]
+      properties:
+        returned_node_count: {type: integer, minimum: 0}
+        returned_edge_count: {type: integer, minimum: 0}
+        total_node_count: {type: integer, minimum: 0}
+        total_edge_count: {type: integer, minimum: 0}
+        next_cursor: {type: [string, "null"]}
+        has_more: {type: boolean}
+
     SnapshotExportData:
       type: object
       additionalProperties: false
-      required: [snapshot_id, label, created_at, nodes, edges, stats]
+      description: >-
+        included / omitted / redacted_fields 三者互斥，并集恰好覆盖全部敏感字段
+        （evidence_text、source_url、job_definition）。区分「未请求」与「无权限」是为了
+        让前端分别显示「未加载（点此加载）」与「需更高权限查看」，而不是一律空白 ——
+        静默消失比报错更危险。
+      required: [snapshot_id, label, created_at, part, included, omitted, redacted_fields, nodes, edges, stats, page]
       properties:
         snapshot_id:
           type: string
@@ -11892,6 +13585,29 @@ components:
         created_at:
           type: string
           format: date-time
+        part:
+          $ref: "#/components/schemas/SnapshotExportPart"
+        included:
+          type: array
+          description: >-
+            本次实际返回了原文的敏感字段（请求了且权限校验通过）。默认空，
+            即证据原文、来源地址、岗位定义全不含。
+          items:
+            $ref: "#/components/schemas/SnapshotExportInclude"
+        omitted:
+          type: array
+          description: >-
+            因未请求而未返回的敏感字段（属性置 null）。调用方补上 include 即可拿到，
+            不需要更高角色；前端据此显示「未加载（点此加载）」。
+          items:
+            $ref: "#/components/schemas/SnapshotExportInclude"
+        redacted_fields:
+          type: array
+          description: >-
+            请求了但因权限不足（需 data.manage）被置 null 的字段。服务端绝不静默留空，
+            前端据此提示「需更高权限查看原文」；补 include 无用，调用方需要更高角色。
+          items:
+            $ref: "#/components/schemas/SnapshotExportInclude"
         nodes:
           type: array
           items:
@@ -11902,6 +13618,205 @@ components:
             $ref: "#/components/schemas/SnapshotEdge"
         stats:
           $ref: "#/components/schemas/SnapshotStats"
+        page:
+          $ref: "#/components/schemas/SnapshotExportPage"
+
+    SnapshotStatus:
+      type: string
+      enum: [ready, building, failed]
+
+    SnapshotSummary:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, label, status, created_at, rebuild_started_at, rebuild_completed_at, rebuild_duration_ms, rebuild_performed, stats, created_by]
+      properties:
+        snapshot_id:
+          type: string
+        label:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/SnapshotStatus"
+        created_at:
+          type: string
+          format: date-time
+        rebuild_started_at:
+          type: [string, "null"]
+          format: date-time
+        rebuild_completed_at:
+          type: [string, "null"]
+          format: date-time
+        rebuild_duration_ms:
+          type: [integer, "null"]
+          minimum: 0
+          description: 由 rebuild_started_at 与 rebuild_completed_at 派生；null 表示未重建
+        rebuild_performed:
+          type: boolean
+        stats:
+          $ref: "#/components/schemas/SnapshotStats"
+        created_by:
+          type: [string, "null"]
+
+    SnapshotListData:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SnapshotSummary"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_more:
+          type: boolean
+
+    SnapshotNodeKindShare:
+      type: object
+      additionalProperties: false
+      required: [kind, count, share]
+      properties:
+        kind:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        share:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    SnapshotRelTypeShare:
+      type: object
+      additionalProperties: false
+      required: [rel_type, count, share]
+      properties:
+        rel_type:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        share:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    SnapshotComposition:
+      type: object
+      additionalProperties: false
+      required: [by_node_kind, by_rel_type]
+      properties:
+        by_node_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/SnapshotNodeKindShare"
+        by_rel_type:
+          type: array
+          items:
+            $ref: "#/components/schemas/SnapshotRelTypeShare"
+
+    SnapshotDetailData:
+      allOf:
+        - $ref: "#/components/schemas/SnapshotSummary"
+        - type: object
+          additionalProperties: false
+          required: [failure_reason, composition, payload_bytes, export_href]
+          properties:
+            failure_reason:
+              type: [string, "null"]
+              description: 脱敏后的失败原因，不含文件路径、SQL 与堆栈
+            composition:
+              $ref: "#/components/schemas/SnapshotComposition"
+            payload_bytes:
+              type: integer
+              minimum: 0
+              description: payload 列的 pg_column_size 物理字节数
+            export_href:
+              type: string
+
+    GraphProjectionFailureItem:
+      type: object
+      additionalProperties: false
+      required: [resource_id, desired_revision_no, synced_revision_no, retry_count, next_retry_at, updated_at, last_error]
+      properties:
+        resource_id:
+          type: string
+        desired_revision_no:
+          type: integer
+          minimum: 0
+        synced_revision_no:
+          type: integer
+          minimum: 0
+        retry_count:
+          type: integer
+          minimum: 0
+        next_retry_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_error:
+          type: [string, "null"]
+          maxLength: 500
+
+    GraphFreshnessSnapshotRef:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, created_at, status]
+      properties:
+        snapshot_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/SnapshotStatus"
+
+    GraphFreshnessData:
+      type: object
+      additionalProperties: false
+      required: [as_of, overall, synced_count, pending_count, failed_count, max_revision_lag, oldest_pending_since, last_synced_at, failures, latest_snapshot]
+      properties:
+        as_of:
+          type: string
+          format: date-time
+        overall:
+          type: string
+          enum: [fresh, lagging, degraded]
+        synced_count:
+          type: integer
+          minimum: 0
+        pending_count:
+          type: integer
+          minimum: 0
+        failed_count:
+          type: integer
+          minimum: 0
+        max_revision_lag:
+          type: integer
+          minimum: 0
+        oldest_pending_since:
+          type: [string, "null"]
+          format: date-time
+        last_synced_at:
+          type: [string, "null"]
+          format: date-time
+        failures:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphProjectionFailureItem"
+        latest_snapshot:
+          oneOf:
+            - $ref: "#/components/schemas/GraphFreshnessSnapshotRef"
+            - type: "null"
 
     CandidateSkillEvidenceSource:
       type: string
@@ -11957,6 +13872,26 @@ components:
         updated_at:
           type: string
           format: date-time
+        candidate_name:
+          type: [string, "null"]
+        overall_confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+        skill_count:
+          type: [integer, "null"]
+          minimum: 0
+        pending_count:
+          type: [integer, "null"]
+          minimum: 0
+        archived_at:
+          type: [string, "null"]
+          format: date-time
+          description: 归档时间；未归档为 null。归档采用软删除语义
+        latest_run:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeRunState"
+            - type: "null"
 
     CandidateProfile:
       type: object
@@ -12389,6 +14324,8 @@ components:
       type: object
       required: [resume_skill_id, skill_name, category, level, experience_months, confidence, evidence_segment_ids, evidence_text, resolution_status, resolution_method, mapped_job_skills]
       properties:
+        resume_run_skill_id:
+          type: [string, "null"]
         resume_skill_id:
           type: [string, "null"]
         skill_name:
@@ -12420,6 +14357,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MappedJobSkill"
+        review_status:
+          type: string
+          enum: [unreviewed, confirmed, removed]
+          default: unreviewed
+        manually_confirmed:
+          type: boolean
+          default: false
+        is_manual:
+          type: boolean
+          default: false
 
     MappedJobSkill:
       type: object
@@ -13721,6 +15668,22 @@ components:
             data:
               $ref: "#/components/schemas/DashboardRoleGrowthData"
 
+    DashboardRoleGrowthBySourceResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DashboardRoleGrowthBySourceData"
+
+    DashboardPostingTrendResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/DashboardPostingTrendData"
+
     DashboardCleaningValidationResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -14385,6 +16348,38 @@ components:
             data:
               $ref: "#/components/schemas/DashboardGraphData"
 
+    GraphNodeSearchResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/GraphNodeSearchData"
+
+    GraphNeighborsResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/GraphNeighborsData"
+
+    GraphFacetsResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/GraphFacetsData"
+
+    SkillHubResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SkillHubData"
+
     SnapshotBuildResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -14401,22 +16396,112 @@ components:
             data:
               $ref: "#/components/schemas/SnapshotExportData"
 
+    SnapshotListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SnapshotListData"
+
+    SnapshotDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/SnapshotDetailData"
+
+    GraphFreshnessResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/GraphFreshnessData"
+
+    ResumeAccepted:
+      type: object
+      required: [resume_id, file_name, parse_status]
+      properties:
+        resume_id:
+          type: string
+        file_name:
+          type: string
+        parse_status:
+          type: string
+          const: pending
+        parse_run_id:
+          type: [string, "null"]
+        run_no:
+          type: integer
+          minimum: 1
+          default: 1
+
+    ResumeUploadItem:
+      type: object
+      required: [id, resume_id, file_name, status]
+      properties:
+        id:
+          type: string
+        resume_id:
+          type: string
+        parse_run_id:
+          type: [string, "null"]
+        file_name:
+          type: string
+        status:
+          type: string
+          enum: [waiting, parsing]
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+        stage:
+          type: string
+          default: queued
+        stage_label:
+          type: string
+          default: 等待解析
+        queue_position:
+          type: [integer, "null"]
+          minimum: 1
+
+    ResumeUploadRejection:
+      type: object
+      required: [file_name, reason]
+      properties:
+        file_name:
+          type: string
+        reason:
+          type: string
+
+    ResumeUploadReceipt:
+      type: object
+      required: [accepted, rejected, items]
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+        rejected:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeUploadRejection"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeUploadItem"
+
     ResumeParseAcceptedResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
         - type: object
           properties:
             data:
-              type: object
-              required: [resume_id, file_name, parse_status]
-              properties:
-                resume_id:
-                  type: string
-                file_name:
-                  type: string
-                parse_status:
-                  type: string
-                  const: pending
+              oneOf:
+                - $ref: "#/components/schemas/ResumeAccepted"
+                - $ref: "#/components/schemas/ResumeUploadReceipt"
 
     ResumeListResponse:
       allOf:
@@ -14464,6 +16549,1156 @@ components:
                       type: string
                     message:
                       type: string
+                pending_count:
+                  type: [integer, "null"]
+                  minimum: 0
+                review_status:
+                  type: [string, "null"]
+                  enum: [pending, confirmed, null]
+                review_revision:
+                  type: [integer, "null"]
+                  minimum: 0
+                confirmation_source:
+                  type: [string, "null"]
+                  enum: [auto, manual, null]
+                latest_run:
+                  oneOf:
+                    - $ref: "#/components/schemas/ResumeRunState"
+                    - type: "null"
+                candidate_name:
+                  type: [string, "null"]
+                basic_fields:
+                  type: array
+                  description: >-
+                    基本信息字段。confidence 恒为 null（抽取层没有字段级置信度），
+                    confirmed 反映是否真的有人确认过，derived 标记「工作经历 3 段」
+                    这类不可确认的摘要行
+                  items:
+                    type: object
+                    additionalProperties: true
+                experiences:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                educations:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                projects:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                unreviewed_count:
+                  type: [integer, "null"]
+                  minimum: 0
+                  description: >-
+                    尚未被人逐项确认的履历项数量。与 pending_count 不同：这些项
+                    没有证据表明必须人工介入，只做提示，不阻塞确认入库
+                pages:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ResumePreviewPage'
+                  description: >-
+                    可预览的简历页面。解析时无法恢复版面几何（DOCX、纯文本，或
+                    OCR 未给出文本框）时为空数组，视图必须退回纯文本证据
+                evidence_boxes:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ResumeEvidenceBox'
+                  description: >-
+                    证据片段在页面上的位置。通过 segment_id 与技能的
+                    evidence_segment_ids 关联；没有定位到的片段不会出现在这里
+                layout_source:
+                  type: [string, "null"]
+                  enum: [digital_pdf, ocr, null]
+                  description: >-
+                    坐标来源。digital_pdf 取自 PDF 自带文本层，精确；ocr 为识别
+                    模型的推断结果。为 null 表示没有恢复出任何坐标
+                archived_at:
+                  type: [string, "null"]
+                  format: date-time
+                  description: >-
+                    归档时间；未归档为 null。非空表示这是一条只读档案：详情与
+                    历史版本仍可读，但所有校对与工作流写操作都会被拒绝
+
+    ResumePreviewPage:
+      type: object
+      required: [page_no, width, height, image_available]
+      description: 一页可预览的简历页面。
+      properties:
+        page_no:
+          type: integer
+          minimum: 1
+          description: 1 起的页码
+        width:
+          type: number
+          exclusiveMinimum: 0
+          description: 页面宽（源单位），仅用于还原宽高比
+        height:
+          type: number
+          exclusiveMinimum: 0
+          description: 页面高（源单位），仅用于还原宽高比
+        image_available:
+          type: boolean
+          description: >-
+            该页是否已渲染出预览图。为 false 时不要请求图片端点：坐标仍然可用，
+            但没有底图可叠加
+
+    ResumeEvidenceBox:
+      type: object
+      required: [segment_id, page_no, left, top, width, height]
+      description: 证据片段在某一页上的归一化位置（左上原点，0–1）。
+      properties:
+        segment_id:
+          type: string
+          description: 与 evidence_segment_ids 对应的片段 ID
+        page_no:
+          type: integer
+          minimum: 1
+        left:
+          type: number
+          minimum: 0
+          maximum: 1
+        top:
+          type: number
+          minimum: 0
+          maximum: 1
+        width:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1
+        height:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1
+
+    ResumeParseStage:
+      type: string
+      enum: [queued, source_loading, text_extraction, cleaning, skill_recall, llm_extraction, post_processing, persisting, completed, cancelled, failed]
+
+    ResumeReviewStatus:
+      type: string
+      enum: [pending, confirmed]
+
+    ResumeRunState:
+      type: object
+      required: [parse_run_id, run_no, parse_status, stage, stage_label, progress, completed_stages, stage_updated_at, state_version, attempt_count, retry_count, max_retries, retryable, started_at, finished_at, review_status, target_job_id, normalize_skills, hallucination_guard, auto_confirm_threshold, trigger]
+      properties:
+        parse_run_id:
+          type: string
+        run_no:
+          type: integer
+          minimum: 1
+        parse_status:
+          $ref: "#/components/schemas/TaskStatus"
+        stage:
+          $ref: "#/components/schemas/ResumeParseStage"
+        stage_label:
+          type: string
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        completed_stages:
+          type: array
+          items:
+            type: string
+        stage_updated_at:
+          type: string
+          format: date-time
+        state_version:
+          type: integer
+          minimum: 0
+        attempt_count:
+          type: integer
+          minimum: 0
+        retry_count:
+          type: integer
+          minimum: 0
+          description: 人工重试次数，不含 worker 自动重投
+        max_retries:
+          type: integer
+          minimum: 0
+        retryable:
+          type: boolean
+        latency_ms:
+          type: [integer, "null"]
+          minimum: 0
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        review_status:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeReviewStatus"
+            - type: "null"
+        review_revision:
+          type: [integer, "null"]
+          minimum: 0
+        target_job_id:
+          type: [string, "null"]
+        normalize_skills:
+          type: boolean
+        hallucination_guard:
+          type: boolean
+        auto_confirm_threshold:
+          type: number
+          minimum: 0
+          maximum: 1
+        trigger:
+          type: string
+          enum: [upload, retry, reparse]
+
+    ResumeProgressResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeRunState"
+
+    ResumeVersion:
+      type: object
+      required: [parse_run_id, run_no, parse_status, stage, progress, trigger, parent_parse_run_id, review_status, error_code, error_message, created_at, finished_at, current]
+      properties:
+        parse_run_id:
+          type: string
+        run_no:
+          type: integer
+          minimum: 1
+        parse_status:
+          $ref: "#/components/schemas/TaskStatus"
+        stage:
+          $ref: "#/components/schemas/ResumeParseStage"
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        trigger:
+          type: string
+          enum: [upload, retry, reparse]
+        parent_parse_run_id:
+          type: [string, "null"]
+        review_status:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeReviewStatus"
+            - type: "null"
+        review_revision:
+          type: [integer, "null"]
+          minimum: 0
+        overall_confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: 该运行未产出置信度时为 null，调用方不得以 0 代替
+        latency_ms:
+          type: [integer, "null"]
+          minimum: 0
+        error_code:
+          type: [string, "null"]
+        error_message:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        current:
+          type: boolean
+
+    ResumeVersionsData:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeVersion"
+        total:
+          type: integer
+          minimum: 0
+
+    ResumeVersionsResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeVersionsData"
+
+    ResumeReviewPatchRequest:
+      type: object
+      additionalProperties: false
+      required: [target_type, target_id, action]
+      properties:
+        target_type:
+          type: string
+          enum: [field, experience, education, project, skill]
+        target_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        action:
+          type: string
+          enum: [confirm, update, remove]
+        value:
+          type: [string, "null"]
+          maxLength: 1000
+        level:
+          type: [string, "null"]
+          maxLength: 30
+          description: 仅 target_type=skill 时有意义的熟练度文本
+        expected_revision:
+          type: [integer, "null"]
+          minimum: 0
+
+    ResumeReviewMutation:
+      type: object
+      required: [pending_count, review_revision, review_status, unreviewed_count]
+      properties:
+        pending_count:
+          type: integer
+          minimum: 0
+          description: 阻塞入库的待处理项（低置信 / 未归一技能）
+        review_revision:
+          type: integer
+          minimum: 0
+        review_status:
+          $ref: "#/components/schemas/ResumeReviewStatus"
+        unreviewed_count:
+          type: integer
+          minimum: 0
+          description: 尚未被人逐项确认的履历项数量；仅提示，不阻塞确认
+        resume_run_skill_id:
+          type: [string, "null"]
+          description: 仅新增技能时返回新建技能行 id
+
+    ResumeReviewMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeReviewMutation"
+
+    ResumeConfirmResult:
+      type: object
+      required: [status, talent_id, parse_run_id, version, review_revision, confirmed_at]
+      properties:
+        status:
+          type: string
+          const: confirmed
+        talent_id:
+          type: string
+        parse_run_id:
+          type: string
+        version:
+          type: string
+        review_revision:
+          type: integer
+          minimum: 0
+        confirmed_at:
+          type: string
+          format: date-time
+
+    ResumeConfirmResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeConfirmResult"
+
+    ResumeWorkflowResult:
+      type: object
+      required: [resume_id, status]
+      properties:
+        resume_id:
+          type: string
+        status:
+          type: string
+        parse_run_id:
+          type: [string, "null"]
+        run_no:
+          type: [integer, "null"]
+          minimum: 1
+        talent_id:
+          type: [string, "null"]
+
+    ResumeWorkflowResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkflowResult"
+
+    ResumeWorkbenchTodayStats:
+      type: object
+      additionalProperties: false
+      required: [parsed_count, success_rate, avg_seconds, pending_review, snapshot_limit, snapshot_truncated]
+      properties:
+        parsed_count:
+          type: integer
+          minimum: 0
+          description: >-
+            今日创建的解析运行数。以运行为单位，同一份简历当天的
+            retry / reparse 各计一次
+        success_rate:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: 今日已完成运行中的成功占比；今日没有完成运行时为 null，调用方必须降级显示而不是补 0
+        avg_seconds:
+          type: [number, "null"]
+          minimum: 0
+          description: 今日成功运行的平均耗时秒数；没有可用耗时样本时为 null
+        pending_review:
+          type: integer
+          minimum: 0
+        snapshot_limit:
+          type: integer
+          minimum: 0
+          description: 今日解析运行最多扫描的条数
+        snapshot_truncated:
+          type: boolean
+          description: >-
+            当日运行数超过 snapshot_limit 时为 true。parsed_count / success_rate /
+            avg_seconds 只覆盖快照内的运行；pending_review 始终是全量精确计数
+
+    ResumeWorkbenchTodayStatsResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchTodayStats"
+
+    ResumeWorkbenchQueueError:
+      type: object
+      additionalProperties: false
+      required: [code, message, detail, retry_count, max_retries, retryable]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        detail:
+          type: [string, "null"]
+        retry_count:
+          type: integer
+          minimum: 0
+        max_retries:
+          type: integer
+          minimum: 0
+        retryable:
+          type: boolean
+
+    ResumeWorkbenchQueueItem:
+      type: object
+      additionalProperties: false
+      required: [id, resume_id, parse_run_id, file_name, file_type, candidate_name, status, progress, stage, stage_label, queue_position, confidence, low_confidence_count, skill_count, submitted_at, talent_id, review_status, review_revision, error]
+      properties:
+        id:
+          type: string
+        resume_id:
+          type: string
+          description: 与 id 同值，保留两个键是为了兼容按 resume_id 取数的调用方
+        parse_run_id:
+          type: string
+        file_name:
+          type: string
+        file_type:
+          type: string
+          description: 源文件扩展名（小写、不含点）；文件没有扩展名时为空字符串
+        candidate_name:
+          type: [string, "null"]
+          description: 解析或校对得到的候选人姓名；未识别出姓名时为 null
+        status:
+          type: string
+          enum: [waiting, parsing, review, confirmed, failed]
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        stage:
+          $ref: "#/components/schemas/ResumeParseStage"
+        stage_label:
+          type: string
+        queue_position:
+          type: [integer, "null"]
+          minimum: 1
+          description: 仅排队中的运行有序号，其余状态为 null
+        confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: 该运行未产出整体置信度时为 null，调用方不得以 0 代替
+        low_confidence_count:
+          type: [integer, "null"]
+          minimum: 0
+          description: 仅解析成功的运行统计待校对项，其余状态为 null
+        skill_count:
+          type: integer
+          minimum: 0
+          description: 未被移除的技能数
+        submitted_at:
+          type: string
+          format: date-time
+        talent_id:
+          type: [string, "null"]
+          description: 仅已确认入库的简历带人才 id
+        review_status:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeReviewStatus"
+            - type: "null"
+        review_revision:
+          type: [integer, "null"]
+          minimum: 0
+        error:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeWorkbenchQueueError"
+            - type: "null"
+          description: 仅 status=failed 时非空
+
+    ResumeWorkbenchQueueCounts:
+      type: object
+      additionalProperties: false
+      required: [all, parsing, review, confirmed, failed]
+      description: 关键词与状态过滤之前的全量分状态计数；parsing 合并 waiting 与 parsing
+      properties:
+        all:
+          type: integer
+          minimum: 0
+        parsing:
+          type: integer
+          minimum: 0
+        review:
+          type: integer
+          minimum: 0
+        confirmed:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+
+    ResumeWorkbenchQueuePage:
+      type: object
+      additionalProperties: false
+      required: [items, counts, page, page_size, total, has_next, snapshot_limit, snapshot_truncated]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchQueueItem"
+        counts:
+          $ref: "#/components/schemas/ResumeWorkbenchQueueCounts"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+          description: 过滤后的总条数
+        has_next:
+          type: boolean
+        snapshot_limit:
+          type: integer
+          minimum: 0
+          description: 本次查询最多扫描的解析运行条数
+        snapshot_truncated:
+          type: boolean
+          description: >-
+            活跃简历数超过 snapshot_limit 时为 true。为 true 时 counts 与 total
+            只覆盖快照内的记录，界面必须说明统计是局部的
+
+    ResumeWorkbenchQueueResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchQueuePage"
+
+    ResumeWorkbenchTalentSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, target_job, top_skills, skill_total, confidence, manual_confirmed, last_score, imported_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: 候选人姓名；画像未给出姓名时退回源文件名（不含扩展名）
+        target_job:
+          type: [string, "null"]
+          description: 最近一次成功匹配的岗位名称（缺名称时退回岗位 id）；从未匹配过为 null
+        top_skills:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+        skill_total:
+          type: integer
+          minimum: 0
+        confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: 解析未产出整体置信度时为 null；界面必须降级显示，不得渲染 0%
+        manual_confirmed:
+          type: boolean
+          description: 是否由人工确认入库（非自动阈值确认）
+        last_score:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+          description: 最近一次成功匹配的百分制总分；从未匹配过为 null，调用方必须显示占位而不是 0
+        imported_at:
+          type: string
+          format: date-time
+          description: 简历导入（上传）时间，不是解析运行时间
+
+    ResumeWorkbenchTalentPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - page_size
+        - total
+        - has_next
+        - snapshot_limit
+        - snapshot_truncated
+        - match_snapshot_limit
+        - match_snapshot_truncated
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchTalentSummary"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+          description: 过滤后的人才总数（限于快照范围内）
+        has_next:
+          type: boolean
+        snapshot_limit:
+          type: integer
+          minimum: 0
+          description: 已确认人才快照的最大扫描条数
+        snapshot_truncated:
+          type: boolean
+          description: 人才快照被上限截断时为 true，total 与分页只覆盖快照内的记录
+        match_snapshot_limit:
+          type: integer
+          minimum: 0
+          description: 补齐 last_score/target_job 时扫描的成功匹配记录上限
+        match_snapshot_truncated:
+          type: boolean
+          description: 成功匹配记录被上限截断时为 true，last_score 可能不是最新一次匹配
+
+    ResumeWorkbenchTalentListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchTalentPage"
+
+    ResumeWorkbenchTalentSkill:
+      type: object
+      additionalProperties: false
+      required: [name, level, evidence_count, evidence_snippet, normalization_path]
+      properties:
+        name:
+          type: [string, "null"]
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: 由画像的等级文本归一到 1/2/3；无法识别的等级按 1 计
+        evidence_count:
+          type: integer
+          minimum: 0
+        evidence_snippet:
+          type: [string, "null"]
+          description: 无证据原文时为 null，界面必须留空而不是编造
+        normalization_path:
+          type: array
+          description: 该技能映射到的岗位技能 id 列表；未归一化时为空数组
+          items:
+            type: [string, "null"]
+
+    ResumeWorkbenchTalentSkillGroup:
+      type: object
+      additionalProperties: false
+      required: [label, skills]
+      properties:
+        label:
+          type: string
+          description: 技能分类名；画像未给分类时为“其他”
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchTalentSkill"
+
+    ResumeWorkbenchTalentVersion:
+      type: object
+      additionalProperties: false
+      required: [version, date, confidence, current, parse_run_id, status]
+      properties:
+        version:
+          type: string
+          description: 形如 v1 的运行序号
+        date:
+          type: string
+          format: date-time
+        confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: 该运行的整体置信度；运行未产出置信度时为 null，不得落成 0
+        current:
+          type: boolean
+        parse_run_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+
+    ResumeWorkbenchTalentHistoryReport:
+      type: object
+      additionalProperties: false
+      required: [report_id, job_name, score, date]
+      properties:
+        report_id:
+          type: string
+        job_name:
+          type: string
+          description: 匹配时记录的岗位名称；缺名称时退回岗位 id
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        date:
+          type: string
+          format: date-time
+
+    ResumeWorkbenchTalentLatestReport:
+      type: object
+      additionalProperties: false
+      required: [report_id, score, job_name, missing, improve, owned]
+      properties:
+        report_id:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        job_name:
+          type: string
+        missing:
+          type: integer
+          minimum: 0
+        improve:
+          type: integer
+          minimum: 0
+          description: 匹配度低于 0.75 的已匹配技能数
+        owned:
+          type: integer
+          minimum: 0
+          description: 匹配度不低于 0.75 的已匹配技能数与优势技能数之和
+
+    ResumeWorkbenchTalentProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - status_label
+        - confidence
+        - manual_confirmed
+        - degree
+        - years_label
+        - work_experience_years
+        - city
+        - target_job
+        - skill_total
+        - skill_groups
+        - versions
+        - history_reports
+        - history_truncated
+        - history_limit
+        - latest_report
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        status_label:
+          type: string
+        confidence:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: 解析未产出整体置信度时为 null；界面必须降级显示，不得渲染 0%
+        manual_confirmed:
+          type: boolean
+        degree:
+          type: [string, "null"]
+          description: 画像中的最高学历；无法从真实画像判定时为 null，不得推测
+        years_label:
+          type: string
+          description: 形如“3 年经验”的文案（数值按 :g 去尾零）；缺少画像时为“工作年限未知”
+        work_experience_years:
+          type: [number, "null"]
+          minimum: 0
+          description: years_label 的数值来源；缺少画像时为 null
+        city:
+          type: "null"
+          description: 后端当前不解析城市，恒为 null；界面必须降级显示而不是编造
+        target_job:
+          type: [string, "null"]
+          description: 最近一次成功匹配的岗位名称；从未匹配过为 null
+        skill_total:
+          type: integer
+          minimum: 0
+        skill_groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchTalentSkillGroup"
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchTalentVersion"
+        history_reports:
+          type: array
+          description: 该人才的成功匹配报告，按创建时间倒序
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchTalentHistoryReport"
+        history_truncated:
+          type: boolean
+          description: 匹配历史是否因 history_limit 被截断；为 true 时列表并不完整
+        history_limit:
+          type: integer
+          minimum: 0
+          description: 匹配历史一次最多回传的条数，供界面在截断提示里说出真实数字
+        latest_report:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeWorkbenchTalentLatestReport"
+            - type: "null"
+          description: 从未成功匹配过时为 null
+
+    ResumeWorkbenchTalentResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchTalentProfile"
+
+    ResumeWorkbenchJob:
+      type: object
+      additionalProperties: false
+      required: [id, name, graph_version, required_count, must_count, bonus_count, estimated_score]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        graph_version:
+          type: string
+          description: 形如 v3 的岗位版本号
+        required_count:
+          type: integer
+          minimum: 0
+          description: must_count 与 bonus_count 之和
+        must_count:
+          type: integer
+          minimum: 0
+        bonus_count:
+          type: integer
+          minimum: 0
+        estimated_score:
+          type: "null"
+          description: 后端不预估匹配分，恒为 null；界面不得据此编造分数
+
+    ResumeWorkbenchJobList:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchJob"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+          description: 当前筛选条件下的已发布岗位总数，不是本页条数
+        has_next:
+          type: boolean
+
+    ResumeWorkbenchJobListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchJobList"
+
+    WorkbenchMatchRequest:
+      type: object
+      additionalProperties: false
+      required: [talent_id, job_id]
+      properties:
+        talent_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 已确认入库的人才 id（等于简历 id）
+        job_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    WorkbenchLearningPathRequest:
+      type: object
+      additionalProperties: false
+      required: [report_id]
+      properties:
+        report_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    ResumeWorkbenchMatchCreated:
+      type: object
+      additionalProperties: false
+      required: [report_id]
+      properties:
+        report_id:
+          type: string
+
+    ResumeWorkbenchMatchCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchMatchCreated"
+
+    ResumeWorkbenchReportDimension:
+      type: object
+      additionalProperties: false
+      required: [key, label, weight, score]
+      properties:
+        key:
+          type: string
+          enum: [required_skills, preferred_skills, project_experience, domain_experience]
+        label:
+          type: string
+        weight:
+          type: "null"
+          description: 后端不返回维度权重，恒为 null；界面不得自行假设权重
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    ResumeWorkbenchReportOwnedSkill:
+      type: object
+      additionalProperties: false
+      required: [skill, note]
+      properties:
+        skill:
+          type: string
+        note:
+          type: string
+
+    ResumeWorkbenchReportImproveSkill:
+      type: object
+      additionalProperties: false
+      required: [skill, required, note]
+      properties:
+        skill:
+          type: string
+        required:
+          type: [string, "null"]
+          enum: [must, bonus, null]
+          description: >-
+            取自岗位版本上该技能真实的 required/preferred 标注。匹配类型只说明
+            候选人技能怎么对上的，与岗位要不要无关，不能拿来推断必备要求；
+            历史匹配记录没有这个标注时为 null，界面按未知降级
+        note:
+          type: string
+
+    ResumeWorkbenchReportMissingSkill:
+      type: object
+      additionalProperties: false
+      required: [skill, required, note, jd_evidence_count]
+      properties:
+        skill:
+          type: string
+        required:
+          type: [string, "null"]
+          enum: [must, bonus, null]
+          description: 同 improve.required：取自岗位版本的真实标注，无依据时为 null
+        note:
+          type: string
+        jd_evidence_count:
+          type: [integer, "null"]
+          minimum: 1
+          description: 该要求在 JD 中的证据条数；报告未携带 JD 证据时为 null，界面必须隐藏证据入口而不是显示 0
+
+    ResumeWorkbenchReportGaps:
+      type: object
+      additionalProperties: false
+      required: [owned, improve, missing]
+      properties:
+        owned:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchReportOwnedSkill"
+        improve:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchReportImproveSkill"
+        missing:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchReportMissingSkill"
+
+    ResumeWorkbenchLearningStage:
+      type: object
+      additionalProperties: false
+      required: [label, title, content, resources, retest_from, retest_to]
+      properties:
+        label:
+          type: string
+          description: 形如“阶段一 · 基础夯实”
+        title:
+          type: string
+        content:
+          type: string
+        resources:
+          type: string
+          description: 以“ · ”拼接的资源清单；没有资源时为空字符串
+        retest_from:
+          type: "null"
+          description: 后端暂不产出复测区间，恒为 null
+        retest_to:
+          type: "null"
+          description: 后端暂不产出复测区间，恒为 null
+
+    ResumeWorkbenchReportPath:
+      type: object
+      additionalProperties: false
+      required: [strategy, stages]
+      properties:
+        strategy:
+          type: string
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchLearningStage"
+
+    ResumeWorkbenchMatchReport:
+      type: object
+      additionalProperties: false
+      required: [id, talent_id, talent_name, job_id, job_name, graph_version, created_at, total_score, verdict, dims, gaps, path]
+      properties:
+        id:
+          type: string
+        talent_id:
+          type: string
+          description: 报告未关联简历时为空字符串
+        talent_name:
+          type: string
+          description: 无法取到真实姓名时为“候选人”
+        job_id:
+          type: string
+        job_name:
+          type: string
+        graph_version:
+          type: [string, "null"]
+          description: 岗位版本号；岗位已不在目录中时为 null，界面按未知降级
+        created_at:
+          type: string
+          format: date-time
+        total_score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        verdict:
+          type: string
+        dims:
+          type: array
+          description: 四个固定维度，缺分维度按 0 返回
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchReportDimension"
+        gaps:
+          $ref: "#/components/schemas/ResumeWorkbenchReportGaps"
+        path:
+          oneOf:
+            - $ref: "#/components/schemas/ResumeWorkbenchReportPath"
+            - type: "null"
+          description: 尚未生成学习路径时为 null
+
+    ResumeWorkbenchMatchReportResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchMatchReport"
+
+    ResumeWorkbenchLearningPath:
+      type: object
+      additionalProperties: false
+      required: [learning_path_id, strategy, stages]
+      properties:
+        learning_path_id:
+          type: string
+        strategy:
+          type: string
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResumeWorkbenchLearningStage"
+
+    ResumeWorkbenchLearningPathResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeWorkbenchLearningPath"
 
     MatchResponse:
       allOf:
@@ -14595,1097 +17830,3 @@ components:
                       type: array
                       items:
                         $ref: "#/components/schemas/AuditLog"
-    ResumeAccepted:
-      type: object
-      required: [resume_id, file_name, parse_status]
-      properties:
-        resume_id:
-          type: string
-        file_name:
-          type: string
-        parse_status:
-          type: string
-          const: pending
-        parse_run_id:
-          type: [string, "null"]
-        run_no:
-          type: integer
-          minimum: 1
-          default: 1
-    ResumeUploadItem:
-      type: object
-      required: [id, resume_id, file_name, status]
-      properties:
-        id:
-          type: string
-        resume_id:
-          type: string
-        parse_run_id:
-          type: [string, "null"]
-        file_name:
-          type: string
-        status:
-          type: string
-          enum: [waiting, parsing]
-        progress:
-          type: number
-          minimum: 0
-          maximum: 1
-          default: 0
-        stage:
-          type: string
-          default: queued
-        stage_label:
-          type: string
-          default: 等待解析
-        queue_position:
-          type: [integer, "null"]
-          minimum: 1
-    ResumeUploadRejection:
-      type: object
-      required: [file_name, reason]
-      properties:
-        file_name:
-          type: string
-        reason:
-          type: string
-    ResumeUploadReceipt:
-      type: object
-      required: [accepted, rejected, items]
-      properties:
-        accepted:
-          type: integer
-          minimum: 0
-        rejected:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeUploadRejection"
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeUploadItem"
-    ResumePreviewPage:
-      type: object
-      required: [page_no, width, height, image_available]
-      description: 一页可预览的简历页面。
-      properties:
-        page_no:
-          type: integer
-          minimum: 1
-          description: 1 起的页码
-        width:
-          type: number
-          exclusiveMinimum: 0
-          description: 页面宽（源单位），仅用于还原宽高比
-        height:
-          type: number
-          exclusiveMinimum: 0
-          description: 页面高（源单位），仅用于还原宽高比
-        image_available:
-          type: boolean
-          description: >-
-            该页是否已渲染出预览图。为 false 时不要请求图片端点：坐标仍然可用，
-            但没有底图可叠加
-    ResumeEvidenceBox:
-      type: object
-      required: [segment_id, page_no, left, top, width, height]
-      description: 证据片段在某一页上的归一化位置（左上原点，0–1）。
-      properties:
-        segment_id:
-          type: string
-          description: 与 evidence_segment_ids 对应的片段 ID
-        page_no:
-          type: integer
-          minimum: 1
-        left:
-          type: number
-          minimum: 0
-          maximum: 1
-        top:
-          type: number
-          minimum: 0
-          maximum: 1
-        width:
-          type: number
-          exclusiveMinimum: 0
-          maximum: 1
-        height:
-          type: number
-          exclusiveMinimum: 0
-          maximum: 1
-    ResumeParseStage:
-      type: string
-      enum: [queued, source_loading, text_extraction, cleaning, skill_recall, llm_extraction, post_processing, persisting, completed, cancelled, failed]
-    ResumeReviewStatus:
-      type: string
-      enum: [pending, confirmed]
-    ResumeRunState:
-      type: object
-      required: [parse_run_id, run_no, parse_status, stage, stage_label, progress, completed_stages, stage_updated_at, state_version, attempt_count, retry_count, max_retries, retryable, started_at, finished_at, review_status, target_job_id, normalize_skills, hallucination_guard, auto_confirm_threshold, trigger]
-      properties:
-        parse_run_id:
-          type: string
-        run_no:
-          type: integer
-          minimum: 1
-        parse_status:
-          $ref: "#/components/schemas/TaskStatus"
-        stage:
-          $ref: "#/components/schemas/ResumeParseStage"
-        stage_label:
-          type: string
-        progress:
-          type: number
-          minimum: 0
-          maximum: 1
-        completed_stages:
-          type: array
-          items:
-            type: string
-        stage_updated_at:
-          type: string
-          format: date-time
-        state_version:
-          type: integer
-          minimum: 0
-        attempt_count:
-          type: integer
-          minimum: 0
-        retry_count:
-          type: integer
-          minimum: 0
-          description: 人工重试次数，不含 worker 自动重投
-        max_retries:
-          type: integer
-          minimum: 0
-        retryable:
-          type: boolean
-        latency_ms:
-          type: [integer, "null"]
-          minimum: 0
-        started_at:
-          type: [string, "null"]
-          format: date-time
-        finished_at:
-          type: [string, "null"]
-          format: date-time
-        review_status:
-          oneOf:
-            - $ref: "#/components/schemas/ResumeReviewStatus"
-            - type: "null"
-        review_revision:
-          type: [integer, "null"]
-          minimum: 0
-        target_job_id:
-          type: [string, "null"]
-        normalize_skills:
-          type: boolean
-        hallucination_guard:
-          type: boolean
-        auto_confirm_threshold:
-          type: number
-          minimum: 0
-          maximum: 1
-        trigger:
-          type: string
-          enum: [upload, retry, reparse]
-    ResumeProgressResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeRunState"
-    ResumeVersion:
-      type: object
-      required: [parse_run_id, run_no, parse_status, stage, progress, trigger, parent_parse_run_id, review_status, error_code, error_message, created_at, finished_at, current]
-      properties:
-        parse_run_id:
-          type: string
-        run_no:
-          type: integer
-          minimum: 1
-        parse_status:
-          $ref: "#/components/schemas/TaskStatus"
-        stage:
-          $ref: "#/components/schemas/ResumeParseStage"
-        progress:
-          type: number
-          minimum: 0
-          maximum: 1
-        trigger:
-          type: string
-          enum: [upload, retry, reparse]
-        parent_parse_run_id:
-          type: [string, "null"]
-        review_status:
-          oneOf:
-            - $ref: "#/components/schemas/ResumeReviewStatus"
-            - type: "null"
-        review_revision:
-          type: [integer, "null"]
-          minimum: 0
-        overall_confidence:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 1
-          description: 该运行未产出置信度时为 null，调用方不得以 0 代替
-        latency_ms:
-          type: [integer, "null"]
-          minimum: 0
-        error_code:
-          type: [string, "null"]
-        error_message:
-          type: [string, "null"]
-        created_at:
-          type: string
-          format: date-time
-        finished_at:
-          type: [string, "null"]
-          format: date-time
-        current:
-          type: boolean
-    ResumeVersionsData:
-      type: object
-      required: [items, total]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeVersion"
-        total:
-          type: integer
-          minimum: 0
-    ResumeVersionsResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeVersionsData"
-    ResumeReviewPatchRequest:
-      type: object
-      additionalProperties: false
-      required: [target_type, target_id, action]
-      properties:
-        target_type:
-          type: string
-          enum: [field, experience, education, project, skill]
-        target_id:
-          type: string
-          minLength: 1
-          maxLength: 200
-        action:
-          type: string
-          enum: [confirm, update, remove]
-        value:
-          type: [string, "null"]
-          maxLength: 1000
-        level:
-          type: [string, "null"]
-          maxLength: 30
-          description: 仅 target_type=skill 时有意义的熟练度文本
-        expected_revision:
-          type: [integer, "null"]
-          minimum: 0
-    ResumeReviewMutation:
-      type: object
-      required: [pending_count, review_revision, review_status, unreviewed_count]
-      properties:
-        pending_count:
-          type: integer
-          minimum: 0
-          description: 阻塞入库的待处理项（低置信 / 未归一技能）
-        review_revision:
-          type: integer
-          minimum: 0
-        review_status:
-          $ref: "#/components/schemas/ResumeReviewStatus"
-        unreviewed_count:
-          type: integer
-          minimum: 0
-          description: 尚未被人逐项确认的履历项数量；仅提示，不阻塞确认
-        resume_run_skill_id:
-          type: [string, "null"]
-          description: 仅新增技能时返回新建技能行 id
-    ResumeReviewMutationResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeReviewMutation"
-    ResumeConfirmResult:
-      type: object
-      required: [status, talent_id, parse_run_id, version, review_revision, confirmed_at]
-      properties:
-        status:
-          type: string
-          const: confirmed
-        talent_id:
-          type: string
-        parse_run_id:
-          type: string
-        version:
-          type: string
-        review_revision:
-          type: integer
-          minimum: 0
-        confirmed_at:
-          type: string
-          format: date-time
-    ResumeConfirmResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeConfirmResult"
-    ResumeWorkflowResult:
-      type: object
-      required: [resume_id, status]
-      properties:
-        resume_id:
-          type: string
-        status:
-          type: string
-        parse_run_id:
-          type: [string, "null"]
-        run_no:
-          type: [integer, "null"]
-          minimum: 1
-        talent_id:
-          type: [string, "null"]
-    ResumeWorkflowResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkflowResult"
-    ResumeWorkbenchTodayStats:
-      type: object
-      additionalProperties: false
-      required: [parsed_count, success_rate, avg_seconds, pending_review, snapshot_limit, snapshot_truncated]
-      properties:
-        parsed_count:
-          type: integer
-          minimum: 0
-          description: >-
-            今日创建的解析运行数。以运行为单位，同一份简历当天的
-            retry / reparse 各计一次
-        success_rate:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 1
-          description: 今日已完成运行中的成功占比；今日没有完成运行时为 null，调用方必须降级显示而不是补 0
-        avg_seconds:
-          type: [number, "null"]
-          minimum: 0
-          description: 今日成功运行的平均耗时秒数；没有可用耗时样本时为 null
-        pending_review:
-          type: integer
-          minimum: 0
-        snapshot_limit:
-          type: integer
-          minimum: 0
-          description: 今日解析运行最多扫描的条数
-        snapshot_truncated:
-          type: boolean
-          description: >-
-            当日运行数超过 snapshot_limit 时为 true。parsed_count / success_rate /
-            avg_seconds 只覆盖快照内的运行；pending_review 始终是全量精确计数
-    ResumeWorkbenchTodayStatsResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchTodayStats"
-    ResumeWorkbenchQueueError:
-      type: object
-      additionalProperties: false
-      required: [code, message, detail, retry_count, max_retries, retryable]
-      properties:
-        code:
-          type: string
-        message:
-          type: string
-        detail:
-          type: [string, "null"]
-        retry_count:
-          type: integer
-          minimum: 0
-        max_retries:
-          type: integer
-          minimum: 0
-        retryable:
-          type: boolean
-    ResumeWorkbenchQueueItem:
-      type: object
-      additionalProperties: false
-      required: [id, resume_id, parse_run_id, file_name, file_type, candidate_name, status, progress, stage, stage_label, queue_position, confidence, low_confidence_count, skill_count, submitted_at, talent_id, review_status, review_revision, error]
-      properties:
-        id:
-          type: string
-        resume_id:
-          type: string
-          description: 与 id 同值，保留两个键是为了兼容按 resume_id 取数的调用方
-        parse_run_id:
-          type: string
-        file_name:
-          type: string
-        file_type:
-          type: string
-          description: 源文件扩展名（小写、不含点）；文件没有扩展名时为空字符串
-        candidate_name:
-          type: [string, "null"]
-          description: 解析或校对得到的候选人姓名；未识别出姓名时为 null
-        status:
-          type: string
-          enum: [waiting, parsing, review, confirmed, failed]
-        progress:
-          type: number
-          minimum: 0
-          maximum: 1
-        stage:
-          $ref: "#/components/schemas/ResumeParseStage"
-        stage_label:
-          type: string
-        queue_position:
-          type: [integer, "null"]
-          minimum: 1
-          description: 仅排队中的运行有序号，其余状态为 null
-        confidence:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 1
-          description: 该运行未产出整体置信度时为 null，调用方不得以 0 代替
-        low_confidence_count:
-          type: [integer, "null"]
-          minimum: 0
-          description: 仅解析成功的运行统计待校对项，其余状态为 null
-        skill_count:
-          type: integer
-          minimum: 0
-          description: 未被移除的技能数
-        submitted_at:
-          type: string
-          format: date-time
-        talent_id:
-          type: [string, "null"]
-          description: 仅已确认入库的简历带人才 id
-        review_status:
-          oneOf:
-            - $ref: "#/components/schemas/ResumeReviewStatus"
-            - type: "null"
-        review_revision:
-          type: [integer, "null"]
-          minimum: 0
-        error:
-          oneOf:
-            - $ref: "#/components/schemas/ResumeWorkbenchQueueError"
-            - type: "null"
-          description: 仅 status=failed 时非空
-    ResumeWorkbenchQueueCounts:
-      type: object
-      additionalProperties: false
-      required: [all, parsing, review, confirmed, failed]
-      description: 关键词与状态过滤之前的全量分状态计数；parsing 合并 waiting 与 parsing
-      properties:
-        all:
-          type: integer
-          minimum: 0
-        parsing:
-          type: integer
-          minimum: 0
-        review:
-          type: integer
-          minimum: 0
-        confirmed:
-          type: integer
-          minimum: 0
-        failed:
-          type: integer
-          minimum: 0
-    ResumeWorkbenchQueuePage:
-      type: object
-      additionalProperties: false
-      required: [items, counts, page, page_size, total, has_next, snapshot_limit, snapshot_truncated]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchQueueItem"
-        counts:
-          $ref: "#/components/schemas/ResumeWorkbenchQueueCounts"
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
-          description: 过滤后的总条数
-        has_next:
-          type: boolean
-        snapshot_limit:
-          type: integer
-          minimum: 0
-          description: 本次查询最多扫描的解析运行条数
-        snapshot_truncated:
-          type: boolean
-          description: >-
-            活跃简历数超过 snapshot_limit 时为 true。为 true 时 counts 与 total
-            只覆盖快照内的记录，界面必须说明统计是局部的
-    ResumeWorkbenchQueueResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchQueuePage"
-    ResumeWorkbenchTalentSummary:
-      type: object
-      additionalProperties: false
-      required: [id, name, target_job, top_skills, skill_total, confidence, manual_confirmed, last_score, imported_at]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-          description: 候选人姓名；画像未给出姓名时退回源文件名（不含扩展名）
-        target_job:
-          type: [string, "null"]
-          description: 最近一次成功匹配的岗位名称（缺名称时退回岗位 id）；从未匹配过为 null
-        top_skills:
-          type: array
-          maxItems: 5
-          items:
-            type: string
-        skill_total:
-          type: integer
-          minimum: 0
-        confidence:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 1
-          description: 解析未产出整体置信度时为 null；界面必须降级显示，不得渲染 0%
-        manual_confirmed:
-          type: boolean
-          description: 是否由人工确认入库（非自动阈值确认）
-        last_score:
-          type: [integer, "null"]
-          minimum: 0
-          maximum: 100
-          description: 最近一次成功匹配的百分制总分；从未匹配过为 null，调用方必须显示占位而不是 0
-        imported_at:
-          type: string
-          format: date-time
-          description: 简历导入（上传）时间，不是解析运行时间
-    ResumeWorkbenchTalentPage:
-      type: object
-      additionalProperties: false
-      required:
-        - items
-        - page
-        - page_size
-        - total
-        - has_next
-        - snapshot_limit
-        - snapshot_truncated
-        - match_snapshot_limit
-        - match_snapshot_truncated
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchTalentSummary"
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
-          description: 过滤后的人才总数（限于快照范围内）
-        has_next:
-          type: boolean
-        snapshot_limit:
-          type: integer
-          minimum: 0
-          description: 已确认人才快照的最大扫描条数
-        snapshot_truncated:
-          type: boolean
-          description: 人才快照被上限截断时为 true，total 与分页只覆盖快照内的记录
-        match_snapshot_limit:
-          type: integer
-          minimum: 0
-          description: 补齐 last_score/target_job 时扫描的成功匹配记录上限
-        match_snapshot_truncated:
-          type: boolean
-          description: 成功匹配记录被上限截断时为 true，last_score 可能不是最新一次匹配
-    ResumeWorkbenchTalentListResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchTalentPage"
-    ResumeWorkbenchTalentSkill:
-      type: object
-      additionalProperties: false
-      required: [name, level, evidence_count, evidence_snippet, normalization_path]
-      properties:
-        name:
-          type: [string, "null"]
-        level:
-          type: integer
-          minimum: 1
-          maximum: 3
-          description: 由画像的等级文本归一到 1/2/3；无法识别的等级按 1 计
-        evidence_count:
-          type: integer
-          minimum: 0
-        evidence_snippet:
-          type: [string, "null"]
-          description: 无证据原文时为 null，界面必须留空而不是编造
-        normalization_path:
-          type: array
-          description: 该技能映射到的岗位技能 id 列表；未归一化时为空数组
-          items:
-            type: [string, "null"]
-    ResumeWorkbenchTalentSkillGroup:
-      type: object
-      additionalProperties: false
-      required: [label, skills]
-      properties:
-        label:
-          type: string
-          description: 技能分类名；画像未给分类时为“其他”
-        skills:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchTalentSkill"
-    ResumeWorkbenchTalentVersion:
-      type: object
-      additionalProperties: false
-      required: [version, date, confidence, current, parse_run_id, status]
-      properties:
-        version:
-          type: string
-          description: 形如 v1 的运行序号
-        date:
-          type: string
-          format: date-time
-        confidence:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 1
-          description: 该运行的整体置信度；运行未产出置信度时为 null，不得落成 0
-        current:
-          type: boolean
-        parse_run_id:
-          type: string
-        status:
-          $ref: "#/components/schemas/TaskStatus"
-    ResumeWorkbenchTalentHistoryReport:
-      type: object
-      additionalProperties: false
-      required: [report_id, job_name, score, date]
-      properties:
-        report_id:
-          type: string
-        job_name:
-          type: string
-          description: 匹配时记录的岗位名称；缺名称时退回岗位 id
-        score:
-          type: integer
-          minimum: 0
-          maximum: 100
-        date:
-          type: string
-          format: date-time
-    ResumeWorkbenchTalentLatestReport:
-      type: object
-      additionalProperties: false
-      required: [report_id, score, job_name, missing, improve, owned]
-      properties:
-        report_id:
-          type: string
-        score:
-          type: integer
-          minimum: 0
-          maximum: 100
-        job_name:
-          type: string
-        missing:
-          type: integer
-          minimum: 0
-        improve:
-          type: integer
-          minimum: 0
-          description: 匹配度低于 0.75 的已匹配技能数
-        owned:
-          type: integer
-          minimum: 0
-          description: 匹配度不低于 0.75 的已匹配技能数与优势技能数之和
-    ResumeWorkbenchTalentProfile:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - name
-        - status_label
-        - confidence
-        - manual_confirmed
-        - degree
-        - years_label
-        - work_experience_years
-        - city
-        - target_job
-        - skill_total
-        - skill_groups
-        - versions
-        - history_reports
-        - history_truncated
-        - history_limit
-        - latest_report
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        status_label:
-          type: string
-        confidence:
-          type: [number, "null"]
-          minimum: 0
-          maximum: 1
-          description: 解析未产出整体置信度时为 null；界面必须降级显示，不得渲染 0%
-        manual_confirmed:
-          type: boolean
-        degree:
-          type: [string, "null"]
-          description: 画像中的最高学历；无法从真实画像判定时为 null，不得推测
-        years_label:
-          type: string
-          description: 形如“3 年经验”的文案（数值按 :g 去尾零）；缺少画像时为“工作年限未知”
-        work_experience_years:
-          type: [number, "null"]
-          minimum: 0
-          description: years_label 的数值来源；缺少画像时为 null
-        city:
-          type: "null"
-          description: 后端当前不解析城市，恒为 null；界面必须降级显示而不是编造
-        target_job:
-          type: [string, "null"]
-          description: 最近一次成功匹配的岗位名称；从未匹配过为 null
-        skill_total:
-          type: integer
-          minimum: 0
-        skill_groups:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchTalentSkillGroup"
-        versions:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchTalentVersion"
-        history_reports:
-          type: array
-          description: 该人才的成功匹配报告，按创建时间倒序
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchTalentHistoryReport"
-        history_truncated:
-          type: boolean
-          description: 匹配历史是否因 history_limit 被截断；为 true 时列表并不完整
-        history_limit:
-          type: integer
-          minimum: 0
-          description: 匹配历史一次最多回传的条数，供界面在截断提示里说出真实数字
-        latest_report:
-          oneOf:
-            - $ref: "#/components/schemas/ResumeWorkbenchTalentLatestReport"
-            - type: "null"
-          description: 从未成功匹配过时为 null
-    ResumeWorkbenchTalentResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchTalentProfile"
-    ResumeWorkbenchJob:
-      type: object
-      additionalProperties: false
-      required: [id, name, graph_version, required_count, must_count, bonus_count, estimated_score]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        graph_version:
-          type: string
-          description: 形如 v3 的岗位版本号
-        required_count:
-          type: integer
-          minimum: 0
-          description: must_count 与 bonus_count 之和
-        must_count:
-          type: integer
-          minimum: 0
-        bonus_count:
-          type: integer
-          minimum: 0
-        estimated_score:
-          type: "null"
-          description: 后端不预估匹配分，恒为 null；界面不得据此编造分数
-    ResumeWorkbenchJobList:
-      type: object
-      additionalProperties: false
-      required: [items, page, page_size, total, has_next]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchJob"
-        page:
-          type: integer
-          minimum: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 100
-        total:
-          type: integer
-          minimum: 0
-          description: 当前筛选条件下的已发布岗位总数，不是本页条数
-        has_next:
-          type: boolean
-    ResumeWorkbenchJobListResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchJobList"
-    WorkbenchMatchRequest:
-      type: object
-      additionalProperties: false
-      required: [talent_id, job_id]
-      properties:
-        talent_id:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 已确认入库的人才 id（等于简历 id）
-        job_id:
-          type: string
-          minLength: 1
-          maxLength: 200
-    WorkbenchLearningPathRequest:
-      type: object
-      additionalProperties: false
-      required: [report_id]
-      properties:
-        report_id:
-          type: string
-          minLength: 1
-          maxLength: 200
-    ResumeWorkbenchMatchCreated:
-      type: object
-      additionalProperties: false
-      required: [report_id]
-      properties:
-        report_id:
-          type: string
-    ResumeWorkbenchMatchCreatedResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchMatchCreated"
-    ResumeWorkbenchReportDimension:
-      type: object
-      additionalProperties: false
-      required: [key, label, weight, score]
-      properties:
-        key:
-          type: string
-          enum: [required_skills, preferred_skills, project_experience, domain_experience]
-        label:
-          type: string
-        weight:
-          type: "null"
-          description: 后端不返回维度权重，恒为 null；界面不得自行假设权重
-        score:
-          type: integer
-          minimum: 0
-          maximum: 100
-    ResumeWorkbenchReportOwnedSkill:
-      type: object
-      additionalProperties: false
-      required: [skill, note]
-      properties:
-        skill:
-          type: string
-        note:
-          type: string
-    ResumeWorkbenchReportImproveSkill:
-      type: object
-      additionalProperties: false
-      required: [skill, required, note]
-      properties:
-        skill:
-          type: string
-        required:
-          type: [string, "null"]
-          enum: [must, bonus, null]
-          description: >-
-            取自岗位版本上该技能真实的 required/preferred 标注。匹配类型只说明
-            候选人技能怎么对上的，与岗位要不要无关，不能拿来推断必备要求；
-            历史匹配记录没有这个标注时为 null，界面按未知降级
-        note:
-          type: string
-    ResumeWorkbenchReportMissingSkill:
-      type: object
-      additionalProperties: false
-      required: [skill, required, note, jd_evidence_count]
-      properties:
-        skill:
-          type: string
-        required:
-          type: [string, "null"]
-          enum: [must, bonus, null]
-          description: 同 improve.required：取自岗位版本的真实标注，无依据时为 null
-        note:
-          type: string
-        jd_evidence_count:
-          type: [integer, "null"]
-          minimum: 1
-          description: 该要求在 JD 中的证据条数；报告未携带 JD 证据时为 null，界面必须隐藏证据入口而不是显示 0
-    ResumeWorkbenchReportGaps:
-      type: object
-      additionalProperties: false
-      required: [owned, improve, missing]
-      properties:
-        owned:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchReportOwnedSkill"
-        improve:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchReportImproveSkill"
-        missing:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchReportMissingSkill"
-    ResumeWorkbenchLearningStage:
-      type: object
-      additionalProperties: false
-      required: [label, title, content, resources, retest_from, retest_to]
-      properties:
-        label:
-          type: string
-          description: 形如“阶段一 · 基础夯实”
-        title:
-          type: string
-        content:
-          type: string
-        resources:
-          type: string
-          description: 以“ · ”拼接的资源清单；没有资源时为空字符串
-        retest_from:
-          type: "null"
-          description: 后端暂不产出复测区间，恒为 null
-        retest_to:
-          type: "null"
-          description: 后端暂不产出复测区间，恒为 null
-    ResumeWorkbenchReportPath:
-      type: object
-      additionalProperties: false
-      required: [strategy, stages]
-      properties:
-        strategy:
-          type: string
-        stages:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchLearningStage"
-    ResumeWorkbenchMatchReport:
-      type: object
-      additionalProperties: false
-      required: [id, talent_id, talent_name, job_id, job_name, graph_version, created_at, total_score, verdict, dims, gaps, path]
-      properties:
-        id:
-          type: string
-        talent_id:
-          type: string
-          description: 报告未关联简历时为空字符串
-        talent_name:
-          type: string
-          description: 无法取到真实姓名时为“候选人”
-        job_id:
-          type: string
-        job_name:
-          type: string
-        graph_version:
-          type: [string, "null"]
-          description: 岗位版本号；岗位已不在目录中时为 null，界面按未知降级
-        created_at:
-          type: string
-          format: date-time
-        total_score:
-          type: integer
-          minimum: 0
-          maximum: 100
-        verdict:
-          type: string
-        dims:
-          type: array
-          description: 四个固定维度，缺分维度按 0 返回
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchReportDimension"
-        gaps:
-          $ref: "#/components/schemas/ResumeWorkbenchReportGaps"
-        path:
-          oneOf:
-            - $ref: "#/components/schemas/ResumeWorkbenchReportPath"
-            - type: "null"
-          description: 尚未生成学习路径时为 null
-    ResumeWorkbenchMatchReportResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchMatchReport"
-    ResumeWorkbenchLearningPath:
-      type: object
-      additionalProperties: false
-      required: [learning_path_id, strategy, stages]
-      properties:
-        learning_path_id:
-          type: string
-        strategy:
-          type: string
-        stages:
-          type: array
-          items:
-            $ref: "#/components/schemas/ResumeWorkbenchLearningStage"
-    ResumeWorkbenchLearningPathResponse:
-      allOf:
-        - $ref: "#/components/schemas/ApiSuccess"
-        - type: object
-          properties:
-            data:
-              $ref: "#/components/schemas/ResumeWorkbenchLearningPath"

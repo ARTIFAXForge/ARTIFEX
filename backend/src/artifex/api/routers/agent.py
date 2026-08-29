@@ -25,6 +25,8 @@ from artifex.agent.control import (
     AgentRunIdempotencyConflictError,
     AgentRunNotFoundError,
     AgentRunsUnavailableError,
+    AgentRuntimeReadiness,
+    AgentSessionCursorError,
     AgentSessionNotFoundError,
     CreateAgentRunCommand,
     CreateAgentSessionCommand,
@@ -62,14 +64,22 @@ from artifex.api.schemas.agent import (
     AgentRolloutStateData,
     AgentRolloutStateResponse,
     AgentResyncRequiredFrame,
+    AgentRunArtifactData,
+    AgentRunArtifactListData,
+    AgentRunArtifactListResponse,
     AgentRunControlRequest,
     AgentRunData,
     AgentRunEventData,
     AgentRunEventPageData,
     AgentRunEventPageResponse,
     AgentRunResponse,
+    AgentRuntimeReadinessData,
+    AgentRuntimeReadinessResponse,
     AgentSessionData,
+    AgentSessionPageData,
+    AgentSessionPageResponse,
     AgentSessionResponse,
+    AgentSessionSummaryData,
     AgentWorkspaceEventData,
     AgentWorkspaceEventPageData,
     AgentWorkspaceEventPageResponse,
@@ -156,6 +166,57 @@ async def create_agent_session(
         )
     )
     data = AgentSessionData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/sessions",
+    operation_id="listAgentSessions",
+    summary="按更新时间倒序分页本人 Agent 会话",
+    description=(
+        "仅返回当前登录主体在本 Workspace 创建的会话，用于任务轨道的历史恢复。"
+        "每条会话附带 Run 计数与最新一条 Run 的摘要，避免客户端为画一行而逐个"
+        "拉取 Run。cursor 是不透明键集游标，只能原样回传。该接口不用于周期轮询，"
+        "实时状态仍由 Workspace 事件流下发。"
+    ),
+    response_model=AgentSessionPageResponse,
+    responses=validation_error_response,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def list_agent_sessions(
+    request: Request,
+    service: FromDishka[RunControlService],
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
+    limit: int = Query(default=30, ge=1, le=100),
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.list_sessions(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            cursor=cursor,
+            limit=limit,
+        )
+    except AgentSessionCursorError:
+        return _error(
+            status.HTTP_400_BAD_REQUEST,
+            "AGENT_SESSION_CURSOR_INVALID",
+            "Agent 会话游标不合法，请从第一页重新开始",
+        )
+
+    data = AgentSessionPageData(
+        items=[
+            AgentSessionSummaryData.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        next_cursor=result.next_cursor,
+        has_more=result.has_more,
+    )
     return api_success(data.model_dump(mode="json"))
 
 
@@ -475,6 +536,36 @@ async def get_agent_observation_summary(
 
 
 @router.get(
+    "/operations/readiness",
+    operation_id="getAgentRuntimeReadiness",
+    summary="查询 Agent 运行时是否接受新的 Run",
+    description=(
+        "返回本进程运行时生命周期持有的就绪证明：worker、Postgres Checkpointer "
+        "与 Run 租约三项活体探测是否都已通过。worker 中途退出会把 accepts_runs "
+        "翻回 false，工作台据此禁用指令输入区并说明缺哪一项，而不是等用户提交后"
+        "才返回 503。就绪位只由运行时置位，配置项与请求数据不作为就绪证据。"
+    ),
+    response_model=AgentRuntimeReadinessResponse,
+    responses=validation_error_response,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_runtime_readiness(
+    request: Request,
+    readiness: FromDishka[AgentRuntimeReadiness],
+) -> Any:
+    _request_identity(request)
+    data = AgentRuntimeReadinessData(
+        accepts_runs=readiness.accepts_runs,
+        missing_components=list(readiness.missing_components),
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
     "/operations/rollout",
     operation_id="getAgentRolloutState",
     summary="查询当前 Workspace 的 Agent 放量状态",
@@ -654,6 +745,56 @@ async def submit_agent_run_message(
             "Agent 当前暂停接收输入回答",
         )
     return _run_response(result)
+
+
+@router.get(
+    "/runs/{run_id}/artifacts",
+    operation_id="listAgentRunArtifacts",
+    summary="查询本人 Agent Run 已产出的工件引用",
+    description=(
+        "事件流的 summary 会剥离实体标识，因此本接口从已审批 Tool 的持久化"
+        "Receipt 投影出可打开的工件引用（岗位图谱、匹配报告、新兴岗位分析等），"
+        "供工件面板换绑。仅投影经评审登记的 Tool 与白名单字段，不下发原始 Tool "
+        "输出。只读 Run 没有 Receipt，返回空列表。"
+    ),
+    response_model=AgentRunArtifactListResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: not_found_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def list_agent_run_artifacts(
+    run_id: str,
+    request: Request,
+    service: FromDishka[AgentActionService],
+    limit: int = Query(default=50, ge=1, le=200),
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        artifacts = await service.list_run_artifacts(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            run_id=run_id,
+            limit=limit,
+        )
+    except AgentRunNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND, "AGENT_RUN_NOT_FOUND", "Agent Run 不存在"
+        )
+
+    data = AgentRunArtifactListData(
+        items=[
+            AgentRunArtifactData.model_validate(artifact, from_attributes=True)
+            for artifact in artifacts
+        ]
+    )
+    return api_success(data.model_dump(mode="json"))
 
 
 @router.get(

@@ -16,6 +16,7 @@ import type {
   DashboardGraphData,
   DashboardQualitySummaryData,
   DashboardRoleGrowthData,
+  DashboardRoleGrowthItem,
 } from './types.ts'
 
 vi.mock('./api.ts', () => ({
@@ -315,6 +316,34 @@ function unavailableEvaluationFixture(): DashboardEvaluationSummaryData {
   }
 }
 
+/**
+ * 键名以后端 `DashboardRoleGrowthItem` 为准。这个工厂存在的意义就是：任何人再想
+ * 按猜测的键名（role_key / name / share_delta / source_count / significant）写
+ * 断言，都会先在这里被类型系统拦住。
+ */
+function growthItem(
+  overrides: Partial<DashboardRoleGrowthItem> = {},
+): DashboardRoleGrowthItem {
+  return {
+    job_id: 'job_1',
+    job_name: '大模型应用工程师',
+    field: 'artificial_intelligence',
+    level: 'senior',
+    baseline_count: 0,
+    current_count: 12,
+    baseline_share: 0,
+    current_share: 0.0231,
+    delta_pp: 0.0231,
+    growth_rate: null,
+    trend: 'new',
+    change_p_value: 0.0123,
+    change_significant: true,
+    support_source_count: 3,
+    support_company_count: 5,
+    ...overrides,
+  }
+}
+
 function growthFixture(
   overrides: Partial<DashboardRoleGrowthData> = {},
 ): DashboardRoleGrowthData {
@@ -498,52 +527,115 @@ describe('清洗与交叉验证面板', () => {
   })
 })
 
-describe('岗位增长面板', () => {
-  test('growth_rate 为 null 且 trend 为 new 时显示「新出现」', async () => {
+describe('三行口径摘要', () => {
+  /*
+   * 概览只保留每种口径的一行摘要。明细分别在岗位动态页与采集运行状况页。
+   * 这些用例证明摘要用的是服务端全量汇总，而不是拿分页结果反推。
+   */
+  test('市场行用服务端全量汇总，只取一行排行', async () => {
     mocked.getDashboardRoleGrowth.mockResolvedValue(
       growthFixture({
-        current_total: 12,
-        total: 1,
+        baseline_total: 400,
+        current_total: 520,
+        total: 137,
         items: [
-          {
-            role_key: 'role_1',
-            name: '大模型应用工程师',
-            field: 'artificial_intelligence',
-            field_name: '人工智能',
-            level: 'senior',
-            trend: 'new',
-            current_count: 12,
-            baseline_count: 0,
-            share_delta: 0.0231,
-            growth_rate: null,
-            source_count: 3,
-            company_count: 5,
-            significant: true,
-          },
+          growthItem({
+            job_id: 'job_top',
+            job_name: '推荐算法工程师',
+            delta_pp: 0.0173,
+            trend: 'growing',
+          }),
         ],
       }),
     )
 
     renderPage()
 
-    const panel = await screen.findByRole('region', { name: '岗位增长排行' })
-    await waitFor(() => {
-      expect(within(panel).getAllByText('新出现')).toHaveLength(2)
-    })
-    expect(within(panel).getByText('12 / 0')).toBeInTheDocument()
-    expect(within(panel).getByText('+2.31 pp')).toBeInTheDocument()
-    expect(within(panel).getByText('3 / 5')).toBeInTheDocument()
-    expect(within(panel).getByText('显著')).toBeInTheDocument()
-    expect(within(panel).queryByText(/Infinity|∞/)).toBeNull()
+    const row = await screen.findByRole('region', { name: '市场口径摘要' })
+    // total 是服务端算完全量后给的，不是 items.length
+    expect(await within(row).findByText('137 个')).toBeInTheDocument()
+    expect(within(row).getByText('520')).toBeInTheDocument()
+    expect(
+      within(row).getByText('推荐算法工程师 +1.73 pp'),
+    ).toBeInTheDocument()
+    expect(mocked.getDashboardRoleGrowth).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, pageSize: 1 }),
+    )
   })
 
-  test('没有可比较数据时显示简洁空状态', async () => {
+  test('没有可比较数据时不编造榜首', async () => {
     renderPage()
 
-    const panel = await screen.findByRole('region', { name: '岗位增长排行' })
+    const row = await screen.findByRole('region', { name: '市场口径摘要' })
     expect(
-      await within(panel).findByText('该时间范围内暂无可比较的岗位变化。'),
+      await within(row).findByText('窗口内没有可比较的变化'),
     ).toBeInTheDocument()
+  })
+
+  test('运维行给出运行次数、成功率与积压，并标明积压是快照', async () => {
+    renderPage()
+
+    const row = await screen.findByRole('region', { name: '运维口径摘要' })
+    expect(await within(row).findByText('29 次')).toBeInTheDocument()
+    expect(within(row).getByText('89.7%（26 / 29）')).toBeInTheDocument()
+    expect(within(row).getByText('13,327 条')).toBeInTheDocument()
+    expect(within(row).getByText(/截至当前/)).toBeInTheDocument()
+  })
+
+  test('质量行不把内容质量评分说成解析准确率', async () => {
+    renderPage()
+
+    const row = await screen.findByRole('region', { name: '质量口径摘要' })
+    expect(
+      await within(row).findByText('内容质量评分，不是解析准确率'),
+    ).toBeInTheDocument()
+  })
+
+  test('三行各自写出自己回答的问题，防止横向比较', async () => {
+    renderPage()
+
+    expect(
+      await screen.findByText('外部招聘市场在发生什么'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('我们的采集管线自己好不好')).toBeInTheDocument()
+    expect(screen.getByText('我们产出的数据可不可信')).toBeInTheDocument()
+  })
+
+  test('入口把当前时间窗带到各自的专页', async () => {
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
+    renderPage({ onNavigate })
+
+    await user.click(screen.getByRole('button', { name: '90 天' }))
+
+    await user.click(
+      await screen.findByRole('button', { name: /查看岗位动态/ }),
+    )
+    expect(onNavigate).toHaveBeenCalledWith({
+      section: 'job-dynamics',
+      dynamicsWindowDays: 90,
+    })
+
+    await user.click(
+      screen.getByRole('button', { name: /查看采集运行状况/ }),
+    )
+    expect(onNavigate).toHaveBeenCalledWith({
+      section: 'discovery-records',
+      discoveryWindowDays: 90,
+    })
+  })
+
+  test('明细区块已经全部搬离概览', async () => {
+    renderPage()
+
+    await screen.findByRole('region', { name: '市场口径摘要' })
+    expect(screen.queryByText('按日发现条目')).toBeNull()
+    expect(screen.queryByText('按日数据表')).toBeNull()
+    expect(screen.queryByRole('region', { name: '岗位增长排行' })).toBeNull()
+    expect(
+      screen.queryByRole('region', { name: '采集动态与去重漏斗' }),
+    ).toBeNull()
+    expect(screen.queryByRole('region', { name: '采集与去重漏斗' })).toBeNull()
   })
 })
 
@@ -627,11 +719,9 @@ describe('面板隔离', () => {
     expect(within(evaluationPanel).queryByRole('alert')).toBeNull()
 
     // 其余面板不受影响。
-    const dynamicsPanel = screen.getByRole('region', {
-      name: '采集动态与去重漏斗',
-    })
+    const opsRow = screen.getByRole('region', { name: '运维口径摘要' })
     expect(
-      await within(dynamicsPanel).findAllByText(/89\.7%/),
+      await within(opsRow).findAllByText(/89\.7%/),
     ).not.toHaveLength(0)
     expect(
       await screen.findByRole('region', { name: '岗位—领域—技能图谱' }),
@@ -693,6 +783,71 @@ describe('面板隔离', () => {
     expect(mocked.getDashboardGraph.mock.calls.length).toBe(
       graphCallsBeforeRetry,
     )
+  })
+})
+
+describe('口径披露', () => {
+  test('每块面板都标出自己的接口来源', async () => {
+    renderPage()
+
+    const marketRow = await screen.findByRole('region', {
+      name: '市场口径摘要',
+    })
+    expect(
+      within(marketRow).getByText('GET /dashboard/role-growth'),
+    ).toBeInTheDocument()
+
+    const attentionPanel = screen.getByRole('region', { name: '待关注事项' })
+    expect(
+      within(attentionPanel).getByText(
+        'GET /dashboard/attention-items（min_severity=minor）',
+      ),
+    ).toBeInTheDocument()
+
+    const evaluationPanel = screen.getByRole('region', { name: '三类真实评测' })
+    expect(
+      within(evaluationPanel).getByText('GET /dashboard/evaluation-summary'),
+    ).toBeInTheDocument()
+  })
+
+  test('时间窗只声称作用于三个受影响的面板', async () => {
+    renderPage()
+
+    expect(
+      await screen.findByText(/仅作用于采集动态、岗位增长与清洗验证/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/不受时间窗限制/)).toBeInTheDocument()
+  })
+
+  test('分桶时区从服务端 scope 读回来，不是前端常量', async () => {
+    mocked.getDashboardDynamics.mockResolvedValue({
+      ...dynamicsFixture(),
+      scope: { ...dynamicsFixture().scope, timezone: 'UTC' },
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('分桶时区 UTC（服务端）')).toBeInTheDocument()
+  })
+
+  test('按领域筛选后提示待关注事项只剩三类', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const panel = await screen.findByRole('region', { name: '待关注事项' })
+    expect(within(panel).queryByText(/已按岗位维度筛选/)).toBeNull()
+
+    await user.selectOptions(
+      screen.getByLabelText('领域'),
+      'artificial_intelligence',
+    )
+
+    await waitFor(() => {
+      expect(within(panel).getByText(/已按岗位维度筛选/)).toBeInTheDocument()
+    })
+    expect(
+      within(panel).getByText(/只统计抽取失败、质量评估与质量问题三类/),
+    ).toBeInTheDocument()
   })
 })
 
@@ -800,121 +955,6 @@ describe('筛选与刷新', () => {
     ).toBe(7 * 24 * 60 * 60 * 1000)
     // 图谱不吃时间窗，不应该被时间切换连带重取。
     expect(mocked.getDashboardGraph).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('采集漏斗与堆叠条', () => {
-  async function dynamicsPanel() {
-    return screen.findByRole('region', { name: '采集动态与去重漏斗' })
-  }
-
-  test('漏斗每级的转化率按各自的上一级计算', async () => {
-    renderPage()
-    const panel = await dynamicsPanel()
-
-    // 已知 / 新候选相对「发现条目」1,104。
-    expect(await within(panel).findByText('1,104')).toBeInTheDocument()
-    expect(within(panel).getByText('412')).toBeInTheDocument()
-    expect(within(panel).getByText('占发现条目 37.3%')).toBeInTheDocument()
-    expect(within(panel).getByText('占发现条目 62.7%')).toBeInTheDocument()
-    // 新建岗位相对「新候选」692，而不是相对发现条目。
-    expect(within(panel).getByText('占新候选 12.4%')).toBeInTheDocument()
-    expect(within(panel).getByText('占发现条目 3.4%')).toBeInTheDocument()
-  })
-
-  test('没有抓到条目时漏斗显示空状态而不是一排 0%', async () => {
-    const empty = dynamicsFixture()
-    empty.runs = {
-      ...empty.runs,
-      total: 0,
-      by_status: {},
-      pages_fetched: 0,
-      items_discovered: 0,
-      known_items: 0,
-      new_candidates: 0,
-      new_jobs_created: 0,
-      failed_items: 0,
-      success_rate: { value: null, numerator: 0, denominator: 0 },
-    }
-    mocked.getDashboardDynamics.mockResolvedValue(empty)
-
-    renderPage()
-    const panel = await dynamicsPanel()
-
-    expect(
-      await within(panel).findByText('该窗口内没有抓取到任何条目。'),
-    ).toBeInTheDocument()
-    expect(within(panel).getByText('该窗口内没有采集运行。')).toBeInTheDocument()
-    expect(within(panel).queryByText(/占发现条目/)).toBeNull()
-    expect(
-      within(panel).getByText('窗口内没有采集运行'),
-    ).toBeInTheDocument()
-  })
-
-  test('堆叠条图例写出真实计数与占比，不只靠颜色', async () => {
-    renderPage()
-    const panel = await dynamicsPanel()
-
-    // 运行状态：26 成功 / 3 失败。
-    const runStatus = await within(panel).findByRole('region', {
-      name: '采集运行状态',
-    })
-    expect(within(runStatus).getByText('成功')).toBeInTheDocument()
-    expect(within(runStatus).getByText('26')).toBeInTheDocument()
-    expect(within(runStatus).getByText('89.7%')).toBeInTheDocument()
-    expect(within(runStatus).getByText('失败')).toBeInTheDocument()
-    expect(within(runStatus).getByText('10.3%')).toBeInTheDocument()
-    // 计数为 0 的状态不占图例。
-    expect(within(runStatus).queryByText('已取消')).toBeNull()
-
-    // 候选去向：ingested 86 / pending_review 324，共 410。
-    const pipeline = within(panel).getByRole('region', {
-      name: '首次发现记录的去向',
-    })
-    expect(within(pipeline).getByText('已入库')).toBeInTheDocument()
-    expect(within(pipeline).getByText('21.0%')).toBeInTheDocument()
-    expect(within(pipeline).getByText('待审核')).toBeInTheDocument()
-    expect(within(pipeline).getByText('79.0%')).toBeInTheDocument()
-  })
-
-  test('数据源覆盖按登记总数拆段并夹掉负值', async () => {
-    const drifted = dynamicsFixture()
-    // 口径漂移：就绪数大于已启用数，不能画出负宽度的分段。
-    drifted.source_snapshot = {
-      ...drifted.source_snapshot,
-      registered_count: 9,
-      crawl_enabled_count: 8,
-      collection_ready_count: 12,
-    }
-    mocked.getDashboardDynamics.mockResolvedValue(drifted)
-
-    renderPage()
-    const panel = await dynamicsPanel()
-
-    expect(await within(panel).findByText('可采集')).toBeInTheDocument()
-    // 8 - 12 与 9 - 8 分别夹到 0 和 1，只剩「可采集」与「未启用爬取」两段。
-    expect(within(panel).queryByText('已启用未就绪')).toBeNull()
-    expect(within(panel).getByText('未启用爬取')).toBeInTheDocument()
-  })
-
-  test('未走完的时间桶在按日图里单独标注', async () => {
-    renderPage()
-    const panel = await dynamicsPanel()
-    const trend = await within(panel).findByRole('region', {
-      name: '按日发现条目',
-    })
-
-    expect(within(trend).getByText('未走完的时间桶')).toBeInTheDocument()
-    expect(within(trend).getByText('首次发现')).toBeInTheDocument()
-    expect(within(trend).getByText('已知去重')).toBeInTheDocument()
-    // 新建岗位与发现条目差一个数量级，必须写明是独立刻度。
-    expect(within(trend).getByText(/独立刻度/)).toBeInTheDocument()
-    // 末桶 complete:false，画成描边柱；只有走完的桶才画实心分段。
-    expect(
-      trend.querySelectorAll('.insight-board__bar-incomplete'),
-    ).toHaveLength(1)
-    expect(trend.querySelectorAll('.insight-board__bar-first')).toHaveLength(1)
-    expect(trend.querySelectorAll('.insight-board__bar-known')).toHaveLength(1)
   })
 })
 

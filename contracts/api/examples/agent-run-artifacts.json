@@ -1,0 +1,56 @@
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "artifact_kind": "job_graph",
+        "artifact_id": "job_001",
+        "invocation_id": "aginv_0001",
+        "action_id": "agact_0001",
+        "tool_name": "graphs.generate_job",
+        "tool_version": "1",
+        "attributes": {
+          "job_version_id": "jobver_001",
+          "status": "queued"
+        },
+        "links": [
+          { "relation": "job", "target_id": "job_001" },
+          { "relation": "job_version", "target_id": "jobver_001" }
+        ],
+        "produced_at": "2026-08-13T08:04:12Z"
+      },
+      {
+        "artifact_kind": "match_report",
+        "artifact_id": "match_001",
+        "invocation_id": "aginv_0002",
+        "action_id": "agact_0002",
+        "tool_name": "matching.create_match",
+        "tool_version": "1",
+        "attributes": {
+          "algorithm_version": "match-v3",
+          "overall_score": 0.76,
+          "match_level": "good",
+          "dimension_scores": {
+            "skill": 0.82,
+            "experience": 0.71,
+            "education": 0.9
+          },
+          "matched_skill_count": 14,
+          "missing_skill_count": 3,
+          "advantage_skill_count": 2
+        },
+        "links": [
+          { "relation": "job", "target_id": "job_001" },
+          { "relation": "job_version", "target_id": "jobver_001" },
+          { "relation": "resume", "target_id": "resume_001" }
+        ],
+        "produced_at": "2026-08-13T08:06:38Z"
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_agent_run_artifacts_001",
+    "timestamp": "2026-08-13T08:06:40Z"
+  }
+}

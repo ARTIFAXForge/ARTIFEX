@@ -1,0 +1,1783 @@
+/*
+ * Agent 工作台 —— 岗位能力大脑
+ *
+ * 布局、尺寸与信息层级来自 design_handoff_agent_window/README.md 第六节；
+ * 颜色则改用项目全局令牌（styles/tokens.css），因此整页跟随明暗主题切换，
+ * 与其余工作台界面保持一致。设计稿是纯暗色稿，其灰阶在暗色主题下由中性
+ * 色阶 --n-* 复现；亮色主题下同一层级关系自动反转。
+ *
+ * 设计稿的三条约束仍然成立：不引入彩色语义（新增/修改/删除、通过/失败一律
+ * 靠符号、亮度与边框虚实区分）；全局只有一种实心按钮（--btn-primary-*，
+ * 暗色下正是设计稿的 #E8E8E6 / #1F1F1F）；动效只有状态点呼吸与进度条过渡。
+ *
+ * 字体沿用 --artifex-font-sans / --artifex-font-mono，不再外链 Google Fonts，
+ * 这样离线可用，也和其他页面同源。
+ */
+
+.agent-workbench {
+  /* 面 —— 由浅入深：页面 < 侧栏 < 卡面 */
+  --aw-bg-canvas: var(--n-50);
+  --aw-bg-window: var(--n-25);
+  --aw-bg-rail: var(--n-50);
+  --aw-bg-panel: var(--n-0);
+  --aw-bg-input: var(--n-0);
+  --aw-bg-card: var(--n-0);
+  --aw-bg-card-alt: var(--n-50);
+  --aw-bg-skeleton: var(--n-100);
+  --aw-bg-chip: var(--n-50);
+  --aw-bg-raised: var(--n-50);
+  --aw-bg-button: var(--n-0);
+  --aw-bg-chip-alt: var(--n-50);
+  --aw-bg-selected: var(--selected-face);
+  --aw-bg-skill: var(--n-50);
+  --aw-bg-pill: var(--n-100);
+  --aw-bg-toggle: var(--selected-face);
+  --aw-bg-pill-active: var(--selected-face);
+
+  /* 描边 —— 发丝线 < 常规边框 < 焦点边框 */
+  --aw-line-faint: var(--n-200);
+  --aw-line-soft: var(--n-200);
+  --aw-line: var(--n-200);
+  --aw-line-card: var(--n-200);
+  --aw-line-card-strong: var(--n-200);
+  --aw-line-card-alt: var(--n-200);
+  --aw-border: var(--n-300);
+  --aw-border-strong: var(--n-300);
+  --aw-border-selected: var(--selected-line);
+  --aw-border-accent: var(--n-300);
+  --aw-border-accent-strong: var(--n-400);
+  --aw-border-focus: var(--n-400);
+
+  /* 文字 —— 标题 > 正文 > 次级 > 三级 > 弱 */
+  --aw-text-title: var(--n-900);
+  --aw-text: var(--n-800);
+  --aw-text-2: var(--n-700);
+  --aw-text-2b: var(--n-700);
+  --aw-text-2c: var(--n-700);
+  --aw-text-2d: var(--n-700);
+  --aw-text-3: var(--n-700);
+  --aw-text-3b: var(--n-600);
+  --aw-text-3c: var(--n-600);
+  --aw-text-4: var(--n-600);
+  --aw-text-4b: var(--n-600);
+  --aw-text-4c: var(--n-600);
+  --aw-text-5: var(--n-500);
+  --aw-text-5b: var(--n-500);
+  --aw-text-5c: var(--n-500);
+  --aw-text-6: var(--n-500);
+  --aw-text-6b: var(--n-500);
+  --aw-text-6c: var(--n-500);
+  --aw-text-6d: var(--n-500);
+  --aw-text-6e: var(--n-400);
+  --aw-text-6f: var(--n-400);
+
+  /* 图形灰阶 —— 进度条、柱状、节点、迷你趋势条 */
+  --aw-g1: var(--n-150);
+  --aw-g2: var(--n-200);
+  --aw-g3: var(--n-300);
+  --aw-g4: var(--n-300);
+  --aw-g5: var(--n-400);
+  --aw-g6: var(--n-500);
+  --aw-g7: var(--n-500);
+  --aw-g8: var(--n-600);
+  --aw-g9: var(--n-600);
+  --aw-g10: var(--n-700);
+  --aw-g11: var(--n-900);
+
+  --aw-mono: var(--artifex-font-mono);
+  --aw-sans: var(--artifex-font-sans);
+
+  position: absolute;
+  inset: 0;
+  /* 断点按容器自身宽度求值，见文件末尾的 @container 规则。 */
+  container: aw-workbench / inline-size;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--aw-bg-window);
+  color: var(--aw-text);
+  font-family: var(--aw-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.agent-workbench *,
+.agent-workbench *::before,
+.agent-workbench *::after {
+  box-sizing: border-box;
+}
+
+/*
+ * The workbench fills the shell's content column. The column is already
+ * `position: relative` with a resolved min-height, so `inset: 0` gives the
+ * three columns a definite height to scroll inside.
+ */
+.app-shell--workbench .workspace-content--agent > .agent-workbench {
+  min-height: calc(100dvh - 52px);
+}
+
+.agent-workbench button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.agent-workbench button:disabled {
+  cursor: not-allowed;
+}
+
+.agent-workbench :focus-visible {
+  outline: 1px solid var(--aw-border-focus);
+  outline-offset: 1px;
+}
+
+/*
+ * 文本控件本身就装在一个有边框的容器里（指令输入框、追问表单字段）。再给它
+ * 画一圈焦点轮廓就会在框内套出第二个矩形——用户点进输入框时看到的正是这个。
+ * 这些控件改由所在容器的边框表示焦点，见下方 :focus-within / :focus 规则。
+ */
+.agent-workbench .aw-composer__input:focus-visible,
+.agent-workbench .aw-field textarea:focus-visible,
+.agent-workbench .aw-field select:focus-visible {
+  outline: none;
+}
+
+/* 设计稿只允许两处动效：状态点呼吸 + 进度条宽度过渡。 */
+@keyframes aw-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-workbench *,
+  .agent-workbench *::before,
+  .agent-workbench *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.agent-workbench__skip {
+  position: absolute;
+  left: -9999px;
+}
+
+.agent-workbench__skip:focus {
+  left: 8px;
+  top: 8px;
+  z-index: 20;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: var(--aw-text);
+  color: var(--aw-bg-window);
+}
+
+/* ── 顶栏 46px ──────────────────────────────────────────────── */
+
+.aw-topbar {
+  flex: none;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--aw-line);
+  background: var(--aw-bg-panel);
+}
+
+.aw-topbar__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.aw-topbar__mark {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border: 1.5px solid var(--aw-text);
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aw-topbar__mark::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  background: var(--aw-text);
+}
+
+.aw-topbar__brand-name {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.aw-topbar__divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  background: var(--aw-border);
+}
+
+.aw-topbar__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--aw-text-4c);
+}
+
+.aw-topbar__crumb-sep {
+  color: var(--aw-text-6f);
+  flex: none;
+}
+
+.aw-topbar__crumb-current {
+  color: var(--aw-text-2b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-runpill {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--aw-border);
+  border-radius: 4px;
+  background: var(--aw-bg-chip);
+  font-family: var(--aw-mono);
+  font-size: 10.5px;
+  color: var(--aw-text-4);
+  white-space: nowrap;
+}
+
+.aw-runpill--waiting {
+  border-color: var(--aw-border-accent-strong);
+  background: var(--aw-bg-pill);
+}
+
+.aw-topbar__spacer {
+  flex: 1;
+}
+
+.aw-topbar__meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--aw-border);
+  border-radius: 5px;
+  font-family: var(--aw-mono);
+  font-size: 11px;
+  color: var(--aw-text-4);
+  white-space: nowrap;
+}
+
+.aw-topbar__icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 5px;
+  border: 1px solid var(--aw-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aw-text-4c);
+}
+
+.aw-topbar__icon:hover:not(:disabled) {
+  color: var(--aw-text);
+  border-color: var(--aw-border-accent);
+}
+
+/* ── 主体三栏 ──────────────────────────────────────────────── */
+
+.aw-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+/* ── L1 任务轨道 250px ─────────────────────────────────────── */
+
+.aw-track {
+  width: 250px;
+  flex: none;
+  border-right: 1px solid var(--aw-line);
+  background: var(--aw-bg-rail);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.aw-track__head {
+  flex: none;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--aw-line-faint);
+}
+
+.aw-track__new {
+  height: 31px;
+  border: 1px solid var(--aw-border-strong);
+  background: var(--aw-bg-button);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--btn-ink);
+}
+
+.aw-track__new:hover:not(:disabled) {
+  border-color: var(--aw-border-accent);
+  color: var(--aw-text);
+}
+
+.aw-track__new:disabled {
+  color: var(--aw-text-6d);
+  border-color: var(--aw-line-card);
+}
+
+.aw-track__new-plus {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.aw-track__search {
+  height: 29px;
+  border: 1px solid var(--aw-line-card);
+  background: var(--aw-bg-input);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  gap: 7px;
+}
+
+.aw-track__search-ring {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 1.2px solid var(--aw-text-6e);
+  border-radius: 50%;
+}
+
+.aw-track__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--aw-text-2);
+  font-family: var(--aw-sans);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.aw-track__search input::placeholder {
+  color: var(--aw-text-6d);
+}
+
+.aw-track__search-key {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-6f);
+  flex: none;
+}
+
+.aw-track__list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.aw-track__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aw-track__group-title {
+  font-family: var(--aw-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  color: var(--aw-text-6d);
+  padding: 0 6px 4px;
+}
+
+.aw-task {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  display: flex;
+  gap: 8px;
+  text-align: left;
+}
+
+.aw-task:hover {
+  background: var(--aw-bg-card);
+}
+
+.aw-task.is-selected {
+  background: var(--aw-bg-selected);
+  border-color: var(--aw-border-selected);
+}
+
+.aw-task__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  margin-top: 5px;
+}
+
+.aw-task__dot--running {
+  background: var(--aw-text);
+  animation: aw-pulse-dot 1.6s ease-in-out infinite;
+}
+
+.aw-task__dot--waiting {
+  border: 1px dashed var(--aw-g5);
+}
+
+.aw-task__dot--done {
+  border: 1px solid var(--aw-g5);
+}
+
+.aw-task__dot--failed {
+  border: 1px solid var(--aw-g5);
+  background: var(--aw-g5);
+}
+
+.aw-task__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.aw-task__title {
+  font-size: 12.5px;
+  color: var(--aw-text-4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-task.is-selected .aw-task__title,
+.aw-task.is-active .aw-task__title {
+  color: var(--aw-text);
+}
+
+.aw-task__meta {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-task.is-active .aw-task__meta {
+  color: var(--aw-text-4);
+}
+
+.aw-track__foot {
+  flex: none;
+  border-top: 1px solid var(--aw-line-faint);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aw-track__foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.aw-track__foot-label {
+  letter-spacing: 0.1em;
+  color: var(--aw-text-5c);
+}
+
+.aw-track__foot-time {
+  color: var(--aw-text-6e);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-track__bars {
+  display: flex;
+  gap: 3px;
+  height: 14px;
+  align-items: flex-end;
+}
+
+/*
+ * 设计稿画满 10 根柱。真实样本不足 10 个时不拉伸补满——否则 1 个数据源会被
+ * 渲染成一条横贯整行的实心块，读起来像一条进度条而不是采集量。
+ */
+.aw-track__bar {
+  flex: 1 1 0;
+  max-width: 20px;
+  background: var(--aw-g1);
+}
+
+/* ── L2 执行流 560px ───────────────────────────────────────── */
+
+.aw-stream {
+  width: 560px;
+  flex: none;
+  border-right: 1px solid var(--aw-line);
+  background: var(--aw-bg-window);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.aw-stream__head {
+  flex: none;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--aw-line-faint);
+}
+
+.aw-stream__head-label {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--aw-text-6b);
+}
+
+.aw-modeswitch {
+  display: flex;
+  border: 1px solid var(--aw-border);
+  border-radius: 5px;
+  overflow: hidden;
+  font-size: 11px;
+}
+
+.aw-modeswitch__option {
+  padding: 3px 9px;
+  color: var(--aw-text-5b);
+  white-space: nowrap;
+}
+
+.aw-modeswitch__option.is-selected {
+  background: var(--aw-bg-toggle);
+  color: var(--aw-text);
+}
+
+.aw-modeswitch__option:disabled {
+  color: var(--aw-text-6e);
+}
+
+.aw-stream__scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.aw-stream__block {
+  flex: none;
+}
+
+/* 用户指令卡 */
+.aw-usercard {
+  border: 1px solid var(--aw-line-card);
+  background: var(--aw-bg-card);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.aw-label-mono {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--aw-text-6b);
+}
+
+.aw-usercard__text {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--aw-text-2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.aw-chiprow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.aw-chip {
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--aw-border);
+  border-radius: 4px;
+  background: var(--aw-bg-chip-alt);
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-4c);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* 执行阶段 */
+.aw-phases {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.aw-sectionhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aw-sectionhead__rule {
+  flex: 1;
+  height: 1px;
+  background: var(--aw-line-soft);
+}
+
+.aw-sectionhead__count {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-6b);
+  white-space: nowrap;
+}
+
+.aw-phases__list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-left: 2px;
+}
+
+.aw-phase {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.aw-phase__marker {
+  width: 13px;
+  flex: none;
+  text-align: center;
+  font-size: 11px;
+  color: var(--aw-text-4c);
+  display: flex;
+  justify-content: center;
+}
+
+.aw-phase__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.aw-phase__dot--current {
+  background: var(--aw-text);
+  animation: aw-pulse-dot 1.6s ease-in-out infinite;
+}
+
+.aw-phase__dot--pending {
+  border: 1px dashed var(--aw-border-accent-strong);
+}
+
+.aw-phase__dot--failed {
+  border: 1px solid var(--aw-border-focus);
+}
+
+.aw-phase__text {
+  font-size: 12.5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-phase--done .aw-phase__text {
+  color: var(--aw-text-5);
+}
+
+.aw-phase--current .aw-phase__text {
+  color: var(--aw-text);
+}
+
+.aw-phase--pending .aw-phase__text {
+  color: var(--aw-text-6c);
+}
+
+.aw-phase--failed .aw-phase__text {
+  color: var(--aw-text-3b);
+}
+
+/* 工具调用卡 */
+.aw-toolcard {
+  border: 1px solid var(--aw-line-card);
+  border-radius: 8px;
+  background: var(--aw-bg-panel);
+  overflow: hidden;
+}
+
+.aw-toolcard--error {
+  border-color: var(--aw-border-focus);
+}
+
+.aw-toolcard__head {
+  width: 100%;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.aw-toolcard.is-open .aw-toolcard__head {
+  border-bottom: 1px solid var(--aw-line-soft);
+}
+
+.aw-toolcard__diamond {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  background: var(--aw-text-5c);
+  transform: rotate(45deg);
+}
+
+.aw-toolcard__diamond--running {
+  background: var(--aw-text);
+  animation: aw-pulse-dot 1.6s ease-in-out infinite;
+}
+
+.aw-toolcard__name {
+  font-family: var(--aw-mono);
+  font-size: 11px;
+  color: var(--aw-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-toolcard__spacer {
+  flex: 1;
+  min-width: 8px;
+}
+
+.aw-toolcard__summary {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-6d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.aw-toolcard__toggle {
+  font-size: 10px;
+  color: var(--aw-text-6d);
+  flex: none;
+}
+
+.aw-toolcard__body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--aw-mono);
+  font-size: 11px;
+}
+
+.aw-toolcard__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--aw-text-4c);
+}
+
+.aw-toolcard__row span:last-child {
+  color: var(--aw-text-2d);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.aw-toolcard__rule {
+  height: 1px;
+  background: var(--aw-line-soft);
+  margin: 3px 0;
+}
+
+.aw-toolcard__note {
+  font-family: var(--aw-sans);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--aw-text-6c);
+  text-wrap: pretty;
+}
+
+/* Agent 结论 */
+.aw-conclusion {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.aw-conclusion__text {
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: var(--aw-text-2c);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.aw-evidence-chip {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--aw-border);
+  border-radius: 4px;
+  background: var(--aw-bg-chip);
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-4);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.aw-evidence-chip:hover {
+  border-color: var(--aw-border-accent-strong);
+  color: var(--aw-text);
+}
+
+.aw-evidence-chip__dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  background: var(--aw-text-5c);
+  border-radius: 50%;
+}
+
+/* 进度行 */
+.aw-progressrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.aw-progressrow__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--aw-text);
+  animation: aw-pulse-dot 1.6s ease-in-out infinite;
+}
+
+.aw-progressrow__track {
+  flex: 1;
+  height: 2px;
+  background: var(--aw-line-card-alt);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.aw-progressrow__fill {
+  height: 100%;
+  background: var(--aw-g10);
+  transition: width 240ms ease;
+}
+
+.aw-progressrow__label {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-4c);
+  white-space: nowrap;
+}
+
+/* 等待输入 / 审批 */
+.aw-prompt {
+  border: 1px solid var(--aw-border-accent-strong);
+  background: var(--aw-bg-raised);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aw-prompt__title {
+  font-size: 13px;
+  color: var(--aw-text-title);
+}
+
+.aw-prompt__hint {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--aw-text-5c);
+  text-wrap: pretty;
+}
+
+.aw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aw-field__label {
+  font-size: 12.5px;
+  color: var(--aw-text-3);
+  text-wrap: pretty;
+}
+
+.aw-field textarea,
+.aw-field select {
+  border: 1px solid var(--aw-border);
+  background: var(--aw-bg-input);
+  border-radius: 6px;
+  color: var(--aw-text-2);
+  font-family: var(--aw-sans);
+  font-size: 12.5px;
+  padding: 7px 9px;
+  outline: none;
+  resize: vertical;
+}
+
+.aw-field textarea:focus,
+.aw-field select:focus {
+  border-color: var(--n-600);
+}
+
+.aw-field__error {
+  font-size: 11px;
+  color: var(--aw-text-3b);
+}
+
+.aw-actionrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 按钮：全局唯一实心按钮 + 描边按钮 */
+.aw-btn {
+  height: 27px;
+  padding: 0 12px;
+  border: 1px solid var(--aw-border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--aw-text-4);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.aw-btn:hover:not(:disabled) {
+  border-color: var(--aw-border-accent-strong);
+  color: var(--aw-text-2b);
+}
+
+.aw-btn:disabled {
+  color: var(--aw-text-6e);
+  border-color: var(--aw-line-card);
+}
+
+.aw-btn--strong {
+  color: var(--aw-text-2b);
+}
+
+.aw-btn--primary {
+  padding: 0 14px;
+  border-color: var(--aw-text);
+  background: var(--aw-text);
+  color: var(--aw-bg-window);
+}
+
+.aw-btn--primary:hover:not(:disabled) {
+  background: var(--btn-primary-face-hover);
+  border-color: var(--btn-primary-face-hover);
+  color: var(--aw-bg-window);
+}
+
+.aw-btn--primary:disabled {
+  background: var(--aw-g5);
+  border-color: var(--aw-g5);
+  color: var(--n-0);
+}
+
+.aw-btn--small {
+  height: 23px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+/* 提示条 */
+.aw-notice {
+  border: 1px solid var(--aw-line-card);
+  border-radius: 8px;
+  background: var(--aw-bg-card-alt);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--aw-text-4b);
+  text-wrap: pretty;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 错误态：边框换 --aw-border-focus，标题前加 !，不使用红色。 */
+.aw-notice--error {
+  border-color: var(--aw-border-focus);
+  color: var(--aw-text-3);
+}
+
+.aw-notice--error .aw-notice__title::before {
+  content: '! ';
+  font-family: var(--aw-mono);
+}
+
+.aw-notice__title {
+  font-size: 12.5px;
+  color: var(--aw-text-2b);
+}
+
+.aw-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 0;
+}
+
+.aw-empty__text {
+  font-size: 12px;
+  color: var(--aw-text-5c);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+/* 骨架：实块，不做闪烁扫光。 */
+.aw-skeleton {
+  background: var(--aw-bg-skeleton);
+  border-radius: 4px;
+}
+
+.aw-skeleton--line {
+  height: 12px;
+}
+
+.aw-skeleton--card {
+  height: 64px;
+  border-radius: 8px;
+}
+
+.aw-skeleton__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 指令输入 */
+/*
+ * 输入区与执行流同底：设计稿里两者都是深色、色差看不出来，但在浅色主题下
+ * 一层浅灰条套一个白色输入框会读成「框套框」。这里只保留分隔线，让输入框
+ * 成为这一区域里唯一的矩形。
+ */
+.aw-composer {
+  flex: none;
+  border-top: 1px solid var(--aw-line-faint);
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background: transparent;
+}
+
+.aw-intents {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.aw-intent {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid var(--aw-border);
+  font-size: 11.5px;
+  color: var(--aw-text-5b);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.aw-intent:hover:not(:disabled) {
+  color: var(--aw-text-2b);
+  border-color: var(--aw-border);
+}
+
+.aw-intent.is-selected {
+  background: var(--aw-bg-pill-active);
+  border-color: var(--aw-border-accent-strong);
+  color: var(--aw-text);
+}
+
+.aw-intent:disabled {
+  color: var(--aw-text-6e);
+}
+
+.aw-composer__box {
+  border: 1px solid var(--aw-border);
+  background: var(--aw-bg-input);
+  border-radius: 8px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 唯一的焦点提示：外框由发丝线加深到中性 600，不额外套环。 */
+.aw-composer__box:focus-within {
+  border-color: var(--n-600);
+}
+
+.aw-composer__input {
+  border: none;
+  background: none;
+  outline: none;
+  resize: none;
+  color: var(--aw-text-2);
+  font-family: var(--aw-sans);
+  font-size: 13px;
+  line-height: 1.6;
+  min-height: 38px;
+  max-height: 160px;
+}
+
+.aw-composer__input::placeholder {
+  color: var(--aw-text-6e);
+}
+
+.aw-composer__foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.aw-composer__hint {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-6f);
+  white-space: nowrap;
+}
+
+/* ── L2 工件面板 ───────────────────────────────────────────── */
+
+.aw-artifact {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--aw-bg-panel);
+}
+
+.aw-artifact__tabs {
+  flex: none;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--aw-line);
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.aw-artifact__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.aw-tab {
+  height: 38px;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--aw-text-5b);
+  white-space: nowrap;
+  flex: none;
+}
+
+.aw-tab:hover:not(:disabled) {
+  color: var(--aw-text-2b);
+}
+
+.aw-tab.is-selected {
+  color: var(--aw-text);
+  box-shadow: inset 0 -1.5px 0 var(--aw-text);
+}
+
+.aw-tab:disabled {
+  color: var(--aw-text-6e);
+}
+
+.aw-artifact__scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.aw-artifact__title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.aw-artifact__title {
+  font-size: 21px;
+  font-weight: 500;
+  color: var(--aw-text-title);
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+.aw-statuschip {
+  height: 21px;
+  padding: 0 8px;
+  border: 1px dashed var(--aw-g4);
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: var(--aw-text-4);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.aw-statuschip--solid {
+  border-style: solid;
+  border-color: var(--aw-border-accent);
+}
+
+.aw-metarow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-family: var(--aw-mono);
+  font-size: 10.5px;
+  color: var(--aw-text-5c);
+}
+
+.aw-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aw-section__label {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--aw-text-6d);
+}
+
+.aw-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aw-bullet {
+  display: flex;
+  gap: 9px;
+}
+
+.aw-bullet::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  flex: none;
+  background: var(--aw-text-6c);
+  border-radius: 50%;
+  margin-top: 8px;
+}
+
+.aw-bullet span {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--aw-text-2);
+  text-wrap: pretty;
+}
+
+.aw-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.aw-skill {
+  height: 27px;
+  padding: 0 10px;
+  border: 1px solid var(--aw-border-accent);
+  background: var(--aw-bg-skill);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--aw-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.aw-skill__count {
+  font-family: var(--aw-mono);
+  font-size: 10px;
+  color: var(--aw-text-5);
+}
+
+.aw-skill--bonus {
+  height: 26px;
+  border-color: var(--aw-line-card-alt);
+  background: none;
+  color: var(--aw-text-4);
+}
+
+.aw-skill--bonus .aw-skill__count {
+  color: var(--aw-text-6b);
+}
+
+.aw-skill--tentative {
+  border-style: dashed;
+  border-color: var(--aw-border);
+  color: var(--aw-text-6);
+}
+
+.aw-skill--tentative .aw-skill__count {
+  color: var(--aw-text-6e);
+}
+
+.aw-cardgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* 1c 全景图谱：给复用的 GraphCanvas 一个有界高度，否则力导向布局没有可用尺寸。 */
+.aw-graphframe {
+  display: flex;
+  min-inline-size: 0;
+  block-size: clamp(360px, 52vh, 620px);
+}
+
+.aw-graphframe > .graph-canvas {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+/* 运行产出卡片：无实体链接的工件只有服务端白名单属性，单列铺满更易读。 */
+.aw-cardgrid--wide {
+  grid-template-columns: 1fr;
+}
+
+.aw-outputcard {
+  border: 1px solid var(--aw-line-card);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aw-minicard {
+  border: 1px solid var(--aw-line-card);
+  border-radius: 6px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.aw-minicard__title {
+  font-size: 12.5px;
+  color: var(--aw-text-2c);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-minicard__note {
+  font-size: 11px;
+  color: var(--aw-text-5c);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 变更行（1b） */
+.aw-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.aw-change {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px 9px 9px;
+  border-radius: 6px;
+  border-left: 2px solid var(--aw-g3);
+  background: var(--aw-bg-card-alt);
+  min-width: 0;
+}
+
+.aw-change--add {
+  border-left-color: var(--aw-text);
+  background: var(--selected-face);
+}
+
+.aw-change--remove {
+  border-left-style: dashed;
+  border-left-color: var(--aw-g3);
+  background: none;
+}
+
+.aw-change__op {
+  font-family: var(--aw-mono);
+  font-size: 12px;
+  width: 12px;
+  flex: none;
+  color: var(--aw-text-4c);
+  text-align: center;
+}
+
+.aw-change__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aw-change__name {
+  font-size: 12.5px;
+  color: var(--aw-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-change--remove .aw-change__name {
+  color: var(--aw-text-5b);
+  text-decoration: line-through;
+}
+
+.aw-change__note {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--aw-text-5c);
+  text-wrap: pretty;
+}
+
+.aw-change__stat {
+  font-family: var(--aw-mono);
+  font-size: 11px;
+  color: var(--aw-text-4);
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 匹配报告（1d） */
+.aw-score {
+  display: flex;
+  align-items: flex-end;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.aw-score__value {
+  font-family: var(--aw-mono);
+  font-size: 52px;
+  line-height: 1;
+  color: var(--aw-text-title);
+}
+
+.aw-score__unit {
+  font-family: var(--aw-mono);
+  font-size: 18px;
+  color: var(--aw-text-5c);
+}
+
+.aw-score__bar {
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aw-meter {
+  height: 6px;
+  background: var(--aw-line-card);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.aw-meter__fill {
+  height: 100%;
+  background: var(--aw-text);
+  transition: width 240ms ease;
+}
+
+.aw-dims {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 24px;
+}
+
+.aw-dim {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.aw-dim__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--aw-text-3);
+}
+
+.aw-dim__value {
+  font-family: var(--aw-mono);
+  color: var(--aw-text);
+}
+
+.aw-dim__track {
+  height: 4px;
+  background: var(--aw-line-card);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.aw-dim__fill {
+  height: 100%;
+  transition: width 240ms ease;
+}
+
+/* 裁决条 46–49px */
+.aw-decisionbar {
+  flex: none;
+  border-top: 1px solid var(--aw-line);
+  padding: 11px 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--aw-bg-rail);
+}
+
+.aw-decisionbar__note {
+  font-size: 11.5px;
+  color: var(--aw-text-5c);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-decisionbar__spacer {
+  flex: 1;
+}
+
+/* ── 收起态 54px ───────────────────────────────────────────── */
+
+.aw-stream--collapsed {
+  width: 54px;
+  padding: 10px 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.aw-collapsed__toggle {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--aw-border);
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aw-text-4c);
+  flex: none;
+}
+
+.aw-collapsed__label {
+  writing-mode: vertical-rl;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  color: var(--aw-text-5b);
+  white-space: nowrap;
+}
+
+/* ── 窄屏 ──────────────────────────────────────────────────── */
+
+.agent-workbench__scrim {
+  display: none;
+}
+
+@container aw-workbench (max-width: 1279px) {
+  .aw-stream {
+    width: 460px;
+  }
+}
+
+@container aw-workbench (max-width: 1023px) {
+  .aw-track {
+    position: absolute;
+    z-index: 12;
+    top: 46px;
+    bottom: 0;
+    left: 0;
+    transform: translateX(-100%);
+    transition: transform 160ms ease;
+    box-shadow: var(--elevation-float);
+  }
+
+  .agent-workbench.is-track-open .aw-track {
+    transform: translateX(0);
+  }
+
+  .agent-workbench.is-track-open .agent-workbench__scrim {
+    display: block;
+    position: absolute;
+    z-index: 11;
+    inset: 46px 0 0 0;
+    background: rgb(var(--ink-rgb) / 0.45);
+  }
+
+  .aw-stream {
+    width: 100%;
+    flex: 1;
+    border-right: none;
+  }
+
+  .aw-artifact {
+    display: none;
+  }
+
+  .agent-workbench.is-artifact-open .aw-stream {
+    display: none;
+  }
+
+  .agent-workbench.is-artifact-open .aw-artifact {
+    display: flex;
+  }
+}
+
+@container aw-workbench (max-width: 719px) {
+  .aw-topbar {
+    gap: 10px;
+    padding: 0 10px;
+  }
+
+  .aw-topbar__crumbs,
+  .aw-topbar__meta {
+    display: none;
+  }
+
+  .aw-stream__scroll,
+  .aw-artifact__scroll {
+    padding: 14px;
+  }
+
+  .aw-decisionbar {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+  }
+
+  .aw-decisionbar__note {
+    white-space: normal;
+    flex-basis: 100%;
+  }
+
+  .aw-cardgrid,
+  .aw-dims {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 滚动条 */
+.agent-workbench ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.agent-workbench ::-webkit-scrollbar-thumb {
+  background: var(--aw-g1);
+  border-radius: 4px;
+}
+
+.agent-workbench ::-webkit-scrollbar-track {
+  background: transparent;
+}

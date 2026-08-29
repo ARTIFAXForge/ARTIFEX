@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  buildAgentActionDecisionPath,
+  buildAgentActionPath,
   buildRunControlPath,
   buildRunEventsPath,
   buildSessionMessagesPath,
@@ -12,9 +14,13 @@ import {
   canPauseAgentRun,
   canResumeAgentRun,
   createIdempotencyKey,
+  derivePendingActionRef,
   derivePendingInput,
   formatBudgetUsage,
   getAgentAnswers,
+  getAgentActionStatusLabel,
+  getAgentActionSummaryRows,
+  getAgentActionToolLabel,
   getAgentEventLabel,
   getAgentEventReason,
   getAgentInputQuestions,
@@ -30,6 +36,7 @@ import {
   mergeAgentMessages,
   mergeAgentTimelineEvents,
   mergeStreamRun,
+  mergeWorkspaceEventRun,
   selectRunMessages,
   toTimelineEvent,
   toTimelineEventFromWorkspace,
@@ -37,6 +44,7 @@ import {
   validateAgentSubmission,
 } from './agentLogic.ts'
 import type {
+  AgentAction,
   AgentMessage,
   AgentRun,
   AgentRunEvent,
@@ -57,12 +65,16 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     purpose: '梳理岗位要求',
     requested_mode: 'ask_me',
     effective_mode: 'ask_me',
+    requested_reasoning_effort: null,
+    effective_reasoning_effort: null,
     status: 'running',
     revision: 1,
     command_sequence: 0,
     last_event_sequence: 1,
     pending_input_id: null,
     pending_input_version: null,
+    pending_action_id: null,
+    pending_action_version: null,
     checkpoint_version: null,
     budget_limits: {
       max_turns: 8,
@@ -81,6 +93,28 @@ function makeRun(overrides: Partial<AgentRun> = {}): AgentRun {
     error_code: null,
     created_at: '2026-08-14T00:00:00Z',
     updated_at: '2026-08-14T00:01:00Z',
+    ...overrides,
+  }
+}
+
+function makeAction(overrides: Partial<AgentAction> = {}): AgentAction {
+  return {
+    action_id: 'action_1',
+    run_id: 'run_1',
+    invocation_id: 'inv_1',
+    tool_name: 'matching.create_match',
+    tool_version: '1',
+    action_version: 2,
+    action_digest: 'a'.repeat(64),
+    input_digest: 'b'.repeat(64),
+    risk_level: 2,
+    status: 'waiting_decision',
+    summary: { resume_id: 'resume_1', enabled: true },
+    current_decision_id: null,
+    current_decision_source: null,
+    current_decision_outcome: null,
+    created_at: '2026-08-14T00:00:00Z',
+    updated_at: '2026-08-14T00:00:00Z',
     ...overrides,
   }
 }
@@ -613,10 +647,11 @@ describe('idempotency keys', () => {
     assert.equal(keys.size, 20)
   })
 
-  it('separates the run, answer and control scopes', () => {
+  it('separates the run, answer, control and decision scopes', () => {
     assert.ok(createIdempotencyKey('run').startsWith('artifex-run-'))
     assert.ok(createIdempotencyKey('answer').startsWith('artifex-answer-'))
     assert.ok(createIdempotencyKey('control').startsWith('artifex-control-'))
+    assert.ok(createIdempotencyKey('decision').startsWith('artifex-decision-'))
   })
 
   it('stays inside the server length limit', () => {
@@ -631,5 +666,78 @@ describe('budget presentation', () => {
       formatBudgetUsage(makeRun()),
       '轮次 2/8 · 模型调用 3/12 · 工具调用 1/16',
     )
+  })
+})
+
+describe('Agent Action contracts', () => {
+  it('builds encoded Action read and decision paths', () => {
+    assert.equal(buildAgentActionPath('act/中文'), '/agent/actions/act%2F%E4%B8%AD%E6%96%87')
+    assert.equal(
+      buildAgentActionDecisionPath('action_1'),
+      '/agent/actions/action_1/decision',
+    )
+  })
+
+  it('derives the pending Action from the Run snapshot', () => {
+    assert.deepEqual(
+      derivePendingActionRef(makeRun({
+        status: 'waiting_decision',
+        pending_action_id: 'action_1',
+        pending_action_version: 2,
+      }), []),
+      { action_id: 'action_1', action_version: 2 },
+    )
+  })
+
+  it('bridges the pending Action from a live event until the snapshot catches up', () => {
+    assert.deepEqual(
+      derivePendingActionRef(
+        makeRun({ status: 'waiting_decision' }),
+        [makeTimelineEvent(3, {
+          event_type: 'run.action_requested',
+          payload: { action_id: 'action_3', action_version: 4 },
+        })],
+      ),
+      { action_id: 'action_3', action_version: 4 },
+    )
+  })
+
+  it('applies Action suspension fields from a Workspace event and clears them on decision', () => {
+    const waiting = mergeWorkspaceEventRun(makeRun(), makeWorkspaceEvent({
+      event_type: 'run.action_requested',
+      run: {
+        run_id: 'run_1',
+        session_id: 'sess_1',
+        status: 'waiting_decision',
+        revision: 2,
+        last_event_sequence: 13,
+      },
+      payload: { action_id: 'action_1', action_version: 2 },
+    }))
+    assert.equal(waiting?.pending_action_id, 'action_1')
+    assert.equal(waiting?.pending_action_version, 2)
+
+    const decided = mergeWorkspaceEventRun(waiting, makeWorkspaceEvent({
+      event_type: 'run.action_decided',
+      run: {
+        run_id: 'run_1',
+        session_id: 'sess_1',
+        status: 'queued',
+        revision: 3,
+        last_event_sequence: 14,
+      },
+    }))
+    assert.equal(decided?.pending_action_id, null)
+    assert.equal(decided?.pending_action_version, null)
+  })
+
+  it('presents the server-safe summary without exposing raw arguments', () => {
+    const action = makeAction()
+    assert.equal(getAgentActionToolLabel(action.tool_name), '创建人岗匹配分析')
+    assert.equal(getAgentActionStatusLabel(action.status), '待审批')
+    assert.deepEqual(getAgentActionSummaryRows(action), [
+      { key: 'resume_id', label: '简历 ID', value: 'resume_1' },
+      { key: 'enabled', label: 'enabled', value: '是' },
+    ])
   })
 })

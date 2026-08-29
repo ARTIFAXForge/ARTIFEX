@@ -15,14 +15,17 @@ const workspaceSections = new Set<WorkspaceSection>([
   'agent',
   'data-sources',
   'imports',
+  'parse',
   'resumes',
   'matching',
+  'talent',
   'jobs',
   'fields',
   'skills',
   'extraction-runs',
   'discovery-records',
   'graphs',
+  'job-dynamics',
   'audit',
   'workspace-admin',
 ])
@@ -34,7 +37,11 @@ function isWorkspaceSection(value: unknown): value is WorkspaceSection {
   )
 }
 
-function isRecentNavigationEntry(
+/**
+ * 导出仅为可测：新增一个 WorkspaceSection 时如果忘了同步上面那个 Set，
+ * 表现是「最近访问记录里那一条被静默丢掉」，没有任何报错。
+ */
+export function isRecentNavigationEntry(
   value: unknown,
 ): value is RecentNavigationEntry {
   if (!value || typeof value !== 'object') {

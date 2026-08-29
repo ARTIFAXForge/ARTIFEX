@@ -1,0 +1,65 @@
+# 图谱视图性能预算
+
+图谱视图的开销随节点数**超线性**增长：力导向是每帧 O(n log n)、命中检测和标签排版是每帧
+O(n)，而 Canvas 的绘制调用数直接跟着边数走。所以不存在一套适用于所有规模的渲染策略，
+只有分档降级。下面这张表是**契约**，不是建议：渲染层按 `nodeCount` 选档，bench 脚本按
+同一张表判定回归。
+
+新增或改动图谱渲染路径时，先看这里；改预算值要连同 bench 基线一起改，不能单方面放宽。
+
+## 一、规模分档
+
+| 档位 | 节点数 | 力导向 | 标签 | 边 | 交互帧率（pan/zoom p95） |
+| --- | --- | --- | --- | --- | --- |
+| S | < 300 | 常驻运行 | 全部显示 | 全部显示 | ≥ 55 fps |
+| M | 300 – 1500 | 预热后冻结 | 仅 top-degree 48 个 | 按权重 LOD 裁剪 | ≥ 55 fps |
+| L | 1500 – 5000 | 预热后冻结 | 仅 top-degree 48 个 | 按权重 LOD 裁剪 | ≥ 30 fps |
+| XL | > 5000 | 不启动 | —— | —— | —— |
+
+分档边界取闭合区间的下界：`300` 属于 M，`1500` 属于 L，`5000` 属于 L，`5001` 属于 XL。
+
+### 各档的额外行为要求
+
+- **S**：无降级，所见即全量。
+- **M**：力导向预热到收敛即冻结，之后 pan/zoom 不再重算布局。
+- **L**：默认进入渐进披露（progressive disclosure），顶部常驻提示条说明当前是降级视图，
+  并给出切换到表格视图的入口。
+- **XL**：默认 `view=table`。要看图形视图必须由用户显式确认，确认前给出耗时预警。
+  不允许因为任何自动跳转、深链或刷新把用户直接扔进 XL 规模的图形视图。
+
+## 二、硬性预算
+
+| 指标 | 预算 | 备注 |
+| --- | --- | --- |
+| graphs 路由 chunk 体积 | ≤ 120 KB（gzip） | 单路由懒加载后的产物 |
+| 首帧渲染（2k 节点 / 6k 边） | ≤ 400 ms | 从数据就绪到首帧上屏 |
+| 命中检测（单次 hit-test） | ≤ 2 ms | 决定 hover/点击是否跟手 |
+| 单个主线程任务 | ≤ 50 ms | 超过即为 long task，阻塞输入响应 |
+| 堆内存（5k 节点） | ≤ 250 MB | 稳定态，非峰值 |
+| 单帧 `getComputedStyle` 调用数 | **0** | 令牌必须在帧外解析并缓存 |
+
+最后一条是零容忍：`getComputedStyle` 会强制样式重算，放在绘制循环里能把 60 fps 打到个位数。
+主题令牌只在挂载时和主题切换时读一次，缓存成数值供每帧使用。
+
+## 三、机器可读副本
+
+bench 脚本读这一段，勿与上文表格脱节；改动时两处同步。
+
+```json
+{
+  "tiers": [
+    { "id": "S",  "maxNodes": 299,   "simulation": "always-on", "labels": "all",        "edges": "all",       "minFpsP95": 55 },
+    { "id": "M",  "maxNodes": 1499,  "simulation": "freeze",    "labels": "top-degree", "edges": "weight-lod", "minFpsP95": 55, "labelBudget": 48 },
+    { "id": "L",  "maxNodes": 5000,  "simulation": "freeze",    "labels": "top-degree", "edges": "weight-lod", "minFpsP95": 30, "labelBudget": 48, "progressiveDisclosure": true, "requiresBanner": true, "requiresTableEntry": true },
+    { "id": "XL", "maxNodes": null,  "simulation": "off",       "defaultView": "table", "requiresExplicitOptIn": true, "requiresSlowWarning": true }
+  ],
+  "budgets": {
+    "routeChunkGzipBytes": 122880,
+    "firstFrameMs": { "value": 400, "at": { "nodes": 2000, "edges": 6000 } },
+    "hitTestMs": 2,
+    "longestMainThreadTaskMs": 50,
+    "heapBytes": { "value": 262144000, "at": { "nodes": 5000 } },
+    "getComputedStyleCallsPerFrame": 0
+  }
+}
+```

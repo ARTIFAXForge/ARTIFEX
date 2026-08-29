@@ -1,9 +1,61 @@
 import type { WorkspaceSection } from './navigationConfig'
+import {
+  parseGraphViewQuery,
+  serializeGraphViewQuery,
+  type GraphViewQuery,
+} from './graphRouteQuery.ts'
+
+export type { GraphViewQuery } from './graphRouteQuery.ts'
 
 export type DevelopmentPlanView = 'recommendations'
 
+export type ResumeParseView = 'import' | 'queue' | 'review' | 'mobile'
+
+/**
+ * 岗位动态页的时间窗档位。同时是解析时的白名单：地址栏里出现别的值不是「就近
+ * 取整」，而是一个我们没生成过的链接，按 notFound 处理。
+ */
+export const jobDynamicsWindowChoices = [7, 30, 90] as const
+
+export type JobDynamicsWindowDays = (typeof jobDynamicsWindowChoices)[number]
+
+function parseJobDynamicsWindow(
+  raw: string | null,
+): JobDynamicsWindowDays | undefined {
+  if (raw === null) return undefined
+  const parsed = Number(raw)
+  return (jobDynamicsWindowChoices as readonly number[]).includes(parsed)
+    ? (parsed as JobDynamicsWindowDays)
+    : undefined
+}
+
+/**
+ * 采集运行状态的白名单。必须与 `features/discovery-records/api.ts` 的
+ * `DiscoveryRunStatus` 一致；那一侧有一行编译期断言盯着这件事。
+ */
+export const discoveryRunStatusChoices = [
+  'pending',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const
+
+export type DiscoveryRunStatusFilter =
+  (typeof discoveryRunStatusChoices)[number]
+
+function parseDiscoveryRunStatus(
+  raw: string | null,
+): DiscoveryRunStatusFilter | undefined {
+  if (raw === null) return undefined
+  return (discoveryRunStatusChoices as readonly string[]).includes(raw)
+    ? (raw as DiscoveryRunStatusFilter)
+    : undefined
+}
+
 export type WorkspaceRoute = {
   section: WorkspaceSection
+  agentRunId?: string
   sourceId?: string
   jobId?: string
   jobEvidenceQuality?: boolean
@@ -20,7 +72,38 @@ export type WorkspaceRoute = {
   matchReportId?: string
   graphField?: string
   graphJobId?: string
+  /** 技能透镜。快照层级下是 `/s/:id/skills/:skillId`，实时层级下是 `/live/skills/:id`。 */
+  graphSkillId?: string
   snapshotId?: string
+  /**
+   * 实时切片：读的是当前业务图谱而不是某个快照。界面必须显式标注「实时数据，
+   * 非快照」，否则同一个画布在两种数据源之间来回切换却长得一模一样。
+   */
+  graphLive?: boolean
+  /**
+   * 旧形状 `/app/graphs/fields/:code` 等命中的标记。**不是 notFound**：
+   * 这些链接已经发出去了。WorkbenchRoute 拿到它以后用最近快照补齐层级并
+   * replaceState 升级，补不出来就落到实时切片。序列化时会被忽略。
+   */
+  graphLegacy?: boolean
+  /** 画布视图态（view/color/pivot/hops/sel/筛选/关键词），详见 graphRouteQuery。 */
+  graphQuery?: GraphViewQuery
+  /**
+   * 岗位动态页的筛选状态。
+   *
+   * 它们必须住在 WorkspaceRoute 里，不能用 useSearchParams：WorkbenchRoute 每次
+   * 路由变化都会用 getWorkspaceRouteHref(route) 重写地址栏，任何没被这里复现的
+   * 查询参数会被静默抹掉。
+   */
+  dynamicsWindowDays?: JobDynamicsWindowDays
+  dynamicsSource?: string
+  /**
+   * 采集运行状况页的下钻参数。没有它们的时候，从待关注事项或岗位动态跳过来
+   * 只能落到未筛选的第一页，用户还得自己把刚才看到的来源和状态再选一遍。
+   */
+  discoverySourceId?: string
+  discoveryStatus?: DiscoveryRunStatusFilter
+  discoveryWindowDays?: JobDynamicsWindowDays
   isNotFound?: boolean
 }
 
@@ -39,10 +122,9 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'extraction-runs',
   'discovery-records',
   'graphs',
-  'graphrag',
+  'job-dynamics',
   'audit',
   'workspace-admin',
-  'evidence-debug',
 ])
 
 function decodePathSegment(segment: string | undefined): string | undefined {
@@ -53,6 +135,30 @@ function decodePathSegment(segment: string | undefined): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/** 三个透镜的路径段与 WorkspaceRoute 字段的唯一映射表。 */
+type GraphLensRoute = Pick<
+  WorkspaceRoute,
+  'graphField' | 'graphJobId' | 'graphSkillId'
+>
+
+function parseGraphLens(
+  segment: string | undefined,
+  identifier: string | undefined,
+): GraphLensRoute | null {
+  if (!identifier) return null
+  if (segment === 'fields') return { graphField: identifier }
+  if (segment === 'jobs') return { graphJobId: identifier }
+  if (segment === 'skills') return { graphSkillId: identifier }
+  return null
+}
+
+function getGraphLensPath(route: WorkspaceRoute): string {
+  if (route.graphField) return `/fields/${encodeURIComponent(route.graphField)}`
+  if (route.graphJobId) return `/jobs/${encodeURIComponent(route.graphJobId)}`
+  if (route.graphSkillId) return `/skills/${encodeURIComponent(route.graphSkillId)}`
+  return ''
 }
 
 export function isWorkspaceSection(
@@ -80,6 +186,10 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
 
   if (segments[1] === 'agent' && segments.length === 2) {
     return { section: 'agent' }
+  }
+  if (segments[1] === 'agent' && segments[2] === 'runs' && segments.length === 4) {
+    const agentRunId = decodePathSegment(segments[3])
+    return agentRunId ? { section: 'agent', agentRunId } : notFound()
   }
 
   if (segments[1] === 'parse') {
@@ -111,6 +221,15 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     return notFound()
   }
 
+  /*
+   * 匹配报告归属人才线，不是人岗匹配。
+   *
+   * 它只会从人才库 / 人才画像点进来，读的是 /resume-workbench/match/reports/{id}，
+   * 用的也是简历工作台那套视觉。之前把它挂在 section='matching' 下，导致同一个
+   * 「人岗匹配」入口会因为你从哪儿进来而渲染出两套完全不同的设计，而且报告里
+   * 没有任何通往匹配工作台的路。人岗匹配负责「建与管分析」，人才线负责「看这个
+   * 人的匹配结果」。
+   */
   if (segments[1] === 'match' && segments[2] === 'report') {
     if (segments.length !== 4) return notFound()
     const matchReportId = decodePathSegment(segments[3])
@@ -171,25 +290,51 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   }
 
   if (segments[1] === 'graphs') {
-    if (segments.length === 2) return { section: 'graphs' }
-    if (segments.length !== 4) return notFound()
+    const graphQuery = parseGraphViewQuery(search)
+    const withQuery = (route: WorkspaceRoute): WorkspaceRoute => (
+      serializeGraphViewQuery(graphQuery) ? { ...route, graphQuery } : route
+    )
 
+    // 快照目录：唯一一个不带切片的层级，也是所有钻取的根。
+    if (segments.length === 2) return withQuery({ section: 'graphs' })
+
+    // 快照切片 /app/graphs/s/:snapshotId[/(fields|jobs|skills)/:id]
+    if (segments[2] === 's') {
+      const snapshotId = decodePathSegment(segments[3])
+      if (!snapshotId) return notFound()
+      if (segments.length === 4) {
+        return withQuery({ section: 'graphs', snapshotId })
+      }
+      if (segments.length !== 6) return notFound()
+      const lens = parseGraphLens(segments[4], decodePathSegment(segments[5]))
+      return lens ? withQuery({ section: 'graphs', snapshotId, ...lens }) : notFound()
+    }
+
+    // 实时切片 /app/graphs/live/(fields|jobs|skills)/:id
+    if (segments[2] === 'live') {
+      if (segments.length !== 5) return notFound()
+      const lens = parseGraphLens(segments[3], decodePathSegment(segments[4]))
+      return lens
+        ? withQuery({ section: 'graphs', graphLive: true, ...lens })
+        : notFound()
+    }
+
+    // 旧形状。已经分享出去的链接不能 404，标记为 legacy 交给上层升级。
+    if (segments.length !== 4) return notFound()
     const graphIdentifier = decodePathSegment(segments[3])
     if (!graphIdentifier) return notFound()
 
     if (segments[2] === 'snapshots') {
-      return { section: 'graphs', snapshotId: graphIdentifier }
+      return withQuery({
+        section: 'graphs',
+        snapshotId: graphIdentifier,
+        graphLegacy: true,
+      })
     }
-    if (segments[2] === 'fields') {
-      return { section: 'graphs', graphField: graphIdentifier }
-    }
-    if (segments[2] === 'jobs') {
-      return { section: 'graphs', graphJobId: graphIdentifier }
-    }
-    return notFound()
-  }
-  if (segments[1] === 'graphrag' && segments.length === 2) {
-    return { section: 'graphrag' }
+    const legacyLens = parseGraphLens(segments[2], graphIdentifier)
+    return legacyLens
+      ? withQuery({ section: 'graphs', graphLegacy: true, ...legacyLens })
+      : notFound()
   }
   if (segments[1] === 'analysis' && segments[2] === 'matches') {
     if (segments.length === 3) {
@@ -233,15 +378,27 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   if (segments[1] === 'audit' && segments.length === 2) {
     return { section: 'audit' }
   }
-  if (segments[1] === 'evidence-debug' && segments.length === 2) {
-    return { section: 'evidence-debug' }
-  }
   if (
     segments[1] === 'governance'
     && segments[2] === 'discovery-records'
     && segments.length === 3
   ) {
-    return { section: 'discovery-records' }
+    const params = new URLSearchParams(search)
+    const rawStatus = params.get('status')
+    const discoveryStatus = parseDiscoveryRunStatus(rawStatus)
+    if (rawStatus !== null && discoveryStatus === undefined) return notFound()
+    const rawWindow = params.get('window')
+    const discoveryWindowDays = parseJobDynamicsWindow(rawWindow)
+    if (rawWindow !== null && discoveryWindowDays === undefined) {
+      return notFound()
+    }
+    const discoverySourceId = params.get('source')?.trim()
+    return {
+      section: 'discovery-records',
+      ...(discoverySourceId ? { discoverySourceId } : {}),
+      ...(discoveryStatus ? { discoveryStatus } : {}),
+      ...(discoveryWindowDays !== undefined ? { discoveryWindowDays } : {}),
+    }
   }
   if (
     segments[1] === 'governance'
@@ -249,6 +406,23 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     && segments.length === 3
   ) {
     return { section: 'extraction-runs' }
+  }
+  if (
+    segments[1] === 'insights'
+    && segments[2] === 'job-dynamics'
+    && segments.length === 3
+  ) {
+    const params = new URLSearchParams(search)
+    const rawWindow = params.get('window')
+    const dynamicsWindowDays = parseJobDynamicsWindow(rawWindow)
+    // 参数缺省是合法的（用页面默认值）；参数存在但不在白名单里不是。
+    if (rawWindow !== null && dynamicsWindowDays === undefined) return notFound()
+    const dynamicsSource = params.get('source')?.trim()
+    return {
+      section: 'job-dynamics',
+      ...(dynamicsWindowDays !== undefined ? { dynamicsWindowDays } : {}),
+      ...(dynamicsSource ? { dynamicsSource } : {}),
+    }
   }
   if (
     segments[1] === 'settings'
@@ -279,10 +453,9 @@ export function getWorkspaceHref(
     'extraction-runs': '/app/governance/extraction-runs',
     'discovery-records': '/app/governance/discovery-records',
     graphs: '/app/graphs',
-    graphrag: '/app/graphrag',
+    'job-dynamics': '/app/insights/job-dynamics',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',
-    'evidence-debug': '/app/evidence-debug',
   }
 
   return hrefs[section]
@@ -293,7 +466,9 @@ export function getWorkspaceRouteHref(
 ): string {
   let pathname = getWorkspaceHref(route.section)
 
-  if (route.section === 'parse') {
+  if (route.section === 'agent' && route.agentRunId) {
+    pathname = getAgentRunHref(route.agentRunId)
+  } else if (route.section === 'parse') {
     if (route.parseView === 'review' && route.reviewResumeId) {
       pathname = getParseReviewHref(route.reviewResumeId)
     } else if (route.parseView === 'queue') {
@@ -332,17 +507,67 @@ export function getWorkspaceRouteHref(
     }
   } else if (route.section === 'matching' && route.resumeId) {
     return `${pathname}?resume_id=${encodeURIComponent(route.resumeId)}`
+  } else if (route.section === 'discovery-records') {
+    return getDiscoveryRecordsHref({
+      sourceId: route.discoverySourceId,
+      status: route.discoveryStatus,
+      windowDays: route.discoveryWindowDays,
+    })
+  } else if (route.section === 'job-dynamics') {
+    // 带查询串，必须直接 return：下面的 pathname 收尾会丢掉 ?window/?source。
+    return getJobDynamicsHref({
+      windowDays: route.dynamicsWindowDays,
+      sourceId: route.dynamicsSource,
+    })
   } else if (route.section === 'graphs') {
-    if (route.snapshotId) {
-      pathname = getGraphSnapshotHref(route.snapshotId)
-    } else if (route.graphField) {
-      pathname = getGraphFieldHref(route.graphField)
-    } else if (route.graphJobId) {
-      pathname = getGraphJobHref(route.graphJobId)
-    }
+    // 带查询串，必须直接 return：下面的 pathname 收尾会丢掉 ?view/?pivot/…
+    return getGraphWorkbenchHref(route)
   }
 
   return pathname
+}
+
+/**
+ * 岗位动态页的链接。参数缺省时不写查询串，这样 getWorkspaceRoute 解析回来的
+ * route 和传进来的 route 完全一致——WorkbenchRoute 的 replaceState 对账依赖这个
+ * 往返一致性，否则地址栏会在每次渲染时来回跳。
+ */
+export function getJobDynamicsHref(
+  options: {
+    windowDays?: JobDynamicsWindowDays
+    sourceId?: string
+  } = {},
+): string {
+  const query = new URLSearchParams()
+  if (options.windowDays !== undefined) {
+    query.set('window', String(options.windowDays))
+  }
+  if (options.sourceId) query.set('source', options.sourceId)
+  const suffix = query.toString()
+  const base = getWorkspaceHref('job-dynamics')
+  return suffix ? `${base}?${suffix}` : base
+}
+
+/**
+ * 采集运行状况页的链接。与 getJobDynamicsHref 同一套规则：参数缺省时不写查询串，
+ * 保证 route → href → route 完全往返。
+ */
+export function getDiscoveryRecordsHref(
+  options: {
+    sourceId?: string
+    status?: DiscoveryRunStatusFilter
+    windowDays?: JobDynamicsWindowDays
+  } = {},
+): string {
+  const query = new URLSearchParams()
+  if (options.sourceId) query.set('source', options.sourceId)
+  if (options.status) query.set('status', options.status)
+  if (options.windowDays !== undefined) {
+    query.set('window', String(options.windowDays))
+  }
+  const suffix = query.toString()
+  const base = getWorkspaceHref('discovery-records')
+  return suffix ? `${base}?${suffix}` : base
 }
 
 export function getDataSourceImportsHref(sourceId: string): string {
@@ -360,16 +585,69 @@ export function getJobHref(jobId: string): string {
   return `${getWorkspaceHref('jobs')}/${encodeURIComponent(jobId)}`
 }
 
-export function getGraphSnapshotHref(snapshotId: string): string {
-  return `${getWorkspaceHref('graphs')}/snapshots/${encodeURIComponent(snapshotId)}`
+/**
+ * 图谱工作台的唯一序列化入口。
+ *
+ * 层级由「切片 + 透镜」两段构成，而不是四条彼此平级的旧路径——只有这样面包屑
+ * 才能一路回溯到快照，任何一层也才能被完整分享。`graphLegacy` 在这里被忽略：
+ * 一条旧链接解析出来的 route 序列化回去就是新形状，WorkbenchRoute 的
+ * replaceState 对账会自动把地址栏升级掉。
+ */
+export function getGraphWorkbenchHref(route: WorkspaceRoute): string {
+  const base = getWorkspaceHref('graphs')
+  const lens = getGraphLensPath(route)
+  const slice = route.snapshotId
+    ? `/s/${encodeURIComponent(route.snapshotId)}`
+    // 没有快照又有透镜，说明这是实时切片；两者都没有就是快照目录。
+    : lens ? '/live' : ''
+  const query = route.graphQuery
+    ? serializeGraphViewQuery(route.graphQuery)
+    : ''
+  const pathname = `${base}${slice}${lens}`
+
+  return query ? `${pathname}?${query}` : pathname
 }
 
-export function getGraphFieldHref(field: string): string {
-  return `${getWorkspaceHref('graphs')}/fields/${encodeURIComponent(field)}`
+export function getGraphSnapshotHref(
+  snapshotId: string,
+  query?: GraphViewQuery,
+): string {
+  return getGraphWorkbenchHref({ section: 'graphs', snapshotId, graphQuery: query })
 }
 
-export function getGraphJobHref(jobId: string): string {
-  return `${getWorkspaceHref('graphs')}/jobs/${encodeURIComponent(jobId)}`
+export function getGraphFieldHref(field: string, snapshotId?: string): string {
+  return getGraphWorkbenchHref({ section: 'graphs', snapshotId, graphField: field })
+}
+
+export function getGraphJobHref(jobId: string, snapshotId?: string): string {
+  return getGraphWorkbenchHref({ section: 'graphs', snapshotId, graphJobId: jobId })
+}
+
+export function getGraphSkillHref(skillId: string, snapshotId?: string): string {
+  return getGraphWorkbenchHref({ section: 'graphs', snapshotId, graphSkillId: skillId })
+}
+
+/**
+ * 旧形状链接的升级。
+ *
+ * 有最近快照就把它补成快照层级，补不出来就落到实时切片并由界面标注数据源。
+ * 纯函数：最近快照 id 由调用方（知道 workspaceId 的 WorkbenchRoute）读出来传进来。
+ */
+export function upgradeLegacyGraphRoute(
+  route: WorkspaceRoute,
+  recentSnapshotId: string,
+): WorkspaceRoute {
+  if (route.section !== 'graphs' || !route.graphLegacy) return route
+
+  const rest: WorkspaceRoute = { ...route }
+  delete rest.graphLegacy
+  if (rest.snapshotId) return rest
+
+  const lens = getGraphLensPath(rest)
+  if (!lens) return rest
+
+  const snapshotId = recentSnapshotId.trim()
+  return snapshotId ? { ...rest, snapshotId } : { ...rest, graphLive: true }
 }
 
 export function getJobEvidenceQualityHref(jobId: string): string {
@@ -394,6 +672,10 @@ export function getParseQueueHref(): string {
   return '/app/parse/queue'
 }
 
+export function getAgentRunHref(runId: string): string {
+  return `${getWorkspaceHref('agent')}/runs/${encodeURIComponent(runId)}`
+}
+
 export function getParseMobileHref(): string {
   return '/app/parse/mobile'
 }
@@ -409,6 +691,7 @@ export function getTalentProfileHref(talentId: string): string {
 export function getMatchReportHref(reportId: string): string {
   return `/app/match/report/${encodeURIComponent(reportId)}`
 }
+
 export function getMatchHref(matchId: string): string {
   return `${getWorkspaceHref('matching')}/${encodeURIComponent(matchId)}`
 }

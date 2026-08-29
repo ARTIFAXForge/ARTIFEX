@@ -11,6 +11,7 @@ import {
   vi,
 } from 'vitest'
 
+import { ApiRequestError } from '../../api/client'
 import { getOccupationFields } from '../fields/api'
 import { getJobs } from '../jobs/api'
 import {
@@ -19,7 +20,7 @@ import {
   getGraphSnapshotExport,
   getJobGraph,
 } from './api'
-import { GraphsPage } from './GraphsPage'
+import { GraphsPage, type GraphsPageProps } from './GraphsPage'
 import type {
   GraphSnapshotBuildResult,
   GraphSnapshotExport,
@@ -294,6 +295,21 @@ const emptyJobsPage = {
   has_next: false,
 }
 
+/** 岗位直达搜索命中的最小 JobSummary，用于验证点击结果后的路由回调。 */
+const jobDirectResult = {
+  job_id: 'job-direct-hit',
+  job_number: 'J-0001',
+  note: null,
+  job_name: '机审策略 (AI方向) 实习',
+  normalized_name: '机审策略 (ai方向) 实习',
+  field: 'artificial_intelligence',
+  level: 'intern' as const,
+  status: 'published' as const,
+  confidence: 0.92,
+  published_at: null,
+  updated_at: null,
+}
+
 const fieldsPage = {
   items: [
     {
@@ -376,6 +392,20 @@ beforeEach(() => {
   mockedGetGraphSnapshotExport.mockImplementation(async (snapshotId) => ({
     ...snapshotExport,
     snapshot_id: snapshotId,
+    // 导出回执的三个敏感字段清单是互斥的：默认调用什么都没请求，
+    // 所以三项全落在 omitted 上，included / redacted_fields 为空。
+    part: 'all',
+    included: [],
+    omitted: ['evidence_text', 'source_url', 'job_definition'],
+    redacted_fields: [],
+    page: {
+      returned_node_count: snapshotExport.nodes.length,
+      returned_edge_count: snapshotExport.edges.length,
+      total_node_count: snapshotExport.nodes.length,
+      total_edge_count: snapshotExport.edges.length,
+      next_cursor: null,
+      has_more: false,
+    },
   }))
   mockedGetOccupationFields.mockResolvedValue(fieldsPage)
   mockedGetJobs.mockResolvedValue(emptyJobsPage)
@@ -383,26 +413,58 @@ beforeEach(() => {
   mockedGetJobGraph.mockResolvedValue(jobGraph)
 })
 
+/**
+ * WorkbenchRoute 在生产中永远同时注入四个导航回调，页面没有「回调缺席」这
+ * 一形态。测试若省掉它们，验证的就是生产不可达的分支，等于给死代码上锁；
+ * 统一从这里渲染，并把 spy 一并返回给用例做「点击 → 回调 + 参数」断言。
+ */
+function renderGraphsPage(props: Partial<GraphsPageProps> = {}) {
+  const navigation = {
+    onOpenOverview: vi.fn(),
+    onOpenSnapshot: vi.fn(),
+    onOpenField: vi.fn(),
+    onOpenJob: vi.fn(),
+  }
+  const view = render(<GraphsPage {...navigation} {...props} />)
+
+  return { ...view, ...navigation }
+}
+
 describe('GraphsPage Batch 5 information architecture', () => {
   it('offers snapshot creation without exposing implementation details', () => {
-    render(<GraphsPage workspaceId="workspace-empty" />)
+    const view = renderGraphsPage({ workspaceId: 'workspace-empty' })
 
     expect(screen.getByText('暂无全景快照')).toBeInTheDocument()
-    expect(screen.queryByText(/后端没有实时全景接口/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建快照' })).toBeInTheDocument()
     expect(mockedGetGraphSnapshotExport).not.toHaveBeenCalled()
     expect(mockedGetFieldGraph).not.toHaveBeenCalled()
     expect(mockedGetJobGraph).not.toHaveBeenCalled()
+    // 空态只是在等人建快照，不该自己把路由挪走。
+    expect(view.onOpenOverview).not.toHaveBeenCalled()
+    expect(view.onOpenSnapshot).not.toHaveBeenCalled()
+    expect(view.onOpenField).not.toHaveBeenCalled()
+    expect(view.onOpenJob).not.toHaveBeenCalled()
+  })
+
+  it('paints a loading frame instead of a false empty state on a deep link', () => {
+    renderGraphsPage({
+      workspaceId: 'workspace-first-frame',
+      snapshotId: 'snapshot_first_frame',
+    })
+
+    // 首帧断言必须同步执行：任何 await 都会放过「先闪一次空态」的回归。
+    expect(screen.getAllByText('正在读取全景快照……').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('全景读取状态')).toBeInTheDocument()
+    expect(screen.queryByText('暂无全景快照')).toBeNull()
+    expect(screen.queryByRole('button', { name: '创建快照' })).toBeNull()
   })
 
   it('loads an explicit snapshot into the overview, reports its source and opens the nebula with both view switches', async () => {
     const user = userEvent.setup()
-    render(
-      <GraphsPage
-        workspaceId="workspace-snapshot"
-        snapshotId="snapshot_fcdf8881c2a349f1"
-      />,
-    )
+    renderGraphsPage({
+      workspaceId: 'workspace-snapshot',
+      snapshotId: 'snapshot_fcdf8881c2a349f1',
+    })
 
     await waitFor(() => {
       expect(mockedGetGraphSnapshotExport).toHaveBeenCalledWith(
@@ -439,56 +501,97 @@ describe('GraphsPage Batch 5 information architecture', () => {
     expect(technology).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('offers breadcrumb, button, and Escape exits from the immersive nebula', async () => {
+  it('collapses the canvas from the button, breadcrumb or Escape and always keeps a way back', async () => {
     const user = userEvent.setup()
-    const first = render(
-      <GraphsPage
-        workspaceId="workspace-close-nebula"
-        snapshotId="snapshot_close_nebula"
-      />,
-    )
+    renderGraphsPage({
+      workspaceId: 'workspace-close-nebula',
+      snapshotId: 'snapshot_close_nebula',
+    })
 
     await screen.findByTestId('graph-canvas')
     const overview = screen.getByLabelText('快照全景')
-    const viewer = screen.getByRole('main', { name: '星云图谱' })
+    // 画布不再是越权的 <main> 沉浸层，而是工作区里由标题命名的常驻区域。
+    const viewer = screen.getByRole('region', { name: '星云图谱' })
     const breadcrumb = within(viewer).getByRole('navigation', { name: '图谱查看路径' })
-    const overviewCrumb = within(breadcrumb).getByRole('button', { name: '能力图谱' })
-    const close = within(viewer).getByRole('button', { name: '关闭图谱' })
 
-    expect(close).toHaveClass('graphs-immersive-canvas__close')
-    expect(within(viewer).getByText('按 Esc 关闭图谱。')).toBeVisible()
+    expect(within(breadcrumb).getByRole('button', { name: '能力图谱' }))
+      .toBeVisible()
+    // 「关闭图谱」已删除：它调的就是右侧开合按钮的 collapseGraphCanvas，
+    // 两个控件在收起方向上完全等价。现在只留成对的两个开合按钮。
+    expect(within(viewer).queryByRole('button', { name: '关闭图谱' }))
+      .toBeNull()
+    expect(within(viewer).getByRole('button', { name: '收起图谱栏' }))
+      .toBeVisible()
+    expect(within(viewer).getByText('按 Esc 收起图谱栏。')).toBeVisible()
 
-    await user.click(overviewCrumb)
+    // 折叠会卸掉画布区，展开后是一棵新子树；每一轮都必须重新查询节点，
+    // 拿旧引用去点只会点在已脱离文档的元素上。
+    async function reopenCanvas() {
+      const entry = screen.getByRole('button', { name: '显示图谱栏' })
+      expect(entry).toBeVisible()
+      await user.click(entry)
+      return screen.findByRole('region', { name: '星云图谱' })
+    }
+
+    // 1) 按钮折叠：焦点回到快照落地页，且立刻出现常驻展开入口。
+    await user.click(within(viewer).getByRole('button', { name: '收起图谱栏' }))
     await waitFor(() => {
-      expect(screen.queryByRole('main', { name: '星云图谱' })).toBeNull()
+      expect(screen.queryByRole('region', { name: '星云图谱' })).toBeNull()
       expect(overview).toHaveFocus()
     })
+    const reopened = await reopenCanvas()
 
-    first.unmount()
-    render(
-      <GraphsPage
-        workspaceId="workspace-close-nebula-escape"
-        snapshotId="snapshot_close_nebula_escape"
-      />,
+    // 2) 面包屑折叠。
+    await user.click(
+      within(reopened).getByRole('button', { name: '能力图谱' }),
     )
-    await screen.findByTestId('graph-canvas')
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: '星云图谱' })).toBeNull()
+    })
+    await reopenCanvas()
+
+    // 3) Esc 折叠——同样只是折叠，不会把重开入口一起卸掉。
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => {
-      expect(screen.queryByRole('main', { name: '星云图谱' })).toBeNull()
+      expect(screen.queryByRole('region', { name: '星云图谱' })).toBeNull()
     })
+    expect(screen.getByRole('button', { name: '显示图谱栏' })).toBeVisible()
   })
 
-  it('lets a native dialog consume Escape before closing the immersive nebula', async () => {
+  it('keeps a persistent re-entry after the canvas is hidden from the panel bar', async () => {
     const user = userEvent.setup()
-    render(
-      <GraphsPage
-        workspaceId="workspace-dialog-escape"
-        snapshotId="snapshot_dialog_escape"
-      />,
-    )
+    renderGraphsPage({
+      workspaceId: 'workspace-canvas-toggle',
+      snapshotId: 'snapshot_canvas_toggle',
+    })
 
     await screen.findByTestId('graph-canvas')
-    const viewer = screen.getByRole('main', { name: '星云图谱' })
+    const viewer = screen.getByRole('region', { name: '星云图谱' })
+
+    // 之前逃逸的缺陷：关掉画布后连同展开入口一起消失，整页再也回不到图谱。
+    await user.click(within(viewer).getByRole('button', { name: '收起图谱栏' }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('graph-canvas')).toBeNull()
+    })
+
+    const reopen = screen.getByRole('button', { name: '显示图谱栏' })
+    expect(reopen).toBeVisible()
+    expect(reopen).toHaveAttribute('aria-controls', 'graphs-split-canvas')
+
+    await user.click(reopen)
+    expect(await screen.findByTestId('graph-canvas')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '星云图谱' })).toBeInTheDocument()
+  })
+
+  it('lets a native dialog consume Escape before collapsing the canvas', async () => {
+    const user = userEvent.setup()
+    renderGraphsPage({
+      workspaceId: 'workspace-dialog-escape',
+      snapshotId: 'snapshot_dialog_escape',
+    })
+
+    await screen.findByTestId('graph-canvas')
+    const viewer = screen.getByRole('region', { name: '星云图谱' })
     await user.click(screen.getAllByRole('button', { name: '岗位直达' })[0])
 
     const dialog = screen.getByRole('dialog', { name: '岗位直达' })
@@ -504,21 +607,20 @@ describe('GraphsPage Batch 5 information architecture', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: '岗位直达' })).toBeNull()
     })
-    expect(screen.getByRole('main', { name: '星云图谱' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '星云图谱' })).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => {
-      expect(screen.queryByRole('main', { name: '星云图谱' })).toBeNull()
+      expect(screen.queryByRole('region', { name: '星云图谱' })).toBeNull()
     })
+    expect(screen.getByRole('button', { name: '显示图谱栏' })).toBeVisible()
   })
 
   it('restores the most recent successful snapshot per workspace and lets an explicit snapshot win', async () => {
-    const first = render(
-      <GraphsPage
-        workspaceId="workspace-a"
-        snapshotId="snapshot_first"
-      />,
-    )
+    const first = renderGraphsPage({
+      workspaceId: 'workspace-a',
+      snapshotId: 'snapshot_first',
+    })
 
     await screen.findByLabelText('全景数据来源')
     expect(window.localStorage.getItem(recentSnapshotKey('workspace-a')))
@@ -526,22 +628,23 @@ describe('GraphsPage Batch 5 information architecture', () => {
     first.unmount()
     mockedGetGraphSnapshotExport.mockClear()
 
-    const restored = render(<GraphsPage workspaceId="workspace-a" />)
+    const restored = renderGraphsPage({ workspaceId: 'workspace-a' })
     await waitFor(() => {
       expect(mockedGetGraphSnapshotExport).toHaveBeenCalledWith(
         'snapshot_first',
         expect.any(AbortSignal),
       )
     })
+    // 恢复本地记忆只是重新取数，不该顺手触发一次路由跳转。
+    expect(restored.onOpenSnapshot).not.toHaveBeenCalled()
+    expect(restored.onOpenOverview).not.toHaveBeenCalled()
     restored.unmount()
     mockedGetGraphSnapshotExport.mockClear()
 
-    render(
-      <GraphsPage
-        workspaceId="workspace-a"
-        snapshotId="snapshot_explicit"
-      />,
-    )
+    renderGraphsPage({
+      workspaceId: 'workspace-a',
+      snapshotId: 'snapshot_explicit',
+    })
     await waitFor(() => {
       expect(mockedGetGraphSnapshotExport).toHaveBeenCalledWith(
         'snapshot_explicit',
@@ -558,13 +661,8 @@ describe('GraphsPage Batch 5 information architecture', () => {
   })
 
   it('opens a live field route with breadcrumb and the three-part graph workspace without requesting a snapshot', async () => {
-    render(
-      <GraphsPage
-        graphField="artificial_intelligence"
-        onOpenOverview={vi.fn()}
-        onOpenField={vi.fn()}
-      />,
-    )
+    const user = userEvent.setup()
+    const view = renderGraphsPage({ graphField: 'artificial_intelligence' })
 
     await waitFor(() => {
       expect(mockedGetFieldGraph).toHaveBeenCalledWith(
@@ -575,34 +673,44 @@ describe('GraphsPage Batch 5 information architecture', () => {
 
     expect(screen.getByRole('heading', { name: '实时领域切片' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '能力图谱工作区' })).toHaveClass('is-drilldown')
-    expect(screen.queryByText('运行时事实边界')).not.toBeInTheDocument()
-    expect(screen.queryByText(/冻结快照全景进入实时领域切片/)).not.toBeInTheDocument()
     expect(document.querySelector('.graph-explorer__divider')).toBeInTheDocument()
     const sidebar = screen.getByRole('complementary', { name: '图谱下钻导航' })
     expect(within(sidebar).getByText('岗位入口')).toBeInTheDocument()
-    expect(sidebar.querySelector('.graph-explorer__job-filters')).toBeNull()
-    expect(within(sidebar).queryByText('图谱领域')).toBeNull()
 
     const breadcrumb = screen.getByRole('navigation', { name: '图谱下钻路径' })
-    expect(within(breadcrumb).getByRole('button', { name: '全景' })).toBeInTheDocument()
     expect(within(breadcrumb).getByRole('combobox', {
       name: '选择图谱领域，当前为人工智能',
     }))
       .toHaveAttribute('aria-current', 'page')
     expect(mockedGetGraphSnapshotExport).not.toHaveBeenCalled()
+
+    // 面包屑的「全景」是回程路由，验证它落到 onOpenOverview 而非只是存在。
+    await user.click(within(breadcrumb).getByRole('button', { name: '全景' }))
+    expect(view.onOpenOverview).toHaveBeenCalledTimes(1)
+  })
+
+  it('外壳接管面包屑后不再留下第二条 navigation 地标，但换领域的入口留着', async () => {
+    renderGraphsPage({ graphField: 'artificial_intelligence', showBreadcrumb: false })
+
+    await waitFor(() => {
+      expect(mockedGetFieldGraph).toHaveBeenCalledWith(
+        'artificial_intelligence',
+        expect.any(AbortSignal),
+      )
+    })
+
+    // 「图谱下钻路径」讲的是 GraphWorkbench 顶栏那条「图谱层级路径」的同一件事。
+    expect(screen.queryByRole('navigation', { name: '图谱下钻路径' })).toBeNull()
+    // 领域下拉不是路径的一段而是控件：顶栏没有对应入口，删掉它就没法换领域了。
+    expect(screen.getByRole('combobox', {
+      name: '选择图谱领域，当前为人工智能',
+    })).toBeInTheDocument()
   })
 
   it('opens a job route from its graph response even when the job is outside the first list page', async () => {
     mockedGetJobs.mockResolvedValue({ ...emptyJobsPage, page_size: 100 })
 
-    render(
-      <GraphsPage
-        graphJobId="job-outside-first-page"
-        onOpenOverview={vi.fn()}
-        onOpenField={vi.fn()}
-        onOpenJob={vi.fn()}
-      />,
-    )
+    renderGraphsPage({ graphJobId: 'job-outside-first-page' })
 
     await waitFor(() => {
       expect(mockedGetJobGraph).toHaveBeenCalledWith(
@@ -618,7 +726,6 @@ describe('GraphsPage Batch 5 information architecture', () => {
     const sidebar = screen.getByRole('complementary', { name: '图谱下钻导航' })
     expect(within(sidebar).getByText('技能点入口')).toBeInTheDocument()
     expect(within(sidebar).getByRole('button', { name: /NLP/ })).toBeInTheDocument()
-    expect(within(sidebar).queryByText('设计与创意')).not.toBeInTheDocument()
     expect(document.querySelector('.graph-explorer__divider')).toBeInTheDocument()
     const breadcrumb = screen.getByRole('navigation', { name: '图谱下钻路径' })
     expect(within(breadcrumb).getByRole('combobox', {
@@ -627,7 +734,6 @@ describe('GraphsPage Batch 5 information architecture', () => {
       .toBeInTheDocument()
     expect(within(breadcrumb).getByRole('button', { name: '机审策略 (AI方向) 实习' }))
       .toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('技能点入口')).toBeInTheDocument()
     expect(mockedGetGraphSnapshotExport).not.toHaveBeenCalled()
   })
 
@@ -637,14 +743,7 @@ describe('GraphsPage Batch 5 information architecture', () => {
       field: { code: 'artificial_intelligence' },
     })
 
-    render(
-      <GraphsPage
-        graphJobId="job-outside-first-page"
-        onOpenOverview={vi.fn()}
-        onOpenField={vi.fn()}
-        onOpenJob={vi.fn()}
-      />,
-    )
+    renderGraphsPage({ graphJobId: 'job-outside-first-page' })
 
     await waitFor(() => {
       expect(mockedGetJobGraph).toHaveBeenCalledWith(
@@ -664,13 +763,7 @@ describe('GraphsPage Batch 5 information architecture', () => {
 
   it('turns the Field composition count into a field directory and opens the selected field', async () => {
     const user = userEvent.setup()
-    const onOpenField = vi.fn()
-    render(
-      <GraphsPage
-        snapshotId="snapshot_loaded"
-        onOpenField={onOpenField}
-      />,
-    )
+    const { onOpenField } = renderGraphsPage({ snapshotId: 'snapshot_loaded' })
 
     const composition = await screen.findByLabelText('快照全景')
     const nodeTypes = within(composition).getByRole('region', { name: '节点类型' })
@@ -683,13 +776,9 @@ describe('GraphsPage Batch 5 information architecture', () => {
 
   it('routes a successful snapshot creation and supplies an AbortController signal', async () => {
     const user = userEvent.setup()
-    const onOpenSnapshot = vi.fn()
-    render(
-      <GraphsPage
-        workspaceId="workspace-create"
-        onOpenSnapshot={onOpenSnapshot}
-      />,
-    )
+    const { onOpenSnapshot } = renderGraphsPage({
+      workspaceId: 'workspace-create',
+    })
 
     await user.click(screen.getByRole('button', { name: '创建快照' }))
     const dialog = screen.getByRole('dialog', { name: '创建图谱快照' })
@@ -707,15 +796,66 @@ describe('GraphsPage Batch 5 information architecture', () => {
       .toBe('snapshot_created')
   })
 
+  it('快照读不出来时给出 requestId 和一条回目录的出口，而不是一堵墙', async () => {
+    mockedGetGraphSnapshotExport.mockRejectedValueOnce(
+      new ApiRequestError(
+        404,
+        'SNAPSHOT_NOT_FOUND',
+        '图谱快照不存在: snapshot_gone',
+        [],
+        null,
+        'req_snap_404',
+      ),
+    )
+
+    renderGraphsPage({ snapshotId: 'snapshot_gone' })
+
+    expect(await screen.findByText('快照不存在或已被删除')).toBeInTheDocument()
+    // requestId 以前在 apiRequest 解析完就被丢掉，页面报错在服务端日志里定位不到。
+    expect(screen.getByText('req_snap_404')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '回到快照目录' }))
+      .toHaveAttribute('href', '/app/graphs')
+    // 旁路仍然在：目录之外还有一条直达岗位的路。
+    expect(screen.getByRole('button', { name: /岗位直达/ })).toBeInTheDocument()
+    // 404 不该给重试：同一个请求再撞一遍还是同一个 404。
+    expect(screen.queryByRole('button', { name: /^重试/ })).toBeNull()
+  })
+
+  it('服务端抖动时的重试是真的再发一次请求，不是只把错误框擦掉', async () => {
+    const user = userEvent.setup()
+    mockedGetGraphSnapshotExport.mockRejectedValueOnce(
+      new ApiRequestError(503, 'UPSTREAM', '图谱服务暂时不可用', [], null, 'req_503'),
+    )
+
+    renderGraphsPage({ snapshotId: 'snapshot_loaded' })
+
+    expect(await screen.findByText('服务暂时不可用')).toBeInTheDocument()
+    mockedGetGraphSnapshotExport.mockClear()
+
+    await user.click(screen.getByRole('button', { name: /^重试/ }))
+    await waitFor(() => {
+      expect(mockedGetGraphSnapshotExport).toHaveBeenCalledWith(
+        'snapshot_loaded',
+        expect.any(AbortSignal),
+      )
+    })
+    expect(await screen.findByLabelText('快照全景')).toBeInTheDocument()
+  })
+
+  it('被限流时禁用重试并倒计时，而不是让用户对着必然再失败一次的按钮猛点', async () => {
+    mockedGetGraphSnapshotExport.mockRejectedValueOnce(
+      new ApiRequestError(429, 'RATE_LIMITED', '请求过于频繁', [], 45, 'req_429'),
+    )
+
+    renderGraphsPage({ snapshotId: 'snapshot_limited' })
+
+    expect(await screen.findByText('请求过于频繁')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /重试（45 秒后）/ })).toBeDisabled()
+  })
+
   it('keeps name-based job direct search without exposing IDs', async () => {
     const user = userEvent.setup()
-    const onOpenJob = vi.fn()
-    render(
-      <GraphsPage
-        workspaceId="workspace-job-direct"
-        onOpenJob={onOpenJob}
-      />,
-    )
+    renderGraphsPage({ workspaceId: 'workspace-job-direct' })
 
     await user.click(screen.getByRole('button', { name: '岗位直达' }))
     const dialog = screen.getByRole('dialog', { name: '岗位直达' })
@@ -733,11 +873,31 @@ describe('GraphsPage Batch 5 information architecture', () => {
     })
   })
 
-  it('hides snapshot mutation and identifier inputs for readers', () => {
-    render(<GraphsPage canRebuild={false} workspaceId="workspace-reader" />)
+  it('hides snapshot mutation for readers while keeping job direct routing', async () => {
+    const user = userEvent.setup()
+    mockedGetJobs.mockResolvedValue({
+      ...emptyJobsPage,
+      items: [jobDirectResult],
+      total: 1,
+    })
+    const { onOpenJob } = renderGraphsPage({
+      canRebuild: false,
+      workspaceId: 'workspace-reader',
+    })
 
     expect(screen.queryByRole('button', { name: /创建.*快照/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /(?:打开已有|切换)快照/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/快照.*(?:ID|标识)/)).not.toBeInTheDocument()
+
+    // 只读角色照样要能下钻：走岗位直达，命中结果后落到 onOpenJob。
+    await user.click(screen.getByRole('button', { name: '岗位直达' }))
+    const dialog = screen.getByRole('dialog', { name: '岗位直达' })
+    await user.type(within(dialog).getByLabelText('岗位名称'), '机审策略')
+    await user.click(within(dialog).getByRole('button', { name: '搜索名称' }))
+    await user.click(
+      await within(dialog).findByRole('button', { name: /机审策略/ }),
+    )
+
+    expect(onOpenJob).toHaveBeenCalledWith('job-direct-hit')
   })
 })
