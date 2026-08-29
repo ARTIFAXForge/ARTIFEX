@@ -10,6 +10,7 @@ describe('parseJobPostingsBatch', () => {
         {
           external_id: 'source-job-1',
           raw_jd: '  岗位职责  ',
+          company: '  示例公司  ',
           url: 'https://example.com/jobs/1',
           published_at: '2026-07-20T09:00:00+08:00',
         },
@@ -21,6 +22,7 @@ describe('parseJobPostingsBatch', () => {
       {
         external_id: 'source-job-1',
         raw_jd: '岗位职责',
+        company: '示例公司',
         url: 'https://example.com/jobs/1',
         published_at: '2026-07-20T01:00:00.000Z',
       },
@@ -44,6 +46,7 @@ describe('parseJobPostingsBatch', () => {
     assert.notEqual(result.items[0]?.external_id, result.items[1]?.external_id)
     assert.equal(result.items[0]?.url, null)
     assert.equal(result.items[0]?.published_at, null)
+    assert.equal(result.items[0]?.company, null)
   })
 
   it('rejects duplicate supplied external IDs', () => {

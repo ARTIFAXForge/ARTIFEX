@@ -19,6 +19,7 @@ export type ImportReviewStatus =
 export type RawJobPostingInput = {
   external_id: string
   raw_jd: string
+  company?: string | null
   url?: string | null
   published_at?: string | null
 }

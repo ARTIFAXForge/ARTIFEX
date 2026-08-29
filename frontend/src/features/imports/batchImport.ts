@@ -192,6 +192,14 @@ export function parseJobPostingsBatch(
       rowNumber,
       issues,
     )
+    const company = readOptionalString(
+      row,
+      'company',
+      'company',
+      rowNumber,
+      issues,
+      300,
+    )
     const url = normalizeUrl(
       readOptionalString(row, 'url', 'url', rowNumber, issues),
       rowNumber,
@@ -222,6 +230,7 @@ export function parseJobPostingsBatch(
     items.push({
       external_id: externalId,
       raw_jd: rawJd,
+      company: company ?? null,
       url,
       published_at: publishedAt,
     })
