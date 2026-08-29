@@ -867,6 +867,99 @@
   line-height: 1.7;
 }
 
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__detail .jobs-page__quality {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  background: var(--n-50);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__quality h4 {
+  margin: 0;
+}
+
+.jobs-page__quality-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.jobs-page__quality-caption,
+.jobs-page__quality-meta {
+  color: var(--n-500);
+  font-size: var(--text-xs);
+}
+
+.jobs-page__quality-total {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--n-600);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.jobs-page__quality-total strong {
+  color: var(--n-900);
+  font-size: var(--text-2xl);
+  line-height: 1;
+}
+
+.jobs-page__quality-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jobs-page__quality-list li {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.jobs-page__quality-dimension-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--n-700);
+  font-size: var(--text-sm);
+}
+
+.jobs-page__quality-dimension-head strong {
+  color: var(--n-800);
+  font-size: var(--text-xs);
+}
+
+.jobs-page__quality-bar {
+  block-size: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--n-150);
+}
+
+.jobs-page__quality-bar span {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--n-700);
+}
+
+.app-shell--workbench .jobs-page__job-drawer .jobs-page__quality-meta {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .jobs-page__quality-head {
+    flex-direction: column;
+  }
+}
+
 .app-shell--workbench .jobs-page__drawer-actions,
 .app-shell--workbench .jobs-page__card-actions,
 .app-shell--workbench .jobs-page__archive-confirm footer {

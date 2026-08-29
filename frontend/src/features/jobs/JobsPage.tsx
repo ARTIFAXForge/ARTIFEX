@@ -299,6 +299,94 @@ function getJobOptimizationErrorMessage(error: unknown): string {
   return getJobErrorMessage(error)
 }
 
+const qualityDimensions: Array<{
+  key: 'data_record_score' | 'content_quality_score' | 'extraction_evidence_score' | 'temporal_score' | 'content_independence_score'
+  label: string
+}> = [
+  { key: 'data_record_score', label: '数据记录质量' },
+  { key: 'content_quality_score', label: '内容质量' },
+  { key: 'extraction_evidence_score', label: '抽取证据质量' },
+  { key: 'temporal_score', label: '时效性' },
+  { key: 'content_independence_score', label: '内容独立性' },
+]
+
+function formatQualityScore(value: number | null): string {
+  if (value === null) return '—'
+  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
+const qualityStatusLabels = {
+  scored: '已评分',
+  partial: '部分评分',
+  not_assessed: '未评测',
+  expired: '已过期',
+} as const
+
+function JobQualityScorePanel({
+  scores,
+}: {
+  scores: JobDetail['quality_scores']
+}): ReactNode {
+  if (!scores) {
+    return (
+      <section className="jobs-page__quality jobs-page__quality--empty" aria-labelledby="job-quality-heading">
+        <h4 id="job-quality-heading">JD 质量评分</h4>
+        <p>当前岗位版本还没有可用的评分。完成 JD 解析和评测后，这里会显示总分与各维度分数。</p>
+      </section>
+    )
+  }
+
+  const displayedTotal = scores.jd_overall_score ?? scores.jd_snapshot_quality_score
+  const displayedTotalLabel = scores.jd_overall_score === null ? '静态快照分' : '综合分'
+
+  return (
+    <section className="jobs-page__quality" aria-labelledby="job-quality-heading">
+      <div className="jobs-page__quality-head">
+        <div>
+          <h4 id="job-quality-heading">JD 质量评分</h4>
+          <p className="jobs-page__quality-caption">
+            {qualityStatusLabels[scores.score_status]} · 规则 {scores.rubric_version}
+          </p>
+        </div>
+        <div className="jobs-page__quality-total" aria-label={`JD ${displayedTotalLabel} ${formatQualityScore(displayedTotal)} 分`}>
+          <span>{displayedTotalLabel}</span>
+          <strong>{formatQualityScore(displayedTotal)}</strong>
+          <span>/ 100</span>
+        </div>
+      </div>
+      <ol className="jobs-page__quality-list">
+        {qualityDimensions.map((dimension) => {
+          const score = scores[dimension.key]
+          const width = score === null ? 0 : Math.min(100, Math.max(0, score))
+          return (
+            <li key={dimension.key}>
+              <div className="jobs-page__quality-dimension-head">
+                <span>{dimension.label}</span>
+                <strong>{formatQualityScore(score)} 分</strong>
+              </div>
+              <div
+                className="jobs-page__quality-bar"
+                role="progressbar"
+                aria-label={dimension.label}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={score ?? undefined}
+              >
+                <span style={{ inlineSize: `${width}%` }} />
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+      <p className="jobs-page__quality-meta">
+        评测时间：{formatDateTime(scores.score_as_of)} · 快照评测 ID：<code>{scores.snapshot_evaluation_id}</code>
+        {' · '}岗位状态：{scores.observed_status}
+        {scores.status_observed_at ? `（${formatDateTime(scores.status_observed_at)}）` : ''}
+      </p>
+    </section>
+  )
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -1796,6 +1884,7 @@ export function JobsPage({
                     <div><dt>更新时间</dt><dd>{formatDateTime(displayedDetailState.data.updated_at)}</dd></div>
                     <div><dt>备注</dt><dd>{displayedDetailState.data.note ?? '—'}</dd></div>
                   </dl>
+                  <JobQualityScorePanel scores={displayedDetailState.data.quality_scores} />
                   <section><h4>岗位定义</h4><p>{displayedDetailState.data.definition}</p></section>
                   <section><h4>核心职责</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
                   <section><h4>应用场景</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>

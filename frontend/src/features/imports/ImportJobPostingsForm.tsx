@@ -667,7 +667,7 @@ export function ImportJobPostingsForm({
               <div>
                 <strong>批量导入</strong>
                 <p>
-                  每条数据必须包含岗位描述；来源地址和发布时间可选。
+                  每条数据必须包含岗位描述；公司、来源地址和发布时间可选。
                 </p>
               </div>
               <label
