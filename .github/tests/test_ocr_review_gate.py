@@ -6,6 +6,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import tomllib
 import unittest
 import urllib.error
 from unittest import mock
@@ -14,6 +15,8 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".github" / "scripts" / "ocr_review_gate.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "ai_pr_review.yml"
+BACKEND_PYPROJECT = ROOT / "backend" / "pyproject.toml"
+FRONTEND_PACKAGE = ROOT / "frontend" / "package.json"
 
 
 def load_module():
@@ -262,6 +265,23 @@ class OcrReviewGateTests(unittest.TestCase):
         ai_review_permissions = ai_review_job.split("    env:", 1)[0]
         self.assertIn("timeout-minutes: 25", ai_review_permissions)
         self.assertIn("pull-requests: write", ai_review_permissions)
+
+    def test_workflow_enforces_backend_and_frontend_coverage_gates(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        backend_pyproject = tomllib.loads(BACKEND_PYPROJECT.read_text(encoding="utf-8"))
+        backend_coverage = backend_pyproject["tool"]["coverage"]
+        frontend_package = json.loads(FRONTEND_PACKAGE.read_text(encoding="utf-8"))
+        frontend_coverage = frontend_package["scripts"]["test:coverage"]
+
+        self.assertIn("uv run coverage run -m pytest", workflow)
+        self.assertIn("uv run coverage report", workflow)
+        self.assertIn("npm run test:coverage", workflow)
+        self.assertTrue(backend_coverage["run"]["branch"])
+        self.assertEqual(backend_coverage["run"]["source"], ["artifex"])
+        self.assertEqual(backend_coverage["report"]["fail_under"], 70)
+        for threshold in ("--lines=60", "--branches=60", "--functions=60", "--statements=60"):
+            self.assertIn(threshold, frontend_coverage)
+        self.assertIn("--all", frontend_coverage)
 
 
 if __name__ == "__main__":
