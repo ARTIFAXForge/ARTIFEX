@@ -259,15 +259,7 @@ class WebPageFetcher:
                         allowed_ports=request.allowed_ports,
                         validate_destination=validate_destination,
                     )
-                    host = urlsplit(current_url).hostname or ""
-                    gate = self._domain_gates.setdefault(
-                        host,
-                        _DomainGate(
-                            self._domain_concurrency,
-                            self._domain_minimum_interval_seconds,
-                        ),
-                    )
-                    async with gate.reserve():
+                    async with self.reserve_domain(current_url):
                         response = await self._request_once(
                             current_url,
                             method=current_method,
@@ -357,6 +349,29 @@ class WebPageFetcher:
                 retryable=True,
             ) from error
 
+    @asynccontextmanager
+    async def reserve_domain(self, url: str) -> Any:
+        """Share one per-domain concurrency/rate-limit gate across fetch modes."""
+
+        async with self._domain_gate(url).reserve():
+            yield
+
+    def cool_down_domain(self, url: str, retry_after: str | None = None) -> None:
+        """Block new requests to one domain after an observed HTTP 429."""
+
+        self._domain_gate(url).cool_down(_retry_after_seconds(retry_after))
+
+    def _domain_gate(self, url: str) -> _DomainGate:
+        normalized = normalize_http_url(url)
+        host = urlsplit(normalized).hostname or ""
+        return self._domain_gates.setdefault(
+            host,
+            _DomainGate(
+                self._domain_concurrency,
+                self._domain_minimum_interval_seconds,
+            ),
+        )
+
     async def _request_once(
         self,
         url: str,
@@ -435,10 +450,7 @@ class WebPageFetcher:
                         status_code=status,
                     )
             if status == 429:
-                host = urlsplit(url).hostname or ""
-                self._domain_gates[host].cool_down(
-                    _retry_after_seconds(selected_headers.get("retry-after"))
-                )
+                self.cool_down_domain(url, selected_headers.get("retry-after"))
             etag = _bounded_header(selected_headers.get("etag"))
             last_modified = _bounded_header(selected_headers.get("last-modified"))
             if status == 304:

@@ -339,11 +339,26 @@ class WebSearchService:
                 code="CRAWL4AI_NOT_CONFIGURED",
             )
         async with self._fetch_semaphore:
-            return await self._browser_crawler.fetch(
-                replace(request, url=normalized),
-                allowed_domains=allowed,
-                blocked_domains=blocked,
-            )
+            async with self._page_fetcher.reserve_domain(normalized):
+                try:
+                    response = await self._browser_crawler.fetch(
+                        replace(request, url=normalized),
+                        allowed_domains=allowed,
+                        blocked_domains=blocked,
+                    )
+                except WebFetchError as error:
+                    if error.status_code == 429:
+                        self._page_fetcher.cool_down_domain(
+                            normalized,
+                            error.retry_after,
+                        )
+                    raise
+                if response.status_code == 429:
+                    self._page_fetcher.cool_down_domain(
+                        normalized,
+                        response.headers.get("retry-after"),
+                    )
+                return response
 
     async def fetch_and_clean(
         self,

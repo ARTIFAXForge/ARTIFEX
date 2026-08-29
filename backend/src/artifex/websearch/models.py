@@ -43,12 +43,14 @@ class WebFetchError(WebSearchError):
         retryable: bool = False,
         status_code: int | None = None,
         redirect_url: str | None = None,
+        retry_after: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.retryable = retryable
         self.status_code = status_code
         self.redirect_url = redirect_url
+        self.retry_after = retry_after
 
 
 class WebPageCleaningError(WebSearchError):

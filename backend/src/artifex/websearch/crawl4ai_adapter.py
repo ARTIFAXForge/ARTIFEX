@@ -290,6 +290,18 @@ class Crawl4AIPageCrawler:
                 retryable=True,
             ) from error
 
+        headers = {
+            str(key).casefold(): str(value)
+            for key, value in (result.response_headers or {}).items()
+            if str(key).casefold()
+            in {
+                "content-length",
+                "content-type",
+                "etag",
+                "last-modified",
+                "retry-after",
+            }
+        }
         if not result.success:
             status_code = _optional_int(result.redirected_status_code) or _optional_int(
                 result.status_code
@@ -306,6 +318,7 @@ class Crawl4AIPageCrawler:
                     or (status_code is not None and 500 <= status_code <= 599)
                 ),
                 status_code=status_code,
+                retry_after=_bounded_header(headers.get("retry-after")),
             )
 
         final_url = normalize_http_url(
@@ -321,18 +334,6 @@ class Crawl4AIPageCrawler:
             final_url,
             allowed_ports=request.allowed_ports,
         )
-        headers = {
-            str(key).casefold(): str(value)
-            for key, value in (result.response_headers or {}).items()
-            if str(key).casefold()
-            in {
-                "content-length",
-                "content-type",
-                "etag",
-                "last-modified",
-                "retry-after",
-            }
-        }
         status_code = _optional_int(result.redirected_status_code) or _optional_int(
             result.status_code
         )

@@ -411,6 +411,11 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                     )
                     assert repeated.new_candidate_ids == ()
                     assert repeated.known_count == 51
+                    assert await repository.complete_run(
+                        later_claim,
+                        now=now + timedelta(seconds=3),
+                        stats_json={"repeat": True},
+                    )
                     original_run_id = await session.scalar(
                         select(JobCandidate.crawl_run_id).where(
                             JobCandidate.candidate_id == first.new_candidate_ids[0]
@@ -521,6 +526,43 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                         == 49
                     )
                     assert record.candidate_processing_complete is False
+
+                    scheduled_now = now + timedelta(seconds=10)
+                    source.next_discovery_at = scheduled_now
+                    assert (
+                        await repository.schedule_due_runs(now=scheduled_now, limit=5)
+                        == 1
+                    )
+                    scheduled_claim = await repository.claim_next_run(
+                        worker_id="source-discovery-scheduled",
+                        now=scheduled_now,
+                        locked_until=scheduled_now + timedelta(minutes=5),
+                    )
+                    assert scheduled_claim is not None
+                    assert await repository.fail_run(
+                        scheduled_claim,
+                        now=scheduled_now + timedelta(seconds=1),
+                        error_summary="HTTP_429: source rate limited",
+                        retryable=True,
+                        retry_base=timedelta(seconds=30),
+                        retry_max=timedelta(hours=1),
+                    )
+                    retry_at = source.next_discovery_at
+                    assert retry_at == scheduled_now + timedelta(seconds=31)
+                    assert (
+                        await repository.schedule_due_runs(now=retry_at, limit=5) == 1
+                    )
+                    scheduled_keys = (
+                        await session.scalars(
+                            select(CrawlRun.dedupe_key).where(
+                                CrawlRun.source_id == source_id,
+                                CrawlRun.trigger_type
+                                == CrawlTriggerType.SCHEDULED.value,
+                            )
+                        )
+                    ).all()
+                    assert len(scheduled_keys) == 2
+                    assert len(set(scheduled_keys)) == 2
                 finally:
                     await session.close()
                     await transaction.rollback()
