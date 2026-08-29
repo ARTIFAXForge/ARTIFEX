@@ -1,14 +1,55 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1.7
 
-WORKDIR /app
+ARG UV_VERSION=0.11.18
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-COPY pyproject.toml uv.lock* README.md ./
-COPY src ./src
+FROM python:3.12-slim-bookworm
 
-RUN uv sync --frozen --no-dev \
-    && uv run playwright install --with-deps chromium
+ARG DEBIAN_MIRROR=http://deb.debian.org/debian
+ARG DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security
+
+ENV PATH="/opt/artifex/backend/.venv/bin:${PATH}" \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy
+
+WORKDIR /opt/artifex/backend
+
+COPY --from=uv /uv /uvx /bin/
+COPY backend/pyproject.toml backend/uv.lock backend/README.md ./
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    sed -i \
+      -e "s|http://deb.debian.org/debian-security|${DEBIAN_SECURITY_MIRROR}|g" \
+      -e "s|http://deb.debian.org/debian|${DEBIAN_MIRROR}|g" \
+      /etc/apt/sources.list.d/debian.sources \
+    && export DEBIAN_FRONTEND=noninteractive \
+    && .venv/bin/playwright install-deps chromium
+
+RUN .venv/bin/playwright install chromium
+
+COPY backend/src ./src
+COPY backend/alembic.ini ./alembic.ini
+COPY backend/tools/neo4j_migrate.py backend/tools/setup_agent_checkpoints.py ./tools/
+COPY database /opt/artifex/database
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev \
+    && groupadd --gid 10001 artifex \
+    && useradd --uid 10001 --gid artifex --create-home --shell /usr/sbin/nologin artifex \
+    && mkdir -p /opt/artifex/runtime \
+    && chown -R artifex:artifex /opt/artifex/runtime \
+    && chmod -R a+rX /ms-playwright
 
 EXPOSE 8000
 
-CMD ["uv", "run", "uvicorn", "artifex.main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).read()"
+
+USER artifex
+
+CMD ["uvicorn", "artifex.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1017,6 +1017,9 @@ def test_ocr_lock_keeps_onnx_runtime_dependencies() -> None:
     backend_root = Path(__file__).resolve().parents[2]
     lock = tomllib.loads((backend_root / "uv.lock").read_text(encoding="utf-8"))
     package_names = {package["name"] for package in lock["package"]}
+    backend_package = next(
+        package for package in lock["package"] if package["name"] == "artifex-backend"
+    )
     onnxruntime = next(
         package for package in lock["package"] if package["name"] == "onnxruntime"
     )
@@ -1024,9 +1027,17 @@ def test_ocr_lock_keeps_onnx_runtime_dependencies() -> None:
     assert {"onnxruntime", "pypdfium2", "rapidocr"} <= package_names
     assert onnxruntime["version"] == "1.27.0"
     assert any("cp314" in wheel["url"] for wheel in onnxruntime["wheels"])
-    # Phase 5's optional BGE reranker brings its own torch/transformers
-    # runtime.  OCR remains on ONNX Runtime; the old global torch exclusion
-    # is no longer valid once the reranker dependency is part of the backend.
+    default_dependencies = {
+        dependency["name"] for dependency in backend_package["dependencies"]
+    }
+    local_ml_dependencies = {
+        dependency["name"]
+        for dependency in backend_package["optional-dependencies"]["local-ml"]
+    }
+    assert "flagembedding" not in default_dependencies
+    assert local_ml_dependencies == {"flagembedding"}
+    # OCR remains on ONNX Runtime. Local Torch/FlagEmbedding is retained only
+    # in the explicit local-ml extra, while the Docker backend uses remote TEI.
     assert "docling" not in package_names
 
 
@@ -1074,6 +1085,22 @@ def test_settings_support_local_embedding_backend() -> None:
         _settings_for_auth(embedding_backend="unsupported")
     with pytest.raises(ValidationError):
         _settings_for_auth(evidence_qdrant_collection_name="invalid/name")
+
+
+def test_settings_support_remote_reranker_provider() -> None:
+    settings = _settings_for_auth(
+        evidence_rerank_provider="remote",
+        evidence_rerank_base_url="http://reranker:80",
+        evidence_rerank_api_key="reranker-secret",
+    )
+
+    assert settings.evidence_rerank_provider == "remote"
+    assert settings.evidence_rerank_base_url == "http://reranker:80"
+    assert settings.evidence_rerank_api_key is not None
+    assert settings.evidence_rerank_api_key.get_secret_value() == "reranker-secret"
+
+    with pytest.raises(ValidationError):
+        _settings_for_auth(evidence_rerank_provider="unsupported")
 
 
 def test_retrieval_corpora_require_distinct_qdrant_collections() -> None:

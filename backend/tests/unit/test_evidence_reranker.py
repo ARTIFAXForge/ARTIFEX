@@ -1,12 +1,17 @@
 import asyncio
+import json
 import sys
 from types import SimpleNamespace
 from types import ModuleType
+
+import httpx2
+import pytest
 
 from artifex.rag.hybrid_retrieval import HybridCandidate
 from artifex.rag.reranker import (
     BGERerankerProvider,
     EvidenceReranker,
+    RemoteRerankerProvider,
     RerankDocument,
     RerankResult,
 )
@@ -40,6 +45,82 @@ def test_bge_provider_uses_one_normalized_batch_without_importing_real_model(mon
 
     assert calls == [(2, True)]
     assert [item.evidence_id for item in result] == ["b", "a"]
+
+
+def test_remote_provider_calls_tei_rerank_and_maps_original_indices() -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            json=[
+                {"index": 1, "score": 0.9},
+                {"index": 0, "score": 0.2},
+            ],
+            request=request,
+        )
+
+    async def run() -> list[RerankResult]:
+        async with httpx2.AsyncClient(
+            base_url="https://reranker.example",
+            transport=httpx2.MockTransport(handler),
+        ) as client:
+            provider = RemoteRerankerProvider(
+                base_url="https://reranker.example",
+                api_key="test-secret",
+                model_name="BAAI/bge-reranker-v2-m3",
+                timeout_ms=3000,
+                client=client,
+            )
+            return await provider.rerank(
+                query="query",
+                documents=[RerankDocument("a", "A"), RerankDocument("b", "B")],
+                top_k=2,
+            )
+
+    result = asyncio.run(run())
+
+    assert [item.evidence_id for item in result] == ["b", "a"]
+    assert [item.rank for item in result] == [1, 2]
+    assert requests[0].url.path == "/rerank"
+    assert requests[0].headers["authorization"] == "Bearer test-secret"
+    assert json.loads(requests[0].content) == {
+        "query": "query",
+        "texts": ["A", "B"],
+        "raw_scores": False,
+        "return_text": False,
+    }
+
+
+def test_remote_provider_rejects_duplicate_rank_indices() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json=[{"index": 0, "score": 0.9}, {"index": 0, "score": 0.2}],
+            request=request,
+        )
+
+    async def run() -> None:
+        async with httpx2.AsyncClient(
+            base_url="https://reranker.example",
+            transport=httpx2.MockTransport(handler),
+        ) as client:
+            provider = RemoteRerankerProvider(
+                base_url="https://reranker.example",
+                api_key=None,
+                model_name="BAAI/bge-reranker-v2-m3",
+                timeout_ms=3000,
+                client=client,
+            )
+            await provider.rerank(
+                query="query",
+                documents=[RerankDocument("a", "A"), RerankDocument("b", "B")],
+                top_k=2,
+            )
+
+    with pytest.raises(RuntimeError, match="invalid rank"):
+        asyncio.run(run())
 
 
 def _candidate(evidence_id: str, text: str) -> HybridCandidate:

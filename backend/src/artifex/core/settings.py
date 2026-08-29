@@ -186,8 +186,10 @@ class Settings(BaseSettings):
     evidence_dense_rrf_weight: float = Field(default=1.0, gt=0, le=100)
     evidence_sparse_anchor_k: int = Field(default=5, ge=0, le=100)
     evidence_rerank_enabled: bool = False
-    evidence_rerank_provider: Literal["bge"] = "bge"
+    evidence_rerank_provider: Literal["remote", "bge"] = "remote"
     evidence_rerank_model: str = Field(default="BAAI/bge-reranker-v2-m3", min_length=1)
+    evidence_rerank_base_url: str = "http://localhost:8081"
+    evidence_rerank_api_key: SecretStr | None = None
     evidence_rerank_candidate_k: int = Field(default=20, ge=1, le=100)
     evidence_rerank_output_k: int = Field(default=10, ge=1, le=100)
     evidence_final_top_k: int = Field(default=8, ge=1, le=100)
