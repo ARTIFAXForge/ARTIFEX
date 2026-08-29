@@ -1,5 +1,6 @@
 import { buildJobsPath } from '../jobs/jobQuery.ts'
 import type { OccupationField } from '../fields/api.ts'
+import type { JobLevel } from '../jobs/api.ts'
 import type {
   FieldGraphData,
   GraphSnapshotEdge,
@@ -15,7 +16,30 @@ export type GraphExplorerQueryKind = 'job' | 'field'
 export type GraphExplorerJobFilters = {
   keyword: string
   field: string
-  level: string
+  level: JobLevel | ''
+  page?: number
+  pageSize?: number
+}
+
+/**
+ * 侧栏岗位面板的每页条数。
+ *
+ * 以前这里取 100 并在内存里做 substring 过滤，于是「共 N 项」写的是服务端总数、
+ * 列表渲染的却是当前页过滤后的子集：输入关键词计数纹丝不动，真正匹配的岗位
+ * 落在第二页时还会弹出「没有匹配岗位」。改成服务端筛选之后每页只需要够铺满
+ * 一屏，50 条既能减少一次下钻的传输量，也让分页条真正有意义。
+ */
+export const graphExplorerJobPageSize = 50
+
+/** 地址栏里承载侧栏岗位关键词的查询参数。 */
+export const graphExplorerJobQueryParam = 'jobq'
+
+export type GraphExplorerJobQuery = {
+  page: number
+  pageSize: number
+  keyword?: string
+  field?: string
+  level?: JobLevel
 }
 
 function readValue(
@@ -311,14 +335,56 @@ export function selectDefaultField(
   return fields.find((field) => field.code === preferredCode) ?? fields[0] ?? null
 }
 
-export function buildGraphJobsPath(
+/**
+ * 侧栏岗位面板的请求参数。组件把它直接摊进 `getJobs`，`buildGraphJobsPath`
+ * 也由它生成 —— 两者共用一份归一化逻辑，测试里断言的 URL 就是线上真实发出的
+ * 那一条，不会再出现「测试写的是服务端筛选、生产做的是内存过滤」的分叉。
+ *
+ * 不传 page/pageSize 时保留「一次取回整个领域」的旧口径（1 / 100）；组件按页
+ * 取数，会显式传入 `graphExplorerJobPageSize`。
+ */
+export function buildGraphJobsQuery(
   filters: GraphExplorerJobFilters,
-): string {
-  return buildJobsPath({
-    page: 1,
-    pageSize: 100,
+): GraphExplorerJobQuery {
+  return {
+    page: filters.page ?? 1,
+    pageSize: filters.pageSize ?? 100,
     keyword: filters.keyword.trim() || undefined,
     field: filters.field || undefined,
     level: filters.level || undefined,
-  })
+  }
+}
+
+export function buildGraphJobsPath(
+  filters: GraphExplorerJobFilters,
+): string {
+  return buildJobsPath(buildGraphJobsQuery(filters))
+}
+
+/** 从 `location.search` 读回侧栏岗位关键词，坏输入一律当作「没有关键词」。 */
+export function readGraphJobQuery(search: string): string {
+  try {
+    return new URLSearchParams(search).get(graphExplorerJobQueryParam)?.trim() ?? ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 只改写 `jobq` 一个参数，其余查询串与 hash 原样保留 —— 地址栏是全站共享的，
+ * 整段重写会把别的页面刚写进去的筛选状态静默抹掉。
+ *
+ * 返回相对地址（path + search + hash），可直接交给 `history.replaceState`。
+ */
+export function applyGraphJobQuery(href: string, keyword: string): string {
+  let url: URL
+  try {
+    url = new URL(href, 'http://graph-explorer.invalid')
+  } catch {
+    return href
+  }
+  const trimmed = keyword.trim()
+  if (trimmed) url.searchParams.set(graphExplorerJobQueryParam, trimmed)
+  else url.searchParams.delete(graphExplorerJobQueryParam)
+  return `${url.pathname}${url.search}${url.hash}`
 }

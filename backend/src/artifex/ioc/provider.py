@@ -100,7 +100,12 @@ from artifex.llm import (
     create_llm_runtime,
     model_reasoning_profile,
 )
-from artifex.dashboard.cache import DASHBOARD_CACHE_SESSION_KEY, DashboardCache
+from artifex.dashboard.cache import (
+    DASHBOARD_CACHE_SESSION_KEY,
+    DashboardCache,
+    dashboard_cache_max_entries,
+    dashboard_cache_ttl_seconds,
+)
 from artifex.dashboard.service import DashboardService
 from artifex.ingestion.data_source_service import DataSourceService
 from artifex.evaluation.service import EvaluationService
@@ -205,7 +210,9 @@ from artifex.storage.postgres.matching import MatchingRepository
 from artifex.storage.postgres.outbox import OutboxRepository
 from artifex.storage.postgres.post_commit import (
     discard_post_commit_callbacks,
+    discard_rollback_callbacks,
     run_post_commit_callbacks,
+    run_rollback_callbacks,
 )
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
@@ -445,7 +452,12 @@ class AppProvider(Provider):
 
     @provide(scope=Scope.APP)
     def provide_dashboard_cache(self) -> DashboardCache:
-        return DashboardCache()
+        # 尺寸从环境读，不写死：默认的 512 条要被所有工作区和所有块类型共享，
+        # 工作区一多就只剩 LRU 抖动。坏值回落默认，不让运维旋钮阻止启动。
+        return DashboardCache(
+            ttl_seconds=dashboard_cache_ttl_seconds(),
+            max_entries=dashboard_cache_max_entries(),
+        )
 
     @provide(scope=Scope.APP)
     async def provide_agent_checkpoint_resource(
@@ -809,13 +821,26 @@ class AppProvider(Provider):
         try:
             exception = yield session
             if exception is None:
-                await session.commit()
+                try:
+                    await session.commit()
+                except BaseException:
+                    discard_post_commit_callbacks(session)
+                    try:
+                        await session.rollback()
+                    finally:
+                        await run_rollback_callbacks(session)
+                    raise
+                discard_rollback_callbacks(session)
                 await run_post_commit_callbacks(session)
             else:
                 discard_post_commit_callbacks(session)
-                await session.rollback()
+                try:
+                    await session.rollback()
+                finally:
+                    await run_rollback_callbacks(session)
         finally:
             discard_post_commit_callbacks(session)
+            discard_rollback_callbacks(session)
             await session.close()
 
     @provide(scope=Scope.REQUEST)
@@ -1374,6 +1399,7 @@ class AppProvider(Provider):
         file_storage: ResumeFileStorage,
         extractor: ResumeExtractor,
         settings: Settings,
+        outbox_repository: OutboxRepository,
     ) -> ResumeService:
         return ResumeService(
             repository,
@@ -1381,6 +1407,7 @@ class AppProvider(Provider):
             file_storage,
             extractor,
             settings.resume_max_file_size_bytes,
+            outbox_repository=outbox_repository,
         )
 
     @provide(scope=Scope.REQUEST)

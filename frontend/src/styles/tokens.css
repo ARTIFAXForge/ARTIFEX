@@ -45,7 +45,8 @@
   /* 两侧同色，边界只剩这一条线，所以它要比普通分割线更深才立得住 */
   --sidebar-line: #d8d8d8;
   --sidebar-item-hover: #f2f2f2;
-  --sidebar-item-active: transparent;
+  /* 当前项：比 hover 再深一档的同族浅填充，仍然不着色（见文件头第 2 条） */
+  --sidebar-item-active: #eaeaea;
 
   /* ---- 3. 强调色（只用于链接、聚焦环和个别点缀控件）---- */
   --accent: #2f6fd0;
@@ -237,8 +238,8 @@
     /* 暗色下两侧本就异色，边界线只需勾一下轮廓 */
     --sidebar-line: #353535;
     --sidebar-item-hover: #2b2b2b;
-    /* 当前项不铺底色，靠字重和亮度表达——和亮色保持同一套交互语言 */
-    --sidebar-item-active: transparent;
+    /* 当前项同样是浅填充，明度方向随主题翻转 */
+    --sidebar-item-active: #343434;
 
     --accent: #7aa7e8;
     --accent-hover: #98bcf0;
@@ -299,6 +300,15 @@
     --graph-muted: #919191;
     --graph-highlight: #9fc2ff;
     --graph-selected: #69c592;
+    /* 八档分类轴同样要有暗色版：亮色值落在 #202020 画布上对比度不足 3:1。 */
+    --graph-axis-1: #82a6e2;
+    --graph-axis-2: #5ac2bc;
+    --graph-axis-3: #bd96e5;
+    --graph-axis-4: #e0a463;
+    --graph-axis-5: #a8bb78;
+    --graph-axis-6: #d18a8a;
+    --graph-axis-7: #8fb0c9;
+    --graph-axis-8: #c1a58a;
   }
 
   :root:not([data-theme='light'])[data-artifex-accent='graphite'] {
@@ -350,7 +360,7 @@
   --sidebar-ink-soft: #8a8a8a;
   --sidebar-line: #353535;
   --sidebar-item-hover: #2b2b2b;
-  --sidebar-item-active: transparent;
+  --sidebar-item-active: #343434;
 
   --accent: #7aa7e8;
   --accent-hover: #98bcf0;
@@ -410,6 +420,15 @@
   --graph-muted: #919191;
   --graph-highlight: #9fc2ff;
   --graph-selected: #69c592;
+  /* 八档分类轴同样要有暗色版：亮色值落在 #202020 画布上对比度不足 3:1。 */
+  --graph-axis-1: #82a6e2;
+  --graph-axis-2: #5ac2bc;
+  --graph-axis-3: #bd96e5;
+  --graph-axis-4: #e0a463;
+  --graph-axis-5: #a8bb78;
+  --graph-axis-6: #d18a8a;
+  --graph-axis-7: #8fb0c9;
+  --graph-axis-8: #c1a58a;
 }
 
 :root[data-theme='dark'][data-artifex-accent='graphite'] {

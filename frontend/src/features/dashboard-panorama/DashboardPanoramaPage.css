@@ -1,136 +1,8 @@
-/*
- * 岗位能力图谱与运营洞察。
- *
- * 版式规则跟随 tokens.css：面、线、字全部走中性阶梯，层次靠留白和发丝线，不铺
- * 卡片底色、不做渐变和玻璃拟态。彩色只出现在三处——图谱画布自己的节点类别色、
- * 真实状态胶囊、以及链接与聚焦环。
- */
-
-.insight-board {
-  min-inline-size: 0;
-  display: grid;
-  gap: var(--space-8);
-  padding-block-end: var(--space-10);
-  color: var(--n-800);
-}
-
-/* ---------------------------------------------------------- 标题与筛选 --- */
-
-.insight-board__masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-5) var(--space-6);
-}
-
-.insight-board__identity {
-  min-inline-size: 0;
-  flex: 1 1 380px;
-}
-
-.insight-board__title {
-  margin: 0;
-  color: var(--n-900);
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.insight-board__lede {
-  margin: var(--space-1) 0 0;
-  color: var(--n-600);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-.insight-board__stamp {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: var(--space-2) 0 0;
-  color: var(--n-500);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-}
-
-.insight-board__controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-}
-
-.insight-board__control {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.insight-board__control > span {
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  letter-spacing: 0.04em;
-}
-
-.insight-board__control select {
-  min-block-size: 32px;
-  min-inline-size: 132px;
-  padding: 5px 9px;
-  color: var(--n-800);
-  background: var(--n-0);
-  border: 1px solid var(--n-300);
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
 .insight-board__control select:focus-visible,
 .insight-board__segmented button:focus-visible,
-.insight-board__kpi-retry:focus-visible,
-.insight-board__table-alt summary:focus-visible {
+.insight-board__kpi-retry:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
-}
-
-.insight-board__segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--n-50);
-  border: 1px solid var(--n-200);
-  border-radius: var(--radius-sm);
-}
-
-.insight-board__segmented button {
-  min-block-size: 26px;
-  padding: 0 10px;
-  color: var(--n-600);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  font: inherit;
-  font-size: var(--text-xs);
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.insight-board__segmented button:hover {
-  color: var(--n-900);
-}
-
-.insight-board__segmented button[aria-pressed='true'] {
-  color: var(--n-900);
-  background: var(--n-0);
-  border-color: var(--n-200);
-  box-shadow: var(--btn-lift);
-  font-weight: 600;
-}
-
-.insight-board__control-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 /* ---------------------------------------------------------------- KPI --- */
@@ -236,237 +108,6 @@
   gap: var(--space-6) var(--space-8);
 }
 
-.insight-board__panel {
-  min-inline-size: 0;
-  display: grid;
-  align-content: start;
-  gap: var(--space-3);
-  padding-block-start: var(--space-4);
-  border-block-start: 1px solid var(--n-200);
-}
-
-.insight-board__panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-}
-
-.insight-board__panel-head h2 {
-  margin: 0;
-  color: var(--n-900);
-  font-size: var(--text-md);
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.insight-board__panel-meta,
-.insight-board__panel-stats {
-  color: var(--n-500);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.insight-board__subhead {
-  margin: var(--space-2) 0 0;
-  color: var(--n-700);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.insight-board__source {
-  margin: 0;
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  line-height: 1.6;
-}
-
-.insight-board__hint {
-  margin: 0;
-  color: var(--n-600);
-  font-size: var(--text-sm);
-  line-height: 1.7;
-}
-
-.insight-board__empty {
-  margin: 0;
-  padding: var(--space-5) 0;
-  color: var(--n-500);
-  font-size: var(--text-sm);
-  line-height: 1.7;
-}
-
-.insight-board__notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin: 0;
-  color: var(--n-600);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-}
-
-/*
- * 读取失败：中性灰 + 一条竖线 + 加粗前缀，不用错误红。红色在本页只表达业务事实
- * （严重待关注事项、失败的采集运行、未达阈值评测），端点没应答不占用这个额度。
- */
-.insight-board__notice--failure {
-  padding-inline-start: var(--space-3);
-  border-inline-start: 3px solid var(--n-300);
-}
-
-.insight-board__notice--failure strong {
-  color: var(--n-800);
-}
-
-.insight-board__mono {
-  font-family: var(--artifex-font-mono, ui-monospace, monospace);
-  font-size: var(--text-2xs);
-  overflow-wrap: anywhere;
-}
-
-.insight-board__numeric {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.insight-board__visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* -------------------------------------------------------- 状态与事实 ---- */
-
-.insight-board__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 8px;
-  border: 1px solid;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* 状态点只是辅助；文案本身已经说明状态，不依赖颜色传达信息。 */
-.insight-board__status::before {
-  content: '';
-  inline-size: 6px;
-  block-size: 6px;
-  border-radius: 50%;
-  background: currentcolor;
-}
-
-.insight-board__status--ok {
-  color: var(--state-success);
-  background: var(--state-success-soft);
-  border-color: var(--state-success-line);
-}
-
-.insight-board__status--bad {
-  color: var(--state-error);
-  background: var(--state-error-soft);
-  border-color: var(--state-error-line);
-}
-
-.insight-board__status--warn {
-  color: var(--state-warning);
-  background: var(--state-warning-soft);
-  border-color: var(--state-warning-line);
-}
-
-.insight-board__status--idle {
-  color: var(--n-600);
-  background: var(--n-50);
-  border-color: var(--n-200);
-}
-
-/*
- * 严重度中间档。文字走深墨色而不是彩色——琥珀 #b27638 做 11px 粗体只有 3.8:1，
- * 达不到正文要求的 4.5:1；颜色落在圆点和描边上，两者都是图形元素，3:1 即可，
- * 实测琥珀 3.8:1、蓝灰 4.6:1 都过线。
- */
-.insight-board__status--major,
-.insight-board__status--minor {
-  color: var(--n-800);
-  background: var(--n-50);
-}
-
-.insight-board__status--major {
-  border-color: var(--graph-axis-4);
-}
-
-.insight-board__status--major::before {
-  background: var(--graph-axis-4);
-}
-
-.insight-board__status--minor {
-  border-color: var(--graph-axis-7);
-}
-
-.insight-board__status--minor::before {
-  background: var(--graph-axis-7);
-}
-
-.insight-board__facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-3) var(--space-4);
-  margin: 0;
-}
-
-.insight-board__facts > div {
-  display: grid;
-  gap: 2px;
-  min-inline-size: 0;
-}
-
-.insight-board__facts dt {
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-}
-
-.insight-board__facts dd {
-  margin: 0;
-  color: var(--n-800);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.insight-board__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.insight-board__chips li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 9px;
-  color: var(--n-600);
-  background: var(--n-50);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-}
-
-.insight-board__chips strong {
-  color: var(--n-900);
-  font-variant-numeric: tabular-nums;
-}
-
 /* -------------------------------------------------------------- 图谱 ---- */
 
 /*
@@ -537,435 +178,6 @@
 .insight-board__evaluation-value small {
   color: var(--n-500);
   font-size: var(--text-xs);
-}
-
-/* -------------------------------------------------------------- 图表 ---- */
-
-.insight-board__legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  padding: 0;
-  color: var(--n-600);
-  font-size: var(--text-xs);
-  list-style: none;
-}
-
-.insight-board__legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.insight-board__swatch {
-  inline-size: 18px;
-  block-size: 10px;
-  border-radius: 2px;
-}
-
-/*
- * 图表语义色。全部取自 tokens.css 既有的状态色族与图谱类别色，不新造令牌：
- * ok/danger 对应真实终态，active/info 对应进行中与待处理，muted/faint 是中性档。
- * 失败态在颜色之外再叠斜纹，色觉障碍下同样能分辨；图例始终写出真实计数，
- * 颜色只是加速扫视。
- */
-.insight-board__swatch--ok,
-.insight-board__stack-seg--ok {
-  background: var(--state-success);
-}
-
-.insight-board__swatch--info,
-.insight-board__stack-seg--info {
-  background: var(--graph-highlight);
-}
-
-.insight-board__swatch--active,
-.insight-board__stack-seg--active {
-  background: var(--graph-axis-7);
-}
-
-.insight-board__swatch--muted,
-.insight-board__stack-seg--muted {
-  background: var(--n-400);
-}
-
-.insight-board__swatch--faint,
-.insight-board__stack-seg--faint {
-  background: var(--n-200);
-}
-
-.insight-board__swatch--faint {
-  border: 1px solid var(--n-300);
-}
-
-.insight-board__swatch--danger,
-.insight-board__stack-seg--danger {
-  background: var(--state-error);
-}
-
-.insight-board__swatch--danger-soft,
-.insight-board__stack-seg--danger-soft {
-  background: repeating-linear-gradient(
-    135deg,
-    var(--state-error) 0,
-    var(--state-error) 2px,
-    var(--state-error-soft) 2px,
-    var(--state-error-soft) 5px
-  );
-}
-
-.insight-board__swatch--incomplete {
-  background: transparent;
-  border: 1px dashed var(--n-400);
-}
-
-/* -------------------------------------------------------- 漏斗与堆条 ---- */
-
-.insight-board__funnel {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.insight-board__funnel-row {
-  display: grid;
-  grid-template-columns: minmax(0, 9rem) minmax(0, 4.5rem) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.insight-board__funnel-row.is-nested .insight-board__funnel-label {
-  padding-inline-start: var(--space-3);
-  color: var(--n-600);
-}
-
-.insight-board__funnel-label {
-  min-inline-size: 0;
-  overflow: hidden;
-  color: var(--n-800);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.insight-board__funnel-count {
-  color: var(--n-900);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  text-align: end;
-}
-
-.insight-board__funnel-track {
-  display: block;
-  block-size: 10px;
-  background: var(--n-100);
-  border-radius: 2px;
-}
-
-.insight-board__funnel-track > span {
-  display: block;
-  /* 三个数量级的塌缩会算出 0 宽；留 2px 让「几乎归零」仍然可见。 */
-  min-inline-size: 2px;
-  block-size: 100%;
-  background: var(--n-700);
-  border-radius: inherit;
-}
-
-/*
- * 漏斗的颜色讲的是「这批数据去哪了」：被去重丢掉的走中性，进入下一环节的走
- * 强调色，真正落地成岗位的用图谱里 Job 节点的同一个琥珀色，失败走错误色 + 斜纹。
- */
-.insight-board__funnel-row--dropped .insight-board__funnel-track > span {
-  background: var(--n-400);
-}
-
-.insight-board__funnel-row--candidate .insight-board__funnel-track > span {
-  background: var(--graph-highlight);
-}
-
-.insight-board__funnel-row--job .insight-board__funnel-track > span {
-  background: var(--graph-job);
-}
-
-.insight-board__funnel-row--failed .insight-board__funnel-track > span {
-  background: repeating-linear-gradient(
-    135deg,
-    var(--state-error) 0,
-    var(--state-error) 2px,
-    var(--state-error-soft) 2px,
-    var(--state-error-soft) 5px
-  );
-}
-
-.insight-board__funnel-share {
-  color: var(--n-500);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.insight-board__stack {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.insight-board__stack-bar {
-  display: flex;
-  overflow: hidden;
-  block-size: 12px;
-  background: var(--n-100);
-  border-radius: 2px;
-}
-
-.insight-board__stack-seg {
-  display: block;
-  block-size: 100%;
-}
-
-.insight-board__stack-legend {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.insight-board__stack-legend li {
-  display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-}
-
-.insight-board__stack-name {
-  min-inline-size: 0;
-  overflow: hidden;
-  color: var(--n-700);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.insight-board__stack-legend strong {
-  color: var(--n-900);
-  font-variant-numeric: tabular-nums;
-}
-
-.insight-board__stack-legend small {
-  min-inline-size: 3.2rem;
-  color: var(--n-500);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-
-/* ------------------------------------------------------ 采集动态内部栅格 -- */
-
-/*
- * 六列底盘：漏斗与柱状图各占一半（span 3），三条堆叠条各占三分之一（span 2）。
- * 窄屏在下面的断点里统一退回单列。
- */
-.insight-board__dynamics-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  align-items: start;
-  gap: var(--space-6) var(--space-8);
-}
-
-.insight-board__subpanel {
-  min-inline-size: 0;
-  display: grid;
-  align-content: start;
-  gap: var(--space-2);
-  grid-column: span 2;
-}
-
-.insight-board__subpanel--wide {
-  grid-column: span 3;
-}
-
-.insight-board__chart {
-  display: block;
-  inline-size: 100%;
-  block-size: 168px;
-}
-
-.insight-board__chart--strip {
-  block-size: 44px;
-}
-
-.insight-board__chart-axis {
-  stroke: var(--n-300);
-  stroke-width: 1;
-}
-
-/* 与漏斗共用同一套语义色：首次发现＝进入下一环节，已知去重＝被丢掉。 */
-.insight-board__bar-first {
-  fill: var(--graph-highlight);
-}
-
-.insight-board__bar-known {
-  fill: var(--n-400);
-}
-
-.insight-board__bar-job {
-  fill: var(--graph-job);
-}
-
-/* 未走完的时间桶只描边不填充，避免把半天的量读成一整天。 */
-.insight-board__bar-incomplete {
-  fill: none;
-  stroke: var(--n-400);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-}
-
-.insight-board__axis {
-  display: flex;
-  justify-content: space-between;
-  margin: 0;
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ------------------------------------------------------------ 条形图 ---- */
-
-.insight-board__bars {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.insight-board__bar-row {
-  display: grid;
-  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/*
- * 每行各自算列宽的话，「135 项问题」和「3 项问题」会把读数列撑成不同宽度，
- * 右侧数字就参差不齐。用 subgrid 让整份列表共用一套列轨，读数列取一次最大
- * 内容宽度，所有行对齐。不支持 subgrid 的浏览器落回上面的逐行栅格。
- */
-@supports (grid-template-columns: subgrid) {
-  .insight-board__bars {
-    grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) auto;
-    column-gap: var(--space-3);
-  }
-
-  .insight-board__bar-row {
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-  }
-}
-
-.insight-board__bar-label {
-  min-inline-size: 0;
-  overflow: hidden;
-  color: var(--n-800);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.insight-board__bar {
-  display: block;
-  block-size: 6px;
-  background: var(--n-150);
-  border-radius: 3px;
-}
-
-.insight-board__bar > span {
-  display: block;
-  block-size: 100%;
-  background: var(--n-600);
-  border-radius: inherit;
-}
-
-/* 一组里只给一根上色：lead 是排第一的，low 是最低的。 */
-.insight-board__bar--lead > span {
-  background: var(--graph-highlight);
-}
-
-.insight-board__bar--low > span {
-  background: var(--graph-axis-4);
-}
-
-.insight-board__bar-value {
-  color: var(--n-500);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: end;
-}
-
-/* -------------------------------------------------------------- 表格 ---- */
-
-.insight-board__scroller {
-  min-inline-size: 0;
-  overflow-x: auto;
-}
-
-.insight-board__scroller table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-.insight-board__scroller caption {
-  padding-block-end: var(--space-2);
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  text-align: start;
-}
-
-.insight-board__scroller th,
-.insight-board__scroller td {
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
-  border-block-end: 1px solid var(--n-200);
-  text-align: start;
-  vertical-align: top;
-}
-
-.insight-board__scroller thead th {
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.insight-board__scroller tbody th {
-  color: var(--n-800);
-  font-weight: 500;
-}
-
-.insight-board__scroller tbody th small {
-  display: block;
-  margin-block-start: 2px;
-  color: var(--n-500);
-  font-size: var(--text-2xs);
-  font-weight: 400;
-}
-
-.insight-board__scroller td {
-  color: var(--n-700);
-}
-
-.insight-board__table-alt summary {
-  color: var(--n-600);
-  font-size: var(--text-xs);
-  cursor: pointer;
-}
-
-.insight-board__table-alt[open] summary {
-  margin-block-end: var(--space-3);
 }
 
 /* -------------------------------------------------------- 待关注事项 ---- */
@@ -1122,20 +334,12 @@
   }
 }
 
+
+
 @media (max-width: 1179px) {
   .insight-board__stage,
   .insight-board__split {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* 单列后必须清掉 span，否则 span 3 会溢出一列的栅格。 */
-  .insight-board__dynamics-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .insight-board__subpanel,
-  .insight-board__subpanel--wide {
-    grid-column: auto;
   }
 
   /* 两列列表回到单列，首行例外规则也要跟着收回第一条。 */
@@ -1159,72 +363,11 @@
   }
 }
 
-@media (max-width: 767px) {
-  .insight-board {
-    gap: var(--space-6);
-  }
 
+
+@media (max-width: 767px) {
   .insight-board__kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .insight-board__controls {
-    inline-size: 100%;
-  }
-
-  .insight-board__control,
-  .insight-board__control select {
-    inline-size: 100%;
-  }
-
-  .insight-board__control {
-    flex: 1 1 140px;
-  }
-
-  /* 触控目标不低于 44px。 */
-  .insight-board__control select,
-  .insight-board__segmented button,
-  .insight-board .rw-button {
-    min-block-size: 44px;
-  }
-
-  .insight-board__segmented {
-    inline-size: 100%;
-  }
-
-  .insight-board__segmented button {
-    flex: 1 1 auto;
-  }
-
-  /* 窄屏改成两行，显式列轨覆盖掉 subgrid。 */
-  .insight-board__bars {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .insight-board__bar-row {
-    grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .insight-board__bar {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  /* 漏斗在窄屏改成两行：标签+计数一行，条+转化率一行。 */
-  .insight-board__funnel-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-2);
-  }
-
-  .insight-board__funnel-track {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .insight-board__funnel-share {
-    grid-column: 2;
-    grid-row: 2;
   }
 
   .insight-board__attention-head time {
@@ -1232,8 +375,63 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .insight-board__segmented button {
-    transition: none;
+/* ---------------------------------------------------------- 口径摘要行 ---- */
+
+/*
+ * 三行摘要，每行一种口径。故意做成横排的一行而不是三张并列的卡：卡片会诱导
+ * 横向比较，而这三行恰恰是「不能互相比较」的三组数字。
+ */
+.insight-board__lenses {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.insight-board__lens {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--n-200);
+}
+
+.insight-board__lens-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.insight-board__lens-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.insight-board__lens-name {
+  color: var(--n-900);
+}
+
+/* 「它回答什么问题」和口径名同一行，读者不必先建立一层名词映射。 */
+.insight-board__lens-question {
+  color: var(--n-600);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.insight-board__lens-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+@media (max-width: 767px) {
+  .insight-board__lens-head h2 {
+    gap: var(--space-1);
   }
 }

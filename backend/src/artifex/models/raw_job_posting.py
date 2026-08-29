@@ -10,6 +10,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,6 +30,23 @@ class RawJobPosting(WorkspaceScoped, Base):
             "published_at",
             "source_id",
             "content_hash",
+        ),
+        # 招聘帖趋势的采集时间口径与 published_at 覆盖率都按 collected_at 划窗口。
+        # 上面那条索引只覆盖 published_at，缺了这条时按采集时间取数就是全表扫。
+        Index(
+            "ix_raw_job_postings_workspace_collected",
+            "workspace_id",
+            "collected_at",
+            "source_id",
+        ),
+        # role-growth 的窗口过滤打在 COALESCE(published_at, collected_at) 上。
+        # COALESCE 对普通 b-tree 不可用，所以这里必须是表达式索引，而且表达式要和
+        # DashboardRepository._role_growth_event_time 一字不差。
+        Index(
+            "ix_raw_job_postings_workspace_event_time",
+            "workspace_id",
+            text("COALESCE(published_at, collected_at)"),
+            "source_id",
         ),
     )
 

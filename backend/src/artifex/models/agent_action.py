@@ -420,6 +420,17 @@ class AgentToolReceipt(WorkspaceScoped, Base):
             "created_at",
             "receipt_id",
         ),
+        # The artifact projection reads one Run's succeeded receipts in
+        # completion order. Without this the query degrades into a scan of a
+        # table that grows with every approved Tool call in the Workspace.
+        Index(
+            "ix_agent_tool_receipts_run_status",
+            "workspace_id",
+            "run_id",
+            "status",
+            "completed_at",
+            "receipt_id",
+        ),
     )
 
     receipt_id: Mapped[str] = mapped_column(String(64), primary_key=True)

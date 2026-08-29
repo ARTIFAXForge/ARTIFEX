@@ -81,6 +81,55 @@ Workspace 上下文；写入评测或学习进度需要 `analysis.run`。
 
 页面不得把原始新增条数直接写成“岗位增长率”，也不得把样本不足时的波动标记为显著趋势。
 
+服务端没有做多重比较校正：每个岗位都独立跑一次 `p < 0.05`。一次返回的岗位越多，纯靠运气
+越线的条目越多，因此放开 `page_size` 的界面必须同时显示 `change_p_value` 与
+`minimum_window_sample`，不能只显示“显著/不显著”。
+
+`role_growth_population` 用一条语句同时取回逐岗位计数与两个窗口的总体计数（CTE 被引用三次，
+PostgreSQL 会物化一份），五表 DISTINCT 连接每次请求只执行一遍。窗口过滤打在
+`COALESCE(published_at, collected_at)` 上，依赖迁移 `20260830_0080` 建立的同名表达式索引；
+改动该表达式必须同步改索引，否则过滤会静默退化为全表扫描。
+
+## 4.1 按来源的岗位增长
+
+`GET /dashboard/role-growth-by-source?from=...&to=...` 返回岗位 × 来源的透视表，不分页。
+
+**去重口径与 `/dashboard/role-growth` 不同**，响应用 `dedupe_basis` 字段声明这一点：
+
+- 主接口按 `canonical_raw_posting_id` 跨来源去重，目的是“同一个岗位帖在三个站重复出现只算
+  一次”。但 canonical 只会落在其中一个来源上，直接按 `source_id` 分组会把跨站重复的计数
+  全部记给被选中的那个站，其余来源系统性归零。
+- 本接口改为按 `(source_id, raw_posting_id)` 计数，问题变成“这个站自己登了多少条”；
+  `baseline_share/current_share` 的分母是**该来源自身**在同窗口内的帖数，因此各来源内部份额
+  各自加总为 1，跨来源比较的是“各站内部的结构变化”。
+- 本接口不 INNER JOIN `cleaned_job_postings`：主接口需要它才能取得 canonical id，代价是清洗
+  完成率低的来源被系统性少算；本接口不需要 canonical，于是消除该偏差。
+
+两个接口的数字**不能相加，也不能互相校验**。岗位按跨来源合计的份额变化排序后截断到
+`job_limit`（默认 10，上限 50），截断时 `truncated` 为 `true`。不做分页：这是一张透视表，
+把某个岗位的部分来源分到下一页，读者无法拼回来。
+
+`sources[].published_at_coverage` 给出各来源真正带 `published_at` 的帖子占比。没有它，
+按时间划窗口的可信度无法他证。
+
+## 4.2 招聘帖到达量时间序列
+
+`GET /dashboard/posting-trend?from=...&to=...&time_basis=published|collected` 按时间桶 ×
+来源返回去重招聘帖计数，分桶逻辑与 `/dashboard/dynamics` 共用同一套日历分桶与夏令时处理。
+
+`time_basis` 同时决定语义和可索引性：
+
+| 取值 | 时间列 | 含义 | 使用的索引 |
+| --- | --- | --- | --- |
+| `published`（默认） | `published_at`，且 `published_at IS NOT NULL` | 站点发布节奏 | `ix_raw_job_postings_workspace_published_source` |
+| `collected` | `collected_at` | 我们的采集节奏 | `ix_raw_job_postings_workspace_collected` |
+
+两条路都直接过滤真实存在的列，不使用 `COALESCE`，因此都不会退化为全表扫描。服务端**不提供**
+“有发布时间就用、没有就回落”的合成轴：那种合成量会在覆盖率变化时自行移动，读者无法分辨是
+市场变化还是抓取变化。`published_at_coverage` 与 `published_at_coverage_by_source` 给出
+`published` 口径丢弃了多少帖子；覆盖率的窗口按 `collected_at` 划，用 `published_at` 划窗口会
+把没有发布时间的帖子排除在分母之外，使覆盖率恒等于 1。
+
 ## 5. 清洗与交叉验证
 
 `GET /dashboard/cleaning-validation` 的每个比率都返回 `status/value/numerator/denominator/
@@ -130,12 +179,19 @@ definition_version/source_run_id`。分母为 0 时必须是 `unavailable + null
 
 Dashboard 和岗位全景使用应用进程内的共享缓存，不引入 Redis，也不改变接口响应结构。
 缓存键同时包含 Workspace、业务区块和完整筛选参数；不同 Workspace 之间绝不共享结果。
-默认 TTL 为 300 秒，最多保留 512 个区块，超过容量时按最近最少使用淘汰。
+默认 TTL 为 300 秒，最多保留 512 个区块，超过容量时按最近最少使用淘汰。两者可分别用
+`ARTIFEX_DASHBOARD_CACHE_TTL_SECONDS` 与 `ARTIFEX_DASHBOARD_CACHE_MAX_ENTRIES` 覆盖；
+非法或非正值回落到默认，不阻止服务启动。默认的 512 条要被所有 Workspace 和全部区块类型共享，
+Workspace 数量一多就只剩 LRU 抖动，真实部署应按规模调大。
 
 - 全景扫描结果、领域名称、总览、岗位分页和技能分页分别缓存。扫描只读取页面需要的 9 个标量
   字段，不加载完整 ORM 对象；相同筛选条件下，总览与岗位列表共用一次「岗位 × 技能」扫描，
   并发请求也合并成一次数据库读取。
 - 图谱、采集动态、质量汇总、待关注事项、人工评测、岗位增长和清洗验证分别缓存。
+- 按来源的岗位增长拆分为来源总体与单元格两个子块；招聘帖趋势与 `published_at` 覆盖率各自成块，
+  覆盖率的缓存键不含 `time_basis`，两条时间轴共用同一份覆盖率。
+- 招聘帖趋势与覆盖率只读 `raw_job_postings` / `job_version_sources` / `jobs`，因此不会被
+  `cleaned_job_postings` 的写入连带失效。
 - 采集动态继续拆分为来源快照、运行、候选记录与积压；待关注事项继续拆分为来源、运行、导入、
   候选、抽取与质量；清洗验证复用独立的清洗聚合、跨来源结果和人工评测结果。
 - ORM 增删改与 `Session.execute()` 批量写入只在 PostgreSQL 事务成功提交后使对应 Workspace

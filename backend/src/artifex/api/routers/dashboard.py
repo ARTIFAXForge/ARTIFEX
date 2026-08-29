@@ -21,8 +21,12 @@ from artifex.api.schemas.dashboard import (
     DashboardDynamicsResponse,
     DashboardEvaluationSummaryData,
     DashboardEvaluationSummaryResponse,
+    DashboardPostingTrendData,
+    DashboardPostingTrendResponse,
     DashboardQualitySummaryData,
     DashboardQualitySummaryResponse,
+    DashboardRoleGrowthBySourceData,
+    DashboardRoleGrowthBySourceResponse,
     DashboardRoleGrowthData,
     DashboardRoleGrowthResponse,
 )
@@ -37,7 +41,10 @@ from artifex.dashboard.schema import (
     DashboardTimeBucket,
     DashboardSourceNotFoundError,
     DashboardValidationError,
+    PostingTimeBasis,
     QualityFindingSeverity,
+    ROLE_GROWTH_BY_SOURCE_DEFAULT_JOB_LIMIT,
+    ROLE_GROWTH_BY_SOURCE_MAX_JOB_LIMIT,
 )
 from artifex.dashboard.service import DashboardService
 from artifex.identity.permissions import Permission
@@ -209,6 +216,95 @@ async def get_dashboard_role_growth(
     except DashboardValidationError as error:
         return _error(status.HTTP_400_BAD_REQUEST, "VALIDATION_ERROR", str(error))
     data = DashboardRoleGrowthData.model_validate(asdict(view))
+    return api_success(data.model_dump(mode="json", by_alias=True))
+
+
+@router.get(
+    "/role-growth-by-source",
+    operation_id="getDashboardRoleGrowthBySource",
+    response_model=DashboardRoleGrowthBySourceResponse,
+    responses={status.HTTP_400_BAD_REQUEST: _QUERY_ERRORS[status.HTTP_400_BAD_REQUEST]},
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_dashboard_role_growth_by_source(
+    service: FromDishka[DashboardService],
+    from_: datetime = Query(alias="from"),
+    to: datetime = Query(),
+    field: FieldCode | None = Query(default=None),
+    level: JobLevel | None = Query(default=None),
+    job_limit: int = Query(
+        default=ROLE_GROWTH_BY_SOURCE_DEFAULT_JOB_LIMIT,
+        ge=1,
+        le=ROLE_GROWTH_BY_SOURCE_MAX_JOB_LIMIT,
+    ),
+) -> Any:
+    """按来源拆开的招聘份额变化。
+
+    这是一张透视表（岗位 × 来源），不分页：把一个岗位的部分来源分到下一页去，
+    读者没有办法把它拼回来。岗位数按跨来源合计的份额变化排序后截断到
+    ``job_limit``，截断了就在 ``truncated`` 里说明。
+
+    去重口径与 ``/dashboard/role-growth`` **不同**，见响应里的 ``dedupe_basis``。
+    """
+
+    try:
+        view = await service.role_growth_by_source(
+            from_=from_,
+            to=to,
+            field=field,
+            level=level.value if level is not None else None,
+            job_limit=job_limit,
+        )
+    except DashboardValidationError as error:
+        return _error(status.HTTP_400_BAD_REQUEST, "VALIDATION_ERROR", str(error))
+    data = DashboardRoleGrowthBySourceData.model_validate(asdict(view))
+    return api_success(data.model_dump(mode="json", by_alias=True))
+
+
+@router.get(
+    "/posting-trend",
+    operation_id="getDashboardPostingTrend",
+    response_model=DashboardPostingTrendResponse,
+    responses={status.HTTP_400_BAD_REQUEST: _QUERY_ERRORS[status.HTTP_400_BAD_REQUEST]},
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_dashboard_posting_trend(
+    service: FromDishka[DashboardService],
+    from_: datetime = Query(alias="from"),
+    to: datetime = Query(),
+    bucket: DashboardTimeBucket = Query(default=DashboardTimeBucket.DAY),
+    timezone_name: str = Query(
+        default="UTC",
+        alias="timezone",
+        min_length=1,
+        max_length=100,
+    ),
+    field: FieldCode | None = Query(default=None),
+    level: JobLevel | None = Query(default=None),
+    time_basis: PostingTimeBasis = Query(default=PostingTimeBasis.PUBLISHED),
+) -> Any:
+    """招聘帖到达量的时间序列，按来源分组。
+
+    ``time_basis`` 决定时间轴的含义，也决定它走哪条索引：``published`` 只统计
+    站点给了发布时间的帖子（走 ``ix_raw_job_postings_workspace_published_source``），
+    ``collected`` 按我们的采集时间统计（走 ``ix_raw_job_postings_workspace_collected``）。
+    两条路都不做 COALESCE，因此都不会退化成全表扫描。
+    ``published_at_coverage`` 告诉读者 ``published`` 这条轴丢掉了多少帖子。
+    """
+
+    try:
+        view = await service.posting_trend(
+            from_=from_,
+            to=to,
+            bucket=bucket,
+            timezone_name=timezone_name,
+            field=field,
+            level=level.value if level is not None else None,
+            published_only=time_basis is PostingTimeBasis.PUBLISHED,
+        )
+    except DashboardValidationError as error:
+        return _error(status.HTTP_400_BAD_REQUEST, "VALIDATION_ERROR", str(error))
+    data = DashboardPostingTrendData.model_validate(asdict(view))
     return api_success(data.model_dump(mode="json", by_alias=True))
 
 

@@ -5,7 +5,14 @@ import { afterEach } from 'vitest'
 
 // Recent Node releases expose an unavailable localStorage getter unless a file was
 // configured. Keep each jsdom worker isolated instead of sharing such a file.
-if (typeof window !== 'undefined' && !window.localStorage) {
+//
+// The stub also has to replace a *partial* implementation: on Node 25 the getter
+// yields a bare object with no Storage methods at all, which is truthy and would
+// otherwise slip past a presence-only check and fail at the first call.
+if (
+  typeof window !== 'undefined' &&
+  typeof window.localStorage?.setItem !== 'function'
+) {
   const values = new Map<string, string>()
   const storage: Storage = {
     get length() {

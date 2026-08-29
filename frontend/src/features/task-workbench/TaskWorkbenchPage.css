@@ -1449,6 +1449,176 @@
   cursor: not-allowed;
 }
 
+.agent-run__action {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--state-warning-line);
+  border-radius: 10px;
+  background: var(--state-warning-soft);
+}
+
+.agent-run__action-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.agent-run__action-tool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 3px 0 0;
+  color: var(--artifex-text-secondary, var(--n-600));
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.agent-run__action code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(var(--ink-rgb) / 0.07);
+  font-family: var(--artifex-font-mono, monospace);
+  font-size: 11px;
+}
+
+.agent-run__action-status {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid var(--state-warning-line);
+  border-radius: 999px;
+  color: var(--state-warning);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.agent-run__action-status--approved,
+.agent-run__action-status--succeeded {
+  border-color: var(--state-success-line);
+  background: var(--state-success-soft);
+  color: var(--state-success);
+}
+
+.agent-run__action-status--denied,
+.agent-run__action-status--failed,
+.agent-run__action-status--invalidated,
+.agent-run__action-status--manual_repair {
+  border-color: var(--state-error-line);
+  background: var(--state-error-soft);
+  color: var(--state-error);
+}
+
+.agent-run__action-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.agent-run__action-summary > div {
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.09);
+  border-radius: 8px;
+  background: rgb(var(--surface-rgb, 255 255 255) / 0.55);
+}
+
+.agent-run__action-summary dt {
+  color: var(--artifex-text-placeholder, var(--n-500));
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.agent-run__action-summary dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--artifex-text-primary, var(--n-800));
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.agent-run__action-binding,
+.agent-run__action-result,
+.agent-run__action-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--artifex-text-secondary, var(--n-600));
+}
+
+.agent-run__action-binding code {
+  margin-left: 5px;
+}
+
+.agent-run__action-error {
+  color: var(--state-error);
+}
+
+.agent-run__action-decision,
+.agent-run__action-decision label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.agent-run__action-decision label > span {
+  font-size: 12px;
+  color: var(--artifex-text-secondary, var(--n-600));
+}
+
+.agent-run__action-decision textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--artifex-border, var(--n-300));
+  border-radius: 8px;
+  background: var(--artifex-bg-container, var(--n-0));
+  color: var(--artifex-text-primary, var(--n-800));
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.agent-run__action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.agent-run__action-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--artifex-border, var(--n-300));
+  border-radius: 8px;
+  background: var(--artifex-bg-container, var(--n-0));
+  color: var(--artifex-text-primary, var(--n-800));
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.agent-run__action-buttons .agent-run__action-approve {
+  border-color: var(--state-success-line);
+  background: var(--state-success-soft);
+  color: var(--state-success);
+}
+
+.agent-run__action-buttons .agent-run__action-deny {
+  border-color: var(--state-error-line);
+  color: var(--state-error);
+}
+
+.agent-run__action-buttons button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .agent-run__footnote {
   margin: 0;
   font-size: 12px;
@@ -1470,6 +1640,24 @@
 
   .agent-run__input-request button {
     align-self: stretch;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .agent-run__action-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .agent-run__action-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-run__action-buttons {
+    flex-direction: column-reverse;
+  }
+
+  .agent-run__action-buttons button {
     min-height: 44px;
     justify-content: center;
   }

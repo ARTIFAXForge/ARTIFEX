@@ -22,7 +22,6 @@
 .graph-explorer__heading,
 .graph-explorer__graph-heading,
 .graph-explorer__panel-heading,
-.graph-explorer__source-switch,
 .graph-explorer__canvas-dock {
   flex: none;
 }
@@ -58,13 +57,6 @@
   color: var(--n-500);
   font-size: var(--text-sm);
   line-height: 1.6;
-}
-
-.graph-explorer__source-note {
-  color: var(--n-400);
-  font-family: var(--artifex-font-mono);
-  font-size: var(--text-2xs);
-  white-space: nowrap;
 }
 
 .graph-explorer__layout {
@@ -136,15 +128,6 @@
   font-size: var(--text-xs);
 }
 
-.graph-explorer__source-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px;
-  padding: 2px;
-  background: var(--graph-surface-canvas);
-}
-
-.graph-explorer__source-switch button,
 .graph-explorer__view-switch button {
   min-block-size: 32px;
   padding: 5px 10px;
@@ -157,14 +140,12 @@
   font-weight: 650;
 }
 
-.graph-explorer__source-switch button.is-active,
 .graph-explorer__view-switch button.is-active {
   color: var(--n-900);
   background: var(--graph-surface-panel);
   box-shadow: var(--elevation-raised);
 }
 
-.graph-explorer__source-switch button:focus-visible,
 .graph-explorer__view-switch button:focus-visible,
 .graph-explorer__drilldown-list button:focus-visible,
 .graph-explorer__advanced summary:focus-visible,
@@ -424,10 +405,6 @@
   min-block-size: 0;
 }
 
-.graph-explorer__canvas > .graph-canvas .graph-canvas__svg {
-  min-block-size: 0;
-}
-
 .graph-explorer__canvas-dock {
   display: inline-flex;
   align-items: center;
@@ -543,6 +520,78 @@
 
 .graph-explorer__legend-empty {
   opacity: 0.76;
+}
+
+/*
+ * 下钻路径面包屑。类名沿用 graphs- 前缀（GraphsPage 的上下文栏也渲染同一个 nav），
+ * 但规则此前只写在 GraphsPage.css 里，GraphExplorer 一旦被复用到 GraphsPage 之外就会
+ * 静默失样，所以迁到组件自己的样式表。
+ */
+.graphs-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  min-block-size: 28px;
+  overflow: hidden;
+  color: var(--n-400);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.graphs-breadcrumb button {
+  min-inline-size: 0;
+  min-block-size: 28px;
+  padding: 3px 6px;
+  overflow: hidden;
+  color: var(--n-500);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.graphs-breadcrumb button:hover,
+.graphs-breadcrumb button:focus-visible,
+.graphs-breadcrumb button[aria-current='page'] {
+  color: var(--n-900);
+  background: var(--n-50);
+}
+
+.graphs-breadcrumb button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.graphs-breadcrumb__field-select {
+  min-inline-size: 0;
+  min-block-size: 28px;
+  max-inline-size: min(240px, 32vw);
+  padding: 3px 24px 3px 6px;
+  overflow: hidden;
+  color: var(--n-500);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.graphs-breadcrumb__field-select:hover,
+.graphs-breadcrumb__field-select:focus-visible,
+.graphs-breadcrumb__field-select[aria-current='page'] {
+  color: var(--n-900);
+  background: var(--n-50);
+}
+
+.graphs-breadcrumb__field-select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 @media (min-width: 960px) {
@@ -663,14 +712,14 @@
     min-block-size: 820px;
   }
 
+  .graphs-breadcrumb__field-select {
+    min-block-size: 44px;
+  }
+
   .graph-explorer__heading,
   .graph-explorer__graph-heading {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .graph-explorer__source-note {
-    white-space: normal;
   }
 
   .graph-explorer__panel,
@@ -719,11 +768,76 @@
     background: CanvasText;
   }
 
-  .graph-explorer__source-switch button:focus-visible,
+  .graphs-breadcrumb button,
+  .graphs-breadcrumb__field-select {
+    forced-color-adjust: auto;
+  }
+
   .graph-explorer__view-switch button:focus-visible,
   .graph-explorer__drilldown-list button:focus-visible,
   .graph-explorer__advanced summary:focus-visible,
   .graph-explorer__legend summary:focus-visible {
     outline: 2px solid CanvasText;
   }
+
+  .graphs-breadcrumb button:focus-visible,
+  .graphs-breadcrumb__field-select:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* --- 计数诚实化与实时切片标识（车道 C 追加） --- */
+
+.graph-explorer__live-badge {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-inline-size: 260px;
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--n-600);
+  background: var(--rw-surface);
+  border: 1px solid var(--artifex-border);
+  border-radius: var(--rw-radius-sm);
+  font-size: var(--text-2xs);
+  font-weight: 650;
+}
+
+.graph-explorer__live-badge small {
+  color: var(--n-400);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.graph-explorer__live-dot {
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  margin-inline-end: 6px;
+  background: var(--artifex-brand);
+  border-radius: 50%;
+}
+
+.graph-explorer__source-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 分母用次要色：主色留给「本页真正显示了多少」。 */
+.graph-explorer__source-count-total {
+  color: var(--n-400);
+  font-weight: 400;
+}
+
+.graph-explorer__legend-scope {
+  margin-inline-start: 6px;
+  opacity: 0.72;
+  font-weight: 400;
+}
+
+.graph-explorer__legend-note {
+  margin: 4px 0 0;
+  opacity: 0.72;
+  font-weight: 400;
+  line-height: 1.5;
 }

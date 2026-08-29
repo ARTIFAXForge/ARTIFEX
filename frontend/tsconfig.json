@@ -1,7 +1,13 @@
 {
   "files": [],
+  /*
+   * tsconfig.graphs.json 是图谱重构期的严格子配置，刻意不列在这里：
+   * 存量代码在 strict 下还有错误，挂进 references 会让 `tsc -b` 整体失败。
+   * 单独跑：`tsc -p tsconfig.graphs.json`；存量清零后再挂进来转为强制门禁。
+   */
   "references": [
     { "path": "./tsconfig.app.json" },
-    { "path": "./tsconfig.node.json" }
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.test.json" }
   ]
 }

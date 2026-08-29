@@ -21,8 +21,10 @@ import {
 import {
   getWorkspaceRouteHref,
   getWorkspaceRoute,
+  upgradeLegacyGraphRoute,
   type WorkspaceRoute,
 } from '../components/navigation/workspaceLocation'
+import { readRecentSnapshotId } from '../features/graphs/graphPreferences.ts'
 import { AppErrorBoundary } from '../components/shell/AppErrorBoundary'
 import { ThemeToggle } from '../components/shell/ThemeToggle'
 import { UserAvatarIcon } from '../components/shell/UserAvatarIcon'
@@ -37,26 +39,43 @@ import { describeMissingPermission, roleHasPermission } from '../features/auth/p
 
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const AuditLogsPage = lazy(() => import('../features/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })))
-const EvidenceDebugPage = lazy(() => import('../features/evidence-debug/EvidenceDebugPage').then((module) => ({ default: module.EvidenceDebugPage })))
 const DataSourcesPage = lazy(() => import('../features/data-sources/DataSourcesPage').then((module) => ({ default: module.DataSourcesPage })))
 const DiscoveryRecordsPage = lazy(() => import('../features/discovery-records/DiscoveryRecordsPage').then((module) => ({ default: module.DiscoveryRecordsPage })))
 const SourceImportsRoute = lazy(() => import('../features/data-sources/SourceImportsRoute').then((module) => ({ default: module.SourceImportsRoute })))
 const EvidenceQualityPage = lazy(() => import('../features/evidence-quality/EvidenceQualityPage').then((module) => ({ default: module.EvidenceQualityPage })))
 const ExtractionRunsPage = lazy(() => import('../features/extraction-runs/ExtractionRunsPage').then((module) => ({ default: module.ExtractionRunsPage })))
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
-const GraphsPage = lazy(() => import('../features/graphs/GraphsPage').then((module) => ({ default: module.GraphsPage })))
-const GraphRAGVisualizationPage = lazy(() => import('../features/graphrag/GraphRAGVisualizationPage').then((module) => ({ default: module.GraphRAGVisualizationPage })))
+const GraphWorkbench = lazy(() => import('../features/graphs/GraphWorkbench').then((module) => ({ default: module.GraphWorkbench })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
+const JobDynamicsPage = lazy(() => import('../features/job-dynamics/JobDynamicsPage').then((module) => ({ default: module.JobDynamicsPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
 const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
+const ResumeParsePage = lazy(() => import('../features/resume-parse/ResumeParsePage').then((module) => ({ default: module.ResumeParsePage })))
+const TalentLibraryPage = lazy(() => import('../features/resume-parse/TalentLibraryPage').then((module) => ({ default: module.TalentLibraryPage })))
+const TalentProfilePage = lazy(() => import('../features/resume-parse/TalentProfilePage').then((module) => ({ default: module.TalentProfilePage })))
+const MatchReportPage = lazy(() => import('../features/resume-parse/MatchReportPage').then((module) => ({ default: module.MatchReportPage })))
 const WorkspaceAdminPage = lazy(() => import('../features/workspace-admin/WorkspaceAdminPage').then((module) => ({ default: module.WorkspaceAdminPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
-const TaskWorkbenchPage = lazy(() => import('../features/task-workbench/TaskWorkbenchPage').then((module) => ({ default: module.TaskWorkbenchPage })))
+const AgentWorkbenchPage = lazy(() => import('../features/agent-workbench/AgentWorkbenchPage').then((module) => ({ default: module.AgentWorkbenchPage })))
 const WorkspaceOverviewPage = lazy(() => import('../features/dashboard-panorama/DashboardPanoramaPage').then((module) => ({ default: module.DashboardPanoramaPage })))
 const NoWorkspacePage = lazy(() => import('./NoWorkspacePage'))
 
 type NavigationPanel = 'global' | 'recent'
+
+/**
+ * switch 的穷尽检查。
+ *
+ * tsconfig.app.json 既没开 `strict` 也没开 `noImplicitReturns`，所以漏掉一个
+ * section 的 case 不会有任何编译错误，表现是「路由能进、导航高亮正确、主内容区
+ * 空白、构建通过、测试全绿」。这个 never 参数是唯一能在编译期把它变成硬错误的
+ * 手段：少一个 case，`route.section` 就不是 never，这里立刻报类型错。
+ *
+ * 运行时的 throw 只是兜底，主内容区包在 AppErrorBoundary 里。
+ */
+function assertExhaustiveSection(section: never): never {
+  throw new Error(`未处理的工作区区块：${String(section)}`)
+}
 
 const resumeUploadPendingMessage =
   '简历文件仍在上传，请等待上传完成后再离开本页。'
@@ -87,10 +106,22 @@ function WorkbenchApp({
   onLogout,
   onWorkspaceChanged,
 }: WorkbenchAppProps) {
-  const initialRoute = getWorkspaceRoute(
+  /**
+   * 旧形状的图谱链接（/app/graphs/fields/:code 等）已经分享出去了，不能 404。
+   * 有最近快照就补成快照层级，否则落到实时切片；补齐后的 route 序列化回去就是
+   * 新形状，下面那条 replaceState 对账会顺手把地址栏也升级掉。
+   */
+  const upgradeRoute = useCallback(
+    (nextRoute: WorkspaceRoute) => upgradeLegacyGraphRoute(
+      nextRoute,
+      readRecentSnapshotId(currentWorkspace.workspace_id),
+    ),
+    [currentWorkspace.workspace_id],
+  )
+  const initialRoute = upgradeRoute(getWorkspaceRoute(
     window.location.pathname,
     window.location.search,
-  )
+  ))
   const [route, setRoute] = useState<WorkspaceRoute>(initialRoute)
   const resumeUploadPendingRef = useRef(false)
   const [knownSource, setKnownSource] = useState<DataSource | null>(null)
@@ -157,10 +188,10 @@ function WorkbenchApp({
         setNavigationNotice(resumeUploadPendingMessage)
         return
       }
-      const nextRoute = getWorkspaceRoute(
+      const nextRoute = upgradeRoute(getWorkspaceRoute(
         window.location.pathname,
         window.location.search,
-      )
+      ))
       const normalizedRoute = nextRoute.isNotFound
         ? { section: 'dashboard' as const }
         : nextRoute
@@ -184,7 +215,7 @@ function WorkbenchApp({
 
     window.addEventListener('popstate', handleHistoryNavigation)
     return () => window.removeEventListener('popstate', handleHistoryNavigation)
-  }, [route, startContentTransition])
+  }, [route, startContentTransition, upgradeRoute])
 
   function resetWorkspaceScroll() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
@@ -216,7 +247,21 @@ function WorkbenchApp({
     }
   }, [])
 
-  function commitRoute(nextRoute: WorkspaceRoute): boolean {
+  /*
+   * commitRoute 每次渲染都是新函数，且闭包里带着当前 route。图谱工作台把导航回调
+   * 放进 useMemo 依赖里，直接传它会让整棵子树每帧重算。用 ref 稳住标识、每帧刷新
+   * 实现，两边都拿到自己要的东西。
+   */
+  const commitRouteRef = useRef(commitRoute)
+
+  useEffect(() => {
+    commitRouteRef.current = commitRoute
+  })
+
+  function commitRoute(
+    nextRoute: WorkspaceRoute,
+    options: { replace?: boolean } = {},
+  ): boolean {
     const isUploadAcceptanceRoute =
       route.section === 'resumes' &&
       nextRoute.section === 'resumes' &&
@@ -230,13 +275,28 @@ function WorkbenchApp({
     const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`
 
     if (nextHref !== currentHref) {
-      window.history.pushState(window.history.state, '', nextHref)
-      resetWorkspaceScroll()
+      /*
+       * replace 是给「同一个地方看得更清楚」用的：调筛选、换着色、拖面板。
+       * 每敲一个字符压一条历史会让后退键彻底失效——按十次才退得出这一页。
+       */
+      if (options.replace) {
+        window.history.replaceState(window.history.state, '', nextHref)
+      } else {
+        window.history.pushState(window.history.state, '', nextHref)
+        resetWorkspaceScroll()
+      }
     }
 
-    startContentTransition()
     setNavigationNotice('')
     setRoute(nextRoute)
+
+    /*
+     * 原地改参数不是一次页面跳转：不放过场动画、不抢焦点、不记一条最近访问。
+     * 少了这个分支，在筛选框里敲字会被每个字符把焦点抢回主内容区。
+     */
+    if (options.replace) return true
+
+    startContentTransition()
     setRecentEntries((currentEntries) => {
       const nextEntries = addRecentNavigationEntry(
         currentEntries,
@@ -251,8 +311,28 @@ function WorkbenchApp({
     return true
   }
 
+  /**
+   * 图谱工作台的路由入口。它自己决定 push 还是 replace（换切片/pivot/sel 压历史，
+   * 调筛选不压），这里只负责把决定转成一次提交。
+   */
+  const commitGraphRoute = useCallback(
+    (nextRoute: WorkspaceRoute, options?: { replace?: boolean }) => {
+      commitRouteRef.current(nextRoute, options)
+    },
+    [],
+  )
+
   function selectSection(section: WorkspaceSection) {
-    if (!commitRoute({ section })) return
+    navigateToRoute({ section })
+  }
+
+  /*
+   * 页面级跳转的通用入口。`selectSection` 只能表达「去哪个区块」，表达不了
+   * 「去哪个区块的哪一条」——待关注事项、增长排行的岗位名这类下钻都需要带 ID，
+   * 否则用户落到列表页首屏还得自己再搜一遍。
+   */
+  function navigateToRoute(nextRoute: WorkspaceRoute) {
+    if (!commitRoute(nextRoute)) return
     setKnownSource(null)
   }
 
@@ -298,7 +378,7 @@ function WorkbenchApp({
           <WorkspaceOverviewPage
             role={role}
             canRunAgent={can('agent.run')}
-            onNavigate={selectSection}
+            onNavigate={navigateToRoute}
             onOpenImportTask={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
             }
@@ -306,14 +386,26 @@ function WorkbenchApp({
         )
       case 'agent':
         return (
-          <TaskWorkbenchPage
-            embedded
+          <AgentWorkbenchPage
             canRunAgent={can('agent.run')}
+            canDecide={can('catalog.edit')}
             workspaceId={currentWorkspace.workspace_id}
-            onNavigate={selectSection}
-            onOpenImportTask={(taskId) =>
-              commitRoute({ section: 'imports', importTaskId: taskId })
-            }
+            reviewer={user.display_name || user.email || 'ARTIFEX 用户'}
+            initialRunId={route.agentRunId}
+            onRunChange={(runId, options) => {
+              const nextRoute: WorkspaceRoute = {
+                section: 'agent',
+                ...(runId ? { agentRunId: runId } : {}),
+              }
+              if (options?.replace) {
+                window.history.replaceState(
+                  window.history.state,
+                  '',
+                  getWorkspaceRouteHref(nextRoute),
+                )
+              }
+              commitRoute(nextRoute)
+            }}
           />
         )
       case 'data-sources':
@@ -355,24 +447,73 @@ function WorkbenchApp({
             }
           />
         )
+      case 'parse':
+        return (
+          <ResumeParsePage
+            view={route.parseView ?? 'import'}
+            reviewResumeId={route.reviewResumeId}
+            canManage={can('data.manage')}
+            onViewChange={(parseView) =>
+              commitRoute({ section: 'parse', parseView })
+            }
+            onOpenReview={(reviewResumeId) =>
+              commitRoute({ section: 'parse', parseView: 'review', reviewResumeId })
+            }
+            onOpenTalent={(talentId) =>
+              commitRoute({ section: 'talent', talentId })
+            }
+            onUploadPendingChange={handleResumeUploadPendingChange}
+          />
+        )
+      case 'talent':
+        if (route.matchReportId) {
+          return (
+            <MatchReportPage
+              key={route.matchReportId}
+              reportId={route.matchReportId}
+              onOpenTalent={(talentId) =>
+                commitRoute({ section: 'talent', talentId })
+              }
+            />
+          )
+        }
+        return route.talentId ? (
+          <TalentProfilePage
+            key={route.talentId}
+            talentId={route.talentId}
+            canAnalyze={can('analysis.run')}
+            onBack={() => commitRoute({ section: 'talent' })}
+            onOpenReport={(matchReportId) =>
+              commitRoute({ section: 'talent', matchReportId })
+            }
+          />
+        ) : (
+          <TalentLibraryPage
+            onOpenProfile={(talentId) =>
+              commitRoute({ section: 'talent', talentId })
+            }
+            onOpenReport={(matchReportId) =>
+              commitRoute({ section: 'talent', matchReportId })
+            }
+            onOpenParse={() =>
+              commitRoute({ section: 'parse', parseView: 'import' })
+            }
+          />
+        )
       case 'resumes':
         return (
           <CandidateWorkflowPage
             surface="resumes"
             initialResumeId={route.resumeId}
-            isSessionTransitionPending={
-              isLogoutPending || switchingWorkspaceId !== null
-            }
             canManageResumes={can('data.manage')}
             canAnalyze={can('analysis.run')}
-            onResumeSelected={(resumeId) =>
+            onResumeSelected={(resumeId: string) =>
               commitRoute({ section: 'resumes', resumeId })
             }
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
-            onStartMatch={(resumeId) =>
-              commitRoute({ section: 'matching', newAnalysis: true, resumeId })
+            onOpenParse={() =>
+              commitRoute({ section: 'parse', parseView: 'import' })
             }
-            onUploadPendingChange={handleResumeUploadPendingChange}
             onMatchSelected={(matchId) => commitRoute({ section: 'matching', matchId })}
             onMatchClosed={() => commitRoute({ section: 'matching' })}
           />
@@ -406,9 +547,8 @@ function WorkbenchApp({
             onViewChange={(view) => {
               if (route.matchId) commitRoute({ section: 'matching', matchId: route.matchId, developmentView: view })
             }}
-            onResumeSelected={(resumeId) => commitRoute({ section: 'resumes', resumeId })}
+            onResumeSelected={(resumeId: string) => commitRoute({ section: 'resumes', resumeId })}
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
-            onStartMatch={(resumeId) => commitRoute({ section: 'matching', resumeId })}
           />
         )
       case 'jobs':
@@ -461,8 +601,38 @@ function WorkbenchApp({
         return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
         return <SkillsPage canEdit={can('catalog.edit')} />
+      case 'job-dynamics':
+        return (
+          <JobDynamicsPage
+            windowDays={route.dynamicsWindowDays ?? 30}
+            sourceId={route.dynamicsSource}
+            onFiltersChange={(next) =>
+              commitRoute({
+                section: 'job-dynamics',
+                dynamicsWindowDays: next.windowDays,
+                ...(next.sourceId ? { dynamicsSource: next.sourceId } : {}),
+              })
+            }
+            onOpenJob={(jobId) => commitRoute({ section: 'jobs', jobId })}
+            onOpenDataSource={(sourceId) =>
+              commitRoute({ section: 'data-sources', sourceId })
+            }
+            onOpenDiscoveryRecords={() =>
+              commitRoute({ section: 'discovery-records' })
+            }
+          />
+        )
       case 'discovery-records':
-        return <DiscoveryRecordsPage />
+        return (
+          <DiscoveryRecordsPage
+            initialSourceId={route.discoverySourceId}
+            initialStatus={route.discoveryStatus}
+            healthWindowDays={route.discoveryWindowDays ?? 30}
+            onHealthWindowChange={(windowDays) =>
+              commitRoute({ ...route, section: 'discovery-records', discoveryWindowDays: windowDays })
+            }
+          />
+        )
       case 'extraction-runs':
         return (
           <ExtractionRunsPage
@@ -471,36 +641,23 @@ function WorkbenchApp({
           />
         )
       case 'graphs':
+        /*
+         * key 只剩 workspaceId 一层。
+         *
+         * 它兼职「切工作区时清空子树」的租户隔离职责，不能整个删掉；但原先还把
+         * 快照/领域/岗位也拼了进来，于是点一次面包屑就销毁重建整棵子树——画布的
+         * 选中、支点、跳数、筛选、视口全部归零并重发三条请求。钻取由
+         * GraphWorkbench 用 props + effect 响应，不再靠重挂。
+         */
         return (
-          <GraphsPage
-            key={`${currentWorkspace.workspace_id}:${
-              route.snapshotId
-                ? `snapshot:${route.snapshotId}`
-                : route.graphField
-                  ? `field:${route.graphField}`
-                  : route.graphJobId
-                    ? `job:${route.graphJobId}`
-                    : 'overview'
-            }`}
+          <GraphWorkbench
+            key={currentWorkspace.workspace_id}
             canRebuild={can('knowledge.rebuild')}
             workspaceId={currentWorkspace.workspace_id}
-            snapshotId={route.snapshotId}
-            graphField={route.graphField}
-            graphJobId={route.graphJobId}
-            onOpenOverview={() => commitRoute({ section: 'graphs' })}
-            onOpenSnapshot={(snapshotId) =>
-              commitRoute({ section: 'graphs', snapshotId })
-            }
-            onOpenField={(graphField) =>
-              commitRoute({ section: 'graphs', graphField })
-            }
-            onOpenJob={(graphJobId) =>
-              commitRoute({ section: 'graphs', graphJobId })
-            }
+            route={route}
+            onNavigate={commitGraphRoute}
           />
         )
-      case 'graphrag':
-        return <GraphRAGVisualizationPage workspaceId={currentWorkspace.workspace_id} />
       case 'workspace-admin':
         return (
           <WorkspaceAdminPage
@@ -517,8 +674,8 @@ function WorkbenchApp({
         )
       case 'audit':
         return <AuditLogsPage />
-      case 'evidence-debug':
-        return <EvidenceDebugPage workspaceId={currentWorkspace.workspace_id} />
+      default:
+        return assertExhaustiveSection(route.section)
     }
   }
 
@@ -633,7 +790,7 @@ function WorkbenchApp({
         <main
           ref={workspaceContentRef}
           id="workspace-content"
-          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'resumes' || activeSection === 'matching' ? ' workspace-content--candidate' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'resumes' || activeSection === 'matching' ? ' workspace-content--candidate' : ''}${activeSection === 'parse' || activeSection === 'talent' ? ' workspace-content--rpx' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
           aria-hidden={isNavigationOpen || undefined}
           inert={isNavigationOpen || undefined}
           aria-busy={isContentTransitioning || undefined}

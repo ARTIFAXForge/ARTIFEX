@@ -11,18 +11,19 @@ export type WorkspaceSection =
   | 'agent'
   | 'data-sources'
   | 'imports'
+  | 'parse'
   | 'resumes'
   | 'matching'
+  | 'talent'
   | 'jobs'
   | 'fields'
   | 'skills'
   | 'extraction-runs'
   | 'discovery-records'
   | 'graphs'
-  | 'graphrag'
+  | 'job-dynamics'
   | 'audit'
   | 'workspace-admin'
-  | 'evidence-debug'
 
 export type NavigationItem = {
   id: string
@@ -55,35 +56,37 @@ export type NavigationGroup = {
 }
 
 export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
-  'evidence-debug': 'Evidence Debug',
   dashboard: '工作区概览',
   agent: 'Agent 工作台',
   'data-sources': '数据源',
   imports: '导入运行',
-  resumes: '简历解析',
+  parse: '简历解析',
+  resumes: '解析记录',
   matching: '人岗匹配',
+  talent: '人才库',
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
   'extraction-runs': '抽取记录',
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
-  graphrag: 'GraphRAG 可视化',
+  'job-dynamics': '岗位动态',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
-  'evidence-debug': '治理',
   dashboard: '工作区',
   agent: '协作能力',
   'data-sources': '岗位',
   imports: '岗位',
   jobs: '岗位',
   graphs: '岗位',
-  graphrag: '岗位',
+  'job-dynamics': '岗位',
+  parse: '候选人',
   resumes: '候选人',
   matching: '候选人',
+  talent: '候选人',
   fields: '治理',
   skills: '治理',
   'extraction-runs': '治理',
@@ -103,7 +106,8 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
  *
  * Agent 只是一种介入这些对象工作流的方式。当前运行端只能使用固定的
  * job_research v1，工作流目录、真实上下文选择和稳定会话历史仍未完成，因此它
- * 独立为带「预览」标记的入口，不占据默认首页，但在工作区侧栏中固定置顶。
+ * 独立成组、不占据默认首页，但在工作区侧栏中固定置顶。能力边界由 Agent 页
+ * 自身的说明承担，导航条目不再挂「预览」角标。
  */
 export const navigationGroups: NavigationGroup[] = [
   {
@@ -156,20 +160,16 @@ export const navigationGroups: NavigationGroup[] = [
         section: 'graphs',
       },
       {
-        id: 'graphrag',
-        label: 'GraphRAG 可视化',
-        description: '只读查看真实 GraphRAG artifacts、实体关系与 local search',
-        icon: 'graph',
-        status: 'available',
-        section: 'graphrag',
-      },
-      {
         id: 'job-dynamics',
         label: '岗位动态',
-        description: '跨招聘网站观察近期岗位需求变化',
+        // 「跨招聘网站」在后端补齐来源维度之前兑现不了，描述先按实际能力写。
+        description: '按时间窗观察岗位到达量与标准岗位的招聘份额变化',
         icon: 'insights',
-        status: 'planned',
-        badge: '待接入',
+        status: 'available',
+        section: 'job-dynamics',
+        // 页面同时读 /dashboard/dynamics（data.read）与 /dashboard/role-growth
+        // （catalog.read）。取更严的那个作为入口门槛，避免进去半屏都是 403。
+        permission: 'catalog.read',
       },
     ],
   },
@@ -178,13 +178,13 @@ export const navigationGroups: NavigationGroup[] = [
     label: '候选人工作流',
     items: [
       {
-        id: 'resumes',
+        id: 'parse',
         label: '简历解析',
-        description: '上传简历并查看结构化技能证据',
+        description: '入库前的操作台：批量上传、解析队列、人工校对与确认入库',
         icon: 'resume',
         status: 'available',
-        section: 'resumes',
-        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        section: 'parse',
+        // 与简历资源同权限：解析工作台读写的是同一批简历数据。
         permission: 'data.manage',
       },
       {
@@ -195,6 +195,25 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'matching',
         permission: 'analysis.run',
+      },
+      {
+        id: 'talent',
+        label: '人才库',
+        description: '检索画像可用的候选人、查看技能证据并发起匹配诊断',
+        icon: 'database',
+        status: 'available',
+        section: 'talent',
+        permission: 'data.manage',
+      },
+      {
+        id: 'resumes',
+        label: '解析记录',
+        description: '入库后的只读档案：历史版本、证据链与归档恢复',
+        icon: 'history',
+        status: 'available',
+        section: 'resumes',
+        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        permission: 'data.manage',
       },
     ],
   },
@@ -245,15 +264,6 @@ export const navigationGroups: NavigationGroup[] = [
         section: 'audit',
         permission: 'audit.read',
       },
-      {
-        id: 'evidence-debug',
-        label: 'Evidence Debug',
-        description: '观察证据检索阶段的排名演化与来源',
-        icon: 'evaluation',
-        status: 'available',
-        section: 'evidence-debug',
-        permission: 'catalog.read',
-      },
     ],
   },
   {
@@ -267,7 +277,6 @@ export const navigationGroups: NavigationGroup[] = [
         description: '在固定岗位研究工作流内发起并监督 Agent 运行',
         icon: 'agent',
         status: 'available',
-        badge: '预览',
         section: 'agent',
         permission: 'agent.run',
       },

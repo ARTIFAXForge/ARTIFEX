@@ -15,6 +15,7 @@ from artifex.dashboard.schema import (
     DashboardMetricStatus,
     DashboardValidationStatus,
     JobQualityDimensionKey,
+    PostingTimeBasis,
     QualityFindingSeverity,
     RoleGrowthTrend,
 )
@@ -310,6 +311,106 @@ class DashboardRoleGrowthData(_StrictDashboardModel):
 class DashboardRoleGrowthResponse(_StrictDashboardModel):
     success: Literal[True]
     data: DashboardRoleGrowthData
+    error: None
+    meta: ApiMeta
+
+
+class DashboardSourceCoverage(_StrictDashboardModel):
+    """单个来源在窗口内的帖数与 published_at 覆盖率。
+
+    覆盖率不是装饰：只要它低于 1，按发布时间画出来的时间轴就漏掉了对应比例的
+    帖子，而漏掉的部分未必是随机的。没有这个数字，时间轴的可信度无法他证。
+    """
+
+    source_id: str = Field(min_length=1)
+    source_name: str = Field(min_length=1)
+    baseline_total: int = Field(ge=0)
+    current_total: int = Field(ge=0)
+    published_at_coverage: DashboardRateMetric
+
+
+class DashboardRoleGrowthSourceCell(_StrictDashboardModel):
+    """一个 (来源, 岗位) 单元格。份额分母是该来源自己的帖数。"""
+
+    source_id: str = Field(min_length=1)
+    job_id: str = Field(min_length=1)
+    job_name: str = Field(min_length=1)
+    field: str
+    level: str
+    baseline_count: int = Field(ge=0)
+    current_count: int = Field(ge=0)
+    baseline_share: float = Field(ge=0, le=1)
+    current_share: float = Field(ge=0, le=1)
+    delta_pp: float
+    growth_rate: float | None
+    trend: RoleGrowthTrend
+    change_p_value: float | None = Field(ge=0, le=1)
+    change_significant: bool
+
+
+class DashboardRoleGrowthBySourceData(_StrictDashboardModel):
+    as_of: datetime
+    baseline_window: DashboardTimeWindow
+    current_window: DashboardTimeWindow
+    #: `per_source_posting`。和 /dashboard/role-growth 的跨来源 canonical 去重
+    #: 是两个口径，两边的数字不能相加，也不能互相校验。
+    dedupe_basis: str = Field(min_length=1)
+    minimum_window_sample: int = Field(ge=1)
+    job_limit: int = Field(ge=1, le=50)
+    total_jobs: int = Field(ge=0)
+    truncated: bool
+    sources: list[DashboardSourceCoverage]
+    cells: list[DashboardRoleGrowthSourceCell]
+
+
+class DashboardRoleGrowthBySourceResponse(_StrictDashboardModel):
+    success: Literal[True]
+    data: DashboardRoleGrowthBySourceData
+    error: None
+    meta: ApiMeta
+
+
+class DashboardPostingTrendScope(_StrictDashboardModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    from_: datetime = Field(alias="from", serialization_alias="from")
+    to: datetime
+    bucket: DashboardTimeBucket
+    timezone: str = Field(min_length=1)
+    field: str | None
+    level: str | None
+    #: `published` = 站点发布时间（只统计给了发布时间的帖子）；
+    #: `collected` = 我们的采集时间。两条轴不可混用。
+    time_basis: PostingTimeBasis
+    dedupe_basis: str = Field(min_length=1)
+
+
+class DashboardPostingTrendSource(_StrictDashboardModel):
+    source_id: str = Field(min_length=1)
+    source_name: str = Field(min_length=1)
+    total: int = Field(ge=0)
+
+
+class DashboardPostingTrendBucket(_StrictDashboardModel):
+    start: datetime
+    end: datetime
+    complete: bool
+    total: int = Field(ge=0)
+    by_source: dict[str, int]
+
+
+class DashboardPostingTrendData(_StrictDashboardModel):
+    as_of: datetime
+    scope: DashboardPostingTrendScope
+    sources: list[DashboardPostingTrendSource]
+    buckets: list[DashboardPostingTrendBucket]
+    published_at_coverage: DashboardRateMetric
+    published_at_coverage_by_source: list[DashboardSourceCoverage]
+
+
+class DashboardPostingTrendResponse(_StrictDashboardModel):
+    success: Literal[True]
+    data: DashboardPostingTrendData
     error: None
     meta: ApiMeta
 

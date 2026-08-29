@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Hashable, Iterable
 from dataclasses import dataclass
@@ -18,6 +19,48 @@ from artifex.storage.postgres.workspace_scope import WORKSPACE_SESSION_KEY
 
 DEFAULT_DASHBOARD_CACHE_TTL_SECONDS = 300.0
 DEFAULT_DASHBOARD_CACHE_MAX_ENTRIES = 512
+DASHBOARD_CACHE_TTL_ENV = "ARTIFEX_DASHBOARD_CACHE_TTL_SECONDS"
+DASHBOARD_CACHE_MAX_ENTRIES_ENV = "ARTIFEX_DASHBOARD_CACHE_MAX_ENTRIES"
+
+
+def _positive_from_env(name: str, default: float) -> float:
+    """读取一个正数环境变量，坏值回落到默认并且不抛。
+
+    缓存尺寸是运维旋钮，不是正确性开关：把服务因为一个手滑的环境变量拒绝启动，
+    比按默认值跑一段时间糟得多。
+    """
+
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def dashboard_cache_ttl_seconds() -> float:
+    return _positive_from_env(
+        DASHBOARD_CACHE_TTL_ENV,
+        DEFAULT_DASHBOARD_CACHE_TTL_SECONDS,
+    )
+
+
+def dashboard_cache_max_entries() -> int:
+    """条目上限。
+
+    默认 512 条要覆盖所有工作区、所有块类型；一次 role-growth 请求占三条，
+    一次 dynamics 占五条，再叠上「N 来源 × 多窗口 × 多分页」，很容易把 LRU
+    抖成纯开销。真实部署应当按工作区数量调大这个值，所以它必须可配。
+    """
+
+    return int(
+        _positive_from_env(
+            DASHBOARD_CACHE_MAX_ENTRIES_ENV,
+            float(DEFAULT_DASHBOARD_CACHE_MAX_ENTRIES),
+        )
+    )
 DASHBOARD_CACHE_SESSION_KEY = "artifex_dashboard_cache"
 _PENDING_INVALIDATIONS_KEY = "artifex_dashboard_pending_invalidations"
 
@@ -48,8 +91,13 @@ class DashboardCacheBlock(StrEnum):
     EVALUATION = "dashboard.evaluation"
     EVALUATION_ROWS = "dashboard.evaluation.rows"
     ROLE_GROWTH = "dashboard.role_growth"
-    ROLE_GROWTH_TOTALS = "dashboard.role_growth.totals"
     ROLE_GROWTH_POPULATION = "dashboard.role_growth.population"
+    ROLE_GROWTH_BY_SOURCE = "dashboard.role_growth.by_source"
+    ROLE_GROWTH_SOURCE_TOTALS = "dashboard.role_growth.source_totals"
+    ROLE_GROWTH_SOURCE_CELLS = "dashboard.role_growth.source_cells"
+    POSTING_TREND = "dashboard.posting_trend"
+    POSTING_TREND_ROWS = "dashboard.posting_trend.rows"
+    PUBLISHED_AT_COVERAGE = "dashboard.published_at_coverage"
     CLEANING = "dashboard.cleaning"
     CLEANING_AGGREGATE = "dashboard.cleaning.aggregate"
     CLEANING_CROSS_SOURCE = "dashboard.cleaning.cross_source"
@@ -88,6 +136,11 @@ class DashboardCache:
         self._entries: OrderedDict[_CacheKey, _CacheEntry] = OrderedDict()
         self._inflight: dict[_CacheKey, asyncio.Task[Any]] = {}
         self._generations: dict[tuple[str, DashboardCacheBlock], int] = {}
+
+    @property
+    def ttl_seconds(self) -> float:
+        """条目存活时长；响应里回报它，读者才能判断手上的数据能陈到多旧。"""
+        return self._ttl_seconds
 
     async def get_or_load(
         self,
@@ -199,8 +252,20 @@ _ATTENTION_QUALITY = frozenset(
 _ROLE_GROWTH = frozenset(
     {
         DashboardCacheBlock.ROLE_GROWTH,
-        DashboardCacheBlock.ROLE_GROWTH_TOTALS,
         DashboardCacheBlock.ROLE_GROWTH_POPULATION,
+        DashboardCacheBlock.ROLE_GROWTH_BY_SOURCE,
+        DashboardCacheBlock.ROLE_GROWTH_SOURCE_TOTALS,
+        DashboardCacheBlock.ROLE_GROWTH_SOURCE_CELLS,
+    }
+)
+
+# 发帖趋势和覆盖率只读 raw_job_postings / job_version_sources / jobs，
+# 单独成组：它们不该被 cleaned_job_postings 的写入连带失效。
+_POSTING_TREND = frozenset(
+    {
+        DashboardCacheBlock.POSTING_TREND,
+        DashboardCacheBlock.POSTING_TREND_ROWS,
+        DashboardCacheBlock.PUBLISHED_AT_COVERAGE,
     }
 )
 _CLEANING = frozenset(
@@ -294,6 +359,7 @@ _BLOCKS_BY_TABLE: dict[str, frozenset[DashboardCacheBlock]] = {
     ),
     "raw_job_postings": frozenset(
         _ROLE_GROWTH
+        | _POSTING_TREND
         | _CLEANING
         | _ATTENTION_QUALITY
         | {DashboardCacheBlock.ATTENTION_EXTRACTIONS}
@@ -301,6 +367,7 @@ _BLOCKS_BY_TABLE: dict[str, frozenset[DashboardCacheBlock]] = {
     "cleaned_job_postings": frozenset(_ROLE_GROWTH | _CLEANING),
     "job_version_sources": frozenset(
         _ROLE_GROWTH
+        | _POSTING_TREND
         | _ATTENTION_QUALITY
         | {DashboardCacheBlock.CLEANING, DashboardCacheBlock.CLEANING_CROSS_SOURCE}
     ),

@@ -4,17 +4,38 @@ import {
 } from 'lucide-react'
 import {
   useCallback,
-  useEffect,
   useId,
   useMemo,
   useState,
   type ReactNode,
 } from 'react'
-import { ApiRequestError } from '../../api/client.ts'
+import {
+  BarRow,
+  EM_DASH,
+  Panel,
+  PanelNotice,
+  StatusPill,
+  formatDateTime,
+  formatDayLabel,
+  formatFraction,
+  formatInteger,
+  formatPercent,
+  formatScore,
+  hasComputableRatio,
+  textOrDash,
+  usePanel,
+  type PanelStatus,
+  type StatusTone,
+} from '../../components/data-display/index.ts'
 import {
   canRoleReachSection,
   type WorkspaceSection,
 } from '../../components/navigation/navigationConfig.ts'
+import {
+  jobDynamicsWindowChoices,
+  type JobDynamicsWindowDays,
+  type WorkspaceRoute,
+} from '../../components/navigation/workspaceLocation.ts'
 import type { WorkspaceRole } from '../auth/api.ts'
 import { GraphCanvas } from '../graphs/GraphCanvas.tsx'
 import {
@@ -37,27 +58,31 @@ import type {
   DashboardAttentionItem,
   DashboardCleaningMetric,
   DashboardCleaningValidationData,
-  DashboardDynamicsBucket,
   DashboardEvaluationItem,
   DashboardRoleGrowthItem,
   EvaluationStatus,
   EvaluationType,
-  MetricRatio,
 } from './types.ts'
 import './DashboardPanoramaPage.css'
 
 export type DashboardPanoramaPageProps = {
   role: WorkspaceRole
   canRunAgent: boolean
-  onNavigate: (section: WorkspaceSection) => void
+  /**
+   * 跳转带完整路由而不是只带 section：待关注事项、增长排行都拿得到具体资源 ID，
+   * 只传 section 等于把这个 ID 丢掉，让用户落到列表页首屏自己再搜一遍。
+   */
+  onNavigate: (route: WorkspaceRoute) => void
   onOpenImportTask?: (taskId: string) => void
 }
 
 /* ------------------------------------------------------------ 常量与词表 -- */
 
-const EM_DASH = '—'
-
-const WINDOW_CHOICES = [7, 30, 90] as const
+/*
+ * 概览的窗口档位和岗位动态页共用同一份白名单，这样「查看岗位动态」把当前窗口带
+ * 过去时，一定是一个 getWorkspaceRoute 认得的值，不会被判成 notFound。
+ */
+const WINDOW_CHOICES = jobDynamicsWindowChoices
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const WINDOW_ANCHOR_MS = 60 * 1000
@@ -65,7 +90,7 @@ const WINDOW_ANCHOR_MS = 60 * 1000
 const GRAPH_JOB_LIMIT = 80
 const GRAPH_EDGE_LIMIT = 400
 const ATTENTION_PAGE_SIZE = 6
-const GROWTH_PAGE_SIZE = 6
+const GROWTH_PAGE_SIZE = 1
 const JOB_SAMPLE_SIZE = 8
 const TOP_SKILL_COUNT = 8
 
@@ -143,79 +168,6 @@ const ATTENTION_SECTIONS: Record<AttentionKind, WorkspaceSection> = {
   quality_finding: 'jobs',
 }
 
-const RECORD_STATUS_LABELS: Record<string, string> = {
-  pending_review: '待审核',
-  discovered: '已发现',
-  queued: '排队中',
-  fetching: '抓取中',
-  retryable_failed: '可重试失败',
-  permanent_failed: '永久失败',
-  ingested: '已入库',
-  known: '已知',
-  approved: '已批准',
-  dismissed: '已忽略',
-}
-
-const BACKLOG_STATUS_ORDER = [
-  'pending_review',
-  'discovered',
-  'queued',
-  'fetching',
-  'retryable_failed',
-  'permanent_failed',
-]
-
-/** 候选记录的真实处理顺序；终止态排在最后，堆叠条才读得出流水线方向。 */
-const RECORD_PIPELINE_ORDER = [
-  'discovered',
-  'pending_review',
-  'approved',
-  'queued',
-  'fetching',
-  'ingested',
-  'known',
-  'dismissed',
-  'retryable_failed',
-  'permanent_failed',
-]
-
-const RECORD_STATUS_TONES: Record<string, StackSegment['tone']> = {
-  discovered: 'faint',
-  pending_review: 'info',
-  approved: 'info',
-  queued: 'muted',
-  fetching: 'active',
-  ingested: 'ok',
-  known: 'faint',
-  dismissed: 'faint',
-  retryable_failed: 'danger-soft',
-  permanent_failed: 'danger',
-}
-
-const RUN_STATUS_ORDER = [
-  'succeeded',
-  'running',
-  'pending',
-  'cancelled',
-  'failed',
-]
-
-const RUN_STATUS_LABELS: Record<string, string> = {
-  succeeded: '成功',
-  running: '进行中',
-  pending: '等待中',
-  cancelled: '已取消',
-  failed: '失败',
-}
-
-const RUN_STATUS_TONES: Record<string, StackSegment['tone']> = {
-  succeeded: 'ok',
-  running: 'active',
-  pending: 'muted',
-  cancelled: 'faint',
-  failed: 'danger',
-}
-
 type CleaningMetricKey =
   | 'cleaning_coverage'
   | 'duplicate_record_rate'
@@ -253,561 +205,9 @@ const CLEANING_METRICS: {
 
 /* ---------------------------------------------------------------- 格式化 -- */
 
-function formatInteger(value: number | null | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return EM_DASH
-  return value.toLocaleString('zh-CN')
-}
-
-function formatScore(value: number | null | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return EM_DASH
-  return value.toFixed(1)
-}
-
-/** 只在 value 真的是有限数值时输出百分比；null 一律回落到 `—`，不写 0%。 */
-function formatPercent(
-  value: number | null | undefined,
-  digits = 1,
-): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return EM_DASH
-  return `${(value * 100).toFixed(digits)}%`
-}
-
-function formatFraction(ratio: MetricRatio | null | undefined): string {
-  if (!ratio) return EM_DASH
-  return `${formatInteger(ratio.numerator)} / ${formatInteger(ratio.denominator)}`
-}
-
-function formatDateTime(value: string | null | undefined): string {
-  if (!value) return EM_DASH
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return EM_DASH
-  return parsed.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function formatDayLabel(value: string): string {
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return EM_DASH
-  return parsed.toLocaleDateString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-  })
-}
-
 function levelLabel(level: string | null | undefined): string {
   if (!level) return EM_DASH
   return LEVEL_LABELS[level] ?? level
-}
-
-function textOrDash(value: string | null | undefined): string {
-  const trimmed = value?.trim()
-  return trimmed ? trimmed : EM_DASH
-}
-
-/** 分母为 0 时服务端给不出比率，界面必须说「不可用」而不是 0%。 */
-function hasComputableRatio(
-  value: number | null | undefined,
-  denominator: number | null | undefined,
-): boolean {
-  return (
-    typeof value === 'number' &&
-    Number.isFinite(value) &&
-    typeof denominator === 'number' &&
-    denominator > 0
-  )
-}
-
-function describeApiError(error: unknown): string {
-  if (error instanceof ApiRequestError) {
-    return error.message
-  }
-  if (error instanceof Error) return error.message
-  return '面板加载失败'
-}
-
-/* ------------------------------------------------------------ 面板状态 ---- */
-
-type PanelStatus = 'loading' | 'ready' | 'error'
-
-type PanelResource<T> = {
-  status: PanelStatus
-  data: T | null
-  error: string | null
-  reload: () => void
-}
-
-type PanelSnapshot<T> = {
-  /** 产出这份结果的那一轮请求的输入，用来判断结果是否还对得上当前参数。 */
-  load: (signal: AbortSignal) => Promise<T>
-  resetKey: number
-  retryKey: number
-  data: T | null
-  error: string | null
-}
-
-/**
- * 每个面板一份独立的请求状态：一个接口失败不影响其他面板，筛选变化或卸载时
- * 通过 AbortController 取消上一轮请求。`load` 由调用方用 `useCallback` 固定，
- * `resetKey` 用来响应页面级刷新。
- *
- * 加载态是推导出来的而不是在 effect 里写回去的——只要已有结果对应的输入和当前
- * 输入不一致，这个面板就还在加载，因此筛选一变旧数据立即失效，也不会多出一轮
- * 级联渲染。
- */
-function usePanel<T>(
-  load: (signal: AbortSignal) => Promise<T>,
-  resetKey: number,
-): PanelResource<T> {
-  const [snapshot, setSnapshot] = useState<PanelSnapshot<T> | null>(null)
-  const [retryKey, setRetryKey] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    let cancelled = false
-
-    load(controller.signal).then(
-      (data) => {
-        if (cancelled) return
-        setSnapshot({ load, resetKey, retryKey, data, error: null })
-      },
-      (error: unknown) => {
-        // 主动取消不是失败，不能把它渲染成错误态。
-        if (cancelled || controller.signal.aborted) return
-        setSnapshot({
-          load,
-          resetKey,
-          retryKey,
-          data: null,
-          error: describeApiError(error),
-        })
-      },
-    )
-
-    return () => {
-      cancelled = true
-      controller.abort()
-    }
-  }, [load, resetKey, retryKey])
-
-  const current =
-    snapshot &&
-    snapshot.load === load &&
-    snapshot.resetKey === resetKey &&
-    snapshot.retryKey === retryKey
-      ? snapshot
-      : null
-
-  const reload = useCallback(() => {
-    setRetryKey((key) => key + 1)
-  }, [])
-
-  return {
-    status:
-      current === null ? 'loading' : current.error === null ? 'ready' : 'error',
-    data: current?.data ?? null,
-    error: current?.error ?? null,
-    reload,
-  }
-}
-
-/* -------------------------------------------------------------- 原语 ------ */
-
-/**
- * `major` / `minor` 是待关注事项的严重度档位。这套主题里 `--state-warning` 被
- * 刻意做成中性灰，所以中间档改走 `--graph-axis-*` 这组真正的分类色；文字保持
- * 深墨色，颜色只落在圆点和描边上——琥珀做 11px 粗体只有 3.8:1，扛不住正文对比度。
- */
-type StatusTone = 'ok' | 'warn' | 'bad' | 'idle' | 'major' | 'minor'
-
-function StatusPill({
-  tone,
-  children,
-}: {
-  tone: StatusTone
-  children: ReactNode
-}) {
-  return (
-    <span className={`insight-board__status insight-board__status--${tone}`}>
-      {children}
-    </span>
-  )
-}
-
-/**
- * 面板级提示。
- *
- * `failure` 用中性灰而不是错误红：看板里的「读取失败」全都是某个端点没应答，
- * 读者当场处理不了，喊到最大声没有价值，还会稀释真正该用红色的东西——真实的
- * 严重待关注事项、失败的采集运行、未达阈值的评测。红色留给「数据在说有问题」，
- * 不给「网络打了个嗝」。降色不等于掩盖：前缀写明「读取失败」，重试按钮照旧。
- */
-function PanelNotice({
-  tone = 'idle',
-  lead,
-  children,
-  onRetry,
-}: {
-  tone?: 'idle' | 'failure'
-  lead?: string
-  children: ReactNode
-  onRetry?: () => void
-}) {
-  return (
-    <p
-      className={`insight-board__notice insight-board__notice--${tone}`}
-      role="status"
-    >
-      {lead && <strong>{lead}</strong>}
-      <span>{children}</span>
-      {onRetry && (
-        <button className="rw-button" type="button" onClick={onRetry}>
-          重试
-        </button>
-      )}
-    </p>
-  )
-}
-
-type PanelProps = {
-  title: string
-  headingId: string
-  /** 数据来源与口径，图表和指标都必须标出来。 */
-  source: string
-  meta?: ReactNode
-  status: PanelStatus
-  error: string | null
-  onRetry: () => void
-  /**
-   * 接口失败时仍然渲染的骨架。用于「这块由哪几项组成」本身就是结构信息的面板：
-   * 读不到数值不等于该忘掉有哪三类评测、哪七项清洗指标。骨架只列名称并标注
-   * 读取失败，不会替服务端编造任何取值。
-   */
-  fallback?: ReactNode
-  children: ReactNode
-}
-
-function Panel({
-  title,
-  headingId,
-  meta,
-  status,
-  error,
-  onRetry,
-  fallback,
-  children,
-}: PanelProps) {
-  return (
-    <section className="insight-board__panel" aria-labelledby={headingId}>
-      <header className="insight-board__panel-head">
-        <h2 id={headingId}>{title}</h2>
-        {meta && <div className="insight-board__panel-meta">{meta}</div>}
-      </header>
-      {status === 'loading' && (
-        <p className="insight-board__notice" role="status">
-          正在加载…
-        </p>
-      )}
-      {status === 'error' && (
-        <>
-          <PanelNotice tone="failure" lead="读取失败" onRetry={onRetry}>
-            {error ?? '面板加载失败'}
-          </PanelNotice>
-          {fallback}
-        </>
-      )}
-      {status === 'ready' && children}
-    </section>
-  )
-}
-
-/**
- * 排行条默认中性，只给一根上色。
- *
- * 八根同色是一堵墙——重复八次的颜色不再携带信息，长度本身已经表达了排序。所以
- * 底色留中性，彩色只标出真正要被挑出来的那一根：`lead` 是排第一的，`low` 是一组
- * 里最低的。两者都是可从数据直接读出的事实，不是前端自己定的阈值判断。
- */
-function BarRow({
-  label,
-  caption,
-  value,
-  max,
-  emphasis,
-}: {
-  label: string
-  caption: string
-  value: number
-  max: number
-  emphasis?: 'lead' | 'low'
-}) {
-  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0
-
-  return (
-    <li className="insight-board__bar-row">
-      <span className="insight-board__bar-label">{label}</span>
-      <span
-        className={`insight-board__bar${
-          emphasis ? ` insight-board__bar--${emphasis}` : ''
-        }`}
-        aria-hidden="true"
-      >
-        <span style={{ inlineSize: `${(ratio * 100).toFixed(2)}%` }} />
-      </span>
-      <span className="insight-board__bar-value">{caption}</span>
-    </li>
-  )
-}
-
-/* ------------------------------------------------------------ 漏斗与堆条 -- */
-
-/**
- * 漏斗的每一级都按同一个基数（发现条目）取宽度，这样「17,174 个新候选只落地
- * 87 个岗位」这类塌缩是看得见的；转化率则按各自的上一级算，写在右侧。
- */
-function FunnelRow({
-  label,
-  value,
-  base,
-  parentLabel,
-  parentValue,
-  tone,
-  nested = false,
-}: {
-  label: string
-  value: number
-  base: number
-  parentLabel?: string
-  parentValue?: number
-  /** 与按日柱状图共用一套语义色：进入下一环节的用强调色，落地成岗位的用图谱岗位色。 */
-  tone: 'base' | 'dropped' | 'candidate' | 'job' | 'failed'
-  nested?: boolean
-}) {
-  const width = base > 0 ? Math.min(1, Math.max(0, value / base)) : 0
-  const share =
-    parentValue !== undefined && parentValue > 0
-      ? `占${parentLabel} ${formatPercent(value / parentValue, 1)}`
-      : null
-
-  return (
-    <li
-      className={`insight-board__funnel-row insight-board__funnel-row--${tone}${
-        nested ? ' is-nested' : ''
-      }`}
-    >
-      <span className="insight-board__funnel-label">{label}</span>
-      <span className="insight-board__funnel-count">{formatInteger(value)}</span>
-      <span className="insight-board__funnel-track" aria-hidden="true">
-        <span style={{ inlineSize: `${(width * 100).toFixed(3)}%` }} />
-      </span>
-      <span className="insight-board__funnel-share">{share ?? EM_DASH}</span>
-    </li>
-  )
-}
-
-type StackSegment = {
-  key: string
-  label: string
-  value: number
-  /**
-   * 语义色，取自 tokens.css 已有的状态色族与图谱类别色，不新造令牌。
-   * 图例始终写出真实计数与占比，颜色只是加速扫视，不是唯一信息通道。
-   */
-  tone: 'ok' | 'info' | 'active' | 'muted' | 'faint' | 'danger' | 'danger-soft'
-}
-
-/**
- * 单条水平堆叠条 + 明细图例。图例始终写出真实计数和占比，条本身只是辅助，
- * 因此不依赖颜色也能读。
- */
-function StackedBar({
-  segments,
-  caption,
-}: {
-  segments: StackSegment[]
-  caption: string
-}) {
-  const total = segments.reduce((sum, segment) => sum + segment.value, 0)
-  const visible = segments.filter((segment) => segment.value > 0)
-
-  if (total <= 0) {
-    return <p className="insight-board__empty">{caption}</p>
-  }
-
-  return (
-    <div className="insight-board__stack">
-      <div className="insight-board__stack-bar" aria-hidden="true">
-        {visible.map((segment) => (
-          <span
-            key={segment.key}
-            className={`insight-board__stack-seg insight-board__stack-seg--${segment.tone}`}
-            style={{ inlineSize: `${((segment.value / total) * 100).toFixed(3)}%` }}
-          />
-        ))}
-      </div>
-      <ul className="insight-board__stack-legend">
-        {visible.map((segment) => (
-          <li key={segment.key}>
-            <span
-              className={`insight-board__swatch insight-board__swatch--${segment.tone}`}
-              aria-hidden="true"
-            />
-            <span className="insight-board__stack-name">{segment.label}</span>
-            <strong>{formatInteger(segment.value)}</strong>
-            <small>{formatPercent(segment.value / total, 1)}</small>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-/* ---------------------------------------------------------- 采集柱状图 ---- */
-
-const CHART_WIDTH = 720
-const CHART_HEIGHT = 168
-const CHART_PAD_X = 4
-const CHART_PAD_TOP = 12
-const CHART_PAD_BOTTOM = 8
-const JOB_STRIP_HEIGHT = 44
-
-/**
- * 按日柱状图。真实数据里采集高度集中在少数几天，折线会退化成一串零点加两个
- * 尖峰，所以这里用离散柱：每根柱按 items_discovered 堆成「首次发现 + 已知去重」
- * 两段，未走完的时间桶画成描边不填充。
- *
- * 新建岗位与发现条目差三个数量级，共用刻度会看不见，因此单独一条带自己的
- * 刻度，并在标题里写明这是独立刻度。
- */
-function DiscoveryBarChart({
-  buckets,
-  titleId,
-}: {
-  buckets: DashboardDynamicsBucket[]
-  titleId: string
-}) {
-  const count = buckets.length
-  const peak = Math.max(0, ...buckets.map((bucket) => bucket.items_discovered))
-  const jobPeak = Math.max(0, ...buckets.map((bucket) => bucket.new_jobs_created))
-  const baseY = CHART_HEIGHT - CHART_PAD_BOTTOM
-  const span = CHART_WIDTH - CHART_PAD_X * 2
-  const slot = count > 0 ? span / count : span
-  const barWidth = Math.max(1, slot * 0.68)
-
-  const toX = (index: number) =>
-    CHART_PAD_X + index * slot + (slot - barWidth) / 2
-  const toHeight = (value: number) =>
-    peak <= 0 ? 0 : (value / peak) * (baseY - CHART_PAD_TOP)
-
-  return (
-    <>
-      <svg
-        className="insight-board__chart"
-        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-labelledby={titleId}
-      >
-        <title id={titleId}>
-          {`按日发现条目堆叠柱状图，共 ${count} 个时间桶，单日峰值 ${peak} 条，每根柱按首次发现与已知去重分段`}
-        </title>
-        <line
-          className="insight-board__chart-axis"
-          x1={CHART_PAD_X}
-          y1={baseY}
-          x2={CHART_WIDTH - CHART_PAD_X}
-          y2={baseY}
-          vectorEffect="non-scaling-stroke"
-        />
-        {buckets.map((bucket, index) => {
-          const first = Math.max(0, bucket.first_discovered_count)
-          const known = Math.max(0, bucket.items_discovered - first)
-          const firstHeight = toHeight(first)
-          const knownHeight = toHeight(known)
-          const x = toX(index)
-
-          if (bucket.items_discovered <= 0) return null
-
-          if (!bucket.complete) {
-            return (
-              <rect
-                key={bucket.start}
-                className="insight-board__bar-incomplete"
-                x={x}
-                y={baseY - firstHeight - knownHeight}
-                width={barWidth}
-                height={Math.max(1, firstHeight + knownHeight)}
-                vectorEffect="non-scaling-stroke"
-              />
-            )
-          }
-
-          return (
-            <g key={bucket.start}>
-              <rect
-                className="insight-board__bar-known"
-                x={x}
-                y={baseY - firstHeight - knownHeight}
-                width={barWidth}
-                height={Math.max(0, knownHeight)}
-              />
-              <rect
-                className="insight-board__bar-first"
-                x={x}
-                y={baseY - firstHeight}
-                width={barWidth}
-                height={Math.max(0, firstHeight)}
-              />
-            </g>
-          )
-        })}
-      </svg>
-
-      <svg
-        className="insight-board__chart insight-board__chart--strip"
-        viewBox={`0 0 ${CHART_WIDTH} ${JOB_STRIP_HEIGHT}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={`按日新建岗位柱状图，独立刻度，单日峰值 ${jobPeak} 个`}
-      >
-        <line
-          className="insight-board__chart-axis"
-          x1={CHART_PAD_X}
-          y1={JOB_STRIP_HEIGHT - 1}
-          x2={CHART_WIDTH - CHART_PAD_X}
-          y2={JOB_STRIP_HEIGHT - 1}
-          vectorEffect="non-scaling-stroke"
-        />
-        {buckets.map((bucket, index) => {
-          if (bucket.new_jobs_created <= 0 || jobPeak <= 0) return null
-          const height = (bucket.new_jobs_created / jobPeak) * (JOB_STRIP_HEIGHT - 6)
-          return (
-            <rect
-              key={bucket.start}
-              // 末桶未走完时这一天的新建岗位同样是不完整的，沿用描边表达。
-              className={
-                bucket.complete
-                  ? 'insight-board__bar-job'
-                  : 'insight-board__bar-incomplete'
-              }
-              x={toX(index)}
-              y={JOB_STRIP_HEIGHT - 1 - height}
-              width={barWidth}
-              height={Math.max(1, height)}
-              vectorEffect={bucket.complete ? undefined : 'non-scaling-stroke'}
-            />
-          )
-        })}
-      </svg>
-      <p className="insight-board__axis">
-        <span>新建岗位（独立刻度，单日峰值 {formatInteger(jobPeak)}）</span>
-      </p>
-    </>
-  )
 }
 
 /* -------------------------------------------------------------- KPI ------- */
@@ -956,44 +356,84 @@ function CleaningRow({
 
 /* ---------------------------------------------------------- 岗位增长 ------ */
 
-function growthTrendLabel(item: DashboardRoleGrowthItem): string {
-  if (item.trend === 'new') return '新出现'
-  if (item.trend === 'growing') return '上升'
-  if (item.trend === 'stable') return '稳定'
-  if (item.trend === 'declining') return '下降'
-  return EM_DASH
+/**
+ * `delta_pp` 是 0..1 的份额差，不是已经换算好的百分点，所以要乘 100 再标 pp。
+ * 份额的分母是同筛选条件下的全体去重帖数：抓取覆盖翻倍时份额不变，这是服务端
+ * 刻意的设计，避免采集吞吐伪装成需求增长。
+ */
+function deltaPpLabel(item: DashboardRoleGrowthItem): string {
+  if (typeof item.delta_pp !== 'number' || !Number.isFinite(item.delta_pp)) {
+    return EM_DASH
+  }
+  const points = item.delta_pp * 100
+  return `${points > 0 ? '+' : ''}${points.toFixed(2)} pp`
 }
 
 /**
- * 基期为零的新岗位没有可计算的增长率，服务端会返回 `growth_rate: null` +
- * `trend: 'new'`。这种情况显示「新出现」，不能算成无穷大或 0%。
+ * 一种口径一行：名字、它回答什么问题、三个数字、一个状态、一个入口。
+ *
+ * 「它回答什么问题」不是装饰。这一页最容易被误读的地方就是把三种口径的数字
+ * 横向比较——比如拿采集成功率去解释岗位质量评分。把问题写在数字旁边，
+ * 是最省事也最有效的防误读手段。
  */
-function growthRateLabel(item: DashboardRoleGrowthItem): string {
-  if (
-    item.trend === 'new' &&
-    (item.growth_rate === null || item.growth_rate === undefined)
-  ) {
-    return '新出现'
-  }
-  if (
-    typeof item.growth_rate !== 'number' ||
-    !Number.isFinite(item.growth_rate)
-  ) {
-    return EM_DASH
-  }
-  const percent = item.growth_rate * 100
-  return `${percent > 0 ? '+' : ''}${percent.toFixed(1)}%`
-}
-
-function shareDeltaLabel(item: DashboardRoleGrowthItem): string {
-  if (
-    typeof item.share_delta !== 'number' ||
-    !Number.isFinite(item.share_delta)
-  ) {
-    return EM_DASH
-  }
-  const points = item.share_delta * 100
-  return `${points > 0 ? '+' : ''}${points.toFixed(2)} pp`
+function LensSummaryRow({
+  lens,
+  question,
+  source,
+  status,
+  error,
+  onRetry,
+  facts,
+  statusNode,
+  action,
+}: {
+  lens: string
+  question: string
+  source: string
+  status: PanelStatus
+  error: string | null
+  onRetry: () => void
+  facts: { label: string, value: string }[]
+  statusNode: ReactNode
+  action: ReactNode
+}) {
+  return (
+    <section className="insight-board__lens" aria-label={`${lens}口径摘要`}>
+      <header className="insight-board__lens-head">
+        <h2>
+          <span className="insight-board__lens-name">{lens}</span>
+          <span className="insight-board__lens-question">{question}</span>
+        </h2>
+        <p className="insight-board__panel-source">{source}</p>
+      </header>
+      {status === 'loading' && (
+        <p className="insight-board__notice" role="status">
+          正在加载…
+        </p>
+      )}
+      {status === 'error' && (
+        <PanelNotice tone="failure" lead="读取失败" onRetry={onRetry}>
+          {error ?? '摘要加载失败'}
+        </PanelNotice>
+      )}
+      {status === 'ready' && (
+        <>
+          <dl className="insight-board__facts">
+            {facts.map((fact) => (
+              <div key={fact.label}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="insight-board__lens-foot">
+            {statusNode}
+            {action}
+          </div>
+        </>
+      )}
+    </section>
+  )
 }
 
 /* ============================================================== 页面 ====== */
@@ -1006,7 +446,7 @@ export function DashboardPanoramaPage({
 }: DashboardPanoramaPageProps) {
   const idPrefix = useId()
   const [scope, setScope] = useState<PanoramaScopeFilters>({})
-  const [windowDays, setWindowDays] = useState<number>(30)
+  const [windowDays, setWindowDays] = useState<JobDynamicsWindowDays>(30)
   const [windowAnchor, setWindowAnchor] = useState<number>(currentWindowAnchor)
   const [refreshToken, setRefreshToken] = useState(0)
 
@@ -1109,6 +549,11 @@ export function DashboardPanoramaPage({
     dynamics.data?.as_of ?? graph.data?.as_of ?? quality.data?.as_of ?? null
 
   const hasScopeFilter = Boolean(scope.field || scope.level || scope.category)
+  /*
+   * 与后端 `dashboard/service.py` 的 `has_job_dimension_filter` 同义：只有 field
+   * 与 level 会让服务端跳过四类运维事项，category 不参与 attention 请求。
+   */
+  const hasJobDimensionFilter = Boolean(scope.field || scope.level)
 
   function refreshAll() {
     setWindowAnchor(currentWindowAnchor())
@@ -1149,60 +594,11 @@ export function DashboardPanoramaPage({
     },
     null,
   )
-  const backlogCounts = dynamics.data?.backlog.status_counts ?? {}
-
-  const runStatusSegments: StackSegment[] = RUN_STATUS_ORDER.map((status) => ({
-    key: status,
-    label: RUN_STATUS_LABELS[status] ?? status,
-    value: dynamics.data?.runs.by_status[status] ?? 0,
-    tone: RUN_STATUS_TONES[status] ?? 'soft',
-  }))
-
-  const recordPipelineSegments: StackSegment[] = RECORD_PIPELINE_ORDER.map(
-    (status) => ({
-      key: status,
-      label: RECORD_STATUS_LABELS[status] ?? status,
-      value: dynamics.data?.records.status_counts[status] ?? 0,
-      tone: RECORD_STATUS_TONES[status] ?? 'soft',
-    }),
-  )
-
   /*
-   * 覆盖分段按登记总数拆成三段。服务端理论上满足
-   * registered >= crawl_enabled >= collection_ready，但这里仍然夹到 0，
-   * 免得口径漂移时画出负宽度的条。
+   * 服务端按 delta_pp 降序排列全量结果后才分页，所以第一页第一行就是全量的
+   * 份额涨幅第一——这是从服务端排序直接读出的事实，不是拿分页结果反推全量统计。
    */
-  const sourceSnapshot = dynamics.data?.source_snapshot
-  const sourceCoverageSegments: StackSegment[] = sourceSnapshot
-    ? [
-        {
-          key: 'ready',
-          label: '可采集',
-          value: Math.max(0, sourceSnapshot.collection_ready_count),
-          tone: 'info',
-        },
-        {
-          key: 'enabled-not-ready',
-          label: '已启用未就绪',
-          value: Math.max(
-            0,
-            sourceSnapshot.crawl_enabled_count -
-              sourceSnapshot.collection_ready_count,
-          ),
-          tone: 'muted',
-        },
-        {
-          key: 'not-enabled',
-          label: '未启用爬取',
-          value: Math.max(
-            0,
-            sourceSnapshot.registered_count - sourceSnapshot.crawl_enabled_count,
-          ),
-          tone: 'faint',
-        },
-      ]
-    : []
-
+  const topGrowthItem = growth.data?.items[0] ?? null
   function attentionAction(item: DashboardAttentionItem): ReactNode {
     if (
       item.kind === 'import_review' &&
@@ -1224,11 +620,26 @@ export function DashboardPanoramaPage({
     const section = ATTENTION_SECTIONS[item.kind]
     if (!section || !canRoleReachSection(role, section)) return null
 
+    /*
+     * 每类事项都带上自己的资源 ID。过去只有 import_review 用了 resource_id，
+     * 其余六类把 ID 丢掉直接跳列表页——用户到了首屏还得自己再搜一遍。
+     * discovery-records 与 extraction-runs 的路由目前没有条目级参数，
+     * 只能先跳列表页；这两处等第 3 期给 discovery-records 加下钻参数后补齐。
+     */
+    const target: WorkspaceRoute =
+      section === 'data-sources' && item.source_id
+        ? { section, sourceId: item.source_id }
+        : section === 'jobs' && item.job_id
+          ? { section, jobId: item.job_id }
+          : section === 'imports' && item.resource_type === 'import_task'
+            ? { section, importTaskId: item.resource_id }
+            : { section }
+
     return (
       <button
         className="rw-button"
         type="button"
-        onClick={() => onNavigate(section)}
+        onClick={() => onNavigate(target)}
       >
         前往处理
         <ArrowUpRight size={14} aria-hidden="true" />
@@ -1244,15 +655,34 @@ export function DashboardPanoramaPage({
           <p className="insight-board__lede">
             当前工作区的岗位—领域—技能结构、采集运营状态与可复算评测结论。
           </p>
+          {/*
+            时间窗只作用于三个接口（dynamics / role-growth / cleaning-validation），
+            另外六个数据源根本不带 from/to。旧文案把「统计窗口 最近 N 天」当成全页
+            口径打在标题下，等于宣称岗位总数、图谱、质量评分也是窗口内的——它们不是。
+            时区同理：以前是前端常量，现在从服务端 `dynamics.scope.timezone` 读回来对账。
+          */}
           <p className="insight-board__stamp">
             <span>
               数据时间 {serverAsOf ? formatDateTime(serverAsOf) : EM_DASH}
             </span>
             <span>
-              统计窗口 {formatDayLabel(timeWindow.from)} –{' '}
+              时间窗 {formatDayLabel(timeWindow.from)} –{' '}
               {formatDayLabel(timeWindow.to)}（最近 {windowDays} 天）
+              ，仅作用于采集动态、岗位增长与清洗验证
             </span>
-            <span>时区 Asia/Shanghai</span>
+            <span>
+              分桶时区{' '}
+              {dynamics.data
+                ? `${dynamics.data.scope.timezone}（服务端）`
+                : EM_DASH}
+            </span>
+          </p>
+          <p className="insight-board__stamp insight-board__stamp--muted">
+            <span>
+              岗位总数、技能点、领域数、图谱与质量评分是<strong>当前快照</strong>
+              ，不受时间窗限制；领域 / 级别 / 技术栈筛选也只作用于其中一部分面板，
+              各面板标题下已分别标注自己的接口与口径。
+            </span>
           </p>
         </div>
 
@@ -1348,7 +778,7 @@ export function DashboardPanoramaPage({
               <button
                 className="rw-button"
                 type="button"
-                onClick={() => onNavigate('agent')}
+                onClick={() => onNavigate({ section: 'agent' })}
               >
                 在任务工作台继续
                 <ArrowUpRight size={14} aria-hidden="true" />
@@ -1368,11 +798,18 @@ export function DashboardPanoramaPage({
         className="insight-board__kpis"
         aria-label="关键指标"
       >
+        {/*
+          这六块分属四种口径：三块是 panorama 快照、一块是窗口内的采集运维、
+          一块是图谱投影、一块是质量评分。以前只有「领域数」带 caption，
+          读者没法知道哪块受筛选影响、哪块受时间窗影响，只能凭标题猜。
+        */}
         <KpiTile
           kind="job"
           label="岗位总数"
           value={formatInteger(overview.data?.total_jobs)}
-          caption={`覆盖 ${formatInteger(overview.data?.total_fields)} 个领域`}
+          caption={`当前快照 · 覆盖 ${formatInteger(
+            overview.data?.total_fields,
+          )} 个领域${hasScopeFilter ? ' · 已按筛选统计' : ''}`}
           status={overview.status}
           onRetry={overview.reload}
         />
@@ -1380,7 +817,9 @@ export function DashboardPanoramaPage({
           kind="skill"
           label="技能点"
           value={formatInteger(overview.data?.total_skills)}
-          caption={`${formatInteger(overview.data?.total_levels)} 个岗位级别`}
+          caption={`当前快照 · ${formatInteger(
+            overview.data?.total_levels,
+          )} 个岗位级别${hasScopeFilter ? ' · 已按筛选统计' : ''}`}
           status={overview.status}
           onRetry={overview.reload}
         />
@@ -1388,7 +827,11 @@ export function DashboardPanoramaPage({
           kind="field"
           label="领域数"
           value={formatInteger(overview.data?.total_fields)}
-          caption={hasScopeFilter ? '已按当前筛选统计' : '全部已发布岗位'}
+          caption={
+            hasScopeFilter
+              ? '当前快照 · 已按筛选统计'
+              : '当前快照 · 全部已发布岗位'
+          }
           status={overview.status}
           onRetry={overview.reload}
         />
@@ -1396,9 +839,9 @@ export function DashboardPanoramaPage({
           kind="job"
           label="窗口内新建岗位"
           value={formatInteger(dynamics.data?.runs.new_jobs_created)}
-          caption={`首次发现 ${formatInteger(
+          caption={`最近 ${windowDays} 天采集 · 首次发现 ${formatInteger(
             dynamics.data?.records.first_discovered_count,
-          )} 条记录`}
+          )} 条记录 · 不受领域筛选影响`}
           status={dynamics.status}
           onRetry={dynamics.reload}
         />
@@ -1406,9 +849,9 @@ export function DashboardPanoramaPage({
           kind="edge"
           label="图谱关系总数"
           value={formatInteger(graph.data?.stats.total_edge_count)}
-          caption={`本次展示 ${formatInteger(
+          caption={`当前快照 · 本次展示 ${formatInteger(
             graph.data?.stats.returned_edge_count,
-          )} 条`}
+          )} 条${hasScopeFilter ? ' · 已按筛选统计' : ''}`}
           status={graph.status}
           onRetry={graph.reload}
         />
@@ -1416,13 +859,181 @@ export function DashboardPanoramaPage({
           kind="score"
           label="岗位质量评分"
           value={formatScore(quality.data?.overall_score.mean)}
-          caption={`已评分 ${formatInteger(
+          caption={`当前快照 · 已评分 ${formatInteger(
             quality.data?.overall_score.denominator,
           )} / ${formatInteger(
             quality.data?.population.current_job_versions,
           )} 个岗位版本`}
           status={quality.status}
           onRetry={quality.reload}
+        />
+      </section>
+
+      {/*
+        三行口径摘要。
+        这一页同屏放着三种回答不同问题的数字，过去它们混在十几块面板里，读者只能
+        靠面板标题猜哪块回答哪个问题。摘要行把三种口径各自的定义写在前面，
+        深度视图交给各自的专页。
+      */}
+      <section className="insight-board__lenses" aria-label="三种口径的摘要">
+        <LensSummaryRow
+          lens="市场"
+          question="外部招聘市场在发生什么"
+          source="GET /dashboard/role-growth"
+          status={growth.status}
+          error={growth.error}
+          onRetry={growth.reload}
+          facts={
+            growth.data
+              ? [
+                  {
+                    label: '可比较的标准岗位',
+                    value: `${formatInteger(growth.data.total)} 个`,
+                  },
+                  {
+                    label: `本期帖数（最近 ${windowDays} 天）`,
+                    value: formatInteger(growth.data.current_total),
+                  },
+                  {
+                    label: '份额涨幅第一',
+                    value: topGrowthItem
+                      ? `${textOrDash(topGrowthItem.job_name)} ${deltaPpLabel(topGrowthItem)}`
+                      : EM_DASH,
+                  },
+                ]
+              : []
+          }
+          statusNode={
+            growth.data && !topGrowthItem ? (
+              <StatusPill tone="idle">窗口内没有可比较的变化</StatusPill>
+            ) : growth.data ? (
+              <StatusPill tone="idle">
+                份额口径 · 显著性最小样本{' '}
+                {formatInteger(growth.data.minimum_window_sample)}
+              </StatusPill>
+            ) : null
+          }
+          action={
+            canRoleReachSection(role, 'job-dynamics') ? (
+              <button
+                className="rw-button"
+                type="button"
+                onClick={() =>
+                  onNavigate({
+                    section: 'job-dynamics',
+                    dynamicsWindowDays: windowDays,
+                  })
+                }
+              >
+                查看岗位动态
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </button>
+            ) : null
+          }
+        />
+
+        <LensSummaryRow
+          lens="运维"
+          question="我们的采集管线自己好不好"
+          source="GET /dashboard/dynamics"
+          status={dynamics.status}
+          error={dynamics.error}
+          onRetry={dynamics.reload}
+          facts={
+            dynamics.data
+              ? [
+                  {
+                    label: `采集运行（最近 ${windowDays} 天）`,
+                    value: `${formatInteger(dynamics.data.runs.total)} 次`,
+                  },
+                  {
+                    label: '运行成功率',
+                    value: hasComputableRatio(
+                      dynamics.data.runs.success_rate.value,
+                      dynamics.data.runs.success_rate.denominator,
+                    )
+                      ? `${formatPercent(dynamics.data.runs.success_rate.value)}（${formatFraction(
+                          dynamics.data.runs.success_rate,
+                        )}）`
+                      : EM_DASH,
+                  },
+                  {
+                    label: '候选记录积压（截至当前）',
+                    value: `${formatInteger(dynamics.data.backlog.total)} 条`,
+                  },
+                ]
+              : []
+          }
+          statusNode={
+            dynamics.data ? (
+              hasComputableRatio(
+                dynamics.data.runs.success_rate.value,
+                dynamics.data.runs.success_rate.denominator,
+              ) ? null : (
+                <StatusPill tone="idle">窗口内没有采集运行</StatusPill>
+              )
+            ) : null
+          }
+          action={
+            canRoleReachSection(role, 'discovery-records') ? (
+              <button
+                className="rw-button"
+                type="button"
+                onClick={() =>
+                  onNavigate({
+                    section: 'discovery-records',
+                    discoveryWindowDays: windowDays,
+                  })
+                }
+              >
+                查看采集运行状况
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </button>
+            ) : null
+          }
+        />
+
+        <LensSummaryRow
+          lens="质量"
+          question="我们产出的数据可不可信"
+          source="GET /dashboard/quality-summary"
+          status={quality.status}
+          error={quality.error}
+          onRetry={quality.reload}
+          facts={
+            quality.data
+              ? [
+                  {
+                    label: '岗位内容质量评分',
+                    value: formatScore(quality.data.overall_score.mean),
+                  },
+                  {
+                    label: '已评分岗位版本',
+                    value: formatFraction({
+                      numerator: quality.data.overall_score.denominator,
+                      denominator: quality.data.population.current_job_versions,
+                    }),
+                  },
+                  {
+                    label: '评估覆盖',
+                    value: hasComputableRatio(
+                      quality.data.evaluation_coverage.value,
+                      quality.data.evaluation_coverage.denominator,
+                    )
+                      ? formatPercent(quality.data.evaluation_coverage.value)
+                      : EM_DASH,
+                  },
+                ]
+              : []
+          }
+          statusNode={
+            quality.data ? (
+              <StatusPill tone="idle">
+                内容质量评分，不是解析准确率
+              </StatusPill>
+            ) : null
+          }
+          action={null}
         />
       </section>
 
@@ -1523,318 +1134,13 @@ export function DashboardPanoramaPage({
       </div>
 
       <Panel
-          title="采集动态与去重漏斗"
-          headingId={`${idPrefix}-dynamics`}
-          source="GET /dashboard/dynamics（bucket=day，Asia/Shanghai）"
-          status={dynamics.status}
-          error={dynamics.error}
-          onRetry={dynamics.reload}
-          meta={
-            dynamics.data && (
-              <span className="insight-board__panel-stats">
-                最近 {windowDays} 天 · 运行{' '}
-                {formatInteger(dynamics.data.runs.total)} 次
-              </span>
-            )
-          }
-        >
-          {dynamics.data && (
-            <>
-              <div className="insight-board__dynamics-grid">
-                <section
-                  className="insight-board__subpanel insight-board__subpanel--wide"
-                  aria-labelledby={`${idPrefix}-funnel`}
-                >
-                  <h3 className="insight-board__subhead" id={`${idPrefix}-funnel`}>
-                    采集与去重漏斗
-                  </h3>
-                  <p className="insight-board__source">
-                    {formatInteger(dynamics.data.runs.total)} 次运行抓取{' '}
-                    {formatInteger(dynamics.data.runs.pages_fetched)} 个页面；
-                    条宽按「发现条目」统一取基数，右侧是相对上一级的转化率。
-                  </p>
-                  {dynamics.data.runs.items_discovered <= 0 ? (
-                    <p className="insight-board__empty">
-                      该窗口内没有抓取到任何条目。
-                    </p>
-                  ) : (
-                    <ul className="insight-board__funnel">
-                      <FunnelRow
-                        tone="base"
-                        label="发现条目"
-                        value={dynamics.data.runs.items_discovered}
-                        base={dynamics.data.runs.items_discovered}
-                      />
-                      <FunnelRow
-                        nested
-                        tone="dropped"
-                        label="已知条目（去重命中）"
-                        value={dynamics.data.runs.known_items}
-                        base={dynamics.data.runs.items_discovered}
-                        parentLabel="发现条目"
-                        parentValue={dynamics.data.runs.items_discovered}
-                      />
-                      <FunnelRow
-                        nested
-                        tone="candidate"
-                        label="新候选"
-                        value={dynamics.data.runs.new_candidates}
-                        base={dynamics.data.runs.items_discovered}
-                        parentLabel="发现条目"
-                        parentValue={dynamics.data.runs.items_discovered}
-                      />
-                      <FunnelRow
-                        nested
-                        tone="job"
-                        label="新建岗位"
-                        value={dynamics.data.runs.new_jobs_created}
-                        base={dynamics.data.runs.items_discovered}
-                        parentLabel="新候选"
-                        parentValue={dynamics.data.runs.new_candidates}
-                      />
-                      <FunnelRow
-                        nested
-                        tone="failed"
-                        label="失败条目"
-                        value={dynamics.data.runs.failed_items}
-                        base={dynamics.data.runs.items_discovered}
-                        parentLabel="发现条目"
-                        parentValue={dynamics.data.runs.items_discovered}
-                      />
-                    </ul>
-                  )}
-                </section>
-
-                <section
-                  className="insight-board__subpanel insight-board__subpanel--wide"
-                  aria-labelledby={`${idPrefix}-trend`}
-                >
-                  <h3 className="insight-board__subhead" id={`${idPrefix}-trend`}>
-                    按日发现条目
-                  </h3>
-                  {dynamics.data.buckets.length === 0 ? (
-                    <p className="insight-board__empty">
-                      该窗口内没有采集时间桶。
-                    </p>
-                  ) : (
-                    <>
-                      <ul className="insight-board__legend">
-                        <li>
-                          <span
-                            className="insight-board__swatch insight-board__swatch--info"
-                            aria-hidden="true"
-                          />
-                          首次发现
-                        </li>
-                        <li>
-                          <span
-                            className="insight-board__swatch insight-board__swatch--muted"
-                            aria-hidden="true"
-                          />
-                          已知去重
-                        </li>
-                        <li>
-                          <span
-                            className="insight-board__swatch insight-board__swatch--incomplete"
-                            aria-hidden="true"
-                          />
-                          未走完的时间桶
-                        </li>
-                      </ul>
-                      <DiscoveryBarChart
-                        buckets={dynamics.data.buckets}
-                        titleId={`${idPrefix}-trend-title`}
-                      />
-                      <p className="insight-board__axis">
-                        <span>
-                          {formatDayLabel(dynamics.data.buckets[0].start)}
-                        </span>
-                        <span>
-                          {formatDayLabel(
-                            dynamics.data.buckets[
-                              dynamics.data.buckets.length - 1
-                            ].start,
-                          )}
-                        </span>
-                      </p>
-                    </>
-                  )}
-                </section>
-
-                <section
-                  className="insight-board__subpanel"
-                  aria-labelledby={`${idPrefix}-run-status`}
-                >
-                  <h3
-                    className="insight-board__subhead"
-                    id={`${idPrefix}-run-status`}
-                  >
-                    采集运行状态
-                  </h3>
-                  <StackedBar
-                    caption="该窗口内没有采集运行。"
-                    segments={runStatusSegments}
-                  />
-                </section>
-
-                <section
-                  className="insight-board__subpanel"
-                  aria-labelledby={`${idPrefix}-pipeline`}
-                >
-                  <h3
-                    className="insight-board__subhead"
-                    id={`${idPrefix}-pipeline`}
-                  >
-                    首次发现记录的去向
-                  </h3>
-                  <StackedBar
-                    caption="该窗口内没有首次发现的候选记录。"
-                    segments={recordPipelineSegments}
-                  />
-                </section>
-
-                <section
-                  className="insight-board__subpanel"
-                  aria-labelledby={`${idPrefix}-sources`}
-                >
-                  <h3
-                    className="insight-board__subhead"
-                    id={`${idPrefix}-sources`}
-                  >
-                    数据源采集覆盖
-                  </h3>
-                  <StackedBar
-                    caption="尚未登记任何数据源。"
-                    segments={sourceCoverageSegments}
-                  />
-                  <p className="insight-board__source">
-                    就绪口径{' '}
-                    {
-                      dynamics.data.source_snapshot
-                        .collection_ready_definition_version
-                    }
-                  </p>
-                </section>
-              </div>
-
-              <dl className="insight-board__facts">
-                <div>
-                  <dt>运行成功率</dt>
-                  <dd>
-                    {hasComputableRatio(
-                      dynamics.data.runs.success_rate.value,
-                      dynamics.data.runs.success_rate.denominator,
-                    ) ? (
-                      `${formatPercent(dynamics.data.runs.success_rate.value)}（${formatFraction(
-                        dynamics.data.runs.success_rate,
-                      )}）`
-                    ) : (
-                      <StatusPill tone="idle">窗口内没有采集运行</StatusPill>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>候选关联岗位率</dt>
-                  <dd>
-                    {hasComputableRatio(
-                      dynamics.data.records.link_rate.value,
-                      dynamics.data.records.link_rate.denominator,
-                    ) ? (
-                      `${formatPercent(dynamics.data.records.link_rate.value)}（${formatFraction(
-                        dynamics.data.records.link_rate,
-                      )}）`
-                    ) : (
-                      <StatusPill tone="idle">不可用</StatusPill>
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>可采集数据源</dt>
-                  <dd>
-                    {formatInteger(
-                      dynamics.data.source_snapshot.collection_ready_count,
-                    )}{' '}
-                    /{' '}
-                    {formatInteger(
-                      dynamics.data.source_snapshot.registered_count,
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>最近一次发现</dt>
-                  <dd>
-                    {formatDateTime(
-                      dynamics.data.source_snapshot.latest_discovery_at,
-                    )}
-                  </dd>
-                </div>
-              </dl>
-
-              <h3 className="insight-board__subhead">
-                候选记录积压 · 共 {formatInteger(dynamics.data.backlog.total)} 条
-              </h3>
-              <ul className="insight-board__chips">
-                {BACKLOG_STATUS_ORDER.filter(
-                  (status) => (backlogCounts[status] ?? 0) > 0,
-                ).map((status) => (
-                  <li key={status}>
-                    <span>{RECORD_STATUS_LABELS[status] ?? status}</span>
-                    <strong>{formatInteger(backlogCounts[status])}</strong>
-                  </li>
-                ))}
-                {BACKLOG_STATUS_ORDER.every(
-                  (status) => (backlogCounts[status] ?? 0) === 0,
-                ) && <li>当前没有待处理的候选记录</li>}
-              </ul>
-
-              <details className="insight-board__table-alt">
-                <summary>按日数据表</summary>
-                <div className="insight-board__scroller">
-                  <table>
-                    <caption>
-                      采集动态按日明细（{formatDayLabel(timeWindow.from)} –{' '}
-                      {formatDayLabel(timeWindow.to)}）
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">日期</th>
-                        <th scope="col">运行</th>
-                        <th scope="col">成功</th>
-                        <th scope="col">失败</th>
-                        <th scope="col">首次发现</th>
-                        <th scope="col">新建岗位</th>
-                        <th scope="col">完整</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {dynamics.data.buckets.map((bucket) => (
-                        <tr key={bucket.start}>
-                          <th scope="row">{formatDayLabel(bucket.start)}</th>
-                          <td>{formatInteger(bucket.run_count)}</td>
-                          <td>{formatInteger(bucket.succeeded)}</td>
-                          <td>{formatInteger(bucket.failed)}</td>
-                          <td>{formatInteger(bucket.first_discovered_count)}</td>
-                          <td>{formatInteger(bucket.new_jobs_created)}</td>
-                          <td>{bucket.complete ? '是' : '否'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            </>
-          )}
-        </Panel>
-
-      <div className="insight-board__split">
-        <Panel
-          title="高需求技能"
-          headingId={`${idPrefix}-skills`}
-          source="GET /panorama/overview"
-          status={overview.status}
-          error={overview.error}
-          onRetry={overview.reload}
-        >
+        title="高需求技能"
+        headingId={`${idPrefix}-skills`}
+        source="GET /panorama/overview"
+        status={overview.status}
+        error={overview.error}
+        onRetry={overview.reload}
+      >
           {topSkills.length === 0 ? (
             <p className="insight-board__empty">
               当前筛选范围内没有技能需求统计。
@@ -1856,104 +1162,7 @@ export function DashboardPanoramaPage({
               ))}
             </ul>
           )}
-        </Panel>
-
-        <Panel
-          title="岗位增长排行"
-          headingId={`${idPrefix}-growth`}
-          source="GET /dashboard/role-growth"
-          status={growth.status}
-          error={growth.error}
-          onRetry={growth.reload}
-          meta={
-            growth.data && (
-              <span className="insight-board__panel-stats">
-                本期 {formatInteger(growth.data.current_total)} · 基期{' '}
-                {formatInteger(growth.data.baseline_total)} · 最小样本{' '}
-                {formatInteger(growth.data.minimum_window_sample)}
-              </span>
-            )
-          }
-        >
-          {growth.data && (
-            <>
-              <p className="insight-board__source">
-                本期 {formatDayLabel(growth.data.current_window.from)} –{' '}
-                {formatDayLabel(growth.data.current_window.to)}；基期{' '}
-                {formatDayLabel(growth.data.baseline_window.from)} –{' '}
-                {formatDayLabel(growth.data.baseline_window.to)}
-              </p>
-              {growth.data.items.length === 0 ? (
-                <p className="insight-board__empty">
-                  该时间范围内暂无可比较的岗位变化。
-                </p>
-              ) : (
-                <div className="insight-board__scroller">
-                  <table>
-                    <caption className="insight-board__visually-hidden">
-                      岗位增长排行
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">岗位</th>
-                        <th scope="col">状态</th>
-                        <th scope="col">本期 / 基期</th>
-                        <th scope="col">增长率</th>
-                        <th scope="col">份额变化</th>
-                        <th scope="col">来源 / 公司</th>
-                        <th scope="col">显著性</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {growth.data.items.map((item, index) => (
-                        <tr key={item.role_key ?? item.name ?? index}>
-                          <th scope="row">
-                            {textOrDash(item.name ?? item.role_key)}
-                            <small>
-                              {textOrDash(item.field_name ?? item.field)} ·{' '}
-                              {levelLabel(item.level)}
-                            </small>
-                          </th>
-                          <td>
-                            <StatusPill
-                              tone={
-                                item.trend === 'declining' ? 'warn' : 'idle'
-                              }
-                            >
-                              {growthTrendLabel(item)}
-                            </StatusPill>
-                          </td>
-                          <td className="insight-board__numeric">
-                            {formatInteger(item.current_count)} /{' '}
-                            {formatInteger(item.baseline_count)}
-                          </td>
-                          <td className="insight-board__numeric">
-                            {growthRateLabel(item)}
-                          </td>
-                          <td className="insight-board__numeric">
-                            {shareDeltaLabel(item)}
-                          </td>
-                          <td className="insight-board__numeric">
-                            {formatInteger(item.source_count)} /{' '}
-                            {formatInteger(item.company_count)}
-                          </td>
-                          <td>
-                            {item.significant === true
-                              ? '显著'
-                              : item.significant === false
-                                ? '不显著'
-                                : EM_DASH}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
-          )}
-        </Panel>
-      </div>
+      </Panel>
 
       <div className="insight-board__split">
         <Panel
@@ -2110,10 +1319,25 @@ export function DashboardPanoramaPage({
           )
         }
       >
+        {/*
+          服务端在 dashboard/service.py 里对四类运维事项做了
+          `and not has_job_dimension_filter` 跳过：只要传了 field 或 level，
+          七类就只剩三类。页面不说明的话，读者会把「筛了个领域，告警就少了」
+          误读成运维状况变好了。
+        */}
+        {hasJobDimensionFilter && (
+          <PanelNotice lead="已按岗位维度筛选">
+            数据源健康、采集运行失败、导入待审核、候选岗位失败这四类不带岗位领域或级别，
+            服务端在有领域/级别筛选时会整类跳过，因此当前只统计抽取失败、质量评估与质量问题三类。
+            要看完整的七类，请清除领域与级别筛选。
+          </PanelNotice>
+        )}
         {attention.data &&
           (attention.data.items.length === 0 ? (
             <p className="insight-board__empty">
-              当前没有达到「轻微」及以上级别的待关注事项。
+              {hasJobDimensionFilter
+                ? '当前筛选下的三类事项里没有达到「轻微」及以上级别的条目。'
+                : '当前没有达到「轻微」及以上级别的待关注事项。'}
             </p>
           ) : (
             <ul className="insight-board__attention">
@@ -2196,7 +1420,7 @@ export function DashboardPanoramaPage({
             <button
               className="rw-button"
               type="button"
-              onClick={() => onNavigate('jobs')}
+              onClick={() => onNavigate({ section: 'jobs' })}
             >
               打开岗位库
               <ArrowUpRight size={14} aria-hidden="true" />

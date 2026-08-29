@@ -17,4 +17,5 @@ RETURN properties(job) AS job,
 ORDER BY coalesce(job.field, ''),
          coalesce(job.normalized_name, job.name, ''),
          job.job_id
+SKIP $job_offset
 LIMIT $job_fetch_limit

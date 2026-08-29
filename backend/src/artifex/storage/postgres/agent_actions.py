@@ -11,6 +11,7 @@ from artifex.models.agent_action import (
     AgentActionRequest,
     AgentToolInvocation,
     AgentToolReceipt,
+    AgentToolReceiptStatus,
 )
 
 
@@ -177,6 +178,70 @@ class AgentActionRepository:
                 AgentActionDecision.idempotency_key == idempotency_key,
             )
         )
+
+    async def list_owned_run_receipts(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+        actor_type: str,
+        actor_id: str,
+        limit: int,
+    ) -> tuple[tuple[AgentToolInvocation, AgentToolReceipt], ...] | None:
+        """Return one owner's successful Tool receipts for a Run, oldest-first.
+
+        ``None`` means the Run does not exist for this owner, which the caller
+        turns into 404 rather than an empty artifact list — an unauthorised
+        reader must not be able to tell an empty Run from someone else's.
+
+        Only ``succeeded`` receipts are returned: a failed Tool wrote nothing,
+        so it produced no artifact to link to.
+
+        Both sides of the join are constrained to ``run_id``. The invocation
+        alone already bounds the result set, but the receipt table grows with
+        every approved Tool call in the Workspace, and only the receipt-side
+        predicate lets ``ix_agent_tool_receipts_run_status`` do that narrowing
+        before the join. The composite foreign key
+        ``(workspace_id, run_id, invocation_id)`` guarantees the extra
+        predicate cannot change which rows come back.
+        """
+
+        owns_run = await self._session.scalar(
+            select(AgentRun.run_id).where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.run_id == run_id,
+                AgentRun.created_by_actor_type == actor_type,
+                AgentRun.created_by_actor_id == actor_id,
+            )
+        )
+        if owns_run is None:
+            return None
+
+        statement = (
+            select(AgentToolInvocation, AgentToolReceipt)
+            .join(
+                AgentToolReceipt,
+                (AgentToolReceipt.workspace_id == AgentToolInvocation.workspace_id)
+                & (
+                    AgentToolReceipt.invocation_id
+                    == AgentToolInvocation.invocation_id
+                ),
+            )
+            .where(
+                AgentToolInvocation.workspace_id == workspace_id,
+                AgentToolInvocation.run_id == run_id,
+                AgentToolReceipt.workspace_id == workspace_id,
+                AgentToolReceipt.run_id == run_id,
+                AgentToolReceipt.status == AgentToolReceiptStatus.SUCCEEDED.value,
+            )
+            .order_by(
+                AgentToolReceipt.completed_at,
+                AgentToolReceipt.receipt_id,
+            )
+            .limit(limit)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return tuple((row[0], row[1]) for row in rows)
 
     async def get_receipt(
         self,

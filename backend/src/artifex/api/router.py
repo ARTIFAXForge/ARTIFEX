@@ -19,13 +19,19 @@ from artifex.api.routers.evidence import router as evidence_router
 from artifex.api.routers.extraction_runs import router as extraction_runs_router
 from artifex.api.routers.fields import router as fields_router
 from artifex.api.routers.graphs import router as graphs_router
-from artifex.api.routers.graphrag_visualization import router as graphrag_visualization_router
+from artifex.api.routers.graphrag_visualization import (
+    router as graphrag_visualization_router,
+)
 from artifex.api.routers.health import router as health_router
 from artifex.api.routers.imports import router as imports_router
 from artifex.api.routers.jobs import router as jobs_router
 from artifex.api.routers.matching import router as matching_router
 from artifex.api.routers.recommendations import router as recommendations_router
 from artifex.api.routers.resumes import router as resumes_router
+from artifex.api.routers.resume_workbench import router as resume_workbench_router
+from artifex.api.routers.resume_workbench_analysis import (
+    router as resume_workbench_analysis_router,
+)
 from artifex.api.routers.resume_skills import router as resume_skills_router
 from artifex.api.routers.skills import router as skills_router
 from artifex.api.routers.source_discovery import router as source_discovery_router
@@ -60,6 +66,8 @@ api_router.include_router(jobs_router)
 api_router.include_router(skills_router)
 api_router.include_router(audit_router)
 api_router.include_router(resumes_router)
+api_router.include_router(resume_workbench_router)
+api_router.include_router(resume_workbench_analysis_router)
 api_router.include_router(resume_skills_router)
 api_router.include_router(matching_router)
 api_router.include_router(recommendations_router)

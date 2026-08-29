@@ -1,0 +1,17 @@
+/* 简历解析工作台壳层：主内容区 padding 22px 28px（设计通用 Web 壳）。 */
+
+.rpx-parse {
+  padding: 22px 28px;
+  min-height: 100%;
+}
+
+.rpx-parse__tabs {
+  margin-bottom: 22px;
+}
+
+.rpx-parse__tab-notice {
+  margin: -12px 0 12px;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-amber);
+}

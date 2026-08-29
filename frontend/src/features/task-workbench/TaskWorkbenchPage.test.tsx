@@ -7,6 +7,9 @@ import {
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
+  decideAgentAction,
+  getAgentAction,
+  getAgentRun,
   listAgentRunEvents,
   listAgentSessionMessages,
   pauseAgentRun,
@@ -21,6 +24,8 @@ vi.mock('../agent/api', async () => {
     ...actual,
     createAgentSession: vi.fn(),
     createAgentRun: vi.fn(),
+    decideAgentAction: vi.fn(),
+    getAgentAction: vi.fn(),
     getAgentRun: vi.fn(),
     listAgentRunEvents: vi.fn(),
     listAgentSessionMessages: vi.fn(),
@@ -79,12 +84,16 @@ const run = {
   purpose: '梳理岗位要求',
   requested_mode: 'ask_me' as const,
   effective_mode: 'ask_me' as const,
+  requested_reasoning_effort: null,
+  effective_reasoning_effort: null,
   status: 'queued' as const,
   revision: 1,
   command_sequence: 0,
   last_event_sequence: 1,
   pending_input_id: null,
   pending_input_version: null,
+  pending_action_id: null,
+  pending_action_version: null,
   checkpoint_version: null,
   budget_limits: {
     max_turns: 8,
@@ -113,6 +122,55 @@ const createdEvent = {
   event_type: 'run.created' as const,
   payload: {},
   created_at: '2026-08-14T00:00:00Z',
+}
+
+const pendingAction = {
+  action_id: 'action_1',
+  run_id: 'run_1',
+  invocation_id: 'inv_1',
+  tool_name: 'matching.create_match',
+  tool_version: '1',
+  action_version: 1,
+  action_digest: 'a'.repeat(64),
+  input_digest: 'b'.repeat(64),
+  risk_level: 2,
+  status: 'waiting_decision' as const,
+  summary: { resume_id: 'resume_1', job_id: 'job_1' },
+  current_decision_id: null,
+  current_decision_source: null,
+  current_decision_outcome: null,
+  created_at: '2026-08-14T00:02:00Z',
+  updated_at: '2026-08-14T00:02:00Z',
+}
+
+const actionRequestedFrame = {
+  type: 'agent.event',
+  schema_version: 'artifex-agent-stream/1.0',
+  event: {
+    event_id: 'agevt_action_1',
+    stream_sequence: 1_003,
+    session_id: 'sess_1',
+    run_id: 'run_1',
+    run_sequence: 3,
+    event_type: 'run.action_requested',
+    run: {
+      run_id: 'run_1',
+      session_id: 'sess_1',
+      status: 'waiting_decision',
+      revision: 3,
+      last_event_sequence: 3,
+    },
+    message: null,
+    payload: {
+      action_id: 'action_1',
+      action_version: 1,
+      action_digest: 'a'.repeat(64),
+      tool_name: 'matching.create_match',
+      tool_version: '1',
+      risk_level: 2,
+    },
+    occurred_at: '2026-08-14T00:02:00Z',
+  },
 }
 
 const inputRequestMessage = {
@@ -158,11 +216,16 @@ const inputRequestedFrame = {
   },
 }
 
-function renderPage(canRunAgent: boolean, workspaceId?: string) {
+function renderPage(
+  canRunAgent: boolean,
+  workspaceId?: string,
+  initialRunId?: string,
+) {
   return render(
     <TaskWorkbenchPage
       canRunAgent={canRunAgent}
       workspaceId={workspaceId}
+      initialRunId={initialRunId}
       onNavigate={vi.fn()}
     />,
   )
@@ -191,6 +254,8 @@ describe('TaskWorkbenchPage', () => {
     } as never)
     vi.mocked(createAgentSession).mockResolvedValue(session)
     vi.mocked(createAgentRun).mockResolvedValue(run)
+    vi.mocked(getAgentRun).mockResolvedValue(run)
+    vi.mocked(getAgentAction).mockResolvedValue(pendingAction)
     vi.mocked(listAgentRunEvents).mockResolvedValue({
       items: [createdEvent],
       after_sequence: 0,
@@ -257,6 +322,8 @@ describe('TaskWorkbenchPage', () => {
     expect(await within(timeline).findByText('运行已创建')).toBeInTheDocument()
     // The draft is cleared only after the server accepted the run.
     expect(screen.getByLabelText('任务描述')).toHaveValue('')
+    expect(screen.getByLabelText('任务描述')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '发起 Agent 任务' })).toBeDisabled()
   })
 
   it('opens the event stream for the workspace before any run exists', async () => {
@@ -340,6 +407,65 @@ describe('TaskWorkbenchPage', () => {
       await within(timeline).findByText('已找到 1 个匹配的数据源，正在准备岗位描述导入'),
     ).toBeInTheDocument()
     expect(within(timeline).queryByText('运行进度更新')).not.toBeInTheDocument()
+  })
+
+  it('restores a deep-linked Run from the real Run, event and message APIs', async () => {
+    vi.mocked(getAgentRun).mockResolvedValue({ ...run, status: 'paused' })
+    renderPage(true, 'ws_1', 'run_1')
+
+    const timeline = await screen.findByRole('region', { name: 'Agent 运行' })
+    expect(within(timeline).getByText('已暂停')).toBeInTheDocument()
+    expect(getAgentRun).toHaveBeenCalledWith('run_1', expect.any(AbortSignal))
+    expect(listAgentRunEvents).toHaveBeenCalledWith('run_1', expect.objectContaining({
+      afterSequence: 0,
+      limit: 200,
+    }))
+    expect(listAgentSessionMessages).toHaveBeenCalledWith(
+      'sess_1',
+      expect.objectContaining({ afterSequence: 0, limit: 200 }),
+    )
+    expect(screen.getByLabelText('任务描述')).toBeDisabled()
+  })
+
+  it('loads the server-safe Action summary and submits a bound approval', async () => {
+    const user = userEvent.setup()
+    renderPage(true, 'ws_1')
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1))
+    const timeline = await startRun(user)
+
+    MockWebSocket.instances[0].emit(actionRequestedFrame)
+    expect(await within(timeline).findByText('确认 Agent 即将执行的操作')).toBeInTheDocument()
+    expect(within(timeline).getByText('创建人岗匹配分析')).toBeInTheDocument()
+    expect(within(timeline).getByText('resume_1')).toBeInTheDocument()
+
+    vi.mocked(decideAgentAction).mockResolvedValue({
+      ...pendingAction,
+      status: 'approved',
+      current_decision_id: 'decision_1',
+      current_decision_source: 'human',
+      current_decision_outcome: 'approve',
+    })
+    vi.mocked(getAgentRun).mockResolvedValue({
+      ...run,
+      status: 'queued',
+      revision: 4,
+      pending_action_id: null,
+      pending_action_version: null,
+    })
+    await user.type(within(timeline).getByPlaceholderText('记录批准或拒绝的原因'), '摘要正确')
+    await user.click(within(timeline).getByRole('button', { name: /批准并继续/ }))
+
+    await waitFor(() => expect(decideAgentAction).toHaveBeenCalledTimes(1))
+    const [actionId, payload, idempotencyKey] = vi.mocked(decideAgentAction).mock.calls[0]
+    expect(actionId).toBe('action_1')
+    expect(payload).toEqual({
+      outcome: 'approve',
+      expected_action_digest: 'a'.repeat(64),
+      expected_action_version: 1,
+      reason: '摘要正确',
+    })
+    expect(idempotencyKey).toMatch(/^artifex-decision-/)
+    expect(await within(timeline).findByText(/该操作已批准/)).toBeInTheDocument()
   })
 
   it('refuses to submit an empty answer', async () => {

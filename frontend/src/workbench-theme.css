@@ -26,6 +26,7 @@
   --artifex-sidebar-disabled: var(--n-400);
   --artifex-sidebar-active: var(--sidebar-ink-strong);
   --artifex-sidebar-item-bg: var(--sidebar-item-hover);
+  --artifex-sidebar-item-active-bg: var(--sidebar-item-active);
   --artifex-sidebar-item-border: transparent;
 
   /*

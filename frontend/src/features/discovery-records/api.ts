@@ -95,6 +95,13 @@ export type GetDiscoveryRecordsOptions = {
   status?: DiscoveryRecordStatus
   sourceId?: string
   keyword?: string
+  /**
+   * 按 `first_discovered_at` 过滤的半开区间 `[from, to)`，RFC 3339 带时区偏移。
+   * 服务端 `GET /discovery-records` 一直接受 `first_discovered_from` /
+   * `first_discovered_to`，只是过去没有页面传过。
+   */
+  firstDiscoveredFrom?: string
+  firstDiscoveredTo?: string
   signal?: AbortSignal
 }
 
@@ -200,6 +207,12 @@ export function getDiscoveryRecords(
   if (options.status) query.set('status', options.status)
   if (options.sourceId) query.set('source_id', options.sourceId)
   if (options.keyword?.trim()) query.set('keyword', options.keyword.trim())
+  if (options.firstDiscoveredFrom) {
+    query.set('first_discovered_from', options.firstDiscoveredFrom)
+  }
+  if (options.firstDiscoveredTo) {
+    query.set('first_discovered_to', options.firstDiscoveredTo)
+  }
 
   return apiRequest<DiscoveryRecordPage>(
     `/discovery-records?${query.toString()}`,

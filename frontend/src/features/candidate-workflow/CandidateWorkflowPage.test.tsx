@@ -10,6 +10,7 @@ import {
   getMatchRecommendation,
   getMatch,
   getMatches,
+  getResumeVersions,
   getPublishedJobs,
   getResume,
   getResumes,
@@ -34,6 +35,7 @@ vi.mock('./api.ts', () => ({
   getPublishedJobs: vi.fn(),
   getRecommendation: vi.fn(),
   getResume: vi.fn(),
+  getResumeVersions: vi.fn(),
   getResumes: vi.fn(),
   parseResume: vi.fn(),
   unarchiveMatch: vi.fn(),
@@ -120,6 +122,8 @@ function growthRecommendation(): Recommendation {
 describe('CandidateWorkflowPage resume parsing status', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // 打开任何一条记录都会拉历史版本；这些用例不关心版本，给个空列表即可。
+    vi.mocked(getResumeVersions).mockResolvedValue({ items: [] })
   })
 
   it('updates the record after the opened resume finishes parsing', async () => {
@@ -187,7 +191,6 @@ describe('CandidateWorkflowPage resume parsing status', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -227,7 +230,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -251,7 +253,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         surface="matching"
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -364,7 +365,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -598,7 +598,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -640,7 +639,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -702,7 +700,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={onMatchSelected}
         onMatchClosed={() => undefined}
       />,
@@ -731,7 +728,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -777,7 +773,6 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
         canAnalyze
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
-        onStartMatch={() => undefined}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
@@ -792,5 +787,159 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
       match_id: 'match_growth',
       target_job_id: 'job_optical',
     })
+  })
+})
+
+/*
+ * 职责边界：解析记录 = 已入库后的只读档案。
+ *
+ * 上传、校对、发起匹配都属于「简历解析」。这两个入口曾经各自都能上传、都能看
+ * 技能证据、都能发起匹配，用户无从判断该用哪个。下面的用例把边界钉住，避免
+ * 以后再长回去。
+ */
+describe('CandidateWorkflowPage 解析记录（只读档案）', () => {
+  const summary = {
+    resume_id: 'resume_archive_1',
+    file_name: '已入库简历.pdf',
+    parse_status: 'succeeded' as const,
+    created_at: '2026-08-20T00:00:00Z',
+    updated_at: '2026-08-21T00:00:00Z',
+  }
+  const detail: ResumeDetail = {
+    resume_id: summary.resume_id,
+    file_name: summary.file_name,
+    parse_status: 'succeeded',
+    candidate_profile: {
+      schema_version: '1.0.0',
+      education: [],
+      work_experience_years: 2,
+      work_experiences: [],
+      project_experiences: [],
+      evidence_profile: null,
+      skills: [],
+      overall_confidence: 0.91,
+      warnings: [],
+    },
+    warnings: [],
+    failure: null,
+  }
+
+  function renderArchive(initialResumeId?: string) {
+    const onOpenParse = vi.fn()
+    render(
+      <CandidateWorkflowPage
+        surface="resumes"
+        initialResumeId={initialResumeId}
+        canManageResumes
+        canAnalyze
+        onResumeSelected={() => undefined}
+        onResumeClosed={() => undefined}
+        onOpenParse={onOpenParse}
+        onMatchSelected={() => undefined}
+        onMatchClosed={() => undefined}
+      />,
+    )
+    return { onOpenParse }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getResumeVersions).mockResolvedValue({ items: [] })
+    vi.mocked(getResumes).mockResolvedValue({
+      items: [summary],
+      page: 1,
+      page_size: 30,
+      total: 1,
+      has_next: false,
+    })
+    vi.mocked(getResume).mockResolvedValue(detail)
+  })
+
+  it('不提供上传入口，只把人指回简历解析', async () => {
+    const { onOpenParse } = renderArchive()
+
+    await screen.findByRole('button', { name: /已入库简历\.pdf/ })
+    expect(screen.queryByRole('button', { name: '上传' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /上传简历/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /前往简历解析/ }))
+    expect(onOpenParse).toHaveBeenCalledTimes(1)
+  })
+
+  it('打开记录后不提供「开始匹配」——发起分析属于人岗匹配', async () => {
+    renderArchive(summary.resume_id)
+
+    // 标题在画布 h1 与检查器 h2 各出现一次，取画布那个。
+    await screen.findByRole('heading', { level: 1, name: '已入库简历.pdf' })
+    expect(screen.queryByRole('button', { name: /开始匹配/ })).toBeNull()
+    // 归档与恢复留在档案里：它们就是档案的生命周期动作。
+    expect(screen.getByRole('button', { name: /归档/ })).toBeVisible()
+  })
+
+  it('活跃与已归档是互斥的两侧，切换会真的换一边查', async () => {
+    renderArchive()
+
+    await screen.findByRole('button', { name: /已入库简历\.pdf/ })
+    await waitFor(() => {
+      expect(vi.mocked(getResumes).mock.calls[0]?.[0]).toMatchObject({
+        archived: false,
+      })
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '已归档' }))
+
+    await waitFor(() => {
+      expect(
+        vi.mocked(getResumes).mock.calls.some(
+          (call) => call[0]?.archived === true,
+        ),
+      ).toBe(true)
+    })
+  })
+
+  it('已归档的记录说明自己为何不能再校对', async () => {
+    vi.mocked(getResume).mockResolvedValue({
+      ...detail,
+      archived_at: '2026-08-22T03:00:00Z',
+    })
+
+    renderArchive(summary.resume_id)
+
+    expect(
+      await screen.findByText(/已于.*归档，为只读档案/),
+    ).toBeVisible()
+  })
+
+  it('历史版本是档案的内容之一', async () => {
+    vi.mocked(getResumeVersions).mockResolvedValue({
+      items: [
+        {
+          parse_run_id: 'rprun_2',
+          run_no: 2,
+          parse_status: 'succeeded',
+          created_at: '2026-08-21T00:00:00Z',
+          finished_at: '2026-08-21T00:01:00Z',
+          overall_confidence: 0.91,
+          trigger: 'reparse',
+        },
+        {
+          parse_run_id: 'rprun_1',
+          run_no: 1,
+          parse_status: 'failed',
+          created_at: '2026-08-20T00:00:00Z',
+          finished_at: null,
+          trigger: 'upload',
+        },
+      ],
+    })
+
+    renderArchive(summary.resume_id)
+
+    expect(await screen.findByRole('heading', { name: '历史版本' })).toBeVisible()
+    expect(screen.getByText('v2')).toBeVisible()
+    expect(screen.getByText('重新解析')).toBeVisible()
+    expect(screen.getByText('首次上传')).toBeVisible()
+    // 未完成的版本不编造完成时间。
+    expect(screen.getByText('未完成')).toBeVisible()
   })
 })

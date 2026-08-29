@@ -837,9 +837,14 @@ def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
 
     assert paths["/resumes"]["get"]["operationId"] == "listResumes"
     assert paths["/resumes/{resume_id}"]["delete"]["operationId"] == "deleteResume"
+    # AccessControlledRoute 在运行时给每个受控路由都加上 401/403，静态契约
+    # 必须一起声明，否则前端按契约生成的错误处理会漏掉鉴权失败。
     assert set(paths["/resumes/{resume_id}"]["delete"]["responses"]) == {
         "204",
+        "401",
+        "403",
         "404",
+        "409",
     }
     assert (
         paths["/resumes/{resume_id}/archive"]["post"]["operationId"] == "archiveResume"
@@ -861,6 +866,230 @@ def test_resume_delete_operation_is_attached_to_resume_resource() -> None:
         == "unarchiveResumeSkill"
     )
     assert "/resume-skill-candidates" not in paths
+
+
+def test_resume_review_skill_contract_rejects_blank_names() -> None:
+    path = "/resumes/{resume_id}/skills"
+    operation = load_openapi_document()["paths"][path]["post"]
+    request_schema = operation["requestBody"]["content"]["application/json"][
+        "schema"
+    ]
+    name_schema = request_schema["properties"]["name"]
+
+    assert {"201", "400", "404", "409"} <= set(operation["responses"])
+    assert request_schema["required"] == ["name"]
+    assert name_schema["minLength"] == 1
+    assert "规范化后必须非空" in name_schema["description"]
+
+
+# 简历解析工作台端点曾经只登记 path+operationId，没有任何 schema。下面的映射把
+# “成功响应必须引用一个具名 envelope” 钉死，避免再退化成裸 description。
+RESUME_WORKBENCH_SUCCESS_SCHEMAS = {
+    ("/resume-workbench/queue", "get", "200"): "ResumeWorkbenchQueueResponse",
+    (
+        "/resume-workbench/stats/today",
+        "get",
+        "200",
+    ): "ResumeWorkbenchTodayStatsResponse",
+    ("/resume-workbench/jobs", "get", "200"): "ResumeWorkbenchJobListResponse",
+    (
+        "/resume-workbench/talents",
+        "get",
+        "200",
+    ): "ResumeWorkbenchTalentListResponse",
+    (
+        "/resume-workbench/talents/{talent_id}",
+        "get",
+        "200",
+    ): "ResumeWorkbenchTalentResponse",
+    (
+        "/resume-workbench/match",
+        "post",
+        "201",
+    ): "ResumeWorkbenchMatchCreatedResponse",
+    (
+        "/resume-workbench/match/reports/{report_id}",
+        "get",
+        "200",
+    ): "ResumeWorkbenchMatchReportResponse",
+    (
+        "/resume-workbench/learning-paths",
+        "post",
+        "201",
+    ): "ResumeWorkbenchLearningPathResponse",
+    ("/resumes/{resume_id}/progress", "get", "200"): "ResumeProgressResponse",
+    ("/resumes/{resume_id}/versions", "get", "200"): "ResumeVersionsResponse",
+    (
+        "/resumes/{resume_id}/fields",
+        "patch",
+        "200",
+    ): "ResumeReviewMutationResponse",
+    (
+        "/resumes/{resume_id}/skills",
+        "post",
+        "201",
+    ): "ResumeReviewMutationResponse",
+    (
+        "/resumes/{resume_id}/profile-items",
+        "post",
+        "201",
+    ): "ResumeReviewMutationResponse",
+    ("/resumes/{resume_id}/confirm", "post", "200"): "ResumeConfirmResponse",
+    ("/resumes/{resume_id}/retry", "post", "202"): "ResumeWorkflowResponse",
+    ("/resumes/{resume_id}/reparse", "post", "202"): "ResumeWorkflowResponse",
+    ("/resumes/{resume_id}/cancel", "post", "200"): "ResumeWorkflowResponse",
+    ("/resumes/{resume_id}/ignore", "post", "200"): "ResumeWorkflowResponse",
+    (
+        "/resumes/{resume_id}/manual-entry",
+        "post",
+        "200",
+    ): "ResumeWorkflowResponse",
+}
+
+REMOVED_RESUME_WORKBENCH_PATHS = (
+    "/resume-workbench/uploads",
+    "/resume-workbench/mobile",
+    "/resume-workbench/resumes/{resume_id}",
+    "/resume-workbench/resumes/{resume_id}/fields",
+    "/resume-workbench/resumes/{resume_id}/skills",
+    "/resume-workbench/resumes/{resume_id}/profile-items",
+    "/resume-workbench/resumes/{resume_id}/confirm",
+    "/resume-workbench/resumes/{resume_id}/retry",
+    "/resume-workbench/resumes/{resume_id}/reparse",
+    "/resume-workbench/resumes/{resume_id}/cancel",
+    "/resume-workbench/resumes/{resume_id}/ignore",
+    "/resume-workbench/resumes/{resume_id}/manual-entry",
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "status", "schema_name"),
+    [
+        (path, method, status, schema_name)
+        for (path, method, status), schema_name in (
+            RESUME_WORKBENCH_SUCCESS_SCHEMAS.items()
+        )
+    ],
+)
+def test_resume_workbench_success_responses_reference_a_schema(
+    path: str,
+    method: str,
+    status: str,
+    schema_name: str,
+) -> None:
+    document = load_openapi_document()
+    operation = document["paths"][path][method]
+    response = operation["responses"][status]
+
+    assert response["content"]["application/json"]["schema"] == {
+        "$ref": f"#/components/schemas/{schema_name}"
+    }
+    assert schema_name in document["components"]["schemas"]
+    assert response.get("description")
+
+
+def test_resume_workbench_operations_declare_auth_failures() -> None:
+    document = load_openapi_document()
+    missing = [
+        (path, method)
+        for path, method, _ in RESUME_WORKBENCH_SUCCESS_SCHEMAS
+        if {"401", "403"} - set(document["paths"][path][method]["responses"])
+    ]
+
+    assert missing == []
+
+
+def test_resume_workbench_request_bodies_are_declared() -> None:
+    paths = load_openapi_document()["paths"]
+    bodies = {
+        ("/resume-workbench/match", "post"): "WorkbenchMatchRequest",
+        ("/resume-workbench/learning-paths", "post"): "WorkbenchLearningPathRequest",
+        ("/resumes/{resume_id}/fields", "patch"): "ResumeReviewPatchRequest",
+    }
+    for (path, method), schema_name in bodies.items():
+        request_body = paths[path][method]["requestBody"]
+        assert request_body["required"] is True
+        assert request_body["content"]["application/json"]["schema"] == {
+            "$ref": f"#/components/schemas/{schema_name}"
+        }
+
+
+def test_resume_workbench_read_operations_declare_their_parameters() -> None:
+    paths = load_openapi_document()["paths"]
+
+    def parameter_names(path: str, method: str) -> set[str]:
+        names: set[str] = set()
+        for parameter in paths[path][method].get("parameters", []):
+            reference = parameter.get("$ref")
+            if isinstance(reference, str):
+                names.add(reference.rsplit("/", maxsplit=1)[-1])
+            else:
+                names.add(parameter["name"])
+        return names
+
+    assert parameter_names("/resume-workbench/queue", "get") == {
+        "Page",
+        "PageSize",
+        "status",
+        "keyword",
+    }
+    assert parameter_names("/resume-workbench/talents", "get") == {
+        "Page",
+        "PageSize",
+        "keyword",
+        "skill",
+        "job",
+    }
+    assert parameter_names("/resume-workbench/stats/today", "get") == {"timezone"}
+    # /resume-workbench/jobs 一直是分页查询；契约必须把 page/page_size 说出来，
+    # 否则前端会把默认的前 50 条当成完整搜索结果。
+    assert parameter_names("/resume-workbench/jobs", "get") == {
+        "Page",
+        "PageSize",
+        "query",
+    }
+    assert parameter_names("/resume-workbench/talents/{talent_id}", "get") == {
+        "TalentId"
+    }
+    assert parameter_names("/resume-workbench/match/reports/{report_id}", "get") == {
+        "ReportId"
+    }
+    assert parameter_names("/resumes/{resume_id}/confirm", "post") == {
+        "ResumeId",
+        "expected_revision",
+    }
+
+
+def test_resume_workbench_dead_endpoints_are_removed() -> None:
+    paths = load_openapi_document()["paths"]
+
+    assert [path for path in REMOVED_RESUME_WORKBENCH_PATHS if path in paths] == []
+    # RESUME_WORKBENCH_SUCCESS_SCHEMAS also pins the canonical /resumes/* review
+    # contract, so both sides have to be narrowed to the aggregate prefix —
+    # otherwise the canonical paths read as "unexpected workbench endpoints".
+    assert {path for path in paths if path.startswith("/resume-workbench")} == {
+        path
+        for path, _, _ in RESUME_WORKBENCH_SUCCESS_SCHEMAS
+        if path.startswith("/resume-workbench")
+    }
+
+
+def test_resume_contract_success_responses_all_carry_content() -> None:
+    """/resumes 与 /resume-workbench 下不允许再出现没有 schema 的 2xx 响应。"""
+
+    paths = load_openapi_document()["paths"]
+    holes = [
+        (path, method, status)
+        for path, path_item in paths.items()
+        if path.startswith("/resumes") or path.startswith("/resume-workbench")
+        for method, operation in path_item.items()
+        if isinstance(operation, dict)
+        for status, response in operation.get("responses", {}).items()
+        # 204 按规范不带响应体。
+        if status.startswith("2") and status != "204" and "content" not in response
+    ]
+
+    assert holes == []
 
 
 def test_created_api_key_schema_allows_its_one_time_token() -> None:
@@ -2037,20 +2266,43 @@ def test_dashboard_examples_preserve_denominators_and_complete_counts() -> None:
 def test_dashboard_examples_match_runtime_response_models() -> None:
     from artifex.api.schemas.dashboard import (
         DashboardAttentionItemListResponse,
+        DashboardCleaningValidationResponse,
         DashboardDynamicsResponse,
+        DashboardEvaluationSummaryResponse,
+        DashboardPostingTrendResponse,
         DashboardQualitySummaryResponse,
+        DashboardRoleGrowthBySourceResponse,
+        DashboardRoleGrowthResponse,
     )
     from artifex.api.schemas.source_discovery import (
         DiscoveryRecordListResponse,
         DiscoveryRunRecordListResponse,
     )
 
+    # 四个 dashboard 示例过去完全没有测试覆盖：dashboard-role-growth.json、
+    # evaluation-summary、cleaning-validation、graph。前端的
+    # DashboardRoleGrowthItem 类型曾经按猜测的键名声明了半年，正是因为没有任何
+    # 用例把示例和运行时模型对起来。补齐后再漂移就会在 CI 里炸。
     cases = (
         (DiscoveryRunRecordListResponse, "discovery-run-list.json"),
         (DiscoveryRecordListResponse, "discovery-record-list.json"),
         (DashboardDynamicsResponse, "dashboard-dynamics.json"),
         (DashboardQualitySummaryResponse, "dashboard-quality-summary.json"),
         (DashboardAttentionItemListResponse, "dashboard-attention-items.json"),
+        (DashboardRoleGrowthResponse, "dashboard-role-growth.json"),
+        (
+            DashboardRoleGrowthBySourceResponse,
+            "dashboard-role-growth-by-source.json",
+        ),
+        (DashboardPostingTrendResponse, "dashboard-posting-trend.json"),
+        (
+            DashboardEvaluationSummaryResponse,
+            "dashboard-evaluation-summary.json",
+        ),
+        (
+            DashboardCleaningValidationResponse,
+            "dashboard-cleaning-validation.json",
+        ),
     )
     for response_model, example_name in cases:
         response_model.model_validate(load_json(API_EXAMPLES / example_name))
@@ -2066,6 +2318,8 @@ OPENAPI_EXAMPLE_CASES = [
     ("HumanActionDecisionRequest", "agent-action-decision-request.json"),
     ("AgentActionResponse", "agent-action-waiting.json"),
     ("AgentActionResponse", "agent-action-approved.json"),
+    ("AgentSessionPageResponse", "agent-session-page.json"),
+    ("AgentRunArtifactListResponse", "agent-run-artifacts.json"),
     ("AgentMessagePageResponse", "agent-session-messages.json"),
     ("AgentRunEventPageResponse", "agent-run-events.json"),
     ("AgentWorkspaceEventPageResponse", "agent-workspace-events.json"),
@@ -2094,6 +2348,18 @@ OPENAPI_EXAMPLE_CASES = [
     ("DashboardDynamicsResponse", "dashboard-dynamics.json"),
     ("DashboardQualitySummaryResponse", "dashboard-quality-summary.json"),
     ("DashboardAttentionItemListResponse", "dashboard-attention-items.json"),
+    ("DashboardRoleGrowthResponse", "dashboard-role-growth.json"),
+    (
+        "DashboardRoleGrowthBySourceResponse",
+        "dashboard-role-growth-by-source.json",
+    ),
+    ("DashboardPostingTrendResponse", "dashboard-posting-trend.json"),
+    ("DashboardEvaluationSummaryResponse", "dashboard-evaluation-summary.json"),
+    (
+        "DashboardCleaningValidationResponse",
+        "dashboard-cleaning-validation.json",
+    ),
+    ("DashboardGraphResponse", "dashboard-graph.json"),
     ("QueryValidationErrorResponse", "error-validation.json"),
     ("DataSourceNotFoundErrorResponse", "error-data-source-not-found.json"),
     ("ImportTaskItemListResponse", "import-task-items.json"),

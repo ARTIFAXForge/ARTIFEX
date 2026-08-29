@@ -24,23 +24,31 @@ CURATED_STATUSES = (
 )
 
 
+def latest_version_subquery(job_ref: Any, latest: Any) -> Any:
+    """某岗位的已发布最高版本 id 子查询（仅关联父表，避免自动关联外层 FROM）。
+
+    图谱技能中心（``storage/postgres/graph_skill_hub.py``）与全景聚合共用同一份
+    「最新已发布版本」口径，避免两处各写一遍导致统计口径漂移。
+    """
+    return (
+        select(latest.job_version_id)
+        .where(
+            latest.job_id == job_ref.job_id,
+            latest.review_status.in_(CURATED_STATUSES),
+        )
+        .order_by(latest.version.desc())
+        .limit(1)
+        .correlate(job_ref)
+        .scalar_subquery()
+    )
+
+
 class PanoramaRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     def _latest_version_subquery(self, job_ref: Any, latest: Any) -> Any:
-        """某岗位的已发布最高版本 id 子查询（仅关联父表，避免自动关联外层 FROM）。"""
-        return (
-            select(latest.job_version_id)
-            .where(
-                latest.job_id == job_ref.job_id,
-                latest.review_status.in_(CURATED_STATUSES),
-            )
-            .order_by(latest.version.desc())
-            .limit(1)
-            .correlate(job_ref)
-            .scalar_subquery()
-        )
+        return latest_version_subquery(job_ref, latest)
 
     def _scan_query(
         self,
@@ -147,4 +155,4 @@ class PanoramaRepository:
         return {code: name for code, name in result.all()}
 
 
-__all__ = ["PanoramaRepository"]
+__all__ = ["CURATED_STATUSES", "PanoramaRepository", "latest_version_subquery"]

@@ -11,11 +11,15 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.models.resume import (
+    RESUME_PARSE_PROCESSING_STAGES,
+    WORKBENCH_VISIBLE_DISPOSITIONS,
     Resume,
     ResumeJobSkillMapping,
     ResumeParseRun,
     ResumeParseStage,
     ResumeParseStatus,
+    ResumeReview,
+    ResumeReviewStatus,
     ResumeRunSkill,
     ResumeSkill,
     ResumeSkillAlias,
@@ -37,6 +41,11 @@ from artifex.ontology.resume_skill import (
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
+_RESUME_PROCESSING_STAGE_INDEX = {
+    stage: index for index, stage in enumerate(RESUME_PARSE_PROCESSING_STAGES)
+}
+
+
 @dataclass(frozen=True, slots=True)
 class ResumeParseClaim:
     parse_run_id: str
@@ -46,6 +55,12 @@ class ResumeParseClaim:
     file_name: str
     media_type: str
     workspace_id: str = DEFAULT_WORKSPACE_ID
+    target_job_id: str | None = None
+    normalize_skills: bool = True
+    hallucination_guard: bool = True
+    request_variant: str = ""
+    file_sha256: str = ""
+    file_size: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +78,8 @@ class ResumeSummaryRow:
     parse_status: str
     created_at: datetime
     updated_at: datetime
+    #: 归档时间；未归档为 None。归档走软删除，所以就是 deleted_at。
+    archived_at: datetime | None = None
 
 
 class ResumeRepository:
@@ -102,7 +119,16 @@ class ResumeRepository:
         resume_id: str | None = None,
         keyword: str | None = None,
         status: ResumeParseStatus | None = None,
+        archived: bool = False,
     ) -> tuple[list[ResumeSummaryRow], int]:
+        """列出简历摘要。
+
+        ``archived`` 决定看的是哪一侧：归档走的是软删除（``deleted_at``），
+        默认只列未归档的，解析记录的档案视图则显式要已归档的那一批。此前这里
+        写死 ``deleted_at IS NULL``，归档之后简历在任何列表里都查不到，只能凭
+        已知 ID 直接访问。
+        """
+
         latest_status = (
             select(ResumeParseRun.status)
             .where(ResumeParseRun.resume_id == Resume.resume_id)
@@ -110,7 +136,18 @@ class ResumeRepository:
             .limit(1)
             .scalar_subquery()
         )
-        filters = [Resume.deleted_at.is_(None), latest_status.is_not(None)]
+        latest_file_name = (
+            select(ResumeParseRun.source_file_name)
+            .where(ResumeParseRun.resume_id == Resume.resume_id)
+            .order_by(ResumeParseRun.run_no.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        filters = [
+            Resume.deleted_at.is_not(None) if archived else Resume.deleted_at.is_(None),
+            Resume.workflow_disposition.in_(WORKBENCH_VISIBLE_DISPOSITIONS),
+            latest_status.is_not(None),
+        ]
         if resume_id is not None:
             filters.append(Resume.resume_id == resume_id)
         if keyword:
@@ -122,6 +159,7 @@ class ResumeRepository:
                 or_(
                     Resume.resume_id.ilike(pattern, escape="\\"),
                     Resume.original_file_name.ilike(pattern, escape="\\"),
+                    latest_file_name.ilike(pattern, escape="\\"),
                 )
             )
         if status is not None:
@@ -130,6 +168,7 @@ class ResumeRepository:
         statement = select(
             Resume,
             latest_status.label("parse_status"),
+            latest_file_name.label("latest_file_name"),
         ).where(*filters)
         total = await self._session.scalar(
             select(func.count()).select_from(statement.subquery())
@@ -142,12 +181,13 @@ class ResumeRepository:
         rows = [
             ResumeSummaryRow(
                 resume_id=resume.resume_id,
-                file_name=resume.original_file_name,
+                file_name=latest_name or resume.original_file_name,
                 parse_status=parse_status,
                 created_at=resume.created_at,
                 updated_at=resume.updated_at,
+                archived_at=resume.deleted_at,
             )
-            for resume, parse_status in result.all()
+            for resume, parse_status, latest_name in result.all()
         ]
         return rows, int(total or 0)
 
@@ -157,6 +197,20 @@ class ResumeRepository:
                 Resume.resume_id == resume_id,
                 Resume.deleted_at.is_(None),
             )
+        )
+
+    async def get_readable(self, resume_id: str) -> Resume | None:
+        """按 ID 取简历，含已归档的。
+
+        归档是软删除：记录还在，只是退出了解析工作台。档案视图要能打开它的详情
+        与历史版本，所以读路径不能沿用 ``get_active``——那会把已归档的简历一律
+        当成不存在。写路径仍然走 ``get_active``，归档后不可再改。
+
+        工作区隔离由会话级 scope 负责，这里不重复过滤。
+        """
+
+        return await self._session.scalar(
+            select(Resume).where(Resume.resume_id == resume_id)
         )
 
     async def get_for_update(self, resume_id: str) -> Resume | None:
@@ -200,6 +254,70 @@ class ResumeRepository:
         if for_update:
             statement = statement.with_for_update(of=ResumeParseRun)
         return await self._session.scalar(statement)
+
+    async def get_latest_confirmed_run(
+        self,
+        resume_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        """Load the newest successful run whose review is still confirmed."""
+
+        statement = (
+            select(ResumeParseRun)
+            .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
+            .join(
+                ResumeReview,
+                ResumeReview.parse_run_id == ResumeParseRun.parse_run_id,
+            )
+            .where(
+                Resume.resume_id == resume_id,
+                Resume.deleted_at.is_(None),
+                Resume.workflow_disposition.in_(WORKBENCH_VISIBLE_DISPOSITIONS),
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+                ResumeReview.status == ResumeReviewStatus.CONFIRMED.value,
+            )
+            .order_by(ResumeParseRun.run_no.desc())
+            .limit(1)
+        )
+        if for_update:
+            statement = statement.with_for_update(of=ResumeParseRun)
+        return await self._session.scalar(statement)
+
+    async def get_confirmed_run(
+        self,
+        resume_id: str,
+        parse_run_id: str,
+        *,
+        for_update: bool = False,
+    ) -> ResumeParseRun | None:
+        """Load one exact successful run only while its review is confirmed."""
+
+        statement = (
+            select(ResumeParseRun)
+            .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
+            .join(
+                ResumeReview,
+                ResumeReview.parse_run_id == ResumeParseRun.parse_run_id,
+            )
+            .where(
+                Resume.resume_id == resume_id,
+                Resume.deleted_at.is_(None),
+                Resume.workflow_disposition.in_(WORKBENCH_VISIBLE_DISPOSITIONS),
+                ResumeParseRun.parse_run_id == parse_run_id,
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+                ResumeReview.status == ResumeReviewStatus.CONFIRMED.value,
+            )
+            .limit(1)
+        )
+        if for_update:
+            statement = statement.with_for_update(of=ResumeParseRun)
+        return await self._session.scalar(statement)
+
+    async def get_review(self, parse_run_id: str) -> ResumeReview | None:
+        return await self._session.scalar(
+            select(ResumeReview).where(ResumeReview.parse_run_id == parse_run_id)
+        )
 
     async def get_succeeded_run(
         self,
@@ -471,10 +589,18 @@ class ResumeRepository:
             parse_run_id=run.parse_run_id,
             resume_id=resume.resume_id,
             attempt_count=run.attempt_count,
-            object_key=resume.object_key,
-            file_name=resume.original_file_name,
-            media_type=resume.detected_content_type,
-            workspace_id=resume.workspace_id or DEFAULT_WORKSPACE_ID,
+            object_key=run.source_object_key,
+            file_name=run.source_file_name,
+            media_type=run.source_content_type,
+            workspace_id=run.workspace_id or DEFAULT_WORKSPACE_ID,
+            target_job_id=getattr(run, "target_job_id", None),
+            normalize_skills=(getattr(run, "normalize_skills", None) is not False),
+            hallucination_guard=(
+                getattr(run, "hallucination_guard", None) is not False
+            ),
+            request_variant=getattr(run, "request_variant", None) or "",
+            file_sha256=run.source_file_sha256,
+            file_size=run.source_file_size,
         )
 
     async def lock_claim(self, parse_run_id: str) -> ResumeParseRun | None:
@@ -496,6 +622,60 @@ class ResumeRepository:
         if not _owns_claim(run, worker_id, attempt_count):
             return False
         run.locked_until = datetime.now(UTC) + timedelta(seconds=lease_seconds)
+        await self._session.flush()
+        return True
+
+    async def advance_claim_stage(
+        self,
+        *,
+        parse_run_id: str,
+        worker_id: str,
+        attempt_count: int,
+        stage: ResumeParseStage,
+        progress: Decimal,
+        completed_stages: Sequence[str],
+    ) -> bool:
+        """Persist one monotonic processing-stage update owned by this claim.
+
+        A row lock serializes this update with lease recovery, archival and terminal
+        writes.  ``False`` means the caller no longer owns the claim or attempted
+        to move the same claim backwards; no state is changed in either case.
+        """
+
+        run = await self.lock_claim(parse_run_id)
+        if not _owns_claim(run, worker_id, attempt_count):
+            return False
+
+        target_index = _RESUME_PROCESSING_STAGE_INDEX.get(stage.value)
+        current_index = _RESUME_PROCESSING_STAGE_INDEX.get(run.stage)
+        if target_index is None or current_index is None:
+            return False
+
+        expected_completed = list(RESUME_PARSE_PROCESSING_STAGES[:target_index])
+        requested_completed = list(completed_stages)
+        current_completed = list(run.completed_stages or [])
+        if (
+            target_index < current_index
+            or progress < run.progress
+            or requested_completed != expected_completed
+            or not set(current_completed).issubset(requested_completed)
+        ):
+            return False
+
+        if (
+            target_index == current_index
+            and progress == run.progress
+            and requested_completed == current_completed
+        ):
+            return True
+
+        transition_resume_parse_run(
+            run,
+            status=ResumeParseStatus.RUNNING,
+            stage=stage,
+            progress=progress,
+            completed_stages=requested_completed,
+        )
         await self._session.flush()
         return True
 

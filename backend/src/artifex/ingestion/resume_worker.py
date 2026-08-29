@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 import os
+from pathlib import PurePosixPath
 import socket
 from typing import Any
 from uuid import uuid4
 
 from loguru import logger
+from sqlalchemy import select
 
+from artifex.cleaning.page_preview import render_page_previews
 from artifex.cleaning.resume import ResumeCleaningResult, ResumeCleaningService
 from artifex.core.async_wait import cancel_and_wait, wait_for_event
 from artifex.core.settings import Settings
@@ -29,6 +33,8 @@ from artifex.models.resume import (
     RESUME_PARSE_PROCESSING_STAGES,
     ResumeParseStage,
     ResumeParseStatus,
+    ResumeReview,
+    ResumeReviewStatus,
     ResumeRunSkill,
     transition_resume_parse_run,
 )
@@ -38,6 +44,10 @@ from artifex.models.matching_evidence import (
     CandidateExperienceEpisode,
     EvidenceBuildStatus,
 )
+from artifex.models.outbox import (
+    RESUME_FILE_DELETION_MAX_OBJECT_KEYS,
+    OutboxEventType,
+)
 from artifex.ontology.skill import normalize_ontology_name
 from artifex.ontology.resume_skill import (
     normalize_resume_skill_name,
@@ -46,6 +56,7 @@ from artifex.ontology.resume_skill import (
 )
 from artifex.storage.files import ResumeFileStorage
 from artifex.storage.postgres import AsyncSessionFactory
+from artifex.storage.postgres.outbox import OutboxEventClaim, OutboxRepository
 from artifex.storage.postgres.resumes import (
     ResumeAutoSkillProposal,
     ResumeParseClaim,
@@ -56,6 +67,23 @@ from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
 )
+
+
+_RESUME_STAGE_PROGRESS = {
+    ResumeParseStage.SOURCE_LOADING: Decimal("0.0500"),
+    ResumeParseStage.TEXT_EXTRACTION: Decimal("0.1500"),
+    ResumeParseStage.CLEANING: Decimal("0.3500"),
+    ResumeParseStage.SKILL_RECALL: Decimal("0.4500"),
+    ResumeParseStage.LLM_EXTRACTION: Decimal("0.6000"),
+    ResumeParseStage.POST_PROCESSING: Decimal("0.8500"),
+    ResumeParseStage.PERSISTING: Decimal("0.9500"),
+}
+_RESUME_FILE_DELETION_EVENT_TYPES = (
+    OutboxEventType.RESUME_FILE_DELETION_REQUESTED,
+)
+_RESUME_FILE_DELETION_MAX_RETRIES = 100
+_RESUME_FILE_DELETION_MAX_RETRY_DELAY_SECONDS = 300
+_RESUME_FILE_DELETION_MAX_OBJECT_KEYS = RESUME_FILE_DELETION_MAX_OBJECT_KEYS
 
 
 class ResumeWorker:
@@ -87,7 +115,9 @@ class ResumeWorker:
 
     async def run(self) -> None:
         while not self._stop_event.is_set():
+            cleanup_processed = False
             try:
+                cleanup_processed = await self._cleanup_next_file()
                 claim = await self._claim_next()
                 if claim is not None:
                     await self._process(claim)
@@ -97,11 +127,103 @@ class ResumeWorker:
                 logger.exception("Resume worker iteration failed")
                 claim = None
 
-            if claim is None:
+            if claim is None and not cleanup_processed:
                 await wait_for_event(
                     self._stop_event,
                     timeout=self._poll_interval,
                 )
+
+    async def _cleanup_next_file(self) -> bool:
+        claim = await self._claim_next_file_deletion()
+        if claim is None:
+            return False
+        await self._process_file_deletion(claim)
+        return True
+
+    async def _claim_next_file_deletion(self) -> OutboxEventClaim | None:
+        async with self._session_factory() as session:
+            set_workspace_scope_bypass(session)
+            async with session.begin():
+                return await OutboxRepository(session).claim_next_event_with_lease(
+                    event_types=_RESUME_FILE_DELETION_EVENT_TYPES,
+                    worker_id=self._worker_id,
+                    lease_duration=timedelta(seconds=self._lease_seconds),
+                )
+
+    async def _process_file_deletion(self, claim: OutboxEventClaim) -> None:
+        try:
+            object_keys = _resume_file_deletion_object_keys(claim)
+            for object_key in object_keys:
+                await self._file_storage.delete(object_key)
+        except ValueError as error:
+            await self._settle_file_deletion(
+                claim,
+                error=error,
+                retryable=False,
+            )
+            logger.opt(exception=error).error(
+                "Invalid resume file deletion event: event_id={}",
+                claim.event_id,
+            )
+        except Exception as error:
+            await self._settle_file_deletion(
+                claim,
+                error=error,
+                retryable=True,
+            )
+            logger.opt(exception=error).error(
+                "Resume file deletion failed and was scheduled for retry: "
+                "event_id={}",
+                claim.event_id,
+            )
+        else:
+            await self._settle_file_deletion(claim)
+
+    async def _settle_file_deletion(
+        self,
+        claim: OutboxEventClaim,
+        *,
+        error: BaseException | None = None,
+        retryable: bool = True,
+    ) -> None:
+        settled_at = datetime.now(UTC)
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            async with session.begin():
+                repository = OutboxRepository(session)
+                event = await repository.lock_active_claim(
+                    event_id=claim.event_id,
+                    worker_id=self._worker_id,
+                    attempt_count=claim.attempt_count,
+                    now=settled_at,
+                )
+                if event is None:
+                    logger.warning(
+                        "Resume file deletion claim was lost before settlement: "
+                        "event_id={}, worker_id={}, attempt_count={}",
+                        claim.event_id,
+                        self._worker_id,
+                        claim.attempt_count,
+                    )
+                    return
+                if error is None:
+                    repository.mark_processed(event, now=settled_at)
+                elif retryable:
+                    repository.mark_retry_or_failed(
+                        event,
+                        error=error,
+                        max_retries=_RESUME_FILE_DELETION_MAX_RETRIES,
+                        retry_delay=timedelta(
+                            seconds=min(
+                                2 ** min(claim.retry_count, 8),
+                                _RESUME_FILE_DELETION_MAX_RETRY_DELAY_SECONDS,
+                            )
+                        ),
+                        now=settled_at,
+                    )
+                else:
+                    repository.mark_failed(event, error=error)
+                await repository.flush()
 
     async def _claim_next(self) -> ResumeParseClaim | None:
         async with self._session_factory() as session:
@@ -154,21 +276,124 @@ class ResumeWorker:
             await _cancel_tasks(processing, heartbeat, lost_waiter)
 
     async def _parse_claim(self, claim: ResumeParseClaim) -> None:
+        if not await self._advance_claim_stage(claim, ResumeParseStage.SOURCE_LOADING):
+            return
         content = await self._file_storage.read(claim.object_key)
+        if claim.file_size and len(content) != claim.file_size:
+            raise ValueError("简历源文件大小与解析版本快照不一致")
+        if claim.file_sha256 and sha256(content).hexdigest() != claim.file_sha256:
+            raise ValueError("简历源文件摘要与解析版本快照不一致")
+        if not await self._advance_claim_stage(claim, ResumeParseStage.TEXT_EXTRACTION):
+            return
         cleaning = await self._cleaner.clean(
             content=content,
             media_type=claim.media_type,
             filename=claim.file_name,
         )
-        candidates = await self._recall_candidates(cleaning, claim.workspace_id)
+        # Page previews are what the review workbench draws evidence boxes on.
+        # They are rendered once here, next to the run that produced the boxes,
+        # so opening a review is a plain image fetch.
+        await self._store_page_previews(claim, content, cleaning)
+        if not await self._advance_claim_stage(claim, ResumeParseStage.CLEANING):
+            return
+        if not await self._advance_claim_stage(claim, ResumeParseStage.SKILL_RECALL):
+            return
+        candidates = (
+            await self._recall_candidates(cleaning, claim.workspace_id)
+            if claim.normalize_skills
+            else []
+        )
+        if not await self._advance_claim_stage(claim, ResumeParseStage.LLM_EXTRACTION):
+            return
         async with self._llm_semaphore:
-            outcome = await self._extractor.extract(cleaning, candidates)
+            outcome = await self._extractor.extract(
+                cleaning,
+                candidates,
+                hallucination_guard=claim.hallucination_guard,
+            )
+        if not await self._advance_claim_stage(claim, ResumeParseStage.POST_PROCESSING):
+            return
+        if not await self._advance_claim_stage(claim, ResumeParseStage.PERSISTING):
+            return
         saved = await self._save_success(claim, cleaning, outcome)
         if not saved:
             logger.warning(
                 "Resume parse claim lost before success save: {}",
                 claim.parse_run_id,
             )
+
+    async def _store_page_previews(
+        self,
+        claim: ResumeParseClaim,
+        content: bytes,
+        cleaning: ResumeCleaningResult,
+    ) -> None:
+        """Render and store one preview image per page the cleaner located.
+
+        Best-effort by design: a resume whose pages will not render is still a
+        perfectly good parse, so a failure here is logged and the review falls
+        back to text-only evidence rather than failing the run.
+        """
+
+        if not cleaning.pages:
+            return
+        wanted = {page.page_no for page in cleaning.pages}
+        try:
+            previews = await asyncio.to_thread(
+                render_page_previews,
+                content=content,
+                media_type=claim.media_type,
+            )
+        except Exception:
+            logger.exception(
+                "简历页面预览渲染失败 parse_run_id={}", claim.parse_run_id
+            )
+            return
+        for preview in previews:
+            if preview.page_no not in wanted:
+                continue
+            try:
+                await self._file_storage.save(
+                    self._file_storage.page_image_object_key(
+                        claim.resume_id, claim.parse_run_id, preview.page_no
+                    ),
+                    preview.content,
+                )
+            except Exception:
+                logger.exception(
+                    "简历页面预览写入失败 parse_run_id={} page={}",
+                    claim.parse_run_id,
+                    preview.page_no,
+                )
+                return
+
+    async def _advance_claim_stage(
+        self,
+        claim: ResumeParseClaim,
+        stage: ResumeParseStage,
+    ) -> bool:
+        stage_index = RESUME_PARSE_PROCESSING_STAGES.index(stage.value)
+        async with self._session_factory() as session:
+            set_workspace_scope(session, claim.workspace_id)
+            async with session.begin():
+                advanced = await ResumeRepository(session).advance_claim_stage(
+                    parse_run_id=claim.parse_run_id,
+                    worker_id=self._worker_id,
+                    attempt_count=claim.attempt_count,
+                    stage=stage,
+                    progress=_RESUME_STAGE_PROGRESS[stage],
+                    completed_stages=RESUME_PARSE_PROCESSING_STAGES[:stage_index],
+                )
+        if not advanced:
+            logger.warning(
+                "Resume parse claim lost or stage regressed: "
+                "parse_run_id={}, worker_id={}, attempt_count={}, stage={}",
+                claim.parse_run_id,
+                self._worker_id,
+                claim.attempt_count,
+                stage.value,
+            )
+        return advanced
 
     async def _recall_candidates(
         self,
@@ -235,8 +460,12 @@ class ResumeWorker:
                     normalize_ontology_name(skill.name)
                     for skill in outcome.result.skills
                 ]
-                canonical_skills = await repository.resolve_canonical_skills(
-                    list(dict.fromkeys(normalized_names))
+                canonical_skills = (
+                    await repository.resolve_canonical_skills(
+                        list(dict.fromkeys(normalized_names))
+                    )
+                    if claim.normalize_skills
+                    else {}
                 )
                 if not isinstance(canonical_skills, dict):
                     canonical_skills = {}
@@ -248,6 +477,7 @@ class ResumeWorker:
                         category=skill.category or "other",
                     )
                     for skill in outcome.result.skills
+                    if claim.normalize_skills
                     if skill.resolution_status == "needs_review"
                     and skill.resume_skill_id is None
                 )
@@ -263,7 +493,7 @@ class ResumeWorker:
                     resume_skill_id = skill.resume_skill_id
                     resolution_status = skill.resolution_status
                     resolution_method = skill.resolution_method
-                    if resolution_status == "needs_review":
+                    if claim.normalize_skills and resolution_status == "needs_review":
                         if resume_skill_id is None:
                             created = auto_skills[normalized]
                             resume_skill_id = created.resume_skill_id
@@ -305,6 +535,9 @@ class ResumeWorker:
                     prompt_version=run.prompt_version,
                     schema_version=run.schema_version,
                     extractor_version=run.extractor_version,
+                    request_variant=claim.request_variant,
+                    normalize_skills=claim.normalize_skills,
+                    hallucination_guard=claim.hallucination_guard,
                 )
                 parsed_result = outcome.result.model_dump(mode="json")
                 extracted_profile = outcome.result.evidence_profile
@@ -371,6 +604,28 @@ class ResumeWorker:
                 run.locked_until = None
                 run.error_code = None
                 run.error_message = None
+                review = await session.scalar(
+                    select(ResumeReview)
+                    .where(ResumeReview.parse_run_id == claim.parse_run_id)
+                    .with_for_update()
+                )
+                if isinstance(review, ResumeReview):
+                    threshold = float(review.auto_confirm_threshold)
+                    has_pending = any(
+                        float(row.confidence) < threshold
+                        or row.resolution_status != "resolved"
+                        for row in rows
+                    )
+                    if (
+                        not has_pending
+                        and float(outcome.result.overall_confidence) >= threshold
+                    ):
+                        review.status = ResumeReviewStatus.CONFIRMED.value
+                        review.confirmation_source = "auto"
+                        review.confirmed_by_actor_id = None
+                        review.confirmed_at = run.finished_at
+                        review.revision += 1
+                        review.updated_at = run.finished_at
                 evidence_run_id = (
                     "cev_"
                     + sha256(
@@ -477,6 +732,38 @@ async def _cancel_tasks(*tasks: asyncio.Task[Any]) -> None:
                 task.exception()
             continue
         await cancel_and_wait(task)
+
+
+def _resume_file_deletion_object_keys(
+    claim: OutboxEventClaim,
+) -> tuple[str, ...]:
+    if claim.event_type != OutboxEventType.RESUME_FILE_DELETION_REQUESTED.value:
+        raise ValueError("Unsupported resume file deletion event type")
+    if claim.aggregate_type != "resume" or claim.aggregate_id != claim.payload.get(
+        "resume_id"
+    ):
+        raise ValueError("Resume file deletion event identity is invalid")
+    if claim.payload.get("schema_version") != 1:
+        raise ValueError("Resume file deletion event schema is unsupported")
+    raw_keys = claim.payload.get("object_keys")
+    if not isinstance(raw_keys, list) or not raw_keys:
+        raise ValueError("Resume file deletion event has no object keys")
+    if len(raw_keys) > _RESUME_FILE_DELETION_MAX_OBJECT_KEYS:
+        raise ValueError("Resume file deletion event has too many object keys")
+    object_keys: list[str] = []
+    for raw_key in raw_keys:
+        if not isinstance(raw_key, str) or not raw_key.strip():
+            raise ValueError("Resume file deletion event contains an invalid object key")
+        pure_key = PurePosixPath(raw_key)
+        if (
+            pure_key.is_absolute()
+            or ".." in pure_key.parts
+            or len(pure_key.parts) < 3
+            or pure_key.parts[:2] != ("resumes", claim.aggregate_id)
+        ):
+            raise ValueError("Resume file deletion object key is outside its resume")
+        object_keys.append(raw_key)
+    return tuple(dict.fromkeys(object_keys))
 
 
 __all__ = ["ResumeWorker"]

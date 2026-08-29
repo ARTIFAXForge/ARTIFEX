@@ -26,6 +26,8 @@ export type ResumeJobSkillMapping = {
 }
 
 export type CandidateResumeSkill = {
+  /** 当前解析版本中的稳定技能条目 id，校对写操作优先使用它。 */
+  resume_run_skill_id?: string | null
   resume_skill_id: string | null
   skill_name: string
   category: string | null
@@ -37,6 +39,12 @@ export type CandidateResumeSkill = {
   resolution_status: ResumeSkillResolutionStatus
   resolution_method: ResumeSkillResolutionMethod | null
   mapped_job_skills: ResumeJobSkillMapping[]
+  /** 校对工作台元数据（当前 run）。 */
+  review_status?: 'unreviewed' | 'pending' | 'confirmed' | 'removed'
+  manually_confirmed?: boolean
+  is_manual?: boolean
+  display_name?: string | null
+  block_id?: string | null
 }
 
 export type CandidateExperienceEpisode = {
@@ -102,6 +110,39 @@ export type ResumeFailure = {
   message: string
 }
 
+/** 最新解析运行元数据；列表与详情可共用。 */
+export type ResumeRunMetadata = {
+  parse_run_id: string
+  run_no: number
+  /** 新契约使用 parse_status；status 兼容聚合接口的同义字段。 */
+  parse_status?: ResumeParseStatus
+  status?: ResumeParseStatus
+  stage: string
+  stage_label?: string | null
+  progress: number
+  queue_position?: number | null
+  attempt_count: number
+  retry_count?: number
+  max_attempts?: number | null
+  max_retries?: number | null
+  retryable?: boolean
+  completed_stages?: string[]
+  stage_updated_at?: string
+  state_version?: number
+  review_status?: 'pending' | 'confirmed'
+  review_revision?: number
+  target_job_id?: string | null
+  normalize_skills?: boolean
+  hallucination_guard?: boolean
+  auto_confirm_threshold?: number
+  latency_ms?: number | null
+  started_at?: string | null
+  finished_at?: string | null
+  created_at?: string
+  updated_at?: string
+  trigger?: 'upload' | 'retry' | 'reparse'
+}
+
 export type ResumeAccepted = {
   resume_id: string
   file_name: string
@@ -139,6 +180,62 @@ export type ResumeDetail = {
   candidate_profile: CandidateProfile | null
   warnings: string[]
   failure: ResumeFailure | null
+  pending_count?: number | null
+  latest_run?: ResumeRunMetadata | null
+  /** 兼容后端将最新 run 命名为 run。 */
+  run?: ResumeRunMetadata | null
+  review_status?: 'pending' | 'confirmed'
+  /**
+   * 校对乐观并发版本号。每次校对写操作后自增；所有 mutation 都要带上它，
+   * 服务端不匹配时返回 409，避免默默覆盖别人的校对结果。
+   */
+  review_revision?: number
+  candidate_name?: string | null
+  /** 基本信息字段（confidence 恒为 null；confirmed 反映是否真的有人确认过）。 */
+  basic_fields?: Array<Record<string, unknown>>
+  experiences?: Array<Record<string, unknown>>
+  educations?: Array<Record<string, unknown>>
+  projects?: Array<Record<string, unknown>>
+  /** 尚未逐项确认的履历项数量；仅提示，不阻塞确认入库。 */
+  unreviewed_count?: number | null
+  review?: Record<string, unknown> | null
+  /**
+   * 可预览的简历页面。DOCX / 纯文本，或 OCR 未给出文本框时为空数组——
+   * 此时没有底图可叠加，视图必须退回纯文本证据。
+   */
+  pages?: ResumePreviewPage[]
+  /** 证据片段在页面上的位置，通过 segment_id 与技能证据关联。 */
+  evidence_boxes?: ResumeEvidenceBox[]
+  /**
+   * 坐标来源。digital_pdf 取自 PDF 自带文本层，精确；ocr 是识别模型的推断，
+   * 界面需要如实标注，不能把两者当作同等可信。
+   */
+  layout_source?: 'digital_pdf' | 'ocr' | null
+  /**
+   * 归档时间；未归档为 null。非空表示这是只读档案：详情与历史版本仍可读，
+   * 但所有校对与工作流写操作都会被服务端拒绝。
+   */
+  archived_at?: string | null
+}
+
+export type ResumePreviewPage = {
+  /** 1 起。 */
+  page_no: number
+  /** 源单位，仅用于还原宽高比。 */
+  width: number
+  height: number
+  /** 为 false 时不要请求图片端点：坐标仍可用，但没有底图。 */
+  image_available: boolean
+}
+
+/** 归一化到 0–1 的页面区域，左上为原点。 */
+export type ResumeEvidenceBox = {
+  segment_id: string
+  page_no: number
+  left: number
+  top: number
+  width: number
+  height: number
 }
 
 export type ResumeSummary = {
@@ -147,6 +244,27 @@ export type ResumeSummary = {
   parse_status: ResumeParseStatus
   created_at: string
   updated_at: string
+  overall_confidence?: number | null
+  skill_count?: number | null
+  pending_count?: number | null
+  latest_run?: ResumeRunMetadata | null
+  run?: ResumeRunMetadata | null
+  review_status?: 'pending' | 'confirmed'
+  candidate_name?: string | null
+  /** 归档时间；未归档为 null/缺省。归档采用软删除语义。 */
+  archived_at?: string | null
+}
+
+/** 一次解析运行，用于解析记录里的历史版本列表。 */
+export type ResumeVersionSummary = {
+  parse_run_id: string
+  run_no: number
+  parse_status: ResumeParseStatus
+  created_at: string
+  finished_at?: string | null
+  overall_confidence?: number | null
+  review_status?: 'pending' | 'confirmed' | null
+  trigger?: 'upload' | 'retry' | 'reparse'
 }
 
 export type ResumePage = {

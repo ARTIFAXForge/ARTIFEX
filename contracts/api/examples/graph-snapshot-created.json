@@ -2,6 +2,7 @@
   "success": true,
   "data": {
     "snapshot_id": "snapshot_001",
+    "label": "演示快照",
     "job_count": 1,
     "skill_count": 1,
     "field_count": 1,

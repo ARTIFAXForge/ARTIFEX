@@ -173,6 +173,90 @@ class AgentRunData(BaseModel):
     updated_at: datetime
 
 
+class AgentRunSummaryData(BaseModel):
+    """Task-track projection of a Run; use ``getAgentRun`` for the full state."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    run_id: str
+    session_id: str
+    workflow_name: str
+    workflow_version: str
+    purpose: str
+    status: AgentRunStatus
+    last_event_sequence: int = Field(ge=0)
+    budget_usage: AgentBudgetUsage
+    terminal_reason: str | None
+    error_code: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentSessionSummaryData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    session_id: str
+    workspace_id: str
+    created_by_actor_id: str
+    title: str | None
+    run_count: int = Field(ge=0)
+    active_run_count: int = Field(ge=0)
+    latest_run: AgentRunSummaryData | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentSessionPageData(BaseModel):
+    items: list[AgentSessionSummaryData]
+    next_cursor: str | None = Field(
+        description=(
+            "不透明游标：仅可原样回传给下一次请求，"
+            "客户端不得解析、拼接或自行构造。has_more 为 false 时恒为 null。"
+        )
+    )
+    has_more: bool
+
+
+class AgentRunArtifactLinkData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    relation: Literal["job", "job_version", "resume"]
+    target_id: str
+
+
+class AgentRunArtifactData(BaseModel):
+    """One entity an approved Tool produced, projected from its Receipt.
+
+    Only reviewed ``(tool_name, tool_version)`` pairs project an artifact, and
+    only whitelisted output fields reach ``attributes``; raw Tool output is
+    never forwarded.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    artifact_kind: Literal[
+        "emerging_role_analysis",
+        "job_graph",
+        "match_report",
+        "job_posting_import",
+        "data_source",
+    ]
+    artifact_id: str
+    invocation_id: str
+    action_id: str
+    tool_name: str
+    tool_version: str
+    attributes: dict[str, JsonValue]
+    links: list[AgentRunArtifactLinkData]
+    produced_at: datetime
+
+
+class AgentRunArtifactListData(BaseModel):
+    items: list[AgentRunArtifactData]
+
+
 class AgentRunEventData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -331,6 +415,20 @@ class AgentActionResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentSessionPageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentSessionPageData
+    error: None
+    meta: ApiMeta
+
+
+class AgentRunArtifactListResponse(BaseModel):
+    success: Literal[True]
+    data: AgentRunArtifactListData
+    error: None
+    meta: ApiMeta
+
+
 class AgentRunEventPageResponse(BaseModel):
     success: Literal[True]
     data: AgentRunEventPageData
@@ -390,6 +488,28 @@ class AgentObservationSummaryResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentRuntimeReadinessData(BaseModel):
+    """服务端自有的 Run 处理就绪证明。
+
+    ``accepts_runs`` 只由运行时生命周期在活体探测成功后置位；配置项与请求数据
+    永远不能充当就绪证据。worker 中途退出会把它翻回 false，客户端据此禁用输入
+    区，而不是让用户点下去才拿到 503。
+    """
+
+    accepts_runs: bool
+    # 未就绪的组件名，已就绪时为空列表。
+    missing_components: list[
+        Literal["agent_worker", "postgres_checkpointer", "run_lease"]
+    ]
+
+
+class AgentRuntimeReadinessResponse(BaseModel):
+    success: Literal[True]
+    data: AgentRuntimeReadinessData
+    error: None
+    meta: ApiMeta
+
+
 class AgentRolloutStateData(BaseModel):
     """按 Workspace 的 Agent 放量状态。"""
 
@@ -425,6 +545,10 @@ __all__ = [
     "AgentResyncRequiredFrame",
     "AgentRolloutStateData",
     "AgentRolloutStateResponse",
+    "AgentRunArtifactData",
+    "AgentRunArtifactLinkData",
+    "AgentRunArtifactListData",
+    "AgentRunArtifactListResponse",
     "AgentRunControlRequest",
     "AgentRunData",
     "AgentRunEventData",
@@ -432,9 +556,15 @@ __all__ = [
     "AgentRunEventPageResponse",
     "AgentRunResponse",
     "AgentRunStatus",
+    "AgentRunSummaryData",
+    "AgentRuntimeReadinessData",
+    "AgentRuntimeReadinessResponse",
     "AgentStreamRunData",
     "AgentSessionData",
+    "AgentSessionPageData",
+    "AgentSessionPageResponse",
     "AgentSessionResponse",
+    "AgentSessionSummaryData",
     "AgentWorkspaceEventData",
     "AgentWorkspaceEventPageData",
     "AgentWorkspaceEventPageResponse",

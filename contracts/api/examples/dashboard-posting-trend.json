@@ -1,0 +1,94 @@
+{
+  "success": true,
+  "data": {
+    "as_of": "2026-08-29T05:00:00Z",
+    "scope": {
+      "from": "2026-08-26T00:00:00Z",
+      "to": "2026-08-29T00:00:00Z",
+      "bucket": "day",
+      "timezone": "Asia/Shanghai",
+      "field": null,
+      "level": null,
+      "time_basis": "published",
+      "dedupe_basis": "per_source_posting"
+    },
+    "sources": [
+      {
+        "source_id": "src_lagou",
+        "source_name": "拉勾网",
+        "total": 96
+      },
+      {
+        "source_id": "src_zhipin",
+        "source_name": "BOSS 直聘",
+        "total": 41
+      }
+    ],
+    "buckets": [
+      {
+        "start": "2026-08-26T00:00:00Z",
+        "end": "2026-08-27T00:00:00Z",
+        "complete": true,
+        "total": 63,
+        "by_source": {
+          "src_lagou": 44,
+          "src_zhipin": 19
+        }
+      },
+      {
+        "start": "2026-08-27T00:00:00Z",
+        "end": "2026-08-28T00:00:00Z",
+        "complete": true,
+        "total": 52,
+        "by_source": {
+          "src_lagou": 37,
+          "src_zhipin": 15
+        }
+      },
+      {
+        "start": "2026-08-28T00:00:00Z",
+        "end": "2026-08-29T00:00:00Z",
+        "complete": false,
+        "total": 22,
+        "by_source": {
+          "src_lagou": 15,
+          "src_zhipin": 7
+        }
+      }
+    ],
+    "published_at_coverage": {
+      "value": 0.634259,
+      "numerator": 137,
+      "denominator": 216
+    },
+    "published_at_coverage_by_source": [
+      {
+        "source_id": "src_lagou",
+        "source_name": "拉勾网",
+        "baseline_total": 0,
+        "current_total": 104,
+        "published_at_coverage": {
+          "value": 0.923077,
+          "numerator": 96,
+          "denominator": 104
+        }
+      },
+      {
+        "source_id": "src_zhipin",
+        "source_name": "BOSS 直聘",
+        "baseline_total": 0,
+        "current_total": 112,
+        "published_at_coverage": {
+          "value": 0.366071,
+          "numerator": 41,
+          "denominator": 112
+        }
+      }
+    ]
+  },
+  "error": null,
+  "meta": {
+    "request_id": "req_dashboard_posting_trend_1",
+    "timestamp": "2026-08-29T05:00:00Z"
+  }
+}

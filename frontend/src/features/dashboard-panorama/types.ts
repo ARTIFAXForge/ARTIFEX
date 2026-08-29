@@ -243,27 +243,38 @@ export type DashboardEvaluationSummaryData = {
 export type RoleGrowthTrend = 'new' | 'growing' | 'stable' | 'declining'
 
 /**
- * 条目字段未经运行时确认：契约示例与本地真实服务当前都返回 `items: []`，
- * 无法从证据判断具体键名，因此全部按可选 + 可空声明，渲染层缺什么显示 `—`。
- * 后端产出真实条目后应按实际响应收紧本类型，不要反过来让页面迁就猜测。
+ * 键名以 `backend/src/artifex/api/schemas/dashboard.py` 的 `DashboardRoleGrowthItem`
+ * 为准，并与 `contracts/api/examples/dashboard-role-growth.json` 里的真实条目逐字段对齐。
+ *
+ * 后端模型是 `extra="forbid"` 的严格模型，除 `growth_rate` 与 `change_p_value`
+ * 明确可空外，其余字段一定存在，因此这里全部按必填声明，不再用可选 + `—` 兜底。
  */
 export type DashboardRoleGrowthItem = {
-  role_key?: string | null
-  name?: string | null
-  field?: string | null
-  field_name?: string | null
-  level?: string | null
-  trend?: RoleGrowthTrend | null
-  current_count?: number | null
-  baseline_count?: number | null
-  current_share?: number | null
-  baseline_share?: number | null
-  share_delta?: number | null
+  /** 标准岗位 ID，可用于跳转岗位库详情。 */
+  job_id: string
+  job_name: string
+  field: string
+  level: string
+  baseline_count: number
+  current_count: number
+  /** 0..1 的份额，分母是同筛选条件下全体去重帖数。 */
+  baseline_share: number
+  current_share: number
+  /** 份额差，同样是 0..1 的比例；渲染成百分点要乘 100。 */
+  delta_pp: number
   /** `null` + `trend: 'new'` 表示基期为零的新出现岗位，不计算无穷增长率。 */
-  growth_rate?: number | null
-  source_count?: number | null
-  company_count?: number | null
-  significant?: boolean | null
+  growth_rate: number | null
+  trend: RoleGrowthTrend
+  /**
+   * 双比例 z 检验的 p 值；两窗口总体样本不足 `minimum_window_sample` 时为 `null`。
+   * 服务端没有做多重比较校正，一次返回的岗位越多，假阳性越多——展示显著性时
+   * 必须同时把 p 值和最小样本量摆出来。
+   */
+  change_p_value: number | null
+  change_significant: boolean
+  /** 支撑该岗位本期计数的去重来源数与公司数。 */
+  support_source_count: number
+  support_company_count: number
 }
 
 export type DashboardRoleGrowthData = {

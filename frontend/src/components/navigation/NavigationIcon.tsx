@@ -4,6 +4,7 @@ import {
   CheckSquare,
   ClipboardCheck,
   Clock3,
+  Database,
   Download,
   Eye,
   EyeOff,
@@ -49,6 +50,7 @@ const sharedSidebarIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   all: LayoutGrid,
   dashboard: Workflow,
   agent: Bot,
+  database: Database,
   dictionary: BookOpen,
   imports: Download,
   resume: FileUser,
@@ -67,11 +69,6 @@ const sharedSidebarIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
 }
 
 export function NavigationIcon({ name }: NavigationIconProps) {
-  // The home rail uses the JD badge rather than a database glyph for data sources.
-  if (name === 'database') {
-    return <span className="task-workbench__resource-badge" aria-hidden="true">JD</span>
-  }
-
   const Icon = sharedSidebarIcons[name]
   if (!Icon) return null
 

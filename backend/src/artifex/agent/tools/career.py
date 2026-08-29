@@ -66,7 +66,9 @@ class MatchSearchToolOutput(StrictContract):
     has_more: bool
 
 
-class MatchSearchHandler(WorkspaceReadHandler[MatchSearchToolInput, MatchSearchToolOutput]):
+class MatchSearchHandler(
+    WorkspaceReadHandler[MatchSearchToolInput, MatchSearchToolOutput]
+):
     async def read(
         self,
         value: MatchSearchToolInput,
@@ -100,7 +102,9 @@ class MatchSearchHandler(WorkspaceReadHandler[MatchSearchToolInput, MatchSearchT
                 page_size=value.limit,
                 job_id=value.target_job_id,
                 resume_id=value.resume_id,
-                status_filter=(value.status.value if value.status is not None else None),
+                status_filter=(
+                    value.status.value if value.status is not None else None
+                ),
                 archived=False,
             )
             rows = tuple((item.match, item.job_title) for item in page.items)
@@ -355,11 +359,24 @@ class ResumeProfileGetHandler(
                 file_name=resume.original_file_name,
             )
         rows = await repository.list_run_skills(run.parse_run_id)
+        rows = [
+            item
+            for item in rows
+            if (getattr(item, "review_status", None) or "unreviewed") != "removed"
+        ]
         skills = tuple(
             ResumeProfileSkill(
-                skill_name=item.extracted_name[:300],
-                category=(item.extracted_category[:100] if item.extracted_category else None),
-                level=(item.level[:30] if item.level else None),
+                skill_name=(
+                    getattr(item, "name_override", None) or item.extracted_name
+                )[:300],
+                category=(
+                    item.extracted_category[:100] if item.extracted_category else None
+                ),
+                level=(
+                    (getattr(item, "level_override", None) or item.level)[:30]
+                    if (getattr(item, "level_override", None) or item.level)
+                    else None
+                ),
                 confidence=float(item.confidence),
             )
             for item in rows[:20]

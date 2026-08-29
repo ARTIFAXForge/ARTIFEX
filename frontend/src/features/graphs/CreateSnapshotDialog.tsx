@@ -1,0 +1,207 @@
+/**
+ * 创建图谱快照。
+ *
+ * 从 GraphsPage 里搬出来，因为它现在有两个宿主：快照层的 GraphsPage，和目录层
+ * 的 GraphWorkbench（快照目录页的「新建快照」按钮）。复制一份的代价不是多写一遍
+ * 表单，而是「先重建再创建」这条不可逆动作的二次确认会在两处各演化一次。
+ *
+ * 失败态带着原始 error 交给 GraphApiErrorNotice：requestId、429 倒计时和出口
+ * 都在那里，`catch` 里就地压成一句字符串会把这三样一起丢掉。
+ */
+
+import { Archive, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+
+import { createGraphSnapshot } from './api'
+import { GraphApiErrorNotice } from './GraphApiErrorNotice.tsx'
+import { GraphsDialog } from './GraphsDialog.tsx'
+import type {
+  CreateGraphSnapshotInput,
+  GraphSnapshotBuildResult,
+} from './types'
+
+type SnapshotBuildState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'success'; data: GraphSnapshotBuildResult }
+  | { status: 'error'; error: unknown }
+
+/**
+ * 「先重建再创建」会替换当前业务图谱，是不可逆动作，所以它不是一个复选框就完事：
+ * 勾上之后提交只会走到这一步，真正发请求要再点一次。
+ */
+function RebuildConfirmation({
+  onConfirm,
+  onCancel,
+}: {
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="graphs-rebuild-confirmation" role="alert">
+      <strong>确认先重建再创建？</strong>
+      <p>这会替换当前业务图谱。</p>
+      <div>
+        <button type="button" onClick={onConfirm}>确认重建</button>
+        <button type="button" onClick={onCancel}>取消</button>
+      </div>
+    </div>
+  )
+}
+
+export type CreateSnapshotDialogProps = {
+  open: boolean
+  onRequestClose: () => void
+  /** 构建成功后由宿主决定去哪：记住它、把它落进 URL，或者两者都做。 */
+  onCreated: (result: GraphSnapshotBuildResult) => void
+}
+
+export function CreateSnapshotDialog({
+  open,
+  onRequestClose,
+  onCreated,
+}: CreateSnapshotDialogProps) {
+  const labelInputRef = useRef<HTMLInputElement>(null)
+  const controllerRef = useRef<AbortController | null>(null)
+  const [label, setLabel] = useState('')
+  const [rebuildFirst, setRebuildFirst] = useState(false)
+  const [pending, setPending] = useState<CreateGraphSnapshotInput | null>(null)
+  const [buildState, setBuildState] = useState<SnapshotBuildState>({
+    status: 'idle',
+  })
+
+  useEffect(() => () => controllerRef.current?.abort(), [])
+
+  // 重新打开时把上一次的失败与待确认清掉：留着的话，用户会对着一条讲的是
+  // 上一次操作的报错填这一次的表单。在渲染期做，放进 effect 会先提交一帧
+  // 带着旧报错的对话框。
+  const [wasOpen, setWasOpen] = useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (open) {
+      setPending(null)
+      if (buildState.status === 'error') setBuildState({ status: 'idle' })
+    }
+  }
+
+  async function runBuild(input: CreateGraphSnapshotInput) {
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    setPending(null)
+    setBuildState({ status: 'loading' })
+
+    try {
+      const data = await createGraphSnapshot(input, controller.signal)
+      if (controller.signal.aborted) return
+      setBuildState({ status: 'success', data })
+      onCreated(data)
+    } catch (error: unknown) {
+      if (controller.signal.aborted) return
+      setBuildState({ status: 'error', error })
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const input: CreateGraphSnapshotInput = {
+      rebuild: rebuildFirst,
+      label: label.trim() || null,
+    }
+
+    // 重建会替换当前业务图谱，是不可逆动作：必须先确认再发请求。
+    if (input.rebuild) {
+      setPending(input)
+      return
+    }
+
+    void runBuild(input)
+  }
+
+  return (
+    <GraphsDialog
+      open={open}
+      className="graphs-action-dialog"
+      labelledBy="graphs-create-dialog-title"
+      initialFocusRef={labelInputRef}
+      onRequestClose={() => {
+        setPending(null)
+        onRequestClose()
+      }}
+    >
+      <article className="graphs-action-dialog__body">
+        <header>
+          <div>
+            <h2 id="graphs-create-dialog-title">创建图谱快照</h2>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭创建快照"
+            onClick={onRequestClose}
+          >
+            <X size={17} aria-hidden="true" />
+          </button>
+        </header>
+
+        <form className="graphs-snapshot-form" onSubmit={handleSubmit}>
+          <label>
+            <span>快照标签</span>
+            <input
+              ref={labelInputRef}
+              value={label}
+              maxLength={200}
+              placeholder="可选，便于识别用途"
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </label>
+          <label className="graphs-snapshot-form__check">
+            <input
+              type="checkbox"
+              checked={rebuildFirst}
+              onChange={(event) => {
+                setRebuildFirst(event.target.checked)
+                setPending(null)
+              }}
+            />
+            <span>
+              <strong>创建前重建业务图谱</strong>
+            </span>
+          </label>
+
+          {buildState.status === 'error' && (
+            <GraphApiErrorNotice
+              error={buildState.error}
+              classifyOptions={{ resource: '图谱快照' }}
+              /* 重试重放的是用户刚刚确认过的那一次，所以不再要一次确认。 */
+              onRetry={() => {
+                void runBuild({
+                  rebuild: rebuildFirst,
+                  label: label.trim() || null,
+                })
+              }}
+            />
+          )}
+
+          {pending && (
+            <RebuildConfirmation
+              onConfirm={() => void runBuild(pending)}
+              onCancel={() => setPending(null)}
+            />
+          )}
+
+          <footer className="graphs-dialog-actions">
+            <button type="button" onClick={onRequestClose}>取消</button>
+            <button
+              type="submit"
+              className="is-primary"
+              disabled={buildState.status === 'loading'}
+            >
+              <Archive size={14} aria-hidden="true" />
+              {buildState.status === 'loading' ? '创建中…' : '创建快照'}
+            </button>
+          </footer>
+        </form>
+      </article>
+    </GraphsDialog>
+  )
+}

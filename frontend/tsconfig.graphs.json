@@ -1,0 +1,20 @@
+{
+  /*
+   * 图谱重构期的严格子配置：只覆盖 src/components/graph 与 src/features/graphs。
+   * 它刻意**不**挂进 tsconfig.json 的 references —— 现有 graphs 代码在 strict 下
+   * 仍有存量错误，挂进去会让默认的 `tsc -b` 整体失败，挡住其它车道。
+   * 用法（cwd=frontend）：`node node_modules/typescript/bin/tsc -p tsconfig.graphs.json`
+   * Phase 结束、存量清零后，把它加进 tsconfig.json 的 references 转为强制门禁。
+   */
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.graphs.tsbuildinfo",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true
+  },
+  "include": ["src/components/graph/**/*", "src/features/graphs/**/*"],
+  /* 测试文件由 tsconfig.test.json 另行检查，这里与 tsconfig.app.json 保持一致。 */
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test"]
+}

@@ -59,7 +59,7 @@ def test_prepare_bound_resume_match_uses_exact_published_resources() -> None:
         "job_1",
         for_update=False,
     )
-    resume_repo.get_latest_succeeded_run.assert_awaited_once_with(
+    resume_repo.get_latest_confirmed_run.assert_awaited_once_with(
         "resume_1",
         for_update=False,
     )
@@ -86,7 +86,7 @@ def test_prepare_bound_resume_match_reloads_requested_versions_for_execution() -
         "jobv_1",
         for_update=True,
     )
-    resume_repo.get_succeeded_run.assert_awaited_once_with(
+    resume_repo.get_confirmed_run.assert_awaited_once_with(
         "resume_1",
         "parse_1",
         for_update=True,
@@ -205,10 +205,12 @@ def _service():
     job_repo.get_exact_version_detail = AsyncMock(return_value=detail)
     job_repo.get_skills_by_ids = AsyncMock(return_value=[])
     resume_repo = MagicMock(spec=ResumeRepository)
-    resume_repo.get_latest_succeeded_run = AsyncMock(return_value=parse_run)
-    resume_repo.get_succeeded_run = AsyncMock(return_value=parse_run)
+    resume_repo.get_latest_confirmed_run = AsyncMock(return_value=parse_run)
+    resume_repo.get_confirmed_run = AsyncMock(return_value=parse_run)
     resume_repo.list_run_skills = AsyncMock(return_value=[run_skill])
     resume_repo.list_mappings = AsyncMock(return_value=[mapping])
+    resume_repo.get_review = AsyncMock(return_value=None)
+    resume_repo.get_candidate_evidence_run = AsyncMock(return_value=None)
     session = MagicMock(spec=AsyncSession)
     session.refresh = AsyncMock(
         side_effect=lambda record: (

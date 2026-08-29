@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -173,6 +174,34 @@ class AuditLogRepository:
                 "diff": diff,
                 "change_reason": change_reason,
             },
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
+    def record_graph_snapshot_deleted(
+        self,
+        *,
+        snapshot_id: str,
+        label: str | None,
+        created_at: datetime | None,
+        stats: dict[str, int],
+        actor_type: str | None,
+        actor_id: str | None,
+        request_id: str | None,
+    ) -> AuditLog:
+        audit_log = AuditLog(
+            actor_type=actor_type,
+            actor_id=actor_id,
+            action="graph_snapshot.deleted",
+            resource_type="graph_snapshot",
+            resource_id=snapshot_id,
+            before_data={
+                "label": label,
+                "created_at": created_at.isoformat() if created_at else None,
+                "stats": dict(stats),
+            },
+            after_data=None,
             request_id=request_id,
         )
         self._session.add(audit_log)

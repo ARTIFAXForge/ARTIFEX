@@ -1,0 +1,93 @@
+/*
+ * 岗位动态页只补自己的版面。面板、漏斗、堆条、图表、表格的样式全部来自
+ * components/data-display/dataDisplay.css，由那批组件自己 import。
+ * 页面继续沿用 `.insight-board` 作为外层块，这样两页的间距与排版是同一套。
+ */
+
+.job-dynamics {
+  /* 单列长页：每块的口径说明比并排更重要，不为了填满宽度把面板挤成两列。 */
+  display: grid;
+  gap: var(--space-6);
+}
+
+.job-dynamics__scope {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--n-200);
+}
+
+.job-dynamics__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-4);
+}
+
+.job-dynamics__toolbar input[type='search'] {
+  min-inline-size: 15rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--n-300);
+  border-radius: var(--radius-sm);
+  background: var(--n-0);
+  color: var(--n-900);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.job-dynamics__toolbar input[type='search']:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.job-dynamics__pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--n-600);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * 表格里的跳转按钮做成文字链外观：它出现在 <th scope="row"> 里，做成实心按钮
+ * 会让整列变成一片按钮墙，读者反而找不到行标题在哪。
+ */
+.job-dynamics__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.job-dynamics__link:hover {
+  text-decoration: underline;
+}
+
+.job-dynamics__link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 767px) {
+  .job-dynamics {
+    gap: var(--space-6);
+  }
+
+  .job-dynamics__toolbar input[type='search'] {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+
+  /* 触控目标不低于 44px。 */
+  .job-dynamics .rw-button,
+  .job-dynamics__toolbar input[type='search'] {
+    min-block-size: 44px;
+  }
+}

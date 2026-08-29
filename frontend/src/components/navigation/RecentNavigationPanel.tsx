@@ -248,7 +248,17 @@ export function RecentNavigationPanel({
                 </header>
                 <ul>
                   {group.entries.map((entry) => {
-                    const item = navigationItemBySection[entry.section]
+                    /*
+                     * navigationItemBySection 只收 status === 'available' 的条目，
+                     * 却用 `as Record<WorkspaceSection, …>` 对类型系统宣称全覆盖。
+                     * 于是任何还是 'planned' 的 section 在这里类型上存在、运行时为
+                     * undefined。这个面板渲染在 AppErrorBoundary 之外，读 item.icon
+                     * 抛出会连整个 Shell 一起白屏，所以必须判空。
+                     */
+                    const item = navigationItemBySection[entry.section] as
+                      | (typeof navigationItemBySection)[WorkspaceSection]
+                      | undefined
+                    if (!item) return null
 
                     return (
                       <li key={entry.section}>

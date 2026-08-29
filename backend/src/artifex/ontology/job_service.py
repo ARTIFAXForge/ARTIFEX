@@ -91,6 +91,13 @@ class JobSummaryResult:
 
 
 @dataclass(frozen=True, slots=True)
+class JobSkillCountResult:
+    version: int
+    required_count: int
+    preferred_count: int
+
+
+@dataclass(frozen=True, slots=True)
 class JobPageResult:
     items: list[JobSummaryResult]
     page: int
@@ -558,6 +565,21 @@ class JobService:
             total=total,
             has_next=page * page_size < total,
         )
+
+    async def count_current_version_skills(
+        self, job_ids: tuple[str, ...]
+    ) -> dict[str, JobSkillCountResult]:
+        """Return per-job skill counts without loading each job's full detail."""
+
+        rows = await self._repository.count_current_version_skills(job_ids)
+        return {
+            job_id: JobSkillCountResult(
+                version=row.version,
+                required_count=row.required_count,
+                preferred_count=row.preferred_count,
+            )
+            for job_id, row in rows.items()
+        }
 
     async def _new_job(
         self,
@@ -1697,6 +1719,7 @@ __all__ = [
     "JobQualityReasonSubscoreResult",
     "JobQualityReasonsResult",
     "JobService",
+    "JobSkillCountResult",
     "JobSkillInput",
     "JobSkillResult",
     "JobSourceResult",

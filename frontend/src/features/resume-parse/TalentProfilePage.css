@@ -1,0 +1,418 @@
+/*
+ * UI-W4 技能画像 + 匹配诊断入口（设计交付 XH-202621）。
+ * 无侧边栏内容页，padding 20px 28px 26px；颜色一律引用
+ * resumeParseShared.css 的 --rpx-* token；扁平风格，无阴影。
+ */
+
+.rpx-profile {
+  padding: 20px 28px 26px;
+}
+
+/* 返回行：与 W3 顶栏返回链接同款（13px 弱灰，hover 变绿）。 */
+.rpx-profile__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0 0 14px;
+  font-family: var(--rpx-font-sans);
+  font-size: 13px;
+  color: var(--rpx-faint);
+  cursor: pointer;
+}
+
+.rpx-profile__back:hover {
+  color: var(--rpx-green);
+}
+
+/* ———— 候选人横幅卡 ———— */
+
+.rpx-profile__banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+}
+
+.rpx-profile__avatar {
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  background: var(--rpx-ink);
+  color: var(--rpx-white);
+  font-size: 19px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rpx-profile__ident {
+  min-width: 0;
+}
+
+.rpx-profile__name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rpx-profile__name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-profile__sub {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--rpx-ink-3);
+}
+
+.rpx-profile__actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ———— 双栏 ———— */
+
+.rpx-profile__columns {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+/* ———— 左栏 · 技能画像卡 ———— */
+
+.rpx-profile__skill-card {
+  flex: 1.5;
+  min-width: 0;
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+
+.rpx-profile__card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.rpx-profile__card-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-profile__card-note {
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__legend {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+  white-space: nowrap;
+}
+
+.rpx-profile__group + .rpx-profile__group {
+  margin-top: 12px;
+}
+
+.rpx-profile__group-label {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__skill {
+  border-bottom: 1px solid var(--rpx-sep-3);
+}
+
+.rpx-profile__skill:last-child {
+  border-bottom: 0;
+}
+
+.rpx-profile__skill-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.rpx-profile__skill-name {
+  flex-shrink: 0;
+  width: 150px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+/* 三段等级条：3 个等分块，高 6px radius 3 gap 3；达级黑，未达轨道灰。 */
+.rpx-profile__level-bar {
+  flex: 1;
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rpx-profile__level-cell {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rpx-track);
+}
+
+.rpx-profile__level-cell.is-on {
+  background: var(--rpx-ink);
+}
+
+.rpx-profile__level-word {
+  flex-shrink: 0;
+  width: 36px;
+  font-size: 11.5px;
+  color: var(--rpx-ink-2);
+}
+
+.rpx-profile__evidence-link {
+  flex-shrink: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--rpx-font-mono);
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rpx-profile__evidence-link:hover {
+  color: var(--rpx-green);
+}
+
+/* 展开的证据卡：原文片段 + 出处区块 + 图谱归一路径（三行 mono）。 */
+.rpx-profile__evidence-card {
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  background: var(--rpx-panel);
+  border: 1px solid var(--rpx-sep-2);
+  border-radius: 5px;
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.rpx-profile__evidence-line {
+  margin: 0;
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__evidence-line:first-child {
+  color: var(--rpx-ink-2);
+}
+
+.rpx-profile__hint {
+  margin: 12px 0 0;
+  padding: 7px 10px;
+  font-size: 11px;
+  color: var(--rpx-faint);
+  background: var(--rpx-panel);
+  border: 1px solid var(--rpx-sep-2);
+  border-radius: 5px;
+}
+
+/* ———— 右栏 ———— */
+
+.rpx-profile__side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rpx-profile__match-card,
+.rpx-profile__history-card {
+  border: 1px solid var(--rpx-sep);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+
+.rpx-profile__side-title {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-profile__side-title--history {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+
+.rpx-profile__search {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--rpx-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-family: var(--rpx-font-sans);
+  font-size: 12px;
+  color: var(--rpx-ink);
+  background: var(--rpx-white);
+}
+
+.rpx-profile__search::placeholder {
+  color: var(--rpx-faint);
+}
+
+/* 岗位单选卡：未选 1px 灰边空心 radio；选中 1.5px 黑边 + bg 面板 + 实心
+ * radio（padding 减 0.5px 补边宽，保持外框尺寸不变）。 */
+.rpx-profile__job-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--rpx-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--rpx-white);
+  cursor: pointer;
+  font-family: var(--rpx-font-sans);
+}
+
+.rpx-profile__job-card.is-selected {
+  border: 1.5px solid var(--rpx-ink);
+  padding: 11.5px 13.5px;
+  background: var(--rpx-panel);
+}
+
+.rpx-profile__job-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rpx-profile__job-radio {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rpx-muted);
+  background: var(--rpx-white);
+}
+
+.rpx-profile__job-card.is-selected .rpx-profile__job-radio {
+  border: 4.5px solid var(--rpx-ink);
+}
+
+.rpx-profile__job-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rpx-ink-2);
+}
+
+.rpx-profile__job-card.is-selected .rpx-profile__job-name {
+  font-weight: 700;
+  color: var(--rpx-ink);
+}
+
+.rpx-profile__job-version {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__job-card.is-selected .rpx-profile__job-version {
+  color: var(--rpx-ink-3);
+}
+
+.rpx-profile__job-sub {
+  display: block;
+  margin-top: 6px;
+  padding-left: 22px;
+  font-size: 11px;
+  color: var(--rpx-muted);
+}
+
+.rpx-profile__job-card.is-selected .rpx-profile__job-sub {
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__jobs-empty {
+  margin: 0 0 12px;
+  font-family: var(--rpx-font-mono);
+  font-size: 11px;
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__start {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 13px;
+  padding: 10px;
+}
+
+.rpx-profile__match-error {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--rpx-red);
+}
+
+/* ———— 历史诊断 ———— */
+
+.rpx-profile__history-scope {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  color: var(--rpx-amber);
+}
+
+.rpx-profile__history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: 12.5px;
+}
+
+.rpx-profile__history-row:not(:last-child) {
+  border-bottom: 1px solid var(--rpx-sep-3);
+}
+
+.rpx-profile__history-job {
+  min-width: 0;
+  color: var(--rpx-ink);
+}
+
+.rpx-profile__history-score {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rpx-ink);
+}
+
+.rpx-profile__history-date {
+  font-size: 10.5px;
+  color: var(--rpx-faint);
+}
+
+.rpx-profile__history-link {
+  font-size: 11.5px;
+  white-space: nowrap;
+}

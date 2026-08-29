@@ -17,6 +17,7 @@ import type {
   ResumePage,
   ResumeParseStatus,
   ResumeUnarchiveResult,
+  ResumeVersionSummary,
 } from './types.ts'
 
 export type { JobDetail, JobPage }
@@ -26,6 +27,8 @@ export type GetResumesOptions = {
   pageSize?: number
   keyword?: string
   status?: ResumeParseStatus
+  /** 只看已归档记录。归档是软删除，两侧互斥。 */
+  archived?: boolean
   signal?: AbortSignal
 }
 
@@ -36,9 +39,23 @@ export function getResumes(options: GetResumesOptions = {}): Promise<ResumePage>
   })
   if (options.keyword?.trim()) query.set('keyword', options.keyword.trim())
   if (options.status) query.set('status', options.status)
+  if (options.archived) query.set('archived', 'true')
   return apiRequest<ResumePage>(`/resumes?${query.toString()}`, {
     signal: options.signal,
   })
+}
+
+/**
+ * 一份简历的全部解析版本。归档后仍可读——历史版本是档案的核心内容。
+ */
+export function getResumeVersions(
+  resumeId: string,
+  signal?: AbortSignal,
+): Promise<{ items: ResumeVersionSummary[] }> {
+  return apiRequest<{ items: ResumeVersionSummary[] }>(
+    `/resumes/${encodeURIComponent(resumeId)}/versions`,
+    { signal },
+  )
 }
 
 export function parseResume(file: File, signal?: AbortSignal): Promise<ResumeAccepted> {

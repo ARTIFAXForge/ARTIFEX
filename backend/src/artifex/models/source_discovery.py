@@ -399,6 +399,14 @@ class JobCandidate(WorkspaceScoped, Base):
             "first_discovered_at",
             "candidate_id",
         ),
+        # 上面那条在 workspace 之后先按 crawl_run_id 排，所以「本工作区、这个时间
+        # 段内的候选」这种纯时间范围用不上它。Dashboard 的按日发现桶正是这种查询。
+        Index(
+            "ix_job_candidates_workspace_first_discovered",
+            "workspace_id",
+            "first_discovered_at",
+            "candidate_id",
+        ),
     )
 
     candidate_id: Mapped[str] = mapped_column(String, primary_key=True)

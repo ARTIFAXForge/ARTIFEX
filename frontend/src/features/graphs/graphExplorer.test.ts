@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  applyGraphJobQuery,
   buildFieldGraphSnapshot,
   buildJobGraphSnapshot,
   buildGraphJobsPath,
+  graphExplorerJobPageSize,
+  readGraphJobQuery,
   selectDefaultField,
 } from './graphExplorerLogic.ts'
 import type { FieldGraphData, JobGraphData } from './types'
@@ -73,6 +76,48 @@ describe('graph explorer pure logic', () => {
     }), '/jobs?page=1&page_size=100&keyword=AI+%E5%B7%A5%E7%A8%8B%E5%B8%88&field=artificial_intelligence&level=senior')
   })
 
+})
+
+describe('graph explorer sidebar job query', () => {
+  it('carries the sidebar keyword and page into the real request path', () => {
+    // 侧栏面板发出的就是这一条 URL：关键词在服务端生效，而不是在当前页的
+    // 内存里做 substring —— 后者会让「共 N 项」和列表内容分属两套口径。
+    assert.equal(buildGraphJobsPath({
+      keyword: '  策略  ',
+      field: 'artificial_intelligence',
+      level: '',
+      page: 2,
+      pageSize: graphExplorerJobPageSize,
+    }), '/jobs?page=2&page_size=50&keyword=%E7%AD%96%E7%95%A5&field=artificial_intelligence')
+
+    // 清空输入框等于「没有这个过滤条件」，不能发一个 keyword= 的空串。
+    assert.equal(buildGraphJobsPath({
+      keyword: '   ',
+      field: 'artificial_intelligence',
+      level: '',
+      page: 1,
+      pageSize: graphExplorerJobPageSize,
+    }), '/jobs?page=1&page_size=50&field=artificial_intelligence')
+  })
+
+  it('round-trips the sidebar keyword through the address bar without touching other params', () => {
+    const href = applyGraphJobQuery(
+      '/app/graphs/live/field/artificial_intelligence?view=graph#canvas',
+      ' 深度学习 ',
+    )
+
+    assert.equal(readGraphJobQuery(new URL(href, 'http://x.invalid').search), '深度学习')
+    assert.equal(href.includes('view=graph'), true)
+    assert.equal(href.endsWith('#canvas'), true)
+
+    const cleared = applyGraphJobQuery(href, '   ')
+    assert.equal(cleared.includes('jobq'), false)
+    assert.equal(cleared.includes('view=graph'), true)
+    assert.equal(readGraphJobQuery('?view=graph'), '')
+  })
+})
+
+describe('graph explorer evidence de-duplication', () => {
   it('collapses repeated evidence rows with the same evidence_id but preserves same-text evidence with distinct IDs', () => {
     const duplicateEvidence = {
       evidence_id: 'evidence-same',

@@ -10,5 +10,6 @@ WHERE ($field IS NULL OR job.field = $field)
     }
   )
 MATCH (job)-[relationship:BELONGS_TO_FIELD]->
-      (:Field {workspace_id: $workspace_id})
-RETURN count(relationship) AS field_edge_count
+      (field_node:Field {workspace_id: $workspace_id})
+RETURN count(relationship) AS field_edge_count,
+       count(DISTINCT field_node) AS field_count

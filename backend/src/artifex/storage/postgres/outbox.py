@@ -11,7 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from artifex.models.outbox import OutboxEvent, OutboxEventType, OutboxStatus
+from artifex.models.outbox import (
+    RESUME_FILE_DELETION_MAX_OBJECT_KEYS,
+    OutboxEvent,
+    OutboxEventType,
+    OutboxStatus,
+)
 
 
 _MAX_ERROR_LENGTH = 4000
@@ -194,6 +199,41 @@ class OutboxRepository:
             aggregate_id=run_id,
             payload={"run_id": run_id},
         )
+
+    def enqueue_resume_file_deletion_requested(
+        self,
+        *,
+        resume_id: str,
+        object_keys: Sequence[str],
+    ) -> list[OutboxEvent]:
+        """Enqueue deletion compensation, split to the cap the worker enforces.
+
+        补偿 worker 拒收超过 RESUME_FILE_DELETION_MAX_OBJECT_KEYS 个键的事件。
+        入队侧此前没有同样的约束，一份运行次数极多的简历会产生一条永远处理不掉
+        的事件，文件也就永远删不掉。这里按同一个上限分片，两端约束一致。
+        """
+
+        if (
+            not resume_id.strip()
+            or not object_keys
+            or any(not isinstance(key, str) or not key.strip() for key in object_keys)
+        ):
+            raise ValueError("Resume file deletion requires an id and object keys")
+        normalized_keys = tuple(dict.fromkeys(object_keys))
+        batch_size = RESUME_FILE_DELETION_MAX_OBJECT_KEYS
+        return [
+            self.enqueue(
+                event_type=OutboxEventType.RESUME_FILE_DELETION_REQUESTED,
+                aggregate_type="resume",
+                aggregate_id=resume_id,
+                payload={
+                    "schema_version": 1,
+                    "resume_id": resume_id,
+                    "object_keys": list(normalized_keys[offset : offset + batch_size]),
+                },
+            )
+            for offset in range(0, len(normalized_keys), batch_size)
+        ]
 
     def enqueue(
         self,

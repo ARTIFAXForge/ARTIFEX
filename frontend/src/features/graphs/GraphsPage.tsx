@@ -6,10 +6,8 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
-  type ReactNode,
 } from 'react'
 import {
-  Archive,
   Download,
   GripVertical,
   Network,
@@ -20,19 +18,17 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { ApiRequestError } from '../../api/client'
 import {
   ResourceEmpty,
   ResourceFeedback,
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
-import {
-  createGraphSnapshot,
-  getFieldGraph,
-  getGraphSnapshotExport,
-  getJobGraph,
-} from './api'
+import { getWorkspaceHref } from '../../components/navigation/workspaceLocation'
+import { getGraphSnapshotExport } from './api'
+import { CreateSnapshotDialog } from './CreateSnapshotDialog.tsx'
+import { GraphApiErrorNotice } from './GraphApiErrorNotice.tsx'
 import { GraphCanvas } from './GraphCanvas'
+import { GraphsDialog } from './GraphsDialog.tsx'
 import {
   buildSnapshotComposition,
   snapshotTechnologyLimit,
@@ -40,129 +36,75 @@ import {
   type SnapshotDistributionItem,
 } from './graphAxis'
 import {
+  clampPanelGeometry,
+  getGraphPanelAriaMaxWidth,
+  graphPanelDefaultWidth,
+  graphPanelMinWidth,
+} from './graphLayout'
+import {
   getSnapshotDownloadFileName,
   serializeSnapshotExport,
 } from './graphRequests'
 import { GraphExplorer } from './GraphExplorer'
 import {
+  readRecentSnapshotId,
+  rememberRecentSnapshotId,
+} from './graphPreferences.ts'
+import {
   getJobs,
   type JobSummary,
 } from '../jobs/api'
-import type {
-  CreateGraphSnapshotInput,
-  FieldGraphData,
-  GraphEvidenceEdge,
-  GraphSnapshotBuildResult,
-  GraphSnapshotExport,
-  JobGraphData,
-  JobSkillGraphEdge,
-  JsonObject,
-  JsonValue,
-} from './types'
+import {
+  getJobLevelLabel,
+  resolveNodeIdentifier,
+} from '../../components/graph/model'
+import type { GraphSnapshotExport, JsonValue } from './types'
 import './GraphsPage.css'
 
 type GraphQueryKind = 'job' | 'field'
 
-const graphPanelMinWidth = 320
-const graphPanelDefaultWidth = 360
-const graphCanvasMinWidth = 360
-const graphSplitDividerWidth = 10
-
-const recentSnapshotStoragePrefix = 'artifex.graphs.recent-snapshot'
-
-function getRecentSnapshotStorageKey(workspaceId: string): string {
-  return `${recentSnapshotStoragePrefix}:${workspaceId}`
-}
-
-function readRecentSnapshotId(workspaceId: string): string {
-  try {
-    return window.localStorage.getItem(getRecentSnapshotStorageKey(workspaceId))
-      ?.trim() ?? ''
-  } catch {
-    return ''
-  }
-}
-
-function rememberRecentSnapshotId(
+/**
+ * 全景视图要读取的快照：显式路由优先，其次是本地记住的最近一次。
+ * 首帧就要用到它——否则 idle 初值会在加载中先闪一次「暂无全景快照」。
+ *
+ * `autoRestore=false` 时本地记忆不参与：GraphWorkbench 接管以后，恢复出来的
+ * 快照 id 必须先 replaceState 补进 URL 才能生效，否则同一条 /app/graphs 链接
+ * 在不同人、不同设备上打开看到的是不同快照。
+ */
+function resolveTargetSnapshotId(
+  isSnapshotView: boolean,
+  snapshotId: string | undefined,
   workspaceId: string,
-  snapshotId: string,
-): void {
-  try {
-    window.localStorage.setItem(
-      getRecentSnapshotStorageKey(workspaceId),
-      snapshotId,
-    )
-  } catch {
-    // 本地便捷记录不可用时，指定快照路由仍然是可恢复的事实来源。
-  }
+  autoRestore: boolean,
+): string {
+  if (!isSnapshotView) return ''
+  if (snapshotId) return snapshotId
+
+  return autoRestore ? readRecentSnapshotId(workspaceId) : ''
 }
 
-type GraphQueryState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | {
-      status: 'success'
-      identifier: string
-      result:
-        | { kind: 'job'; data: JobGraphData }
-        | { kind: 'field'; data: FieldGraphData }
-    }
-  | { status: 'error'; message: string }
-
-type SnapshotBuildState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success'; data: GraphSnapshotBuildResult }
-  | { status: 'error'; message: string }
-
+/*
+ * 三条失败态一律**带着原始 error 往下传**，不再在 catch 里就地压成一句字符串。
+ * 压成字符串的那一刻，`meta.request_id`、`Retry-After` 和 HTTP 状态码全丢了：
+ * 页面报错在服务端日志里定位不到，429 之后用户只能盲目狂点，404 停在一堵没有
+ * 出口的墙上。分类与呈现统一交给 `shared/errors/apiError.ts` + GraphApiErrorNotice。
+ */
 type SnapshotExportState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'success'; data: GraphSnapshotExport }
-  | { status: 'error'; message: string }
+  | { status: 'error'; error: unknown }
 
+/**
+ * `invalid` 与 `error` 是两件事：前者是「你还没填岗位名称」，压根没发过请求，
+ * 给它套一个带重试按钮和请求 ID 的服务端错误框只会误导人。
+ */
 type JobDirectState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'success'; items: JobSummary[] }
-  | { status: 'error'; message: string }
-
-const recordTitleKeys = [
-  'name',
-  'display_name',
-  'job_name',
-  'skill_name',
-  'code',
-  'job_id',
-  'skill_id',
-  'evidence_id',
-  'source_id',
-] as const
-
-const recordIdentifierKeys = [
-  'job_id',
-  'skill_id',
-  'evidence_id',
-  'source_id',
-  'code',
-  'edge_id',
-] as const
-
-function getErrorMessage(error: unknown, resource: string): string {
-  if (error instanceof ApiRequestError) {
-    return error.message
-  }
-
-  if (error instanceof TypeError) {
-    return `${resource}服务暂不可用，请稍后重试`
-  }
-
-  if (error instanceof Error) {
-    return error.message
-  }
-
-  return `加载${resource}时发生未知错误`
-}
+  | { status: 'invalid'; message: string }
+  | { status: 'error'; error: unknown }
 
 function getScalarText(value: JsonValue | undefined): string | null {
   if (
@@ -176,51 +118,6 @@ function getScalarText(value: JsonValue | undefined): string | null {
   return null
 }
 
-function getRecordValue(
-  record: JsonObject,
-  keys: readonly string[],
-): string | null {
-  for (const key of keys) {
-    const value = getScalarText(record[key])
-
-    if (value) {
-      return value
-    }
-  }
-
-  return null
-}
-
-function getRecordTitle(
-  record: JsonObject,
-  fallback: string,
-): string {
-  return getRecordValue(record, recordTitleKeys) ?? fallback
-}
-
-function getRecordIdentifier(record: JsonObject): string | null {
-  return getRecordValue(record, recordIdentifierKeys)
-}
-
-function getRelationshipSummary(
-  relationship: JsonObject,
-): string {
-  const relationType = getRecordValue(relationship, [
-    'type',
-    'rel_type',
-  ])
-  const weight = getScalarText(relationship.weight)
-  const confidence = getScalarText(relationship.confidence)
-
-  return [
-    relationType,
-    weight ? `权重 ${weight}` : null,
-    confidence ? `置信度 ${confidence}` : null,
-  ]
-    .filter((item): item is string => item !== null)
-    .join(' · ') || '关系详情见结构数据'
-}
-
 function formatDateTime(value: string): string {
   const date = new Date(value)
 
@@ -232,193 +129,6 @@ function formatDateTime(value: string): string {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date)
-}
-
-function RecordSummary({
-  title,
-  record,
-}: {
-  title: string
-  record: JsonObject
-}) {
-  const name = getRecordTitle(record, title)
-
-  return (
-    <section className="graph-record-summary">
-      <h4>{title}</h4>
-      <p>{name}</p>
-    </section>
-  )
-}
-
-function SkillEdgeList({
-  edges,
-}: {
-  edges: JobSkillGraphEdge[]
-}) {
-  if (edges.length === 0) {
-    return <p className="graph-section-empty">暂无技能关系。</p>
-  }
-
-  return (
-    <ul className="graph-structure-list">
-      {edges.map((edge, index) => {
-        const identifier = getRecordIdentifier(edge.skill)
-
-        return (
-          <li key={identifier ?? `skill-edge-${index}`}>
-            <div className="graph-structure-list__heading">
-              <div>
-                <strong>
-                  {getRecordTitle(edge.skill, `技能 ${index + 1}`)}
-                </strong>
-              </div>
-              <span>{getRelationshipSummary(edge.relationship)}</span>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-function EvidenceList({
-  evidences,
-}: {
-  evidences: GraphEvidenceEdge[]
-}) {
-  if (evidences.length === 0) {
-    return <p className="graph-section-empty">暂无证据关系。</p>
-  }
-
-  return (
-    <ul className="graph-structure-list">
-      {evidences.map((edge, index) => {
-        const evidenceId = getRecordIdentifier(edge.evidence)
-        const sourceName = edge.source
-          ? getRecordTitle(edge.source, '来源记录')
-          : '未关联来源'
-
-        return (
-          <li key={evidenceId ?? `evidence-edge-${index}`}>
-            <div className="graph-structure-list__heading">
-              <div>
-                <strong>
-                  {getRecordTitle(edge.evidence, `证据 ${index + 1}`)}
-                </strong>
-              </div>
-              <span>{sourceName}</span>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-function JobGraphResult({ data }: { data: JobGraphData }) {
-  return (
-    <div className="graph-result-sections">
-      <div className="graph-result-summary-grid">
-        <RecordSummary title="岗位" record={data.job} />
-        {data.field ? (
-          <RecordSummary title="所属领域" record={data.field} />
-        ) : (
-          <section className="graph-record-summary">
-            <h4>所属领域</h4>
-            <p>当前图谱没有返回领域节点。</p>
-          </section>
-        )}
-      </div>
-
-      <section className="graph-result-section">
-        <header>
-          <h4>技能关系</h4>
-          <span>{data.skills.length} 条</span>
-        </header>
-        <SkillEdgeList edges={data.skills} />
-      </section>
-
-      <section className="graph-result-section">
-        <header>
-          <h4>证据与来源</h4>
-          <span>{data.evidences.length} 条</span>
-        </header>
-        <EvidenceList evidences={data.evidences} />
-      </section>
-    </div>
-  )
-}
-
-function FieldGraphResult({ data }: { data: FieldGraphData }) {
-  const evidenceGroups = Object.entries(data.evidences_by_job)
-
-  return (
-    <div className="graph-result-sections">
-      <RecordSummary title="领域" record={data.field} />
-
-      <section className="graph-result-section">
-        <header>
-          <h4>岗位节点</h4>
-          <span>{data.jobs.length} 个</span>
-        </header>
-        {data.jobs.length === 0 ? (
-          <p className="graph-section-empty">暂无岗位节点。</p>
-        ) : (
-          <ul className="graph-structure-list graph-structure-list--compact">
-            {data.jobs.map((job, index) => {
-              const jobId = getRecordIdentifier(job)
-
-              return (
-                <li key={jobId ?? `field-job-${index}`}>
-                  <div className="graph-structure-list__heading">
-                    <div>
-                      <strong>
-                        {getRecordTitle(job, `岗位 ${index + 1}`)}
-                      </strong>
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section className="graph-result-section">
-        <header>
-          <h4>岗位技能关系</h4>
-          <span>{data.skill_edges.length} 条</span>
-        </header>
-        <SkillEdgeList edges={data.skill_edges} />
-      </section>
-
-      <section className="graph-result-section">
-        <header>
-          <h4>按岗位归集的证据</h4>
-          <span>{evidenceGroups.length} 组</span>
-        </header>
-        {evidenceGroups.length === 0 ? (
-          <p className="graph-section-empty">暂无岗位证据关系。</p>
-        ) : (
-          <div className="graph-evidence-groups">
-            {evidenceGroups.map(([jobId, evidences], index) => (
-              <details key={jobId}>
-                <summary>
-                  <span>{getRecordTitle(
-                    data.jobs.find((job) => getRecordIdentifier(job) === jobId) ?? {},
-                    `岗位 ${index + 1}`,
-                  )}</span>
-                  <small>{evidences.length} 条证据</small>
-                </summary>
-                <EvidenceList evidences={evidences} />
-              </details>
-            ))}
-          </div>
-        )}
-      </section>
-    </div>
-  )
 }
 
 type SnapshotDistributionPanelProps = {
@@ -612,90 +322,6 @@ function SnapshotCompositionOverview({
   )
 }
 
-type GraphsDialogProps = {
-  open: boolean
-  className: string
-  labelledBy: string
-  describedBy?: string
-  onRequestClose: () => void
-  onAfterClose?: () => void
-  initialFocusRef?: { current: HTMLElement | null }
-  children: ReactNode
-}
-
-function GraphsDialog({
-  open,
-  className,
-  labelledBy,
-  describedBy,
-  onRequestClose,
-  onAfterClose,
-  initialFocusRef,
-  children,
-}: GraphsDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const backdropPressRef = useRef(false)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-
-    if (open && !dialog.open) {
-      returnFocusRef.current = document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-      dialog.showModal()
-      initialFocusRef?.current?.focus()
-    } else if (!open && dialog.open) {
-      dialog.close()
-    }
-  }, [initialFocusRef, open])
-
-  useEffect(() => () => {
-    const dialog = dialogRef.current
-    if (dialog?.open) dialog.close()
-  }, [])
-
-  function restoreFocus() {
-    const target = returnFocusRef.current
-    returnFocusRef.current = null
-    if (target?.isConnected) target.focus()
-  }
-
-  return (
-    <dialog
-      className={className}
-      ref={dialogRef}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
-      onCancel={(event) => {
-        event.preventDefault()
-        onRequestClose()
-      }}
-      onClose={() => {
-        onRequestClose()
-        restoreFocus()
-        onAfterClose?.()
-      }}
-      onPointerDown={(event) => {
-        backdropPressRef.current = event.target === dialogRef.current
-      }}
-      onClick={(event) => {
-        if (
-          backdropPressRef.current
-          && event.target === dialogRef.current
-        ) {
-          onRequestClose()
-        }
-        backdropPressRef.current = false
-      }}
-    >
-      {children}
-    </dialog>
-  )
-}
-
 export type GraphsPageProps = {
   /**
    * Mirrors the server's knowledge.rebuild guard on POST /graphs/snapshots.
@@ -707,6 +333,14 @@ export type GraphsPageProps = {
   snapshotId?: string
   graphField?: string
   graphJobId?: string
+  /**
+   * GraphWorkbench 已经渲染了跨层级的完整面包屑（快照 › 领域 › 岗位 › 技能）。
+   * 页内的两条面包屑此时都是重复的第二条导航地标：快照层那条只有「全景」一段，
+   * 透镜层那条（GraphExplorer 自带）讲的是同一条路径。这个开关一起关掉它们。
+   */
+  showBreadcrumb?: boolean
+  /** 见 resolveTargetSnapshotId：外壳接管路由后本地记忆必须先进 URL。 */
+  autoRestoreSnapshot?: boolean
   onOpenOverview?: () => void
   onOpenSnapshot?: (snapshotId: string) => void
   onOpenField?: (field: string) => void
@@ -719,16 +353,16 @@ export function GraphsPage({
   snapshotId,
   graphField,
   graphJobId,
+  showBreadcrumb = true,
+  autoRestoreSnapshot = true,
   onOpenOverview,
   onOpenSnapshot,
   onOpenField,
   onOpenJob,
 }: GraphsPageProps = {}) {
   const isSnapshotView = !graphField && !graphJobId
-  const [isQueryResultOpen, setIsQueryResultOpen] = useState(false)
   const [isCreateSnapshotOpen, setIsCreateSnapshotOpen] = useState(false)
   const [isJobDirectOpen, setIsJobDirectOpen] = useState(false)
-  const [isGraphViewerOpen, setIsGraphViewerOpen] = useState(false)
   const [isGraphPanelVisible, setIsGraphPanelVisible] = useState(true)
   const [graphPanelWidth, setGraphPanelWidth] = useState(
     graphPanelDefaultWidth,
@@ -738,100 +372,56 @@ export function GraphsPage({
   )
   const [isCanvasCollapsed, setIsCanvasCollapsed] = useState(false)
   const [isResizingGraphPanel, setIsResizingGraphPanel] = useState(false)
-  const createSnapshotInputRef = useRef<HTMLInputElement>(null)
   const jobDirectInputRef = useRef<HTMLInputElement>(null)
   const graphViewerTitleRef = useRef<HTMLHeadingElement>(null)
   const graphViewerReturnFocusRef = useRef<HTMLElement | null>(null)
   const snapshotOverviewRef = useRef<HTMLElement>(null)
   const graphSplitRef = useRef<HTMLDivElement>(null)
-  const [queryState, setQueryState] = useState<GraphQueryState>({
-    status: 'idle',
-  })
-  const [snapshotLabel, setSnapshotLabel] = useState('')
-  const [rebuildBeforeSnapshot, setRebuildBeforeSnapshot] =
-    useState(false)
-  const [pendingSnapshot, setPendingSnapshot] =
-    useState<CreateGraphSnapshotInput | null>(null)
-  const [snapshotBuildState, setSnapshotBuildState] =
-    useState<SnapshotBuildState>({ status: 'idle' })
+  // 深链或本地记忆命中时首帧就必须是 loading：idle 初值会先渲染一次
+  // 「暂无全景快照 + 创建快照」，把正在加载说成没有数据。
+  const targetSnapshotId = resolveTargetSnapshotId(
+    isSnapshotView,
+    snapshotId,
+    workspaceId,
+    autoRestoreSnapshot,
+  )
   const [snapshotExportState, setSnapshotExportState] =
-    useState<SnapshotExportState>({ status: 'idle' })
+    useState<SnapshotExportState>(() => (
+      targetSnapshotId ? { status: 'loading' } : { status: 'idle' }
+    ))
+  const [snapshotRequest, setSnapshotRequest] = useState(targetSnapshotId)
+  // 「重试」必须真的再发一次请求。快照 id 没变，effect 的依赖也就不会变，
+  // 所以重试要有一个自己的计数器来重新触发它。
+  const [snapshotExportAttempt, setSnapshotExportAttempt] = useState(0)
   const [jobDirectQuery, setJobDirectQuery] = useState('')
   const [jobDirectState, setJobDirectState] = useState<JobDirectState>({
     status: 'idle',
   })
-  const graphControllerRef = useRef<AbortController | null>(null)
-  const snapshotControllerRef = useRef<AbortController | null>(null)
   const exportControllerRef = useRef<AbortController | null>(null)
   const jobDirectControllerRef = useRef<AbortController | null>(null)
 
-  const toggleGraphCanvasVisibility = useCallback(() => {
-    if (!isCanvasCollapsed) {
-      setIsCanvasCollapsed(true)
-      return
-    }
-
-    const splitWidth = graphSplitRef.current?.getBoundingClientRect().width ?? 0
-    const needsSinglePane = splitWidth > 0
-      && splitWidth < graphPanelWidth + graphSplitDividerWidth + graphCanvasMinWidth
-    if (needsSinglePane) setIsGraphPanelVisible(false)
-    setIsCanvasCollapsed(false)
-  }, [graphPanelWidth, isCanvasCollapsed])
-
-  useEffect(() => {
-    return () => {
-      graphControllerRef.current?.abort()
-      snapshotControllerRef.current?.abort()
-      exportControllerRef.current?.abort()
-      jobDirectControllerRef.current?.abort()
-    }
-  }, [])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    exportControllerRef.current?.abort()
-    exportControllerRef.current = controller
-    const targetSnapshotId = isSnapshotView
-      ? snapshotId ?? readRecentSnapshotId(workspaceId)
-      : ''
-
-    void Promise.resolve().then(() => {
-      if (controller.signal.aborted) return
-      setIsGraphViewerOpen(false)
-      setIsGraphPanelVisible(true)
-      setIsCanvasCollapsed(false)
-      graphViewerReturnFocusRef.current = null
-      if (!targetSnapshotId) {
-        setSnapshotExportState({ status: 'idle' })
-        return
-      }
-      setSnapshotExportState({ status: 'loading' })
-    })
-
-    if (!targetSnapshotId) return () => controller.abort()
-
-    void getGraphSnapshotExport(targetSnapshotId, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return
-        rememberRecentSnapshotId(workspaceId, data.snapshot_id)
-        setSnapshotExportState({ status: 'success', data })
-        setIsGraphViewerOpen(true)
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        setSnapshotExportState({
-          status: 'error',
-          message: getErrorMessage(error, '快照导出'),
-        })
-      })
-
-    return () => controller.abort()
-  }, [isSnapshotView, snapshotId, workspaceId])
-
-  const closeGraphViewer = useCallback(() => {
-    setIsGraphViewerOpen(false)
+  // 换快照/换工作区时在渲染期就切到 loading。放进 effect 会多提交一帧，
+  // 而原先为规避级联渲染又把它推到微任务，首帧于是渲染成「暂无全景快照 +
+  // 创建快照」——与正在加载的事实相反，还诱导用户误触重建。
+  if (snapshotRequest !== targetSnapshotId) {
+    setSnapshotRequest(targetSnapshotId)
+    setSnapshotExportState(
+      targetSnapshotId ? { status: 'loading' } : { status: 'idle' },
+    )
     setIsGraphPanelVisible(true)
     setIsCanvasCollapsed(false)
+  }
+
+  // 画布是常驻区而非可关闭的浮层：快照读成功即有画布，isCanvasCollapsed
+  // 只表达用户显式折叠的意图，折叠后 graphs-split__canvas-toggle 常驻可展开。
+  const isCanvasStageAvailable = isSnapshotView
+    && snapshotExportState.status === 'success'
+  const isCanvasStageOpen = isCanvasStageAvailable && !isCanvasCollapsed
+
+  const collapseGraphCanvas = useCallback(() => {
+    setIsCanvasCollapsed(true)
+    // 页面栏可能正处于单栏隐藏态，折叠画布时必须把它放回来，否则整页空白。
+    setIsGraphPanelVisible(true)
     setIsResizingGraphPanel(false)
     const returnTarget = graphViewerReturnFocusRef.current
     graphViewerReturnFocusRef.current = null
@@ -840,81 +430,135 @@ export function GraphsPage({
     }
   }, [])
 
-  useEffect(() => {
-    if (!isGraphViewerOpen) return
+  const expandGraphCanvas = useCallback(() => {
+    const splitWidth = graphSplitRef.current?.getBoundingClientRect().width ?? 0
+    // 展开后若两栏放不下，先让出页面栏，保证画布拿到可用宽度。
+    if (splitWidth > 0 && clampPanelGeometry(splitWidth, graphPanelWidth).collapsed) {
+      setIsGraphPanelVisible(false)
+    }
+    setIsCanvasCollapsed(false)
+  }, [graphPanelWidth])
 
-    // 快照落地页仍在分栏左侧；在它已挂载后记录返回点，关闭/面包屑均回到同一处。
-    graphViewerReturnFocusRef.current ??= snapshotOverviewRef.current
+  const toggleGraphCanvasVisibility = useCallback(() => {
+    if (isCanvasCollapsed) {
+      expandGraphCanvas()
+      return
+    }
+    collapseGraphCanvas()
+  }, [collapseGraphCanvas, expandGraphCanvas, isCanvasCollapsed])
+
+  useEffect(() => {
+    return () => {
+      exportControllerRef.current?.abort()
+      jobDirectControllerRef.current?.abort()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!targetSnapshotId) return
+
+    const controller = new AbortController()
+    exportControllerRef.current?.abort()
+    exportControllerRef.current = controller
+
+    void getGraphSnapshotExport(targetSnapshotId, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        rememberRecentSnapshotId(workspaceId, data.snapshot_id)
+        setSnapshotExportState({ status: 'success', data })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setSnapshotExportState({ status: 'error', error })
+      })
+
+    return () => controller.abort()
+  }, [snapshotExportAttempt, targetSnapshotId, workspaceId])
+
+  const retrySnapshotExport = useCallback(() => {
+    setSnapshotExportState({ status: 'loading' })
+    setSnapshotExportAttempt((attempt) => attempt + 1)
+  }, [])
+
+  // 焦点归还与快捷键分成两条互不牵连的 effect：快捷键 effect 若依赖回调
+  // 标识，每次拖宽/折叠都会重挂并重跑聚焦，把焦点从 resizer 抢回标题。
+  const wasCanvasStageOpenRef = useRef(false)
+
+  useEffect(() => {
+    const wasOpen = wasCanvasStageOpenRef.current
+    wasCanvasStageOpenRef.current = isCanvasStageOpen
+    if (!isCanvasStageOpen || wasOpen) return
+
+    // 快照落地页仍在分栏左侧；在它已挂载后记录返回点，折叠/面包屑均回到同一处。
+    // 每次由折叠转为展开都重记一次，换快照后旧节点已卸载，留着会让焦点无处可归。
+    graphViewerReturnFocusRef.current = snapshotOverviewRef.current
 
     const focusTarget = window.setTimeout(() => {
       graphViewerTitleRef.current?.focus()
     }, 0)
 
-    function toggleGraphWorkspaceShortcut(event: KeyboardEvent) {
-      const target = event.target
-      const isEditingText = target instanceof HTMLElement
-        && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+    return () => window.clearTimeout(focusTarget)
+  }, [isCanvasStageOpen])
 
-      if (isEditingText) return
+  function toggleGraphPanelVisibility() {
+    // 画布已折叠时再把页面栏也隐藏，整页就什么都不剩了。
+    if (isGraphPanelVisible && isCanvasCollapsed) return
+    setIsGraphPanelVisible((visible) => !visible)
+  }
 
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        // 原生 modal 的 cancel 会发生在 keydown 后；焦点仍在对话框内时让它先
-        // 独占 Esc，避免关闭岗位直达、创建/切换快照时顺带退出沉浸图谱。
-        const activeElement = document.activeElement
-        if (
-          activeElement instanceof HTMLElement
-          && activeElement.closest('dialog[open]')
-        ) return
-        event.preventDefault()
-        closeGraphViewer()
-      } else if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'b') {
-        event.preventDefault()
-        setIsGraphPanelVisible((visible) => !visible)
-      } else if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'g') {
-        event.preventDefault()
-        toggleGraphCanvasVisibility()
-      }
+  function handleGraphWorkspaceShortcut(event: KeyboardEvent) {
+    const target = event.target
+    const isEditingText = target instanceof HTMLElement
+      && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
+
+    if (isEditingText) return
+
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      // 原生 modal 的 cancel 会发生在 keydown 后；焦点仍在对话框内时让它先
+      // 独占 Esc，避免关闭岗位直达、创建/切换快照时顺带折叠图谱。
+      const activeElement = document.activeElement
+      if (
+        activeElement instanceof HTMLElement
+        && activeElement.closest('dialog[open]')
+      ) return
+      if (isCanvasCollapsed) return
+      event.preventDefault()
+      collapseGraphCanvas()
+    } else if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'b') {
+      event.preventDefault()
+      toggleGraphPanelVisibility()
+    } else if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'g') {
+      event.preventDefault()
+      toggleGraphCanvasVisibility()
+    }
+  }
+
+  const graphShortcutRef = useRef(handleGraphWorkspaceShortcut)
+
+  useEffect(() => {
+    graphShortcutRef.current = handleGraphWorkspaceShortcut
+  })
+
+  useEffect(() => {
+    if (!isCanvasStageAvailable) return
+
+    function dispatchGraphShortcut(event: KeyboardEvent) {
+      graphShortcutRef.current(event)
     }
 
-    window.addEventListener('keydown', toggleGraphWorkspaceShortcut)
-    return () => {
-      window.clearTimeout(focusTarget)
-      window.removeEventListener('keydown', toggleGraphWorkspaceShortcut)
-    }
-  }, [closeGraphViewer, isGraphViewerOpen, toggleGraphCanvasVisibility])
+    window.addEventListener('keydown', dispatchGraphShortcut)
+    return () => window.removeEventListener('keydown', dispatchGraphShortcut)
+  }, [isCanvasStageAvailable])
 
   function getGraphSplitWidth() {
     return graphSplitRef.current?.getBoundingClientRect().width ?? 0
   }
 
-  function getGraphPanelExpandedMaxWidth() {
-    return Math.floor(
-      getGraphSplitWidth() - graphSplitDividerWidth - graphCanvasMinWidth,
-    )
-  }
-
-  function getGraphPanelCollapsedMaxWidth() {
-    return Math.floor(getGraphSplitWidth() - graphSplitDividerWidth)
-  }
-
   function setGraphPanelWidthWithinBounds(nextWidth: number) {
-    const expandedMaxWidth = getGraphPanelExpandedMaxWidth()
-    const collapsedMaxWidth = getGraphPanelCollapsedMaxWidth()
+    const geometry = clampPanelGeometry(getGraphSplitWidth(), nextWidth)
 
-    if (nextWidth > expandedMaxWidth) {
-      setIsCanvasCollapsed(true)
-      setGraphPanelWidth(Math.min(
-        Math.max(graphPanelMinWidth, collapsedMaxWidth),
-        Math.max(graphPanelMinWidth, Math.round(nextWidth)),
-      ))
-      return
-    }
-
-    setIsCanvasCollapsed(false)
-    setGraphPanelWidth(Math.max(
-      graphPanelMinWidth,
-      Math.min(expandedMaxWidth, Math.round(nextWidth)),
-    ))
+    setIsCanvasCollapsed(geometry.collapsed)
+    setGraphPanelWidth(geometry.width)
   }
 
   function adjustGraphPanelWidth(delta: number) {
@@ -922,35 +566,24 @@ export function GraphsPage({
   }
 
   useEffect(() => {
-    if (!isGraphViewerOpen) return
+    if (!isCanvasStageAvailable) return
 
     const split = graphSplitRef.current
     if (!split) return
 
     function updateGraphPanelAriaMaxWidth() {
       const width = split?.getBoundingClientRect().width ?? 0
-      const expandedMaxWidth = width
-        - graphSplitDividerWidth
-        - graphCanvasMinWidth
-      const collapsedMaxWidth = width - graphSplitDividerWidth
+      const geometry = clampPanelGeometry(width, graphPanelWidth)
 
-      if (
-        width > 0
-        && isGraphPanelVisible
-        && !isCanvasCollapsed
-        && graphPanelWidth > expandedMaxWidth
-      ) {
+      if (width > 0 && isGraphPanelVisible && !isCanvasCollapsed && geometry.collapsed) {
         setIsCanvasCollapsed(true)
-        setGraphPanelWidth((currentWidth) => Math.min(
-          Math.max(graphPanelMinWidth, collapsedMaxWidth),
-          Math.max(graphPanelMinWidth, currentWidth),
-        ))
+        setGraphPanelWidth(geometry.width)
       }
 
-      const maxWidth = isCanvasCollapsed
-        ? collapsedMaxWidth
-        : expandedMaxWidth
-      setGraphPanelAriaMaxWidth(Math.max(graphPanelMinWidth, Math.floor(maxWidth)))
+      setGraphPanelAriaMaxWidth(getGraphPanelAriaMaxWidth(
+        width,
+        isCanvasCollapsed || geometry.collapsed,
+      ))
     }
 
     updateGraphPanelAriaMaxWidth()
@@ -960,7 +593,7 @@ export function GraphsPage({
     resizeObserver?.observe(split)
 
     return () => resizeObserver?.disconnect()
-  }, [graphPanelWidth, isCanvasCollapsed, isGraphPanelVisible, isGraphViewerOpen])
+  }, [graphPanelWidth, isCanvasCollapsed, isCanvasStageAvailable, isGraphPanelVisible])
 
   useEffect(() => {
     if (!isResizingGraphPanel) return
@@ -970,28 +603,13 @@ export function GraphsPage({
       if (!split) return
 
       const rect = split.getBoundingClientRect()
-      const requestedWidth = Math.floor(event.clientX - rect.left)
-      const expandedMaxWidth = Math.floor(
-        rect.width - graphSplitDividerWidth - graphCanvasMinWidth,
-      )
-      const collapsedMaxWidth = Math.floor(
-        rect.width - graphSplitDividerWidth,
+      const geometry = clampPanelGeometry(
+        rect.width,
+        Math.floor(event.clientX - rect.left),
       )
 
-      if (requestedWidth > expandedMaxWidth) {
-        setIsCanvasCollapsed(true)
-        setGraphPanelWidth(Math.min(
-          Math.max(graphPanelMinWidth, collapsedMaxWidth),
-          Math.max(graphPanelMinWidth, requestedWidth),
-        ))
-        return
-      }
-
-      setIsCanvasCollapsed(false)
-      setGraphPanelWidth(Math.max(
-        graphPanelMinWidth,
-        Math.min(expandedMaxWidth, requestedWidth),
-      ))
+      setIsCanvasCollapsed(geometry.collapsed)
+      setGraphPanelWidth(geometry.width)
     }
 
     function stopResizing() {
@@ -1008,68 +626,22 @@ export function GraphsPage({
     }
   }, [isResizingGraphPanel])
 
-  async function runGraphQuery(
-    kind: GraphQueryKind,
-    rawIdentifier: string,
-  ) {
-    const identifier = rawIdentifier.trim()
-
-    if (!identifier) {
-      setQueryState({
-        status: 'error',
-        message: kind === 'job' ? '请选择岗位' : '请输入领域代码',
-      })
-      return
-    }
-
-    graphControllerRef.current?.abort()
-    const controller = new AbortController()
-    graphControllerRef.current = controller
-    setQueryState({ status: 'loading' })
-
-    try {
-      const result =
-        kind === 'job'
-          ? {
-              kind: 'job' as const,
-              data: await getJobGraph(identifier, controller.signal),
-            }
-          : {
-              kind: 'field' as const,
-              data: await getFieldGraph(identifier, controller.signal),
-            }
-
-      if (!controller.signal.aborted) {
-        setQueryState({
-          status: 'success',
-          identifier,
-          result,
-        })
-        setIsQueryResultOpen(true)
-      }
-    } catch (error: unknown) {
-      if (!controller.signal.aborted) {
-        setQueryState({
-          status: 'error',
-          message: getErrorMessage(error, '图谱查询'),
-        })
-      }
-    }
-  }
-
+  /**
+   * 领域/岗位下钻只有路由这一条落地方式：工作台始终注入这四个回调，
+   * 原先的「本地查询 + 结果弹窗」分支在生产中不可达，已随之删除。
+   */
   function handleAdvancedGraphQuery(
     kind: GraphQueryKind,
     identifier: string,
   ) {
-    if (kind === 'field' && onOpenField) {
-      onOpenField(identifier)
+    const normalizedIdentifier = identifier.trim()
+    if (!normalizedIdentifier) return
+
+    if (kind === 'field') {
+      onOpenField?.(normalizedIdentifier)
       return
     }
-    if (kind === 'job' && onOpenJob) {
-      onOpenJob(identifier)
-      return
-    }
-    void runGraphQuery(kind, identifier)
+    onOpenJob?.(normalizedIdentifier)
   }
 
   function closeJobDirect() {
@@ -1085,7 +657,7 @@ export function GraphsPage({
   function navigateToJob(jobId: string) {
     const normalizedJobId = jobId.trim()
     if (!normalizedJobId) {
-      setJobDirectState({ status: 'error', message: '请选择岗位' })
+      setJobDirectState({ status: 'invalid', message: '请选择岗位' })
       return
     }
     closeJobDirect()
@@ -1094,9 +666,13 @@ export function GraphsPage({
 
   async function handleJobDirectSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    await runJobDirectSearch()
+  }
+
+  async function runJobDirectSearch() {
     const keyword = jobDirectQuery.trim()
     if (!keyword) {
-      setJobDirectState({ status: 'error', message: '请输入岗位名称' })
+      setJobDirectState({ status: 'invalid', message: '请输入岗位名称' })
       return
     }
 
@@ -1117,103 +693,7 @@ export function GraphsPage({
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
-        setJobDirectState({
-          status: 'error',
-          message: getErrorMessage(error, '岗位搜索'),
-        })
-      }
-    }
-  }
-
-  async function runSnapshotBuild(input: CreateGraphSnapshotInput) {
-    snapshotControllerRef.current?.abort()
-    const controller = new AbortController()
-    snapshotControllerRef.current = controller
-    setPendingSnapshot(null)
-    setSnapshotExportState({ status: 'idle' })
-    setIsGraphViewerOpen(false)
-    setSnapshotBuildState({ status: 'loading' })
-
-    try {
-      const data = await createGraphSnapshot(input, controller.signal)
-
-      if (!controller.signal.aborted) {
-        setSnapshotBuildState({ status: 'success', data })
-        setIsCreateSnapshotOpen(false)
-        rememberRecentSnapshotId(workspaceId, data.snapshot_id)
-        if (onOpenSnapshot) {
-          onOpenSnapshot(data.snapshot_id)
-        } else {
-          void loadSnapshotExport(data.snapshot_id)
-        }
-      }
-    } catch (error: unknown) {
-      if (!controller.signal.aborted) {
-        setSnapshotBuildState({
-          status: 'error',
-          message: getErrorMessage(error, '图谱快照'),
-        })
-      }
-    }
-  }
-
-  function handleSnapshotSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const input: CreateGraphSnapshotInput = {
-      rebuild: rebuildBeforeSnapshot,
-      label: snapshotLabel.trim() || null,
-    }
-
-    if (input.rebuild) {
-      setPendingSnapshot(input)
-      return
-    }
-
-    void runSnapshotBuild(input)
-  }
-
-  async function loadSnapshotExport(snapshotId: string) {
-    const normalizedSnapshotId = snapshotId.trim()
-
-    if (!normalizedSnapshotId) {
-      setSnapshotExportState({
-        status: 'error',
-        message: '暂无可打开的快照',
-      })
-      return
-    }
-
-    if (onOpenSnapshot) {
-      onOpenSnapshot(normalizedSnapshotId)
-      return
-    }
-
-    exportControllerRef.current?.abort()
-    const controller = new AbortController()
-    exportControllerRef.current = controller
-    setIsGraphViewerOpen(false)
-    setIsCanvasCollapsed(false)
-    setIsResizingGraphPanel(false)
-    graphViewerReturnFocusRef.current = null
-    setSnapshotExportState({ status: 'loading' })
-
-    try {
-      const data = await getGraphSnapshotExport(
-        normalizedSnapshotId,
-        controller.signal,
-      )
-
-      if (!controller.signal.aborted) {
-        rememberRecentSnapshotId(workspaceId, data.snapshot_id)
-        setSnapshotExportState({ status: 'success', data })
-        setIsGraphViewerOpen(true)
-      }
-    } catch (error: unknown) {
-      if (!controller.signal.aborted) {
-        setSnapshotExportState({
-          status: 'error',
-          message: getErrorMessage(error, '快照导出'),
-        })
+        setJobDirectState({ status: 'error', error })
       }
     }
   }
@@ -1237,24 +717,36 @@ export function GraphsPage({
     <section className="resource-page graphs-page" aria-labelledby="graphs-heading">
       <div
         ref={graphSplitRef}
-        className={`graphs-split graphs-immersive-workspace${isSnapshotView ? ' has-context' : ' is-drilldown'}${isSnapshotView && isGraphViewerOpen && snapshotExportState.status === 'success' ? ' is-canvas-open' : ''}${!isGraphPanelVisible ? ' is-panel-hidden' : ''}${isCanvasCollapsed ? ' is-canvas-collapsed' : ''}${isResizingGraphPanel ? ' is-resizing' : ''}`}
+        className={`graphs-split graphs-immersive-workspace${isSnapshotView ? ' has-context' : ' is-drilldown'}${isCanvasStageAvailable ? ' is-canvas-open' : ''}${!isGraphPanelVisible ? ' is-panel-hidden' : ''}${isCanvasCollapsed ? ' is-canvas-collapsed' : ''}${isResizingGraphPanel ? ' is-resizing' : ''}`}
         style={{ '--graphs-panel-width': `${graphPanelWidth}px` } as CSSProperties}
         aria-label="能力图谱工作区"
         role="region"
       >
         {isSnapshotView && (
           <div className="graphs-context-bar">
-              <nav className="graphs-breadcrumb" aria-label="图谱下钻路径">
-                <button type="button" aria-current="page" onClick={onOpenOverview}>
-                  全景
-                </button>
-              </nav>
+              {showBreadcrumb && (
+                <nav className="graphs-breadcrumb" aria-label="图谱下钻路径">
+                  <button type="button" aria-current="page" onClick={onOpenOverview}>
+                    全景
+                  </button>
+                </nav>
+              )}
 
-              {snapshotExportState.status === 'success' && (
-                <div className="graphs-snapshot-source" aria-label="全景数据来源">
+              {/* 读取中同样保留整条上下文：动作按钮随快照一起消失会让加载期
+                  看起来像「什么都没有」，正是首帧假空态引出的第二个缺口。 */}
+              {(snapshotExportState.status === 'success'
+                || snapshotExportState.status === 'loading') && (
+                <div
+                  className="graphs-snapshot-source"
+                  aria-label={snapshotExportState.status === 'success'
+                    ? '全景数据来源'
+                    : '全景读取状态'}
+                >
                   <div className="graphs-snapshot-source__line">
                     <p>
-                      快照时间 {formatDateTime(snapshotExportState.data.created_at)}
+                      {snapshotExportState.status === 'success'
+                        ? `快照时间 ${formatDateTime(snapshotExportState.data.created_at)}`
+                        : '正在读取全景快照……'}
                     </p>
                     <div className="graphs-snapshot-actions" aria-label="全景操作">
                       <button type="button" onClick={openJobDirect}>
@@ -1263,32 +755,30 @@ export function GraphsPage({
                       {canRebuild && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setPendingSnapshot(null)
-                            if (snapshotBuildState.status === 'error') {
-                              setSnapshotBuildState({ status: 'idle' })
-                            }
-                            setIsCreateSnapshotOpen(true)
-                          }}
+                          onClick={() => setIsCreateSnapshotOpen(true)}
                         >
                           创建新快照
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => downloadSnapshot(snapshotExportState.data)}
-                      >
-                        <Download size={13} aria-hidden="true" /> 下载快照
-                      </button>
+                      {snapshotExportState.status === 'success' && (
+                        <button
+                          type="button"
+                          onClick={() => downloadSnapshot(snapshotExportState.data)}
+                        >
+                          <Download size={13} aria-hidden="true" /> 下载快照
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <p className="graphs-snapshot-source__stats">
-                    <strong>{snapshotExportState.data.nodes.length.toLocaleString('zh-CN')}</strong> 节点
-                    <span aria-hidden="true"> · </span>
-                    <strong>{snapshotExportState.data.edges.length.toLocaleString('zh-CN')}</strong> 关系
-                    <span aria-hidden="true"> · </span>
-                    <strong>{snapshotExportState.data.stats.field_count.toLocaleString('zh-CN')}</strong> 个领域
-                  </p>
+                  {snapshotExportState.status === 'success' && (
+                    <p className="graphs-snapshot-source__stats">
+                      <strong>{snapshotExportState.data.nodes.length.toLocaleString('zh-CN')}</strong> 节点
+                      <span aria-hidden="true"> · </span>
+                      <strong>{snapshotExportState.data.edges.length.toLocaleString('zh-CN')}</strong> 关系
+                      <span aria-hidden="true"> · </span>
+                      <strong>{snapshotExportState.data.stats.field_count.toLocaleString('zh-CN')}</strong> 个领域
+                    </p>
+                  )}
                 </div>
               )}
           </div>
@@ -1307,20 +797,26 @@ export function GraphsPage({
           />
 
           <div className={`rw-graph-studio rw-graph-studio--${isSnapshotView ? 'snapshots' : 'explore'}`}>
+            {/* 工作台外壳已经渲染了唯一的 <main>；这里只是页面栏内的布局容器，
+                不再越权声明第二个 main 地标。 */}
             {!isSnapshotView ? (
-              <main className="rw-graph-studio__canvas">
+              <div className="rw-graph-studio__canvas">
+                {/* 这里曾经挂过一个 `job:`/`field:` 的 key。它让每次换领域都
+                    销毁重建整棵子树：选中、支点、跳数、筛选、视口全部归零，还要
+                    重新发三条请求。GraphExplorer 本来就用 effect 响应 props 变化，
+                    不需要靠重挂来换数据。 */}
                 <GraphExplorer
-                  key={graphJobId ? `job:${graphJobId}` : `field:${graphField ?? ''}`}
                   graphField={graphField}
                   graphJobId={graphJobId}
+                  showBreadcrumb={showBreadcrumb}
                   onOpenOverview={onOpenOverview}
                   onOpenField={onOpenField}
                   onOpenJob={onOpenJob}
                   onManualQuery={handleAdvancedGraphQuery}
                 />
-              </main>
+              </div>
             ) : (
-              <main className="rw-graph-studio__canvas">
+              <div className="rw-graph-studio__canvas">
                 {snapshotExportState.status === 'loading' && (
                   <ResourceFeedback tone="loading">正在读取全景快照……</ResourceFeedback>
                 )}
@@ -1360,29 +856,33 @@ export function GraphsPage({
                   />
                 )}
                 {snapshotExportState.status === 'error' && (
-                  <ResourceFeedback
-                    tone="error"
-                    title="快照读取失败"
-                    action={(
-                      <div className="graphs-dialog-actions">
-                        <button type="button" onClick={openJobDirect}>
-                          <Search size={13} aria-hidden="true" /> 岗位直达
-                        </button>
-                      </div>
+                  <GraphApiErrorNotice
+                    error={snapshotExportState.error}
+                    classifyOptions={{
+                      resource: '图谱快照',
+                      // 从 localStorage 恢复到一份已被删除的快照是最常见的 404：
+                      // 没有出口的话，用户就卡在一个自己没主动选过的地址上。
+                      resourceKind: 'snapshot',
+                      notFoundActions: [{
+                        kind: 'navigate',
+                        label: '回到快照目录',
+                        href: getWorkspaceHref('graphs'),
+                      }],
+                    }}
+                    onRetry={retrySnapshotExport}
+                    extraActions={(
+                      <button className="rw-button" type="button" onClick={openJobDirect}>
+                        <Search size={15} aria-hidden="true" /> 岗位直达
+                      </button>
                     )}
-                  >
-                    {snapshotExportState.message}
-                  </ResourceFeedback>
+                  />
                 )}
-              </main>
+              </div>
             )}
           </div>
         </div>
 
-        {isSnapshotView
-          && isGraphViewerOpen
-          && snapshotExportState.status === 'success'
-          && isGraphPanelVisible && (
+        {isCanvasStageAvailable && isGraphPanelVisible && (
           <button
             type="button"
             className="graphs-split__resizer"
@@ -1409,7 +909,9 @@ export function GraphsPage({
                 setGraphPanelWidthWithinBounds(graphPanelMinWidth)
               } else if (event.key === 'End') {
                 event.preventDefault()
-                setGraphPanelWidthWithinBounds(getGraphPanelCollapsedMaxWidth())
+                setGraphPanelWidthWithinBounds(
+                  getGraphPanelAriaMaxWidth(getGraphSplitWidth(), true),
+                )
               }
             }}
           >
@@ -1417,14 +919,11 @@ export function GraphsPage({
           </button>
         )}
 
-        {isSnapshotView
-          && isGraphViewerOpen
-          && snapshotExportState.status === 'success'
-          && !isCanvasCollapsed && (
-          <main
+        {isCanvasStageOpen && (
+          <section
             id="graphs-split-canvas"
             className="graphs-split__canvas graphs-immersive-canvas"
-            aria-label="星云图谱"
+            aria-labelledby="graphs-split-canvas-title"
           >
             <header className="graphs-split__canvas-bar graphs-immersive-canvas__bar">
               <nav
@@ -1433,20 +932,26 @@ export function GraphsPage({
               >
                 <button
                   type="button"
-                  onClick={closeGraphViewer}
+                  onClick={collapseGraphCanvas}
                   title="返回能力图谱概览"
                 >
                   能力图谱
                 </button>
                 <span aria-hidden="true">›</span>
-                <h2 ref={graphViewerTitleRef} tabIndex={-1}>星云图谱</h2>
+                <h2
+                  id="graphs-split-canvas-title"
+                  ref={graphViewerTitleRef}
+                  tabIndex={-1}
+                >
+                  星云图谱
+                </h2>
               </nav>
               <div className="graphs-split__canvas-actions graphs-immersive-canvas__actions">
                 <div className="graphs-immersive-canvas__panel-actions">
                   <button
                     type="button"
                     className="graphs-split__icon-button"
-                    onClick={() => setIsGraphPanelVisible((visible) => !visible)}
+                    onClick={toggleGraphPanelVisibility}
                     aria-controls="graphs-split-panel"
                     aria-label={isGraphPanelVisible ? '隐藏图谱页面栏' : '显示图谱页面栏'}
                     title={`${isGraphPanelVisible ? '隐藏' : '显示'}图谱页面栏（Ctrl+Alt+B）`}
@@ -1460,21 +965,15 @@ export function GraphsPage({
                     className="graphs-split__icon-button"
                     onClick={toggleGraphCanvasVisibility}
                     aria-controls="graphs-split-canvas"
-                    aria-label={isCanvasCollapsed ? '显示图谱栏' : '隐藏图谱栏'}
-                    title="显示/隐藏图谱栏（Ctrl+Alt+G）"
+                    aria-expanded={isCanvasStageOpen}
+                    aria-label={isCanvasStageOpen ? '收起图谱栏' : '展开图谱栏'}
+                    title={`${isCanvasStageOpen ? '收起' : '展开'}图谱栏（Ctrl+Alt+G）`}
                   >
-                    <PanelRightClose size={15} aria-hidden="true" />
+                    {isCanvasStageOpen
+                      ? <PanelRightClose size={15} aria-hidden="true" />
+                      : <PanelRightOpen size={15} aria-hidden="true" />}
                   </button>
                 </div>
-                <span className="graphs-immersive-canvas__action-separator" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="graphs-immersive-canvas__close"
-                  onClick={closeGraphViewer}
-                  title="返回能力图谱概览（Esc）"
-                >
-                  <X size={15} aria-hidden="true" /> 关闭图谱
-                </button>
               </div>
             </header>
             <div className="graphs-split__canvas-body graphs-immersive-canvas__body">
@@ -1483,9 +982,9 @@ export function GraphsPage({
                 snapshot={snapshotExportState.data}
                 allowDisclosureModeSwitch
                 allowColorModeSwitch
-                immersiveHint="按 Esc 关闭图谱。"
+                immersiveHint="按 Esc 收起图谱栏。"
                 onDrillDownNode={(node) => {
-                  const identifier = getRecordIdentifier(node.properties)
+                  const identifier = resolveNodeIdentifier(node)
                   if (!identifier) return false
                   if (node.kind === 'Field' && onOpenField) {
                     onOpenField(identifier)
@@ -1499,17 +998,16 @@ export function GraphsPage({
                 }}
               />
             </div>
-          </main>
+          </section>
         )}
 
-        {isSnapshotView
-          && isGraphViewerOpen
-          && snapshotExportState.status === 'success'
-          && isCanvasCollapsed && (
+        {/* 折叠后的常驻展开条：画布是本页的常驻区，收起来必须留一个随时可见
+            的回程入口，而不是像旧的「关闭图谱」那样把自己也一并卸掉。 */}
+        {isCanvasStageAvailable && isCanvasCollapsed && (
           <button
             type="button"
             className="graphs-split__canvas-toggle"
-            onClick={toggleGraphCanvasVisibility}
+            onClick={expandGraphCanvas}
             aria-controls="graphs-split-canvas"
             aria-label="显示图谱栏"
             title="显示/隐藏图谱栏（Ctrl+Alt+G）"
@@ -1518,41 +1016,6 @@ export function GraphsPage({
           </button>
         )}
       </div>
-
-      <GraphsDialog
-        open={isQueryResultOpen && queryState.status === 'success'}
-        className="graphs-query-dialog"
-        labelledBy="graphs-query-dialog-title"
-        onRequestClose={() => setIsQueryResultOpen(false)}
-      >
-        {queryState.status === 'success' && (
-          <article className="graphs-query-dialog__body">
-            <header>
-              <div>
-                <p>{queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱'}</p>
-                <h3 id="graphs-query-dialog-title">
-                  {getRecordTitle(
-                    queryState.result.kind === 'job'
-                      ? queryState.result.data.job
-                      : queryState.result.data.field,
-                    queryState.result.kind === 'job' ? '岗位图谱' : '领域图谱',
-                  )}
-                </h3>
-              </div>
-              <button
-                type="button"
-                aria-label="关闭查询结果"
-                onClick={() => setIsQueryResultOpen(false)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </header>
-            {queryState.result.kind === 'job'
-              ? <JobGraphResult data={queryState.result.data} />
-              : <FieldGraphResult data={queryState.result.data} />}
-          </article>
-        )}
-      </GraphsDialog>
 
       <GraphsDialog
         open={isJobDirectOpen}
@@ -1580,7 +1043,10 @@ export function GraphsPage({
                 placeholder="例如 机审策略"
                 onChange={(event) => {
                   setJobDirectQuery(event.target.value)
-                  if (jobDirectState.status === 'error') {
+                  if (
+                    jobDirectState.status === 'error'
+                    || jobDirectState.status === 'invalid'
+                  ) {
                     setJobDirectState({ status: 'idle' })
                   }
                 }}
@@ -1601,10 +1067,17 @@ export function GraphsPage({
           {jobDirectState.status === 'loading' && (
             <ResourceFeedback tone="loading">正在搜索岗位……</ResourceFeedback>
           )}
-          {jobDirectState.status === 'error' && (
+          {jobDirectState.status === 'invalid' && (
             <ResourceFeedback tone="error" title="岗位直达失败">
               {jobDirectState.message}
             </ResourceFeedback>
+          )}
+          {jobDirectState.status === 'error' && (
+            <GraphApiErrorNotice
+              error={jobDirectState.error}
+              classifyOptions={{ resource: '岗位搜索' }}
+              onRetry={() => void runJobDirectSearch()}
+            />
           )}
           {jobDirectState.status === 'success' && jobDirectState.items.length === 0 && (
             <ResourceEmpty
@@ -1619,7 +1092,7 @@ export function GraphsPage({
                 <li key={job.job_id}>
                   <button type="button" onClick={() => navigateToJob(job.job_id)}>
                     <strong>{job.job_name || '未命名岗位'}</strong>
-                    <span>{job.field} · {job.level}</span>
+                    <span>{job.field} · {getJobLevelLabel(job.level)}</span>
                   </button>
                 </li>
               ))}
@@ -1628,88 +1101,16 @@ export function GraphsPage({
         </article>
       </GraphsDialog>
 
-      <GraphsDialog
+      <CreateSnapshotDialog
         open={isCreateSnapshotOpen}
-        className="graphs-action-dialog"
-        labelledBy="graphs-create-dialog-title"
-        initialFocusRef={createSnapshotInputRef}
-        onRequestClose={() => {
+        onRequestClose={() => setIsCreateSnapshotOpen(false)}
+        onCreated={(data) => {
           setIsCreateSnapshotOpen(false)
-          setPendingSnapshot(null)
+          rememberRecentSnapshotId(workspaceId, data.snapshot_id)
+          // 新快照通过路由落地，页面据 snapshotId 重新拉取导出。
+          onOpenSnapshot?.(data.snapshot_id)
         }}
-      >
-        <article className="graphs-action-dialog__body">
-          <header>
-            <div>
-              <h2 id="graphs-create-dialog-title">创建图谱快照</h2>
-            </div>
-            <button
-              type="button"
-              aria-label="关闭创建快照"
-              onClick={() => setIsCreateSnapshotOpen(false)}
-            >
-              <X size={17} aria-hidden="true" />
-            </button>
-          </header>
-
-          <form className="graphs-snapshot-form" onSubmit={handleSnapshotSubmit}>
-            <label>
-              <span>快照标签</span>
-              <input
-                ref={createSnapshotInputRef}
-                value={snapshotLabel}
-                maxLength={200}
-                placeholder="可选，便于识别用途"
-                onChange={(event) => setSnapshotLabel(event.target.value)}
-              />
-            </label>
-            <label className="graphs-snapshot-form__check">
-              <input
-                type="checkbox"
-                checked={rebuildBeforeSnapshot}
-                onChange={(event) => {
-                  setRebuildBeforeSnapshot(event.target.checked)
-                  setPendingSnapshot(null)
-                }}
-              />
-              <span>
-                <strong>创建前重建业务图谱</strong>
-              </span>
-            </label>
-
-            {snapshotBuildState.status === 'error' && (
-              <p className="graphs-dialog-error" role="alert">
-                {snapshotBuildState.message}
-              </p>
-            )}
-
-            {pendingSnapshot && (
-              <div className="graphs-rebuild-confirmation" role="alert">
-                <strong>确认先重建再创建？</strong>
-                <p>这会替换当前业务图谱。</p>
-                <div>
-                  <button type="button" onClick={() => void runSnapshotBuild(pendingSnapshot)}>
-                    确认重建
-                  </button>
-                  <button type="button" onClick={() => setPendingSnapshot(null)}>取消</button>
-                </div>
-              </div>
-            )}
-
-            <footer className="graphs-dialog-actions">
-              <button type="button" onClick={() => setIsCreateSnapshotOpen(false)}>取消</button>
-              <button
-                type="submit"
-                className="is-primary"
-                disabled={snapshotBuildState.status === 'loading'}
-              >
-                <Archive size={14} aria-hidden="true" />
-                {snapshotBuildState.status === 'loading' ? '创建中…' : '创建快照'}
-              </button>
-            </footer>
-          </form>
-        </article>
-      </GraphsDialog>
+      />
 
     </section>
   )
