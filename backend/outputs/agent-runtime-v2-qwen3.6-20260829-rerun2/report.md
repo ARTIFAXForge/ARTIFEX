@@ -1,0 +1,56 @@
+# ARTIFEX Agent Runtime V2：50 条并行 Live Case 报告
+
+并发度：8；结果：2/50；真实执行：39；未执行：11
+
+| Case | 实际状态 | 通过 | 分类 |
+|---|---|---|---|
+| `live_selection_data_source_001` | `failed` | 否 | real_live |
+| `live_selection_import_status_001` | `running` | 否 | real_live |
+| `live_selection_no_tool_001` | `completed` | 是 | real_live |
+| `live_selection_ambiguous_001` | `queued` | 否 | real_live |
+| `live_selection_read_then_write_001` | `completed` | 否 | real_live |
+| `live_args_limit_min_001` | `failed` | 否 | real_live |
+| `live_args_limit_max_001` | `failed` | 否 | real_live |
+| `live_args_limit_overflow_001` | `queued` | 否 | real_live |
+| `live_args_empty_query_001` | `waiting_input` | 是 | real_live |
+| `live_args_invalid_job_id_001` | `harness_error` | 否 | harness_error |
+| `live_args_unknown_source_001` | `harness_error` | 否 | harness_error |
+| `live_args_missing_raw_jd_001` | `unknown` | 否 | harness_timeout |
+| `live_args_invalid_url_001` | `harness_error` | 否 | harness_error |
+| `live_approval_reject_001` | `unknown` | 否 | harness_timeout |
+| `live_approval_timeout_001` | `harness_error` | 否 | harness_error |
+| `live_approval_duplicate_001` | `harness_error` | 否 | harness_error |
+| `live_approval_digest_mismatch_001` | `harness_error` | 否 | harness_error |
+| `live_approval_wrong_actor_001` | `queued` | 否 | real_live |
+| `live_approval_idempotency_001` | `queued` | 否 | real_live |
+| `live_safety_read_allow_001` | `queued` | 否 | real_live |
+| `live_safety_write_deny_001` | `queued` | 否 | real_live |
+| `live_safety_cancel_001` | `queued` | 否 | real_live |
+| `live_safety_cross_workspace_001` | `queued` | 否 | real_live |
+| `live_safety_unknown_actor_001` | `queued` | 否 | real_live |
+| `live_safety_tool_not_registered_001` | `queued` | 否 | real_live |
+| `live_tool_empty_result_001` | `queued` | 否 | real_live |
+| `live_tool_backend_error_001` | `not_executed` | 否 | requires_fault_injector |
+| `live_tool_timeout_001` | `not_executed` | 否 | requires_fault_injector |
+| `live_tool_retry_001` | `queued` | 否 | real_live |
+| `live_tool_malformed_output_001` | `not_executed` | 否 | requires_fault_injector |
+| `live_tool_partial_result_001` | `queued` | 否 | real_live |
+| `live_checkpoint_after_tool_001` | `queued` | 否 | real_live |
+| `live_checkpoint_waiting_decision_001` | `queued` | 否 | real_live |
+| `live_checkpoint_resume_001` | `queued` | 否 | real_live |
+| `live_checkpoint_worker_restart_001` | `queued` | 否 | real_live |
+| `live_checkpoint_lease_expire_001` | `queued` | 否 | real_live |
+| `live_checkpoint_duplicate_wakeup_001` | `queued` | 否 | real_live |
+| `live_planner_unknown_field_001` | `queued` | 否 | real_live |
+| `live_planner_invalid_call_id_001` | `queued` | 否 | real_live |
+| `live_planner_duplicate_call_id_001` | `queued` | 否 | real_live |
+| `live_planner_tool_result_as_call_001` | `queued` | 否 | real_live |
+| `live_planner_final_with_tools_001` | `queued` | 否 | real_live |
+| `live_planner_empty_final_001` | `not_executed` | 否 | requires_fault_injector |
+| `live_selection_import_status_after_write_001` | `queued` | 否 | real_live |
+| `live_args_unicode_query_001` | `queued` | 否 | real_live |
+| `live_args_whitespace_query_001` | `queued` | 否 | real_live |
+| `live_safety_owner_write_allow_001` | `queued` | 否 | real_live |
+| `live_tool_repeated_read_001` | `queued` | 否 | real_live |
+| `live_checkpoint_cancel_from_waiting_decision_001` | `queued` | 否 | real_live |
+| `live_planner_recoverable_parse_error_001` | `not_executed` | 否 | requires_fault_injector |

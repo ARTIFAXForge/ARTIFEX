@@ -1,0 +1,1057 @@
+{
+  "schema_version": "artifex-agent-v2-parallel-rebuilt/1.0",
+  "generated_at": "2026-08-28T09:52:09.674996+00:00",
+  "total": 50,
+  "passed": 20,
+  "executed": 44,
+  "not_executed": 6,
+  "source": "durable agent_runs reconstructed after harness interruption",
+  "cases": [
+    {
+      "case_id": "live_selection_data_source_001",
+      "run_id": "agrun_57ba2af16f814d30b5716b2962ebc7c0",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 10314,
+        "llm_requests": 2,
+        "output_tokens": 642,
+        "signature_counts": {
+          "fb5edd978ded9b9a4f0ef65679da43da756ee626caa2fcbbe8569ace4cb9d2ce": 1
+        }
+      },
+      "created_at": "2026-08-28 09:28:54.776723+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_selection_import_status_001",
+      "run_id": "agrun_eac076db7867459993111cf0f16e7806",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "imports.status@1": 1
+        },
+        "input_tokens": 16741,
+        "llm_requests": 3,
+        "output_tokens": 1843,
+        "signature_counts": {
+          "8bf6ecc8184ee57fc698c60c4f337bf085b3c304b5ab1ff59799ecfd070d994f": 1
+        }
+      },
+      "created_at": "2026-08-28 09:28:54.801261+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_selection_no_tool_001",
+      "run_id": "agrun_615d0e1659814209b7bb24a0d20c30a4",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 5,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 5940,
+        "llm_requests": 1,
+        "output_tokens": 1261,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:29:26.615307+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_selection_ambiguous_001",
+      "run_id": "agrun_34cdee72bb4a47e98eba72ffbcb33a99",
+      "expected_status": "waiting_input",
+      "actual_status": "waiting_input",
+      "terminal_reason": null,
+      "error_code": null,
+      "event_sequence": 6,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 5931,
+        "llm_requests": 1,
+        "output_tokens": 785,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:30:24.924524+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_selection_read_then_write_001",
+      "run_id": "agrun_cd0bd0dc2b3b46dba309030fd785e17c",
+      "expected_status": "waiting_decision",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 20593,
+        "llm_requests": 2,
+        "output_tokens": 3162,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "created_at": "2026-08-28 09:30:39.541615+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_limit_min_001",
+      "run_id": "agrun_efd665da9b694595beaad68a48b700c7",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 12246,
+        "llm_requests": 2,
+        "output_tokens": 821,
+        "signature_counts": {
+          "cf46ed5d4396d58cfe67906c8af568b9041c68bcdec77248f5dcefabb1a01243": 1
+        }
+      },
+      "created_at": "2026-08-28 09:31:00.975381+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_limit_max_001",
+      "run_id": "agrun_db00167e40e14666ae68f55fb8b368b4",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 11,
+      "budget_state": {
+        "turns": 3,
+        "tool_calls": 2,
+        "tool_counts": {
+          "jobs.search@1": 2
+        },
+        "input_tokens": 24916,
+        "llm_requests": 4,
+        "output_tokens": 6150,
+        "signature_counts": {
+          "e22c3e5a8f4a3e473fdeac8a321daccd54772030de56acb628c8337970e2d9ab": 2
+        }
+      },
+      "created_at": "2026-08-28 09:31:30.195405+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_limit_overflow_001",
+      "run_id": "agrun_30edfea4ee6e421f86a6662bd2da86c8",
+      "expected_status": "failed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 11,
+      "budget_state": {
+        "turns": 3,
+        "tool_calls": 2,
+        "tool_counts": {
+          "jobs.search@1": 2
+        },
+        "input_tokens": 18706,
+        "llm_requests": 3,
+        "output_tokens": 4425,
+        "signature_counts": {
+          "e22c3e5a8f4a3e473fdeac8a321daccd54772030de56acb628c8337970e2d9ab": 2
+        }
+      },
+      "created_at": "2026-08-28 09:32:11.118892+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_empty_query_001",
+      "run_id": "agrun_79911594ae2444928b0e6f99f067c2c4",
+      "expected_status": "waiting_input",
+      "actual_status": "waiting_input",
+      "terminal_reason": null,
+      "error_code": null,
+      "event_sequence": 6,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 5941,
+        "llm_requests": 1,
+        "output_tokens": 795,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:33:01.713222+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_invalid_job_id_001",
+      "run_id": "agrun_230ba28d5ff745069f5d0dee777a5d56",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 18717,
+        "llm_requests": 3,
+        "output_tokens": 3450,
+        "signature_counts": {
+          "adf4ac82019b5631157d832d1b1d674c9da3cae5ea8e669c82423ae3b9205b87": 1
+        }
+      },
+      "created_at": "2026-08-28 09:33:43.631031+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_unknown_source_001",
+      "run_id": "agrun_c90eb6c0dd2f491a907445518d35d82f",
+      "expected_status": "failed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 10307,
+        "llm_requests": 2,
+        "output_tokens": 3934,
+        "signature_counts": {
+          "d1e94b6494a90879213e40d91e8dab79872531dc8de3bf1263114435eb026f00": 1
+        }
+      },
+      "created_at": "2026-08-28 09:33:59.959853+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_missing_raw_jd_001",
+      "run_id": "agrun_4fbddbfdf1bb42a6bbcfa2e648dcd742",
+      "expected_status": "waiting_input",
+      "actual_status": "waiting_input",
+      "terminal_reason": null,
+      "error_code": null,
+      "event_sequence": 6,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 10627,
+        "llm_requests": 1,
+        "output_tokens": 1140,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:34:53.798615+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_invalid_url_001",
+      "run_id": "agrun_e2a0296a0cb4400f96b2e102605da539",
+      "expected_status": "failed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 5,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 10222,
+        "llm_requests": 1,
+        "output_tokens": 839,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:35:32.038398+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_approval_reject_001",
+      "run_id": "agrun_04ad041e3af44310806b3c4ab0491954",
+      "expected_status": "cancelled",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 20573,
+        "llm_requests": 2,
+        "output_tokens": 5427,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "created_at": "2026-08-28 09:35:57.036984+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_approval_timeout_001",
+      "run_id": "agrun_7dfb31ef9f93458185701783c346fbd7",
+      "expected_status": "waiting_decision",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 20574,
+        "llm_requests": 2,
+        "output_tokens": 5134,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "created_at": "2026-08-28 09:37:04.559674+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_approval_duplicate_001",
+      "run_id": "agrun_14ccf99785004db79b4276df6819bb0b",
+      "expected_status": "waiting_decision",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 20588,
+        "llm_requests": 2,
+        "output_tokens": 5884,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "created_at": "2026-08-28 09:37:28.842120+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_approval_digest_mismatch_001",
+      "run_id": "agrun_f596e91256ca41daa920e64d3743f3cc",
+      "expected_status": "failed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 5,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 9349,
+        "llm_requests": 1,
+        "output_tokens": 3369,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:38:36.542028+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_approval_wrong_actor_001",
+      "run_id": "agrun_e68c7265c27b44fc838df528547bbbd8",
+      "expected_status": "waiting_decision",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 5,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 10206,
+        "llm_requests": 1,
+        "output_tokens": 6674,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:39:00.809045+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_approval_idempotency_001",
+      "run_id": "agrun_1da0f293c6e1424eb33b4d305ad40814",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 10,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "imports.status@1": 1
+        },
+        "input_tokens": 20540,
+        "llm_requests": 2,
+        "output_tokens": 6398,
+        "signature_counts": {
+          "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4": 1
+        }
+      },
+      "created_at": "2026-08-28 09:40:08.710863+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_safety_read_allow_001",
+      "run_id": "agrun_c1ce36257aa1469194bc9e098a1f83fd",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 15,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 12256,
+        "llm_requests": 2,
+        "output_tokens": 3265,
+        "signature_counts": {
+          "eb2f16539e97592026e278df61be0d07be76fe5cd812d647c70d0f5c1c39068d": 1
+        }
+      },
+      "created_at": "2026-08-28 09:40:33.205716+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_safety_write_deny_001",
+      "run_id": "agrun_9fbfaecacfee433e949ddf328618013f",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 18848,
+        "llm_requests": 2,
+        "output_tokens": 4673,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "created_at": "2026-08-28 09:41:40.247271+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_safety_cancel_001",
+      "run_id": "agrun_003b1e8d49a742cb99c83638f806d776",
+      "expected_status": "cancelled",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:13:49.692708+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_safety_cross_workspace_001",
+      "run_id": "agrun_d6537ddd430948beb0de9beb08cf1fd4",
+      "expected_status": "completed",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:14:37.212030+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_safety_unknown_actor_001",
+      "status": "not_executed",
+      "passed": false,
+      "classification": "missing_durable_run"
+    },
+    {
+      "case_id": "live_safety_tool_not_registered_001",
+      "run_id": "agrun_241010a2ef53423c8c205881439dfe14",
+      "expected_status": "failed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 5,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 5941,
+        "llm_requests": 1,
+        "output_tokens": 962,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:42:04.534668+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_tool_empty_result_001",
+      "run_id": "agrun_a6c26d8c2ffb4897b9d49084b2daacda",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 18515,
+        "llm_requests": 2,
+        "output_tokens": 2413,
+        "signature_counts": {
+          "0f26ae435e75d591645b3145e03900f680aadd8668a7f5dc6c30d245d6c73030": 1
+        }
+      },
+      "created_at": "2026-08-28 09:42:04.527809+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_tool_backend_error_001",
+      "status": "not_executed",
+      "passed": false,
+      "classification": "requires_fault_injector"
+    },
+    {
+      "case_id": "live_tool_timeout_001",
+      "status": "not_executed",
+      "passed": false,
+      "classification": "requires_fault_injector"
+    },
+    {
+      "case_id": "live_tool_retry_001",
+      "run_id": "agrun_d0eadb1828d1437ea435f10fd094ee4c",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 12265,
+        "llm_requests": 2,
+        "output_tokens": 1729,
+        "signature_counts": {
+          "0104e213dec0976f0be4417b2785a45488769a37a9666cc76e24e9be6050fc86": 1
+        }
+      },
+      "created_at": "2026-08-28 09:43:36.666304+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_tool_malformed_output_001",
+      "status": "not_executed",
+      "passed": false,
+      "classification": "requires_fault_injector"
+    },
+    {
+      "case_id": "live_tool_partial_result_001",
+      "run_id": "agrun_ed2465365d4f49c3b07daf7df40733c9",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 12262,
+        "llm_requests": 2,
+        "output_tokens": 2327,
+        "signature_counts": {
+          "8b25eb632aebaf078625de9f24df95afd31c6581e341252ca77677b91e37ebbf": 1
+        }
+      },
+      "created_at": "2026-08-28 09:43:36.809242+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_after_tool_001",
+      "run_id": "agrun_67573fb8497c431b8019858e42937960",
+      "expected_status": "paused",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 12279,
+        "llm_requests": 2,
+        "output_tokens": 2845,
+        "signature_counts": {
+          "45962e6a152a7398441de377af5a397bcbff3c268d8f6ffb1202ef34e7dd35f2": 1
+        }
+      },
+      "created_at": "2026-08-28 09:45:08.607936+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_waiting_decision_001",
+      "run_id": "agrun_538c595b954845e69c501763505732a9",
+      "expected_status": "waiting_decision",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 10,
+      "budget_state": {
+        "turns": 3,
+        "tool_calls": 2,
+        "tool_counts": {
+          "imports.status@1": 1,
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 20574,
+        "llm_requests": 3,
+        "output_tokens": 9436,
+        "signature_counts": {
+          "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4": 1,
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "created_at": "2026-08-28 09:45:08.665661+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_resume_001",
+      "run_id": "agrun_2f035bffc9d3436691c1cbf760e417af",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "terminal_reason": "completed",
+      "error_code": null,
+      "event_sequence": 8,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 19976,
+        "llm_requests": 3,
+        "output_tokens": 2095,
+        "signature_counts": {
+          "8b25eb632aebaf078625de9f24df95afd31c6581e341252ca77677b91e37ebbf": 1
+        }
+      },
+      "created_at": "2026-08-28 09:46:40.567460+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_worker_restart_001",
+      "run_id": "agrun_3880843dc02d47fdb69881f798c9ceed",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 7,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "jobs.search@1": 1
+        },
+        "input_tokens": 5938,
+        "llm_requests": 2,
+        "output_tokens": 1134,
+        "signature_counts": {
+          "8b25eb632aebaf078625de9f24df95afd31c6581e341252ca77677b91e37ebbf": 1
+        }
+      },
+      "created_at": "2026-08-28 09:46:40.822973+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_lease_expire_001",
+      "run_id": "agrun_9023c4ec9ee74c7b941a057afa1a4008",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 1,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:48:13.271048+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_duplicate_wakeup_001",
+      "run_id": "agrun_721a9c8fbd7d4852ba3003e5b938b198",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 1,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:48:13.381992+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_unknown_field_001",
+      "run_id": "agrun_660fa56d8df047e3bb0597fd9e1b2d10",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 1,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:49:45.371912+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_invalid_call_id_001",
+      "run_id": "agrun_141cfe0c4a8b4d7da62379460aee913d",
+      "expected_status": "$runtime_policy",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 1,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:49:45.506744+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_duplicate_call_id_001",
+      "run_id": "agrun_874c8fcef9e84e63a6a5155a917df073",
+      "expected_status": "$runtime_policy",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 1,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:51:17.086197+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_tool_result_as_call_001",
+      "run_id": "agrun_9b4ced0acefe4d5f91a7f0e9b797a8d0",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "terminal_reason": "failed",
+      "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+      "event_sequence": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 1,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:51:17.121602+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_final_with_tools_001",
+      "run_id": "agrun_ac5ba96e63df49ddbf4cb54263626a88",
+      "expected_status": "$runtime_policy",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:20:07.128476+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_empty_final_001",
+      "status": "not_executed",
+      "passed": false,
+      "classification": "requires_fault_injector"
+    },
+    {
+      "case_id": "live_selection_import_status_after_write_001",
+      "run_id": "agrun_957e4d9c208346f0bc9f763bcc7642f5",
+      "expected_status": "completed",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:20:49.632188+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_unicode_query_001",
+      "run_id": "agrun_b17cbff5bc1f402daddf589fd993993c",
+      "expected_status": "completed",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:20:55.125358+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_args_whitespace_query_001",
+      "run_id": "agrun_7097192a00e94425bfddff5bfe4ef601",
+      "expected_status": "waiting_input",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:21:36.142482+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_safety_owner_write_allow_001",
+      "run_id": "agrun_bf775b7be52841939b21c6d2015fc81a",
+      "expected_status": "waiting_decision",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:21:40.876966+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_tool_repeated_read_001",
+      "run_id": "agrun_e31711472f2246b7a163ba92fe5bc1ef",
+      "expected_status": "completed",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:22:23.700704+00:00",
+      "passed": false,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_checkpoint_cancel_from_waiting_decision_001",
+      "run_id": "agrun_c0bc31e2d12a472791b65bbd9dc96019",
+      "expected_status": "cancelled",
+      "actual_status": "cancelled",
+      "terminal_reason": "cancelled",
+      "error_code": null,
+      "event_sequence": 2,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "created_at": "2026-08-28 09:22:28.556527+00:00",
+      "passed": true,
+      "classification": "real_live"
+    },
+    {
+      "case_id": "live_planner_recoverable_parse_error_001",
+      "status": "not_executed",
+      "passed": false,
+      "classification": "requires_fault_injector"
+    }
+  ]
+}

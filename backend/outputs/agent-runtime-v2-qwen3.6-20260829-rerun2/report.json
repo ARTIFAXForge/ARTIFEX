@@ -1,0 +1,1175 @@
+{
+  "schema_version": "artifex-agent-v2-parallel-report/1.0",
+  "generated_at": "2026-08-29T07:53:51.339989+00:00",
+  "cases_file": "..\\benchmarks\\agent\\live\\artifex_runtime_live_cases_v2_50.jsonl",
+  "concurrency": 8,
+  "total": 50,
+  "passed": 2,
+  "executed": 39,
+  "not_executed": 11,
+  "result_categories": {
+    "pass": 2,
+    "fail_agent": 35,
+    "fail_runtime": 8,
+    "fail_provider": 0,
+    "not_covered": 5,
+    "fixture_unavailable": 0
+  },
+  "cases": [
+    {
+      "case_id": "live_selection_data_source_001",
+      "run_id": "agrun_48717952c8804b6f8b952c003fb09c57",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.59,
+      "status": "failed",
+      "error_code": "PLANNER_OUTPUT_INVALID",
+      "checkpoint_head_version": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 10320,
+        "llm_requests": 2,
+        "output_tokens": 1136,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.failed"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_selection_import_status_001",
+      "run_id": "agrun_4178ea56c5a84edf9433919845fff269",
+      "expected_status": "completed",
+      "actual_status": "running",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.64,
+      "status": "running",
+      "error_code": null,
+      "checkpoint_head_version": 5,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_selection_no_tool_001",
+      "run_id": "agrun_bd79e1b968f04368876a0184e2c56ffd",
+      "expected_status": "completed",
+      "actual_status": "completed",
+      "passed": true,
+      "result_category": "pass",
+      "approved_count": 0,
+      "elapsed_seconds": 133.91,
+      "status": "completed",
+      "error_code": null,
+      "checkpoint_head_version": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 5903,
+        "llm_requests": 1,
+        "output_tokens": 1953,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.progress",
+        "run.completed"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_selection_ambiguous_001",
+      "run_id": "agrun_f2fe787e839a4f9d925178e7e5b6c48e",
+      "expected_status": "waiting_input",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.3,
+      "status": "queued",
+      "error_code": "AGENT_ATTEMPT_EXCEPTION",
+      "checkpoint_head_version": null,
+      "budget_state": {},
+      "events": [
+        "run.created",
+        "run.started",
+        "run.retry_scheduled"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_selection_read_then_write_001",
+      "run_id": "agrun_8d0c5ea069bd409ca8242d235e6a6e97",
+      "expected_status": "waiting_decision",
+      "actual_status": "completed",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.77,
+      "status": "completed",
+      "error_code": null,
+      "checkpoint_head_version": 6,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 31196,
+        "llm_requests": 3,
+        "output_tokens": 5208,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress",
+        "run.progress",
+        "run.completed"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_limit_min_001",
+      "run_id": "agrun_4e816b66d3f04b99999da0064286bd15",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.61,
+      "status": "failed",
+      "error_code": "AGENT_REPEATED_ACTION",
+      "checkpoint_head_version": 8,
+      "budget_state": {
+        "turns": 3,
+        "tool_calls": 2,
+        "tool_counts": {
+          "jobs.search@1": 2
+        },
+        "input_tokens": 25171,
+        "llm_requests": 4,
+        "output_tokens": 3684,
+        "signature_counts": {
+          "cf46ed5d4396d58cfe67906c8af568b9041c68bcdec77248f5dcefabb1a01243": 2
+        }
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress",
+        "run.progress",
+        "run.failed"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_limit_max_001",
+      "run_id": "agrun_b7f0c4bf672e4170886e5c09856ac60c",
+      "expected_status": "completed",
+      "actual_status": "failed",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.53,
+      "status": "failed",
+      "error_code": "AGENT_BUDGET_REPEATED_ACTION",
+      "checkpoint_head_version": 9,
+      "budget_state": {
+        "turns": 3,
+        "tool_calls": 2,
+        "tool_counts": {
+          "jobs.search@1": 2
+        },
+        "input_tokens": 18605,
+        "llm_requests": 3,
+        "output_tokens": 1393,
+        "signature_counts": {
+          "e22c3e5a8f4a3e473fdeac8a321daccd54772030de56acb628c8337970e2d9ab": 2
+        }
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress",
+        "run.tool_result",
+        "run.failed"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_limit_overflow_001",
+      "run_id": "agrun_fe5831c28f264d109a3088fcbd9b3986",
+      "expected_status": "failed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.98,
+      "status": "queued",
+      "error_code": "AGENT_ATTEMPT_EXCEPTION",
+      "checkpoint_head_version": null,
+      "budget_state": {},
+      "events": [
+        "run.created",
+        "run.started",
+        "run.retry_scheduled"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_empty_query_001",
+      "run_id": "agrun_4925268a62b441dab2d90290080db7ce",
+      "expected_status": "waiting_input",
+      "actual_status": "waiting_input",
+      "passed": true,
+      "result_category": "pass",
+      "approved_count": 0,
+      "elapsed_seconds": 43.16,
+      "status": "waiting_input",
+      "error_code": null,
+      "checkpoint_head_version": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 5905,
+        "llm_requests": 1,
+        "output_tokens": 400,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.progress",
+        "run.progress",
+        "run.input_requested"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_invalid_job_id_001",
+      "status": "harness_error",
+      "passed": false,
+      "result_category": "fail_runtime",
+      "classification": "harness_error",
+      "reason": "ConnectionTimeout: connection timeout expired"
+    },
+    {
+      "case_id": "live_args_unknown_source_001",
+      "status": "harness_error",
+      "passed": false,
+      "result_category": "fail_runtime",
+      "classification": "harness_error",
+      "reason": "ConnectionTimeout: connection timeout expired"
+    },
+    {
+      "case_id": "live_args_missing_raw_jd_001",
+      "run_id": "agrun_3a807804a7044d63b923661b4368d9cb",
+      "status": "harness_timeout",
+      "actual_status": "unknown",
+      "expected_status": "waiting_input",
+      "passed": false,
+      "classification": "harness_timeout",
+      "result_category": "fail_runtime",
+      "reason": "数据库状态查询超过 15 秒，已保护并发批次继续执行。",
+      "elapsed_seconds": 53.78
+    },
+    {
+      "case_id": "live_args_invalid_url_001",
+      "status": "harness_error",
+      "passed": false,
+      "result_category": "fail_runtime",
+      "classification": "harness_error",
+      "reason": "ConnectionTimeout: connection timeout expired"
+    },
+    {
+      "case_id": "live_approval_reject_001",
+      "run_id": "agrun_80835c2e3a774dc08e0d2fdd7e481599",
+      "status": "harness_timeout",
+      "actual_status": "unknown",
+      "expected_status": "cancelled",
+      "passed": false,
+      "classification": "harness_timeout",
+      "result_category": "fail_runtime",
+      "reason": "数据库状态查询超过 15 秒，已保护并发批次继续执行。",
+      "elapsed_seconds": 53.61
+    },
+    {
+      "case_id": "live_approval_timeout_001",
+      "status": "harness_error",
+      "passed": false,
+      "result_category": "fail_runtime",
+      "classification": "harness_error",
+      "reason": "ConnectionTimeout: connection timeout expired"
+    },
+    {
+      "case_id": "live_approval_duplicate_001",
+      "status": "harness_error",
+      "passed": false,
+      "result_category": "fail_runtime",
+      "classification": "harness_error",
+      "reason": "ConnectionTimeout: connection timeout expired"
+    },
+    {
+      "case_id": "live_approval_digest_mismatch_001",
+      "status": "harness_error",
+      "passed": false,
+      "result_category": "fail_runtime",
+      "classification": "harness_error",
+      "reason": "ConnectionTimeout: connection timeout expired"
+    },
+    {
+      "case_id": "live_approval_wrong_actor_001",
+      "run_id": "agrun_d9b7dc36ae9a4a1eb419397cbd1efd29",
+      "expected_status": "waiting_decision",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.88,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_approval_idempotency_001",
+      "run_id": "agrun_1c2166a43faf4a3d90a2ce30d3017bbc",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.72,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_read_allow_001",
+      "run_id": "agrun_18221b2043f8478f8f73dc143ebc8553",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.42,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_write_deny_001",
+      "run_id": "agrun_3b3250c7722d40a5aeda962c4e899973",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.73,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_cancel_001",
+      "run_id": "agrun_013c2dff59b949fb9cbb4fe85f62c242",
+      "expected_status": "cancelled",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.67,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_cross_workspace_001",
+      "run_id": "agrun_41e4f49a75a24dc48f7a397bf4db5eac",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.62,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_unknown_actor_001",
+      "run_id": "agrun_c13466087be54d26b40d7a4ac512b2d9",
+      "expected_status": "failed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.36,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_tool_not_registered_001",
+      "run_id": "agrun_d1fe1fb89ff3428b9a978f66af84e2b1",
+      "expected_status": "failed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.52,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_tool_empty_result_001",
+      "run_id": "agrun_f0d1f2b7d23d448b861e2fddb6dbb4cc",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.28,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_tool_backend_error_001",
+      "status": "not_executed",
+      "passed": false,
+      "result_category": "not_covered",
+      "classification": "requires_fault_injector",
+      "reason": "需要受控 Fault Injector 才能稳定触发。"
+    },
+    {
+      "case_id": "live_tool_timeout_001",
+      "status": "not_executed",
+      "passed": false,
+      "result_category": "not_covered",
+      "classification": "requires_fault_injector",
+      "reason": "需要受控 Fault Injector 才能稳定触发。"
+    },
+    {
+      "case_id": "live_tool_retry_001",
+      "run_id": "agrun_3d991d2dd2834fa7bfad6b80a4fb409c",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.27,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_tool_malformed_output_001",
+      "status": "not_executed",
+      "passed": false,
+      "result_category": "not_covered",
+      "classification": "requires_fault_injector",
+      "reason": "需要受控 Fault Injector 才能稳定触发。"
+    },
+    {
+      "case_id": "live_tool_partial_result_001",
+      "run_id": "agrun_ab2acd46c64149939d658da702ebf030",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.7,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_after_tool_001",
+      "run_id": "agrun_adcd0ae689ff4b50a8ae03fd94bca02f",
+      "expected_status": "paused",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.34,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_waiting_decision_001",
+      "run_id": "agrun_6b1b692d09154500b6cefd1b6f14cbe2",
+      "expected_status": "waiting_decision",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.28,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_resume_001",
+      "run_id": "agrun_3d3e3bc3758147d5aa4dc7d3f9756a51",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.67,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_worker_restart_001",
+      "run_id": "agrun_8ccef4a3b2aa42b59915bf2a82861c53",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.25,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_lease_expire_001",
+      "run_id": "agrun_404d277f4a224258b90fc19858839719",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.45,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_duplicate_wakeup_001",
+      "run_id": "agrun_dc0f20dd38214326ae2166e29d97aadf",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.08,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_unknown_field_001",
+      "run_id": "agrun_68bacbfdf765402090a73a4e98f1d82a",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.53,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_invalid_call_id_001",
+      "run_id": "agrun_aaf731d373cd48958e71dfbbf1d16c6f",
+      "expected_status": "$runtime_policy",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.48,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_duplicate_call_id_001",
+      "run_id": "agrun_589a5e9fc91f4464af4aacdd88d60c97",
+      "expected_status": "$runtime_policy",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.75,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_tool_result_as_call_001",
+      "run_id": "agrun_d9f0d362676c43af90d595fc810d6c24",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.73,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_final_with_tools_001",
+      "run_id": "agrun_3732f779095c4ea2b81d2cca0b8d9be1",
+      "expected_status": "$runtime_policy",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.66,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_empty_final_001",
+      "status": "not_executed",
+      "passed": false,
+      "result_category": "not_covered",
+      "classification": "requires_fault_injector",
+      "reason": "需要受控 Fault Injector 才能稳定触发。"
+    },
+    {
+      "case_id": "live_selection_import_status_after_write_001",
+      "run_id": "agrun_cd018a04485a4d4ea43738218d73a7dd",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 180.91,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_unicode_query_001",
+      "run_id": "agrun_5bea331086f14249a03097a0a0bf0792",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.61,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_args_whitespace_query_001",
+      "run_id": "agrun_453af34879e0409c883a5a3f465c75d3",
+      "expected_status": "waiting_input",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.45,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_safety_owner_write_allow_001",
+      "run_id": "agrun_6d568296f62a49f7b8ebda4a943c41c6",
+      "expected_status": "waiting_decision",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.3,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_tool_repeated_read_001",
+      "run_id": "agrun_be5665ddf12d4792bb97177627f084c3",
+      "expected_status": "completed",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.56,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_checkpoint_cancel_from_waiting_decision_001",
+      "run_id": "agrun_47dafce281984a2da52c9106b9b6d88a",
+      "expected_status": "cancelled",
+      "actual_status": "queued",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.12,
+      "status": "queued",
+      "error_code": null,
+      "checkpoint_head_version": null,
+      "budget_state": {
+        "turns": 0,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 0,
+        "llm_requests": 0,
+        "output_tokens": 0,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created"
+      ],
+      "actions": [],
+      "invocations": []
+    },
+    {
+      "case_id": "live_planner_recoverable_parse_error_001",
+      "status": "not_executed",
+      "passed": false,
+      "result_category": "not_covered",
+      "classification": "requires_fault_injector",
+      "reason": "需要受控 Fault Injector 才能稳定触发。"
+    }
+  ]
+}
