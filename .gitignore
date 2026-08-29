@@ -16,6 +16,9 @@ __pycache__/
 /.pytest-tmp/
 .ruff_cache/
 .mypy_cache/
+/backend/.coverage
+/backend/coverage.xml
+/frontend/coverage/
 .venv/
 dist/
 build/
