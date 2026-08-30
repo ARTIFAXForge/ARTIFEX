@@ -37,9 +37,9 @@ export const graphExplorerJobQueryParam = 'jobq'
 export type GraphExplorerJobQuery = {
   page: number
   pageSize: number
-  keyword?: string
-  field?: string
-  level?: JobLevel
+  keyword?: string | undefined
+  field?: string | undefined
+  level?: JobLevel | undefined
 }
 
 function readValue(

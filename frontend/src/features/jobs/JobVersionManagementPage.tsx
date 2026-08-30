@@ -25,6 +25,19 @@ import {
   type ExtractionRevisionMetadata,
   type ExtractionRevisionPage,
 } from './extractionApi.ts'
+import {
+  countExtractionDiff,
+  describeExtractionDiffCounts,
+  formatExtractionDiffValue,
+  getExtractionDiffFieldLabel,
+  getExtractionDiffOperationLabel,
+  getExtractionDiffSkillFieldLabel,
+  isEmptyExtractionDiff,
+  parseExtractionDiff,
+  type ExtractionDiff,
+  type ExtractionDiffChange,
+  type ExtractionDiffSkillRef,
+} from './extractionDiff.ts'
 import { getJobErrorMessage } from './jobErrors.ts'
 import './JobVersionManagementPage.css'
 
@@ -182,6 +195,123 @@ function RestoreDialog({
   )
 }
 
+function ChangeValue({ change }: { change: ExtractionDiffChange }) {
+  if (change.operation === 'add') {
+    return <ins>{formatExtractionDiffValue(change.after)}</ins>
+  }
+  if (change.operation === 'remove') {
+    return <del>{formatExtractionDiffValue(change.before)}</del>
+  }
+  return (
+    <>
+      <del>{formatExtractionDiffValue(change.before)}</del>
+      <span className="job-version-change__arrow" aria-hidden="true">→</span>
+      <ins>{formatExtractionDiffValue(change.after)}</ins>
+    </>
+  )
+}
+
+function SkillChip({
+  skill,
+  tone,
+}: {
+  skill: ExtractionDiffSkillRef
+  tone: 'added' | 'removed'
+}) {
+  return (
+    <li className={`job-version-change__skill job-version-change__skill--${tone}`}>
+      <span aria-hidden="true">{tone === 'added' ? '+' : '−'}</span>
+      <strong>{skill.name}</strong>
+      <small>{skill.required ? '必备' : '加分'}</small>
+    </li>
+  )
+}
+
+/**
+ * 「这一版改了什么」。
+ *
+ * 赛题要求岗位能力更新必须明确标注新增 / 删除 / 修改的能力项，后端每条修订都算好了
+ * `diff_from_previous`；这里把它渲染出来，让读者不必肉眼比对两份全量快照。
+ * 右侧那份完整快照仍然保留：变更区讲的是「差异」，快照讲的是「当时的全貌」。
+ */
+function RevisionChangeSummary({
+  diff,
+  skillNames,
+}: {
+  diff: ExtractionDiff
+  skillNames: Map<string, string>
+}) {
+  const counts = countExtractionDiff(diff)
+  const { added, removed, updated } = diff.skills
+
+  return (
+    <section className="job-version-change" aria-labelledby="job-version-change-heading">
+      <header className="job-version-change__header">
+        <h3 id="job-version-change-heading">相对上一版的变更</h3>
+        <span className="job-version-change__counts">
+          {describeExtractionDiffCounts(counts)}
+        </span>
+      </header>
+
+      {(added.length > 0 || removed.length > 0) && (
+        <div className="job-version-change__group">
+          <h4>能力项增删</h4>
+          <ul className="job-version-change__skills">
+            {added.map((skill) => (
+              <SkillChip key={`added-${skill.skill_id}`} skill={skill} tone="added" />
+            ))}
+            {removed.map((skill) => (
+              <SkillChip key={`removed-${skill.skill_id}`} skill={skill} tone="removed" />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {updated.length > 0 && (
+        <div className="job-version-change__group">
+          <h4>能力项修改</h4>
+          <ul className="job-version-change__rows">
+            {updated.map((item) => (
+              <li key={item.skill_id}>
+                <strong>{skillNames.get(item.skill_id) ?? item.skill_id}</strong>
+                <ul>
+                  {item.changes.map((change) => (
+                    <li key={`${item.skill_id}${change.path}`}>
+                      <span className="job-version-change__field">
+                        {getExtractionDiffSkillFieldLabel(change.path)}
+                      </span>
+                      <ChangeValue change={change} />
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {diff.changes.length > 0 && (
+        <div className="job-version-change__group">
+          <h4>岗位信息变更</h4>
+          <ul className="job-version-change__rows">
+            {diff.changes.map((change) => (
+              <li key={`${change.operation}${change.path}`}>
+                <span className="job-version-change__field">
+                  {getExtractionDiffFieldLabel(change.path)}
+                </span>
+                <small className="job-version-change__op">
+                  {getExtractionDiffOperationLabel(change.operation)}
+                </small>
+                <ChangeValue change={change} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function RevisionPreview({
   revision,
   fieldName,
@@ -191,6 +321,11 @@ function RevisionPreview({
 }) {
   const requiredSkills = revision.payload.skills.filter((skill) => skill.required)
   const preferredSkills = revision.payload.skills.filter((skill) => !skill.required)
+  const diff = parseExtractionDiff(revision.diff_from_previous)
+  // updated 项只带 skill_id；名字从这份修订自己的 payload 里取（被修改的技能一定还在）。
+  const skillNames = new Map(
+    revision.payload.skills.map((skill) => [skill.skill_id, skill.name]),
+  )
 
   return (
     <article className="job-version-preview">
@@ -209,6 +344,30 @@ function RevisionPreview({
         <div><dt>技能</dt><dd>必备 {requiredSkills.length} · 加分 {preferredSkills.length}</dd></div>
         <div><dt>证据</dt><dd>{evidenceCount(revision.payload)} 条</dd></div>
       </dl>
+
+      {revision.change_reason && (
+        <p className="job-version-preview__reason">
+          <span>变更原因</span>{revision.change_reason}
+        </p>
+      )}
+
+      {revision.diff_from_previous === null ||
+      revision.diff_from_previous === undefined ? (
+        <p className="job-version-change__none">
+          这是第一条修订，没有可比对的上一版。
+        </p>
+      ) : diff === null ? (
+        // 服务端换了 diff 结构而前端还没跟上时，说清楚是「读不懂」而不是「没变化」。
+        <p className="job-version-change__none">
+          这一版的差异数据不是当前界面认识的格式，无法逐项展示。下方是这条修订的完整内容。
+        </p>
+      ) : isEmptyExtractionDiff(diff) ? (
+        <p className="job-version-change__none">
+          这一版与上一版内容一致，没有产生实际变更。
+        </p>
+      ) : (
+        <RevisionChangeSummary diff={diff} skillNames={skillNames} />
+      )}
 
       <section>
         <h3>岗位定义</h3>
@@ -431,6 +590,11 @@ export function JobVersionManagementPage({
                   {data.history.items.map((revision) => {
                     const isCurrent = revision.revision_no === data.current?.revision_no
                     const isSelected = revision.revision_no === selectedRevisionNo
+                    // 摘要讲「改了什么」，计数讲「改了多少」：扫一列修订时找的是后者。
+                    const revisionDiff = parseExtractionDiff(revision.diff_from_previous)
+                    const countsLabel = revisionDiff
+                      ? describeExtractionDiffCounts(countExtractionDiff(revisionDiff))
+                      : ''
                     return (
                       <li key={revision.revision_id} className={isSelected ? 'is-selected' : undefined}>
                         <button type="button" aria-current={isCurrent ? 'step' : undefined} onClick={() => selectRevision(revision)}>
@@ -441,6 +605,9 @@ export function JobVersionManagementPage({
                               {isCurrent && <em>当前</em>}
                             </span>
                             <span>{revisionSourceLabels[revision.source]} · {formatDateTime(revision.created_at)}</span>
+                            {countsLabel && (
+                              <span className="job-version-timeline__counts">{countsLabel}</span>
+                            )}
                             <small>{revision.diff_summary || '内容已更新'}</small>
                           </span>
                         </button>

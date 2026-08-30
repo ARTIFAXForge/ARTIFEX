@@ -95,7 +95,35 @@ const current: ExtractionRevisionData = {
   payload_digest: 'a'.repeat(64),
   source_revision_id: null,
   source_content_digest: null,
-  diff_from_previous: { internal: true },
+  // 与 artifex/extraction/revisions.py::build_diff 的真实输出同形。
+  diff_from_previous: {
+    version: 'extraction-diff/1.0',
+    changes: [
+      { path: '/level', operation: 'replace', before: 'junior', after: 'senior' },
+    ],
+    skills: {
+      added: [{
+        skill_id: 'skill_internal_rag',
+        name: 'RAG',
+        required: true,
+        weight: 0.8,
+        confidence: 0.9,
+      }],
+      removed: [{
+        skill_id: 'skill_internal_jquery',
+        name: 'jQuery',
+        required: false,
+        weight: 0.2,
+        confidence: 0.4,
+      }],
+      updated: [{
+        skill_id: 'skill_internal_python',
+        changes: [
+          { path: '/weight', operation: 'replace', before: 0.6, after: 0.9 },
+        ],
+      }],
+    },
+  },
   diff_summary: '补充应用场景',
 }
 
@@ -177,12 +205,79 @@ describe('JobVersionManagementPage', () => {
 
     await user.click(screen.getByRole('button', { name: /修订 2/ }))
     expect(await screen.findByRole('heading', { name: 'AI 应用开发工程师' })).toBeVisible()
-    expect(screen.getByText('Python')).toBeVisible()
+    // 变更区也会点名 Python，所以这里只认技能构成那一份。
+    const skillList = document.querySelector('.job-version-preview__skills')
+    expect(skillList).not.toBeNull()
+    expect(within(skillList as HTMLElement).getByText('Python')).toBeVisible()
     expect(screen.queryByText(job.job_id)).not.toBeInTheDocument()
     expect(screen.queryByText(job.job_number)).not.toBeInTheDocument()
     expect(screen.queryByText(job.field)).not.toBeInTheDocument()
     expect(screen.queryByText(olderMetadata.revision_id)).not.toBeInTheDocument()
     expect(screen.queryByText(current.payload_digest)).not.toBeInTheDocument()
+  })
+
+  /*
+   * 赛题要求既有岗位能力更新必须「明确标注岗位新增、删除、修改的能力项」。
+   * 后端每条修订都算好了 diff_from_previous，这几条守住它真的被渲染出来——
+   * 退回只显示一行 diff_summary 就等于让人肉眼比对两份全量快照。
+   */
+  it('labels every added, removed and updated capability instead of only a summary line', async () => {
+    const user = userEvent.setup()
+    render(<JobVersionManagementPage jobId={job.job_id} onBack={vi.fn()} />)
+
+    await screen.findByRole('heading', { name: '版本管理' })
+    await user.click(screen.getByRole('button', { name: /修订 2/ }))
+
+    const changes = await screen.findByRole('region', { name: '相对上一版的变更' })
+    expect(within(changes).getByText('RAG')).toBeVisible()
+    expect(within(changes).getByText('jQuery')).toBeVisible()
+    expect(within(changes).getByText('技能 +1 -1 ~1 · 字段 1 处')).toBeVisible()
+
+    // 被修改的技能要点名到字段，并给出改前 → 改后。
+    expect(within(changes).getByText('Python')).toBeVisible()
+    expect(within(changes).getByText('权重')).toBeVisible()
+    expect(within(changes).getByText('0.60')).toBeVisible()
+    expect(within(changes).getByText('0.90')).toBeVisible()
+
+    expect(within(changes).getByText('岗位级别')).toBeVisible()
+    expect(within(changes).getByText('junior')).toBeVisible()
+    expect(within(changes).getByText('senior')).toBeVisible()
+  })
+
+  it('carries the change counts into the timeline so a long history stays scannable', async () => {
+    render(<JobVersionManagementPage jobId={job.job_id} onBack={vi.fn()} />)
+
+    await screen.findByRole('heading', { name: '版本管理' })
+    expect(screen.getAllByText('技能 +1 -1 ~1 · 字段 1 处').length).toBeGreaterThan(0)
+  })
+
+  it('says the diff is unreadable rather than claiming nothing changed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getExtractionRevision).mockResolvedValue({
+      ...olderRevision,
+      diff_from_previous: { version: 'extraction-diff/9.9', changes: [] },
+    })
+    render(<JobVersionManagementPage jobId={job.job_id} onBack={vi.fn()} />)
+
+    await screen.findByRole('heading', { name: '版本管理' })
+    await user.click(screen.getByRole('button', { name: /修订 2/ }))
+
+    expect(await screen.findByText(/不是当前界面认识的格式/)).toBeVisible()
+    expect(screen.queryByRole('region', { name: '相对上一版的变更' })).not.toBeInTheDocument()
+  })
+
+  it('explains that the first revision has nothing to compare against', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getExtractionRevision).mockResolvedValue({
+      ...olderRevision,
+      diff_from_previous: null,
+    })
+    render(<JobVersionManagementPage jobId={job.job_id} onBack={vi.fn()} />)
+
+    await screen.findByRole('heading', { name: '版本管理' })
+    await user.click(screen.getByRole('button', { name: /修订 2/ }))
+
+    expect(await screen.findByText('这是第一条修订，没有可比对的上一版。')).toBeVisible()
   })
 
   it('restores an older revision through the real optimistic-concurrency contract', async () => {

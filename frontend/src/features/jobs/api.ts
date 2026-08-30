@@ -444,13 +444,13 @@ export type JobUnarchiveResult = {
 }
 
 export type GetJobsOptions = {
-  page?: number
-  pageSize?: number
-  keyword?: string
-  field?: string
-  level?: JobLevel
-  status?: ReviewStatus
-  signal?: AbortSignal
+  page?: number | undefined
+  pageSize?: number | undefined
+  keyword?: string | undefined
+  field?: string | undefined
+  level?: JobLevel | undefined
+  status?: ReviewStatus | undefined
+  signal?: AbortSignal | undefined
 }
 
 export type CreateJobInput = {

@@ -20,13 +20,13 @@ export class AppErrorBoundary extends Component<
   AppErrorBoundaryProps,
   AppErrorBoundaryState
 > {
-  state: AppErrorBoundaryState = { error: null }
+  override state: AppErrorBoundaryState = { error: null }
 
   static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
     return { error }
   }
 
-  componentDidUpdate(previous: AppErrorBoundaryProps): void {
+  override componentDidUpdate(previous: AppErrorBoundaryProps): void {
     if (
       this.state.error !== null &&
       previous.resetKey !== this.props.resetKey
@@ -35,7 +35,7 @@ export class AppErrorBoundary extends Component<
     }
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     this.props.onError?.(error, info)
     // Kept as console output: there is no error-reporting endpoint yet, and
     // silently swallowing the stack would make these unreproducible.
@@ -50,7 +50,7 @@ export class AppErrorBoundary extends Component<
     window.location.reload()
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     const { error } = this.state
     if (!error) return this.props.children
 

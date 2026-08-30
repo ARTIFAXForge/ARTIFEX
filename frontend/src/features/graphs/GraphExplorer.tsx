@@ -52,11 +52,11 @@ import './GraphExplorer.css'
 const jobQueryDebounceMs = 300
 
 export type GraphExplorerProps = {
-  graphField?: string
-  graphJobId?: string
-  onOpenOverview?: () => void
-  onOpenField?: (field: string) => void
-  onOpenJob?: (jobId: string) => void
+  graphField?: string | undefined
+  graphJobId?: string | undefined
+  onOpenOverview?: (() => void) | undefined
+  onOpenField?: ((field: string) => void) | undefined
+  onOpenJob?: ((jobId: string) => void) | undefined
   onManualQuery: (kind: GraphExplorerQueryKind, identifier: string) => void
   /**
    * GraphWorkbench 的 TopBar 已经渲染了跨层级的完整面包屑（快照 › 领域 › 岗位 ›
@@ -66,7 +66,7 @@ export type GraphExplorerProps = {
    * 关掉的只是那条路径本身：领域下拉是这一层唯一的换领域入口，TopBar 没有对应
    * 控件，所以它留在原地，只是不再包在 <nav> 里。
    */
-  showBreadcrumb?: boolean
+  showBreadcrumb?: boolean | undefined
 }
 
 function currentRelativeHref(): string {

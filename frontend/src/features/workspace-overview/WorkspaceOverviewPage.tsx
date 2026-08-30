@@ -7,7 +7,6 @@ import {
 } from 'react'
 import {
   ArrowRight,
-  LockKeyhole,
   RefreshCw,
 } from 'lucide-react'
 import type { WorkspaceSection } from '../../components/navigation/navigationConfig'
@@ -527,47 +526,50 @@ export function WorkspaceOverviewPage({
         </section>
       </div>
 
+      {/*
+        这块曾经是「岗位动态监测」的空壳：三个写死「待配置」的 disabled 控件、
+        一张假图和三行「未接入」，一次请求都不发。它承诺的能力现在已经真实存在
+        ——`/app/insights/job-dynamics` 读 `/dashboard/dynamics`、`/dashboard/posting-trend`
+        与 `/dashboard/role-growth-by-source`，`/app/resources/data-sources` 管采集来源。
+        首页只保留指路，真实数据留在各自的页面上，避免落地页多打三个聚合请求。
+      */}
       <section className="workspace-overview__trend" aria-labelledby="workspace-overview-trend-title">
         <PanelHeader
           headingId="workspace-overview-trend-title"
-          title="岗位动态监测"
-          description="跨招聘网站采集近期岗位，观察需求变化"
-          action={<span className="workspace-overview__planned-badge">待接入</span>}
+          title="岗位动态"
+          description="按时间窗观察岗位到达量、标准岗位招聘份额与各来源的贡献"
+          action={(
+            <button
+              className="workspace-overview__text-action"
+              type="button"
+              onClick={() => onNavigate('job-dynamics')}
+            >
+              打开岗位动态
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          )}
         />
         <div className="workspace-overview__trend-layout">
-          <fieldset className="workspace-overview__trend-filters" disabled>
-            <label>
-              <span>招聘网站</span>
-              <select aria-label="招聘网站"><option>待配置</option></select>
-            </label>
-            <label>
-              <span>岗位关键词</span>
-              <input aria-label="岗位关键词" value="待配置" readOnly />
-            </label>
-            <label>
-              <span>采集周期</span>
-              <select aria-label="采集周期"><option>待配置</option></select>
-            </label>
-          </fieldset>
-          <div className="workspace-overview__trend-empty">
-            <span className="workspace-overview__trend-grid" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-            <strong>暂无动态采集数据</strong>
-            <p>配置数据源后在这里查看岗位变化。</p>
-          </div>
-          <div className="workspace-overview__trend-meta">
-            <dl>
-              <div><dt>接入网站</dt><dd>未接入</dd></div>
-              <div><dt>采集任务</dt><dd>未接入</dd></div>
-              <div><dt>最近更新</dt><dd>未接入</dd></div>
-            </dl>
-            <button type="button" disabled>
-              <LockKeyhole size={14} aria-hidden="true" />
-              配置数据源
+          <p className="workspace-overview__trend-lead">
+            全景页只做已发布岗位的静态聚合。需求随时间怎么变、哪些来源在贡献增量、
+            某一次发现运行拉到了什么，都在岗位动态页上按窗口和来源筛选查看。
+          </p>
+          <div className="workspace-overview__trend-actions">
+            <button
+              className="workspace-overview__text-action"
+              type="button"
+              onClick={() => onNavigate('data-sources')}
+            >
+              管理采集来源
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+            <button
+              className="workspace-overview__text-action"
+              type="button"
+              onClick={() => onNavigate('discovery-records')}
+            >
+              查看发现岗位记录
+              <ArrowRight size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
