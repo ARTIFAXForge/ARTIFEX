@@ -667,8 +667,7 @@ export function DashboardPanoramaPage({
             </span>
             <span>
               时间窗 {formatDayLabel(timeWindow.from)} –{' '}
-              {formatDayLabel(timeWindow.to)}（最近 {windowDays} 天）
-              ，仅作用于采集动态、岗位增长与清洗验证
+              {formatDayLabel(timeWindow.to)}（最近 {windowDays} 天），仅作用于采集动态、岗位增长与清洗验证
             </span>
             <span>
               分桶时区{' '}
@@ -680,8 +679,7 @@ export function DashboardPanoramaPage({
           <p className="insight-board__stamp insight-board__stamp--muted">
             <span>
               岗位总数、技能点、领域数、图谱与质量评分是<strong>当前快照</strong>
-              ，不受时间窗限制；领域 / 级别 / 技术栈筛选也只作用于其中一部分面板，
-              各面板标题下已分别标注自己的接口与口径。
+              ，不受时间窗限制；领域 / 级别 / 技术栈筛选也只作用于其中一部分面板，各面板标题下已分别标注自己的接口与口径。
             </span>
           </p>
         </div>
@@ -1327,9 +1325,7 @@ export function DashboardPanoramaPage({
         */}
         {hasJobDimensionFilter && (
           <PanelNotice lead="已按岗位维度筛选">
-            数据源健康、采集运行失败、导入待审核、候选岗位失败这四类不带岗位领域或级别，
-            服务端在有领域/级别筛选时会整类跳过，因此当前只统计抽取失败、质量评估与质量问题三类。
-            要看完整的七类，请清除领域与级别筛选。
+            数据源健康、采集运行失败、导入待审核、候选岗位失败这四类不带岗位领域或级别，服务端在有领域/级别筛选时会整类跳过，因此当前只统计抽取失败、质量评估与质量问题三类。要看完整的七类，请清除领域与级别筛选。
           </PanelNotice>
         )}
         {attention.data &&

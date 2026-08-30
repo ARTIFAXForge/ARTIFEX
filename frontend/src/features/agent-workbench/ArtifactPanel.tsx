@@ -1055,8 +1055,7 @@ export function ArtifactPanel({
                     {data === null ? (
                       <div className="aw-empty">
                         <span className="aw-empty__text">
-                          该岗位还没有能力演化分析结果。跑一次能力演化分析后，
-                          变更清单与逐项裁决会出现在这里。
+                          该岗位还没有能力演化分析结果。跑一次能力演化分析后，变更清单与逐项裁决会出现在这里。
                         </span>
                       </div>
                     ) : (

@@ -127,8 +127,7 @@ export function GraphFreshnessBadge({
       {data.latest_snapshot && (
         <p className="graph-freshness__snapshot">
           最近一份快照 <code>{data.latest_snapshot.snapshot_id}</code>
-          （{formatRelativeTime(data.latest_snapshot.created_at, now)}）
-          冻结的是那一刻的图，不会随本次同步变化。
+          （{formatRelativeTime(data.latest_snapshot.created_at, now)}）冻结的是那一刻的图，不会随本次同步变化。
         </p>
       )}
     </section>
@@ -187,8 +186,7 @@ function FreshnessFailureList({ failures }: FreshnessFailureListProps) {
           <div>
             <code>{failure.resource_id}</code>
             <small>
-              图上是第 {formatCount(failure.synced_revision_no)} 版，
-              事实源已到第 {formatCount(failure.desired_revision_no)} 版
+              图上是第 {formatCount(failure.synced_revision_no)} 版，事实源已到第 {formatCount(failure.desired_revision_no)} 版
               · 已重试 {formatCount(failure.retry_count)} 次
               {/* 下次重试在未来，相对时间会算成「刚刚」，只能给绝对时刻。 */}
               {failure.next_retry_at

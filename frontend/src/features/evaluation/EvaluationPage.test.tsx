@@ -97,15 +97,21 @@ describe('EvaluationPage', () => {
     })
   })
 
-  it('lists the registered datasets with their immutability evidence', async () => {
-    const user = userEvent.setup()
+  it('lines the datasets up as a table so样本数与版本可以对列比较', async () => {
     render(<EvaluationPage onOpenRun={vi.fn()} />)
 
-    await user.click(await screen.findByRole('button', { name: /人岗匹配验收集/ }))
+    const table = await screen.findByRole('table', { name: '评测集' })
+    const row = within(table).getByRole('row', { name: /人岗匹配验收集/ })
 
-    expect(screen.getByText('100 条样本 · 版本 2026.08.1')).toBeVisible()
-    // 数据集不可变，sha256 是「同一份语料」的唯一凭据，必须露出来。
-    expect(screen.getByText(/^a{16}…$/)).toBeVisible()
+    expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      '人岗匹配验收集',
+      '人岗匹配',
+      '100',
+      '2026.08.1',
+      'evidence-grounded/2.2.0',
+      // 数据集不可变，sha256 是「同一份语料」的唯一凭据，必须露出来。
+      'aaaaaaaaaaaa…',
+    ])
   })
 
   it('starts a run and hands the run id back to the route', async () => {
@@ -129,7 +135,7 @@ describe('EvaluationPage', () => {
   it('judges each metric against its own threshold and refuses to judge without one', async () => {
     render(<EvaluationPage runId="evalrun_1" onOpenRun={vi.fn()} />)
 
-    const table = await screen.findByRole('table')
+    const table = await screen.findByRole('table', { name: '评测指标' })
     const rows = within(table).getAllByRole('row')
     const cells = (label: string) => within(
       rows.find((row) => within(row).queryByText(label)) as HTMLElement,

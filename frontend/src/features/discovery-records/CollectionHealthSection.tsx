@@ -241,8 +241,7 @@ export function CollectionHealthSection({
                 </h3>
                 <p className="insight-board__source">
                   {formatInteger(dynamics.data.runs.total)} 次运行抓取{' '}
-                  {formatInteger(dynamics.data.runs.pages_fetched)} 个页面；
-                  条宽按「发现条目」统一取基数，右侧是相对上一级的转化率。
+                  {formatInteger(dynamics.data.runs.pages_fetched)} 个页面；条宽按「发现条目」统一取基数，右侧是相对上一级的转化率。
                 </p>
                 {dynamics.data.runs.items_discovered <= 0 ? (
                   <p className="insight-board__empty">

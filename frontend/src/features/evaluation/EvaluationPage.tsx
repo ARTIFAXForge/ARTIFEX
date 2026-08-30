@@ -166,9 +166,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
       />
 
       <p className="evaluation-page__lead">
-        在已注册的不可变数据集上运行确定性评测，读回指标、阈值判定与失败样例。
-        指标全部由后端按 <code>metric_policy_version</code> 计算，这一页只做展示，
-        不在前端推导任何准确率。
+        在已注册的不可变数据集上运行确定性评测，读回指标、阈值判定与失败样例。指标全部由后端按 <code>metric_policy_version</code> 计算，这一页只做展示，不在前端推导任何准确率。
       </p>
 
       {datasets.status === 'loading' && (
@@ -184,98 +182,105 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
         </ResourceFeedback>
       )}
 
-      {datasets.status === 'ready' && (
-        <div className="evaluation-workspace">
-          <section className="evaluation-datasets" aria-label="评测集">
-            <div className="evaluation-datasets__filter">
-              <label>
-                <span>评测类型</span>
-                <select
-                  value={datasetType}
-                  onChange={(event) => {
-                    setDatasetType(event.target.value as EvaluationType | '')
-                    setPage(1)
-                  }}
-                >
-                  <option value="">全部类型</option>
-                  {evaluationTypeChoices.map((type) => (
-                    <option key={type} value={type}>{evaluationTypeLabels[type]}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+      {datasets.status === 'ready' && items.length === 0 && (
+        <ResourceEmpty
+          title="没有已注册的评测集"
+          description="评测集由后端注册流程写入，内容不可变；这一页不提供创建入口。"
+        />
+      )}
 
-            {items.length === 0 ? (
-              <ResourceEmpty
-                title="没有已注册的评测集"
-                description="评测集由后端注册流程写入，内容不可变；这一页不提供创建入口。"
-                headingLevel={3}
-              />
-            ) : (
-              <>
-                <ol>
-                  {items.map((dataset) => (
-                    <li
-                      key={dataset.dataset_id}
-                      className={dataset.dataset_id === selected?.dataset_id ? 'is-selected' : undefined}
-                    >
-                      <button type="button" onClick={() => setSelected(dataset)}>
-                        <span className="evaluation-datasets__title">
-                          <strong>{dataset.dataset_name}</strong>
-                          <em>{evaluationTypeLabels[dataset.evaluation_type]}</em>
-                        </span>
-                        <span className="evaluation-datasets__meta">
-                          {dataset.sample_count} 条样本 · 版本 {dataset.dataset_version}
-                          {dataset.status === 'archived' && ' · 已归档'}
-                        </span>
+      {datasets.status === 'ready' && items.length > 0 && (
+        <>
+          <div className="evaluation-filter">
+            <label>
+              <span>评测类型</span>
+              <select
+                value={datasetType}
+                onChange={(event) => {
+                  setDatasetType(event.target.value as EvaluationType | '')
+                  setPage(1)
+                }}
+              >
+                <option value="">全部类型</option>
+                {evaluationTypeChoices.map((type) => (
+                  <option key={type} value={type}>{evaluationTypeLabels[type]}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="rw-picker">
+            <table aria-label="评测集">
+              <thead>
+                <tr>
+                  <th scope="col"><span>评测集</span></th>
+                  <th scope="col"><span>类型</span></th>
+                  <th scope="col" className="is-numeric"><span>样本数</span></th>
+                  <th scope="col"><span>数据集版本</span></th>
+                  <th scope="col"><span>默认模型版本</span></th>
+                  <th scope="col"><span>内容摘要</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((dataset) => (
+                  <tr
+                    key={dataset.dataset_id}
+                    {...(dataset.dataset_id === selected?.dataset_id
+                      ? ({ 'aria-current': 'true' } as const)
+                      : {})}
+                  >
+                    <td>
+                      <button
+                        type="button"
+                        className="rw-picker__name"
+                        onClick={() => setSelected(dataset)}
+                      >
+                        {dataset.dataset_name}
                       </button>
-                    </li>
-                  ))}
-                </ol>
-                <ResourcePagination
-                  page={datasets.data?.page ?? 1}
-                  total={datasets.data?.total ?? 0}
-                  hasNext={datasets.data?.has_next ?? false}
-                  onPrevious={() => setPage((value) => Math.max(1, value - 1))}
-                  onNext={() => setPage((value) => value + 1)}
-                  label="评测集分页"
-                />
-              </>
-            )}
-          </section>
+                    </td>
+                    <td>
+                      <span className="rw-picker__pill">
+                        {evaluationTypeLabels[dataset.evaluation_type]}
+                      </span>
+                    </td>
+                    <td className="is-numeric">{dataset.sample_count}</td>
+                    <td className="is-muted">{dataset.dataset_version}</td>
+                    <td className="is-muted">{dataset.prediction_model_version}</td>
+                    {/* 数据集不可变，sha256 是「同一份语料」的唯一凭据，必须能核对。 */}
+                    <td className="is-muted"><code>{dataset.content_sha256.slice(0, 12)}…</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-          <section className="evaluation-detail" aria-live="polite">
+          <ResourcePagination
+            page={datasets.data?.page ?? 1}
+            total={datasets.data?.total ?? 0}
+            hasNext={datasets.data?.has_next ?? false}
+            onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+            onNext={() => setPage((value) => value + 1)}
+            label="评测集分页"
+          />
+
+          <div aria-live="polite">
             {selected === null && runId === undefined && (
-              <ResourceEmpty
-                title="选择一个评测集"
-                description="从左侧选择数据集后可以发起评测，或直接打开一次已有评测的结果链接。"
-                headingLevel={3}
-              />
+              <p className="evaluation-page__hint">
+                从上表选择一个评测集即可发起评测，或直接打开一次已有评测的结果链接。
+              </p>
             )}
 
             {selected !== null && (
-              <article className="evaluation-dataset-card">
-                <header>
+              <section className="rw-detail evaluation-launch" aria-label="发起评测">
+                <header className="rw-detail__head">
                   <div>
-                    <span className="evaluation-dataset-card__kicker">评测集</span>
+                    <span className="rw-detail__kicker">发起评测</span>
                     <h2>{selected.dataset_name}</h2>
                   </div>
-                  <span className="evaluation-dataset-card__type">
-                    {evaluationTypeLabels[selected.evaluation_type]}
-                  </span>
                 </header>
-                {selected.description && <p>{selected.description}</p>}
-                <dl className="evaluation-dataset-card__facts">
-                  <div><dt>样本数</dt><dd>{selected.sample_count}</dd></div>
-                  <div><dt>数据集版本</dt><dd>{selected.dataset_version}</dd></div>
-                  <div><dt>默认模型版本</dt><dd>{selected.prediction_model_version}</dd></div>
-                  <div>
-                    <dt>内容摘要</dt>
-                    {/* 数据集不可变，sha256 是「同一份语料」的唯一凭据，必须能核对。 */}
-                    <dd><code>{selected.content_sha256.slice(0, 16)}…</code></dd>
-                  </div>
-                </dl>
-
+                {selected.description && (
+                  <p className="evaluation-launch__summary">{selected.description}</p>
+                )}
                 {canRun ? (
                   <form
                     className="evaluation-run-form"
@@ -295,7 +300,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                     <button className="rw-button rw-button--primary" type="submit" disabled={isStarting}>
                       {isStarting ? '正在发起…' : '运行评测'}
                     </button>
-                    <small>留空则沿用数据集登记的默认模型版本。</small>
+                    <small>留空则沿用数据集登记的默认模型版本 {selected.prediction_model_version}。</small>
                   </form>
                 ) : (
                   <p className="evaluation-run-form__denied">
@@ -305,7 +310,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                 {startError && (
                   <ResourceFeedback tone="error" title="发起失败">{startError}</ResourceFeedback>
                 )}
-              </article>
+              </section>
             )}
 
             {runId !== undefined && (
@@ -321,8 +326,8 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                 onClose={() => onOpenRun(null)}
               />
             )}
-          </section>
-        </div>
+          </div>
+        </>
       )}
     </section>
   )
@@ -391,7 +396,7 @@ function RunResult({
         <ResourceFeedback tone="error" title="评测执行失败">{run.error_message}</ResourceFeedback>
       )}
 
-      <dl className="evaluation-run__facts">
+      <dl className="rw-detail__facts">
         <div><dt>样本数</dt><dd>{run.sample_count}</dd></div>
         <div><dt>模型版本</dt><dd>{run.model_version}</dd></div>
         <div><dt>指标口径</dt><dd>{run.metric_policy_version}</dd></div>
@@ -404,7 +409,7 @@ function RunResult({
           <p>这次运行没有返回任何指标。</p>
         ) : (
           <div className="evaluation-run__table-wrap">
-            <table>
+            <table aria-label="评测指标">
               <thead>
                 <tr><th>指标</th><th>实测</th><th>阈值</th><th>判定</th></tr>
               </thead>

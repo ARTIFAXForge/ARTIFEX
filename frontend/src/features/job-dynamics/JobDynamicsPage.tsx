@@ -207,16 +207,12 @@ function SourceComparison({
             这里按 (来源, 帖) 计数——数字不能相加，也不能互相校验。
           */}
           <PanelNotice lead="口径与上表不同">
-            每个来源的份额分母是<strong>该来源自己</strong>在同窗口内的帖数，
-            不是全体来源的合计——各站抓取覆盖差得很远，用同一个分母读出来的只是
-            「谁被我们抓得多」。去重口径为 <code>{data.dedupe_basis}</code>，
-            与上面「岗位增长排行」的跨来源去重不是一回事，两张表的数字不能相加。
+            每个来源的份额分母是<strong>该来源自己</strong>在同窗口内的帖数，不是全体来源的合计——各站抓取覆盖差得很远，用同一个分母读出来的只是「谁被我们抓得多」。去重口径为 <code>{data.dedupe_basis}</code>，与上面「岗位增长排行」的跨来源去重不是一回事，两张表的数字不能相加。
           </PanelNotice>
 
           {data.truncated && (
             <p className="insight-board__source">
-              共 {formatInteger(data.total_jobs)} 个岗位，
-              这里按跨来源合计的份额变化取前 {data.job_limit} 个。
+              共 {formatInteger(data.total_jobs)} 个岗位，这里按跨来源合计的份额变化取前 {data.job_limit} 个。
             </p>
           )}
 
@@ -696,14 +692,10 @@ export function JobDynamicsPage({
           循环取数——那样每个来源的分母都不一样，拼出来的表看着像对比，实际不可比。
         */}
         <PanelNotice lead="本页有三条时间轴">
-          <strong>岗位到达量</strong>按 <code>first_discovered_at</code> 分桶，
-          是<strong>采集时间</strong>——我们何时抓到，不是站点何时发布。
-          <strong>招聘帖到达量</strong>可以在「按发布时间」和「按采集时间」之间切换，
-          前者只统计站点真的给了发布时间的帖子，覆盖率就写在那一节里。
+          <strong>岗位到达量</strong>按 <code>first_discovered_at</code> 分桶，是<strong>采集时间</strong>——我们何时抓到，不是站点何时发布。
+          <strong>招聘帖到达量</strong>可以在「按发布时间」和「按采集时间」之间切换，前者只统计站点真的给了发布时间的帖子，覆盖率就写在那一节里。
           <strong>岗位增长</strong>按 <code>coalesce(published_at, collected_at)</code>
-          取事件时间，站点不给发布时间时退化成我们的调度节奏。
-          顶部的「来源」筛选是<strong>单选</strong>，只作用于到达量与明细流；
-          跨来源比较请看下面的「按来源对比」，它由服务端按来源分组，各来源用自己的分母。
+          取事件时间，站点不给发布时间时退化成我们的调度节奏。顶部的「来源」筛选是<strong>单选</strong>，只作用于到达量与明细流；跨来源比较请看下面的「按来源对比」，它由服务端按来源分组，各来源用自己的分母。
         </PanelNotice>
       </section>
 
@@ -758,9 +750,7 @@ export function JobDynamicsPage({
               本期 {formatDayLabel(growth.data.current_window.from)} –{' '}
               {formatDayLabel(growth.data.current_window.to)}；基期{' '}
               {formatDayLabel(growth.data.baseline_window.from)} –{' '}
-              {formatDayLabel(growth.data.baseline_window.to)}。
-              服务端按<strong>份额变化降序</strong>排列，所以涨得最多的在第一页、
-              退潮最明显的在最后一页。
+              {formatDayLabel(growth.data.baseline_window.to)}。服务端按<strong>份额变化降序</strong>排列，所以涨得最多的在第一页、退潮最明显的在最后一页。
             </p>
             {/*
               红线：page_size 放开的同时必须把显著性口径摆出来。服务端做的是标准
@@ -768,10 +758,7 @@ export function JobDynamicsPage({
               运气越过 0.05 的行数会明显多于看 6 行时。
             */}
             <PanelNotice lead="读之前">
-              统计的是<strong>招聘份额</strong>而不是绝对招聘量：分母是同筛选条件下的
-              全体去重帖数，采集覆盖翻倍时份额不变。显著性未做多重比较校正，
-              每行都独立跑一次 p&lt;0.05，一次列出的行数越多、假阳性越多，
-              所以每行都带上了自己的 p 值。
+              统计的是<strong>招聘份额</strong>而不是绝对招聘量：分母是同筛选条件下的全体去重帖数，采集覆盖翻倍时份额不变。显著性未做多重比较校正，每行都独立跑一次 p&lt;0.05，一次列出的行数越多、假阳性越多，所以每行都带上了自己的 p 值。
             </PanelNotice>
 
             <div className="job-dynamics__toolbar">
@@ -834,8 +821,7 @@ export function JobDynamicsPage({
 
             {trendView !== 'all' && (
               <p className="insight-board__source">
-                切面只筛<strong>当前这一页已加载的 {growthItems.length} 行</strong>，
-                不是全量统计——服务端没有按趋势筛选的参数，用分页结果反推全量会得出错误的总数。
+                切面只筛<strong>当前这一页已加载的 {growthItems.length} 行</strong>，不是全量统计——服务端没有按趋势筛选的参数，用分页结果反推全量会得出错误的总数。
               </p>
             )}
 
@@ -998,8 +984,7 @@ export function JobDynamicsPage({
             {/* 红线：分页结果不得反推全量统计。 */}
             <p className="insight-board__source">
               这是逐条明细，不是统计口径：下面看到的是当前页的 {records.data.items.length}{' '}
-              条记录，不要用它们去算「哪个站点占比最高」。关键词只筛历史发现结果，
-              不是采集配置。
+              条记录，不要用它们去算「哪个站点占比最高」。关键词只筛历史发现结果，不是采集配置。
             </p>
 
             {records.data.items.length === 0 ? (
@@ -1139,8 +1124,7 @@ export function JobDynamicsPage({
                 </>
               ) : (
                 <>
-                  按 <code>collected_at</code> 分桶，衡量的是我们何时抓到，不是站点何时发布。
-                  同一批岗位在两条轴上的形状可以完全不同。
+                  按 <code>collected_at</code> 分桶，衡量的是我们何时抓到，不是站点何时发布。同一批岗位在两条轴上的形状可以完全不同。
                 </>
               )}
             </PanelNotice>
@@ -1157,8 +1141,7 @@ export function JobDynamicsPage({
             )}
             {postings.data.sources.length > 4 && (
               <p className="insight-board__source">
-                共 {formatInteger(postings.data.sources.length)} 个来源，
-                这里只画帖数最多的 4 个；其余来源的数字在下面的按来源对比表里。
+                共 {formatInteger(postings.data.sources.length)} 个来源，这里只画帖数最多的 4 个；其余来源的数字在下面的按来源对比表里。
               </p>
             )}
           </>
@@ -1203,8 +1186,7 @@ export function JobDynamicsPage({
       )}
       {dynamics.data && dynamics.data.buckets.length > 0 && (
         <p className="insight-board__source">
-          窗口内共 {formatInteger(dynamics.data.buckets.length)} 个时间桶，
-          采集运行成功率{' '}
+          窗口内共 {formatInteger(dynamics.data.buckets.length)} 个时间桶，采集运行成功率{' '}
           {dynamics.data.runs.success_rate.denominator > 0
             ? formatPercent(dynamics.data.runs.success_rate.value)
             : '不可用（窗口内没有采集运行）'}

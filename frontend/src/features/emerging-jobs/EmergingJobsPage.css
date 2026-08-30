@@ -1,21 +1,31 @@
 /*
- * 新岗位发现：左侧候选池 + 右侧详情，与版本管理页同一套「时间线 / 详情」骨架，
- * 令牌沿用 resource-workspace 的 --rw-*，不引入本页专属配色。
+ * 新岗位发现：选择表（rw-picker，共享）在上，详情（rw-detail，共享）在下，都占满整宽。
+ * 这里只留这一页特有的东西——运行摘要、说明文案和详情里的两份列表。
  */
 .emerging-jobs-page__lead {
   max-width: 62ch;
-  margin: 14px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--rw-ink-soft);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.7;
+}
+
+.emerging-jobs-page__hint {
+  margin: var(--space-6) 0 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  color: var(--rw-ink-faint);
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
 .emerging-jobs-run {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 14px;
-  margin: 18px 0 0;
-  padding: 14px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-5) 0 0;
+  padding: var(--space-4) var(--space-5);
   border: 1px solid var(--rw-line);
   border-radius: var(--rw-radius-md);
   background: var(--rw-surface-muted);
@@ -27,190 +37,39 @@
 
 .emerging-jobs-run dt {
   color: var(--rw-ink-faint);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .emerging-jobs-run dd {
   margin: 4px 0 0;
   color: var(--rw-ink);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
-.emerging-jobs-workspace {
-  display: grid;
-  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.6fr);
-  gap: 0;
-  margin-top: 18px;
-  border: 1px solid var(--rw-line);
-  border-radius: var(--rw-radius-md);
-  overflow: hidden;
-}
-
-.emerging-jobs-list {
-  min-width: 0;
-  padding: 12px;
-  border-right: 1px solid var(--rw-line);
-  background: var(--rw-surface-muted);
-}
-
-.emerging-jobs-list ol {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
-}
-
-.emerging-jobs-list li > button {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--rw-radius-sm);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.emerging-jobs-list li > button:hover {
-  background: var(--rw-surface);
-}
-
-.emerging-jobs-list li.is-selected > button {
-  border-color: var(--rw-accent);
-  background: var(--rw-surface);
-}
-
-.emerging-jobs-list li > button:focus-visible {
-  outline: 2px solid var(--rw-accent);
-  outline-offset: 1px;
-}
-
-.emerging-jobs-list__title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.emerging-jobs-list__title strong {
-  overflow-wrap: anywhere;
-  color: var(--rw-ink);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.emerging-jobs-list__title em,
-.emerging-jobs-candidate__status {
-  flex: 0 0 auto;
-  padding: 1px 8px;
-  border: 1px solid var(--rw-line);
-  border-radius: var(--rw-radius-sm);
-  color: var(--rw-ink-soft);
-  background: var(--rw-surface);
-  font-size: 11px;
-  font-style: normal;
-}
-
-.emerging-jobs-list__title em[data-status='approved'],
-.emerging-jobs-candidate__status[data-status='approved'],
-.emerging-jobs-list__title em[data-status='published'],
-.emerging-jobs-candidate__status[data-status='published'] {
-  border-color: var(--rw-success);
-  background: var(--rw-success-soft);
-}
-
-.emerging-jobs-list__title em[data-status='rejected'],
-.emerging-jobs-candidate__status[data-status='rejected'] {
-  border-color: var(--rw-danger);
-  background: var(--rw-danger-soft);
-}
-
-.emerging-jobs-list__meta,
-.emerging-jobs-list__scores {
-  color: var(--rw-ink-faint);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.emerging-jobs-detail {
-  min-width: 0;
-  padding: 18px 20px;
-}
-
-.emerging-jobs-candidate > header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.emerging-jobs-candidate__kicker {
-  color: var(--rw-ink-faint);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.emerging-jobs-candidate h2 {
-  margin: 4px 0 0;
-  color: var(--rw-ink);
-  font-size: 20px;
-}
-
 .emerging-jobs-candidate__summary {
-  margin: 12px 0 0;
+  max-width: 72ch;
+  margin: var(--space-3) 0 0;
   color: var(--rw-ink-soft);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.75;
 }
 
-.emerging-jobs-candidate__facts {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
-  margin: 20px 0 0;
-}
-
-.emerging-jobs-candidate__facts div {
-  min-width: 0;
-}
-
-.emerging-jobs-candidate__facts dt {
-  color: var(--rw-ink-faint);
-  font-size: 11px;
-}
-
-.emerging-jobs-candidate__facts dd {
-  overflow-wrap: anywhere;
-  margin: 4px 0 0;
-  color: var(--rw-ink);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.emerging-jobs-candidate section {
-  margin-top: 24px;
-}
-
 .emerging-jobs-candidate h3 {
-  margin: 0 0 9px;
+  margin: 0 0 var(--space-2);
   color: var(--rw-ink);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .emerging-jobs-candidate p {
   margin: 0;
   color: var(--rw-ink-soft);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.75;
 }
 
-.emerging-jobs-candidate__skills,
-.emerging-jobs-candidate__members {
+.emerging-jobs-candidate__list {
   display: grid;
   gap: 6px;
   margin: 0;
@@ -218,8 +77,7 @@
   list-style: none;
 }
 
-.emerging-jobs-candidate__skills li,
-.emerging-jobs-candidate__members li {
+.emerging-jobs-candidate__list li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -230,62 +88,36 @@
   background: var(--rw-surface-muted);
 }
 
-.emerging-jobs-candidate__skills strong,
-.emerging-jobs-candidate__members strong {
+.emerging-jobs-candidate__list strong {
   color: var(--rw-ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 650;
 }
 
-.emerging-jobs-candidate__skills small,
-.emerging-jobs-candidate__members small {
+.emerging-jobs-candidate__list small {
   color: var(--rw-ink-faint);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .emerging-jobs-candidate__review {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-top: 24px;
-  padding-top: 16px;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--rw-line);
 }
 
 .emerging-jobs-candidate__review small {
   flex: 1 1 240px;
   color: var(--rw-ink-faint);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.6;
 }
 
-@media (max-width: 1080px) {
-  .emerging-jobs-run {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .emerging-jobs-workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .emerging-jobs-list {
-    border-right: 0;
-    border-bottom: 1px solid var(--rw-line);
-  }
-
-  .emerging-jobs-candidate__facts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 620px) {
-  .emerging-jobs-run,
-  .emerging-jobs-candidate__facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .emerging-jobs-candidate > header {
+  .rw-detail__head {
     display: grid;
   }
 }
