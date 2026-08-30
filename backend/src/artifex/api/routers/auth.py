@@ -38,6 +38,7 @@ from artifex.identity.auth import (
     LoginRateLimiter,
     public_user_email,
 )
+from artifex.identity.security import InvalidEmailError
 from artifex.identity.types import Principal
 from artifex.identity.workspaces import WorkspaceService
 from artifex.storage.postgres.identity import IdentityRepository
@@ -361,6 +362,10 @@ async def preview_workspace_invite_link(
     operation_id="joinWorkspaceViaInviteLink",
     response_model=SessionResponse,
     responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "邮箱格式不合法",
+            "model": ErrorResponse,
+        },
         status.HTTP_401_UNAUTHORIZED: {"description": "已有账号密码错误"},
         status.HTTP_403_FORBIDDEN: {
             "description": "密码登录方式未启用",
@@ -382,6 +387,11 @@ async def join_workspace_via_invite_link(
             password=payload.password,
             display_name=payload.display_name,
         )
+    except InvalidEmailError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
     except InvalidCredentialsError as error:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
