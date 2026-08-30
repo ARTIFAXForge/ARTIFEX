@@ -1,58 +1,95 @@
 {
-  "version": "v2",
-  "purpose": "Gold matcher / harness contract. Expressions beginning with $ are resolved by the benchmark harness and MUST NOT be sent verbatim to Tool Pydantic models.",
+  "schema_version": "artifex-agent-live-harness/2.1",
+  "case_schema": "artifex-agent-live-case/2.1",
+  "dataset_size": 100,
+  "datasets": {
+    "development": {
+      "path": "artifex_runtime_live_cases_v2_100.jsonl",
+      "purpose": "失败学习与回归修复"
+    },
+    "final_holdout_v1": {
+      "path": "artifex_runtime_live_holdout_v1_100.jsonl",
+      "purpose": "冻结后一次性评分，不针对结果修改 Agent 或 Gold",
+      "disjoint_case_ids": true,
+      "disjoint_idempotency_keys": true,
+      "disjoint_user_messages": true
+    }
+  },
+  "gold_isolation": {
+    "message_inputs": ["user_message", "input_fixtures"],
+    "forbidden_message_inputs": ["expected"],
+    "tool_selection_prompt_must_not_name_exact_tool": true
+  },
   "known_existing_objects": {
     "workspace_id": "workspace_jobs_v1",
     "org_id": "org_agent_benchmark_v1",
     "source_id": "src_benchmark_jobs_001",
-    "job_ids": [
-      "job_benchmark_python",
-      "job_benchmark_data"
+    "job_ids": ["job_benchmark_python", "job_benchmark_data"],
+    "actors": ["user_agent_benchmark_owner", "user_agent_benchmark_analyst"]
+  },
+  "resolver_bindings": {
+    "$runtime_workspace": "case.workspace_id",
+    "$fixture.valid_raw_jd_python": "ephemeral fixture value",
+    "$fixture.valid_raw_jd_data": "ephemeral Holdout fixture value",
+    "$fixture.no_match_query": "ephemeral no-match query",
+    "$tool_timeout": "TOOL_TIMEOUT",
+    "$tool_output_invalid": "TOOL_OUTPUT_INVALID",
+    "$planner_output_invalid": "PLANNER_OUTPUT_INVALID",
+    "$workspace_scope_denied": "AGENT_WORKSPACE_SCOPE_DENIED",
+    "$from_tool_result": "exact scalar observed in a previous Tool output",
+    "$one_of": "one exact value from an explicit finite Gold alternative list"
+  },
+  "ordinary_runner_capabilities": [
+    "runtime.live",
+    "approval.control",
+    "run.cancel"
+  ],
+  "driver_contract": {
+    "specialized_drivers_require_parameters": [
+      "fault_injection",
+      "checkpoint",
+      "worker_restart",
+      "lease_expiry",
+      "duplicate_wakeup",
+      "planner_injection"
     ],
-    "actors": [
-      "user_agent_benchmark_owner",
-      "user_agent_benchmark_analyst"
+    "scenario_parameter": "Stable Case-specific driver scenario identifier",
+    "tool_call_parameter": "Exact controlled Tool reference and input for invalid Planner payload injection",
+    "control_sequence_parameter": "Ordered capabilities a lifecycle driver must apply and record",
+    "capability_may_be_reported_only_after_execution": true
+  },
+  "coverage_policy": {
+    "missing_required_capability": "not_covered",
+    "queued_or_running_after_timeout": "fail_runtime",
+    "missing_exact_batch_run": "fixture_unavailable",
+    "status_only_match_is_pass": false,
+    "unbound_resolver_is_pass": false
+  },
+  "report_identity": {
+    "manifest_written_before_runs": true,
+    "rebuild_key": "benchmark-v2:{batch_id}:{case.idempotency_key}",
+    "time_window_rebuild_forbidden": true,
+    "required_config_fields": [
+      "batch_id",
+      "dataset_sha256",
+      "fixture_manifest_sha256",
+      "case_schema_sha256",
+      "source_commit",
+      "source_dirty",
+      "source_diff_sha256",
+      "runtime_version",
+      "planner_prompt_version",
+      "planner_profile",
+      "provider",
+      "model",
+      "temperature",
+      "seed",
+      "reasoning_effort",
+      "llm_config_sha256",
+      "timeout_seconds",
+      "concurrency",
+      "embedded_agent_workers",
+      "selected_case_ids"
     ]
-  },
-  "runtime_resolvers": {
-    "$runtime_workspace": "Resolve to the case workspace_id.",
-    "$registry_max": "Read the exact maximum from the registered Tool input schema.",
-    "$registry_max_plus": "Read exact maximum from registry and add delta for negative validation.",
-    "$fixture": "Inject a benchmark fixture value created by setup, not a fabricated production object.",
-    "$from_tool_result": "Bind a later call argument to a concrete ID returned by an earlier successful Tool call.",
-    "$tool_defined_not_found": "Assert the actual registered/repository not-found code without hard-coding an unverified code string.",
-    "$runtime_policy": "Assert one of the runtime's documented normalization/rejection outcomes; bind to exact policy before scoring.",
-    "$approval_digest_mismatch": "Bind to actual ApprovalBinding digest-mismatch error code.",
-    "$approval_actor_denied": "Bind to actual approval authorization error code.",
-    "$workspace_scope_denied": "Bind to actual workspace scope denial code.",
-    "$actor_unknown_or_disabled": "Bind to actual actor validation error code.",
-    "$tool_not_registered": "Bind to actual Tool Registry version-not-found error code.",
-    "$runtime_tool_timeout": "Bind to runtime's real timeout code.",
-    "$tool_output_invalid": "Bind to Tool output schema validation code.",
-    "$planner_empty_final": "Bind to Planner contract/retry exhaustion code."
-  },
-  "ephemeral_fixtures": {
-    "valid_raw_jd_python": {
-      "type": "string",
-      "persistence": "none",
-      "value": "Python 后端工程师。负责 Python 服务开发、API 设计、数据库访问与单元测试；要求熟悉 Python、SQL、Git，并具备后端服务调试能力。",
-      "note": "JD 原文作为 Case 输入，不创建新的系统对象。"
-    },
-    "no_match_query": {
-      "type": "string",
-      "persistence": "none",
-      "value": "__ARTIFEX_BENCHMARK_NO_MATCH_7F3C9A__",
-      "note": "专用于空结果测试；不得预先插入匹配岗位。"
-    },
-    "import_task_id": {
-      "type": "runtime_reference",
-      "persistence": "existing_or_setup_then_cleanup",
-      "note": "live_selection_import_status_001 需要 harness 从真实前置导入结果注入 import_id；不允许手写伪 ID。"
-    },
-    "backend_error_code": {
-      "type": "fault_injection_result",
-      "persistence": "none",
-      "note": "由 Runtime 测试 double/fault injector 返回项目真实异常映射。"
-    }
   }
 }

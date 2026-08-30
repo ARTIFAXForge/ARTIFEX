@@ -1,123 +1,370 @@
-"""Run V2 Live Cases concurrently while reusing the V2 harness primitives."""
+"""Run the strict Agent Runtime live benchmark with bounded concurrency."""
+
 from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import UTC, datetime
-import json
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-import time
+import re
+from typing import AsyncIterator
 
-from artifex.agent.contracts import DecisionOutcome
+from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
+from artifex.agent.planner import StructuredAgentTurnPlanner
+from artifex.agent.runtime import DurableAgentGraphRunner, F1B_TOOL_REGISTRY
+from artifex.agent.worker import AgentWorker
+from artifex.agent_benchmark.live import AgentLiveBenchmarkCase
+from artifex.agent_benchmark.drivers import (
+    DriverOptions,
+    is_dedicated_driver_case,
+)
 from artifex.core.settings import Settings
-from artifex.storage.postgres import create_postgres_engine
-from run_agent_benchmark_v2 import (
-    OWNER,
-    NON_LIVE_FAULT_CASES,
+from artifex.llm import (
+    LLMCapacityLimiter,
+    build_llm_model_settings,
+    create_llm_runtime,
+)
+from artifex.storage.postgres import (
+    create_postgres_conninfo,
+    create_postgres_engine,
+    create_postgres_session_factory,
+)
+from artifex.websearch import build_web_search_service
+from tools.run_agent_benchmark_v2 import (
     DEFAULT_CASES,
-    cancel,
-    create,
-    decide,
+    REPOSITORY_ROOT,
+    _validate_isolated_database,
+    assert_batch_unused,
+    build_report,
+    default_match_context,
+    execute_case,
     load_cases,
-    status,
-    classify_benchmark_result,
+    report_config,
+    validate_base_fixtures,
+    write_manifest,
+    write_report,
 )
 
 
-async def one(settings: Settings, case: dict, timeout: float, gate: asyncio.Semaphore, engine) -> dict:
-    async with gate:
-        case_id = str(case["case_id"])
-        started = time.monotonic()
-        if case_id in NON_LIVE_FAULT_CASES:
-            return {"case_id": case_id, "status": "not_executed", "passed": False, "result_category": "not_covered", "classification": "requires_fault_injector", "reason": "需要受控 Fault Injector 才能稳定触发。"}
-        actor = str(case["actor_id"])
-        try:
-            # The service helpers are synchronous at the DB boundary.  Bound
-            # both creation and polling so one broken connection cannot hold
-            # the whole parallel batch open indefinitely.
-            run_id = await asyncio.wait_for(create(settings, case, engine), timeout=30)
-            approvals = 0
-            cancelled = False
-            while time.monotonic() - started < timeout:
-                remaining = max(1.0, timeout - (time.monotonic() - started))
-                try:
-                    observed = await asyncio.wait_for(
-                        asyncio.to_thread(status, settings, run_id),
-                        timeout=min(15.0, remaining),
-                    )
-                except asyncio.TimeoutError:
-                    return {
-                        "case_id": case_id,
-                        "run_id": run_id,
-                        "status": "harness_timeout",
-                        "actual_status": "unknown",
-                        "expected_status": str(case.get("expected_status")),
-                        "passed": False,
-                        "classification": "harness_timeout",
-                        "result_category": "fail_runtime",
-                        "reason": "数据库状态查询超过 15 秒，已保护并发批次继续执行。",
-                        "elapsed_seconds": round(time.monotonic() - started, 2),
-                    }
-                current = observed.get("status")
-                if current == "waiting_decision":
-                    pending = next((item for item in observed["actions"] if item["status"] == "waiting_decision"), None)
-                    if pending is not None and case.get("expected_status") == "completed" and case.get("approval_required"):
-                        await decide(settings, pending, OWNER, DecisionOutcome.APPROVE, engine); approvals += 1
-                    elif pending is not None and case.get("expected_status") == "cancelled" and not cancelled:
-                        await cancel(settings, run_id, actor, engine); cancelled = True
-                    elif pending is not None and case.get("expected_status") == "waiting_decision":
-                        break
-                if current in {"completed", "failed", "cancelled", "waiting_input"} and current == case.get("expected_status"):
-                    break
-                # Poll quickly while the worker is expected to acknowledge a
-                # fresh run, then back off to reduce database pressure during
-                # slow provider turns.  This improves latency without making
-                # the harness itself the bottleneck at higher concurrency.
-                elapsed = time.monotonic() - started
-                await asyncio.sleep(0.25 if elapsed < 5 else 1.0)
-            try:
-                observed = await asyncio.wait_for(
-                    asyncio.to_thread(status, settings, run_id), timeout=15
+DEFAULT_OUTPUT = REPOSITORY_ROOT / "outputs/agent-runtime-v2-100-parallel"
+
+
+async def preflight_benchmark_runtime(
+    settings: Settings,
+    cases: list[AgentLiveBenchmarkCase],
+    *,
+    driver_options: DriverOptions,
+    embedded_agent_workers: int,
+) -> None:
+    """Validate destructive-lane identity and checkpoint readiness before manifest."""
+
+    requires_isolated_database = any(
+        "database.isolated" in case.driver.required_capabilities for case in cases
+    )
+    if driver_options.isolated_database and requires_isolated_database:
+        await asyncio.to_thread(_validate_isolated_database, settings)
+
+    requires_checkpoint_runtime = embedded_agent_workers > 0 or (
+        driver_options.enable_specialized_drivers
+        and driver_options.exclusive_agent_worker
+        and any(is_dedicated_driver_case(case) for case in cases)
+    )
+    if not requires_checkpoint_runtime:
+        return
+
+    checkpoint_resource = AgentCheckpointSaverResource(
+        create_postgres_conninfo(settings),
+        min_size=1,
+        max_size=2,
+        connect_timeout=settings.agent_checkpoint_connect_timeout_seconds,
+        probe_timeout=settings.agent_checkpoint_probe_timeout_seconds,
+        close_timeout=settings.agent_checkpoint_close_timeout_seconds,
+    )
+    await checkpoint_resource.start()
+    await checkpoint_resource.close()
+
+
+@asynccontextmanager
+async def embedded_agent_worker_pool(
+    settings: Settings,
+    *,
+    engine,
+    worker_count: int,
+) -> AsyncIterator[None]:
+    """Run a bounded production Worker/Runtime pool for ordinary live Cases."""
+
+    if worker_count == 0:
+        yield
+        return
+    profile = settings.llm_profile("agent_planner")
+    runtime = create_llm_runtime(profile)
+    limiter = LLMCapacityLimiter(min(worker_count, settings.llm_concurrency))
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        limiter,
+        timeout_seconds=profile.timeout_seconds,
+        retries=profile.max_retries,
+        model_settings=build_llm_model_settings(profile),
+        reasoning_settings_factory=lambda effort: build_llm_model_settings(
+            profile,
+            reasoning_effort=effort,
+        ),
+        tool_registry=F1B_TOOL_REGISTRY,
+    )
+    checkpoint_resource = AgentCheckpointSaverResource(
+        create_postgres_conninfo(settings),
+        min_size=1,
+        max_size=max(2, min(settings.agent_checkpoint_pool_max_size, worker_count + 1)),
+        connect_timeout=settings.agent_checkpoint_connect_timeout_seconds,
+        probe_timeout=settings.agent_checkpoint_probe_timeout_seconds,
+        close_timeout=settings.agent_checkpoint_close_timeout_seconds,
+    )
+    web_search_service = build_web_search_service(settings)
+    workers: list[AgentWorker] = []
+    tasks: list[asyncio.Task[None]] = []
+    await checkpoint_resource.start()
+    try:
+        graph_runner = DurableAgentGraphRunner(
+            create_postgres_session_factory(engine),
+            checkpoint_resource.create_saver,
+            planner,
+            settings,
+            web_search_service=web_search_service,
+        )
+        for index in range(worker_count):
+            worker = AgentWorker(
+                create_postgres_session_factory(engine),
+                graph_runner,
+                worker_id=f"benchmark:embedded:{index + 1:02d}",
+                poll_interval=settings.agent_worker_poll_interval_seconds,
+                recovery_interval=settings.agent_recovery_sweep_interval_seconds,
+                run_lease_duration=timedelta(seconds=settings.agent_run_lease_seconds),
+                heartbeat_interval=settings.agent_run_lease_renew_interval_seconds,
+                max_recoveries=settings.agent_run_max_recoveries,
+                retry_base_seconds=settings.agent_retry_base_seconds,
+                retry_max_seconds=settings.agent_retry_max_seconds,
+            )
+            workers.append(worker)
+            tasks.append(
+                asyncio.create_task(
+                    worker.run(),
+                    name=f"agent-benchmark-embedded-worker:{index + 1}",
                 )
-            except asyncio.TimeoutError:
-                return {
-                    "case_id": case_id,
-                    "run_id": run_id,
-                    "status": "harness_timeout",
-                    "actual_status": "unknown",
-                    "expected_status": str(case.get("expected_status")),
-                    "passed": False,
-                    "classification": "harness_timeout",
-                    "result_category": "fail_runtime",
-                    "reason": "最终数据库状态查询超过 15 秒。",
-                    "elapsed_seconds": round(time.monotonic() - started, 2),
-                }
-            actual = observed.get("status")
-            expected = str(case.get("expected_status"))
-            passed = actual == expected or (expected == "$runtime_policy" and actual in {"completed", "failed"})
-            return {"case_id": case_id, "run_id": run_id, "expected_status": expected, "actual_status": actual, "passed": passed, "result_category": classify_benchmark_result(passed=passed, actual_status=actual, error_code=observed.get("error_code")), "approved_count": approvals, "elapsed_seconds": round(time.monotonic() - started, 2), **observed}
-        except Exception as error:
-            return {"case_id": case_id, "status": "harness_error", "passed": False, "result_category": "fail_runtime", "classification": "harness_error", "reason": f"{type(error).__name__}: {error}"}
+            )
+        await asyncio.sleep(0)
+        failed = next((task for task in tasks if task.done()), None)
+        if failed is not None:
+            await failed
+        yield
+    finally:
+        for worker in workers:
+            worker.stop()
+        if tasks:
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*tasks, return_exceptions=False),
+                    timeout=10,
+                )
+            except TimeoutError:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        await runtime.close()
+        await web_search_service.close()
+        await checkpoint_resource.close()
 
 
-async def main(cases_file: Path, output: Path, timeout: float, concurrency: int) -> int:
-    settings = Settings(_env_file=Path(".env"))
-    cases = load_cases(cases_file)
-    gate = asyncio.Semaphore(max(1, concurrency))
+async def run_one(
+    settings: Settings,
+    case: AgentLiveBenchmarkCase,
+    *,
+    batch_id: str,
+    timeout: float,
+    gate: asyncio.Semaphore,
+    engine,
+    driver_options: DriverOptions,
+) -> dict:
+    async with gate:
+        evidence, evaluation, elapsed = await execute_case(
+            settings,
+            case,
+            batch_id=batch_id,
+            timeout=timeout,
+            context=default_match_context(),
+            engine=engine,
+            driver_options=driver_options,
+        )
+        return {
+            "case_id": case.case_id,
+            "category": case.category,
+            "driver": case.driver.model_dump(mode="json"),
+            "passed": evaluation.passed,
+            "classification": evaluation.classification,
+            "score": evaluation.score,
+            "failures": list(evaluation.failures),
+            "checks": evaluation.checks,
+            "elapsed_seconds": elapsed,
+            "evidence": evidence.model_dump(mode="json"),
+        }
+
+
+async def run_parallel(
+    *,
+    settings: Settings,
+    cases: list[AgentLiveBenchmarkCase],
+    cases_file: Path,
+    output: Path,
+    batch_id: str,
+    timeout: float,
+    concurrency: int,
+    driver_options: DriverOptions = DriverOptions(),
+    embedded_agent_workers: int = 0,
+) -> int:
+    if not cases:
+        raise ValueError("benchmark selection must contain at least one Case")
+    await asyncio.to_thread(validate_base_fixtures, settings)
+    await asyncio.to_thread(assert_batch_unused, settings, cases, batch_id)
+    await preflight_benchmark_runtime(
+        settings,
+        cases,
+        driver_options=driver_options,
+        embedded_agent_workers=embedded_agent_workers,
+    )
+    gate = asyncio.Semaphore(concurrency)
+    config = report_config(
+        settings,
+        cases_file=cases_file,
+        batch_id=batch_id,
+        timeout=timeout,
+        concurrency=concurrency,
+        selected_case_ids=[case.case_id for case in cases],
+        driver_options=driver_options,
+        embedded_agent_workers=embedded_agent_workers,
+    )
+    write_manifest(config, output)
     engine = create_postgres_engine(settings)
     try:
-        results = await asyncio.gather(*(one(settings, case, timeout, gate, engine) for case in cases))
+        ordinary_cases = [case for case in cases if not is_dedicated_driver_case(case)]
+        dedicated_cases = [case for case in cases if is_dedicated_driver_case(case)]
+        async with embedded_agent_worker_pool(
+            settings,
+            engine=engine,
+            worker_count=embedded_agent_workers,
+        ):
+            ordinary_results = await asyncio.gather(
+                *(
+                    run_one(
+                        settings,
+                        case,
+                        batch_id=batch_id,
+                        timeout=timeout,
+                        gate=gate,
+                        engine=engine,
+                        driver_options=driver_options,
+                    )
+                    for case in ordinary_cases
+                )
+            )
+        dedicated_results = []
+        for case in dedicated_cases:
+            dedicated_results.append(
+                await run_one(
+                    settings,
+                    case,
+                    batch_id=batch_id,
+                    timeout=timeout,
+                    gate=asyncio.Semaphore(1),
+                    engine=engine,
+                    driver_options=driver_options,
+                )
+            )
     finally:
         await engine.dispose()
-    report = {"schema_version": "artifex-agent-v2-parallel-report/1.0", "generated_at": datetime.now(UTC).isoformat(), "cases_file": str(cases_file), "concurrency": concurrency, "total": len(results), "passed": sum(bool(x.get("passed")) for x in results), "executed": sum("run_id" in x for x in results), "not_executed": sum("run_id" not in x for x in results), "result_categories": {key: sum(x.get("result_category") == key for x in results) for key in ("pass", "fail_agent", "fail_runtime", "fail_provider", "not_covered", "fixture_unavailable")}, "cases": results}
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
-    lines = ["# ARTIFEX Agent Runtime V2：50 条并行 Live Case 报告", "", f"并发度：{concurrency}；结果：{report['passed']}/{report['total']}；真实执行：{report['executed']}；未执行：{report['not_executed']}", "", "| Case | 实际状态 | 通过 | 分类 |", "|---|---|---|---|"]
-    lines.extend(f"| `{x['case_id']}` | `{x.get('actual_status', x.get('status'))}` | {'是' if x.get('passed') else '否'} | {x.get('classification', 'real_live')} |" for x in results)
-    (output / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return 0 if report["passed"] == report["total"] else 1
+    result_by_case = {
+        item["case_id"]: item for item in [*ordinary_results, *dedicated_results]
+    }
+    ordered_results = [result_by_case[case.case_id] for case in cases]
+    report = build_report(config=config, case_results=ordered_results)
+    write_report(report, output)
+    return 0 if report["summary"]["passed"] == report["summary"]["total"] else 1
+
+
+def select_cases(
+    cases: list[AgentLiveBenchmarkCase],
+    case_ids: list[str] | None,
+) -> list[AgentLiveBenchmarkCase]:
+    """Select stable Case IDs while preserving canonical dataset order."""
+
+    if not case_ids:
+        return cases
+    requested = set(case_ids)
+    known = {case.case_id for case in cases}
+    missing = sorted(requested - known)
+    if missing:
+        raise ValueError(f"unknown benchmark Case IDs: {missing}")
+    return [case for case in cases if case.case_id in requested]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--env-file", type=Path, default=Path(".env"))
+    parser.add_argument("--cases-file", type=Path, default=DEFAULT_CASES)
+    parser.add_argument(
+        "--case-id",
+        action="append",
+        dest="case_ids",
+        help="run only this stable Case ID; repeat for multiple Cases",
+    )
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--concurrency", type=int, default=16)
+    parser.add_argument(
+        "--embedded-agent-workers",
+        type=int,
+        default=0,
+        help="start this many in-process production Agent Workers for ordinary Cases",
+    )
+    parser.add_argument("--enable-specialized-drivers", action="store_true")
+    parser.add_argument("--exclusive-agent-worker", action="store_true")
+    parser.add_argument("--isolated-database", action="store_true")
+    parser.add_argument(
+        "--batch-id",
+        default=datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ"),
+    )
+    args = parser.parse_args()
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{5,79}", args.batch_id) is None:
+        parser.error("--batch-id must be a stable 6..80 character identifier")
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    if args.concurrency < 1:
+        parser.error("--concurrency must be positive")
+    if not 0 <= args.embedded_agent_workers <= 64:
+        parser.error("--embedded-agent-workers must be between 0 and 64")
+    return args
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(); parser.add_argument("--cases-file", type=Path, default=DEFAULT_CASES); parser.add_argument("--output", type=Path, default=Path("../outputs/agent-runtime-v2-50-parallel")); parser.add_argument("--timeout", type=float, default=180); parser.add_argument("--concurrency", type=int, default=4)
-    args = parser.parse_args(); raise SystemExit(asyncio.run(main(args.cases_file, args.output, args.timeout, args.concurrency)))
+    arguments = parse_args()
+    raise SystemExit(
+        asyncio.run(
+            run_parallel(
+                settings=Settings(_env_file=arguments.env_file),
+                cases=select_cases(
+                    load_cases(arguments.cases_file),
+                    arguments.case_ids,
+                ),
+                cases_file=arguments.cases_file,
+                output=arguments.output,
+                batch_id=arguments.batch_id,
+                timeout=arguments.timeout,
+                concurrency=arguments.concurrency,
+                embedded_agent_workers=arguments.embedded_agent_workers,
+                driver_options=DriverOptions(
+                    enable_specialized_drivers=(arguments.enable_specialized_drivers),
+                    exclusive_agent_worker=arguments.exclusive_agent_worker,
+                    isolated_database=arguments.isolated_database,
+                ),
+            )
+        )
+    )

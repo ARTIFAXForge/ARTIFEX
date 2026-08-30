@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import UTC, datetime
 import json
 from pathlib import Path
 import selectors
@@ -43,7 +42,8 @@ async def main(env_file: Path, output: Path, timeout: float) -> int:
     settings = Settings(_env_file=env_file)
     engine = create_postgres_engine(settings)
     factory = create_postgres_session_factory(engine)
-    readiness = AgentRuntimeReadiness(); readiness.mark_runtime_ready()
+    readiness = AgentRuntimeReadiness()
+    readiness.mark_runtime_ready()
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
         service = RunControlService(AgentControlRepository(session), OutboxRepository(session), readiness)

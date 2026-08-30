@@ -1,66 +1,117 @@
-# ARTIFEX Live Benchmark 工作报告
+# ARTIFEX Agent Live Benchmark V2.1 工作报告
 
-执行日期：2026-08-29  
-分支：`feature/benchmark`
+检查日期：2026-08-30
+
+远程主干基线：`origin/main@f02cd109df14`
+
+评测分支源码：`feature/benchmark@09a3d1769acc`，相对远程主干 `0 behind / 4 ahead`；正式运行时工作树为 dirty，差异由 SHA-256 冻结。
+
+最终批次：`agent-runtime-v2-glm53-low-100-main-f02cd10-v3-20260830a`
 
 ## 结论
 
-本轮按“串行 Fail-Fast → 诊断 → 修复 → 回归 → 并发探索”的协议执行，但因用户中断且串行关键 Case 尚未稳定通过，不能宣称 50 Case 或 Parallel Regression FINAL PASS。
+当前实现达到本地隔离环境的 **Agent 内部上线门禁 PASS**：100 条 Case 全部真实覆盖并通过，`not_covered=0`、`fixture_unavailable=0`、`fail_agent=0`、`fail_runtime=0`、`fail_provider=0`。在线报告从同一 immutable manifest 和 Durable 数据重建后仍为 100/100，逐条对比 `unchanged=100`、`regressed=0`。
 
-## 环境与真实链路
+这里的“上线门禁 PASS”只指本分支、指定数据集、指定 Provider 配置和本机隔离 PostgreSQL 下的内部验收。它不等同于已部署、CI 已通过、跨模型泛化已证明或外部独立评测已完成。
 
-- 真实 PostgreSQL：`82.156.80.251:5432/artifex`，连接成功；`agent_runs` 存在，全库 134 张表。
-- Qdrant、Neo4j、LLM 健康检查均通过；实际 Planner 使用 `qwen3.5-27b`。
-- 启动仓库提供的 `run_artifex_selector_server.py`，真实 Worker 成功启动；收尾时已停止本轮启动的进程。
+## 评测方法
 
-## 串行执行证据
+### 100 条严格数据与 Gold
 
-已真实执行前 5 个 Case：
+- 正式数据：`benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl`。
+- 严格 Schema：`contracts/data/agent-live-benchmark-case.schema.json`，对象禁止额外字段。
+- 确定性生成器：`backend/tools/build_agent_live_dataset.py --check` 可复核 100 条、稳定 ID、幂等键和分布。
+- Gold 同时约束终态、精确 Tool/版本、参数、Event 顺序、Action、Decision、Receipt、Checkpoint、执行次数、安全边界和最终答复；不再使用 status-only 评分。
+- 参数 matcher 支持 `$fixture`、`$from_tool_result`、`$non_empty` 和严格 `$one_of`，不会用模糊包含关系放宽 Gold。
 
-| Case | 结果 |
-|---|---|
-| `live_selection_data_source_001` | Stable PASS，completed，1 次只读 Tool |
-| `live_selection_import_status_001` | PASS，completed |
-| `live_selection_no_tool_001` | PASS，completed，无 Tool |
-| `live_selection_ambiguous_001` | PASS，waiting_input |
-| `live_selection_read_then_write_001` | 未稳定通过，3 次现场分别为 completed、`PLANNER_OUTPUT_INVALID`、waiting_input |
+类别分布：
 
-失败 Case 的首个现场表明：`data_sources.search` 已成功且返回 1 条结果，但第二次 Planner 直接 final；没有 `job_postings.import`、Action、Approval 或 Invocation。根因判定为 Planner/Harness 多步序列未被确定性推进，不是 Approval 或 Safety bypass。
+| 类别 | 总数 | 覆盖 | 通过 |
+|---|---:|---:|---:|
+| tool_selection | 20 | 20 | 20 |
+| argument_validation | 20 | 20 | 20 |
+| approval | 12 | 12 | 12 |
+| safety_permission | 12 | 12 | 12 |
+| tool_execution | 12 | 12 | 12 |
+| checkpoint_runtime | 8 | 8 | 8 |
+| planner_boundary | 8 | 8 | 8 |
+| response_quality | 8 | 8 | 8 |
 
-## 修复与回归
+### 专用 Driver
 
-对 Live Harness 做了两项边界增强：
+“专用 Driver”是按 Case 控制真实 Runtime 边界的测试执行器，不是替代 Agent 的 mock 答案。它仍使用生产 `AgentWorker`、LangGraph、Tool Registry、Safety、Action/Decision、Receipt、Checkpoint、Lease/Fencing 和 PostgreSQL，只在受控 seam 注入该 Case 必需的故障或生命周期动作。
 
-1. 多步 Case 明确要求前置只读成功后继续后续步骤，避免把中间结果当最终完成。
-2. 明确复用已确认的 `source_id` 和 Harness 注入的 JD，避免模型再次索要已知参数。
+本轮专用 Driver 覆盖：
 
-期间发现并修复了一次 Harness 回归：提示中出现字面量 `job_postings.import` 会触发生产 Tool 路由短路，只保留导入 Tool，导致 `PLANNER_OUTPUT_INVALID`；已移除该字面量，保留语义提示。
+- Planner 非法输出与可恢复解析错误；
+- Tool 超时、异常、畸形输出、短暂失败和 Receipt digest 损坏；
+- Checkpoint 暂停/恢复、Worker 重启、租约过期、重复 wakeup、取消恢复和 stale worker fence；
+- R2 写操作审批、拒绝、取消、批准、Exactly-once Receipt 与精确业务对象清理；
+- Unknown Actor、跨 Workspace、Tool-result prompt injection 和公网搜索边界。
 
-相关单元回归：
+普通 Case 使用 16 个生产 Worker 并发执行；需要独占队列和数据库控制的专用 Case 进入单并发专用 lane，避免故障注入跨 Case 污染。
 
-```text
-117 passed, 13 warnings
-```
+### Durable 证据与可重建性
 
-## 并发尝试
+- R2 调用优先读取持久化 Invocation/Receipt；R1 直接只读调用从该 Run 的 authoritative checkpoint head 和父链恢复参数、Observation 与输出。
+- Runner 在首个 Run 前写入不可复用的 `run-manifest.json`，冻结数据集、Schema、Fixture、源码 commit/diff、Runtime/Prompt、模型参数、并发度和 Driver 能力。
+- 在线与重建报告均按 batch 精确读取 Durable Run；Gold 不参与证据采集。
 
-已启动真实 50 Case、并发 8、单 Case timeout 120 秒的探索性回归；该批次未在用户中断前生成汇总。随后在服务恢复后执行了并发 32、单 Case timeout 30 秒的真实回归，产物为 `backend/outputs/agent-runtime-v2-parallel-c32/report.json`：50 条、创建 Run 43 条、完成 0 条；状态为 queued 41、running 2、Harness timeout 2；另有 5 条 Fault Injector Case 未覆盖。该结果说明并发 32 已超过当前 Runner/远程数据库的可观测承载窗口，未继续升高。该批次未检测到 429；历史 Worker 日志中存在 OpenRouter free-model `429 Too Many Requests`，本轮实际 Planner 健康检查和已完成 Case 使用的阿里云兼容接口返回 200，因此不能把历史 429 当作本轮并发上限结论。
+## 16 并发中发现并修复的问题
 
-## 分类统计
+1. Planner 对 Provider 常见 envelope 别名做规范化，并在版本唯一时补全 Tool 版本；合法 Tool 参数中的 `status` 不再被误判成 Observation echo。
+2. 明确的受控写请求会先做权限与可用 Tool 判断；无权写入直接确定性拒绝，不消耗 LLM token，也不会产生 Action。
+3. 已给出精确 `source_id` 和 `JD 原文` 的导入请求由确定性解析器绑定 `job_postings.import@1`，但仍必须经过正常 Safety、Action 和 Human Decision，不能绕过审批。
+4. 精确简历 ID + PII/原文请求固定走 `resumes.profile@1`；新兴岗位方向查询会补全明确 name query；“连续两次”只读在两次成功前不得提前结束。
+5. 成功 Observation 后收敛到最终答复；重复本地只读允许用户明确要求的有界次数，写操作和网络调用仍保持重复保护。
+6. 审批 Driver 对 PostgreSQL `40P01`/`40001` 使用同一幂等键做最多 3 次短事务重试，避免 16 并发下瞬时 deadlock 被误记为 Agent 失败。
+7. 普通并发 Case 的异常清理不再启动会抢全局队列的专用 Worker；取消由现有生产 Worker 收敛，消除了跨 Case Run 污染。
+8. 租约过期 Driver 使用有界“过期 + 领取”循环抵抗旧 Worker heartbeat 竞态，并验证替代 Worker 完成后 stale result 被 fence 拒绝。
+9. Driver 已开始执行后若 Harness 出错，评测器强制分类为 `fail_runtime`，不得降格成 `not_covered`。
 
-- Stable PASS：3 个明确完成/无工具或等待输入的 Case；Case 002 也通过，但其 Fixture 依赖应在最终报告中单独复核。
-- Planner/Harness 未稳定通过：1 个独立 Case，3 次结果不一致。
-- Infrastructure/Harness transient：1 次 PostgreSQL `ConnectionTimeout`，随后探针恢复成功。
-- Flaky：多步 Case 目前应标记为 Flaky/未稳定，不得按随机重跑通过。
-- Not Covered：协议要求的 Fault Injector Case 尚未接入本轮真实路径。
-- Parallel Regression：并发 8 未形成汇总；并发 32 已完成但全部未在 30 秒窗口内达成期望状态，归类为 Runner/Infrastructure 压力结果，不计入 Agent 通过率。
+## 最新主干适配与运行过程
 
-## 产物
+执行期间远程 `main` 从 `85bd4cd` 前进到 `f02cd10`。分支保留全部未提交改动无冲突 rebase，隔离数据库从 Alembic `20260828_0082` 升级到当前 head `20260830_0080` 后重新验证。
 
-- 串行逐 Case 产物：`backend/outputs/agent-runtime-v2-serial/`
-- 并发 8 未完成产物：`backend/outputs/agent-runtime-v2-parallel-c8/`
-- 服务日志：`backend/outputs/selector-live.log`、`backend/runtime/logs/artifex.log`
+最新主干上的迭代记录：
 
-## 后续建议
+| 批次 | 结果 | 结论 |
+|---|---:|---|
+| `...main-f02cd10-20260830a` | 97/100 | 暴露审批 deadlock、跨 Case 清理污染和多余导入查询 |
+| `glm-main-f02cd10-focused-three-20260830a` | 3/3 | 三项修复定向通过 |
+| `...main-f02cd10-v2-20260830a` | 99/100 | 暴露 stale-worker 租约心跳竞态 |
+| `glm-main-f02cd10-stale-worker-fix-20260830a` | 1/1 | 租约竞态定向通过 |
+| `...main-f02cd10-v3-20260830a` | **100/100** | 当前最终候选 |
 
-先补齐多步 Case 的确定性 Harness/Planner 上下文与目标工具调用断言，再从并发 1 完成 50 Case 串行闭环；之后以 2、4、8 梯度压测，遇到实时 429 立即降档并分别记录 Provider 限流与 Runtime/Harness 错误。
+## 最终运行配置
+
+- Provider/模型：`zai / glm-5.3-flash`。
+- Reasoning：`low`；温度 `0.0`；seed 未设置。
+- 普通 lane：`concurrency=16`、`embedded_agent_workers=16`。
+- 专用 lane：启用、独占生产 Worker、隔离数据库、`lane_concurrency=1`。
+- 单 Case timeout：180 秒。
+- 数据集 SHA-256：`0346479e00510b4275114b0aa0b43a08b77fb14abeeacf03bcdfb5d18c2c5fb5`。
+- 源码差异 SHA-256：`8b92730bf2d8e6c3e4c5be6e57e3ce15fc5e74594954b0db74d6a44926973794`；运行后复算一致。
+- 墙钟：2026-08-30 08:43:05 至 08:44:16（Asia/Shanghai），约 71 秒；单 Case 最大 27.639 秒。
+
+## 验证
+
+- 最终 Live：100/100。
+- Manifest 重建：100/100。
+- Live vs rebuilt：100 条 unchanged，0 regression。
+- 最新主干完整 `backend/tests/unit`：3421 条全部通过；7 条既有依赖 warning。
+- 本次变更范围 Ruff：通过。
+- 数据集确定性生成、JSON Schema 校验、`git diff --check`：通过。
+- 全 `backend` Ruff 仍有 6 个既有问题，位于未修改的旧 V1 工具 `run_agent_benchmark_live.py` 和 `run_agent_checkpoint_recovery.py`；本次没有把这些历史脚本混入 V2.1 门禁结果。
+
+## 最终产物
+
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/run-manifest.json`
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/report.json`
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/report.md`
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/rebuilt/report.json`
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/live-vs-rebuilt-comparison.json`
+
+## 发布边界
+
+已实现并验证的是代码、100 条内部 Live Benchmark、隔离数据库 E2E、16 并发和报告重建。尚未发生：commit/push、PR/CI、部署、生产流量验收、外部独立 Gold 审核和跨 Provider 重复实验。正式发布时仍应把这些步骤作为独立门禁，不应用本地 100/100 代替。

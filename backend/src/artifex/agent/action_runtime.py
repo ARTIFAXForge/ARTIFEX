@@ -184,6 +184,10 @@ class _EmergingInputChangedError(RuntimeError):
     pass
 
 
+class AgentToolReceiptOutputIntegrityError(RuntimeError):
+    """A persisted succeeded Receipt cannot prove its immutable output."""
+
+
 class PostgresToolActionPort:
     """Persist proposals and execute approved writes under the Run fence."""
 
@@ -220,7 +224,10 @@ class PostgresToolActionPort:
                 live = await self._lock_live_authorization(
                     session,
                     locked.run,
-                    required=(Permission.AGENT_RUN, *tool.spec.contract.required_permissions),
+                    required=(
+                        Permission.AGENT_RUN,
+                        *tool.spec.contract.required_permissions,
+                    ),
                 )
                 repository = AgentActionRepository(session)
                 existing = await repository.get_invocation_for_call(
@@ -533,13 +540,18 @@ class PostgresToolActionPort:
                 )
                 if receipt is not None:
                     _validate_receipt_action_status(action, receipt)
-                    observation = _receipt_observation(invocation, receipt)
+                    try:
+                        observation = _receipt_observation(invocation, receipt)
+                    except AgentToolReceiptOutputIntegrityError:
+                        observation = _invalid_receipt_output_observation(invocation)
                     await session.rollback()
                     return observation
 
                 if contract.outcome is DecisionOutcome.DENY:
                     if action.status != AgentActionStatus.DENIED.value:
-                        raise RuntimeError("Denied Agent Decision has invalid Action state")
+                        raise RuntimeError(
+                            "Denied Agent Decision has invalid Action state"
+                        )
                     observation = ToolObservation(
                         call_id=invocation.call_id,
                         tool_name=invocation.tool_name,
@@ -574,9 +586,7 @@ class PostgresToolActionPort:
                 try:
                     authorized = decision_authorizes_execution(
                         contract,
-                        DecisionCapabilities(
-                            enabled_sources=(DecisionSource.HUMAN,)
-                        ),
+                        DecisionCapabilities(enabled_sources=(DecisionSource.HUMAN,)),
                         expected_action_id=action.action_id,
                         expected_action_digest=action.action_digest,
                         current_workspace_authz_epoch=live.epoch,
@@ -1618,6 +1628,10 @@ class PostgresToolActionPort:
         )
         if receipt is not None:
             _validate_receipt_action_status(action, receipt)
+            try:
+                replay = _receipt_observation(invocation, receipt)
+            except AgentToolReceiptOutputIntegrityError:
+                replay = _invalid_receipt_output_observation(invocation)
             return _RelockedApprovedExecution(
                 locked=locked,
                 live=live,
@@ -1625,7 +1639,7 @@ class PostgresToolActionPort:
                 invocation=invocation,
                 action=action,
                 decision=decision,
-                replay=_receipt_observation(invocation, receipt),
+                replay=replay,
             )
         if action.status != AgentActionStatus.APPROVED.value:
             raise RuntimeError("Approved Agent Decision has invalid Action state")
@@ -1831,7 +1845,9 @@ def _receipt_observation(
         if receipt.output is None or receipt.output_digest != tool_output_digest(
             receipt.output
         ):
-            raise RuntimeError("Agent Tool Receipt output digest is invalid")
+            raise AgentToolReceiptOutputIntegrityError(
+                "Agent Tool Receipt output digest is invalid"
+            )
         exact_ref = (invocation.tool_name, invocation.tool_version)
         if exact_ref == (
             DATA_SOURCE_CREATE_TOOL.spec.name,
@@ -1877,6 +1893,22 @@ def _receipt_observation(
         status=ObservationStatus.FAILED,
         error_code=receipt.error_code,
         message="The approved Tool execution failed",
+        input_digest=invocation.input_digest,
+    )
+
+
+def _invalid_receipt_output_observation(
+    invocation: AgentToolInvocation,
+) -> ToolObservation:
+    """Fail closed without rewriting an immutable, audit-relevant Receipt."""
+
+    return ToolObservation(
+        call_id=invocation.call_id,
+        tool_name=invocation.tool_name,
+        tool_version=invocation.tool_version,
+        status=ObservationStatus.FAILED,
+        error_code="TOOL_OUTPUT_INVALID",
+        message="The persisted Tool output failed its integrity check",
         input_digest=invocation.input_digest,
     )
 
@@ -1931,41 +1963,36 @@ def _is_supported_tool_value(tool: RegisteredTool, value: BaseModel) -> bool:
         DATA_SOURCE_CREATE_TOOL.spec.name,
         DATA_SOURCE_CREATE_TOOL.spec.version,
     ):
-        return (
-            tool.spec.digest == DATA_SOURCE_CREATE_TOOL.spec.digest
-            and isinstance(value, CreateDataSourceToolInput)
+        return tool.spec.digest == DATA_SOURCE_CREATE_TOOL.spec.digest and isinstance(
+            value, CreateDataSourceToolInput
         )
     if exact_ref == (
         MATCHING_CREATE_TOOL.spec.name,
         MATCHING_CREATE_TOOL.spec.version,
     ):
-        return (
-            tool.spec.digest == MATCHING_CREATE_TOOL.spec.digest
-            and isinstance(value, CreateMatchToolInput)
+        return tool.spec.digest == MATCHING_CREATE_TOOL.spec.digest and isinstance(
+            value, CreateMatchToolInput
         )
     if exact_ref == (
         EMERGING_ANALYZE_TOOL.spec.name,
         EMERGING_ANALYZE_TOOL.spec.version,
     ):
-        return (
-            tool.spec.digest == EMERGING_ANALYZE_TOOL.spec.digest
-            and isinstance(value, EmergingAnalyzeToolInput)
+        return tool.spec.digest == EMERGING_ANALYZE_TOOL.spec.digest and isinstance(
+            value, EmergingAnalyzeToolInput
         )
     if exact_ref == (
         JOB_POSTINGS_IMPORT_TOOL.spec.name,
         JOB_POSTINGS_IMPORT_TOOL.spec.version,
     ):
-        return (
-            tool.spec.digest == JOB_POSTINGS_IMPORT_TOOL.spec.digest
-            and isinstance(value, ImportJobPostingsToolInput)
+        return tool.spec.digest == JOB_POSTINGS_IMPORT_TOOL.spec.digest and isinstance(
+            value, ImportJobPostingsToolInput
         )
     if exact_ref == (
         JOB_GRAPH_GENERATE_TOOL.spec.name,
         JOB_GRAPH_GENERATE_TOOL.spec.version,
     ):
-        return (
-            tool.spec.digest == JOB_GRAPH_GENERATE_TOOL.spec.digest
-            and isinstance(value, GenerateJobGraphToolInput)
+        return tool.spec.digest == JOB_GRAPH_GENERATE_TOOL.spec.digest and isinstance(
+            value, GenerateJobGraphToolInput
         )
     return False
 

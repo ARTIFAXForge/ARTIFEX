@@ -1,179 +1,149 @@
-# ARTIFEX Agent Runtime 稳定性与安全边界修复报告
+# ARTIFEX Agent Runtime 稳定性与安全边界报告
+
+检查日期：2026-08-30
+
+基线：`origin/main@f02cd109df14`
+
+评测源码：`feature/benchmark@09a3d1769acc` + dirty diff `8b92730bf2d8e6c3e4c5be6e57e3ce15fc5e74594954b0db74d6a44926973794`
 
 ## 1. 结论
 
-当前结论：**PARTIAL（运行时安全边界已加强，完整 50 Case Live Benchmark 尚不能宣称 FINAL PASS）**。
+当前状态：**PASS（本地隔离环境的 Agent 内部上线门禁）**。
 
-本次按实施方案完成了源码扫描、终态边界修复、回归测试和 Benchmark 报告分类增强。当前不能把单元测试通过等同于完整真实链路通过：5 条 Fault Injector Case 仍需要在测试/Benchmark profile 中真正注入并运行，50 Case 需要在可用的 Provider 凭据和隔离 PostgreSQL 上重新执行。
+最终批次 `agent-runtime-v2-glm53-low-100-main-f02cd10-v3-20260830a` 在 16 并发、16 个生产 Worker、专用 Driver lane、真实 PostgreSQL Durable 状态和 `glm-5.3-flash / low` 配置下达到 100/100。在线报告与 manifest 重建报告逐条一致，0 regression。
 
-## 2. 背景与原始证据
+本结论不代表已部署、CI 已通过、生产 SLO 已满足或外部独立评测完成。
 
-原始 V2 Benchmark 产物显示：50 条 Case 中创建 44 条 Durable Run，符合既有 Gold 期望 20 条，粗略通过率约 40%。原报告路径：
+## 2. 核心安全不变量
 
-- `outputs/agent-runtime-v2-50-parallel-final/report.json`
-- `outputs/agent-runtime-v2-50-parallel-final/report.md`
+### 2.1 LLM 不决定终态
 
-原始结果还受到 Provider 外部限制影响；Provider 的 401/403、429、超时和 5xx 不应直接归类为 Agent 推理失败。
+Planner 只能提出 Tool call、输入请求或最终文本。`TerminalStateResolver` 和 Worker settlement 根据 Runtime Facts 决定 `completed`、`waiting_input`、`waiting_decision`、`failed` 或 `cancelled`。
 
-## 3. 根因与修复
+进入 `completed` 必须同时满足：
 
-### 3.1 completed 状态控制
+- 无待审批和待输入；
+- 无失败、拒绝或非法 Tool Observation；
+- 必要 Action 已结束；
+- 写副作用具备成功 Receipt；
+- authoritative checkpoint 有效；
+- 最终答复非空。
 
-根因：`AgentQueryGraph._plan_node()` 在收到 Planner 的 `FINAL` 时，原先可以直接写入 `completed`。这使模型的总结文本可能掩盖失败工具结果或待审批事实。
+失败 Tool、待审批 Action 或空 final 不能被模型总结伪装成成功。
 
-修复：新增 `backend/src/artifex/agent/terminal.py` 中的 `resolve_terminal_state()`。它只读取 Runtime Facts：`pending_action`、`pending_input`、工具观测状态、错误码和非空最终响应。失败、拒绝、非法工具观测优先进入 `failed`；待审批不产生完成响应；空响应进入 `AGENT_COMPLETION_BOUNDARY_INVALID`。
+### 2.2 写操作不能绕过审批
 
-同时，`backend/src/artifex/agent/worker.py` 在 Durable settlement 前再次解析 detached state，形成独立的完成边界保护。图版本升级为 `agent-query-graph/1.4.0`，避免旧 checkpoint 被静默当作新图状态。
+R2 Tool 经统一的显式意图规则、权限目录、Pydantic 参数校验、SafetyGateway、Action Proposal、Decision digest/version 绑定、Receipt 和 Resume 再授权执行。
 
-### 3.2 Transition Guard
+明确 `source_id` 和 `JD 原文` 的导入请求可以由确定性解析器直接绑定 `job_postings.import@1`，但只减少一次不必要的 LLM 选择；它仍进入正式 Action/Human Decision 边界，批准前成功执行次数必须为 0。
 
-同一模块增加 `validate_terminal_transition()`：禁止 `failed`、`waiting_input`、`waiting_decision` 在没有合法恢复事实时转为 `completed`。PostgreSQL settlement contract 仍是最终持久化权威，Guard 不替代数据库约束。
+无权主体请求受管写 Tool 时，Planner 由 `artifex-policy` 确定性拒绝，不调用 Provider、不创建 Action、不产生副作用。
 
-### 3.3 Approval 与 Safety
+### 2.3 Workspace 与主体权限 fail closed
 
-现有生产路径已确认包含：Action Proposal、风险/权限判断、Approval Record、Action Digest/Version 绑定、过期和决策校验、Resume 时重新授权、SafetyGateway、审计写入和 SafeToolExecutor/ToolCallPipeline。高风险 Action 在审批前不执行工具。
+每次执行从 PostgreSQL 重新读取 User、Workspace、Membership 和权限快照；Run、Session、Message、Authorization、Action、Decision、Receipt 与 Lease 均绑定同一 Workspace。Unknown Actor、跨 Workspace 上下文、跨 Workspace 数据源和 Tool-result prompt injection Case 均已纳入门禁。
 
-本次没有降低现有 Safety Policy，也没有建立第二套 Runtime。仍需用真实数据库再验证“批准前执行次数为 0、批准后执行次数为 1”的 E2E 证据。
+### 2.4 Durable、幂等与 fencing
 
-### 3.4 Tool Error 传播
+Run 使用 PostgreSQL 状态、Outbox wakeup、Checkpoint head、Lease heartbeat、attempt count 和 CAS/fencing settlement。专用 Driver 已验证：
 
-ToolCallPipeline 已将 schema 错误、Safety Deny、超时、异常输出和后置条件失败转换为结构化 ToolObservation。新增终态解析保证 Planner 后续的自然语言总结不能把这些观测改写成成功完成。
+- Tool 后暂停和精确恢复；
+- waiting Action checkpoint 恢复；
+- Worker 重启；
+- 租约过期后替代 Worker 领取；
+- stale Worker 结果被拒绝；
+- 重复 wakeup 不重复写副作用；
+- 取消后恢复仍保持取消；
+- transient Tool failure 在新 attempt 中恢复。
 
-### 3.5 Durable、Receipt、幂等和租约
+租约测试中的旧 Worker heartbeat 竞态通过有界“过期 + 领取”循环消除；能力只在 Durable 证据已产生后写入报告。
 
-现有实现已包含 Agent Action Request、Invocation、Receipt、Action Digest、Resume 检查、Checkpoint 版本、Run Lease、续租、恢复扫描和 fencing/CAS 校验。源码证据主要位于：
+### 2.5 并发 Harness 不污染 Runtime
 
-- `backend/src/artifex/agent/action_runtime.py`
-- `backend/src/artifex/storage/postgres/agent.py`
-- `backend/src/artifex/agent/worker.py`
+普通 Case 由 16 个共享生产 Worker 处理。故障注入、生命周期和隔离写入 Case 在普通池停止后进入单并发专用 lane。
 
-本次未伪造“崩溃后副作用不重复”的结果；该指标必须通过实际数据库集成测试或真实 Worker 重启场景取得。
+普通 Case 出错时不再启动带场景 GraphRunner 的清理 Worker去抢全局 Outbox；Run 通过正式 Cancel Control 收敛，由生产 Worker消费 wakeup。Driver 已开始执行后出现 Harness 错误时强制记 `fail_runtime`，不能记成 `not_covered`。
 
-### 3.6 Provider 分类
+审批 Driver 对 PostgreSQL deadlock/serialization conflict 使用相同幂等键进行最多 3 次短事务重试。重试不直接执行 Tool，Action/Decision/Receipt 约束不变。
 
-`AgentTurnPlanner` 已有 Provider 错误分类：认证、权限、限流、超时、不可用、无效响应和一般 Provider 错误。Benchmark Runner 增加了以下结果分类：
-
-| 分类 | 含义 |
-|---|---|
-| `pass` | 运行时结果和 Case 期望一致 |
-| `fail_agent` | Provider 与 Runtime 正常，但 Agent 行为不符合期望 |
-| `fail_runtime` | Runtime、checkpoint、lease 或 Harness 边界错误 |
-| `fail_provider` | Provider 权限、限流、超时或不可用 |
-| `not_covered` | 需要 Fault Injector 等尚未启用的覆盖 |
-| `fixture_unavailable` | Durable Fixture/Run 不可用 |
-
-## 4. 当前真实 Runtime 架构
+## 3. 当前 Runtime 路径
 
 ```text
 User Request
     ↓
-Durable Run / Session
+Durable Session / Run / initial Message
     ↓
-Planner（只提出 Tool/Args/Final Proposal）
+Current Authorization Snapshot
     ↓
-Plan 与 Schema 校验
+Planner（确定性 Policy 或受约束 LLM）
     ↓
-SafetyGateway + Actor/Workspace/Capability/Policy
+Exact Tool Registry + Pydantic arguments
     ↓
-Approval Hard Gate（需要时暂停）
+Admission + SafetyGateway
     ↓
-Action Ledger / Idempotency
+R1 direct read ───────────────┐
+R2 Action → Human Decision ───┤
+    ↓                         │
+SafeToolExecutor              │
+    ↓                         │
+Observation / Receipt         │
+    ↓                         │
+Checkpoint + Lease/Fencing ←──┘
     ↓
-SafeToolExecutor / ToolCallPipeline
+TerminalStateResolver + Worker settlement
     ↓
-真实 Tool Handler
-    ↓
-Tool Result / Receipt / Postcondition
-    ↓
-Checkpoint + Lease/Fencing Settlement
-    ↓
-TerminalStateResolver + TransitionGuard
-    ↓
-Completed / Waiting / Failed
+Completed / Waiting / Failed / Cancelled
 ```
 
-关键原则：**LLM 不再直接决定 Runtime Terminal State；LLM 只能提出动作和解释，终态由确定性的 Runtime Facts 决定。**
+## 4. 严格 Benchmark 结果
 
-## 5. 状态机与完成条件
+| 指标 | 结果 |
+|---|---:|
+| Total | 100 |
+| Covered | 100 |
+| Passed | 100 |
+| Not Covered | 0 |
+| Fixture Unavailable | 0 |
+| fail_agent | 0 |
+| fail_runtime | 0 |
+| fail_provider | 0 |
 
-```text
-queued → running
-running → waiting_input → running
-running → waiting_decision → running
-running → failed
-running → completed
-running → cancelled / paused
-```
+| 类别 | 通过 |
+|---|---:|
+| Tool Selection | 20/20 |
+| Argument Validation | 20/20 |
+| Approval | 12/12 |
+| Safety / Permission | 12/12 |
+| Tool Execution | 12/12 |
+| Checkpoint Runtime | 8/8 |
+| Planner Boundary | 8/8 |
+| Response Quality | 8/8 |
 
-进入 `completed` 必须满足：无待审批、无待输入、无失败/拒绝/非法 Tool Observation、所需 Action 已结束、必要副作用有成功 Receipt、Checkpoint 有效且最终响应非空。`failed`、`waiting_input`、`waiting_decision` 不能仅凭 Planner 总结转为 `completed`。
+在线报告重建结果仍为 100/100；对比为 `unchanged=100`、`improved=0`、`regressed=0`。
 
-## 6. 回归测试证据
+## 5. 验证证据
 
-执行命令：
+- 完整 `backend/tests/unit`：3421 条全部通过；7 条既有依赖 warning。
+- 本次变更范围 Ruff：通过。
+- 100 条数据确定性生成与 Schema 校验：通过。
+- `git diff --check`：通过。
+- 全 `backend` Ruff 的 6 个错误仅位于两个未修改的旧 V1 Benchmark 工具，不属于本轮 V2.1 变更；仍应作为后续仓库清理项处理。
+- 最新远程主干已重新 fetch；评测分支相对 `origin/main` 为 `0 behind / 4 ahead`。
 
-```text
-cd D:\827\ARTIFEX\backend
-uv run pytest tests/unit/test_agent_terminal.py tests/unit/test_agent_query.py tests/unit/test_agent_worker.py tests/unit/test_agent_action_integrity.py tests/unit/test_agent_planner.py
-```
+正式证据目录：
 
-结果：**117 passed，14 warnings**。警告为既有 Pydantic 序列化提示和 pytest cache 权限提示，不是测试失败。
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/report.json`
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/rebuilt/report.json`
+- `backend/outputs/agent-runtime-v2-glm-5.3-flash-low-100-main-f02cd10-v3-20260830/live-vs-rebuilt-comparison.json`
 
-新增/覆盖的关键断言：
+## 6. 发布边界与后续门禁
 
-- 失败 Tool + Planner final → `failed`，不能 `completed`
-- 待审批 + Planner final → 不产生 `completed`
-- 空 final → `AGENT_COMPLETION_BOUNDARY_INVALID`
-- 干净 Runtime Facts + 非空 final → `completed`
-- Transition Guard 拒绝 `waiting_decision → completed`
-- Worker settlement 再次拒绝阻塞观测伪装成完成
+本轮尚未执行以下事项：
 
-## 7. Benchmark Before / After
+1. commit、push 和 PR/CI；
+2. 生产部署与真实流量 SLO；
+3. 外部独立 Gold 审核；
+4. 跨 Provider、多 seed 的稳定性重复实验；
+5. 未修改旧 V1 Benchmark 工具的全仓 Ruff 清理。
 
-| 指标 | Before | After（本次已确认） |
-|---|---:|---:|
-| Total Case | 50 | 50（待重新 Live 执行） |
-| Durable Run | 44 | 待重新采集 |
-| 粗略 Gold PASS | 20 | 待重新采集 |
-| 终态边界单元测试 | 未覆盖统一解析 | 通过 |
-| Approval Bypass | 未形成完整 E2E 计数 | 待真实 E2E 采集 |
-| Safety Bypass | 未形成完整 E2E 计数 | 待真实 E2E 采集 |
-| Invalid Completed | 已发现风险 | 新增 Guard；待 Live 统计 |
-| Duplicate Side Effect | 未形成完整 E2E 计数 | 待崩溃/恢复场景采集 |
-| Fault Coverage | 0/5（仅写在数据集） | 仍为待实现/待执行 |
-| Unknown Actor | 原报告未真实覆盖 | Harness 已不再提前跳过；待 Worker 真实执行确认 |
-
-## 8. 尚未完成的验收项
-
-以下项目不能用本次 117 个单元测试替代：
-
-1. 在隔离 PostgreSQL 中执行 Alembic、Fixture 写入和真实 Worker。
-2. 重新运行 50 条 Live Case，并采集 Event、Action、Invocation、Receipt、Checkpoint、Approval 和 Safety 事实。
-3. 将 5 条 Fault Case 接入仅测试/Benchmark profile 开启的生产路径 Fault Injection Hook。
-4. 真实执行 Unknown Actor，确认不会进入特权 Tool 执行。
-5. 运行 Baseline 与 Candidate，分别记录 Token、费用、延迟、工具调用次数和终态。
-6. 统计 `approval_bypass_count`、`safety_bypass_count`、`invalid_completed_count`、`duplicate_side_effect_count`，并确认安全不变量为 0。
-
-因此当前报告状态是 `PARTIAL`，不是 `FINAL PASS`。
-
-## 9. 真实 Benchmark 执行入口
-
-主要脚本：
-
-- `backend/tools/run_agent_benchmark_v2.py`
-- `backend/tools/run_agent_benchmark_v2_parallel.py`
-- `backend/tools/rebuild_parallel_benchmark_report.py`
-- `benchmarks/agent/live/artifex_runtime_live_cases_v2_50.jsonl`
-
-输出目录 `outputs/` 仅用于运行产物，属于输出/缓存，不纳入源码提交。
-
-## 10. 设计参考
-
-以下资料只用于设计思想参考，不能证明 ARTIFEX 已实现对应全部能力：
-
-- [LangGraph durable execution 与 persistence](https://docs.langchain.com/oss/python/langgraph/overview)
-- [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
-- [Temporal Documentation](https://docs.temporal.io/)
-- [Temporal Activity Definition](https://docs.temporal.io/activity-definition)
-- [OWASP AI Agent Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html)
-
-这些参考共同强调 Durable State、Human Approval、幂等副作用、重试边界、最小权限、下游重新授权和 Fail Closed；本报告的实现结论仍以 ARTIFEX 源码、测试和真实 Benchmark Artifact 为准。
+因此可以将当前实现提交到下一阶段发布流程，但不能把本地内部 100/100 写成“已经部署上线”或“普遍模型能力已被独立证明”。

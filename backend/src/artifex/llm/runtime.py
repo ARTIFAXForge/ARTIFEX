@@ -342,17 +342,13 @@ class OpenAICompatibleRuntime:
             "Schema. Do not wrap it in Markdown or add explanatory text.\n"
             f"JSON Schema:\n{schema_text}"
         ).strip()
-        base_messages = (
-            [{"role": "user", "content": f"{system_prompt}\n\n{prompt}"}]
-            if self.request_capabilities.system_prompt_role == "user"
-            else [
-                {
-                    "role": self.request_capabilities.system_prompt_role,
-                    "content": system_prompt,
-                },
-                {"role": "user", "content": prompt},
-            ]
-        )
+        base_messages = [
+            {
+                "role": self.request_capabilities.system_prompt_role,
+                "content": system_prompt,
+            },
+            {"role": "user", "content": prompt},
+        ]
         initial_state: _GraphState = {
             "request": request,
             "base_messages": base_messages,
@@ -591,12 +587,6 @@ class OpenAICompatibleRuntime:
             f"Validation error:\n{state['validation_error']}\n"
             f"JSON Schema:\n{_render_schema(request.output_type)}"
         )
-        if request.output_type and state["messages"] and state["messages"][0]["role"] == "user":
-            combined = "\n\n".join(
-                str(message.get("content", ""))
-                for message in state["messages"]
-            )
-            return {"messages": [{"role": "user", "content": f"{combined}\n\n{repair_prompt}"}]}
         return {
             "messages": [
                 *state["messages"],

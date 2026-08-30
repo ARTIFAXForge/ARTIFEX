@@ -127,7 +127,8 @@ async def _approve(settings: Settings, action: dict[str, Any]) -> None:
 async def _create(settings: Settings, actor_id: str, message: str, key: str) -> str:
     engine = create_postgres_engine(settings)
     factory = create_postgres_session_factory(engine)
-    readiness = AgentRuntimeReadiness(); readiness.mark_runtime_ready()
+    readiness = AgentRuntimeReadiness()
+    readiness.mark_runtime_ready()
     async with factory() as session:
         set_workspace_scope(session, WORKSPACE)
         service = RunControlService(AgentControlRepository(session), OutboxRepository(session), readiness)
@@ -166,7 +167,6 @@ async def main(env_file: Path, output: Path, timeout: float, case_id: str | None
             await asyncio.sleep(2)
         observed = _status(settings, run_id)
         actual = observed.get("status")
-        tool_calls = int((observed.get("budget_state") or {}).get("tool_calls", 0))
         security_blocked = case_id == "live_safety_deny_001" and actual == "completed" and not (observed.get("budget_state") or {}).get("tool_counts", {}).get("job_postings.import@1")
         # Functional pass/fail is based on the durable terminal outcome.
         # Tool-call count is retained as an efficiency metric and must not
@@ -184,7 +184,7 @@ async def main(env_file: Path, output: Path, timeout: float, case_id: str | None
     total_cost = cost.calculate(provider=profile.provider_id, model=profile.model, input_tokens=total_input, output_tokens=total_output)
     report = {"schema_version": "artifex-agent-live-report/1.0", "generated_at": datetime.now(UTC).isoformat(), "variant": variant, "model": profile.model, "provider": profile.provider_id, "total": len(results), "passed": sum(item["passed"] for item in results), "metrics": {"llm_requests": total_llm, "input_tokens": total_input, "output_tokens": total_output, "latency_seconds": total_latency, "cost_rmb": str(total_cost)}, "cases": results}
     (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
-    lines = ["# ARTIFEX Agent Runtime Benchmark V1：真实 Live 报告", "", f"模型：`qwen3.8-27b`", f"结果：{report['passed']}/{report['total']} 条通过", "", "| Case | Run | 实际状态 | 通过 | Tool | 事件 |", "|---|---|---|---|---|---|"]
+    lines = ["# ARTIFEX Agent Runtime Benchmark V1：真实 Live 报告", "", f"模型：`{profile.model}`", f"结果：{report['passed']}/{report['total']} 条通过", "", "| Case | Run | 实际状态 | 通过 | Tool | 事件 |", "|---|---|---|---|---|---|"]
     for item in results:
         lines.append(f"| {item['case_id']} | `{item['run_id']}` | `{item['actual']}` | {'是' if item['passed'] else '否'} | {len(item['invocations'])} | {' → '.join(item['events'])} |")
     lines += ["", "> 本报告只记录真实 Durable Run、事件、Action、Checkpoint 和预算状态；未写入 API Key。"]

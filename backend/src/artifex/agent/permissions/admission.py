@@ -59,8 +59,7 @@ class AutomaticToolDecisionService:
             allowed=False,
             error_code="TOOL_INTENT_NOT_EXPLICIT",
             reason=(
-                "The current user message does not explicitly request "
-                f"{object_name}"
+                f"The current user message does not explicitly request {object_name}"
             ),
         )
 
@@ -111,7 +110,9 @@ class ToolAdmissionService:
                 "risk classifier changed the declared Tool risk",
             )
         if risk.status is not RiskClassificationStatus.CLASSIFIED:
-            return _deny("RISK_UNCLASSIFIED", "risk classification is not authoritative")
+            return _deny(
+                "RISK_UNCLASSIFIED", "risk classification is not authoritative"
+            )
         if risk.effective_risk > context.maximum_tool_risk:
             return AdmissionDecision(
                 route=AdmissionRoute.DENY,
@@ -197,20 +198,13 @@ _LEADING_MATCH_ACTION = re.compile(
     r"\bmatch\b|\banaly[sz]e\b|\bassess\b|\bcompare\b|\bcreate\b|\bgenerate\b"
 )
 _JOB_POSTING_OBJECT = re.compile(
-    r"\bjd\b|职位描述|岗位描述|招聘信息|招聘职位|"
-    r"\bjob\s+descriptions?\b|\bjob\s+postings?\b"
-)
-_JOB_POSTING_IMPORT_ACTION = re.compile(
-    r"导入|录入|上传|提交|入库|"
-    r"\bimport\b|\bingest\b|\bupload\b|\bsubmit\b"
-)
-# Normal Chinese aliases intentionally override legacy mojibake-only patterns.
-_JOB_POSTING_OBJECT = re.compile(
-    r"\bjd\b|职位描述|招聘信息|招聘职位|job descriptions?|job postings?",
+    r"\bjd\b|职位描述|岗位描述|招聘信息|招聘职位|岗位|职位|"
+    r"\bjob\s+descriptions?\b|\bjob\s+postings?\b|\bjobs?\b",
     re.IGNORECASE,
 )
 _JOB_POSTING_IMPORT_ACTION = re.compile(
-    r"导入|录入|上传|提交|入库|\bimport\b|\bingest\b|\bupload\b|\bsubmit\b",
+    r"导入|录入|上传|提交|入库|"
+    r"\bimport\b|\bingest\b|\bupload\b|\bsubmit\b",
     re.IGNORECASE,
 )
 
@@ -230,6 +224,7 @@ _EMERGING_ANALYZE_ACTION = re.compile(
     r"发现|识别|挖掘|分析|扫描|排查|"
     r"\bdiscover\b|\bidentify\b|\bdetect\b|\banaly[sz]e\b|\bscan\b|\bfind\s+new\b"
 )
+
 
 def _explicit_data_source_create_intent(user_message: str) -> bool:
     normalized = " ".join(unicodedata.normalize("NFKC", user_message).lower().split())
@@ -331,13 +326,11 @@ def _explicit_object_action_intent(
     if direct_request is not None:
         return True
     leading = normalized.lstrip(" ,.!?，。！？:：;；")
+    leading = re.sub(r"^以.{1,32}?身份\s*", "", leading)
     leading = re.sub(r"^(?:请(?:你)?|麻烦(?:你)?|现在|直接|立即|马上)\s*", "", leading)
     if action_pattern.match(leading) is not None:
         return True
-    return bool(
-        re.match(r"^(?:向|为|把|将)", leading)
-        and action_match.start() <= 64
-    )
+    return bool(re.match(r"^(?:向|为|把|将)", leading) and action_match.start() <= 64)
 
 
 _EXPLICIT_TOOL_INTENT_RULES = {
@@ -383,10 +376,21 @@ def explicit_tool_intent(
     return predicate(user_message), object_name
 
 
+def requested_governed_tools(user_message: str) -> tuple[tuple[str, str], ...]:
+    """Return governed writes that the current message explicitly requests."""
+
+    return tuple(
+        exact_ref
+        for exact_ref, (predicate, _object_name) in _EXPLICIT_TOOL_INTENT_RULES.items()
+        if predicate(user_message)
+    )
+
+
 __all__ = [
     "AdmissionDecision",
     "AutomaticToolDecisionService",
     "explicit_tool_intent",
+    "requested_governed_tools",
     "ToolAdmissionService",
     "ToolIntentDecision",
 ]

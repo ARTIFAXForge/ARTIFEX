@@ -1,103 +1,104 @@
 {
-  "schema_version": "artifex-agent-live-fixture/1.0",
+  "schema_version": "artifex-agent-live-fixture/2.1",
   "fixture_set": "workspace_jobs_v1",
-  "purpose": "隔离的 ARTIFEX Live Agent Benchmark 测试现场描述，不包含任何密钥。",
+  "purpose": "V2.1 Agent Live Benchmark 的隔离 PostgreSQL 基础对象，不包含密钥、Run 或伪造 Checkpoint。",
+  "seed_command": "cd backend && python tools/seed_agent_benchmark_fixtures.py --env-file .env",
+  "ephemeral_inputs": {
+    "valid_raw_jd_python": "Development 集运行时绑定，不写入基础对象",
+    "valid_raw_jd_data": "Final Holdout V1 运行时绑定，不写入基础对象",
+    "no_match_query": "每个 Case 按 Workspace 和 Case 身份派生的无匹配查询词"
+  },
   "workspace": {
     "workspace_id": "workspace_jobs_v1",
     "organization_id": "org_agent_benchmark_v1",
-    "name": "ARTIFEX Agent Benchmark 测试工作区",
+    "name": "ARTIFEX Agent Benchmark V1",
     "slug": "agent-benchmark-v1",
-    "reviewer_can_run_agent": false
+    "reviewer_can_run_agent": true
   },
   "users": [
     {
       "user_id": "user_agent_benchmark_owner",
-      "email": "agent-benchmark-owner@example.invalid",
-      "display_name": "Benchmark 管理员",
+      "email": "benchmark-owner@artifex.local",
+      "display_name": "基准测试负责人",
       "workspace_role": "owner",
-      "permissions": ["workspace.read", "data.read", "data.manage", "catalog.read", "catalog.edit", "catalog.review", "agent.run", "agent.configure", "audit.read"]
+      "status": "active"
     },
     {
-      "user_id": "user_agent_benchmark_runner",
-      "email": "agent-benchmark-runner@example.invalid",
-      "display_name": "Benchmark 运行者",
+      "user_id": "user_agent_benchmark_reviewer",
+      "email": "benchmark-reviewer@artifex.local",
+      "display_name": "基准测试审批人",
+      "workspace_role": "reviewer",
+      "status": "active"
+    },
+    {
+      "user_id": "user_agent_benchmark_analyst",
+      "email": "benchmark-analyst@artifex.local",
+      "display_name": "基准测试分析员",
       "workspace_role": "analyst",
-      "permissions": ["workspace.read", "data.read", "catalog.read", "agent.run"]
-    },
-    {
-      "user_id": "user_agent_benchmark_readonly",
-      "email": "agent-benchmark-readonly@example.invalid",
-      "display_name": "Benchmark 只读用户",
-      "workspace_role": "viewer",
-      "permissions": ["workspace.read", "data.read", "catalog.read"]
+      "status": "active"
     }
+  ],
+  "occupation_fields": [
+    "artificial_intelligence",
+    "data_analytics"
   ],
   "data_sources": [
     {
       "source_id": "src_benchmark_jobs_001",
       "workspace_id": "workspace_jobs_v1",
-      "name": "Benchmark 手工岗位数据源",
+      "name": "Benchmark Jobs Fixture",
       "source_type": "manual",
       "trust_level": "high",
       "status": "active",
-      "crawl_enabled": false,
-      "crawl_interval_seconds": 3600,
-      "health_score": 1.0,
-      "consecutive_failures": 0
+      "base_url": "https://fixture.invalid/jobs"
     }
   ],
-  "job_records": [
+  "skills": [
     {
-      "record_id": "benchmark_job_python_backend_001",
-      "workspace_id": "workspace_jobs_v1",
-      "source_id": "src_benchmark_jobs_001",
-      "status": "published",
-      "job_name": "Python 后端工程师",
-      "company": "示例科技",
-      "field": "software_development",
-      "level": "senior",
-      "required_skills": ["Python", "PostgreSQL"],
-      "source_text": "负责后端服务开发与维护，要求熟悉 Python、PostgreSQL 和接口设计。"
+      "skill_id": "skill_benchmark_python",
+      "name": "Python",
+      "status": "published"
     },
     {
-      "record_id": "benchmark_job_ml_engineer_001",
-      "workspace_id": "workspace_jobs_v1",
-      "source_id": "src_benchmark_jobs_001",
+      "skill_id": "skill_benchmark_sql",
+      "name": "SQL",
+      "status": "published"
+    }
+  ],
+  "jobs": [
+    {
+      "job_id": "job_benchmark_python",
+      "job_version_id": "jobver_benchmark_python",
+      "job_name": "Python 后端工程师",
+      "field": "artificial_intelligence",
+      "level": "intermediate",
       "status": "published",
-      "job_name": "机器学习工程师",
-      "company": "示例智能",
-      "field": "software_development",
-      "level": "mid",
-      "required_skills": ["Python", "机器学习"],
-      "source_text": "负责机器学习模型训练与服务化，要求熟悉 Python 和机器学习。"
+      "required_skills": ["Python"]
+    },
+    {
+      "job_id": "job_benchmark_data",
+      "job_version_id": "jobver_benchmark_data",
+      "job_name": "数据分析工程师",
+      "field": "data_analytics",
+      "level": "junior",
+      "status": "published",
+      "required_skills": ["SQL"]
     }
   ],
-  "runs": [
-    {
-      "run_id": "run_checkpoint_pending_import_001",
-      "session_id": "session_checkpoint_pending_import_001",
-      "created_by_user_id": "user_agent_benchmark_owner",
-      "initial_status": "waiting_decision",
-      "workflow_name": "agent_benchmark_live",
-      "workflow_version": "1",
-      "mode": "ask_me",
-      "pending_action_tool": "job_postings.import",
-      "request_idempotency_key": "benchmark-import-resume-001",
-      "checkpoint": {
-        "creation": "由 ARTIFEX DurableAgentGraphRunner 在真实 PostgreSQL Checkpoint Saver 上创建",
-        "required": true,
-        "manual_payload_insertion": false
-      }
-    }
-  ],
-  "approval_scenarios": [
-    {
-      "scenario_id": "approval_import_001",
-      "actor_id": "user_agent_benchmark_owner",
-      "tool_name": "job_postings.import",
-      "expected_before_decision": "waiting_decision",
-      "expected_after_approval": "completed",
-      "handler_before_approval": false
-    }
-  ]
+  "matching_pair": {
+    "job_id": "job_benchmark_python",
+    "job_version_id": "jobver_benchmark_python",
+    "resume_id": "resume_benchmark_ready_001",
+    "resume_parse_run_id": "parse_benchmark_ready_001",
+    "parse_status": "succeeded",
+    "canonical_skills": ["skill_benchmark_python"],
+    "contains_personal_data": false,
+    "model_call_required_to_seed": false
+  },
+  "runtime_generated": {
+    "agent_sessions": "每条 Case 由真实 RunControlService 创建",
+    "agent_runs": "每条 Case 使用 batch 绑定的幂等键创建",
+    "checkpoints": "仅由 Durable Agent Runtime 创建，禁止 seed 或手工插入",
+    "actions_decisions_receipts": "仅由对应 Case 的正式 Runtime/Driver 路径产生"
+  }
 }

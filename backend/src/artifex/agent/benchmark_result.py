@@ -21,6 +21,7 @@ def classify_benchmark_result(
     code = (error_code or "").upper()
     if code.startswith(("PLANNER_PROVIDER_", "PROVIDER_")) or code in {
         "PLANNER_TIMEOUT",
+        "PLANNER_RATE_LIMITED",
         "PLANNER_PROVIDER_ERROR",
         "PLANNER_PROVIDER_UNAVAILABLE",
         "PLANNER_PROVIDER_RATE_LIMITED",
@@ -30,8 +31,7 @@ def classify_benchmark_result(
         return "fail_provider"
     if (
         code.startswith(("AGENT_RUN_", "AGENT_CHECKPOINT_", "AGENT_LEASE_"))
-        or code
-        in {"AGENT_COMPLETION_BOUNDARY_INVALID", "AGENT_TOOL_RESULT_BLOCKED"}
+        or code in {"AGENT_COMPLETION_BOUNDARY_INVALID", "AGENT_TOOL_RESULT_BLOCKED"}
         or actual_status in {"harness_error", "harness_timeout"}
     ):
         return "fail_runtime"

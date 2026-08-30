@@ -625,6 +625,12 @@ def test_build_llm_model_settings_maps_thinking_parameters(
             {"thinking": True},
         ),
         (
+            "https://open.bigmodel.cn/api/paas/v4",
+            "glm-5.3-flash",
+            ReasoningEffort.LOW,
+            {"thinking": True, "reasoning_effort": "low"},
+        ),
+        (
             "https://api.together.ai/v1",
             "openai/gpt-oss-120b",
             ReasoningEffort.MEDIUM,
@@ -694,6 +700,26 @@ def test_model_reasoning_profile_rejects_unsupported_level_without_clamping() ->
         UnsupportedReasoningEffortError, match="supported: off, high, max"
     ):
         model_reasoning_profile(settings)
+
+
+def test_glm53_reasoning_profile_requires_an_enabled_effort() -> None:
+    settings = make_settings(
+        "https://open.bigmodel.cn/api/paas/v4",
+        "glm-5.3-flash",
+        llm_reasoning_effort=ReasoningEffort.LOW,
+    )
+
+    profile = model_reasoning_profile(settings)
+
+    assert profile.supported_efforts == (
+        ReasoningEffort.LOW,
+        ReasoningEffort.HIGH,
+        ReasoningEffort.MAX,
+    )
+    with pytest.raises(
+        UnsupportedReasoningEffortError, match="supported: low, high, max"
+    ):
+        build_llm_model_settings(settings, reasoning_effort=ReasoningEffort.OFF)
 
 
 def test_declarative_variants_define_mandatory_reasoning_without_model_hardcoding() -> (
@@ -1027,6 +1053,15 @@ def test_openrouter_enabled_thinking_request_contract(
             "glm-5.2",
             ReasoningEffort.HIGH,
             {"thinking": {"type": "enabled", "clear_thinking": False}},
+        ),
+        (
+            "https://open.bigmodel.cn/api/paas/v4",
+            "glm-5.3-flash",
+            ReasoningEffort.LOW,
+            {
+                "reasoning_effort": "low",
+                "thinking": {"type": "enabled", "clear_thinking": False},
+            },
         ),
         (
             "https://api.together.ai/v1",

@@ -8,7 +8,7 @@ from pathlib import Path
 import selectors
 
 from artifex.core.settings import Settings
-from run_agent_benchmark_v2 import OWNER, cancel
+from tools.run_agent_benchmark_v2 import OWNER, cancel
 
 
 async def main(report_path: Path) -> None:
