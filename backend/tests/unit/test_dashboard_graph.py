@@ -390,6 +390,17 @@ def test_per_job_subquery_and_type_breakdown_live_in_cypher() -> None:
     assert "count(DISTINCT field_node) AS field_count" in field_counts
 
 
+def test_dashboard_skill_query_does_not_call_type_on_projected_map() -> None:
+    skills = load_cypher_query("read_dashboard_skill_edges")
+
+    # RETURN 把 properties(relationship) 投影回 relationship；最终 ORDER BY
+    # 必须使用同时投影出的字符串 relationship_type，不能再调用 type(Map)。
+    outer_order_by = skills.rsplit("ORDER BY", maxsplit=1)[1]
+
+    assert "CASE relationship_type" in outer_order_by
+    assert "type(relationship)" not in outer_order_by
+
+
 def _service_graph(*, truncated: bool = True) -> dict[str, Any]:
     return {
         "truncated": truncated,
