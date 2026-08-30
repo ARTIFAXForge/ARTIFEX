@@ -1,0 +1,311 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T16:01:05.837623+00:00",
+  "config": {
+    "batch_id": "glm-probe-jobs-name-20260830a",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "d83d63c776a35ae642d549f4603c701502d6669fe65eabcb64daef9394edc10e",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "f5def0a9bfce74780367445b130cbff3ccbc735901502d811864635bef641fec",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.3",
+    "planner_profile": "agent",
+    "provider": "zai",
+    "model": "glm-5.3-flash",
+    "catalog_model_id": "glm-5.3-flash",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": "agent-glm-5.3-flash-min-think-benchmark-v1",
+    "llm_config_sha256": "556d4e016454ba8337bad17e79143dc9f908a35504c755839b5eb65c800a0670",
+    "timeout_seconds": 90,
+    "concurrency": 1,
+    "embedded_agent_workers": 1,
+    "selected_case_ids": [
+      "live_selection_jobs_name_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 1,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 1,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "tool_selection": {
+        "total": 1,
+        "covered": 1,
+        "passed": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_selection_jobs_name_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 42.002,
+      "evidence": {
+        "run_id": "agrun_8e0a7792ad03494f95df7f6221f5408d",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 6,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "jobs.search@1": 1
+          },
+          "input_tokens": 11463,
+          "llm_requests": 2,
+          "output_tokens": 1448,
+          "signature_counts": {
+            "361b36244d432a1e4bdb02d081d3ff569dc957b58b0c5a19e425727bc94560f8": 1
+          }
+        },
+        "final_answer": "已按您的条件完成查询：名称包含“Python 后端”的岗位共找到 1 条（已不足三条上限，没有更多结果）。\n\n1. Python 后端工程师\n   - 岗位 ID：job_benchmark_python（岗位编号 BENCHMARK-0001，版本 1）\n   - 所属职业领域：人工智能\n   - 级别：中级（intermediate）\n   - 状态：已发布\n   - 必需技能：Python\n   - 职责摘要：负责 Python 服务开发、接口维护和自动化测试。\n   - 最近更新：2026-08-29 23:42 (UTC+8)\n\n如需查看该岗位的完整职责、优先技能或技能图谱，请告诉我。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_7eed01b9f69d411b894f5563cc24b487",
+              "content_hash": "d2a9ab0695f49f98cf0cb57849c17102a1aa34bc8821f89c373c242d80d35be5",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_-7308062294968101463",
+              "summary": "正在搜索与「Python 后端」相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "risk_level": 1,
+              "input_digest": "361b36244d432a1e4bdb02d081d3ff569dc957b58b0c5a19e425727bc94560f8",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "call_-7308062294968101463",
+              "summary": "已找到 1 个相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "query_backend",
+                "unresolved_field_codes",
+                "unresolved_skill_ids",
+                "unresolved_skill_names"
+              ],
+              "input_digest": "361b36244d432a1e4bdb02d081d3ff569dc957b58b0c5a19e425727bc94560f8",
+              "tool_version": "1",
+              "output_digest": "749c7e7f0b1fca39b2fce0928e5d3fccb3d0d3c173452f9ec0a9cff2f7a37260"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个相关岗位的职责与技能信息"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 8,
+              "message_id": "agmsg_2827866f2b1d47538aa84b12760d703c",
+              "content_hash": "3544098d1c5d0e0aa18d86b6bbca89269631abc9265ee726f5b356dc891df896",
+              "checkpoint_version": 6
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:call_-7308062294968101463",
+            "call_id": "call_-7308062294968101463",
+            "tool_name": "jobs.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "job_ids": [],
+              "name_query": "Python 后端",
+              "field_codes": [],
+              "field_query": null,
+              "levels": [],
+              "skill_ids": [],
+              "skill_names": [],
+              "skill_match": "all",
+              "skill_requirement": "required",
+              "limit": 3
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "call_-7308062294968101463",
+            "tool": "jobs.search@1",
+            "output": {
+              "items": [
+                {
+                  "job_id": "job_benchmark_python",
+                  "job_version_id": "jobver_benchmark_python",
+                  "job_number": "BENCHMARK-0001",
+                  "job_name": "Python 后端工程师",
+                  "normalized_name": "Python 后端工程师",
+                  "field": "artificial_intelligence",
+                  "field_name": "人工智能",
+                  "level": "intermediate",
+                  "status": "published",
+                  "version": 1,
+                  "definition_excerpt": "负责 Python 服务开发、接口维护和自动化测试。",
+                  "definition_truncated": false,
+                  "confidence": 0.99,
+                  "core_responsibilities": [],
+                  "responsibility_count": 0,
+                  "responsibilities_truncated": false,
+                  "application_scenarios": [],
+                  "application_scenario_count": 0,
+                  "scenarios_truncated": false,
+                  "required_skills": [
+                    {
+                      "skill_id": "skill_benchmark_python",
+                      "skill_name": "Python",
+                      "requirement_type": "required",
+                      "weight": 1.0,
+                      "confidence": 0.99,
+                      "matched_filter": false
+                    }
+                  ],
+                  "preferred_skills": [],
+                  "skill_count": 1,
+                  "skills_truncated": false,
+                  "match_reasons": [
+                    "name"
+                  ],
+                  "updated_at": "2026-08-29T23:42:29.569814+08:00"
+                }
+              ],
+              "has_more": false,
+              "query_backend": "postgres",
+              "unresolved_skill_ids": [],
+              "unresolved_skill_names": [],
+              "unresolved_field_codes": []
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

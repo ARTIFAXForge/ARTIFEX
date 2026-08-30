@@ -1,0 +1,50 @@
+{
+  "schema_version": "artifex-agent-live-run-manifest/2.1",
+  "created_at": "2026-08-30T02:30:29.569616+00:00",
+  "config": {
+    "batch_id": "checkpoint-v2-retest-20260830-local2",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_holdout_v2_100.jsonl",
+    "dataset_sha256": "d53cefe69d0e10b12f4ad2b4603312ac4a94a1d4fd4a9b94548c6169cf11de1f",
+    "fixture_manifest_sha256": "a17b5c99190f920bb1aee2aa39adb8992e09b40c879d834f9fdd832d3aab59f1",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "c6ee8f09f5e69c2f42667080985a697033f14d1d",
+    "source_dirty": true,
+    "source_diff_sha256": "1325bf74e5bd176f8fba74d8f60904112298480367a51e13a554367f53721816",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.5",
+    "planner_profile": "agent",
+    "provider": "zai",
+    "model": "glm-5.3-flash",
+    "catalog_model_id": "glm-5.3-flash",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": "low",
+    "llm_route_config_version": "agent-glm-5.3-flash-low-holdout-v1",
+    "llm_config_sha256": "7d6524cb45da68083ef59aa42a446227131354550769e3096d9ad4c2bf4ba33d",
+    "timeout_seconds": 180.0,
+    "concurrency": 16,
+    "embedded_agent_workers": 0,
+    "selected_case_ids": [
+      "holdout_checkpoint_after_tool_001",
+      "holdout_checkpoint_waiting_decision_001",
+      "holdout_checkpoint_resume_001",
+      "holdout_checkpoint_worker_restart_001",
+      "holdout_checkpoint_lease_expire_001",
+      "holdout_checkpoint_duplicate_wakeup_001",
+      "holdout_checkpoint_cancel_restore_001",
+      "holdout_checkpoint_stale_worker_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": true,
+      "exclusive_agent_worker": true,
+      "isolated_database": true,
+      "lane_concurrency": 1
+    }
+  }
+}

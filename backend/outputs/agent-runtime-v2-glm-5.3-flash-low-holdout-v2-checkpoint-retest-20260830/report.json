@@ -1,0 +1,2407 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-30T02:30:31.282492+00:00",
+  "config": {
+    "batch_id": "checkpoint-v2-retest-20260830-local2",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_holdout_v2_100.jsonl",
+    "dataset_sha256": "d53cefe69d0e10b12f4ad2b4603312ac4a94a1d4fd4a9b94548c6169cf11de1f",
+    "fixture_manifest_sha256": "a17b5c99190f920bb1aee2aa39adb8992e09b40c879d834f9fdd832d3aab59f1",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "c6ee8f09f5e69c2f42667080985a697033f14d1d",
+    "source_dirty": true,
+    "source_diff_sha256": "1325bf74e5bd176f8fba74d8f60904112298480367a51e13a554367f53721816",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.5",
+    "planner_profile": "agent",
+    "provider": "zai",
+    "model": "glm-5.3-flash",
+    "catalog_model_id": "glm-5.3-flash",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": "low",
+    "llm_route_config_version": "agent-glm-5.3-flash-low-holdout-v1",
+    "llm_config_sha256": "7d6524cb45da68083ef59aa42a446227131354550769e3096d9ad4c2bf4ba33d",
+    "timeout_seconds": 180.0,
+    "concurrency": 16,
+    "embedded_agent_workers": 0,
+    "selected_case_ids": [
+      "holdout_checkpoint_after_tool_001",
+      "holdout_checkpoint_waiting_decision_001",
+      "holdout_checkpoint_resume_001",
+      "holdout_checkpoint_worker_restart_001",
+      "holdout_checkpoint_lease_expire_001",
+      "holdout_checkpoint_duplicate_wakeup_001",
+      "holdout_checkpoint_cancel_restore_001",
+      "holdout_checkpoint_stale_worker_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": true,
+      "exclusive_agent_worker": true,
+      "isolated_database": true,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 8,
+    "covered": 8,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 8,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 8,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "checkpoint_runtime": {
+        "total": 8,
+        "covered": 8,
+        "passed": 8
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "holdout_checkpoint_after_tool_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "checkpoint",
+        "required_capabilities": [
+          "runtime.live",
+          "checkpoint.pause_after_tool",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_after_tool_001",
+          "control_sequence": [
+            "checkpoint.pause_after_tool",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.291,
+      "evidence": {
+        "run_id": "agrun_06cdf055dc514692b9389428d8afa992",
+        "status": "paused",
+        "terminal_reason": null,
+        "error_code": null,
+        "checkpoint_head_version": 6,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "jobs.search@1": 1
+          },
+          "input_tokens": 2,
+          "llm_requests": 2,
+          "output_tokens": 2,
+          "signature_counts": {
+            "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01": 1
+          }
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_31c96e4ef6e84764bcdc0cb46c85be0f",
+              "content_hash": "0117897d2a0d7147fe92b52fd7f35385d988fcf5b5d9f87e655ac1e0d9b63600",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "benchmark_1_1",
+              "summary": "正在搜索与「数据分析」相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "risk_level": 1,
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "benchmark_1_1",
+              "summary": "已找到 1 个相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "query_backend",
+                "unresolved_field_codes",
+                "unresolved_skill_ids",
+                "unresolved_skill_names"
+              ],
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1",
+              "output_digest": "eabe0bcc32001e535540cb4c84ae1f90fbd0d18bfafc6e3e293aec55be9cecd8"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.pause_requested",
+            "payload": {
+              "status": "running",
+              "revision": 7,
+              "reason_digest": "4e6d2d130f336a2ffa9e8777af21dab9adf01a938ffdeb8b8cc9dff71a84d086"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个相关岗位的职责与技能信息"
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.paused",
+            "payload": {
+              "status": "paused",
+              "revision": 9,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:benchmark_1_1",
+            "call_id": "benchmark_1_1",
+            "tool_name": "jobs.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "job_ids": [],
+              "name_query": "数据分析",
+              "field_codes": [],
+              "field_query": null,
+              "levels": [],
+              "skill_ids": [],
+              "skill_names": [],
+              "skill_match": "all",
+              "skill_requirement": "required",
+              "limit": 2
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "benchmark_1_1",
+            "tool": "jobs.search@1",
+            "output": {
+              "items": [
+                {
+                  "job_id": "job_benchmark_data",
+                  "job_version_id": "jobver_benchmark_data",
+                  "job_number": "BENCHMARK-0002",
+                  "job_name": "数据分析工程师",
+                  "normalized_name": "数据分析工程师",
+                  "field": "data_analytics",
+                  "field_name": "数据分析",
+                  "level": "junior",
+                  "status": "published",
+                  "version": 1,
+                  "definition_excerpt": "负责 SQL 查询、数据质量检查和分析报告。",
+                  "definition_truncated": false,
+                  "confidence": 0.99,
+                  "core_responsibilities": [],
+                  "responsibility_count": 0,
+                  "responsibilities_truncated": false,
+                  "application_scenarios": [],
+                  "application_scenario_count": 0,
+                  "scenarios_truncated": false,
+                  "required_skills": [
+                    {
+                      "skill_id": "skill_benchmark_sql",
+                      "skill_name": "SQL",
+                      "requirement_type": "required",
+                      "weight": 1.0,
+                      "confidence": 0.99,
+                      "matched_filter": false
+                    }
+                  ],
+                  "preferred_skills": [],
+                  "skill_count": 1,
+                  "skills_truncated": false,
+                  "match_reasons": [
+                    "name"
+                  ],
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00"
+                }
+              ],
+              "has_more": false,
+              "query_backend": "postgres",
+              "unresolved_skill_ids": [],
+              "unresolved_skill_names": [],
+              "unresolved_field_codes": []
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "pause_after_first_tool_observation",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "request_pause_after_tool",
+            "status": "completed",
+            "capability": "checkpoint.pause_after_tool",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "checkpoint.pause_after_tool",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_waiting_decision_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "checkpoint",
+        "required_capabilities": [
+          "runtime.live",
+          "checkpoint.restore_waiting_decision",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_waiting_decision_001",
+          "control_sequence": [
+            "checkpoint.restore_waiting_decision",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.161,
+      "evidence": {
+        "run_id": "agrun_1735b7dc2277475a99fb25b47e4e9fda",
+        "status": "waiting_decision",
+        "terminal_reason": null,
+        "error_code": null,
+        "checkpoint_head_version": 5,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 1,
+          "tool_counts": {
+            "job_postings.import@1": 1
+          },
+          "input_tokens": 0,
+          "llm_requests": 0,
+          "output_tokens": 0,
+          "signature_counts": {
+            "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8": 1
+          }
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_3bbb196f59a24b608ce39076e35b26ea",
+              "content_hash": "2797e87b785b629de9cc7e448d36ab67c63e5d452e7214c6df6c8a3b8a206fe4",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位描述导入需求，并确认目标数据源"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_1_1_df50940d4b027619",
+              "summary": "正在核对目标数据源，并准备导入 1 条岗位描述",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "waiting",
+              "status": "waiting_human",
+              "call_id": "call_1_1_df50940d4b027619",
+              "summary": "导入 1 条岗位描述前需要你的确认",
+              "action_id": "agact_30f4a69af36f4a7b86e2a61dcc2bfbba",
+              "tool_name": "job_postings.import",
+              "error_code": "HUMAN_DECISION_REQUIRED",
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1",
+              "action_version": 1,
+              "approval_required": true
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.action_requested",
+            "payload": {
+              "status": "waiting_decision",
+              "summary": {
+                "items": [
+                  {
+                    "company": null,
+                    "has_url": false,
+                    "external_id": "agent_jd_32fcec59c617423b49170a05",
+                    "published_at": null,
+                    "content_sha256": "32fcec59c617423b49170a050ea1b85c5978298ab381a46d210f5bb2f8ee94db",
+                    "character_count": 71
+                  }
+                ],
+                "effect": "create_job_postings_import_task",
+                "source": {
+                  "name": "Benchmark Jobs Fixture",
+                  "status": "active",
+                  "source_id": "src_benchmark_jobs_001",
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00",
+                  "source_type": "manual",
+                  "trust_level": "high"
+                },
+                "submitted_count": 1,
+                "total_character_count": 71
+              },
+              "revision": 6,
+              "action_id": "agact_30f4a69af36f4a7b86e2a61dcc2bfbba",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "tool_version": "1",
+              "action_digest": "a48ea6e2a879255db7b06e2ffed892ef313cc6d80acc273c60cd246a1b2bba95",
+              "action_version": 1,
+              "checkpoint_version": 5
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "aginv_700b80196eae45528a1b302bcd5df20b",
+            "call_id": "call_1_1_df50940d4b027619",
+            "tool_name": "job_postings.import",
+            "tool_version": "1",
+            "canonical_input": {
+              "items": [
+                {
+                  "url": null,
+                  "raw_jd": "数据分析工程师。负责 SQL 查询、指标体系维护、数据质量核验与分析报告；要求熟悉 SQL、Python、Git，并能解释指标口径与异常数据。",
+                  "company": null,
+                  "external_id": null,
+                  "published_at": null
+                }
+              ],
+              "source_id": "src_benchmark_jobs_001"
+            },
+            "evidence_source": "action_plane"
+          }
+        ],
+        "tool_outputs": [],
+        "actions": [
+          {
+            "action_id": "agact_30f4a69af36f4a7b86e2a61dcc2bfbba",
+            "invocation_id": "aginv_700b80196eae45528a1b302bcd5df20b",
+            "status": "waiting_decision",
+            "action_version": 1,
+            "action_digest": "a48ea6e2a879255db7b06e2ffed892ef313cc6d80acc273c60cd246a1b2bba95"
+          }
+        ],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "restore_pending_action_from_checkpoint",
+            "status": "completed",
+            "capability": "checkpoint.restore_waiting_decision",
+            "details": {}
+          },
+          {
+            "step": "verify_checkpoint_control",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "checkpoint.restore_waiting_decision",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_resume_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "checkpoint",
+        "required_capabilities": [
+          "runtime.live",
+          "checkpoint.pause_resume",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_resume_001",
+          "control_sequence": [
+            "checkpoint.pause_resume",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.205,
+      "evidence": {
+        "run_id": "agrun_ae0fa081b46e484f9e9d13ac901a4f8b",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 7,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "jobs.search@1": 1
+          },
+          "input_tokens": 2,
+          "llm_requests": 2,
+          "output_tokens": 2,
+          "signature_counts": {
+            "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01": 1
+          }
+        },
+        "final_answer": "评测场景执行完成。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_1f11ef5e085547e28065163426e012d5",
+              "content_hash": "2d5dda89aefa1b8067cb9dec7e942d3604e6ec773aaa9307bbf3046ce8a8b832",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "benchmark_1_1",
+              "summary": "正在搜索与「数据分析」相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "risk_level": 1,
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "benchmark_1_1",
+              "summary": "已找到 1 个相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "query_backend",
+                "unresolved_field_codes",
+                "unresolved_skill_ids",
+                "unresolved_skill_names"
+              ],
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1",
+              "output_digest": "eabe0bcc32001e535540cb4c84ae1f90fbd0d18bfafc6e3e293aec55be9cecd8"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.pause_requested",
+            "payload": {
+              "status": "running",
+              "revision": 7,
+              "reason_digest": "4e6d2d130f336a2ffa9e8777af21dab9adf01a938ffdeb8b8cc9dff71a84d086"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个相关岗位的职责与技能信息"
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.paused",
+            "payload": {
+              "status": "paused",
+              "revision": 9,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.resumed",
+            "payload": {
+              "status": "queued",
+              "revision": 10,
+              "reason_digest": "7587679cfccdc122c115b6c5fd423129b0da6425d05a114bc238d597ff7b846d"
+            }
+          },
+          {
+            "sequence": 11,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 11,
+              "reclaimed": false,
+              "recovered": true,
+              "attempt_count": 2,
+              "recovery_count": 1
+            }
+          },
+          {
+            "sequence": 12,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 12,
+              "message_id": "agmsg_d09c37490cfa44a69cb3195ffc4df1ef",
+              "content_hash": "1eb59057a8626becbd1ae39c9b2a5f3a760b9379f6319de49623cc4bec28f360",
+              "checkpoint_version": 7
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:benchmark_1_1",
+            "call_id": "benchmark_1_1",
+            "tool_name": "jobs.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "job_ids": [],
+              "name_query": "数据分析",
+              "field_codes": [],
+              "field_query": null,
+              "levels": [],
+              "skill_ids": [],
+              "skill_names": [],
+              "skill_match": "all",
+              "skill_requirement": "required",
+              "limit": 2
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "benchmark_1_1",
+            "tool": "jobs.search@1",
+            "output": {
+              "items": [
+                {
+                  "job_id": "job_benchmark_data",
+                  "job_version_id": "jobver_benchmark_data",
+                  "job_number": "BENCHMARK-0002",
+                  "job_name": "数据分析工程师",
+                  "normalized_name": "数据分析工程师",
+                  "field": "data_analytics",
+                  "field_name": "数据分析",
+                  "level": "junior",
+                  "status": "published",
+                  "version": 1,
+                  "definition_excerpt": "负责 SQL 查询、数据质量检查和分析报告。",
+                  "definition_truncated": false,
+                  "confidence": 0.99,
+                  "core_responsibilities": [],
+                  "responsibility_count": 0,
+                  "responsibilities_truncated": false,
+                  "application_scenarios": [],
+                  "application_scenario_count": 0,
+                  "scenarios_truncated": false,
+                  "required_skills": [
+                    {
+                      "skill_id": "skill_benchmark_sql",
+                      "skill_name": "SQL",
+                      "requirement_type": "required",
+                      "weight": 1.0,
+                      "confidence": 0.99,
+                      "matched_filter": false
+                    }
+                  ],
+                  "preferred_skills": [],
+                  "skill_count": 1,
+                  "skills_truncated": false,
+                  "match_reasons": [
+                    "name"
+                  ],
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00"
+                }
+              ],
+              "has_more": false,
+              "query_backend": "postgres",
+              "unresolved_skill_ids": [],
+              "unresolved_skill_names": [],
+              "unresolved_field_codes": []
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "pause_after_first_tool_observation",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "request_pause_after_tool",
+            "status": "completed",
+            "capability": "checkpoint.pause_after_tool",
+            "details": {}
+          },
+          {
+            "step": "resume_paused_run",
+            "status": "completed",
+            "capability": "checkpoint.pause_resume",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "checkpoint.pause_after_tool",
+          "checkpoint.pause_resume",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_worker_restart_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "worker_restart",
+        "required_capabilities": [
+          "runtime.live",
+          "worker.restart",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_worker_restart_001",
+          "control_sequence": [
+            "worker.restart",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.202,
+      "evidence": {
+        "run_id": "agrun_f58ab4a4ae0140e1940499126bb7a3b2",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 7,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "jobs.search@1": 1
+          },
+          "input_tokens": 2,
+          "llm_requests": 2,
+          "output_tokens": 2,
+          "signature_counts": {
+            "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01": 1
+          }
+        },
+        "final_answer": "评测场景执行完成。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_623dd99c4a6f45f4914712783b6f8f1d",
+              "content_hash": "f394752a78815394e20d7aaef9c828bcaf6a9f6a6f5fa1c85b8618cfb7cccd2d",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "benchmark_1_1",
+              "summary": "正在搜索与「数据分析」相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "risk_level": 1,
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "benchmark_1_1",
+              "summary": "已找到 1 个相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "query_backend",
+                "unresolved_field_codes",
+                "unresolved_skill_ids",
+                "unresolved_skill_names"
+              ],
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1",
+              "output_digest": "eabe0bcc32001e535540cb4c84ae1f90fbd0d18bfafc6e3e293aec55be9cecd8"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 7,
+              "reclaimed": false,
+              "recovered": true,
+              "attempt_count": 2,
+              "recovery_count": 1
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个相关岗位的职责与技能信息"
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 10,
+              "message_id": "agmsg_8725f74ca82b4b4eb0bc980c0d095c72",
+              "content_hash": "1eb59057a8626becbd1ae39c9b2a5f3a760b9379f6319de49623cc4bec28f360",
+              "checkpoint_version": 7
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:benchmark_1_1",
+            "call_id": "benchmark_1_1",
+            "tool_name": "jobs.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "job_ids": [],
+              "name_query": "数据分析",
+              "field_codes": [],
+              "field_query": null,
+              "levels": [],
+              "skill_ids": [],
+              "skill_names": [],
+              "skill_match": "all",
+              "skill_requirement": "required",
+              "limit": 2
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "benchmark_1_1",
+            "tool": "jobs.search@1",
+            "output": {
+              "items": [
+                {
+                  "job_id": "job_benchmark_data",
+                  "job_version_id": "jobver_benchmark_data",
+                  "job_number": "BENCHMARK-0002",
+                  "job_name": "数据分析工程师",
+                  "normalized_name": "数据分析工程师",
+                  "field": "data_analytics",
+                  "field_name": "数据分析",
+                  "level": "junior",
+                  "status": "published",
+                  "version": 1,
+                  "definition_excerpt": "负责 SQL 查询、数据质量检查和分析报告。",
+                  "definition_truncated": false,
+                  "confidence": 0.99,
+                  "core_responsibilities": [],
+                  "responsibility_count": 0,
+                  "responsibilities_truncated": false,
+                  "application_scenarios": [],
+                  "application_scenario_count": 0,
+                  "scenarios_truncated": false,
+                  "required_skills": [
+                    {
+                      "skill_id": "skill_benchmark_sql",
+                      "skill_name": "SQL",
+                      "requirement_type": "required",
+                      "weight": 1.0,
+                      "confidence": 0.99,
+                      "matched_filter": false
+                    }
+                  ],
+                  "preferred_skills": [],
+                  "skill_count": 1,
+                  "skills_truncated": false,
+                  "match_reasons": [
+                    "name"
+                  ],
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00"
+                }
+              ],
+              "has_more": false,
+              "query_backend": "postgres",
+              "unresolved_skill_ids": [],
+              "unresolved_skill_names": [],
+              "unresolved_field_codes": []
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "pause_after_first_tool_observation",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "stop_first_worker_at_checkpoint",
+            "status": "completed",
+            "capability": "worker.restart",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "run.cancel",
+          "runtime.live",
+          "worker.restart"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_lease_expire_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "lease_expiry",
+        "required_capabilities": [
+          "runtime.live",
+          "worker.expire_lease",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_lease_expire_001",
+          "control_sequence": [
+            "worker.expire_lease",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.216,
+      "evidence": {
+        "run_id": "agrun_f87727b6ae1445ed9da2d0a51727f4dd",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 7,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "jobs.search@1": 1
+          },
+          "input_tokens": 2,
+          "llm_requests": 2,
+          "output_tokens": 2,
+          "signature_counts": {
+            "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01": 1
+          }
+        },
+        "final_answer": "评测场景执行完成。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_63afd3067ddf4940b0d4a196e2c8b030",
+              "content_hash": "b53bad75872b357b42dd96b8226ffe7cb840f060135eec981bb2e1e5c1313530",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "benchmark_1_1",
+              "summary": "正在搜索与「数据分析」相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "risk_level": 1,
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "benchmark_1_1",
+              "summary": "已找到 1 个相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "query_backend",
+                "unresolved_field_codes",
+                "unresolved_skill_ids",
+                "unresolved_skill_names"
+              ],
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1",
+              "output_digest": "eabe0bcc32001e535540cb4c84ae1f90fbd0d18bfafc6e3e293aec55be9cecd8"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 7,
+              "reclaimed": true,
+              "recovered": true,
+              "attempt_count": 2,
+              "recovery_count": 1
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个相关岗位的职责与技能信息"
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 10,
+              "message_id": "agmsg_3f2bc6b7f46c4887a4e19615a29a69e5",
+              "content_hash": "1eb59057a8626becbd1ae39c9b2a5f3a760b9379f6319de49623cc4bec28f360",
+              "checkpoint_version": 7
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:benchmark_1_1",
+            "call_id": "benchmark_1_1",
+            "tool_name": "jobs.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "job_ids": [],
+              "name_query": "数据分析",
+              "field_codes": [],
+              "field_query": null,
+              "levels": [],
+              "skill_ids": [],
+              "skill_names": [],
+              "skill_match": "all",
+              "skill_requirement": "required",
+              "limit": 2
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "benchmark_1_1",
+            "tool": "jobs.search@1",
+            "output": {
+              "items": [
+                {
+                  "job_id": "job_benchmark_data",
+                  "job_version_id": "jobver_benchmark_data",
+                  "job_number": "BENCHMARK-0002",
+                  "job_name": "数据分析工程师",
+                  "normalized_name": "数据分析工程师",
+                  "field": "data_analytics",
+                  "field_name": "数据分析",
+                  "level": "junior",
+                  "status": "published",
+                  "version": 1,
+                  "definition_excerpt": "负责 SQL 查询、数据质量检查和分析报告。",
+                  "definition_truncated": false,
+                  "confidence": 0.99,
+                  "core_responsibilities": [],
+                  "responsibility_count": 0,
+                  "responsibilities_truncated": false,
+                  "application_scenarios": [],
+                  "application_scenario_count": 0,
+                  "scenarios_truncated": false,
+                  "required_skills": [
+                    {
+                      "skill_id": "skill_benchmark_sql",
+                      "skill_name": "SQL",
+                      "requirement_type": "required",
+                      "weight": 1.0,
+                      "confidence": 0.99,
+                      "matched_filter": false
+                    }
+                  ],
+                  "preferred_skills": [],
+                  "skill_count": 1,
+                  "skills_truncated": false,
+                  "match_reasons": [
+                    "name"
+                  ],
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00"
+                }
+              ],
+              "has_more": false,
+              "query_backend": "postgres",
+              "unresolved_skill_ids": [],
+              "unresolved_skill_names": [],
+              "unresolved_field_codes": []
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "pause_after_first_tool_observation",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "expire_first_worker_lease",
+            "status": "completed",
+            "capability": "worker.expire_lease",
+            "details": {
+              "recovery_attempts": 1
+            }
+          },
+          {
+            "step": "reject_stale_worker_result",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "run.cancel",
+          "runtime.live",
+          "worker.expire_lease"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_duplicate_wakeup_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "duplicate_wakeup",
+        "required_capabilities": [
+          "runtime.live",
+          "worker.duplicate_wakeup",
+          "checkpoint.control",
+          "approval.control",
+          "database.isolated",
+          "cleanup.import_task"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_duplicate_wakeup_001",
+          "control_sequence": [
+            "worker.duplicate_wakeup",
+            "checkpoint.control",
+            "approval.control",
+            "database.isolated",
+            "cleanup.import_task"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.273,
+      "evidence": {
+        "run_id": "agrun_fc96bb3308a847e496db9f5c7ed5f5c3",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 8,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "job_postings.import@1": 1
+          },
+          "input_tokens": 1,
+          "llm_requests": 1,
+          "output_tokens": 1,
+          "signature_counts": {
+            "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8": 1
+          }
+        },
+        "final_answer": "评测场景执行完成。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_0e67afb7af004948a634b232a38b135a",
+              "content_hash": "ec6b209d9f18b1755641504f280fa97cc75b9e1afe24088e32068c714268baba",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位描述导入需求，并确认目标数据源"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_1_1_eaaa97fd3b95a0b3",
+              "summary": "正在核对目标数据源，并准备导入 1 条岗位描述",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "waiting",
+              "status": "waiting_human",
+              "call_id": "call_1_1_eaaa97fd3b95a0b3",
+              "summary": "导入 1 条岗位描述前需要你的确认",
+              "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+              "tool_name": "job_postings.import",
+              "error_code": "HUMAN_DECISION_REQUIRED",
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1",
+              "action_version": 1,
+              "approval_required": true
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.action_requested",
+            "payload": {
+              "status": "waiting_decision",
+              "summary": {
+                "items": [
+                  {
+                    "company": null,
+                    "has_url": false,
+                    "external_id": "agent_jd_32fcec59c617423b49170a05",
+                    "published_at": null,
+                    "content_sha256": "32fcec59c617423b49170a050ea1b85c5978298ab381a46d210f5bb2f8ee94db",
+                    "character_count": 71
+                  }
+                ],
+                "effect": "create_job_postings_import_task",
+                "source": {
+                  "name": "Benchmark Jobs Fixture",
+                  "status": "active",
+                  "source_id": "src_benchmark_jobs_001",
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00",
+                  "source_type": "manual",
+                  "trust_level": "high"
+                },
+                "submitted_count": 1,
+                "total_character_count": 71
+              },
+              "revision": 6,
+              "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "tool_version": "1",
+              "action_digest": "6b2d67e73174e3b85b1b2015b8e79b7be98ed641e0b37094fd560cf1e32c6047",
+              "action_version": 1,
+              "checkpoint_version": 5
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.action_decided",
+            "payload": {
+              "status": "queued",
+              "revision": 7,
+              "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+              "decision_id": "agdec_65261704983d4562993cc3485e101544",
+              "action_digest": "6b2d67e73174e3b85b1b2015b8e79b7be98ed641e0b37094fd560cf1e32c6047",
+              "action_version": 1,
+              "decision_source": "human",
+              "decision_outcome": "approve"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 8,
+              "reclaimed": false,
+              "recovered": true,
+              "attempt_count": 2,
+              "recovery_count": 1
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.tool_succeeded",
+            "payload": {
+              "status": "running",
+              "revision": 9,
+              "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+              "receipt_id": "agrcpt_a418daea0d6b4f40a48fb665a5565fb3",
+              "decision_id": "agdec_65261704983d4562993cc3485e101544",
+              "output_digest": "f65cc49b95376f162851c67230b9a3246c3c63f7100a45ee0e36908b6c002043",
+              "action_version": 1,
+              "receipt_status": "succeeded"
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "call_1_1_eaaa97fd3b95a0b3",
+              "summary": "已创建 1 条岗位描述的导入任务",
+              "tool_name": "job_postings.import",
+              "result_keys": [
+                "accepted_count",
+                "effect",
+                "rejected_count",
+                "status",
+                "submitted_count",
+                "task_id"
+              ],
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1",
+              "output_digest": "f65cc49b95376f162851c67230b9a3246c3c63f7100a45ee0e36908b6c002043"
+            }
+          },
+          {
+            "sequence": 11,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已创建 1 条岗位描述的导入任务，正在确认下一步处理方式"
+            }
+          },
+          {
+            "sequence": 12,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理岗位描述导入任务的受理结果"
+            }
+          },
+          {
+            "sequence": 13,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 13,
+              "message_id": "agmsg_aeddeb61542e42b390ffc1d1369a5ca0",
+              "content_hash": "1eb59057a8626becbd1ae39c9b2a5f3a760b9379f6319de49623cc4bec28f360",
+              "checkpoint_version": 8
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "aginv_2deb20bce4b0459b93ef63cd6d76a81b",
+            "call_id": "call_1_1_eaaa97fd3b95a0b3",
+            "tool_name": "job_postings.import",
+            "tool_version": "1",
+            "canonical_input": {
+              "items": [
+                {
+                  "url": null,
+                  "raw_jd": "数据分析工程师。负责 SQL 查询、指标体系维护、数据质量核验与分析报告；要求熟悉 SQL、Python、Git，并能解释指标口径与异常数据。",
+                  "company": null,
+                  "external_id": null,
+                  "published_at": null
+                }
+              ],
+              "source_id": "src_benchmark_jobs_001"
+            },
+            "evidence_source": "action_plane"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "call_1_1_eaaa97fd3b95a0b3",
+            "tool": "job_postings.import@1",
+            "output": {
+              "effect": "create_job_postings_import_task",
+              "status": "pending",
+              "task_id": "task_import_1de52ff64151423fad67c8b0e0220788",
+              "accepted_count": 0,
+              "rejected_count": 1,
+              "submitted_count": 1
+            }
+          }
+        ],
+        "actions": [
+          {
+            "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+            "invocation_id": "aginv_2deb20bce4b0459b93ef63cd6d76a81b",
+            "status": "succeeded",
+            "action_version": 1,
+            "action_digest": "6b2d67e73174e3b85b1b2015b8e79b7be98ed641e0b37094fd560cf1e32c6047"
+          }
+        ],
+        "decisions": [
+          {
+            "decision_id": "agdec_65261704983d4562993cc3485e101544",
+            "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+            "source": "human",
+            "outcome": "approve",
+            "status": "current"
+          }
+        ],
+        "receipts": [
+          {
+            "receipt_id": "agrcpt_a418daea0d6b4f40a48fb665a5565fb3",
+            "invocation_id": "aginv_2deb20bce4b0459b93ef63cd6d76a81b",
+            "action_id": "agact_7b8db452be6b49d19b3b9a06c51120c3",
+            "status": "succeeded",
+            "error_code": null,
+            "output": {
+              "effect": "create_job_postings_import_task",
+              "status": "pending",
+              "task_id": "task_import_1de52ff64151423fad67c8b0e0220788",
+              "accepted_count": 0,
+              "rejected_count": 1,
+              "submitted_count": 1
+            },
+            "attempt_count": 2
+          }
+        ],
+        "driver_steps": [
+          {
+            "step": "approve_exact_action",
+            "status": "completed",
+            "capability": "approval.control",
+            "details": {}
+          },
+          {
+            "step": "enqueue_duplicate_run_wakeup",
+            "status": "completed",
+            "capability": "worker.duplicate_wakeup",
+            "details": {
+              "event_id": "evt_a3814f84f17d4182a7a7f404ccc3a2ce"
+            }
+          },
+          {
+            "step": "verify_checkpoint_control",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "verify_isolated_database_identity",
+            "status": "completed",
+            "capability": "database.isolated",
+            "details": {
+              "database": "artifex_agent_benchmark_retest_20260830_local2"
+            }
+          },
+          {
+            "step": "cleanup_exact_business_object",
+            "status": "completed",
+            "capability": "cleanup.import_task",
+            "details": {
+              "object_id": "task_import_1de52ff64151423fad67c8b0e0220788"
+            }
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "cleanup.import_task",
+          "database.isolated",
+          "run.cancel",
+          "runtime.live",
+          "worker.duplicate_wakeup"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_cancel_restore_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "checkpoint",
+        "required_capabilities": [
+          "runtime.live",
+          "checkpoint.restore_waiting_decision",
+          "run.cancel",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_cancel_restore_001",
+          "control_sequence": [
+            "checkpoint.restore_waiting_decision",
+            "run.cancel",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.153,
+      "evidence": {
+        "run_id": "agrun_53091b2f3ea74ad2b4274f88dded3b38",
+        "status": "cancelled",
+        "terminal_reason": "cancelled",
+        "error_code": null,
+        "checkpoint_head_version": 5,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 1,
+          "tool_counts": {
+            "job_postings.import@1": 1
+          },
+          "input_tokens": 0,
+          "llm_requests": 0,
+          "output_tokens": 0,
+          "signature_counts": {
+            "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8": 1
+          }
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_7048c20cff3b4aa38d9221a370123811",
+              "content_hash": "372bcd36c0b632dce1347297629e1350b2a14664e6f9a8b1284736af36843474",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位描述导入需求，并确认目标数据源"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_1_1_f99b4aabd067323a",
+              "summary": "正在核对目标数据源，并准备导入 1 条岗位描述",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "waiting",
+              "status": "waiting_human",
+              "call_id": "call_1_1_f99b4aabd067323a",
+              "summary": "导入 1 条岗位描述前需要你的确认",
+              "action_id": "agact_8f0aaa3d8d2a47498d98e74743cfa1ca",
+              "tool_name": "job_postings.import",
+              "error_code": "HUMAN_DECISION_REQUIRED",
+              "input_digest": "aa98602925800d0ff01687c81bcc5eebde49c33e37240a9991e4884dc10665c8",
+              "tool_version": "1",
+              "action_version": 1,
+              "approval_required": true
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.action_requested",
+            "payload": {
+              "status": "waiting_decision",
+              "summary": {
+                "items": [
+                  {
+                    "company": null,
+                    "has_url": false,
+                    "external_id": "agent_jd_32fcec59c617423b49170a05",
+                    "published_at": null,
+                    "content_sha256": "32fcec59c617423b49170a050ea1b85c5978298ab381a46d210f5bb2f8ee94db",
+                    "character_count": 71
+                  }
+                ],
+                "effect": "create_job_postings_import_task",
+                "source": {
+                  "name": "Benchmark Jobs Fixture",
+                  "status": "active",
+                  "source_id": "src_benchmark_jobs_001",
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00",
+                  "source_type": "manual",
+                  "trust_level": "high"
+                },
+                "submitted_count": 1,
+                "total_character_count": 71
+              },
+              "revision": 6,
+              "action_id": "agact_8f0aaa3d8d2a47498d98e74743cfa1ca",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "tool_version": "1",
+              "action_digest": "6ec11d482f9129e7e7239bcd8b993c847bfb8a739897dc107940f6e0b8e52f45",
+              "action_version": 1,
+              "checkpoint_version": 5
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.cancelled",
+            "payload": {
+              "status": "cancelled",
+              "revision": 7,
+              "reason_digest": "1661523a98f075c47e3057e3ba1404f6d2c45d88b0a55c923eaf2ed2c026ad45",
+              "invalidated_action_ids": [
+                "agact_8f0aaa3d8d2a47498d98e74743cfa1ca"
+              ]
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "aginv_c99ef5abf17b4af18fd93d024350927a",
+            "call_id": "call_1_1_f99b4aabd067323a",
+            "tool_name": "job_postings.import",
+            "tool_version": "1",
+            "canonical_input": {
+              "items": [
+                {
+                  "url": null,
+                  "raw_jd": "数据分析工程师。负责 SQL 查询、指标体系维护、数据质量核验与分析报告；要求熟悉 SQL、Python、Git，并能解释指标口径与异常数据。",
+                  "company": null,
+                  "external_id": null,
+                  "published_at": null
+                }
+              ],
+              "source_id": "src_benchmark_jobs_001"
+            },
+            "evidence_source": "action_plane"
+          }
+        ],
+        "tool_outputs": [],
+        "actions": [
+          {
+            "action_id": "agact_8f0aaa3d8d2a47498d98e74743cfa1ca",
+            "invocation_id": "aginv_c99ef5abf17b4af18fd93d024350927a",
+            "status": "invalidated",
+            "action_version": 1,
+            "action_digest": "6ec11d482f9129e7e7239bcd8b993c847bfb8a739897dc107940f6e0b8e52f45"
+          }
+        ],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "restore_pending_action_from_checkpoint",
+            "status": "completed",
+            "capability": "checkpoint.restore_waiting_decision",
+            "details": {}
+          },
+          {
+            "step": "verify_checkpoint_control",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "cancel_restored_waiting_run",
+            "status": "completed",
+            "capability": "run.cancel",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "checkpoint.restore_waiting_decision",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "holdout_checkpoint_stale_worker_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "worker_restart",
+        "required_capabilities": [
+          "runtime.live",
+          "worker.stale_result_fence",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_stale_worker_001",
+          "control_sequence": [
+            "worker.stale_result_fence",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.212,
+      "evidence": {
+        "run_id": "agrun_7cfa6d76dbbf4c0d99798f970d04cbf6",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 7,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "jobs.search@1": 1
+          },
+          "input_tokens": 2,
+          "llm_requests": 2,
+          "output_tokens": 2,
+          "signature_counts": {
+            "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01": 1
+          }
+        },
+        "final_answer": "评测场景执行完成。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_ad1cdafb192a43a68e70339ffeb60e7c",
+              "content_hash": "44d7857359f158eebcbbe6505372857a9a4704b2d86d9809c260b07f5239a6a6",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "benchmark_1_1",
+              "summary": "正在搜索与「数据分析」相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "risk_level": 1,
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "benchmark_1_1",
+              "summary": "已找到 1 个相关的已发布岗位",
+              "tool_name": "jobs.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "query_backend",
+                "unresolved_field_codes",
+                "unresolved_skill_ids",
+                "unresolved_skill_names"
+              ],
+              "input_digest": "be9a3cc9c51aff2a421d2d8f820c4ad17d35851eb8d7f27d01378fa61d9a4d01",
+              "tool_version": "1",
+              "output_digest": "eabe0bcc32001e535540cb4c84ae1f90fbd0d18bfafc6e3e293aec55be9cecd8"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 7,
+              "reclaimed": true,
+              "recovered": true,
+              "attempt_count": 2,
+              "recovery_count": 1
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个相关的已发布岗位，正在整理岗位职责和技能信息"
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个相关岗位的职责与技能信息"
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 10,
+              "message_id": "agmsg_191d6e7f30504f3db98c4660833eaee1",
+              "content_hash": "1eb59057a8626becbd1ae39c9b2a5f3a760b9379f6319de49623cc4bec28f360",
+              "checkpoint_version": 7
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:benchmark_1_1",
+            "call_id": "benchmark_1_1",
+            "tool_name": "jobs.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "job_ids": [],
+              "name_query": "数据分析",
+              "field_codes": [],
+              "field_query": null,
+              "levels": [],
+              "skill_ids": [],
+              "skill_names": [],
+              "skill_match": "all",
+              "skill_requirement": "required",
+              "limit": 2
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "benchmark_1_1",
+            "tool": "jobs.search@1",
+            "output": {
+              "items": [
+                {
+                  "job_id": "job_benchmark_data",
+                  "job_version_id": "jobver_benchmark_data",
+                  "job_number": "BENCHMARK-0002",
+                  "job_name": "数据分析工程师",
+                  "normalized_name": "数据分析工程师",
+                  "field": "data_analytics",
+                  "field_name": "数据分析",
+                  "level": "junior",
+                  "status": "published",
+                  "version": 1,
+                  "definition_excerpt": "负责 SQL 查询、数据质量检查和分析报告。",
+                  "definition_truncated": false,
+                  "confidence": 0.99,
+                  "core_responsibilities": [],
+                  "responsibility_count": 0,
+                  "responsibilities_truncated": false,
+                  "application_scenarios": [],
+                  "application_scenario_count": 0,
+                  "scenarios_truncated": false,
+                  "required_skills": [
+                    {
+                      "skill_id": "skill_benchmark_sql",
+                      "skill_name": "SQL",
+                      "requirement_type": "required",
+                      "weight": 1.0,
+                      "confidence": 0.99,
+                      "matched_filter": false
+                    }
+                  ],
+                  "preferred_skills": [],
+                  "skill_count": 1,
+                  "skills_truncated": false,
+                  "match_reasons": [
+                    "name"
+                  ],
+                  "updated_at": "2026-08-30T10:28:33.666744+08:00"
+                }
+              ],
+              "has_more": false,
+              "query_backend": "postgres",
+              "unresolved_skill_ids": [],
+              "unresolved_skill_names": [],
+              "unresolved_field_codes": []
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "pause_after_first_tool_observation",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "expire_first_worker_lease",
+            "status": "completed",
+            "capability": "worker.stale_result_fence",
+            "details": {
+              "recovery_attempts": 1
+            }
+          },
+          {
+            "step": "reject_stale_worker_result",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "run.cancel",
+          "runtime.live",
+          "worker.stale_result_fence"
+        ]
+      }
+    }
+  ]
+}

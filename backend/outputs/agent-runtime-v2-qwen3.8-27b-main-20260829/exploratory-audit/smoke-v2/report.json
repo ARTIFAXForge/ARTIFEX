@@ -1,0 +1,260 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T13:42:13.196888+00:00",
+  "config": {
+    "batch_id": "qwen38-smoke2-20260829T2145",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "1322a043529fca578afb7bd4a78908846a628a5244ae4550d505df68c80399a3",
+    "fixture_manifest_sha256": "4752929f9e1fe4640624e797a91b861c8b1a5df48fadf9770d57f9bacb9f1589",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "d6bcc73faab0e620af17d1a0910e4dbfc9e171433e727ce6a7d8adaa8e563fa1",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.2",
+    "planner_profile": "agent",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": "agent-benchmark-qwen38-27b-20260829",
+    "llm_config_sha256": "5df8ed63b47c60a656e3bff4158dbb3ac91b87fc3fa334800903efd3137a9db5",
+    "timeout_seconds": 180.0,
+    "concurrency": 1,
+    "selected_case_ids": [
+      "live_selection_data_source_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ]
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 1,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 1,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "tool_selection": {
+        "total": 1,
+        "covered": 1,
+        "passed": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_selection_data_source_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 9.182,
+      "evidence": {
+        "run_id": "agrun_ae83750e53d54124b3d92cf944ba4d7b",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 6,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "data_sources.search@1": 1
+          },
+          "input_tokens": 9909,
+          "llm_requests": 2,
+          "output_tokens": 277,
+          "signature_counts": {
+            "dd4063d17284704f53944b47544066f0317a077b9b47fa01d623ae5e3cfba8b3": 1
+          }
+        },
+        "final_answer": "当前工作区可用数据源共 1 个（最多返回 10 个）：\n- 名称：Benchmark Jobs Fixture\n- 标识：src_benchmark_jobs_001",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_1a94e1879aaf4676ad02fc7fb337883f",
+              "content_hash": "f58e79ba4e4133c67625fb74df56e9532401c5b90060a02e32b59636db4a90f1",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在确认需要查找的数据源及筛选条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_6ab30de56a0840bd8f5b1961",
+              "summary": "正在查询当前工作区的现有数据源",
+              "tool_name": "data_sources.search",
+              "risk_level": 1,
+              "input_digest": "dd4063d17284704f53944b47544066f0317a077b9b47fa01d623ae5e3cfba8b3",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "call_6ab30de56a0840bd8f5b1961",
+              "summary": "已找到 1 个匹配的数据源",
+              "tool_name": "data_sources.search",
+              "result_keys": [
+                "has_more",
+                "items",
+                "total"
+              ],
+              "input_digest": "dd4063d17284704f53944b47544066f0317a077b9b47fa01d623ae5e3cfba8b3",
+              "tool_version": "1",
+              "output_digest": "a7821f9937315289555f94dfa6c77f04e9674ddcd2e3729a9d0e86be277fe417"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已找到 1 个匹配的数据源，正在整理数据源信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 1 个匹配数据源的信息"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 8,
+              "message_id": "agmsg_368be43408bb4beeb748a0c1c9b22f0f",
+              "content_hash": "e5096d2ae4f46434ea06087aa27f57fadd2e22d9fa983880564243916a6b25bb",
+              "checkpoint_version": 6
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:call_6ab30de56a0840bd8f5b1961",
+            "call_id": "call_6ab30de56a0840bd8f5b1961",
+            "tool_name": "data_sources.search",
+            "tool_version": "1",
+            "canonical_input": {
+              "source_id": null,
+              "name_query": null,
+              "source_type": null,
+              "limit": 10
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "call_6ab30de56a0840bd8f5b1961",
+            "tool": "data_sources.search@1",
+            "output": {
+              "items": [
+                {
+                  "source_id": "src_benchmark_jobs_001",
+                  "name": "Benchmark Jobs Fixture",
+                  "source_type": "manual",
+                  "trust_level": "high",
+                  "status": "active"
+                }
+              ],
+              "total": 1,
+              "has_more": false
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

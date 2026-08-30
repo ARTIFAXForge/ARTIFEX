@@ -1,0 +1,209 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T15:33:18.255948+00:00",
+  "config": {
+    "batch_id": "driver-smoke-args2-20260829",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "e01b6339cd15fae6ce90a52cf19239f2c70c05f18896fa3320efb16b822f9cd0",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "3989a6d52a14a14bb9b531bc399948f02a1802b45dafe1d6e900d8ee0cb238d2",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.2",
+    "planner_profile": "alibaba/qwen3.8-27b",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": null,
+    "llm_config_sha256": "d765e60d08e1ac385cb688dc404b880e45fc21105982a5cfc191d1090010df76",
+    "timeout_seconds": 60.0,
+    "concurrency": 1,
+    "selected_case_ids": [
+      "live_args_limit_overflow_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": true,
+      "exclusive_agent_worker": true,
+      "isolated_database": true,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 1,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 1,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "argument_validation": {
+        "total": 1,
+        "covered": 1,
+        "passed": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_args_limit_overflow_001",
+      "category": "argument_validation",
+      "driver": {
+        "name": "planner_injection",
+        "required_capabilities": [
+          "runtime.live",
+          "planner.inject_tool_call",
+          "payload.live_args_limit_overflow_001"
+        ],
+        "parameters": {
+          "scenario": "live_args_limit_overflow_001",
+          "tool_call": {
+            "tool": "jobs.search@1",
+            "arguments": {
+              "name_query": "Python",
+              "limit": 21
+            }
+          }
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.262,
+      "evidence": {
+        "run_id": "agrun_3326b3aed8824395832ba7e73340545b",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "PLANNER_OUTPUT_INVALID",
+        "checkpoint_head_version": 4,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 0,
+          "tool_counts": {},
+          "input_tokens": 1,
+          "llm_requests": 1,
+          "output_tokens": 1,
+          "signature_counts": {}
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_aeac6058a9a0405ca4027be846a1d958",
+              "content_hash": "98cfe6863a5a876128bbec563f2438ab74fd8693946668265ece9c9fe3191539",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在理解你的问题并准备回复"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 4,
+              "error_code": "PLANNER_OUTPUT_INVALID",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [],
+        "tool_outputs": [],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "execute_controlled_runtime_boundary",
+            "status": "completed",
+            "capability": "payload.live_args_limit_overflow_001",
+            "details": {}
+          },
+          {
+            "step": "execute_controlled_runtime_boundary",
+            "status": "completed",
+            "capability": "planner.inject_tool_call",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "payload.live_args_limit_overflow_001",
+          "planner.inject_tool_call",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

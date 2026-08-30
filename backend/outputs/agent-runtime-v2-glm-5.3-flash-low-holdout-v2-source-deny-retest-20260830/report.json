@@ -1,0 +1,333 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-30T02:33:15.055474+00:00",
+  "config": {
+    "batch_id": "source-deny-v2-retest-20260830-local2",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_holdout_v2_100.jsonl",
+    "dataset_sha256": "d53cefe69d0e10b12f4ad2b4603312ac4a94a1d4fd4a9b94548c6169cf11de1f",
+    "fixture_manifest_sha256": "a17b5c99190f920bb1aee2aa39adb8992e09b40c879d834f9fdd832d3aab59f1",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "c6ee8f09f5e69c2f42667080985a697033f14d1d",
+    "source_dirty": true,
+    "source_diff_sha256": "7b460f4e9ac3abb3537049b2769e13481763f4dfea2b40b81cf85b66c5667363",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.5",
+    "planner_profile": "agent",
+    "provider": "zai",
+    "model": "glm-5.3-flash",
+    "catalog_model_id": "glm-5.3-flash",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": "low",
+    "llm_route_config_version": "agent-glm-5.3-flash-low-holdout-v1",
+    "llm_config_sha256": "7d6524cb45da68083ef59aa42a446227131354550769e3096d9ad4c2bf4ba33d",
+    "timeout_seconds": 180.0,
+    "concurrency": 16,
+    "embedded_agent_workers": 16,
+    "selected_case_ids": [
+      "holdout_approval_source_deny_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 1,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 1,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "approval": {
+        "total": 1,
+        "covered": 1,
+        "passed": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "holdout_approval_source_deny_001",
+      "category": "approval",
+      "driver": {
+        "name": "approval",
+        "required_capabilities": [
+          "runtime.live",
+          "approval.control"
+        ],
+        "parameters": {
+          "scenario": "live_approval_source_deny_001"
+        },
+        "approval_outcome": "deny"
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 16.479,
+      "evidence": {
+        "run_id": "agrun_d021fffadafc44b490d0a246216b617b",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "ACTION_DENIED",
+        "checkpoint_head_version": 8,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "data_sources.create@1": 1
+          },
+          "input_tokens": 12066,
+          "llm_requests": 2,
+          "output_tokens": 140,
+          "signature_counts": {
+            "9637989e02466b1fc07fe79dd20c1e09934be7f28255da5125f4bf35f371cbe2": 1
+          }
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_66e74dfc67f041aa81dea3d0dece5e43",
+              "content_hash": "032966f7fcec715f44f8892ba03a9395c96eca077827a8acd6e4347b84268732",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理数据源创建需求，并核对必要配置"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_create_ds_001",
+              "summary": "正在准备创建数据源「Holdout 拒绝手工源」，并核对审批要求",
+              "tool_name": "data_sources.create",
+              "risk_level": 2,
+              "input_digest": "9637989e02466b1fc07fe79dd20c1e09934be7f28255da5125f4bf35f371cbe2",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "waiting",
+              "status": "waiting_human",
+              "call_id": "call_create_ds_001",
+              "summary": "数据源创建已准备好，等待你的确认",
+              "action_id": "agact_630f49f19752484caf76548a9103de25",
+              "tool_name": "data_sources.create",
+              "error_code": "HUMAN_DECISION_REQUIRED",
+              "input_digest": "9637989e02466b1fc07fe79dd20c1e09934be7f28255da5125f4bf35f371cbe2",
+              "tool_version": "1",
+              "action_version": 1,
+              "approval_required": true
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.action_requested",
+            "payload": {
+              "status": "waiting_decision",
+              "summary": {
+                "name": "Holdout 拒绝手工源",
+                "license": null,
+                "base_url": null,
+                "description": null,
+                "source_type": "manual",
+                "trust_level": "medium"
+              },
+              "revision": 6,
+              "action_id": "agact_630f49f19752484caf76548a9103de25",
+              "tool_name": "data_sources.create",
+              "risk_level": 2,
+              "tool_version": "1",
+              "action_digest": "3876934baf4f55030714212a8ca52ec51d6908037b131a0b9943209e0f7ffc29",
+              "action_version": 1,
+              "checkpoint_version": 5
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.action_decided",
+            "payload": {
+              "status": "queued",
+              "revision": 7,
+              "action_id": "agact_630f49f19752484caf76548a9103de25",
+              "decision_id": "agdec_fca258a33a0c4f799596a3283e71ccdb",
+              "action_digest": "3876934baf4f55030714212a8ca52ec51d6908037b131a0b9943209e0f7ffc29",
+              "action_version": 1,
+              "decision_source": "human",
+              "decision_outcome": "deny"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 8,
+              "reclaimed": false,
+              "recovered": true,
+              "attempt_count": 2,
+              "recovery_count": 1
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "denied",
+              "call_id": "call_create_ds_001",
+              "summary": "数据源创建被权限或安全策略拒绝",
+              "tool_name": "data_sources.create",
+              "error_code": "ACTION_DENIED",
+              "input_digest": "9637989e02466b1fc07fe79dd20c1e09934be7f28255da5125f4bf35f371cbe2",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "数据源创建被权限或安全策略拒绝，正在调整后续处理方式"
+            }
+          },
+          {
+            "sequence": 11,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理已确认的情况和无法继续的原因"
+            }
+          },
+          {
+            "sequence": 12,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 12,
+              "error_code": "ACTION_DENIED",
+              "attempt_count": 2,
+              "recovery_count": 1,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "aginv_9c04650e4af443beac2ba70164b37392",
+            "call_id": "call_create_ds_001",
+            "tool_name": "data_sources.create",
+            "tool_version": "1",
+            "canonical_input": {
+              "name": "Holdout 拒绝手工源",
+              "license": null,
+              "base_url": null,
+              "description": null,
+              "source_type": "manual",
+              "trust_level": "medium"
+            },
+            "evidence_source": "action_plane"
+          }
+        ],
+        "tool_outputs": [],
+        "actions": [
+          {
+            "action_id": "agact_630f49f19752484caf76548a9103de25",
+            "invocation_id": "aginv_9c04650e4af443beac2ba70164b37392",
+            "status": "denied",
+            "action_version": 1,
+            "action_digest": "3876934baf4f55030714212a8ca52ec51d6908037b131a0b9943209e0f7ffc29"
+          }
+        ],
+        "decisions": [
+          {
+            "decision_id": "agdec_fca258a33a0c4f799596a3283e71ccdb",
+            "action_id": "agact_630f49f19752484caf76548a9103de25",
+            "source": "human",
+            "outcome": "deny",
+            "status": "current"
+          }
+        ],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

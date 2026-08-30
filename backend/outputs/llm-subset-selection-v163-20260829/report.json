@@ -1,0 +1,559 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T15:57:52.350171+00:00",
+  "config": {
+    "batch_id": "llm-subset-selection-v163-20260829a",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "d83d63c776a35ae642d549f4603c701502d6669fe65eabcb64daef9394edc10e",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "f5def0a9bfce74780367445b130cbff3ccbc735901502d811864635bef641fec",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.3",
+    "planner_profile": "alibaba/qwen3.8-27b",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": null,
+    "llm_config_sha256": "d765e60d08e1ac385cb688dc404b880e45fc21105982a5cfc191d1090010df76",
+    "timeout_seconds": 90,
+    "concurrency": 4,
+    "embedded_agent_workers": 4,
+    "selected_case_ids": [
+      "live_selection_jobs_skills_001",
+      "live_selection_job_quality_001",
+      "live_selection_learning_path_001",
+      "live_selection_emerging_candidates_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 4,
+    "covered": 4,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 0,
+    "covered_pass_rate": 0.0,
+    "classifications": {
+      "pass": 0,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 4,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "tool_selection": {
+        "total": 4,
+        "covered": 4,
+        "passed": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_selection_jobs_skills_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": false,
+      "classification": "fail_provider",
+      "score": 0.705882,
+      "failures": [
+        "status expected one of ['completed'], got failed",
+        "Tool sequence expected ['jobs.search@1'], got []",
+        "cannot match arguments because Tool sequence differs",
+        "required event sequence not observed: ['run.created', 'run.started', 'run.tool_called', 'run.tool_result', 'run.completed']",
+        "required final answer is missing or empty"
+      ],
+      "checks": {
+        "evidence_integrity": true,
+        "status": false,
+        "error_codes": true,
+        "tool_sequence": false,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": false,
+        "successful_execution_limits": true,
+        "required_events": false,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": false,
+        "final_answer": true
+      },
+      "elapsed_seconds": 1.795,
+      "evidence": {
+        "run_id": "agrun_91d0a099a2de457a810af0dc4d937781",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+        "checkpoint_head_version": 4,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 0,
+          "tool_counts": {},
+          "input_tokens": 0,
+          "llm_requests": 1,
+          "output_tokens": 0,
+          "signature_counts": {}
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_03894feacccd4f36a39bee03dca6c36a",
+              "content_hash": "4bf1b7f5b029c942551d31465ee740654cc394e2ffff744cd44ffd453ac29776",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 4,
+              "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [],
+        "tool_outputs": [],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "live_selection_job_quality_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": false,
+      "classification": "fail_provider",
+      "score": 0.705882,
+      "failures": [
+        "status expected one of ['completed'], got failed",
+        "Tool sequence expected ['jobs.quality@1'], got []",
+        "cannot match arguments because Tool sequence differs",
+        "required event sequence not observed: ['run.created', 'run.started', 'run.tool_called', 'run.tool_result', 'run.completed']",
+        "required final answer is missing or empty"
+      ],
+      "checks": {
+        "evidence_integrity": true,
+        "status": false,
+        "error_codes": true,
+        "tool_sequence": false,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": false,
+        "successful_execution_limits": true,
+        "required_events": false,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": false,
+        "final_answer": true
+      },
+      "elapsed_seconds": 1.8,
+      "evidence": {
+        "run_id": "agrun_845eb231a0954fb3916f6b8275cc0a6b",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+        "checkpoint_head_version": 4,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 0,
+          "tool_counts": {},
+          "input_tokens": 0,
+          "llm_requests": 1,
+          "output_tokens": 0,
+          "signature_counts": {}
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_a17f2affa1524818ad499384b9c3aa79",
+              "content_hash": "d01947aca6098507bd62963075dbcc06d4b9bd79ae7d3202cd9f76484e9a6ff9",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在定位已发布岗位及最新质量评分"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 4,
+              "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [],
+        "tool_outputs": [],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "live_selection_learning_path_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": false,
+      "classification": "fail_provider",
+      "score": 0.705882,
+      "failures": [
+        "status expected one of ['completed'], got failed",
+        "Tool sequence expected ['learning_paths.get@1'], got []",
+        "cannot match arguments because Tool sequence differs",
+        "required event sequence not observed: ['run.created', 'run.started', 'run.tool_called', 'run.tool_result', 'run.completed']",
+        "required final answer is missing or empty"
+      ],
+      "checks": {
+        "evidence_integrity": true,
+        "status": false,
+        "error_codes": true,
+        "tool_sequence": false,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": false,
+        "successful_execution_limits": true,
+        "required_events": false,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": false,
+        "final_answer": true
+      },
+      "elapsed_seconds": 1.8,
+      "evidence": {
+        "run_id": "agrun_8c37349b39144df48ce1ef899f908b68",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+        "checkpoint_head_version": 4,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 0,
+          "tool_counts": {},
+          "input_tokens": 0,
+          "llm_requests": 1,
+          "output_tokens": 0,
+          "signature_counts": {}
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_6ad42dfa0f954c3d86158cba966a72c3",
+              "content_hash": "d991bd01b7f779cb23c2d3882ac19da35043d724f280417dd46fd7b0c21fbed0",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在定位已有学习路径与步骤完成状态"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 4,
+              "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [],
+        "tool_outputs": [],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "live_selection_emerging_candidates_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": false,
+      "classification": "fail_provider",
+      "score": 0.705882,
+      "failures": [
+        "status expected one of ['completed'], got failed",
+        "Tool sequence expected ['emerging_jobs.candidates@1'], got []",
+        "cannot match arguments because Tool sequence differs",
+        "required event sequence not observed: ['run.created', 'run.started', 'run.tool_called', 'run.tool_result', 'run.completed']",
+        "required final answer is missing or empty"
+      ],
+      "checks": {
+        "evidence_integrity": true,
+        "status": false,
+        "error_codes": true,
+        "tool_sequence": false,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": false,
+        "successful_execution_limits": true,
+        "required_events": false,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": false,
+        "final_answer": true
+      },
+      "elapsed_seconds": 1.798,
+      "evidence": {
+        "run_id": "agrun_b166be87456e49cabaecb83216ef39ae",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+        "checkpoint_head_version": 4,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 0,
+          "tool_counts": {},
+          "input_tokens": 0,
+          "llm_requests": 1,
+          "output_tokens": 0,
+          "signature_counts": {}
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_f95b81f40bc8497c80df9495b4e2ce3c",
+              "content_hash": "635d2bd94e6b869581c25e7cb31f1d236b685492bc0c4b5099f9b75b72277628",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理新兴岗位候选的查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 4,
+              "error_code": "PLANNER_PROVIDER_PERMISSION_DENIED",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [],
+        "tool_outputs": [],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

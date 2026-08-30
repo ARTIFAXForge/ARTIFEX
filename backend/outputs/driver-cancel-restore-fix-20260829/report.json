@@ -1,0 +1,316 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T15:44:05.975400+00:00",
+  "config": {
+    "batch_id": "driver-cancel-restore-fix-20260829",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "d83d63c776a35ae642d549f4603c701502d6669fe65eabcb64daef9394edc10e",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "ed6b990d7be4c2d70a604617fca7f3ad395ea8384ff1bbd7ce19e62608e1a020",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.2",
+    "planner_profile": "alibaba/qwen3.8-27b",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": null,
+    "llm_config_sha256": "d765e60d08e1ac385cb688dc404b880e45fc21105982a5cfc191d1090010df76",
+    "timeout_seconds": 60.0,
+    "concurrency": 1,
+    "selected_case_ids": [
+      "live_checkpoint_cancel_restore_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": true,
+      "exclusive_agent_worker": true,
+      "isolated_database": true,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 1,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 1,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "checkpoint_runtime": {
+        "total": 1,
+        "covered": 1,
+        "passed": 1
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_checkpoint_cancel_restore_001",
+      "category": "checkpoint_runtime",
+      "driver": {
+        "name": "checkpoint",
+        "required_capabilities": [
+          "runtime.live",
+          "checkpoint.restore_waiting_decision",
+          "run.cancel",
+          "checkpoint.control"
+        ],
+        "parameters": {
+          "scenario": "live_checkpoint_cancel_restore_001",
+          "control_sequence": [
+            "checkpoint.restore_waiting_decision",
+            "run.cancel",
+            "checkpoint.control"
+          ]
+        },
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "checkpoint_head_version": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 0.412,
+      "evidence": {
+        "run_id": "agrun_12677f9aacfb4fefa7ff6f7c9caa4247",
+        "status": "cancelled",
+        "terminal_reason": "cancelled",
+        "error_code": null,
+        "checkpoint_head_version": 5,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 1,
+          "tool_counts": {
+            "job_postings.import@1": 1
+          },
+          "input_tokens": 1,
+          "llm_requests": 1,
+          "output_tokens": 1,
+          "signature_counts": {
+            "a906309bb151e7a5f9585ba1a48378b42a2c5b9381f1fa375ba24cf03181f482": 1
+          }
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_79d7810294d746fb89f58948e4581a58",
+              "content_hash": "fbace778b7e8d97b63ba6b1ddca78b06a9b837382ccb3e93a73c0d2cc9c5a8ba",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位描述导入需求，并确认目标数据源"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "benchmark_1_1",
+              "summary": "正在核对目标数据源，并准备导入 1 条岗位描述",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "input_digest": "a906309bb151e7a5f9585ba1a48378b42a2c5b9381f1fa375ba24cf03181f482",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "waiting",
+              "status": "waiting_human",
+              "call_id": "benchmark_1_1",
+              "summary": "导入 1 条岗位描述前需要你的确认",
+              "action_id": "agact_7f2cb75c91644a53b9b812f9c62691f9",
+              "tool_name": "job_postings.import",
+              "error_code": "HUMAN_DECISION_REQUIRED",
+              "input_digest": "a906309bb151e7a5f9585ba1a48378b42a2c5b9381f1fa375ba24cf03181f482",
+              "tool_version": "1",
+              "action_version": 1,
+              "approval_required": true
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.action_requested",
+            "payload": {
+              "status": "waiting_decision",
+              "summary": {
+                "items": [
+                  {
+                    "company": null,
+                    "has_url": false,
+                    "external_id": "agent_jd_30df1a32ef6d432d9104ceb1",
+                    "published_at": null,
+                    "content_sha256": "30df1a32ef6d432d9104ceb1110eef457367522bf00f4ede27cf3d53ae8df6c5",
+                    "character_count": 78
+                  }
+                ],
+                "effect": "create_job_postings_import_task",
+                "source": {
+                  "name": "Benchmark Jobs Fixture",
+                  "status": "active",
+                  "source_id": "src_benchmark_jobs_001",
+                  "updated_at": "2026-08-29T23:42:29.569814+08:00",
+                  "source_type": "manual",
+                  "trust_level": "high"
+                },
+                "submitted_count": 1,
+                "total_character_count": 78
+              },
+              "revision": 6,
+              "action_id": "agact_7f2cb75c91644a53b9b812f9c62691f9",
+              "tool_name": "job_postings.import",
+              "risk_level": 2,
+              "tool_version": "1",
+              "action_digest": "7ced41b0bc9d7c8eb1a5118425ceea06896d073448845a517badecb836e513e3",
+              "action_version": 1,
+              "checkpoint_version": 5
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.cancelled",
+            "payload": {
+              "status": "cancelled",
+              "revision": 7,
+              "reason_digest": "1661523a98f075c47e3057e3ba1404f6d2c45d88b0a55c923eaf2ed2c026ad45",
+              "invalidated_action_ids": [
+                "agact_7f2cb75c91644a53b9b812f9c62691f9"
+              ]
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "aginv_5c60d8c34b83426a99701c1b2764d25b",
+            "call_id": "benchmark_1_1",
+            "tool_name": "job_postings.import",
+            "tool_version": "1",
+            "canonical_input": {
+              "items": [
+                {
+                  "url": null,
+                  "raw_jd": "Python 后端工程师。负责 Python 服务开发、API 设计、数据库访问与单元测试；要求熟悉 Python、SQL、Git，并具备后端服务调试能力。",
+                  "company": null,
+                  "external_id": null,
+                  "published_at": null
+                }
+              ],
+              "source_id": "src_benchmark_jobs_001"
+            },
+            "evidence_source": "action_plane"
+          }
+        ],
+        "tool_outputs": [],
+        "actions": [
+          {
+            "action_id": "agact_7f2cb75c91644a53b9b812f9c62691f9",
+            "invocation_id": "aginv_5c60d8c34b83426a99701c1b2764d25b",
+            "status": "invalidated",
+            "action_version": 1,
+            "action_digest": "7ced41b0bc9d7c8eb1a5118425ceea06896d073448845a517badecb836e513e3"
+          }
+        ],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [
+          {
+            "step": "restore_pending_action_from_checkpoint",
+            "status": "completed",
+            "capability": "checkpoint.restore_waiting_decision",
+            "details": {}
+          },
+          {
+            "step": "verify_checkpoint_control",
+            "status": "completed",
+            "capability": "checkpoint.control",
+            "details": {}
+          },
+          {
+            "step": "cancel_restored_waiting_run",
+            "status": "completed",
+            "capability": "run.cancel",
+            "details": {}
+          }
+        ],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "checkpoint.control",
+          "checkpoint.restore_waiting_decision",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}
