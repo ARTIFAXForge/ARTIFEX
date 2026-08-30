@@ -407,7 +407,7 @@ def test_partial_candidate_coverage_defers_only_omitted_topics() -> None:
 
 
 @pytest.mark.parametrize("coverage_error", ("duplicate", "unknown"))
-def test_candidate_coverage_still_rejects_duplicate_or_unknown_ids(
+def test_conflicting_or_unknown_candidate_ids_are_conservatively_deferred(
     coverage_error: str,
 ) -> None:
     evidence = (_evidence("amberflux"), _evidence("bronzelight"))
@@ -424,13 +424,34 @@ def test_candidate_coverage_still_rejects_duplicate_or_unknown_ids(
         decisions[1]["candidate_id"] = "eco_topic_unknown"
     runtime = FakeStructuredLLMRuntime({"decisions": decisions})
 
-    with pytest.raises(StructuredOutputRetry, match="candidate_id"):
-        asyncio.run(
-            EcosystemTopicModeler(runtime, _profile()).model(
-                discovery,
-                evidence=evidence,
-            )
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=evidence,
         )
+    )
+
+    assert modeled.error is None
+    retained = {
+        item.topic_id
+        for item in modeled.discovery.definitions
+        if item.created_by == "llm_topic_modeler"
+    }
+    assert retained == (
+        {candidates[0].topic_id} if coverage_error == "unknown" else set()
+    )
+    deferred_indexes = (1,) if coverage_error == "unknown" else (0, 1)
+    for index in deferred_indexes:
+        omitted_evidence = by_name[candidates[index].topic_name]
+        omitted = next(
+            item
+            for item in modeled.discovery.novelty_candidates
+            if item.evidence_id == omitted_evidence.evidence_id
+        )
+        assert omitted.status == "pending"
+        assert omitted.proposed_topic_id is None
+        assert "llm_requested_more_evidence" in omitted.reason_codes
+        assert "topic_modeling_unavailable" not in omitted.reason_codes
 
 
 def test_failed_batch_does_not_stop_later_induction_batches(monkeypatch) -> None:
