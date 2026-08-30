@@ -379,7 +379,8 @@ function WorkbenchApp({
           <WorkspaceOverviewPage
             role={role}
             canRunAgent={can('agent.run')}
-            onNavigate={navigateToRoute}
+            // 重构后的概览只跳整块（agent / jobs），不再带资源 ID。
+            onNavigate={(section) => navigateToRoute({ section })}
             onOpenImportTask={(taskId) =>
               commitRoute({ section: 'imports', importTaskId: taskId })
             }

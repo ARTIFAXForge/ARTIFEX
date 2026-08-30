@@ -1140,11 +1140,13 @@ function aggregateFieldGrowth(
 ): FieldGrowthSummary[] {
   return items
     .reduce<FieldGrowthSummary[]>((groups, item) => {
+      /*
+       * 领域显示名只能来自 facets 的 by_field 映射。/dashboard/role-growth 的条目
+       * 不带 field_name——契约示例 dashboard-role-growth.json 里没有这个键，读它
+       * 恒为 undefined，整列会静默退化成「未分类领域」。
+       */
       const fieldCode = item.field?.trim() ?? ''
-      const name = textOrDefault(
-        item.field_name,
-        fieldLabels.get(fieldCode) ?? '未分类领域',
-      )
+      const name = fieldLabels.get(fieldCode) ?? '未分类领域'
       const existing = groups.find((group) => group.name === name)
       if (!existing) {
         return [
