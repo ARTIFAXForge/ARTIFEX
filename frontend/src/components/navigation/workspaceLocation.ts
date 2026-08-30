@@ -55,39 +55,39 @@ function parseDiscoveryRunStatus(
 
 export type WorkspaceRoute = {
   section: WorkspaceSection
-  agentRunId?: string
-  sourceId?: string
-  jobId?: string
-  jobEvidenceQuality?: boolean
-  jobVersions?: boolean
-  importTaskId?: string
-  resumeId?: string
-  matchId?: string
-  newAnalysis?: boolean
-  developmentView?: DevelopmentPlanView
-  recommendationId?: string
-  parseView?: ResumeParseView
-  reviewResumeId?: string
-  talentId?: string
-  matchReportId?: string
-  graphField?: string
-  graphJobId?: string
+  agentRunId?: string | undefined
+  sourceId?: string | undefined
+  jobId?: string | undefined
+  jobEvidenceQuality?: boolean | undefined
+  jobVersions?: boolean | undefined
+  importTaskId?: string | undefined
+  resumeId?: string | undefined
+  matchId?: string | undefined
+  newAnalysis?: boolean | undefined
+  developmentView?: DevelopmentPlanView | undefined
+  recommendationId?: string | undefined
+  parseView?: ResumeParseView | undefined
+  reviewResumeId?: string | undefined
+  talentId?: string | undefined
+  matchReportId?: string | undefined
+  graphField?: string | undefined
+  graphJobId?: string | undefined
   /** 技能透镜。快照层级下是 `/s/:id/skills/:skillId`，实时层级下是 `/live/skills/:id`。 */
-  graphSkillId?: string
-  snapshotId?: string
+  graphSkillId?: string | undefined
+  snapshotId?: string | undefined
   /**
    * 实时切片：读的是当前业务图谱而不是某个快照。界面必须显式标注「实时数据，
    * 非快照」，否则同一个画布在两种数据源之间来回切换却长得一模一样。
    */
-  graphLive?: boolean
+  graphLive?: boolean | undefined
   /**
    * 旧形状 `/app/graphs/fields/:code` 等命中的标记。**不是 notFound**：
    * 这些链接已经发出去了。WorkbenchRoute 拿到它以后用最近快照补齐层级并
    * replaceState 升级，补不出来就落到实时切片。序列化时会被忽略。
    */
-  graphLegacy?: boolean
+  graphLegacy?: boolean | undefined
   /** 画布视图态（view/color/pivot/hops/sel/筛选/关键词），详见 graphRouteQuery。 */
-  graphQuery?: GraphViewQuery
+  graphQuery?: GraphViewQuery | undefined
   /**
    * 岗位动态页的筛选状态。
    *
@@ -95,16 +95,16 @@ export type WorkspaceRoute = {
    * 路由变化都会用 getWorkspaceRouteHref(route) 重写地址栏，任何没被这里复现的
    * 查询参数会被静默抹掉。
    */
-  dynamicsWindowDays?: JobDynamicsWindowDays
-  dynamicsSource?: string
+  dynamicsWindowDays?: JobDynamicsWindowDays | undefined
+  dynamicsSource?: string | undefined
   /**
    * 采集运行状况页的下钻参数。没有它们的时候，从待关注事项或岗位动态跳过来
    * 只能落到未筛选的第一页，用户还得自己把刚才看到的来源和状态再选一遍。
    */
-  discoverySourceId?: string
-  discoveryStatus?: DiscoveryRunStatusFilter
-  discoveryWindowDays?: JobDynamicsWindowDays
-  isNotFound?: boolean
+  discoverySourceId?: string | undefined
+  discoveryStatus?: DiscoveryRunStatusFilter | undefined
+  discoveryWindowDays?: JobDynamicsWindowDays | undefined
+  isNotFound?: boolean | undefined
 }
 
 const legacyWorkspaceSections = new Set<WorkspaceSection>([
@@ -123,6 +123,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'discovery-records',
   'graphs',
   'job-dynamics',
+  'emerging-jobs',
   'audit',
   'workspace-admin',
 ])
@@ -425,6 +426,13 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     }
   }
   if (
+    segments[1] === 'insights'
+    && segments[2] === 'emerging-jobs'
+    && segments.length === 3
+  ) {
+    return { section: 'emerging-jobs' }
+  }
+  if (
     segments[1] === 'settings'
     && segments[2] === 'workspace'
     && segments.length === 3
@@ -454,6 +462,7 @@ export function getWorkspaceHref(
     'discovery-records': '/app/governance/discovery-records',
     graphs: '/app/graphs',
     'job-dynamics': '/app/insights/job-dynamics',
+    'emerging-jobs': '/app/insights/emerging-jobs',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',
   }
@@ -534,8 +543,8 @@ export function getWorkspaceRouteHref(
  */
 export function getJobDynamicsHref(
   options: {
-    windowDays?: JobDynamicsWindowDays
-    sourceId?: string
+    windowDays?: JobDynamicsWindowDays | undefined
+    sourceId?: string | undefined
   } = {},
 ): string {
   const query = new URLSearchParams()
@@ -554,9 +563,9 @@ export function getJobDynamicsHref(
  */
 export function getDiscoveryRecordsHref(
   options: {
-    sourceId?: string
-    status?: DiscoveryRunStatusFilter
-    windowDays?: JobDynamicsWindowDays
+    sourceId?: string | undefined
+    status?: DiscoveryRunStatusFilter | undefined
+    windowDays?: JobDynamicsWindowDays | undefined
   } = {},
 ): string {
   const query = new URLSearchParams()

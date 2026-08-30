@@ -226,7 +226,7 @@ function SnapshotCompositionOverview({
   onOpenField,
 }: {
   snapshot: GraphSnapshotExport
-  onOpenField?: (field: string) => void
+  onOpenField?: ((field: string) => void) | undefined
 }) {
   const [isFieldDirectoryOpen, setIsFieldDirectoryOpen] = useState(false)
   const composition = useMemo(
@@ -328,23 +328,23 @@ export type GraphsPageProps = {
    * Reading and exporting a snapshot only needs catalog.read, so those stay
    * available to every role.
    */
-  canRebuild?: boolean
-  workspaceId?: string
-  snapshotId?: string
-  graphField?: string
-  graphJobId?: string
+  canRebuild?: boolean | undefined
+  workspaceId?: string | undefined
+  snapshotId?: string | undefined
+  graphField?: string | undefined
+  graphJobId?: string | undefined
   /**
    * GraphWorkbench 已经渲染了跨层级的完整面包屑（快照 › 领域 › 岗位 › 技能）。
    * 页内的两条面包屑此时都是重复的第二条导航地标：快照层那条只有「全景」一段，
    * 透镜层那条（GraphExplorer 自带）讲的是同一条路径。这个开关一起关掉它们。
    */
-  showBreadcrumb?: boolean
+  showBreadcrumb?: boolean | undefined
   /** 见 resolveTargetSnapshotId：外壳接管路由后本地记忆必须先进 URL。 */
-  autoRestoreSnapshot?: boolean
-  onOpenOverview?: () => void
-  onOpenSnapshot?: (snapshotId: string) => void
-  onOpenField?: (field: string) => void
-  onOpenJob?: (jobId: string) => void
+  autoRestoreSnapshot?: boolean | undefined
+  onOpenOverview?: (() => void) | undefined
+  onOpenSnapshot?: ((snapshotId: string) => void) | undefined
+  onOpenField?: ((field: string) => void) | undefined
+  onOpenJob?: ((jobId: string) => void) | undefined
 }
 
 export function GraphsPage({

@@ -777,7 +777,8 @@ function connectAgentStream(workspaceId, afterSequence) {
 - [x] 不通过 WebSocket 发送业务消息。
 - [x] 不使用 `setInterval`、`startPolling` 做 Run 周期轮询。
 - [x] 开发态 `/agent-test` 的 R2 Action 只展示服务端脱敏摘要，并绑定最新 `action_digest` / `action_version` 决策。
-- [ ] 将同一 R2 Action 决策交互迁入正式 `/app` Agent 工作台，并补真实 Worker/Receipt E2E。
+- [x] 同一 R2 Action 决策交互已在正式 `/app` Agent 工作台（`ExecutionStream` + `useAgentRun.decideAgentAction`）。
+- [ ] 在真实部署补 Worker/Receipt E2E：HTTP 成功不等于领域资源已落终态。
 
 ## 11. 参考契约和示例
 

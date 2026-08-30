@@ -22,6 +22,7 @@ export type WorkspaceSection =
   | 'discovery-records'
   | 'graphs'
   | 'job-dynamics'
+  | 'emerging-jobs'
   | 'audit'
   | 'workspace-admin'
 
@@ -71,6 +72,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
   'job-dynamics': '岗位动态',
+  'emerging-jobs': '新岗位发现',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
 }
@@ -83,6 +85,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   jobs: '岗位',
   graphs: '岗位',
   'job-dynamics': '岗位',
+  'emerging-jobs': '岗位',
   parse: '候选人',
   resumes: '候选人',
   matching: '候选人',
@@ -158,6 +161,16 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'graph',
         status: 'available',
         section: 'graphs',
+      },
+      {
+        id: 'emerging-jobs',
+        label: '新岗位发现',
+        description: '从已发布岗位聚类出萌芽中的新岗位候选并人工复核',
+        icon: 'insights',
+        status: 'available',
+        section: 'emerging-jobs',
+        // 读候选是 catalog.read；跑分析与复核是 catalog.edit，由页面自己再收敛。
+        permission: 'catalog.read',
       },
       {
         id: 'job-dynamics',

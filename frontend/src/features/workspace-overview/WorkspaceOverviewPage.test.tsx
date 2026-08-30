@@ -135,20 +135,38 @@ describe('WorkspaceOverviewPage', () => {
     })
   })
 
-  it('keeps the dynamic collection surface disabled and makes no extra request', async () => {
+  it('points at the delivered job-dynamics page instead of a disabled shell', async () => {
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
     render(
       <WorkspaceOverviewPage
         role="owner"
         canRunAgent
-        onNavigate={vi.fn()}
+        onNavigate={onNavigate}
       />,
     )
 
     await screen.findByText('1,248')
-    expect(screen.getByText('暂无动态采集数据')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '招聘网站' })).toBeDisabled()
-    expect(screen.getByRole('textbox', { name: '岗位关键词' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /配置数据源/ })).toBeDisabled()
+
+    // 这一段过去是「待接入」空壳：三个 disabled 的「待配置」控件加一张假图。
+    // 它承诺的能力现在真实存在，首页只负责指路，绝不能再退回占位。
+    expect(screen.queryByText('暂无动态采集数据')).not.toBeInTheDocument()
+    expect(screen.queryByText('待接入')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '招聘网站' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '岗位关键词' })).not.toBeInTheDocument()
+
+    for (const [label, section] of [
+      ['打开岗位动态', 'job-dynamics'],
+      ['管理采集来源', 'data-sources'],
+      ['查看发现岗位记录', 'discovery-records'],
+    ] as const) {
+      const trigger = screen.getByRole('button', { name: new RegExp(label) })
+      expect(trigger).toBeEnabled()
+      await user.click(trigger)
+      expect(onNavigate).toHaveBeenLastCalledWith(section)
+    }
+
+    // 首页仍然只打这两个聚合请求：指路不该把动态数据也拉到落地页上。
     expect(getPanoramaOverview).toHaveBeenCalledTimes(1)
     expect(getPanoramaJobs).toHaveBeenCalledTimes(1)
   })

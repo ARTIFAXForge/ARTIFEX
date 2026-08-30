@@ -421,3 +421,183 @@
     backdrop-filter: none;
   }
 }
+
+/*
+ * 修订变更区：赛题要求岗位能力更新必须明确标注新增 / 删除 / 修改的能力项。
+ * 增删用符号 + 文案双重编码（不只靠颜色），保证色觉障碍与灰度打印都读得出来。
+ */
+.job-version-change {
+  margin-top: 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  background: var(--rw-surface-muted);
+}
+
+.job-version-change__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.job-version-change__header h3 {
+  margin: 0;
+  color: var(--rw-ink);
+  font-size: 14px;
+}
+
+.job-version-change__counts {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.job-version-change__none {
+  margin-top: 24px;
+  padding: 12px 14px;
+  border: 1px dashed var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  color: var(--rw-ink-faint);
+  font-size: 13px;
+}
+
+.job-version-change__group + .job-version-change__group {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.job-version-change__group h4 {
+  margin: 0 0 8px;
+  color: var(--rw-ink-soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.job-version-change__skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0 !important;
+  list-style: none;
+}
+
+.job-version-change__skill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.job-version-change__skill strong {
+  color: var(--rw-ink);
+  font-weight: 650;
+}
+
+.job-version-change__skill small {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+}
+
+.job-version-change__skill--added {
+  border-color: var(--rw-success);
+  background: var(--rw-success-soft);
+}
+
+.job-version-change__skill--removed {
+  border-color: var(--rw-danger);
+  background: var(--rw-danger-soft);
+}
+
+.job-version-change__skill--removed strong {
+  text-decoration: line-through;
+}
+
+.job-version-change__rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 !important;
+  list-style: none;
+}
+
+.job-version-change__rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.job-version-change__rows ul {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 14px !important;
+  border-left: 2px solid var(--rw-line);
+  list-style: none;
+}
+
+.job-version-change__field {
+  min-width: 76px;
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+}
+
+.job-version-change__op {
+  padding: 1px 7px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink-soft);
+  font-size: 11px;
+}
+
+.job-version-change__arrow {
+  color: var(--rw-ink-faint);
+}
+
+.job-version-change ins {
+  overflow-wrap: anywhere;
+  color: var(--rw-ink);
+  background: var(--rw-success-soft);
+  text-decoration: none;
+  padding: 0 4px;
+  border-radius: var(--rw-radius-sm);
+}
+
+.job-version-change del {
+  overflow-wrap: anywhere;
+  color: var(--rw-ink-soft);
+  background: var(--rw-danger-soft);
+  padding: 0 4px;
+  border-radius: var(--rw-radius-sm);
+}
+
+.job-version-preview__reason {
+  margin: 0 0 4px;
+  color: var(--rw-ink-soft);
+  font-size: 13px;
+}
+
+.job-version-preview__reason > span {
+  margin-right: 8px;
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+}
+
+.job-version-timeline__counts {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

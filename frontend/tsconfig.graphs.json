@@ -1,10 +1,11 @@
 {
   /*
-   * 图谱重构期的严格子配置：只覆盖 src/components/graph 与 src/features/graphs。
-   * 它刻意**不**挂进 tsconfig.json 的 references —— 现有 graphs 代码在 strict 下
-   * 仍有存量错误，挂进去会让默认的 `tsc -b` 整体失败，挡住其它车道。
-   * 用法（cwd=frontend）：`node node_modules/typescript/bin/tsc -p tsconfig.graphs.json`
-   * Phase 结束、存量清零后，把它加进 tsconfig.json 的 references 转为强制门禁。
+   * 图谱模块的加严子配置：只覆盖 src/components/graph 与 src/features/graphs。
+   * 在 tsconfig.app.json 的 strict 之上再开 noUncheckedIndexedAccess 与
+   * exactOptionalPropertyTypes。存量已清零，它已挂进 tsconfig.json 的 references，
+   * 因此 `tsc -b`（以及 `npm run build`）会强制执行这两条。
+   * 单独跑：`node node_modules/typescript/bin/tsc -p tsconfig.graphs.json`
+   * 把这两个开关推广到全应用后，本文件即可并回 tsconfig.app.json。
    */
   "extends": "./tsconfig.app.json",
   "compilerOptions": {

@@ -48,6 +48,7 @@ const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFie
 const GraphWorkbench = lazy(() => import('../features/graphs/GraphWorkbench').then((module) => ({ default: module.GraphWorkbench })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
 const JobDynamicsPage = lazy(() => import('../features/job-dynamics/JobDynamicsPage').then((module) => ({ default: module.JobDynamicsPage })))
+const EmergingJobsPage = lazy(() => import('../features/emerging-jobs/EmergingJobsPage').then((module) => ({ default: module.EmergingJobsPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
 const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
@@ -622,6 +623,8 @@ function WorkbenchApp({
             }
           />
         )
+      case 'emerging-jobs':
+        return <EmergingJobsPage canReview={can('catalog.edit')} />
       case 'discovery-records':
         return (
           <DiscoveryRecordsPage

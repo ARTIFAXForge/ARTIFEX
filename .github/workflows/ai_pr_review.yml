@@ -111,6 +111,53 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      # PERFORMANCE_BUDGET.md 的 routeChunkGzipBytes 需要构建产物才能验，
+      # 所以放在 build 之后；分档规则那半由 npm test 里的 perfBudget.test.ts 覆盖。
+      - name: Check graph route size budget
+        run: node scripts/check-perf-budget.mjs
+
+  frontend-e2e:
+    # Playwright 此前只有本地入口，从未在 CI 跑过：四条 spec（登录/邀请、匹配、
+    # 简历、工作区概览，含窄屏无横向溢出断言）的回归价值一直没有被兑现。
+    # 单独成 job 而不是并进 frontend-check：它要装浏览器，比其余门禁慢一个量级。
+    #
+    # 暂不列进下面 merge job 的 needs：这四条 spec 从没在 CI 环境跑过，直接拿它去卡
+    # 自动合并等于用一个未验证的 job 挡住所有人。等它连续绿过一轮后再加进 needs，
+    # 否则这个 job 就一直只是摆设。
+    name: Frontend end-to-end
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 只装 chromium：playwright.config.ts 里也只有这一个 project。
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+
+      # playwright.config.ts 的 webServer 会自己起 mock + vite，不需要额外步骤。
+      # 注意：mock 只证明请求形状与界面分支，不证明 Cookie 属性、事务或权限。
+      # 失败时 trace 和截图会落在 frontend/test-results（见 playwright.config.ts）。
+      # 这里不加 actions/upload-artifact：本仓库的所有 action 都按 commit SHA 固定，
+      # 引入新 action 需要维护者自己核对并固定一个可信 SHA，不能随手写一个。
+      - name: Run Playwright specs
+        run: npm run test:e2e
+
   repository-check:
     name: Repository automation tests
     if: github.event.pull_request.draft == false

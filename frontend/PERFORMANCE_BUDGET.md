@@ -43,7 +43,15 @@ O(n)，而 Canvas 的绘制调用数直接跟着边数走。所以不存在一�
 
 ## 三、机器可读副本
 
-bench 脚本读这一段，勿与上文表格脱节；改动时两处同步。
+这一段有两个执行者，改动时连同上文表格三处同步：
+
+- `src/components/graph/renderer/perfBudget.test.ts`（进 `npm test`）比对分档边界、
+  力导向策略、标签预算，并检查散文表格没有和这段 JSON 脱节；
+- `scripts/check-perf-budget.mjs`（需要先 `vite build`）按 `routeChunkGzipBytes`
+  校验图谱路由的懒加载产物体积。
+
+帧率、首帧、命中检测耗时、主线程长任务和堆内存必须用真实浏览器记录，两个执行者都
+不覆盖它们——没有浏览器证据时不得声称这些预算已达标。
 
 ```json
 {

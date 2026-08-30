@@ -1,10 +1,10 @@
 export type JobsQueryOptions = {
-  page?: number
-  pageSize?: number
-  keyword?: string
-  field?: string
-  level?: string
-  status?: string
+  page?: number | undefined
+  pageSize?: number | undefined
+  keyword?: string | undefined
+  field?: string | undefined
+  level?: string | undefined
+  status?: string | undefined
 }
 
 export function buildJobsPath(options: JobsQueryOptions = {}): string {

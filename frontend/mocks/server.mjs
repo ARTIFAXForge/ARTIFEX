@@ -231,6 +231,52 @@ function extractionPayloadFromDetail(detail) {
   }
 }
 
+/*
+ * 结构化差异，形状对齐 artifex/extraction/revisions.py::build_diff。
+ * 之前这里恒为 null，于是本地预览永远看不到「新增 / 删除 / 修改的能力项」那一块，
+ * 页面上唯一能验的分支就是「第一条修订」。
+ */
+function buildExtractionDiff(previousPayload, nextPayload) {
+  if (!previousPayload) return null
+
+  const scalarKeys = ['title', 'field', 'level', 'overall_confidence']
+  const changes = []
+  for (const key of scalarKeys) {
+    const before = previousPayload[key]
+    const after = nextPayload[key]
+    if (JSON.stringify(before) === JSON.stringify(after)) continue
+    if (before === undefined || before === null) changes.push({ path: `/${key}`, operation: 'add', after })
+    else if (after === undefined || after === null) changes.push({ path: `/${key}`, operation: 'remove', before })
+    else changes.push({ path: `/${key}`, operation: 'replace', before, after })
+  }
+  for (const key of ['definition', 'responsibilities', 'application_scenarios', 'warnings']) {
+    const before = previousPayload[key]
+    const after = nextPayload[key]
+    if (JSON.stringify(before) === JSON.stringify(after)) continue
+    changes.push({ path: `/${key}`, operation: 'replace', before, after })
+  }
+
+  const asMap = (payload) => new Map((payload.skills ?? []).map((skill) => [skill.skill_id, skill]))
+  const beforeSkills = asMap(previousPayload)
+  const afterSkills = asMap(nextPayload)
+  const added = [...afterSkills.keys()].filter((id) => !beforeSkills.has(id)).sort().map((id) => afterSkills.get(id))
+  const removed = [...beforeSkills.keys()].filter((id) => !afterSkills.has(id)).sort().map((id) => beforeSkills.get(id))
+  const updated = []
+  for (const skillId of [...beforeSkills.keys()].filter((id) => afterSkills.has(id)).sort()) {
+    const before = beforeSkills.get(skillId)
+    const after = afterSkills.get(skillId)
+    const skillChanges = []
+    for (const key of ['name', 'required', 'weight', 'confidence', 'category', 'evidence_ids']) {
+      if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue
+      skillChanges.push({ path: `/${key}`, operation: 'replace', before: before[key], after: after[key] })
+    }
+    if (skillChanges.length > 0) updated.push({ skill_id: skillId, changes: skillChanges })
+  }
+
+  changes.sort((a, b) => a.path.localeCompare(b.path))
+  return { version: 'extraction-diff/1.0', changes, skills: { added, removed, updated } }
+}
+
 function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', changeReason = null, options = {}) {
   const payloadDigest = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
   return {
@@ -251,7 +297,7 @@ function buildExtractionRevision(detail, payload, revisionNo, source = 'ai', cha
     payload_digest: payloadDigest,
     source_revision_id: options.sourceRevisionId ?? null,
     source_content_digest: null,
-    diff_from_previous: null,
+    diff_from_previous: buildExtractionDiff(options.previousPayload ?? null, payload),
     diff_summary: source === 'human' ? '本地演示人工修订' : '本地演示当前抽取结果',
   }
 }
@@ -1375,6 +1421,83 @@ function releaseSuccessfulLogin(reservation) {
     })
   }
 }
+
+/*
+ * 新兴岗位候选池。种子按「一个主题 = 若干成员岗位」组织，与后端聚类产出同形；
+ * analyze 会就地重建它，好让预览能验到「跑一轮 → 候选变化 → 复核改状态」整条链路。
+ */
+const emergingCandidateSeeds = [
+  {
+    candidate_id: 'emerging_llm_app_platform',
+    name: '大模型应用平台工程师',
+    field_hint: 'artificial_intelligence',
+    summary: '围绕检索增强、提示工程与推理服务编排出现的新主题，成员岗位在技能画像上明显偏离本领域多数派。',
+    novelty: 0.78,
+    coherence: 0.71,
+    growing_share: 0.34,
+    dynamic_evaluated_skills: 6,
+    skills: [
+      { skill_id: 'skill_rag', name: 'RAG 检索增强', requirement_type: 'required', weight: 0.88, member_count: 3 },
+      { skill_id: 'skill_prompt', name: '提示工程', requirement_type: 'required', weight: 0.81, member_count: 3 },
+      { skill_id: 'skill_vector_db', name: '向量数据库', requirement_type: 'preferred', weight: 0.64, member_count: 2 },
+    ],
+  },
+  {
+    candidate_id: 'emerging_edge_inference',
+    name: '端侧推理优化工程师',
+    field_hint: 'artificial_intelligence',
+    summary: '模型压缩、算子优化与端侧部署聚成的主题，与既有算法岗和嵌入式岗都不完全重合。',
+    novelty: 0.69,
+    coherence: 0.66,
+    growing_share: 0.21,
+    dynamic_evaluated_skills: 4,
+    skills: [
+      { skill_id: 'skill_quantization', name: '模型量化', requirement_type: 'required', weight: 0.85, member_count: 2 },
+      { skill_id: 'skill_operator', name: '算子优化', requirement_type: 'required', weight: 0.74, member_count: 2 },
+    ],
+  },
+]
+
+let emergingCandidates = []
+let emergingAnalysisSerial = 0
+
+function rebuildEmergingCandidates() {
+  const publishedJobs = jobs.filter((item) => item.status === 'published')
+  emergingCandidates = emergingCandidateSeeds.map((seed, index) => ({
+    ...seed,
+    discovery_run_id: `emerging_run_${emergingAnalysisSerial}`,
+    status: 'needs_review',
+    // 成员岗位取自真实的 mock 岗位列表，避免候选指向不存在的岗位。
+    members: publishedJobs.slice(index, index + 3).map((job, memberIndex) => ({
+      job_id: job.job_id,
+      name: job.job_name,
+      field: job.field,
+      novelty: Math.max(0, seed.novelty - memberIndex * 0.05),
+      weight: Math.max(0, 0.9 - memberIndex * 0.08),
+    })),
+    member_count: Math.max(1, publishedJobs.slice(index, index + 3).length),
+    dynamic_sample_available: index === 0,
+  }))
+  return emergingCandidates
+}
+
+function runEmergingAnalysis(noveltyThreshold, minClusterMembers) {
+  emergingAnalysisSerial += 1
+  const candidates = rebuildEmergingCandidates()
+  const publishedJobs = jobs.filter((item) => item.status === 'published')
+  return {
+    discovery_run_id: `emerging_run_${emergingAnalysisSerial}`,
+    analysis_version: 'emerging-analysis/preview',
+    novelty_threshold: noveltyThreshold,
+    min_cluster_members: minClusterMembers,
+    listed_count: publishedJobs.length,
+    novel_count: candidates.reduce((total, item) => total + item.member_count, 0),
+    cluster_count: candidates.length,
+    candidate_count: candidates.length,
+  }
+}
+
+rebuildEmergingCandidates()
 
 function pageData(items, requestUrl) {
   const page = Math.max(1, Number(requestUrl.searchParams.get('page') ?? '1'))
@@ -3433,6 +3556,34 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
   }
 
+  /*
+   * 新兴岗位发现（赛题核心功能①）。三条路由此前 mock 一条都没有，本地预览里
+   * 这条链路完全不可见。分析是同步的：跑一轮就地重建候选池，与后端一致。
+   */
+  if (parts[0] === 'emerging-jobs' && parts[1] === 'analyze' && method === 'POST' && parts.length === 2) {
+    const noveltyThreshold = typeof body?.novelty_threshold === 'number' ? body.novelty_threshold : 0.62
+    const minClusterMembers = Number.isInteger(body?.min_cluster_members) ? body.min_cluster_members : 2
+    const run = runEmergingAnalysis(noveltyThreshold, minClusterMembers)
+    return { status: 200, body: ok(run, 'req_preview_emerging_analyze') }
+  }
+  if (parts[0] === 'emerging-jobs' && parts[1] === 'candidates' && method === 'GET' && parts.length === 2) {
+    const summaries = emergingCandidates.map(({ members: _members, skills: _skills, ...summary }) => summary)
+    return { status: 200, body: ok(pageData(summaries, requestUrl), 'req_preview_emerging_candidates') }
+  }
+  if (parts[0] === 'emerging-jobs' && parts[1] === 'candidates' && parts[2] && parts.length === 3) {
+    const candidate = emergingCandidates.find((item) => item.candidate_id === parts[2])
+    if (!candidate) return fail(404, 'EMERGING_ROLE_NOT_FOUND', '新岗位候选不存在')
+    if (method === 'GET') {
+      return { status: 200, body: ok(candidate, 'req_preview_emerging_candidate') }
+    }
+    if (method === 'PATCH') {
+      if (typeof body?.name === 'string') candidate.name = body.name
+      if (typeof body?.summary === 'string') candidate.summary = body.summary
+      if (typeof body?.status === 'string') candidate.status = body.status
+      return { status: 200, body: ok(candidate, 'req_preview_emerging_candidate_updated') }
+    }
+  }
+
   if (parts[0] === 'discovery-records' && method === 'GET' && parts.length === 1) {
     const status = requestUrl.searchParams.get('status')
     const sourceId = requestUrl.searchParams.get('source_id')
@@ -3584,7 +3735,11 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         (current?.revision_no ?? 0) + 1,
         'restore',
         body?.reason ?? `恢复抽取修订 r${targetRevisionNo}`,
-        { restoredFromRevisionId: target.revision_id, sourceRevisionId: target.revision_id },
+        {
+          restoredFromRevisionId: target.revision_id,
+          sourceRevisionId: target.revision_id,
+          previousPayload: current?.payload ?? null,
+        },
       )
       storeExtractionRevision(parts[1], nextRevision)
       const restoredRequiredSkills = (target.payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
@@ -3625,7 +3780,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         return fail(409, 'EXTRACTION_REVISION_CONFLICT', '岗位当前版本已变化，请刷新后重试')
       }
       const payload = body.payload
-      const nextRevision = buildExtractionRevision(detail, payload, (current?.revision_no ?? 0) + 1, 'human', body.reason ?? null)
+      const nextRevision = buildExtractionRevision(detail, payload, (current?.revision_no ?? 0) + 1, 'human', body.reason ?? null, { previousPayload: current?.payload ?? null })
       storeExtractionRevision(parts[1], nextRevision)
       const requiredSkills = (payload.skills ?? []).filter((skill) => skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))
       const preferredSkills = (payload.skills ?? []).filter((skill) => !skill.required).map((skill) => ({ skill_id: skill.skill_id, skill_name: skill.name, category: skill.category ?? 'domain_knowledge', category_name: skill.category ?? '未分类', weight: skill.weight, confidence: skill.confidence, evidence_ids: [...skill.evidence_ids] }))

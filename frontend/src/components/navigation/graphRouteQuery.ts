@@ -24,16 +24,16 @@ export const graphHopChoices = [1, 2, 3] as const
 export type GraphHops = (typeof graphHopChoices)[number]
 
 export type GraphViewQuery = {
-  view?: GraphViewMode
-  color?: GraphColorMode
-  pivot?: string
-  hops?: GraphHops
-  sel?: string
-  kinds?: string[]
-  rels?: string[]
-  cat?: string[]
-  lvl?: string[]
-  q?: string
+  view?: GraphViewMode | undefined
+  color?: GraphColorMode | undefined
+  pivot?: string | undefined
+  hops?: GraphHops | undefined
+  sel?: string | undefined
+  kinds?: string[] | undefined
+  rels?: string[] | undefined
+  cat?: string[] | undefined
+  lvl?: string[] | undefined
+  q?: string | undefined
 }
 
 /** 序列化顺序固定，保证 route → href → route 往返后字符串完全一致。 */

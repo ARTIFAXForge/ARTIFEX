@@ -49,7 +49,11 @@ export type ExtractionRevisionData = {
   payload_digest: string
   source_revision_id: string | null
   source_content_digest: string | null
-  diff_from_previous: Record<string, unknown> | null
+  /**
+   * 结构化差异。OpenAPI 把它声明成 `additionalProperties: true`，所以这里保持
+   * `unknown`：任何读取都必须先过 `parseExtractionDiff` 做运行时校验，不能靠断言。
+   */
+  diff_from_previous: unknown
   diff_summary: string
 }
 

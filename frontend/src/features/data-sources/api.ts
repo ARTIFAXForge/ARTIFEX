@@ -190,10 +190,10 @@ export type CrawlRun = {
 }
 
 export type GetDataSourcesOptions = {
-  page?: number
-  pageSize?: number
-  sourceType?: SourceType
-  signal?: AbortSignal
+  page?: number | undefined
+  pageSize?: number | undefined
+  sourceType?: SourceType | undefined
+  signal?: AbortSignal | undefined
 }
 
 export function getDataSources(
