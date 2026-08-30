@@ -24,6 +24,8 @@ import {
   INVITATION_PASSWORD_MIN_LENGTH,
 } from './invitationValidation'
 import {
+  INVITE_LINK_CODE_MAX_LENGTH,
+  INVITE_LINK_CODE_MIN_LENGTH,
   consumeInviteLinkCodeFromLocation,
   hasInviteLinkValidationErrors,
   validateInviteLinkJoinInput,
@@ -150,6 +152,17 @@ type PreviewState =
   | { status: 'ready'; preview: InviteLinkPreview }
   | { status: 'invalid'; message: string }
 
+/**
+ * 码在挂载时读一次就不再变，所以「要不要探」这件事在初始状态里就能定死；
+ * 放进 effect 里会变成一次同步 setState，触发级联渲染。
+ */
+function initialPreviewState(code: string): PreviewState {
+  const usable =
+    code.length >= INVITE_LINK_CODE_MIN_LENGTH &&
+    code.length <= INVITE_LINK_CODE_MAX_LENGTH
+  return usable ? { status: 'loading' } : { status: 'idle' }
+}
+
 export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
   const { joinViaInviteLink } = useAuth()
   const [code] = useState(readInviteLinkCode)
@@ -163,9 +176,9 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
   >({})
   const [requestError, setRequestError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [previewState, setPreviewState] = useState<PreviewState>({
-    status: 'idle',
-  })
+  const [previewState, setPreviewState] = useState<PreviewState>(() =>
+    initialPreviewState(code),
+  )
   const formRef = useRef<HTMLFormElement>(null)
   const requestErrorRef = useRef<HTMLParagraphElement>(null)
   const submissionPendingRef = useRef(false)
@@ -196,7 +209,6 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
     if (codeError) return
 
     const controller = new AbortController()
-    setPreviewState({ status: 'loading' })
 
     void previewWorkspaceInviteLink(code, controller.signal)
       .then((preview) => {

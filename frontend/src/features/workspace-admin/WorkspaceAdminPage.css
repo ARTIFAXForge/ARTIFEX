@@ -89,6 +89,85 @@
   color: var(--rw-ink);
 }
 
+/* 拉新漏斗：一行数字，读的是「发出去多少、回来多少」，不是一张图表。 */
+.workspace-admin__funnel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-sunken, var(--rw-surface));
+}
+
+.workspace-admin__funnel > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.workspace-admin__funnel dt {
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--rw-ink-faint);
+}
+
+.workspace-admin__funnel dd {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+  color: var(--rw-ink);
+}
+
+.workspace-admin__status {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--rw-line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--rw-ink-soft);
+}
+
+/* 只有「还等着对方动作」的状态需要被一眼看到，其余保持中性。 */
+.workspace-admin__status--pending,
+.workspace-admin__status--active {
+  border-color: var(--rw-accent-soft);
+  background: var(--rw-accent-soft);
+  color: var(--rw-accent-strong, var(--rw-ink));
+}
+
+.workspace-admin__row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.workspace-admin__skipped {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.workspace-admin__skipped ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-admin__skipped li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--rw-ink-soft);
+}
+
 .workspace-admin__toggle {
   display: flex;
   align-items: flex-start;
