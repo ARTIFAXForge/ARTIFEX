@@ -13,6 +13,7 @@ from artifex.agent.contracts import (
     AgentBudget,
     AgentInputQuestion,
     AgentInputRequest,
+    ApprovalPolicy,
     BudgetState,
     RiskLevel,
     SupervisionMode,
@@ -222,6 +223,8 @@ def _run(
     actor_id: str = "user-1",
     requested_reasoning_effort: ReasoningEffort | None = None,
     effective_reasoning_effort: ReasoningEffort | None = None,
+    requested_model: str | None = None,
+    requested_approval_policy: ApprovalPolicy | None = None,
 ) -> AgentRun:
     budget = AgentBudget()
     request_payload: dict[str, object] = {
@@ -238,6 +241,10 @@ def _run(
     }
     if requested_reasoning_effort is not None:
         request_payload["reasoning_effort"] = requested_reasoning_effort
+    if requested_model is not None:
+        request_payload["model"] = requested_model
+    if requested_approval_policy is not None:
+        request_payload["approval_policy"] = requested_approval_policy
     return AgentRun(
         run_id="run-1",
         workspace_id="ws-1",
@@ -273,8 +280,20 @@ def _message(
     *,
     actor_type: str = "user",
     actor_id: str = "user-1",
+    requested_model: str | None = None,
+    effective_model: str | None = None,
+    requested_approval_policy: ApprovalPolicy | None = None,
+    approval_policy: ApprovalPolicy | None = None,
 ) -> AgentMessage:
-    content = {"text": "hello"}
+    content: dict[str, object] = {"text": "hello"}
+    if requested_model is not None:
+        content["requested_model"] = requested_model
+    if effective_model is not None:
+        content["effective_model"] = effective_model
+    if requested_approval_policy is not None:
+        content["requested_approval_policy"] = requested_approval_policy.value
+    if approval_policy is not None:
+        content["approval_policy"] = approval_policy.value
     return AgentMessage(
         message_id="message-1",
         workspace_id="ws-1",
@@ -993,6 +1012,24 @@ def test_persisted_run_restores_effective_reasoning_effort() -> None:
     request = runtime_module._run_request(run, _message(), _claim())
 
     assert request.reasoning_effort is ReasoningEffort.MAX
+
+
+def test_persisted_run_restores_effective_model_and_approval_policy() -> None:
+    run = _run(
+        requested_model="deepseek-reasoner",
+        requested_approval_policy=ApprovalPolicy.ALWAYS_ASK,
+    )
+    message = _message(
+        requested_model="deepseek-reasoner",
+        effective_model="deepseek-reasoner",
+        requested_approval_policy=ApprovalPolicy.ALWAYS_ASK,
+        approval_policy=ApprovalPolicy.ALWAYS_ASK,
+    )
+
+    request = runtime_module._run_request(run, message, _claim())
+
+    assert request.model == "deepseek-reasoner"
+    assert request.approval_policy is ApprovalPolicy.ALWAYS_ASK
 
 
 def test_input_response_checkpoint_binding_allows_retry_but_not_future_head() -> None:

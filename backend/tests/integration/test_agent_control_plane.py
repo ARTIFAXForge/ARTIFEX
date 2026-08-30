@@ -14,9 +14,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from artifex.agent.control import (
+    AgentModelOption,
+    AgentRunConflictError,
     AgentRuntimeReadiness,
     CreateAgentRunCommand,
     CreateAgentSessionCommand,
+    RunControlCommand,
     RunControlService,
 )
 from artifex.agent.action_runtime import PostgresToolActionPort
@@ -45,6 +48,7 @@ from artifex.agent.tools.matching import MATCHING_CREATE_TOOL
 from artifex.agent.tools.execution import ToolCallPipeline
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.core.settings import Settings
+from artifex.core.reasoning import ReasoningEffort
 from artifex.cleaning.resume import ResumeCleaningResult
 from artifex.extraction.candidate_evidence import (
     CANDIDATE_EVIDENCE_BUILDER_VERSION,
@@ -281,9 +285,7 @@ async def _isolated_postgres() -> AsyncIterator[tuple[AsyncEngine, str]]:
             )
             # Keep public out of the create_all lookup: otherwise an already
             # migrated public table makes SQLAlchemy skip the isolated copy.
-            await connection.execute(
-                text(f"SET LOCAL search_path TO {quoted_schema}")
-            )
+            await connection.execute(text(f"SET LOCAL search_path TO {quoted_schema}"))
             await connection.run_sync(
                 lambda sync_connection: Base.metadata.create_all(
                     sync_connection,
@@ -421,6 +423,115 @@ def test_agent_run_bundle_and_wakeup_commit_atomically() -> None:
                 assert outbox is not None
                 assert outbox.event_type == "agent.run.wakeup"
                 assert outbox.aggregate_id == created_run.run_id
+
+    asyncio.run(exercise())
+
+
+def test_session_configuration_persists_across_guarded_multi_run_continuation() -> None:
+    async def exercise() -> None:
+        async with _isolated_postgres() as (engine, quoted_schema):
+            factory = create_postgres_session_factory(
+                engine,
+                workspace_id=DEFAULT_WORKSPACE_ID,
+            )
+            async with factory() as session:
+                await _set_search_path(session, quoted_schema)
+                service = RunControlService(
+                    AgentControlRepository(session),
+                    OutboxRepository(session),
+                    _TEST_READINESS,
+                    default_model="deepseek-chat",
+                    available_models=(
+                        AgentModelOption(
+                            id="deepseek-chat",
+                            label="DeepSeek Chat",
+                            supported_reasoning_efforts=(ReasoningEffort.LOW,),
+                        ),
+                        AgentModelOption(
+                            id="deepseek-reasoner",
+                            label="DeepSeek Reasoner",
+                            supported_reasoning_efforts=(ReasoningEffort.HIGH,),
+                        ),
+                    ),
+                    default_reasoning_effort=ReasoningEffort.LOW,
+                )
+                created_session = await service.create_session(
+                    CreateAgentSessionCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type="user",
+                        actor_id="user_001",
+                        configuration={
+                            "model": "deepseek-reasoner",
+                            "reasoning_effort": "high",
+                        },
+                    )
+                )
+                first = await service.create_run(
+                    _run_command(created_session.session_id)
+                )
+                with pytest.raises(AgentRunConflictError, match="已有进行中的 Run"):
+                    await service.create_run(
+                        _run_command(
+                            created_session.session_id,
+                            idempotency_key="create-run-002",
+                        )
+                    )
+
+                await service.cancel(
+                    RunControlCommand(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        actor_type="user",
+                        actor_id="user_001",
+                        run_id=first.run_id,
+                        idempotency_key="cancel-run-001",
+                    )
+                )
+                second = await service.create_run(
+                    _run_command(
+                        created_session.session_id,
+                        idempotency_key="create-run-002",
+                    )
+                )
+                configuration = await service.get_session_configuration(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_001",
+                    session_id=created_session.session_id,
+                )
+                history = await service.list_runs(
+                    workspace_id=DEFAULT_WORKSPACE_ID,
+                    actor_type="user",
+                    actor_id="user_001",
+                    session_id=created_session.session_id,
+                    after_sequence=0,
+                    limit=10,
+                )
+                await session.commit()
+
+                assert first.effective_model == "deepseek-reasoner"
+                assert second.effective_model == "deepseek-reasoner"
+                assert second.effective_reasoning_effort is ReasoningEffort.HIGH
+                assert configuration.revision == 1
+                assert configuration.configuration.model == "deepseek-reasoner"
+                assert [item.run_id for item in history.items] == [
+                    first.run_id,
+                    second.run_id,
+                ]
+
+            async with factory() as observer:
+                await _set_search_path(observer, quoted_schema)
+                messages = tuple(
+                    (
+                        await observer.scalars(
+                            select(AgentMessage).order_by(AgentMessage.sequence)
+                        )
+                    ).all()
+                )
+                assert [message.sequence for message in messages] == [1, 2, 3]
+                assert messages[0].content_schema_version == (
+                    "artifex-agent-session-configuration/1.0"
+                )
+                assert messages[2].content["effective_model"] == ("deepseek-reasoner")
 
     asyncio.run(exercise())
 

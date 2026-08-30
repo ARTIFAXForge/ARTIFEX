@@ -686,6 +686,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
     assert sorted(response.json()["paths"]) == [
         "/api/v1/agent/actions/{action_id}",
         "/api/v1/agent/actions/{action_id}/decision",
+        "/api/v1/agent/configuration",
         "/api/v1/agent/events",
         "/api/v1/agent/operations/observation",
         "/api/v1/agent/operations/readiness",
@@ -698,6 +699,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/agent/runs/{run_id}/pause",
         "/api/v1/agent/runs/{run_id}/resume",
         "/api/v1/agent/sessions",
+        "/api/v1/agent/sessions/{session_id}/configuration",
         "/api/v1/agent/sessions/{session_id}/messages",
         "/api/v1/agent/sessions/{session_id}/runs",
         "/api/v1/audit-logs",

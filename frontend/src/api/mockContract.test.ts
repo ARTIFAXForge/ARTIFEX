@@ -1655,11 +1655,48 @@ test('preview workspace governance gates on role, issues one-time secrets and se
   assert.equal(unknownTransfer.response.status, 404)
 })
 
+type AgentReasoningEffort =
+  | 'off'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max'
+
+type AgentConfigurationData = {
+  model: string
+  reasoning_effort: AgentReasoningEffort | null
+  permission_mode: 'ask_me'
+  approval_policy: 'always_ask'
+}
+
+type AgentModelOptionData = {
+  id: string
+  label: string
+  supported_reasoning_efforts: AgentReasoningEffort[]
+}
+
+type AgentConfigurationCapabilitiesData = {
+  default_configuration: AgentConfigurationData
+  available_models: AgentModelOptionData[]
+  permission_modes: ['ask_me']
+  approval_policies: ['always_ask']
+}
+
+type AgentSessionConfigurationData = AgentConfigurationCapabilitiesData & {
+  session_id: string
+  revision: number
+  configuration: AgentConfigurationData
+  updated_at: string
+}
+
 type AgentSessionData = {
   session_id: string
   workspace_id: string
   created_by_actor_id: string
   title: string | null
+  configuration: AgentConfigurationData | null
 }
 
 type AgentRunData = {
@@ -1670,6 +1707,11 @@ type AgentRunData = {
   purpose: string
   requested_mode: string
   effective_mode: string
+  requested_reasoning_effort: AgentReasoningEffort | null
+  effective_reasoning_effort: AgentReasoningEffort | null
+  requested_model: string | null
+  effective_model: string
+  approval_policy: 'always_ask'
   status: string
   last_event_sequence: number
   budget_limits: { max_turns: number; max_llm_requests: number }
@@ -1687,6 +1729,307 @@ type AgentEventPageData = {
   next_after_sequence: number
   has_more: boolean
 }
+
+test('preview agent configuration persists per session and freezes each run', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const capabilities = await businessRequest<AgentConfigurationCapabilitiesData>(
+    baseUrl,
+    '/agent/configuration',
+    owner.auth,
+  )
+  assert.equal(capabilities.response.status, 200)
+  assert.equal(capabilities.payload.data.default_configuration.model, 'preview-agent-model')
+  assert.deepEqual(capabilities.payload.data.permission_modes, ['ask_me'])
+  assert.deepEqual(capabilities.payload.data.approval_policies, ['always_ask'])
+  assert.ok(capabilities.payload.data.available_models.length >= 2)
+  assert.ok(
+    capabilities.payload.data.available_models.every(
+      (model) => typeof model.id === 'string' && Array.isArray(model.supported_reasoning_efforts),
+    ),
+  )
+
+  const readiness = await businessRequest<{
+    accepts_runs: boolean
+    missing_components: string[]
+  }>(baseUrl, '/agent/operations/readiness', owner.auth)
+  assert.equal(readiness.response.status, 200)
+  assert.equal(readiness.payload.data.accepts_runs, true)
+  assert.deepEqual(readiness.payload.data.missing_components, [])
+
+  const initialConfiguration: AgentConfigurationData = {
+    model: 'preview-agent-fast',
+    reasoning_effort: 'low',
+    permission_mode: 'ask_me',
+    approval_policy: 'always_ask',
+  }
+  const session = await businessRequest<AgentSessionData>(
+    baseUrl,
+    '/agent/sessions',
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        title: '配置固化验证',
+        configuration: initialConfiguration,
+      }),
+    },
+  )
+  assert.equal(session.response.status, 201)
+  assert.deepEqual(session.payload.data.configuration, initialConfiguration)
+
+  const sessionId = session.payload.data.session_id
+  const stored = await businessRequest<AgentSessionConfigurationData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    owner.auth,
+  )
+  assert.equal(stored.response.status, 200)
+  assert.equal(stored.payload.data.revision, 1)
+  assert.deepEqual(stored.payload.data.configuration, initialConfiguration)
+  assert.equal(stored.payload.data.default_configuration.model, 'preview-agent-model')
+  assert.equal(stored.payload.data.available_models[0]?.id, 'preview-agent-model')
+
+  const updated = await businessRequest<AgentSessionConfigurationData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    owner.auth,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: 1,
+        configuration: { reasoning_effort: 'medium' },
+      }),
+    },
+  )
+  assert.equal(updated.response.status, 200)
+  assert.equal(updated.payload.data.revision, 2)
+  assert.deepEqual(updated.payload.data.configuration, {
+    ...initialConfiguration,
+    reasoning_effort: 'medium',
+  })
+
+  const unchanged = await businessRequest<AgentSessionConfigurationData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    owner.auth,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: 1,
+        configuration: { reasoning_effort: 'medium' },
+      }),
+    },
+  )
+  assert.equal(unchanged.response.status, 200)
+  assert.equal(unchanged.payload.data.revision, 2)
+  assert.equal(unchanged.payload.data.updated_at, updated.payload.data.updated_at)
+
+  const staleUpdate = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    owner.auth,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: 1,
+        configuration: { model: 'preview-agent-model' },
+      }),
+    },
+  )
+  assert.equal(staleUpdate.response.status, 409)
+  assert.equal(
+    staleUpdate.payload.error?.code,
+    'AGENT_CONFIGURATION_REVISION_CONFLICT',
+  )
+
+  const runBody = {
+    workflow_name: 'job_research',
+    workflow_version: '1',
+    purpose: '验证会话配置继承',
+    mode: 'ask_me',
+    user_message: '验证会话配置继承',
+  }
+  const firstRun = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-config-run-1' },
+      body: JSON.stringify(runBody),
+    },
+  )
+  assert.equal(firstRun.response.status, 202)
+  assert.equal(firstRun.payload.data.requested_model, null)
+  assert.equal(firstRun.payload.data.effective_model, 'preview-agent-fast')
+  assert.equal(firstRun.payload.data.requested_reasoning_effort, null)
+  assert.equal(firstRun.payload.data.effective_reasoning_effort, 'medium')
+  assert.equal(firstRun.payload.data.approval_policy, 'always_ask')
+
+  const sessions = await businessRequest<{
+    items: Array<{
+      session_id: string
+      run_count: number
+      active_run_count: number
+      latest_run: { run_id: string } | null
+    }>
+    next_cursor: string | null
+    has_more: boolean
+  }>(baseUrl, '/agent/sessions?limit=30', owner.auth)
+  assert.equal(sessions.response.status, 200)
+  assert.equal(sessions.payload.data.items[0]?.session_id, sessionId)
+  assert.equal(sessions.payload.data.items[0]?.run_count, 1)
+  assert.equal(sessions.payload.data.items[0]?.active_run_count, 1)
+  assert.equal(sessions.payload.data.items[0]?.latest_run?.run_id, firstRun.payload.data.run_id)
+
+  const blockedWhileActive = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-config-active-conflict' },
+      body: JSON.stringify(runBody),
+    },
+  )
+  assert.equal(blockedWhileActive.response.status, 409)
+  assert.equal(blockedWhileActive.payload.error?.code, 'AGENT_RUN_STATE_CONFLICT')
+
+  const cancelledFirst = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${firstRun.payload.data.run_id}/cancel`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-config-cancel-1' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(cancelledFirst.response.status, 200)
+  assert.equal(cancelledFirst.payload.data.status, 'cancelled')
+
+  const reconfigured = await businessRequest<AgentSessionConfigurationData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    owner.auth,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: 2,
+        configuration: {
+          model: 'preview-agent-model',
+          reasoning_effort: 'high',
+        },
+      }),
+    },
+  )
+  assert.equal(reconfigured.response.status, 200)
+  assert.equal(reconfigured.payload.data.revision, 3)
+  assert.equal(reconfigured.payload.data.configuration.model, 'preview-agent-model')
+  assert.equal(reconfigured.payload.data.configuration.reasoning_effort, 'high')
+
+  const frozenFirst = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${firstRun.payload.data.run_id}`,
+    owner.auth,
+  )
+  assert.equal(frozenFirst.payload.data.effective_model, 'preview-agent-fast')
+  assert.equal(frozenFirst.payload.data.effective_reasoning_effort, 'medium')
+
+  const secondRun = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-config-run-2' },
+      body: JSON.stringify({
+        ...runBody,
+        purpose: '验证单次运行覆盖',
+        user_message: '验证单次运行覆盖',
+        model: 'preview-agent-fast',
+        reasoning_effort: 'minimal',
+        approval_policy: 'always_ask',
+      }),
+    },
+  )
+  assert.equal(secondRun.response.status, 202)
+  assert.notEqual(secondRun.payload.data.run_id, firstRun.payload.data.run_id)
+  assert.equal(secondRun.payload.data.requested_model, 'preview-agent-fast')
+  assert.equal(secondRun.payload.data.effective_model, 'preview-agent-fast')
+  assert.equal(secondRun.payload.data.requested_reasoning_effort, 'minimal')
+  assert.equal(secondRun.payload.data.effective_reasoning_effort, 'minimal')
+  assert.equal(secondRun.payload.data.approval_policy, 'always_ask')
+})
+
+test('preview agent autoplay emits a self-contained input request', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_AGENT_AUTOPLAY: '1',
+  })
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const session = await businessRequest<AgentSessionData>(
+    baseUrl,
+    '/agent/sessions',
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ title: '追问恢复验证' }) },
+  )
+  const sessionId = session.payload.data.session_id
+  const created = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-autoplay-input' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: '验证追问恢复',
+        mode: 'ask_me',
+        user_message: '验证追问恢复',
+      }),
+    },
+  )
+
+  let suspended = created
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    if (suspended.payload.data.status === 'waiting_input') break
+    await delay(100)
+    suspended = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${created.payload.data.run_id}`,
+      owner.auth,
+    )
+  }
+  assert.equal(suspended.payload.data.status, 'waiting_input')
+
+  const messages = await businessRequest<{
+    items: Array<{
+      message_type: string
+      pending_input_id: string | null
+      content: Record<string, unknown>
+    }>
+  }>(baseUrl, `/agent/sessions/${sessionId}/messages`, owner.auth)
+  const inputRequest = messages.payload.data.items.find(
+    (message) => message.message_type === 'input_request',
+  )
+  assert.ok(inputRequest)
+  assert.equal(inputRequest.pending_input_id, suspended.payload.data.pending_input_id)
+  assert.equal(
+    inputRequest.content.pending_input_version,
+    suspended.payload.data.pending_input_version,
+  )
+  assert.equal(
+    inputRequest.content.checkpoint_version,
+    suspended.payload.data.checkpoint_version,
+  )
+  assert.ok(Array.isArray(inputRequest.content.questions))
+})
 
 test('preview agent runs gate on agent.run, honour idempotency and stream cursor events', async (context) => {
   const { baseUrl, child } = await startPreviewServer()

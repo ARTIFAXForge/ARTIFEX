@@ -36,6 +36,15 @@ Identifier = Annotated[
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
     ),
 ]
+ModelIdentifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=300,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/#-]*$",
+    ),
+]
 InputQuestionIdentifier = Annotated[
     str,
     StringConstraints(
@@ -86,6 +95,12 @@ class SupervisionMode(StrEnum):
     ASK_ME = "ask_me"
     REVIEW_FOR_ME = "review_for_me"
     FULL_ACCESS = "full_access"
+
+
+class ApprovalPolicy(StrEnum):
+    """Server-enforced approval behavior for governed Agent actions."""
+
+    ALWAYS_ASK = "always_ask"
 
 
 class DecisionSource(StrEnum):
@@ -489,10 +504,14 @@ class ToolObservation(StrictContract):
             return self
         if self.error_code is None:
             raise ValueError("non-success observation requires an error_code")
-        if self.status not in {
-            ObservationStatus.WAITING_HUMAN,
-            ObservationStatus.WAITING_AI,
-        } and self.pending_action is not None:
+        if (
+            self.status
+            not in {
+                ObservationStatus.WAITING_HUMAN,
+                ObservationStatus.WAITING_AI,
+            }
+            and self.pending_action is not None
+        ):
             raise ValueError("only a decision wait can carry a pending Action")
         return self
 
@@ -544,7 +563,9 @@ class AgentRunRequest(StrictContract):
     workflow_version: ToolVersion
     purpose: NonEmptyString
     mode: SupervisionMode = SupervisionMode.ASK_ME
+    model: ModelIdentifier | None = None
     reasoning_effort: ReasoningEffort | None = None
+    approval_policy: ApprovalPolicy = ApprovalPolicy.ALWAYS_ASK
     user_message: NonEmptyString
     budget: AgentBudget = Field(default_factory=AgentBudget)
     request_id: str | None = None
@@ -596,6 +617,7 @@ class PlannerRequest(StrictContract):
     workflow_version: ToolVersion
     purpose: NonEmptyString
     mode: SupervisionMode
+    model: ModelIdentifier | None = None
     reasoning_effort: ReasoningEffort | None = None
     user_message: NonEmptyString
     observations: tuple[ToolObservation, ...]
@@ -642,6 +664,7 @@ __all__ = [
     "AGENT_CONTRACT_VERSION",
     "ActionDigestPayload",
     "AdmissionRoute",
+    "ApprovalPolicy",
     "AgentInputExchange",
     "AgentInputOption",
     "AgentInputQuestion",
@@ -661,6 +684,7 @@ __all__ = [
     "EvidenceHashRef",
     "ExactToolRef",
     "IdempotencyStrategy",
+    "ModelIdentifier",
     "ObservationStatus",
     "PlannerRequest",
     "PlannerTurn",

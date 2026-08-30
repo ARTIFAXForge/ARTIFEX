@@ -7,8 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from artifex.agent.contracts import (
     AgentBudget,
+    ApprovalPolicy,
     DecisionOutcome,
     DecisionSource,
+    ModelIdentifier,
     SupervisionMode,
 )
 from artifex.api.schemas.common import StrictRequestModel
@@ -68,8 +70,23 @@ class StrictAgentRequest(StrictRequestModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
 
+class AgentConfigurationPatchRequest(StrictAgentRequest):
+    # Non-Optional annotations deliberately reject explicit JSON null while the
+    # None default keeps omission distinguishable through exclude_unset.
+    model: ModelIdentifier = None  # type: ignore[assignment]
+    reasoning_effort: ReasoningEffort | None = None
+    permission_mode: Literal[SupervisionMode.ASK_ME] = None  # type: ignore[assignment]
+    approval_policy: Literal[ApprovalPolicy.ALWAYS_ASK] = None  # type: ignore[assignment]
+
+
+class UpdateAgentSessionConfigurationRequest(StrictAgentRequest):
+    expected_revision: int = Field(ge=0)
+    configuration: AgentConfigurationPatchRequest
+
+
 class CreateAgentSessionRequest(StrictAgentRequest):
     title: OptionalTitle | None = None
+    configuration: AgentConfigurationPatchRequest | None = None
 
 
 class CreateAgentRunRequest(StrictAgentRequest):
@@ -77,7 +94,9 @@ class CreateAgentRunRequest(StrictAgentRequest):
     workflow_version: ToolVersion
     purpose: NonEmptyText
     mode: Literal[SupervisionMode.ASK_ME] = SupervisionMode.ASK_ME
+    model: ModelIdentifier | None = None
     reasoning_effort: ReasoningEffort | None = None
+    approval_policy: Literal[ApprovalPolicy.ALWAYS_ASK] | None = None
     user_message: NonEmptyText
     budget: AgentBudget = Field(default_factory=AgentBudget)
 
@@ -120,6 +139,40 @@ class HumanActionDecisionRequest(StrictAgentRequest):
     reason: OptionalReason | None = None
 
 
+class AgentConfigurationData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    model: str
+    reasoning_effort: ReasoningEffort | None
+    permission_mode: Literal[SupervisionMode.ASK_ME]
+    approval_policy: Literal[ApprovalPolicy.ALWAYS_ASK]
+
+
+class AgentModelOptionData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    label: str
+    supported_reasoning_efforts: list[ReasoningEffort]
+
+
+class AgentConfigurationCapabilitiesData(BaseModel):
+    default_configuration: AgentConfigurationData
+    available_models: list[AgentModelOptionData]
+    permission_modes: list[Literal[SupervisionMode.ASK_ME]]
+    approval_policies: list[Literal[ApprovalPolicy.ALWAYS_ASK]]
+
+
+class AgentSessionConfigurationData(BaseModel):
+    session_id: str
+    revision: int = Field(ge=0)
+    configuration: AgentConfigurationData
+    available_models: list[AgentModelOptionData]
+    permission_modes: list[Literal[SupervisionMode.ASK_ME]]
+    approval_policies: list[Literal[ApprovalPolicy.ALWAYS_ASK]]
+    updated_at: datetime
+
+
 class AgentSessionData(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -129,6 +182,7 @@ class AgentSessionData(BaseModel):
     title: str | None
     created_at: datetime
     updated_at: datetime
+    configuration: AgentConfigurationData | None = None
 
 
 class AgentBudgetUsage(BaseModel):
@@ -171,6 +225,9 @@ class AgentRunData(BaseModel):
     error_code: str | None
     created_at: datetime
     updated_at: datetime
+    requested_model: str | None = None
+    effective_model: str | None = None
+    approval_policy: ApprovalPolicy | None = None
 
 
 class AgentRunSummaryData(BaseModel):
@@ -192,6 +249,13 @@ class AgentRunSummaryData(BaseModel):
     finished_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class AgentRunPageData(BaseModel):
+    items: list[AgentRunSummaryData]
+    after_sequence: int = Field(ge=0)
+    next_after_sequence: int = Field(ge=0)
+    has_more: bool
 
 
 class AgentSessionSummaryData(BaseModel):
@@ -401,9 +465,30 @@ class AgentSessionResponse(BaseModel):
     meta: ApiMeta
 
 
+class AgentConfigurationCapabilitiesResponse(BaseModel):
+    success: Literal[True]
+    data: AgentConfigurationCapabilitiesData
+    error: None
+    meta: ApiMeta
+
+
+class AgentSessionConfigurationResponse(BaseModel):
+    success: Literal[True]
+    data: AgentSessionConfigurationData
+    error: None
+    meta: ApiMeta
+
+
 class AgentRunResponse(BaseModel):
     success: Literal[True]
     data: AgentRunData
+    error: None
+    meta: ApiMeta
+
+
+class AgentRunPageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentRunPageData
     error: None
     meta: ApiMeta
 
@@ -533,10 +618,15 @@ class AgentRolloutStateResponse(BaseModel):
 __all__ = [
     "AgentActionData",
     "AgentActionResponse",
+    "AgentConfigurationCapabilitiesData",
+    "AgentConfigurationCapabilitiesResponse",
+    "AgentConfigurationData",
+    "AgentConfigurationPatchRequest",
     "AgentLatency",
     "AgentMessageData",
     "AgentMessagePageData",
     "AgentMessagePageResponse",
+    "AgentModelOptionData",
     "AgentConnectionReadyFrame",
     "AgentEventFrame",
     "AgentHeartbeatFrame",
@@ -554,6 +644,8 @@ __all__ = [
     "AgentRunEventData",
     "AgentRunEventPageData",
     "AgentRunEventPageResponse",
+    "AgentRunPageData",
+    "AgentRunPageResponse",
     "AgentRunResponse",
     "AgentRunStatus",
     "AgentRunSummaryData",
@@ -561,6 +653,8 @@ __all__ = [
     "AgentRuntimeReadinessResponse",
     "AgentStreamRunData",
     "AgentSessionData",
+    "AgentSessionConfigurationData",
+    "AgentSessionConfigurationResponse",
     "AgentSessionPageData",
     "AgentSessionPageResponse",
     "AgentSessionResponse",
@@ -572,4 +666,5 @@ __all__ = [
     "CreateAgentSessionRequest",
     "HumanActionDecisionRequest",
     "SubmitAgentMessageRequest",
+    "UpdateAgentSessionConfigurationRequest",
 ]

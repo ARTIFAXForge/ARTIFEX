@@ -856,6 +856,24 @@ def test_structured_planner_applies_run_reasoning_override() -> None:
     assert "reasoning_effort" not in runtime.calls[0]["prompt"]
 
 
+def test_structured_planner_applies_persisted_run_model_override() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    asyncio.run(
+        planner.plan(
+            _request(
+                "find job-1",
+                model="deepseek-reasoner",
+            )
+        )
+    )
+
+    assert runtime.calls[0]["model_settings"] == {
+        "__artifex_model_name": "deepseek-reasoner"
+    }
+
+
 def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> None:
     runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
 
@@ -1308,6 +1326,7 @@ def _request(
     user_message: str,
     *,
     remaining_llm_requests: int = 3,
+    model: str | None = None,
     reasoning_effort: ReasoningEffort | None = None,
     request_id: str | None = None,
 ) -> PlannerRequest:
@@ -1319,6 +1338,7 @@ def _request(
         workflow_version="1",
         purpose="Answer a bounded analysis question",
         mode=SupervisionMode.ASK_ME,
+        model=model,
         reasoning_effort=reasoning_effort,
         user_message=user_message,
         observations=(),

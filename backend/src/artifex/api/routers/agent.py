@@ -27,12 +27,14 @@ from artifex.agent.control import (
     AgentRunsUnavailableError,
     AgentRuntimeReadiness,
     AgentSessionCursorError,
+    AgentSessionConfigurationRevisionConflictError,
     AgentSessionNotFoundError,
     CreateAgentRunCommand,
     CreateAgentSessionCommand,
     RunControlCommand,
     RunControlService,
     SubmitAgentMessageCommand,
+    UpdateAgentSessionConfigurationCommand,
 )
 from artifex.agent.action_service import (
     AgentActionConflictError,
@@ -53,6 +55,8 @@ from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.agent import (
     AgentActionData,
     AgentActionResponse,
+    AgentConfigurationCapabilitiesData,
+    AgentConfigurationCapabilitiesResponse,
     AgentMessageData,
     AgentMessagePageData,
     AgentMessagePageResponse,
@@ -72,10 +76,15 @@ from artifex.api.schemas.agent import (
     AgentRunEventData,
     AgentRunEventPageData,
     AgentRunEventPageResponse,
+    AgentRunPageData,
+    AgentRunPageResponse,
     AgentRunResponse,
+    AgentRunSummaryData,
     AgentRuntimeReadinessData,
     AgentRuntimeReadinessResponse,
     AgentSessionData,
+    AgentSessionConfigurationData,
+    AgentSessionConfigurationResponse,
     AgentSessionPageData,
     AgentSessionPageResponse,
     AgentSessionResponse,
@@ -87,6 +96,7 @@ from artifex.api.schemas.agent import (
     CreateAgentSessionRequest,
     HumanActionDecisionRequest,
     SubmitAgentMessageRequest,
+    UpdateAgentSessionConfigurationRequest,
 )
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.core.middleware import request_id_var
@@ -139,12 +149,39 @@ input_unavailable_response = {
 }
 
 
+@router.get(
+    "/configuration",
+    operation_id="getAgentConfigurationCapabilities",
+    summary="查询 Agent 默认配置与安全可选项",
+    response_model=AgentConfigurationCapabilitiesResponse,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_configuration_capabilities(
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> dict[str, object]:
+    _request_identity(request)
+    result = service.configuration_capabilities()
+    data = AgentConfigurationCapabilitiesData.model_validate(
+        result,
+        from_attributes=True,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
 @router.post(
     "/sessions",
     operation_id="createAgentSession",
     status_code=status.HTTP_201_CREATED,
     response_model=AgentSessionResponse,
-    responses=validation_error_response,
+    responses={
+        **validation_error_response,
+        status.HTTP_409_CONFLICT: conflict_response,
+    },
 )
 @require_workspace(
     Permission.AGENT_RUN,
@@ -157,14 +194,30 @@ async def create_agent_session(
     payload: Annotated[CreateAgentSessionRequest, Body()] = CreateAgentSessionRequest(),
 ) -> dict[str, object]:
     principal, workspace = _request_identity(request)
-    result = await service.create_session(
-        CreateAgentSessionCommand(
-            workspace_id=workspace.workspace_id,
-            actor_type=principal.audit_actor_type,
-            actor_id=principal.actor_id,
-            title=payload.title,
+    try:
+        result = await service.create_session(
+            CreateAgentSessionCommand(
+                workspace_id=workspace.workspace_id,
+                actor_type=principal.audit_actor_type,
+                actor_id=principal.actor_id,
+                title=payload.title,
+                configuration=(
+                    payload.configuration.model_dump(
+                        mode="json",
+                        exclude_unset=True,
+                    )
+                    if payload.configuration is not None
+                    else None
+                ),
+                request_id=request_id_var.get() or None,
+            )
         )
-    )
+    except AgentRunConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_CONFIGURATION_CONFLICT",
+            str(error) or "Agent 配置不受支持",
+        )
     data = AgentSessionData.model_validate(result, from_attributes=True)
     return api_success(data.model_dump(mode="json"))
 
@@ -216,6 +269,104 @@ async def list_agent_sessions(
         ],
         next_cursor=result.next_cursor,
         has_more=result.has_more,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/sessions/{session_id}/configuration",
+    operation_id="getAgentSessionConfiguration",
+    response_model=AgentSessionConfigurationResponse,
+    responses={status.HTTP_404_NOT_FOUND: not_found_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_session_configuration(
+    session_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.get_session_configuration(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            session_id=session_id,
+        )
+    except AgentSessionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_SESSION_NOT_FOUND",
+            "Agent 会话不存在",
+        )
+    data = AgentSessionConfigurationData.model_validate(
+        result,
+        from_attributes=True,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.patch(
+    "/sessions/{session_id}/configuration",
+    operation_id="updateAgentSessionConfiguration",
+    response_model=AgentSessionConfigurationResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: not_found_response,
+        status.HTTP_409_CONFLICT: conflict_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def update_agent_session_configuration(
+    session_id: str,
+    payload: UpdateAgentSessionConfigurationRequest,
+    request: Request,
+    service: FromDishka[RunControlService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.update_session_configuration(
+            UpdateAgentSessionConfigurationCommand(
+                workspace_id=workspace.workspace_id,
+                actor_type=principal.audit_actor_type,
+                actor_id=principal.actor_id,
+                session_id=session_id,
+                expected_revision=payload.expected_revision,
+                updates=payload.configuration.model_dump(
+                    mode="json",
+                    exclude_unset=True,
+                ),
+                request_id=request_id_var.get() or None,
+            )
+        )
+    except AgentSessionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_SESSION_NOT_FOUND",
+            "Agent 会话不存在",
+        )
+    except AgentSessionConfigurationRevisionConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_CONFIGURATION_REVISION_CONFLICT",
+            str(error),
+        )
+    except AgentRunConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_CONFIGURATION_CONFLICT",
+            str(error) or "Agent 配置不受支持",
+        )
+    data = AgentSessionConfigurationData.model_validate(
+        result,
+        from_attributes=True,
     )
     return api_success(data.model_dump(mode="json"))
 
@@ -367,6 +518,64 @@ async def stream_agent_workspace_events(
     )
 
 
+@router.get(
+    "/sessions/{session_id}/runs",
+    operation_id="listAgentSessionRuns",
+    summary="按会话顺序以零基 offset 分页 Run",
+    description=(
+        "after_sequence 为兼容命名，实际是从 0 开始的行 offset，不是事件、"
+        "消息或 Run 的持久 sequence。"
+    ),
+    response_model=AgentRunPageResponse,
+    responses={
+        **validation_error_response,
+        status.HTTP_404_NOT_FOUND: not_found_response,
+    },
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def list_agent_session_runs(
+    session_id: str,
+    request: Request,
+    service: FromDishka[RunControlService],
+    after_sequence: int = Query(
+        default=0,
+        ge=0,
+        description="零基行 offset；不是 Agent 事件或消息 sequence",
+    ),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.list_runs(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            session_id=session_id,
+            after_sequence=after_sequence,
+            limit=limit,
+        )
+    except AgentSessionNotFoundError:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_SESSION_NOT_FOUND",
+            "Agent 会话不存在",
+        )
+    data = AgentRunPageData(
+        items=[
+            AgentRunSummaryData.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        after_sequence=result.after_sequence,
+        next_after_sequence=result.next_after_sequence,
+        has_more=result.has_more,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
 @router.post(
     "/sessions/{session_id}/runs",
     operation_id="createAgentRun",
@@ -407,7 +616,9 @@ async def create_agent_run(
                 workflow_version=payload.workflow_version,
                 purpose=payload.purpose,
                 mode=payload.mode,
+                model=payload.model,
                 reasoning_effort=payload.reasoning_effort,
+                approval_policy=payload.approval_policy,
                 user_message=payload.user_message,
                 request_id=request_id_var.get() or None,
                 budget=payload.budget,

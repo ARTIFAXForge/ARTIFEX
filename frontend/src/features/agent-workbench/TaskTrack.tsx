@@ -1,4 +1,11 @@
 import { useMemo, useState } from 'react'
+import {
+  Folder,
+  Plus,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-react'
 import type { AgentSessionSummary } from '../agent/types'
 import {
   describeSessionMeta,
@@ -21,6 +28,8 @@ export type TaskTrackProps = {
   onNewTask: () => void
   onLoadMore: () => void
   onRetry: () => void
+  onOpenSettings: () => void
+  workspaceId?: string
 }
 
 export function TaskTrack({
@@ -36,6 +45,8 @@ export function TaskTrack({
   onNewTask,
   onLoadMore,
   onRetry,
+  onOpenSettings,
+  workspaceId,
 }: TaskTrackProps) {
   const [query, setQuery] = useState('')
 
@@ -51,6 +62,16 @@ export function TaskTrack({
 
   return (
     <aside className="aw-track" aria-label="对话列表">
+      <div className="aw-track__brand">
+        <span className="aw-track__brand-mark" aria-hidden="true">
+          <img src="/artifex-hammer-mark-transparent.png" alt="" />
+        </span>
+        <span className="aw-track__brand-copy">
+          <strong>ARTIFEX</strong>
+          <small>AGENT</small>
+        </span>
+      </div>
+
       <div className="aw-track__head">
         <button
           className="aw-track__new"
@@ -63,21 +84,51 @@ export function TaskTrack({
           }
           onClick={onNewTask}
         >
-          <span className="aw-track__new-plus" aria-hidden="true">
-            ＋
-          </span>
+          <Plus className="aw-track__new-plus" aria-hidden="true" />
           新对话
         </button>
+
+        <div className="aw-track__workspace-head">
+          <span>
+            <Folder aria-hidden="true" />
+            工作区
+          </span>
+          <div>
+            <button
+              type="button"
+              aria-label="搜索会话"
+              title="聚焦搜索框"
+              onClick={() => document.getElementById('aw-session-search')?.focus()}
+            >
+              <Search aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="视图选项"
+              title="会话已按时间分组"
+              disabled
+            >
+              <SlidersHorizontal aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
         <div className="aw-track__search">
-          <span className="aw-track__search-ring" aria-hidden="true" />
+          <Search className="aw-track__search-ring" aria-hidden="true" />
           <input
+            id="aw-session-search"
             type="search"
             value={query}
             aria-label="搜索对话"
-            placeholder="搜索对话"
+            placeholder="搜索会话…"
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
+        {workspaceId && (
+          <span className="aw-track__workspace-id" title={workspaceId}>
+            {workspaceId}
+          </span>
+        )}
       </div>
 
       <div className="aw-track__list">
@@ -159,6 +210,14 @@ export function TaskTrack({
             {isLoadingMore ? '加载中…' : '加载更早的对话'}
           </button>
         )}
+      </div>
+
+      <div className="aw-track__footer">
+        <button type="button" onClick={onOpenSettings}>
+          <Settings2 aria-hidden="true" />
+          <span>设置</span>
+        </button>
+        <small>运行有迹可循</small>
       </div>
     </aside>
   )

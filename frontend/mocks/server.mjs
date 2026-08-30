@@ -917,9 +917,12 @@ const memberManageRoles = new Set(['owner', 'admin'])
 // Mirrors Permission.AGENT_RUN: reviewer is excluded unless the workspace opts in.
 const agentRunRoles = new Set(['owner', 'admin', 'data_manager', 'analyst'])
 const agentSessions = new Map()
+const agentSessionConfigurations = new Map()
 const agentRuns = new Map()
 const agentRunEvents = new Map()
 const agentIdempotency = new Map()
+const agentRunIdempotency = new Map()
+const agentRunIdempotencySignatures = new Map()
 // Session 内的消息（含结构化追问与回答），前端首屏和断线恢复都读它。
 const agentSessionMessages = new Map()
 // Workspace 级持久事件日志与游标；WebSocket 只是这份日志的实时下行通道。
@@ -930,7 +933,37 @@ const AGENT_STREAM_SCHEMA_VERSION = 'artifex-agent-stream/1.0'
 const AGENT_STREAM_HEARTBEAT_MS = 30000
 const agentAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_AUTOPLAY === '1'
 const agentRunRequestFields = new Set([
-  'workflow_name', 'workflow_version', 'purpose', 'mode', 'user_message', 'budget',
+  'workflow_name', 'workflow_version', 'purpose', 'mode', 'model',
+  'reasoning_effort', 'approval_policy', 'user_message', 'budget',
+])
+const agentConfigurationFields = new Set([
+  'model', 'reasoning_effort', 'permission_mode', 'approval_policy',
+])
+const agentReasoningEfforts = new Set([
+  'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
+])
+const agentPermissionModes = ['ask_me']
+const agentApprovalPolicies = ['always_ask']
+const agentAvailableModels = [
+  {
+    id: 'preview-agent-model',
+    label: 'Preview Agent Model',
+    supported_reasoning_efforts: [...agentReasoningEfforts],
+  },
+  {
+    id: 'preview-agent-fast',
+    label: 'Preview Agent Fast',
+    supported_reasoning_efforts: ['off', 'minimal', 'low', 'medium'],
+  },
+]
+const defaultAgentConfiguration = {
+  model: 'preview-agent-model',
+  reasoning_effort: 'medium',
+  permission_mode: 'ask_me',
+  approval_policy: 'always_ask',
+}
+const agentTerminalRunStatuses = new Set([
+  'completed', 'failed', 'cancelled', 'manual_repair',
 ])
 const defaultAgentBudget = {
   max_turns: 8,
@@ -943,6 +976,161 @@ function canRunAgent(workspaceId, role) {
   if (agentRunRoles.has(role)) return true
   const record = workspaceRecords.get(workspaceId)
   return role === 'reviewer' && Boolean(record?.reviewer_can_run_agent)
+}
+
+function cloneAgentConfiguration(configuration) {
+  return { ...configuration }
+}
+
+function agentConfigurationCapabilities() {
+  return {
+    default_configuration: cloneAgentConfiguration(defaultAgentConfiguration),
+    available_models: agentAvailableModels.map((model) => ({
+      ...model,
+      supported_reasoning_efforts: [...model.supported_reasoning_efforts],
+    })),
+    permission_modes: [...agentPermissionModes],
+    approval_policies: [...agentApprovalPolicies],
+  }
+}
+
+function mergeAgentConfiguration(base, updates) {
+  if (updates === null || typeof updates !== 'object' || Array.isArray(updates) ||
+    Object.keys(updates).some((field) => !agentConfigurationFields.has(field))) {
+    return { error: 'validation', message: '请求参数不合法' }
+  }
+
+  let modelId = base.model
+  if (Object.hasOwn(updates, 'model')) {
+    if (typeof updates.model !== 'string' || !updates.model.trim() ||
+      updates.model.length > 300 ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.:/#-]*$/.test(updates.model.trim())) {
+      return { error: 'validation', message: '请求参数不合法' }
+    }
+    modelId = updates.model.trim()
+  }
+  const model = agentAvailableModels.find((item) => item.id === modelId)
+  if (!model) {
+    return { error: 'conflict', message: `当前 Agent 不允许模型 ${modelId}` }
+  }
+
+  let reasoningEffort = base.reasoning_effort
+  if (Object.hasOwn(updates, 'reasoning_effort')) {
+    if (updates.reasoning_effort !== null &&
+      (typeof updates.reasoning_effort !== 'string' ||
+        !agentReasoningEfforts.has(updates.reasoning_effort))) {
+      return { error: 'validation', message: '请求参数不合法' }
+    }
+    reasoningEffort = updates.reasoning_effort
+  }
+  if (reasoningEffort !== null &&
+    !model.supported_reasoning_efforts.includes(reasoningEffort)) {
+    return {
+      error: 'conflict',
+      message: `模型 ${modelId} 不支持思考强度 ${reasoningEffort}`,
+    }
+  }
+
+  const permissionMode = Object.hasOwn(updates, 'permission_mode')
+    ? updates.permission_mode
+    : base.permission_mode
+  if (permissionMode !== 'ask_me') {
+    return { error: 'conflict', message: '当前 Agent 只允许 ask_me 权限模式' }
+  }
+  const approvalPolicy = Object.hasOwn(updates, 'approval_policy')
+    ? updates.approval_policy
+    : base.approval_policy
+  if (approvalPolicy !== 'always_ask') {
+    return { error: 'conflict', message: '当前 Agent 只允许 always_ask 审批策略' }
+  }
+
+  return {
+    value: {
+      model: modelId,
+      reasoning_effort: reasoningEffort,
+      permission_mode: permissionMode,
+      approval_policy: approvalPolicy,
+    },
+  }
+}
+
+function agentSessionConfigurationState(session) {
+  return agentSessionConfigurations.get(session.session_id) ?? {
+    revision: 0,
+    configuration: defaultAgentConfiguration,
+    updated_at: session.updated_at,
+  }
+}
+
+function agentSessionConfigurationResponse(session) {
+  const state = agentSessionConfigurationState(session)
+  return {
+    session_id: session.session_id,
+    revision: state.revision,
+    configuration: cloneAgentConfiguration(state.configuration),
+    ...agentConfigurationCapabilities(),
+    updated_at: state.updated_at,
+  }
+}
+
+function agentRunRequestSignature(sessionId, body) {
+  return JSON.stringify({
+    session_id: sessionId,
+    workflow_name: body.workflow_name,
+    workflow_version: body.workflow_version,
+    purpose: body.purpose.trim(),
+    mode: body.mode ?? 'ask_me',
+    model: body.model ?? null,
+    reasoning_effort: body.reasoning_effort ?? null,
+    approval_policy: body.approval_policy ?? null,
+    user_message: body.user_message.trim(),
+    budget: { ...defaultAgentBudget, ...(body.budget ?? {}) },
+  })
+}
+
+function agentRunIdempotencyScope(workspaceId, sessionId, actorId, idempotencyKey) {
+  return JSON.stringify([workspaceId, sessionId, actorId, idempotencyKey])
+}
+
+function activeAgentRunForSession(sessionId) {
+  return [...agentRuns.values()].find((run) =>
+    run.session_id === sessionId && !agentTerminalRunStatuses.has(run.status))
+}
+
+function agentRunSummary(run) {
+  return {
+    run_id: run.run_id,
+    session_id: run.session_id,
+    workflow_name: run.workflow_name,
+    workflow_version: run.workflow_version,
+    purpose: run.purpose,
+    status: run.status,
+    last_event_sequence: run.last_event_sequence,
+    budget_usage: { ...run.budget_usage },
+    terminal_reason: run.terminal_reason,
+    error_code: run.error_code,
+    started_at: run.status === 'queued' ? null : run.created_at,
+    finished_at: agentTerminalRunStatuses.has(run.status) ? run.updated_at : null,
+    created_at: run.created_at,
+    updated_at: run.updated_at,
+  }
+}
+
+function agentSessionSummary(session) {
+  const runs = [...agentRuns.values()]
+    .filter((run) => run.session_id === session.session_id)
+    .sort((left, right) => right.created_at.localeCompare(left.created_at))
+  return {
+    session_id: session.session_id,
+    workspace_id: session.workspace_id,
+    created_by_actor_id: session.created_by_actor_id,
+    title: session.title,
+    run_count: runs.length,
+    active_run_count: runs.filter((run) => !agentTerminalRunStatuses.has(run.status)).length,
+    latest_run: runs[0] ? agentRunSummary(runs[0]) : null,
+    created_at: session.created_at,
+    updated_at: runs[0]?.updated_at ?? session.updated_at,
+  }
 }
 
 function nextWorkspaceStreamSequence(workspaceId) {
@@ -1057,7 +1245,11 @@ function scheduleAgentRunProgress(runId) {
       const message = appendAgentMessage(current, {
         role: 'assistant',
         messageType: 'input_request',
-        content: { questions },
+        content: {
+          questions,
+          pending_input_version: 1,
+          checkpoint_version: current.checkpoint_version,
+        },
         pendingInputId,
       })
       appendAgentEvent(runId, 'run.input_requested', {
@@ -4351,21 +4543,135 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return fail(403, 'HTTP_403', '当前角色没有 Agent 运行权限')
     }
 
+    if (method === 'GET' && parts[1] === 'configuration' && parts.length === 2) {
+      return {
+        status: 200,
+        body: ok(agentConfigurationCapabilities(), 'req_preview_agent_configuration'),
+      }
+    }
+
+    if (method === 'GET' && parts[1] === 'operations' &&
+      parts[2] === 'readiness' && parts.length === 3) {
+      return {
+        status: 200,
+        body: ok({ accepts_runs: true, missing_components: [] }, 'req_preview_agent_readiness'),
+      }
+    }
+
+    if (method === 'GET' && parts[1] === 'sessions' && parts.length === 2) {
+      const limit = Math.max(1, Math.min(Number(requestUrl.searchParams.get('limit') ?? 30), 100))
+      const items = [...agentSessions.values()]
+        .filter((session) => session.workspace_id === workspaceId)
+        .map(agentSessionSummary)
+        .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+        .slice(0, limit)
+      return {
+        status: 200,
+        body: ok({ items, next_cursor: null, has_more: false }, 'req_preview_agent_sessions'),
+      }
+    }
+
     if (method === 'POST' && parts[1] === 'sessions' && parts.length === 2) {
-      if (body !== null && typeof body === 'object' && !Array.isArray(body) &&
-        Object.keys(body).some((field) => field !== 'title')) {
+      if (body !== null &&
+        (typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => !['title', 'configuration'].includes(field)) ||
+          (body.title !== undefined && body.title !== null &&
+            (typeof body.title !== 'string' || !body.title.trim() || body.title.trim().length > 200)) ||
+          (body.configuration !== undefined && body.configuration !== null &&
+            (typeof body.configuration !== 'object' || Array.isArray(body.configuration))))) {
         return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       }
+      const configured = body?.configuration === undefined || body.configuration === null
+        ? null
+        : mergeAgentConfiguration(defaultAgentConfiguration, body.configuration)
+      if (configured?.error === 'validation') {
+        return fail(400, 'VALIDATION_ERROR', configured.message)
+      }
+      if (configured?.error === 'conflict') {
+        return fail(409, 'AGENT_CONFIGURATION_CONFLICT', configured.message)
+      }
+      const createdAt = now()
       const session = {
         session_id: nextId('sess'),
         workspace_id: workspaceId,
         created_by_actor_id: access.user.user_id,
         title: typeof body?.title === 'string' && body.title.trim() ? body.title.trim() : null,
-        created_at: now(),
-        updated_at: now(),
+        created_at: createdAt,
+        updated_at: createdAt,
+        configuration: configured ? cloneAgentConfiguration(configured.value) : null,
       }
       agentSessions.set(session.session_id, session)
+      if (configured) {
+        agentSessionConfigurations.set(session.session_id, {
+          revision: 1,
+          configuration: cloneAgentConfiguration(configured.value),
+          updated_at: createdAt,
+        })
+      }
       return { status: 201, body: ok(session, 'req_preview_agent_session') }
+    }
+
+    if (parts[1] === 'sessions' && parts[2] &&
+      parts[3] === 'configuration' && parts.length === 4) {
+      const session = agentSessions.get(decodeURIComponent(parts[2]))
+      if (!session || session.workspace_id !== workspaceId) {
+        return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
+      }
+
+      if (method === 'GET') {
+        return {
+          status: 200,
+          body: ok(
+            agentSessionConfigurationResponse(session),
+            'req_preview_agent_session_configuration',
+          ),
+        }
+      }
+
+      if (method === 'PATCH') {
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) =>
+            !['expected_revision', 'configuration'].includes(field)) ||
+          !Object.hasOwn(body, 'expected_revision') ||
+          !Number.isInteger(body.expected_revision) || body.expected_revision < 0 ||
+          !Object.hasOwn(body, 'configuration')) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        const updates = body.configuration
+        const current = agentSessionConfigurationState(session)
+        const merged = mergeAgentConfiguration(current.configuration, updates)
+        if (merged.error === 'validation') {
+          return fail(400, 'VALIDATION_ERROR', merged.message)
+        }
+        if (merged.error === 'conflict') {
+          return fail(409, 'AGENT_CONFIGURATION_CONFLICT', merged.message)
+        }
+        const changed = JSON.stringify(merged.value) !== JSON.stringify(current.configuration)
+        if (changed && body.expected_revision !== current.revision) {
+          return fail(
+            409,
+            'AGENT_CONFIGURATION_REVISION_CONFLICT',
+            'Agent Session 配置已被其他请求更新，请重新读取后再保存',
+          )
+        }
+        if (changed) {
+          const updatedAt = now()
+          session.updated_at = updatedAt
+          session.configuration = cloneAgentConfiguration(merged.value)
+          agentSessionConfigurations.set(session.session_id, {
+            revision: current.revision + 1,
+            configuration: cloneAgentConfiguration(merged.value),
+            updated_at: updatedAt,
+          })
+        }
+        return {
+          status: 200,
+          body: ok(
+            agentSessionConfigurationResponse(session),
+            'req_preview_agent_session_configuration_updated',
+          ),
+        }
+      }
     }
 
     if (method === 'POST' && parts[1] === 'sessions' && parts[3] === 'runs' && parts.length === 4) {
@@ -4383,22 +4689,65 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         typeof body.workflow_version !== 'string' || !/^[1-9][0-9]*(?:\.[0-9]+){0,2}$/.test(body.workflow_version) ||
         typeof body.purpose !== 'string' || !body.purpose.trim() || body.purpose.length > 20000 ||
         typeof body.user_message !== 'string' || !body.user_message.trim() || body.user_message.length > 20000 ||
-        (body.mode !== undefined && body.mode !== 'ask_me')) {
+        (body.mode !== undefined && body.mode !== 'ask_me') ||
+        (body.model !== undefined && body.model !== null &&
+          (typeof body.model !== 'string' || !body.model.trim() || body.model.length > 300 ||
+            !/^[A-Za-z0-9][A-Za-z0-9_.:/#-]*$/.test(body.model.trim()))) ||
+        (body.reasoning_effort !== undefined && body.reasoning_effort !== null &&
+          !agentReasoningEfforts.has(body.reasoning_effort)) ||
+        (body.approval_policy !== undefined && body.approval_policy !== null &&
+          body.approval_policy !== 'always_ask')) {
         return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
       }
 
-      const existingRunId = agentIdempotency.get(idempotencyKey)
+      const normalizedIdempotencyKey = idempotencyKey.trim()
+      const requestSignature = agentRunRequestSignature(session.session_id, body)
+      const idempotencyScope = agentRunIdempotencyScope(
+        workspaceId,
+        session.session_id,
+        access.user.user_id,
+        normalizedIdempotencyKey,
+      )
+      const existingRunId = agentRunIdempotency.get(idempotencyScope)
       if (existingRunId) {
         const existing = agentRuns.get(existingRunId)
         if (existing) {
-          if (existing.purpose !== body.purpose.trim()) {
+          if (agentRunIdempotencySignatures.get(idempotencyScope) !== requestSignature) {
             return fail(409, 'AGENT_RUN_IDEMPOTENCY_CONFLICT', '幂等键已用于不同的请求')
           }
           return { status: 202, body: ok(existing, 'req_preview_agent_run_replay') }
         }
       }
 
+      if (activeAgentRunForSession(session.session_id)) {
+        return fail(
+          409,
+          'AGENT_RUN_STATE_CONFLICT',
+          '同一 Agent 会话已有进行中的 Run；请等待其结束或先取消',
+        )
+      }
+
+      const sessionConfiguration = agentSessionConfigurationState(session).configuration
+      const runConfigurationUpdates = {}
+      if (body.model !== undefined && body.model !== null) {
+        runConfigurationUpdates.model = body.model
+      }
+      if (body.reasoning_effort !== undefined && body.reasoning_effort !== null) {
+        runConfigurationUpdates.reasoning_effort = body.reasoning_effort
+      }
+      if (body.approval_policy !== undefined && body.approval_policy !== null) {
+        runConfigurationUpdates.approval_policy = body.approval_policy
+      }
+      const effectiveConfiguration = mergeAgentConfiguration(
+        sessionConfiguration,
+        runConfigurationUpdates,
+      )
+      if (effectiveConfiguration.error) {
+        return fail(409, 'AGENT_RUN_STATE_CONFLICT', effectiveConfiguration.message)
+      }
+
       const runId = nextId('run')
+      const createdAt = now()
       const run = {
         run_id: runId,
         session_id: session.session_id,
@@ -4410,27 +4759,40 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         purpose: body.purpose.trim(),
         requested_mode: 'ask_me',
         effective_mode: 'ask_me',
+        requested_reasoning_effort: body.reasoning_effort ?? null,
+        effective_reasoning_effort: effectiveConfiguration.value.reasoning_effort,
+        requested_model: body.model?.trim() ?? null,
+        effective_model: effectiveConfiguration.value.model,
+        approval_policy: effectiveConfiguration.value.approval_policy,
         status: 'queued',
         revision: 1,
         command_sequence: 0,
         last_event_sequence: 0,
         pending_input_id: null,
         pending_input_version: null,
+        pending_action_id: null,
+        pending_action_version: null,
         checkpoint_version: null,
         budget_limits: { ...defaultAgentBudget, ...(body.budget ?? {}) },
         budget_usage: { turns: 0, llm_requests: 0, input_tokens: 0, output_tokens: 0, tool_calls: 0 },
         terminal_reason: null,
         error_code: null,
-        created_at: now(),
-        updated_at: now(),
+        created_at: createdAt,
+        updated_at: createdAt,
       }
       agentRuns.set(runId, run)
       agentRunEvents.set(runId, [])
-      agentIdempotency.set(idempotencyKey, runId)
+      agentRunIdempotency.set(idempotencyScope, runId)
+      agentRunIdempotencySignatures.set(idempotencyScope, requestSignature)
       const userMessage = appendAgentMessage(run, {
         role: 'user',
         messageType: 'user_message',
-        content: { text: body.user_message.trim() },
+        content: {
+          text: body.user_message.trim(),
+          requested_model: run.requested_model,
+          effective_model: run.effective_model,
+          approval_policy: run.approval_policy,
+        },
       })
       appendAgentEvent(runId, 'run.created', { purpose: run.purpose }, userMessage)
       scheduleAgentRunProgress(runId)

@@ -30,6 +30,7 @@ from artifex.llm import (
     is_qwen_model,
     model_reasoning_profile,
 )
+from artifex.llm.runtime import MODEL_OVERRIDE_SETTING
 
 
 class SampleOutput(BaseModel):
@@ -1728,6 +1729,45 @@ def test_runtime_text_completion_supports_health_check(
     assert result.model_name == "actual-model"
     assert request_payload["max_tokens"] == 16
     assert "response_format" not in request_payload
+
+
+def test_runtime_model_override_is_routed_but_never_forwarded_as_provider_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("deepseek-reasoner", "OK")
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "deepseek-chat")
+        )
+        try:
+            return await runtime.complete_text(
+                "Reply with exactly: OK",
+                model_settings={MODEL_OVERRIDE_SETTING: "deepseek-reasoner"},
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert request_payload["model"] == "deepseek-reasoner"
+    assert MODEL_OVERRIDE_SETTING not in json.dumps(request_payload)
+    assert result.raw_response["configured_model"] == "deepseek-reasoner"
 
 
 def test_runtime_sends_and_audits_frozen_generation_controls(

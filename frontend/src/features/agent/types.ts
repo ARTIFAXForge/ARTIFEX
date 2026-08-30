@@ -11,6 +11,38 @@ export type AgentReasoningEffort =
   | 'xhigh'
   | 'max'
 
+/** Writable Session policy. The backend currently exposes one safe mode. */
+export type AgentPermissionMode = 'ask_me'
+export type AgentApprovalPolicy = 'always_ask'
+
+export type AgentSessionConfigurationInput = {
+  model: string
+  reasoning_effort: AgentReasoningEffort | null
+  permission_mode: AgentPermissionMode
+  approval_policy: AgentApprovalPolicy
+}
+
+export type AgentModelOption = {
+  id: string
+  label: string
+  supported_reasoning_efforts: AgentReasoningEffort[]
+}
+
+export type AgentConfigurationCapabilities = {
+  default_configuration: AgentSessionConfigurationInput
+  available_models: AgentModelOption[]
+  permission_modes: AgentPermissionMode[]
+  approval_policies: AgentApprovalPolicy[]
+}
+
+/** Server-validated, durable settings for one Agent Session. */
+export type AgentSessionConfiguration = AgentConfigurationCapabilities & {
+  session_id: string
+  revision: number
+  configuration: AgentSessionConfigurationInput
+  updated_at: string
+}
+
 /** Mirrors AgentRunStatus in backend/src/artifex/models/agent.py. */
 export type AgentRunStatus =
   | 'queued'
@@ -87,6 +119,10 @@ export type AgentRun = {
   effective_mode: SupervisionMode
   requested_reasoning_effort: AgentReasoningEffort | null
   effective_reasoning_effort: AgentReasoningEffort | null
+  /** Optional during rolling deployment so an older API remains readable. */
+  requested_model?: string | null
+  effective_model?: string | null
+  approval_policy?: AgentApprovalPolicy
   status: AgentRunStatus
   revision: number
   command_sequence: number
@@ -299,6 +335,7 @@ export type AgentStreamStatus =
 
 export type CreateAgentSessionInput = {
   title?: string
+  configuration?: AgentSessionConfigurationInput
 }
 
 export type CreateAgentRunInput = {
@@ -310,7 +347,9 @@ export type CreateAgentRunInput = {
    * in the contract but are not accepted by the create endpoint yet.
    */
   mode?: 'ask_me'
-  reasoning_effort?: AgentReasoningEffort
+  model?: string | null
+  reasoning_effort?: AgentReasoningEffort | null
+  approval_policy?: AgentApprovalPolicy
   user_message: string
   budget?: Partial<AgentBudget>
 }

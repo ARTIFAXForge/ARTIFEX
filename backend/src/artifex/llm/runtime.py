@@ -17,6 +17,9 @@ from pydantic import BaseModel, ValidationError
 RUNTIME_VERSION = "structured-llm-langgraph/1.2.0"
 GRAPH_VERSION = "structured-output-graph/1.1.0"
 RAW_RESPONSE_SCHEMA_VERSION = "artifex-llm-response/1.2.0"
+# Internal, server-owned routing key. It is removed before request settings are
+# forwarded to an OpenAI-compatible endpoint.
+MODEL_OVERRIDE_SETTING = "__artifex_model_name"
 
 _REPETITION_TOKEN = re.compile(
     r"[\u3400-\u4dbf\u4e00-\u9fff]|[A-Za-z0-9_]+|[^\w\s]",
@@ -393,12 +396,13 @@ class OpenAICompatibleRuntime:
     ) -> TextLLMResult:
         accumulator = usage or LLMUsageAccumulator()
         accumulator.record_request()
+        requested_model = self._request_model_name(model_settings or {})
         request_options = self._request_options(
             model_settings or {},
             structured=False,
         )
         completion = await self._client.chat.completions.create(
-            model=self.model_name,
+            model=requested_model,
             messages=[{"role": "user", "content": prompt}],
             **request_options,
         )
@@ -412,6 +416,7 @@ class OpenAICompatibleRuntime:
             attempt=1,
             output_strategy=None,
             request_options=request_options,
+            configured_model=requested_model,
             finish_reason=str(completion.choices[0].finish_reason or "") or None,
         )
         return TextLLMResult(
@@ -430,6 +435,7 @@ class OpenAICompatibleRuntime:
         retry_mode = state.get("retry_mode")
         retry_reason = state.get("validation_error") if retry_mode else None
         request.usage.record_request()
+        requested_model = self._request_model_name(request.model_settings)
         request_options = self._request_options(
             request.model_settings,
             structured=True,
@@ -449,7 +455,7 @@ class OpenAICompatibleRuntime:
             ]
             request_options["tool_choice"] = request.tool_choice or "auto"
         completion = await self._client.chat.completions.create(
-            model=self.model_name,
+            model=requested_model,
             messages=cast(Any, state["messages"]),
             **request_options,
         )
@@ -500,6 +506,7 @@ class OpenAICompatibleRuntime:
                 attempt=attempt,
                 output_strategy=self.output_strategy,
                 request_options=request_options,
+                configured_model=requested_model,
                 finish_reason=finish_reason,
                 retry_mode=retry_mode,
                 retry_reason=retry_reason,
@@ -603,6 +610,7 @@ class OpenAICompatibleRuntime:
         native_tools: bool = False,
     ) -> dict[str, Any]:
         settings = deepcopy(dict(model_settings))
+        settings.pop(MODEL_OVERRIDE_SETTING, None)
         self._apply_request_capabilities(settings)
         options: dict[str, Any] = {}
         for key in (
@@ -638,6 +646,14 @@ class OpenAICompatibleRuntime:
         if structured and not native_tools and self.output_strategy == "json_object":
             options["response_format"] = {"type": "json_object"}
         return options
+
+    def _request_model_name(self, model_settings: Mapping[str, Any]) -> str:
+        value = model_settings.get(MODEL_OVERRIDE_SETTING)
+        if value is None:
+            return self.model_name
+        if not isinstance(value, str) or not value.strip():
+            raise TypeError(f"model_settings.{MODEL_OVERRIDE_SETTING} 必须是非空字符串")
+        return value.strip()
 
     def _apply_request_capabilities(self, settings: dict[str, Any]) -> None:
         if (
@@ -687,6 +703,7 @@ class OpenAICompatibleRuntime:
         attempt: int,
         output_strategy: OutputStrategy | None,
         request_options: Mapping[str, Any],
+        configured_model: str | None = None,
         finish_reason: str | None = None,
         retry_mode: Literal["repair", "regenerate"] | None = None,
         retry_reason: str | None = None,
@@ -698,8 +715,10 @@ class OpenAICompatibleRuntime:
             "graph_version": GRAPH_VERSION,
             "provider": self.provider,
             "endpoint_hostname": self.endpoint_hostname,
-            "configured_model": self.model_name,
-            "actual_model": raw_completion.get("model", self.model_name),
+            "configured_model": configured_model or self.model_name,
+            "actual_model": raw_completion.get(
+                "model", configured_model or self.model_name
+            ),
             "request_id": raw_completion.get("id"),
             "route_config_version": self.route_config_version,
             "request_settings": _request_settings_trace(request_options),
@@ -958,6 +977,7 @@ __all__ = [
     "GRAPH_VERSION",
     "LLMUsage",
     "LLMUsageAccumulator",
+    "MODEL_OVERRIDE_SETTING",
     "ModelRequestCapabilities",
     "OpenAICompatibleRuntime",
     "OutputStrategy",

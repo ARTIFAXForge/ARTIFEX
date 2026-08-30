@@ -22,6 +22,7 @@ from artifex.agent.action_service import (
 )
 from artifex.agent.contracts import (
     AgentBudget,
+    ApprovalPolicy,
     BudgetState,
     DecisionOutcome,
     DecisionSource,
@@ -31,6 +32,7 @@ from artifex.agent.control import (
     AgentRunConflictError,
     AgentRunIdempotencyConflictError,
     AgentRunNotFoundError,
+    AgentSessionConfigurationRevisionConflictError,
     AgentRunsUnavailableError,
     AgentSessionNotFoundError,
     RunControlService,
@@ -43,19 +45,25 @@ from artifex.api.routers.agent import (
     decide_agent_action,
     get_agent_action,
     get_agent_run,
+    get_agent_configuration_capabilities,
+    get_agent_session_configuration,
+    list_agent_session_runs,
     list_agent_session_messages,
     list_agent_run_events,
     pause_agent_run,
     resume_agent_run,
     list_agent_workspace_events,
     submit_agent_run_message,
+    update_agent_session_configuration,
 )
 from artifex.api.schemas.agent import (
+    AgentConfigurationPatchRequest,
     AgentRunControlRequest,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
     HumanActionDecisionRequest,
     SubmitAgentMessageRequest,
+    UpdateAgentSessionConfigurationRequest,
 )
 from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import WorkspaceRole
@@ -226,6 +234,206 @@ def test_create_session_uses_server_owned_identity() -> None:
     assert result["data"]["session_id"] == "agent_session_001"
 
 
+def test_configuration_endpoints_expose_capabilities_and_patch_only_set_fields() -> (
+    None
+):
+    service = MagicMock(spec=RunControlService)
+    default_configuration = SimpleNamespace(
+        model="deepseek-chat",
+        reasoning_effort=ReasoningEffort.LOW,
+        permission_mode=SupervisionMode.ASK_ME,
+        approval_policy=ApprovalPolicy.ALWAYS_ASK,
+    )
+    available_models = (
+        SimpleNamespace(
+            id="deepseek-chat",
+            label="DeepSeek Chat",
+            supported_reasoning_efforts=(ReasoningEffort.LOW,),
+        ),
+        SimpleNamespace(
+            id="deepseek-reasoner",
+            label="DeepSeek Reasoner",
+            supported_reasoning_efforts=(
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+        ),
+    )
+    service.configuration_capabilities.return_value = SimpleNamespace(
+        default_configuration=default_configuration,
+        available_models=available_models,
+        permission_modes=(SupervisionMode.ASK_ME,),
+        approval_policies=(ApprovalPolicy.ALWAYS_ASK,),
+    )
+    updated_configuration = SimpleNamespace(
+        model="deepseek-reasoner",
+        reasoning_effort=ReasoningEffort.LOW,
+        permission_mode=SupervisionMode.ASK_ME,
+        approval_policy=ApprovalPolicy.ALWAYS_ASK,
+    )
+    service.update_session_configuration = AsyncMock(
+        return_value=SimpleNamespace(
+            session_id="agent_session_001",
+            revision=2,
+            configuration=updated_configuration,
+            available_models=available_models,
+            permission_modes=(SupervisionMode.ASK_ME,),
+            approval_policies=(ApprovalPolicy.ALWAYS_ASK,),
+            updated_at=NOW,
+        )
+    )
+
+    capabilities = asyncio.run(
+        get_agent_configuration_capabilities(
+            request=_request(),
+            service=service,
+        )
+    )
+    updated = asyncio.run(
+        update_agent_session_configuration(
+            session_id="agent_session_001",
+            payload=UpdateAgentSessionConfigurationRequest(
+                expected_revision=1,
+                configuration=AgentConfigurationPatchRequest(model="deepseek-reasoner"),
+            ),
+            request=_request(),
+            service=service,
+        )
+    )
+
+    assert capabilities["data"]["available_models"][1] == {
+        "id": "deepseek-reasoner",
+        "label": "DeepSeek Reasoner",
+        "supported_reasoning_efforts": ["high", "max"],
+    }
+    command = service.update_session_configuration.await_args.args[0]
+    assert command.workspace_id == "ws_default"
+    assert command.expected_revision == 1
+    assert command.updates == {"model": "deepseek-reasoner"}
+    assert updated["data"]["revision"] == 2
+    assert updated["data"]["configuration"]["model"] == "deepseek-reasoner"
+
+
+@pytest.mark.parametrize("field", ("model", "permission_mode", "approval_policy"))
+def test_configuration_patch_rejects_explicit_null_for_non_nullable_fields(
+    field: str,
+) -> None:
+    with pytest.raises(ValidationError):
+        AgentConfigurationPatchRequest.model_validate({field: None})
+
+    cleared = AgentConfigurationPatchRequest(reasoning_effort=None)
+    assert cleared.model_dump(mode="json", exclude_unset=True) == {
+        "reasoning_effort": None
+    }
+
+
+def test_session_configuration_read_and_run_history_keep_trusted_scope() -> None:
+    service = MagicMock(spec=RunControlService)
+    configuration = SimpleNamespace(
+        model="deepseek-chat",
+        reasoning_effort=None,
+        permission_mode=SupervisionMode.ASK_ME,
+        approval_policy=ApprovalPolicy.ALWAYS_ASK,
+    )
+    model = SimpleNamespace(
+        id="deepseek-chat",
+        label="DeepSeek Chat",
+        supported_reasoning_efforts=(),
+    )
+    service.get_session_configuration = AsyncMock(
+        return_value=SimpleNamespace(
+            session_id="agent_session_001",
+            revision=0,
+            configuration=configuration,
+            available_models=(model,),
+            permission_modes=(SupervisionMode.ASK_ME,),
+            approval_policies=(ApprovalPolicy.ALWAYS_ASK,),
+            updated_at=NOW,
+        )
+    )
+    service.list_runs = AsyncMock(
+        return_value=SimpleNamespace(
+            items=(
+                SimpleNamespace(
+                    run_id="agent_run_001",
+                    session_id="agent_session_001",
+                    workflow_name="person_job_matching",
+                    workflow_version="1",
+                    purpose="首次分析",
+                    status="completed",
+                    last_event_sequence=4,
+                    budget_usage=BudgetState(),
+                    terminal_reason="completed",
+                    error_code=None,
+                    started_at=NOW,
+                    finished_at=NOW,
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+            ),
+            after_sequence=0,
+            next_after_sequence=1,
+            has_more=False,
+        )
+    )
+
+    read = asyncio.run(
+        get_agent_session_configuration(
+            session_id="agent_session_001",
+            request=_request(),
+            service=service,
+        )
+    )
+    history = asyncio.run(
+        list_agent_session_runs(
+            session_id="agent_session_001",
+            request=_request(),
+            service=service,
+            after_sequence=0,
+            limit=100,
+        )
+    )
+
+    assert read["data"]["configuration"]["model"] == "deepseek-chat"
+    service.list_runs.assert_awaited_once_with(
+        workspace_id="ws_default",
+        actor_type="user",
+        actor_id="user_001",
+        session_id="agent_session_001",
+        after_sequence=0,
+        limit=100,
+    )
+    assert history["data"]["items"][0]["run_id"] == "agent_run_001"
+
+
+def test_session_configuration_revision_conflict_has_stable_error_code() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.update_session_configuration = AsyncMock(
+        side_effect=AgentSessionConfigurationRevisionConflictError(
+            expected_revision=1,
+            current_revision=2,
+        )
+    )
+
+    response = asyncio.run(
+        update_agent_session_configuration(
+            session_id="agent_session_001",
+            payload=UpdateAgentSessionConfigurationRequest(
+                expected_revision=1,
+                configuration=AgentConfigurationPatchRequest(model="deepseek-chat"),
+            ),
+            request=_request(),
+            service=service,
+        )
+    )
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 409
+    assert json.loads(response.body)["error"]["code"] == (
+        "AGENT_CONFIGURATION_REVISION_CONFLICT"
+    )
+
+
 def test_create_run_passes_idempotency_and_trusted_identity() -> None:
     service = MagicMock(spec=RunControlService)
     service.create_run = AsyncMock(return_value=_run())
@@ -233,7 +441,12 @@ def test_create_run_passes_idempotency_and_trusted_identity() -> None:
     result = asyncio.run(
         create_agent_run(
             session_id="agent_session_001",
-            payload=_run_payload(),
+            payload=_run_payload().model_copy(
+                update={
+                    "model": "deepseek-reasoner",
+                    "approval_policy": ApprovalPolicy.ALWAYS_ASK,
+                }
+            ),
             request=_request(),
             service=service,
             idempotency_key="create-run-001",
@@ -245,7 +458,9 @@ def test_create_run_passes_idempotency_and_trusted_identity() -> None:
     assert command.actor_id == "user_001"
     assert command.idempotency_key == "create-run-001"
     assert command.mode is SupervisionMode.ASK_ME
+    assert command.model == "deepseek-reasoner"
     assert command.reasoning_effort is ReasoningEffort.HIGH
+    assert command.approval_policy is ApprovalPolicy.ALWAYS_ASK
     assert result["data"]["requested_mode"] == "ask_me"
 
 
@@ -738,8 +953,7 @@ def test_control_idempotency_conflict_is_409() -> None:
     assert isinstance(result, JSONResponse)
     assert result.status_code == 409
     assert (
-        json.loads(result.body)["error"]["code"]
-        == "AGENT_CONTROL_IDEMPOTENCY_CONFLICT"
+        json.loads(result.body)["error"]["code"] == "AGENT_CONTROL_IDEMPOTENCY_CONFLICT"
     )
 
 
@@ -805,9 +1019,12 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
     assert answers_schema["propertyNames"]["pattern"] == (
         r"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
     )
-    assert paths["/api/v1/agent/runs/{run_id}/messages"]["post"]["responses"][
-        "503"
-    ]["description"] == "Agent 暂停接收新的输入回答；相同幂等请求仍可重放"
+    assert (
+        paths["/api/v1/agent/runs/{run_id}/messages"]["post"]["responses"]["503"][
+            "description"
+        ]
+        == "Agent 暂停接收新的输入回答；相同幂等请求仍可重放"
+    )
     assert {"terminal_reason", "error_code"} <= set(
         components["AgentRunData"]["required"]
     )
@@ -835,16 +1052,15 @@ def test_agent_openapi_is_session_only_but_requires_workspace_header() -> None:
         "requested_reasoning_effort",
         "effective_reasoning_effort",
     } <= set(components["AgentRunData"]["required"])
-    assert components["AgentRunEventData"]["properties"]["stream_sequence"][
-        "minimum"
-    ] == 1
+    assert (
+        components["AgentRunEventData"]["properties"]["stream_sequence"]["minimum"] == 1
+    )
     for action in ("pause", "resume", "cancel"):
         parameters = paths[f"/api/v1/agent/runs/{{run_id}}/{action}"]["post"][
             "parameters"
         ]
         assert any(
-            parameter.get("name") == "Idempotency-Key"
-            for parameter in parameters
+            parameter.get("name") == "Idempotency-Key" for parameter in parameters
         )
 
 
@@ -872,6 +1088,14 @@ def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
     assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/AgentRunResponse"
     }
+    configuration_update = schema["components"]["schemas"][
+        "UpdateAgentSessionConfigurationRequest"
+    ]
+    assert configuration_update["required"] == [
+        "expected_revision",
+        "configuration",
+    ]
+    assert configuration_update["properties"]["expected_revision"]["minimum"] == 0
 
     submit = schema["paths"]["/agent/runs/{run_id}/messages"]["post"]
     assert submit["security"] == [{"SessionCookie": [], "WorkspaceHeader": []}]
@@ -898,9 +1122,9 @@ def test_static_agent_contract_is_session_only_and_ask_me_only() -> None:
         parameter.get("$ref", "").endswith("/IdempotencyKey")
         for parameter in decision["parameters"]
     )
-    assert schema["components"]["schemas"]["HumanActionDecisionRequest"][
-        "properties"
-    ]["outcome"]["enum"] == ["approve", "deny"]
+    assert schema["components"]["schemas"]["HumanActionDecisionRequest"]["properties"][
+        "outcome"
+    ]["enum"] == ["approve", "deny"]
 
 
 def test_static_and_runtime_agent_operation_boundaries_match() -> None:
@@ -912,12 +1136,16 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
         (root / "contracts/api/openapi.yaml").read_text(encoding="utf-8")
     )["paths"]
     operations = (
+        ("/agent/configuration", "get"),
         ("/agent/sessions", "post"),
+        ("/agent/sessions/{session_id}/configuration", "get"),
+        ("/agent/sessions/{session_id}/configuration", "patch"),
         ("/agent/sessions/{session_id}/messages", "get"),
         ("/agent/events", "get"),
         ("/agent/operations/observation", "get"),
         ("/agent/operations/rollout", "get"),
         ("/agent/sessions/{session_id}/runs", "post"),
+        ("/agent/sessions/{session_id}/runs", "get"),
         ("/agent/runs/{run_id}", "get"),
         ("/agent/actions/{action_id}", "get"),
         ("/agent/actions/{action_id}/decision", "post"),
@@ -944,18 +1172,20 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
     assert "周期复核" in runtime_websocket["description"]
     assert "4401" in runtime_websocket["description"]
     assert "周期复核" in static_websocket["description"]
-    assert runtime_websocket["messages"]["oneOf"] == static_websocket["messages"][
-        "oneOf"
-    ]
+    assert (
+        runtime_websocket["messages"]["oneOf"] == static_websocket["messages"]["oneOf"]
+    )
 
     runtime_submit = runtime_paths["/api/v1/agent/runs/{run_id}/messages"]["post"]
     static_submit = static_paths["/agent/runs/{run_id}/messages"]["post"]
-    assert runtime_submit["responses"]["409"]["description"] == static_submit[
-        "responses"
-    ]["409"]["description"]
-    assert runtime_submit["responses"]["503"]["description"] == static_submit[
-        "responses"
-    ]["503"]["description"]
+    assert (
+        runtime_submit["responses"]["409"]["description"]
+        == static_submit["responses"]["409"]["description"]
+    )
+    assert (
+        runtime_submit["responses"]["503"]["description"]
+        == static_submit["responses"]["503"]["description"]
+    )
 
 
 def test_agent_routes_authenticate_before_request_validation() -> None:

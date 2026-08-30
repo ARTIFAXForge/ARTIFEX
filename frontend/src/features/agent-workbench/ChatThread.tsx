@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   getAgentActionStatusLabel,
   getAgentActionSummaryRows,
@@ -29,6 +36,7 @@ import {
 } from './workbenchLogic'
 
 export type ChatThreadProps = {
+  sessionId: string | null
   run: AgentRun | null
   events: AgentTimelineEvent[]
   messages: AgentMessage[]
@@ -247,7 +255,11 @@ function ActivityGroup({
           </span>
         )}
         <span className="aw-activity__headline">{headline}</span>
-        {elapsed && <span className="aw-activity__elapsed">{elapsed}</span>}
+        {elapsed && (
+          <span className="aw-activity__elapsed" aria-hidden="true">
+            {elapsed}
+          </span>
+        )}
         <span className="aw-activity__toggle">{isOpen ? '收起' : '展开'}</span>
       </button>
 
@@ -511,7 +523,13 @@ function ThreadGreeting() {
   )
 }
 
+function scrollThreadToBottom(node: HTMLDivElement | null): void {
+  if (!node) return
+  node.scrollTop = node.scrollHeight
+}
+
 export function ChatThread({
+  sessionId,
   run,
   events,
   messages,
@@ -529,15 +547,66 @@ export function ChatThread({
   onDecideAction,
   onDismissError,
 }: ChatThreadProps) {
-  const userMessages = messages.filter(
-    (message) => message.message_type === 'user_message',
-  )
-  const assistantMessages = messages.filter(
-    (message) => message.message_type === 'assistant_message',
-  )
+  const threadRef = useRef<HTMLDivElement>(null)
+  const shouldFollowRef = useRef(true)
+  const previousConversationRef = useRef<string | null>(null)
+  const visibleMessages = messages.filter((message) => (
+    message.message_type === 'user_message'
+    || message.message_type === 'assistant_message'
+  ))
+  const activityAnchorId = run
+    ? visibleMessages.find((message) => (
+        message.run_id === run.run_id && message.message_type === 'user_message'
+      ))?.message_id ?? null
+    : null
+
+  const conversationKey = `${sessionId ?? 'empty'}:${run?.run_id ?? 'none'}`
+  const latestMessageId = visibleMessages.at(-1)?.message_id ?? null
+  const pendingInputKey = pendingInput
+    ? `${pendingInput.pending_input_id}:${pendingInput.pending_input_version}`
+    : null
+  const actionKey = action
+    ? `${action.action_id}:${action.action_version}:${action.status}`
+    : null
+
+  // A newly selected conversation or newly-created Run starts at its latest
+  // turn. Subsequent updates only follow while the reader remains near the
+  // bottom, so inspecting earlier context is never yanked away by the stream.
+  useLayoutEffect(() => {
+    if (previousConversationRef.current === conversationKey) return
+    previousConversationRef.current = conversationKey
+    shouldFollowRef.current = true
+    scrollThreadToBottom(threadRef.current)
+  }, [conversationKey])
+
+  useLayoutEffect(() => {
+    if (!shouldFollowRef.current) return
+    scrollThreadToBottom(threadRef.current)
+  }, [
+    actionKey,
+    error,
+    events.length,
+    isRestoring,
+    latestMessageId,
+    pendingInputKey,
+    run?.status,
+    streamStatus,
+    visibleMessages.length,
+  ])
 
   return (
-    <div className="aw-thread" role="log" aria-live="polite">
+    <div
+      ref={threadRef}
+      className="aw-thread"
+      role="log"
+      aria-live="polite"
+      aria-relevant="additions text"
+      onScroll={(event) => {
+        const node = event.currentTarget
+        const distanceFromBottom = node.scrollHeight - node.scrollTop - node.clientHeight
+        shouldFollowRef.current = distanceFromBottom <= 72
+      }}
+    >
       <div className="aw-thread__column">
         {isAgentStreamDegraded(streamStatus) && (
           <div className="aw-notice aw-notice--error" role="alert">
@@ -571,17 +640,20 @@ export function ChatThread({
           </div>
         )}
 
-        {!run && !isRestoring && <ThreadGreeting />}
+        {!run && visibleMessages.length === 0 && !isRestoring && <ThreadGreeting />}
 
-        {userMessages.map((message) => (
-          <UserTurn key={message.message_id} message={message} />
+        {visibleMessages.map((message) => (
+          <Fragment key={message.message_id}>
+            {message.message_type === 'user_message'
+              ? <UserTurn message={message} />
+              : <AgentTurn message={message} />}
+            {run && message.message_id === activityAnchorId && (
+              <ActivityGroup run={run} events={events} />
+            )}
+          </Fragment>
         ))}
 
-        {run && <ActivityGroup run={run} events={events} />}
-
-        {assistantMessages.map((message) => (
-          <AgentTurn key={message.message_id} message={message} />
-        ))}
+        {run && activityAnchorId === null && <ActivityGroup run={run} events={events} />}
 
         {(run?.status === 'waiting_decision' || action) && (
           <ActionApprovalCard

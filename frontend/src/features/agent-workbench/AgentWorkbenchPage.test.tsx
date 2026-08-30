@@ -1,19 +1,23 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AgentWorkbenchPage } from './AgentWorkbenchPage'
 import { ApiRequestError } from '../../api/client'
+import type { AgentConfigurationCapabilities } from '../agent/types'
 import {
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
+  getAgentConfiguration,
   getAgentAction,
   getAgentRun,
   getAgentRuntimeReadiness,
+  getAgentSessionConfiguration,
   listAgentRunEvents,
   listAgentSessionMessages,
   listAgentSessions,
+  updateAgentSessionConfiguration,
 } from '../agent/api'
 
 vi.mock('../agent/api', async () => {
@@ -23,9 +27,11 @@ vi.mock('../agent/api', async () => {
     createAgentSession: vi.fn(),
     createAgentRun: vi.fn(),
     decideAgentAction: vi.fn(),
+    getAgentConfiguration: vi.fn(),
     getAgentAction: vi.fn(),
     getAgentRun: vi.fn(),
     getAgentRuntimeReadiness: vi.fn(),
+    getAgentSessionConfiguration: vi.fn(),
     listAgentRunEvents: vi.fn(),
     listAgentSessionMessages: vi.fn(),
     listAgentSessions: vi.fn(),
@@ -34,6 +40,7 @@ vi.mock('../agent/api', async () => {
     pauseAgentRun: vi.fn(),
     resumeAgentRun: vi.fn(),
     cancelAgentRun: vi.fn(),
+    updateAgentSessionConfiguration: vi.fn(),
   }
 })
 
@@ -137,6 +144,37 @@ const completedRun = {
   ...run,
   status: 'completed' as const,
   terminal_reason: null,
+}
+
+const configurationCapabilities = {
+  default_configuration: {
+    model: 'deepseek/deepseek-v4-flash',
+    reasoning_effort: 'medium' as const,
+    permission_mode: 'ask_me' as const,
+    approval_policy: 'always_ask' as const,
+  },
+  available_models: [
+    {
+      id: 'deepseek/deepseek-v4-flash',
+      label: 'DeepSeek V4 Flash',
+      supported_reasoning_efforts: ['low', 'medium', 'high'],
+    },
+    {
+      id: 'local/qwen-agent',
+      label: 'Qwen Agent',
+      supported_reasoning_efforts: ['off', 'low'],
+    },
+  ],
+  permission_modes: ['ask_me'],
+  approval_policies: ['always_ask'],
+} satisfies AgentConfigurationCapabilities
+
+const sessionConfiguration = {
+  ...configurationCapabilities,
+  session_id: 'sess_1',
+  revision: 1,
+  configuration: configurationCapabilities.default_configuration,
+  updated_at: '2026-08-14T00:00:00Z',
 }
 
 const toolCalledEvent = {
@@ -322,6 +360,57 @@ describe('对话列表', () => {
     expect(screen.getByRole('button', { name: /新对话/ })).toBeDisabled()
     expect(screen.getByLabelText('指令输入')).toBeDisabled()
   })
+
+  it('切换 Workspace 时立即隔离旧会话与旧运行时状态', async () => {
+    const firstPage = {
+      items: [sessionSummary],
+      next_cursor: null,
+      has_more: false,
+    }
+    const secondPage = {
+      items: [{
+        ...sessionSummary,
+        session_id: 'sess_ws_2',
+        workspace_id: 'ws_2',
+        title: '第二工作区会话',
+      }],
+      next_cursor: null,
+      has_more: false,
+    }
+    let resolveSecondPage!: (value: typeof secondPage) => void
+    let resolveSecondReadiness!: (value: {
+      accepts_runs: boolean
+      missing_components: []
+    }) => void
+    mockedFn(listAgentSessions)
+      .mockResolvedValueOnce(firstPage)
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSecondPage = resolve }))
+    mockedFn(getAgentRuntimeReadiness)
+      .mockResolvedValueOnce({
+        accepts_runs: false,
+        missing_components: ['agent_worker'],
+      })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSecondReadiness = resolve }))
+
+    const view = renderPage()
+    expect(
+      await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ }),
+    ).toBeInTheDocument()
+    expect(await screen.findAllByText(/暂不接受新任务/)).not.toHaveLength(0)
+
+    view.rerender(<AgentWorkbenchPage canRunAgent workspaceId="ws_2" />)
+
+    expect(screen.queryByRole('button', { name: /发现新兴岗位 · AI 方向/ })).toBeNull()
+    expect(screen.queryAllByText(/暂不接受新任务/)).toHaveLength(0)
+
+    await act(async () => {
+      resolveSecondPage(secondPage)
+      resolveSecondReadiness({ accepts_runs: true, missing_components: [] })
+    })
+    expect(
+      await screen.findByRole('button', { name: /第二工作区会话/ }),
+    ).toBeInTheDocument()
+  })
 })
 
 describe('对话式外壳', () => {
@@ -367,6 +456,9 @@ describe('对话式外壳', () => {
 
     renderPage()
     await screen.findByText('今天想让 Agent 做什么？')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue(
+      'deepseek/deepseek-v4-flash',
+    ))
 
     await user.type(screen.getByLabelText('指令输入'), '比对候选人与算法工程师')
     await user.click(screen.getByRole('button', { name: '发送' }))
@@ -377,6 +469,13 @@ describe('对话式外壳', () => {
       workflow_version: '1',
       purpose: '比对候选人与算法工程师',
       user_message: '比对候选人与算法工程师',
+      model: 'deepseek/deepseek-v4-flash',
+      reasoning_effort: 'medium',
+      approval_policy: 'always_ask',
+    })
+    expect(createAgentSession).toHaveBeenCalledWith({
+      title: '比对候选人与算法工程师',
+      configuration: configurationCapabilities.default_configuration,
     })
   })
 
@@ -413,17 +512,257 @@ describe('对话式外壳', () => {
     await waitFor(() => expect(cancelAgentRun).toHaveBeenCalled())
   })
 
-  it('运行结束后主按钮变成开始新对话', async () => {
+  it('运行结束后 Composer 继续可用，并在同一 Session 创建下一轮', async () => {
     const user = userEvent.setup()
     mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(createAgentRun).mockResolvedValue({
+      ...run,
+      run_id: 'run_2',
+      purpose: '继续比较薪资区间',
+    })
+    mockedFn(listAgentSessionMessages).mockResolvedValue({
+      items: [
+        userMessage('先找出新兴岗位'),
+        assistantMessage('已找到 3 个候选岗位。'),
+      ],
+      after_sequence: 0,
+      next_after_sequence: 2,
+      has_more: false,
+    })
 
     renderPage({ initialRunId: 'run_1' })
 
-    const newChat = await screen.findByRole('button', { name: '开始新对话' })
-    await user.click(newChat)
+    const input = await screen.findByLabelText('指令输入')
+    await waitFor(() => expect(input).toBeEnabled())
+    expect(screen.queryByRole('button', { name: '开始新对话' })).toBeNull()
+    expect(screen.getByText('已找到 3 个候选岗位。')).toBeInTheDocument()
 
-    expect(await screen.findByText('今天想让 Agent 做什么？')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '发送' })).toBeInTheDocument()
+    await user.type(input, '继续比较薪资区间')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalledWith(
+      'sess_1',
+      expect.objectContaining({
+        purpose: '继续比较薪资区间',
+        user_message: '继续比较薪资区间',
+      }),
+      expect.stringMatching(/^artifex-run-/),
+    ))
+    expect(createAgentSession).not.toHaveBeenCalled()
+  })
+
+  it('创建 Run 失败时保留草稿，并继续跟踪已经创建的 Session', async () => {
+    const user = userEvent.setup()
+    mockedFn(createAgentSession).mockResolvedValueOnce({
+      session_id: 'sess_partial',
+      workspace_id: 'ws_1',
+      created_by_actor_id: 'usr_1',
+      title: '保留这条指令',
+      created_at: '2026-08-14T00:00:00Z',
+      updated_at: '2026-08-14T00:00:00Z',
+    })
+    mockedFn(createAgentRun).mockRejectedValueOnce(new Error('Run 创建失败'))
+
+    renderPage()
+    const input = await screen.findByLabelText('指令输入')
+    await waitFor(() => expect(input).toBeEnabled())
+    await user.type(input, '保留这条指令')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    expect(await screen.findByText('Run 创建失败')).toBeInTheDocument()
+    expect(input).toHaveValue('保留这条指令')
+    await waitFor(() => expect(getAgentSessionConfiguration).toHaveBeenCalledWith(
+      'sess_partial',
+      expect.any(AbortSignal),
+    ))
+  })
+
+  it('中文输入法确认候选词的 Enter 不会误发送', async () => {
+    renderPage()
+    const input = await screen.findByLabelText('指令输入')
+    await waitFor(() => expect(input).toBeEnabled())
+    fireEvent.change(input, { target: { value: '人工智能岗' } })
+
+    fireEvent.keyDown(input, {
+      key: 'Enter',
+      code: 'Enter',
+      isComposing: true,
+    })
+
+    expect(createAgentSession).not.toHaveBeenCalled()
+    expect(createAgentRun).not.toHaveBeenCalled()
+    expect(input).toHaveValue('人工智能岗')
+  })
+
+  it('运行中展示本轮固化模型，终态后才展示下一轮会话默认', async () => {
+    mockedFn(getAgentRun).mockResolvedValueOnce({
+      ...run,
+      effective_model: 'local/qwen-agent',
+      effective_reasoning_effort: 'low',
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue(
+      'local/qwen-agent',
+    ))
+    expect(screen.getByText('· low')).toBeInTheDocument()
+  })
+  mockedFn(getAgentConfiguration).mockResolvedValue(configurationCapabilities)
+  mockedFn(getAgentSessionConfiguration).mockResolvedValue(sessionConfiguration)
+  mockedFn(updateAgentSessionConfiguration).mockImplementation(
+    async (_sessionId, value) => ({
+      ...sessionConfiguration,
+      revision: 2,
+      configuration: {
+        ...sessionConfiguration.configuration,
+        ...value,
+      },
+    }),
+  )
+})
+
+describe('Harness 视图与设置', () => {
+  it('在对话与运行轨迹间切换，并检查真实事件的摘要与安全载荷', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(run)
+    mockedFn(listAgentRunEvents).mockResolvedValue({
+      items: [toolCalledEvent, toolResultEvent],
+      after_sequence: 0,
+      next_after_sequence: 2,
+      has_more: false,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+
+    const chatTab = await screen.findByRole('tab', { name: '对话' })
+    const trajectoryTab = screen.getByRole('tab', { name: /运行轨迹/ })
+    expect(chatTab).toHaveAttribute('aria-selected', 'true')
+    expect(trajectoryTab).toHaveAttribute('aria-selected', 'false')
+
+    await user.click(trajectoryTab)
+
+    expect(trajectoryTab).toHaveAttribute('aria-selected', 'true')
+    const trajectory = screen.getByRole('main', { name: '运行轨迹' })
+    const eventList = within(trajectory).getByRole('list', { name: '运行事件' })
+    expect(within(eventList).getByText('调用工具')).toBeInTheDocument()
+    expect(within(eventList).getByText('工具返回')).toBeInTheDocument()
+
+    const inspector = within(trajectory).getByLabelText('事件检查器')
+    expect(inspector).toHaveTextContent('检索到 12 条岗位')
+    expect(inspector).toHaveTextContent('run.tool_result')
+
+    await user.click(within(inspector).getByRole('tab', { name: '载荷' }))
+    expect(inspector.querySelector('pre')).toHaveTextContent('检索到 12 条岗位')
+    expect(inspector.querySelector('pre')).toHaveTextContent('result_keys')
+
+    await user.click(chatTab)
+    expect(screen.getByRole('main', { name: '对话' })).toBeInTheDocument()
+  })
+
+  it('从侧栏编辑并持久化会话模型配置，再切换其他设置分区', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    renderPage({ initialRunId: 'run_1' })
+
+    await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ })
+    await user.click(screen.getByRole('button', { name: '设置' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Agent 运行配置' })
+    const closeSettings = within(dialog).getByRole('button', { name: '关闭设置' })
+    expect(closeSettings).toHaveFocus()
+    expect(await within(dialog).findByText('当前 Agent 预设')).toBeInTheDocument()
+    expect(within(dialog).getByRole('combobox', { name: '权限模式' })).toBeDisabled()
+    expect(within(dialog).getByRole('combobox', { name: '审批策略' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: '浅色' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: '深色' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: '跟随全局' })).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: '模型' }))
+    expect(within(dialog).getByText(/凭据仍由后端托管/)).toBeInTheDocument()
+    await user.selectOptions(
+      within(dialog).getByRole('combobox', { name: '会话模型' }),
+      'local/qwen-agent',
+    )
+    expect(within(dialog).getByRole('combobox', { name: '推理强度' })).toHaveValue('')
+    await user.click(within(dialog).getByRole('button', { name: '保存配置' }))
+
+    await waitFor(() => expect(updateAgentSessionConfiguration).toHaveBeenCalledWith(
+      'sess_1',
+      {
+        model: 'local/qwen-agent',
+        reasoning_effort: null,
+        permission_mode: 'ask_me',
+        approval_policy: 'always_ask',
+      },
+      1,
+    ))
+    expect(within(dialog).getByText(/配置已保存/)).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '工具与权限' }))
+    expect(within(dialog).getByText('运行时组件')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Agent 预设' }))
+    expect(within(dialog).getByText('岗位能力分析 Agent')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '通用设置' }))
+    expect(within(dialog).getByText('当前 Agent 预设')).toBeInTheDocument()
+
+    await user.click(closeSettings)
+    expect(screen.queryByRole('dialog', { name: 'Agent 运行配置' })).toBeNull()
+    expect(screen.getByRole('button', { name: '设置' })).toHaveFocus()
+  })
+
+  it('等待审批时从运行轨迹返回可操作的审批卡', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue({
+      ...run,
+      status: 'waiting_decision',
+      pending_action_id: 'agact_1',
+      pending_action_version: 1,
+    })
+    mockedFn(getAgentAction).mockResolvedValue(actionProjection() as never)
+
+    renderPage({ initialRunId: 'run_1' })
+
+    expect(await screen.findByLabelText('Agent 操作审批')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /运行轨迹/ }))
+
+    expect(screen.getByText('Agent 正在等待你审批操作。')).toBeInTheDocument()
+    const returnToChat = screen.getByRole('button', { name: '返回对话处理' })
+    await user.click(returnToChat)
+
+    expect(screen.getByRole('tab', { name: '对话' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(await screen.findByLabelText('Agent 操作审批')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批准并继续' })).toBeEnabled()
+  })
+
+  it('在运行轨迹中仍可取消当前运行', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(run)
+    mockedFn(cancelAgentRun).mockResolvedValue({
+      ...run,
+      status: 'cancelling',
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+
+    await user.click(await screen.findByRole('tab', { name: /运行轨迹/ }))
+    const cancel = screen.getByRole('button', { name: '取消运行' })
+    expect(cancel).toBeEnabled()
+
+    await user.click(cancel)
+
+    await waitFor(() =>
+      expect(cancelAgentRun).toHaveBeenCalledWith(
+        'run_1',
+        expect.stringMatching(/^artifex-control-/),
+        undefined,
+      ),
+    )
   })
 })
 

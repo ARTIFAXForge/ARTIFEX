@@ -57,6 +57,7 @@ from artifex.llm.prompts.agent import (
     AGENT_PLANNER_PROMPT_VERSION,
     render_agent_planner_prompt,
 )
+from artifex.llm.runtime import MODEL_OVERRIDE_SETTING
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +207,8 @@ class StructuredAgentTurnPlanner:
                     "PLANNER_REASONING_EFFORT_UNSUPPORTED",
                     LLMUsage(),
                 ) from error
+        if request.model is not None:
+            model_settings[MODEL_OVERRIDE_SETTING] = request.model
 
         def validate_tools(turn: _ProviderPlannerTurn) -> PlannerTurn:
             logger.info(

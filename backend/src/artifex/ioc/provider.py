@@ -36,6 +36,7 @@ from artifex.evolution.service import JobEvolutionService
 from artifex.evolution.supplement_worker import RoleCapabilitySupplementWorker
 from artifex.panorama.service import PanoramaService
 from artifex.agent.control import (
+    AgentModelOption,
     AgentRuntimeReadiness,
     RunControlService,
 )
@@ -1266,10 +1267,22 @@ class AppProvider(Provider):
             settings,
             scenario="agent_planner",
         )
+        llm_profile = settings.llm_profile("agent_planner")
         return RunControlService(
             repository,
             outbox_repository,
             readiness,
+            default_model=llm_profile.model,
+            default_model_label=llm_profile.name or llm_profile.model,
+            available_models=(
+                AgentModelOption(
+                    id=llm_profile.model,
+                    label=llm_profile.name or llm_profile.model,
+                    supported_reasoning_efforts=(
+                        reasoning_profile.supported_efforts or ()
+                    ),
+                ),
+            ),
             default_reasoning_effort=reasoning_profile.default_effort,
             supported_reasoning_efforts=reasoning_profile.supported_efforts,
         )

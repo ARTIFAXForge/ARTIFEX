@@ -43,6 +43,7 @@ import type {
   AgentRun,
   AgentRunEvent,
   AgentSession,
+  AgentSessionConfigurationInput,
   AgentStreamStatus,
   AgentTimelineEvent,
   AgentWorkspaceEvent,
@@ -151,8 +152,8 @@ export type UseAgentRunOptions = {
 }
 
 /**
- * Owns one visible Agent Run. Writes use HTTP and lifecycle updates use the
- * Workspace WebSocket; HTTP cursor reads are reserved for initial hydration
+ * Owns one visible Agent Session and its latest Run. Writes use HTTP and
+ * lifecycle updates use the Workspace WebSocket; HTTP cursor reads are reserved for initial hydration
  * and gap recovery, never polling.
  */
 export function useAgentRun({
@@ -312,7 +313,12 @@ export function useAgentRun({
       loadAllRunEvents(target.run_id, runEventCursorRef.current, signal),
       loadAllSessionMessages(target.session_id, messageCursorRef.current, signal),
     ])
-    if (!isMountedRef.current || signal?.aborted) return
+    if (
+      !isMountedRef.current
+      || signal?.aborted
+      || runIdRef.current !== target.run_id
+      || sessionIdRef.current !== target.session_id
+    ) return
     if (eventResult.status === 'fulfilled') {
       applyEvents(eventResult.value.map(toTimelineEvent))
     }
@@ -457,14 +463,18 @@ export function useAgentRun({
     }
   }, [initialRunId, restoreRun])
 
-  const submit = useCallback(async (userMessage: string, purpose?: string) => {
+  const submit = useCallback(async (
+    userMessage: string,
+    purpose?: string,
+    configuration?: AgentSessionConfigurationInput,
+  ) => {
     const validated = validateAgentSubmission(userMessage, purpose)
     if (!validated.ok) {
       setError(validated.errors.userMessage ?? validated.errors.purpose ?? null)
       return null
     }
-    if (runIdRef.current) {
-      setError('当前页面已有运行。请在运行结束后点击“发起 Agent 任务”开始新的任务。')
+    if (run && !isAgentRunTerminal(run.status)) {
+      setError('当前会话仍有运行中的任务，请先停止或等待它结束。')
       return null
     }
     if (submitInFlightRef.current) return null
@@ -473,19 +483,30 @@ export function useAgentRun({
     setIsSubmitting(true)
     setError(null)
     try {
-      const activeSession = session ?? (await createAgentSession({
-        title: validated.value.purpose.slice(0, 60),
-      }))
+      let activeSession = session
+      let activeSessionId = session?.session_id ?? run?.session_id ?? null
+      const isContinuation = activeSessionId !== null
+      if (!activeSessionId) {
+        activeSession = await createAgentSession({
+          title: validated.value.purpose.slice(0, 60),
+          ...(configuration ? { configuration } : {}),
+        })
+        activeSessionId = activeSession.session_id
+      }
       if (!isMountedRef.current) return null
-      sessionIdRef.current = activeSession.session_id
-      setSession(activeSession)
+      sessionIdRef.current = activeSessionId
+      if (activeSession) setSession(activeSession)
 
       const signature = [
-        activeSession.session_id,
+        activeSessionId,
         workflowName,
         workflowVersion,
         validated.value.purpose,
         validated.value.userMessage,
+        configuration?.model ?? '',
+        configuration?.reasoning_effort ?? '',
+        configuration?.permission_mode ?? '',
+        configuration?.approval_policy ?? '',
       ].join('|')
       let idempotencyKey = runRequestKeysRef.current.get(signature)
       if (!idempotencyKey) {
@@ -493,22 +514,33 @@ export function useAgentRun({
         runRequestKeysRef.current.set(signature, idempotencyKey)
       }
       const created = await createAgentRun(
-        activeSession.session_id,
+        activeSessionId,
         {
           workflow_name: workflowName,
           workflow_version: workflowVersion,
           purpose: validated.value.purpose,
           user_message: validated.value.userMessage,
+          ...(configuration
+            ? {
+                mode: configuration.permission_mode,
+                model: configuration.model,
+                reasoning_effort: configuration.reasoning_effort,
+                approval_policy: configuration.approval_policy,
+              }
+            : {}),
         },
         idempotencyKey,
       )
+      // Keep a key only while an ambiguous/failed request may need a safe retry.
+      // Once the server returned the Run, the same text is a legitimate later turn.
+      runRequestKeysRef.current.delete(signature)
       if (!isMountedRef.current) return null
 
       lastRestoreKeyRef.current = `${workspaceId ?? ''}:${created.run_id}`
       messageCursorRef.current = 0
       runEventCursorRef.current = 0
       setEvents([])
-      setMessages([])
+      if (!isContinuation) setMessages([])
       setAction(null)
       setAnswerErrors({})
       setActionError(null)
@@ -524,7 +556,7 @@ export function useAgentRun({
       submitInFlightRef.current = false
       if (isMountedRef.current) setIsSubmitting(false)
     }
-  }, [applyRun, hydrateRun, session, workflowName, workflowVersion, workspaceId])
+  }, [applyRun, hydrateRun, run, session, workflowName, workflowVersion, workspaceId])
 
   const control = useCallback(async (
     controlAction: 'pause' | 'resume' | 'cancel',
@@ -776,7 +808,7 @@ export function useAgentRun({
     session,
     run,
     events,
-    messages: runMessages,
+    messages,
     pendingInput,
     action,
     answerErrors,

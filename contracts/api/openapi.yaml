@@ -185,6 +185,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/EvidenceDetailResponse"
         "404": {$ref: "#/components/responses/NotFound"}
+  /agent/configuration:
+    get:
+      tags: [agent]
+      summary: 查询 Agent 默认配置与安全可选项
+      description: >-
+        返回新会话使用的服务端默认配置，以及当前部署实际允许的模型、每个模型
+        支持的 reasoning effort、权限模式与审批策略。客户端不得自行构造目录外模型。
+      operationId: getAgentConfigurationCapabilities
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      responses:
+        "200":
+          description: Agent 默认配置与能力目录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentConfigurationCapabilitiesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /agent/sessions:
     post:
       tags: [agent]
@@ -220,6 +243,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
     get:
       tags: [agent]
       summary: 按更新时间倒序分页本人 Agent 会话
@@ -266,6 +291,51 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
   /agent/sessions/{session_id}/runs:
+    get:
+      tags: [agent]
+      summary: 按会话顺序以零基 offset 分页 Run
+      description: >-
+        返回同一会话内按首条消息顺序排列的 Run 摘要。为保持既有分页字段命名，
+        after_sequence 实际是从 0 开始的行 offset，而不是消息、事件或 Run 的持久
+        序号；next_after_sequence 等于本次 offset 加返回条数。同一会话任一时刻
+        最多允许一个非终态 Run，终态后才可续聊。
+      operationId: listAgentSessionRuns
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - name: after_sequence
+          in: query
+          required: false
+          description: 零基行 offset；不是 Agent 事件或消息 sequence
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: 会话 Run 历史页
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRunPageResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
     post:
       tags: [agent]
       summary: 创建并异步排队 Agent Run
@@ -316,6 +386,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /agent/sessions/{session_id}/configuration:
+    get:
+      tags: [agent]
+      summary: 查询会话 Agent 配置
+      operationId: getAgentSessionConfiguration
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+      responses:
+        "200":
+          description: 会话当前有效配置与安全可选项
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionConfigurationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [agent]
+      summary: 局部更新会话 Agent 配置
+      description: >-
+        仅更新 configuration 中显式出现的字段。配置持久化到会话账本，只影响
+        后续创建的 Run；已创建 Run 使用其固化配置，不会被追溯改写。实际变更
+        要求 expected_revision 等于服务端当前 revision；若目标值已经生效，则即使
+        expected_revision 过期也按幂等重试返回当前配置。
+      operationId: updateAgentSessionConfiguration
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentSessionConfigurationRequest"
+      responses:
+        "200":
+          description: 会话配置已更新
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionConfigurationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /agent/sessions/{session_id}/messages:
     get:
@@ -7051,6 +7181,10 @@ components:
         being silently remapped.
       enum: ["off", minimal, low, medium, high, xhigh, max]
 
+    AgentApprovalPolicy:
+      type: string
+      enum: [always_ask]
+
     AgentRunStatus:
       type: string
       enum:
@@ -7166,6 +7300,41 @@ components:
           description: 从 raw_jd 清洗结果中得到的岗位标题
           minLength: 1
           maxLength: 200
+        configuration:
+          oneOf:
+            - $ref: "#/components/schemas/AgentConfigurationPatchRequest"
+            - type: "null"
+
+    AgentConfigurationPatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 300
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/#-]*$"
+        reasoning_effort:
+          oneOf:
+            - $ref: "#/components/schemas/AgentReasoningEffort"
+            - type: "null"
+        permission_mode:
+          type: string
+          enum: [ask_me]
+        approval_policy:
+          $ref: "#/components/schemas/AgentApprovalPolicy"
+
+    UpdateAgentSessionConfigurationRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, configuration]
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+          description: 最近一次 GET/PATCH 返回的会话配置 revision
+        configuration:
+          $ref: "#/components/schemas/AgentConfigurationPatchRequest"
 
     CreateAgentRunRequest:
       type: object
@@ -7190,11 +7359,20 @@ components:
           allOf:
             - $ref: "#/components/schemas/AgentSupervisionMode"
           default: ask_me
+        model:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 300
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/#-]*$"
         reasoning_effort:
           oneOf:
             - $ref: "#/components/schemas/AgentReasoningEffort"
             - type: "null"
           default: null
+        approval_policy:
+          oneOf:
+            - $ref: "#/components/schemas/AgentApprovalPolicy"
+            - type: "null"
         user_message:
           type: string
           minLength: 1
@@ -7263,6 +7441,98 @@ components:
           minLength: 1
           maxLength: 1000
 
+    AgentConfigurationData:
+      type: object
+      additionalProperties: false
+      required: [model, reasoning_effort, permission_mode, approval_policy]
+      properties:
+        model:
+          type: string
+        reasoning_effort:
+          oneOf:
+            - $ref: "#/components/schemas/AgentReasoningEffort"
+            - type: "null"
+        permission_mode:
+          type: string
+          enum: [ask_me]
+        approval_policy:
+          $ref: "#/components/schemas/AgentApprovalPolicy"
+
+    AgentModelOptionData:
+      type: object
+      additionalProperties: false
+      required: [id, label, supported_reasoning_efforts]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        supported_reasoning_efforts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentReasoningEffort"
+
+    AgentConfigurationCapabilitiesData:
+      type: object
+      additionalProperties: false
+      required:
+        - default_configuration
+        - available_models
+        - permission_modes
+        - approval_policies
+      properties:
+        default_configuration:
+          $ref: "#/components/schemas/AgentConfigurationData"
+        available_models:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentModelOptionData"
+        permission_modes:
+          type: array
+          items:
+            type: string
+            enum: [ask_me]
+        approval_policies:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentApprovalPolicy"
+
+    AgentSessionConfigurationData:
+      type: object
+      additionalProperties: false
+      required:
+        - session_id
+        - revision
+        - configuration
+        - available_models
+        - permission_modes
+        - approval_policies
+        - updated_at
+      properties:
+        session_id:
+          type: string
+        revision:
+          type: integer
+          minimum: 0
+        configuration:
+          $ref: "#/components/schemas/AgentConfigurationData"
+        available_models:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentModelOptionData"
+        permission_modes:
+          type: array
+          items:
+            type: string
+            enum: [ask_me]
+        approval_policies:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentApprovalPolicy"
+        updated_at:
+          type: string
+          format: date-time
+
     AgentSessionData:
       type: object
       additionalProperties: false
@@ -7288,6 +7558,10 @@ components:
         updated_at:
           type: string
           format: date-time
+        configuration:
+          oneOf:
+            - $ref: "#/components/schemas/AgentConfigurationData"
+            - type: "null"
 
     AgentRunData:
       type: object
@@ -7387,6 +7661,14 @@ components:
         updated_at:
           type: string
           format: date-time
+        requested_model:
+          type: [string, "null"]
+        effective_model:
+          type: [string, "null"]
+        approval_policy:
+          oneOf:
+            - $ref: "#/components/schemas/AgentApprovalPolicy"
+            - type: "null"
 
     AgentActionData:
       type: object
@@ -7545,6 +7827,26 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    AgentRunPageData:
+      type: object
+      additionalProperties: false
+      required: [items, after_sequence, next_after_sequence, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRunSummaryData"
+        after_sequence:
+          type: integer
+          minimum: 0
+          description: 本页使用的零基行 offset（字段名仅为兼容）
+        next_after_sequence:
+          type: integer
+          minimum: 0
+          description: 本页 offset 加 items 数量
+        has_more:
+          type: boolean
 
     AgentSessionSummaryData:
       type: object
@@ -8080,6 +8382,22 @@ components:
             data:
               $ref: "#/components/schemas/AgentSessionData"
 
+    AgentConfigurationCapabilitiesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentConfigurationCapabilitiesData"
+
+    AgentSessionConfigurationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentSessionConfigurationData"
+
     AgentSessionPageResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
@@ -8103,6 +8421,14 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentRunData"
+
+    AgentRunPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentRunPageData"
 
     AgentActionResponse:
       allOf:

@@ -1,10 +1,13 @@
 import { apiRequest } from '../../api/client.ts'
 import type {
   AgentAction,
+  AgentConfigurationCapabilities,
   AgentMessagePage,
   AgentRun,
   AgentRunEventPage,
   AgentRuntimeReadiness,
+  AgentSessionConfiguration,
+  AgentSessionConfigurationInput,
   AgentSession,
   AgentSessionPage,
   AgentWorkspaceEventPage,
@@ -23,6 +26,7 @@ const readinessPath = '/agent/operations/readiness'
 const runsPath = '/agent/runs'
 const workspaceEventsPath = '/agent/events'
 const actionsPath = '/agent/actions'
+const configurationPath = '/agent/configuration'
 
 function buildCursorQuery(
   afterSequence: number | undefined,
@@ -48,6 +52,10 @@ export function buildSessionMessagesPath(
 ): string {
   const query = buildCursorQuery(options.afterSequence, options.limit)
   return `${sessionsPath}/${encodeURIComponent(sessionId)}/messages?${query}`
+}
+
+export function buildSessionConfigurationPath(sessionId: string): string {
+  return `${sessionsPath}/${encodeURIComponent(sessionId)}/configuration`
 }
 
 export function buildWorkspaceEventsPath(
@@ -90,6 +98,42 @@ export function createAgentSession(
     body: JSON.stringify(input),
     signal,
   })
+}
+
+/** Workspace defaults and the model allowlist used before a Session exists. */
+export function getAgentConfiguration(
+  signal?: AbortSignal,
+): Promise<AgentConfigurationCapabilities> {
+  return apiRequest<AgentConfigurationCapabilities>(configurationPath, { signal })
+}
+
+export function getAgentSessionConfiguration(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<AgentSessionConfiguration> {
+  return apiRequest<AgentSessionConfiguration>(
+    buildSessionConfigurationPath(sessionId),
+    { signal },
+  )
+}
+
+export function updateAgentSessionConfiguration(
+  sessionId: string,
+  input: Partial<AgentSessionConfigurationInput>,
+  expectedRevision: number,
+  signal?: AbortSignal,
+): Promise<AgentSessionConfiguration> {
+  return apiRequest<AgentSessionConfiguration>(
+    buildSessionConfigurationPath(sessionId),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: expectedRevision,
+        configuration: input,
+      }),
+      signal,
+    },
+  )
 }
 
 /**
@@ -271,6 +315,7 @@ export function cancelAgentRun(
 
 export type {
   AgentAction,
+  AgentConfigurationCapabilities,
   AgentBudget,
   AgentBudgetUsage,
   AgentMessage,
@@ -281,6 +326,8 @@ export type {
   AgentRunStatus,
   AgentRunSummary,
   AgentSession,
+  AgentSessionConfiguration,
+  AgentSessionConfigurationInput,
   AgentSessionPage,
   AgentSessionSummary,
   AgentWorkspaceEvent,

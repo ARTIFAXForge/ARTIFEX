@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  CircleAlert,
+  Menu,
+  MessageSquare,
+  Pause,
+  Play,
+  Route,
+  Square,
+} from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
 import {
   canPauseAgentRun,
+  canCancelAgentRun,
   canResumeAgentRun,
   getAgentRunStatusLabel,
 } from '../agent/agentLogic'
@@ -13,14 +23,18 @@ import type {
 } from '../agent/types'
 import { useAgentRun } from '../agent/useAgentRun'
 import { ChatThread } from './ChatThread'
+import { AgentSettingsDialog } from './AgentSettingsDialog'
 import { Composer } from './Composer'
 import { TaskTrack } from './TaskTrack'
+import { TrajectoryView } from './TrajectoryView'
+import { useAgentConfiguration } from './useAgentConfiguration'
 import {
   formatElapsed,
   getAgentSessionTitle,
   isTerminalRunStatus,
 } from './workbenchLogic'
 import './AgentWorkbenchPage.css'
+import './AgentHarnessLayout.css'
 
 export type AgentWorkbenchPageProps = {
   /** Mirrors the server's `agent.run` guard on every /agent route. */
@@ -40,6 +54,8 @@ export type AgentWorkbenchPageProps = {
  */
 const chatWorkflowName = 'agent_chat'
 const chatWorkflowVersion = '1'
+
+type AgentWorkbenchView = 'chat' | 'trajectory'
 
 function messageOf(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -85,6 +101,8 @@ export function AgentWorkbenchPage({
 }: AgentWorkbenchPageProps) {
   const [draft, setDraft] = useState('')
   const [isTrackOpen, setIsTrackOpen] = useState(false)
+  const [activeView, setActiveView] = useState<AgentWorkbenchView>('chat')
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
 
   const agent = useAgentRun({
     workflowName: chatWorkflowName,
@@ -101,21 +119,28 @@ export function AgentWorkbenchPage({
    */
   const runStatus = agent.run?.status ?? null
   const [sessionsToken, setSessionsToken] = useState(0)
-  const sessionsStamp = `${workspaceId ?? ''}::${runStatus ?? ''}::${sessionsToken}`
+  const workspaceStamp = workspaceId ?? 'workspace-context'
+  const sessionsStamp = `${workspaceStamp}::${runStatus ?? ''}::${sessionsToken}`
   const [sessionsState, setSessionsState] = useState<{
+    workspaceStamp: string | null
     stamp: string | null
     items: AgentSessionSummary[]
     nextCursor: string | null
     error: string | null
-  }>({ stamp: null, items: [], nextCursor: null, error: null })
-  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  }>({ workspaceStamp: null, stamp: null, items: [], nextCursor: null, error: null })
+  const [loadingMoreStamp, setLoadingMoreStamp] = useState<string | null>(null)
+  const isLoadingMore = loadingMoreStamp === sessionsStamp
+  const loadMoreControllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
+    loadMoreControllerRef.current?.abort()
+    loadMoreControllerRef.current = null
     const controller = new AbortController()
     listAgentSessions({ limit: 30, signal: controller.signal })
       .then((page) => {
         if (controller.signal.aborted) return
         setSessionsState({
+          workspaceStamp,
           stamp: sessionsStamp,
           items: page.items,
           nextCursor: page.has_more ? page.next_cursor : null,
@@ -125,6 +150,7 @@ export function AgentWorkbenchPage({
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setSessionsState({
+          workspaceStamp,
           stamp: sessionsStamp,
           items: [],
           nextCursor: null,
@@ -132,21 +158,30 @@ export function AgentWorkbenchPage({
         })
       })
     return () => controller.abort()
-  }, [sessionsStamp])
+  }, [sessionsStamp, workspaceStamp])
 
-  const sessions = sessionsState.items
-  const nextCursor = sessionsState.nextCursor
-  const sessionsError = sessionsState.error
+  const hasCurrentWorkspaceSessions = sessionsState.workspaceStamp === workspaceStamp
+  const sessions = hasCurrentWorkspaceSessions ? sessionsState.items : []
+  const nextCursor = hasCurrentWorkspaceSessions ? sessionsState.nextCursor : null
+  const sessionsError = hasCurrentWorkspaceSessions ? sessionsState.error : null
   // The very first load has never settled; later refreshes keep the old rows
-  // on screen instead of blanking the rail.
-  const isLoadingSessions = sessionsState.stamp === null
+  // from this Workspace on screen instead of leaking rows across Workspaces.
+  const isLoadingSessions = !hasCurrentWorkspaceSessions || sessionsState.stamp === null
 
   const loadMoreSessions = useCallback(() => {
     if (!nextCursor || isLoadingMore) return
-    setIsLoadingMore(true)
-    listAgentSessions({ cursor: nextCursor, limit: 30 })
+    loadMoreControllerRef.current?.abort()
+    const controller = new AbortController()
+    const requestWorkspaceStamp = workspaceStamp
+    const requestSessionsStamp = sessionsStamp
+    const requestCursor = nextCursor
+    loadMoreControllerRef.current = controller
+    setLoadingMoreStamp(requestSessionsStamp)
+    listAgentSessions({ cursor: requestCursor, limit: 30, signal: controller.signal })
       .then((page) => {
+        if (controller.signal.aborted) return
         setSessionsState((current) => {
+          if (current.workspaceStamp !== requestWorkspaceStamp) return current
           const seen = new Set(current.items.map((item) => item.session_id))
           return {
             ...current,
@@ -158,14 +193,25 @@ export function AgentWorkbenchPage({
           }
         })
       })
-      .catch((error: unknown) =>
-        setSessionsState((current) => ({
-          ...current,
-          error: messageOf(error),
-        })),
-      )
-      .finally(() => setIsLoadingMore(false))
-  }, [isLoadingMore, nextCursor])
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setSessionsState((current) => (
+          current.workspaceStamp === requestWorkspaceStamp
+            ? { ...current, error: messageOf(error) }
+            : current
+        ))
+      })
+      .finally(() => {
+        setLoadingMoreStamp((current) => (
+          current === requestSessionsStamp ? null : current
+        ))
+        if (loadMoreControllerRef.current === controller) {
+          loadMoreControllerRef.current = null
+        }
+      })
+  }, [isLoadingMore, nextCursor, sessionsStamp, workspaceStamp])
+
+  useEffect(() => () => loadMoreControllerRef.current?.abort(), [])
 
   // ── 运行时就绪 ────────────────────────────────────────────
   /**
@@ -179,32 +225,36 @@ export function AgentWorkbenchPage({
    * the server still rejects an unavailable Run with a clear 503.
    */
   const [readinessToken, setReadinessToken] = useState(0)
-  const readinessStamp = `${workspaceId ?? ''}::${readinessToken}`
+  const readinessStamp = `${workspaceStamp}::${readinessToken}`
   const [readinessState, setReadinessState] = useState<{
+    workspaceStamp: string | null
     stamp: string | null
     value: AgentRuntimeReadiness | null
     error: string | null
-  }>({ stamp: null, value: null, error: null })
+  }>({ workspaceStamp: null, stamp: null, value: null, error: null })
 
   useEffect(() => {
     const controller = new AbortController()
     getAgentRuntimeReadiness(controller.signal)
       .then((value) => {
         if (controller.signal.aborted) return
-        setReadinessState({ stamp: readinessStamp, value, error: null })
+        setReadinessState({ workspaceStamp, stamp: readinessStamp, value, error: null })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setReadinessState({
+          workspaceStamp,
           stamp: readinessStamp,
           value: null,
           error: messageOf(error),
         })
       })
     return () => controller.abort()
-  }, [readinessStamp])
+  }, [readinessStamp, workspaceStamp])
 
-  const readiness = readinessState.value
+  const hasCurrentWorkspaceReadiness = readinessState.workspaceStamp === workspaceStamp
+  const readiness = hasCurrentWorkspaceReadiness ? readinessState.value : null
+  const readinessError = hasCurrentWorkspaceReadiness ? readinessState.error : null
   const runtimeBlockedReason =
     readiness && !readiness.accepts_runs
       ? `Agent 运行时未就绪，暂不接受新任务（缺少 ${readiness.missing_components
@@ -230,7 +280,8 @@ export function AgentWorkbenchPage({
   const isFinished = run !== null && isTerminalRunStatus(run.status)
   const elapsed = useRunElapsed(run?.created_at ?? null, isLive)
 
-  const activeSessionId = run?.session_id ?? null
+  const activeSessionId = run?.session_id ?? agent.session?.session_id ?? null
+  const configuration = useAgentConfiguration(activeSessionId, workspaceId)
   const activeSession = sessions.find(
     (session) => session.session_id === activeSessionId,
   )
@@ -244,16 +295,20 @@ export function AgentWorkbenchPage({
     if (!text) return
     // A refused start is the moment readiness matters, so re-read the proof
     // instead of waiting for the next mount to notice a dead worker.
-    void agent.submit(text).then((created) => {
-      if (!created) setReadinessToken((value) => value + 1)
+    void agent.submit(text, undefined, configuration.value ?? undefined).then((created) => {
+      if (created) {
+        setDraft((current) => (current.trim() === text ? '' : current))
+      } else {
+        setReadinessToken((value) => value + 1)
+      }
     })
-    setDraft('')
   }
 
   function handleNewTask() {
     if (!agent.startNewSession()) return
     setDraft('')
     setIsTrackOpen(false)
+    setActiveView('chat')
     onRunChange?.(null)
     window.requestAnimationFrame(() => {
       document.getElementById('aw-composer-input')?.focus()
@@ -262,6 +317,7 @@ export function AgentWorkbenchPage({
 
   function handleSelectSession(session: AgentSessionSummary) {
     setIsTrackOpen(false)
+    setActiveView('chat')
     const target = session.latest_run?.run_id
     if (!target) return
     void agent.restoreRun(target)
@@ -270,62 +326,18 @@ export function AgentWorkbenchPage({
 
   return (
     <div
-      className={['agent-workbench', isTrackOpen ? 'is-track-open' : '']
+      className={[
+        'agent-workbench',
+        isTrackOpen ? 'is-track-open' : '',
+        run ? 'has-run' : 'is-empty',
+        activeView === 'trajectory' ? 'is-trajectory-view' : '',
+      ]
         .filter(Boolean)
         .join(' ')}
     >
-      <a className="agent-workbench__skip" href="#aw-chat">
-        跳至对话
+      <a className="agent-workbench__skip" href="#aw-main">
+        跳至 Agent 内容
       </a>
-
-      <header className="aw-topbar">
-        <button
-          className="aw-topbar__icon"
-          type="button"
-          aria-label={isTrackOpen ? '收起对话列表' : '展开对话列表'}
-          aria-expanded={isTrackOpen}
-          onClick={() => setIsTrackOpen((value) => !value)}
-        >
-          ☰
-        </button>
-        <div className="aw-topbar__brand">
-          <span className="aw-topbar__mark" aria-hidden="true" />
-          <span className="aw-topbar__brand-name">岗位能力大脑</span>
-        </div>
-        <span className="aw-topbar__divider" aria-hidden="true" />
-        <span className="aw-topbar__title">{conversationTitle}</span>
-        {run && (
-          <span
-            className={`aw-runpill${run.status === 'waiting_decision' || run.status === 'waiting_input' ? ' aw-runpill--waiting' : ''}`}
-            role="status"
-          >
-            {isLive && <span className="aw-runpill__dot" aria-hidden="true" />}
-            {getAgentRunStatusLabel(run.status)}
-            {elapsed && isLive ? ` ${elapsed}` : ''}
-          </span>
-        )}
-        <span className="aw-topbar__spacer" />
-        <button
-          className="aw-topbar__icon"
-          type="button"
-          aria-label="暂停"
-          title="暂停"
-          disabled={!canPauseAgentRun(run) || agent.isControlPending}
-          onClick={() => void agent.control('pause')}
-        >
-          ‖
-        </button>
-        <button
-          className="aw-topbar__icon"
-          type="button"
-          aria-label="恢复"
-          title="恢复"
-          disabled={!canResumeAgentRun(run) || agent.isControlPending}
-          onClick={() => void agent.control('resume')}
-        >
-          ▷
-        </button>
-      </header>
 
       <div className="aw-body">
         <div
@@ -347,82 +359,237 @@ export function AgentWorkbenchPage({
           onNewTask={handleNewTask}
           onLoadMore={loadMoreSessions}
           onRetry={() => setSessionsToken((value) => value + 1)}
+          onOpenSettings={() => {
+            setIsTrackOpen(false)
+            setIsSettingsOpen(true)
+          }}
+          workspaceId={workspaceId}
         />
 
-        <main className="aw-chat" id="aw-chat" aria-label="对话">
-          <ChatThread
-            run={run}
-            events={agent.events}
-            messages={agent.messages}
-            pendingInput={agent.pendingInput}
-            action={agent.action}
-            answerErrors={agent.answerErrors}
-            actionError={agent.actionError}
-            error={agent.error}
-            streamStatus={agent.streamStatus}
-            isRestoring={agent.isRestoring}
-            isAnswering={agent.isAnswering}
-            isActionLoading={agent.isActionLoading}
-            isDecidingAction={agent.isDecidingAction}
-            onAnswer={(answers) => void agent.answer(answers)}
-            onDecideAction={(outcome, reason) =>
-              void agent.decideAction(outcome, reason)
-            }
-            onDismissError={agent.dismissError}
-          />
+        <section className="aw-stage" aria-label="Agent 工作区">
+          <header className="aw-topbar">
+            <button
+              className="aw-topbar__icon aw-topbar__menu"
+              type="button"
+              aria-label={isTrackOpen ? '收起对话列表' : '展开对话列表'}
+              aria-expanded={isTrackOpen}
+              onClick={() => setIsTrackOpen((value) => !value)}
+            >
+              <Menu aria-hidden="true" />
+            </button>
 
-          <div className="aw-chat__foot">
-            {readinessState.error && (
-              <div className="aw-notice aw-notice--error" role="alert">
-                <span className="aw-notice__title">运行时状态读取失败</span>
-                <span>{readinessState.error}</span>
-                <span>无法确认 Agent 是否接受新任务；提交仍会由服务端裁决。</span>
-                <div className="aw-actionrow">
-                  <button
-                    className="aw-btn aw-btn--small"
-                    type="button"
-                    onClick={() => setReadinessToken((value) => value + 1)}
-                  >
-                    重试
-                  </button>
+            <div className="aw-topbar__context">
+              <strong className="aw-topbar__title">{conversationTitle}</strong>
+              <span>{workspaceId ? `工作区 ${workspaceId}` : 'Agent 对话'}</span>
+            </div>
+
+            <div className="aw-view-tabs" role="tablist" aria-label="Agent 视图">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'chat'}
+                className={activeView === 'chat' ? 'is-selected' : undefined}
+                onClick={() => setActiveView('chat')}
+              >
+                <MessageSquare aria-hidden="true" />
+                对话
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeView === 'trajectory'}
+                className={activeView === 'trajectory' ? 'is-selected' : undefined}
+                onClick={() => setActiveView('trajectory')}
+              >
+                <Route aria-hidden="true" />
+                运行轨迹
+                {agent.events.length > 0 && <span>{agent.events.length}</span>}
+              </button>
+            </div>
+
+            <span className="aw-topbar__spacer" />
+            {run && (
+              <span
+                className={`aw-runpill${run.status === 'waiting_decision' || run.status === 'waiting_input' ? ' aw-runpill--waiting' : ''}`}
+                role="status"
+              >
+                {isLive && <span className="aw-runpill__dot" aria-hidden="true" />}
+                {getAgentRunStatusLabel(run.status)}
+                {elapsed && isLive && <span aria-hidden="true"> · {elapsed}</span>}
+              </span>
+            )}
+            <div className="aw-topbar__controls" aria-label="运行控制">
+              <button
+                className="aw-topbar__icon"
+                type="button"
+                aria-label="暂停"
+                title="暂停"
+                disabled={!canPauseAgentRun(run) || agent.isControlPending}
+                onClick={() => void agent.control('pause')}
+              >
+                <Pause aria-hidden="true" />
+              </button>
+              <button
+                className="aw-topbar__icon"
+                type="button"
+                aria-label="恢复"
+                title="恢复"
+                disabled={!canResumeAgentRun(run) || agent.isControlPending}
+                onClick={() => void agent.control('resume')}
+              >
+                <Play aria-hidden="true" />
+              </button>
+              <button
+                className="aw-topbar__icon"
+                type="button"
+                aria-label="取消运行"
+                title="取消运行"
+                disabled={!canCancelAgentRun(run) || agent.isControlPending}
+                onClick={() => void agent.control('cancel')}
+              >
+                <Square aria-hidden="true" />
+              </button>
+            </div>
+          </header>
+
+          <main
+            className="aw-main"
+            id="aw-main"
+            aria-label={activeView === 'chat' ? '对话' : '运行轨迹'}
+          >
+            {activeView === 'chat' ? (
+              <div className="aw-chat">
+                <ChatThread
+                  sessionId={activeSessionId}
+                  run={run}
+                  events={agent.events}
+                  messages={agent.messages}
+                  pendingInput={agent.pendingInput}
+                  action={agent.action}
+                  answerErrors={agent.answerErrors}
+                  actionError={agent.actionError}
+                  error={agent.error}
+                  streamStatus={agent.streamStatus}
+                  isRestoring={agent.isRestoring}
+                  isAnswering={agent.isAnswering}
+                  isActionLoading={agent.isActionLoading}
+                  isDecidingAction={agent.isDecidingAction}
+                  onAnswer={(answers) => void agent.answer(answers)}
+                  onDecideAction={(outcome, reason) =>
+                    void agent.decideAction(outcome, reason)
+                  }
+                  onDismissError={agent.dismissError}
+                />
+
+                <div className="aw-chat__foot">
+                  {readinessError && (
+                    <div className="aw-notice aw-notice--error" role="alert">
+                      <span className="aw-notice__title">运行时状态读取失败</span>
+                      <span>{readinessError}</span>
+                      <span>无法确认 Agent 是否接受新任务；提交仍会由服务端裁决。</span>
+                      <div className="aw-actionrow">
+                        <button
+                          className="aw-btn aw-btn--small"
+                          type="button"
+                          onClick={() => setReadinessToken((value) => value + 1)}
+                        >
+                          重试
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {runtimeBlockedReason && (
+                    <div className="aw-notice" role="status">
+                      <span className="aw-notice__title">Agent 运行时未就绪</span>
+                      <span>{runtimeBlockedReason}</span>
+                      <span>请确认后端已启用 Agent worker 后重试。</span>
+                      <div className="aw-actionrow">
+                        <button
+                          className="aw-btn aw-btn--small"
+                          type="button"
+                          onClick={() => setReadinessToken((value) => value + 1)}
+                        >
+                          重新检查
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <Composer
+                    draft={draft}
+                    canRunAgent={canRunAgent}
+                    isSubmitting={agent.isSubmitting}
+                    isLocked={isLive || agent.isRestoring}
+                    isLive={isLive}
+                    isFinished={isFinished}
+                    isControlPending={agent.isControlPending}
+                    model={
+                      isLive
+                        ? run?.effective_model ?? configuration.value?.model ?? null
+                        : configuration.value?.model ?? run?.effective_model ?? null
+                    }
+                    reasoningEffort={
+                      isLive
+                        ? run?.effective_reasoning_effort
+                          ?? configuration.value?.reasoning_effort
+                          ?? null
+                        : configuration.value?.reasoning_effort
+                          ?? run?.effective_reasoning_effort
+                          ?? null
+                    }
+                    availableModels={configuration.availableModels}
+                    isConfigurationLoading={configuration.isLoading}
+                    isConfigurationSaving={configuration.isSaving}
+                    configurationError={configuration.error}
+                    runtimeBlockedReason={runtimeBlockedReason}
+                    onDraftChange={setDraft}
+                    onSubmit={handleSubmit}
+                    onStop={() => void agent.control('cancel')}
+                    onModelChange={(model) => void configuration.selectModel(model)}
+                  />
                 </div>
               </div>
-            )}
-
-            {runtimeBlockedReason && (
-              <div className="aw-notice" role="status">
-                <span className="aw-notice__title">Agent 运行时未就绪</span>
-                <span>{runtimeBlockedReason}</span>
-                <span>请确认后端已启用 Agent worker 后重试。</span>
-                <div className="aw-actionrow">
-                  <button
-                    className="aw-btn aw-btn--small"
-                    type="button"
-                    onClick={() => setReadinessToken((value) => value + 1)}
-                  >
-                    重新检查
-                  </button>
-                </div>
+            ) : (
+              <div className="aw-trajectory-shell">
+                {(run?.status === 'waiting_input' ||
+                  run?.status === 'waiting_decision') && (
+                  <div className="aw-continuation-banner" role="status">
+                    <CircleAlert aria-hidden="true" />
+                    <span>
+                      {run.status === 'waiting_input'
+                        ? 'Agent 正在等待你补充信息。'
+                        : 'Agent 正在等待你审批操作。'}
+                    </span>
+                    <button type="button" onClick={() => setActiveView('chat')}>
+                      返回对话处理
+                    </button>
+                  </div>
+                )}
+                <TrajectoryView run={run} events={agent.events} />
               </div>
             )}
-
-            <Composer
-              draft={draft}
-              canRunAgent={canRunAgent}
-              isSubmitting={agent.isSubmitting}
-              isLocked={Boolean(run) || agent.isRestoring}
-              isLive={isLive}
-              isFinished={isFinished}
-              isControlPending={agent.isControlPending}
-              runtimeBlockedReason={runtimeBlockedReason}
-              onDraftChange={setDraft}
-              onSubmit={handleSubmit}
-              onStop={() => void agent.control('cancel')}
-              onNewChat={handleNewTask}
-            />
-          </div>
-        </main>
+          </main>
+        </section>
       </div>
+
+      <AgentSettingsDialog
+        open={isSettingsOpen}
+        workspaceId={workspaceId}
+        canRunAgent={canRunAgent}
+        readiness={readiness}
+        run={run}
+        configuration={configuration.value}
+        availableModels={configuration.availableModels}
+        permissionModes={configuration.permissionModes}
+        approvalPolicies={configuration.approvalPolicies}
+        isConfigurationLoading={configuration.isLoading}
+        isConfigurationSaving={configuration.isSaving}
+        configurationError={configuration.error}
+        canEditConfiguration={canRunAgent && !isLive}
+        onSaveConfiguration={configuration.save}
+        onClose={() => setIsSettingsOpen(false)}
+      />
     </div>
   )
 }
