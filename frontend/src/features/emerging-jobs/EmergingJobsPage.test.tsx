@@ -85,13 +85,63 @@ describe('EmergingJobsPage', () => {
     })
   })
 
-  it('lists the candidate pool the discovery pipeline produced', async () => {
+  it('lines the comparable numbers up in columns instead of burying them in a sentence', async () => {
     render(<EmergingJobsPage />)
 
-    expect(await screen.findByRole('button', { name: /大模型应用平台工程师/ })).toBeVisible()
-    expect(screen.getByText(/新颖度 78% · 内聚度 71% · 增长份额 34%/)).toBeVisible()
+    await screen.findByRole('button', { name: /大模型应用平台工程师/ })
+
+    // 新颖度 / 内聚度 / 增长份额 是「该采纳哪一条」的判断依据，必须列对列可比，
+    // 而不是拼成一句话——那正是这一页原来的问题。
+    const row = screen.getByRole('row', { name: /大模型应用平台工程师/ })
+    expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      '大模型应用平台工程师',
+      'artificial_intelligence',
+      '3',
+      '78%',
+      '71%',
+      '34%',
+      '待复核',
+    ])
     expect(listEmergingRoleCandidates).toHaveBeenCalledWith(
       expect.objectContaining({ page: 1, pageSize: 20, signal: expect.any(AbortSignal) }),
+    )
+  })
+
+  it('sorts the pool by whichever number the reviewer is comparing', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listEmergingRoleCandidates).mockResolvedValue({
+      ...candidatePage,
+      items: [
+        candidatePage.items[0]!,
+        {
+          ...candidatePage.items[0]!,
+          candidate_id: 'emerging_edge',
+          name: '端侧推理优化工程师',
+          novelty: 0.69,
+          coherence: 0.91,
+          member_count: 1,
+        },
+      ],
+      total: 2,
+    })
+    render(<EmergingJobsPage />)
+
+    const names = () => screen.getAllByRole('row').slice(1)
+      .map((row) => within(row).getAllByRole('cell')[0]?.textContent)
+
+    // 默认按新颖度降序
+    expect(await screen.findByRole('button', { name: /大模型应用平台工程师/ })).toBeVisible()
+    expect(names()).toEqual(['大模型应用平台工程师', '端侧推理优化工程师'])
+
+    await user.click(screen.getByRole('button', { name: /内聚度/ }))
+    expect(names()).toEqual(['端侧推理优化工程师', '大模型应用平台工程师'])
+
+    // 再点一次反向，并把方向告诉辅助技术
+    await user.click(screen.getByRole('button', { name: /内聚度/ }))
+    expect(names()).toEqual(['大模型应用平台工程师', '端侧推理优化工程师'])
+    expect(screen.getByRole('columnheader', { name: /内聚度/ })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
     )
   })
 

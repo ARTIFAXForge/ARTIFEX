@@ -1,12 +1,13 @@
 /*
- * 评测页：左侧评测集、右侧数据集详情 + 运行结果。
- * 骨架与新岗位发现、版本管理保持一致（同一套 --rw-* 令牌，同样的两栏 + 1080px 折叠）。
+ * 评测页：评测集选择表（rw-picker，共享）在上，发起表单与评测报告在下，都占满整宽。
+ * 报告才是这一页的主角，之前把它压在 55% 宽的右栏里，指标表和 expected/actual 对照
+ * 都没有地方放。
  */
 .evaluation-page__lead {
   max-width: 62ch;
-  margin: 14px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--rw-ink-soft);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.7;
 }
 
@@ -14,217 +15,55 @@
   padding: 1px 5px;
   border-radius: var(--rw-radius-sm);
   background: var(--rw-surface-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
-.evaluation-workspace {
-  display: grid;
-  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.7fr);
-  margin-top: 18px;
-  border: 1px solid var(--rw-line);
+.evaluation-page__hint {
+  margin: var(--space-6) 0 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--rw-line);
   border-radius: var(--rw-radius-md);
-  overflow: hidden;
+  color: var(--rw-ink-faint);
+  font-size: var(--text-sm);
+  text-align: center;
 }
 
-.evaluation-datasets {
-  min-width: 0;
-  padding: 12px;
-  border-right: 1px solid var(--rw-line);
-  background: var(--rw-surface-muted);
+.evaluation-filter {
+  margin-top: var(--space-5);
 }
 
-.evaluation-datasets__filter {
-  margin-bottom: 10px;
-}
-
-.evaluation-datasets__filter label {
-  display: grid;
+.evaluation-filter label {
+  display: inline-grid;
   gap: 4px;
 }
 
-.evaluation-datasets__filter span {
+.evaluation-filter span {
   color: var(--rw-ink-faint);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
-.evaluation-datasets__filter select {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--rw-btn-line-soft);
-  border-radius: var(--rw-radius-sm);
-  color: var(--rw-ink);
-  background: var(--rw-surface);
-  font-size: 13px;
-}
-
-.evaluation-datasets ol {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
-}
-
-.evaluation-datasets li > button {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--rw-radius-sm);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.evaluation-datasets li > button:hover {
-  background: var(--rw-surface);
-}
-
-.evaluation-datasets li.is-selected > button {
-  border-color: var(--rw-accent);
-  background: var(--rw-surface);
-}
-
-.evaluation-datasets li > button:focus-visible {
-  outline: 2px solid var(--rw-accent);
-  outline-offset: 1px;
-}
-
-.evaluation-datasets__title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.evaluation-datasets__title strong {
-  overflow-wrap: anywhere;
-  color: var(--rw-ink);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.evaluation-datasets__title em,
-.evaluation-dataset-card__type {
-  flex: 0 0 auto;
-  padding: 1px 8px;
-  border: 1px solid var(--rw-line);
-  border-radius: var(--rw-radius-sm);
-  color: var(--rw-ink-soft);
-  background: var(--rw-surface);
-  font-size: 11px;
-  font-style: normal;
-}
-
-.evaluation-datasets__meta {
-  color: var(--rw-ink-faint);
-  font-size: 12px;
-}
-
-.evaluation-detail {
-  min-width: 0;
-  display: grid;
-  align-content: start;
-  gap: 20px;
-  padding: 18px 20px;
-}
-
-.evaluation-dataset-card > header,
-.evaluation-run > header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.evaluation-dataset-card__kicker,
-.evaluation-run__kicker {
-  color: var(--rw-ink-faint);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.evaluation-dataset-card h2,
-.evaluation-run h2 {
-  margin: 4px 0 0;
-  color: var(--rw-ink);
-  font-size: 20px;
-}
-
-.evaluation-dataset-card p,
-.evaluation-run p {
-  margin: 12px 0 0;
-  color: var(--rw-ink-soft);
-  font-size: 14px;
-  line-height: 1.75;
-}
-
-.evaluation-dataset-card__facts,
-.evaluation-run__facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin: 18px 0 0;
-}
-
-.evaluation-dataset-card__facts dt,
-.evaluation-run__facts dt {
-  color: var(--rw-ink-faint);
-  font-size: 11px;
-}
-
-.evaluation-dataset-card__facts dd,
-.evaluation-run__facts dd {
-  overflow-wrap: anywhere;
-  margin: 4px 0 0;
-  color: var(--rw-ink);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.evaluation-run-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--rw-line);
-}
-
-.evaluation-run-form label {
-  display: grid;
-  gap: 4px;
-  min-width: 240px;
-}
-
-.evaluation-run-form span {
-  color: var(--rw-ink-faint);
-  font-size: 11px;
-}
-
-.evaluation-run-form input {
+.evaluation-filter select {
+  min-width: 180px;
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--rw-btn-line-soft);
   border-radius: var(--rw-radius-sm);
   color: var(--rw-ink);
   background: var(--rw-surface);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
-.evaluation-run-form small,
-.evaluation-run-form__denied {
-  flex: 1 1 200px;
-  color: var(--rw-ink-faint);
-  font-size: 12px;
-  line-height: 1.6;
+.evaluation-launch__summary {
+  max-width: 72ch;
+  margin: var(--space-3) 0 0;
+  color: var(--rw-ink-soft);
+  font-size: var(--text-base);
+  line-height: 1.75;
 }
 
 .evaluation-run {
-  padding-top: 20px;
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
   border-top: 1px solid var(--rw-line);
 }
 
@@ -409,28 +248,12 @@
   font-size: 12px;
 }
 
-@media (max-width: 1080px) {
-  .evaluation-workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .evaluation-datasets {
-    border-right: 0;
-    border-bottom: 1px solid var(--rw-line);
-  }
-
-  .evaluation-dataset-card__facts,
-  .evaluation-run__facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 620px) {
+  /* expected / actual 并排在窄屏读不了，折成上下两块。 */
   .evaluation-failures__compare {
     grid-template-columns: 1fr;
   }
 
-  .evaluation-dataset-card > header,
   .evaluation-run > header {
     display: grid;
   }

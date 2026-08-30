@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { Check, RefreshCw, Sparkles, X } from 'lucide-react'
 import { ApiRequestError } from '../../api/client.ts'
 import { usePanel } from '../../components/data-display/index.ts'
@@ -29,9 +29,17 @@ const emergingRoleStatusLabels: Record<EmergingRoleStatus, string> = {
   published: '已发布',
 }
 
+/**
+ * 可排序的数值列。
+ *
+ * 这几个数正是「该采纳哪一条」的判断依据。把它们排成列、右对齐、等宽数字，一眼就能
+ * 比出来；之前竖排卡片的写法恰恰让最该对齐的东西对不齐。
+ */
+type SortKey = 'novelty' | 'coherence' | 'growing_share' | 'member_count'
+
 export type EmergingJobsPageProps = {
   /** 镜像后端对 analyze 与 PATCH 的 catalog.edit 守卫；服务端始终是最终权威。 */
-  canReview?: boolean
+  canReview?: boolean | undefined
 }
 
 function describeError(error: unknown, fallback: string): string {
@@ -46,6 +54,21 @@ function describeError(error: unknown, fallback: string): string {
 
 function formatRatio(value: number): string {
   return `${Math.round(value * 100)}%`
+}
+
+function statusTone(status: EmergingRoleStatus): 'good' | 'bad' | null {
+  if (status === 'approved' || status === 'published') return 'good'
+  if (status === 'rejected') return 'bad'
+  return null
+}
+
+function StatusPill({ status }: { status: EmergingRoleStatus }) {
+  const tone = statusTone(status)
+  return (
+    <span className="rw-picker__pill" {...(tone ? { 'data-tone': tone } : {})}>
+      {emergingRoleStatusLabels[status] ?? status}
+    </span>
+  )
 }
 
 export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
@@ -65,6 +88,10 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [reviewError, setReviewError] = useState<string | null>(null)
   const [pendingStatus, setPendingStatus] = useState<EmergingRoleStatus | null>(null)
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
+    key: 'novelty',
+    desc: true,
+  })
   const headingId = useId()
 
   const loadCandidates = useCallback(
@@ -119,9 +146,44 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
     }
   }
 
-  const items = list.data?.items ?? []
+  const items = useMemo(() => {
+    // 只对当前这一页排序：契约没有排序参数，跨页排序会骗人。
+    const rows = [...(list.data?.items ?? [])]
+    rows.sort((left, right) => {
+      const delta = left[sort.key] - right[sort.key]
+      return sort.desc ? -delta : delta
+    })
+    return rows
+  }, [list.data, sort])
+
   // PATCH 的返回值比 GET 新，但只在它讲的是当前这条候选时才采信。
   const activeDetail = reviewed?.candidate_id === selectedId ? reviewed : detail.data
+
+  function toggleSort(key: SortKey) {
+    setSort((current) => (
+      current.key === key ? { key, desc: !current.desc } : { key, desc: true }
+    ))
+  }
+
+  function sortableHeader(key: SortKey, label: string) {
+    const active = sort.key === key
+    return (
+      <th
+        scope="col"
+        className="is-numeric"
+        {...(active
+          ? ({ 'aria-sort': sort.desc ? 'descending' : 'ascending' } as const)
+          : {})}
+      >
+        <button type="button" onClick={() => toggleSort(key)}>
+          {label}
+          <span className="rw-picker__sort" aria-hidden="true">
+            {active ? (sort.desc ? '▼' : '▲') : '⇅'}
+          </span>
+        </button>
+      </th>
+    )
+  }
 
   return (
     <section className="resource-page emerging-jobs-page" aria-labelledby={headingId}>
@@ -156,8 +218,7 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
         折成几行。整段说明按页面正文渲染。
       */}
       <p className="emerging-jobs-page__lead">
-        对已发布岗位聚类，按各领域「多数派技能画像」识别新颖主题，产出待人工复核的新兴岗位
-        候选。采纳只改候选状态，不会直接写进岗位库。
+        对已发布岗位聚类，按各领域「多数派技能画像」识别新颖主题，产出待人工复核的新兴岗位候选。采纳只改候选状态，不会直接写进岗位库。
       </p>
 
       {analysisError && (
@@ -198,61 +259,71 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
       )}
 
       {list.status === 'ready' && items.length > 0 && (
-        <div className="emerging-jobs-workspace">
-          <section className="emerging-jobs-list" aria-label="新岗位候选">
-            <ol>
-              {items.map((item) => (
-                <li
-                  key={item.candidate_id}
-                  className={item.candidate_id === selectedId ? 'is-selected' : undefined}
-                >
-                  <button
-                    type="button"
-                    aria-current={item.candidate_id === selectedId ? 'true' : undefined}
-                    onClick={() => setSelectedId(item.candidate_id)}
+        <>
+          <div className="rw-picker">
+            <table aria-label="新岗位候选">
+              <thead>
+                <tr>
+                  <th scope="col"><span>候选</span></th>
+                  <th scope="col"><span>领域线索</span></th>
+                  {sortableHeader('member_count', '成员岗位')}
+                  {sortableHeader('novelty', '新颖度')}
+                  {sortableHeader('coherence', '内聚度')}
+                  {sortableHeader('growing_share', '增长份额')}
+                  <th scope="col"><span>状态</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr
+                    key={item.candidate_id}
+                    {...(item.candidate_id === selectedId
+                      ? ({ 'aria-current': 'true' } as const)
+                      : {})}
                   >
-                    <span className="emerging-jobs-list__title">
-                      <strong>{item.name}</strong>
-                      <em data-status={item.status}>
-                        {emergingRoleStatusLabels[item.status] ?? item.status}
-                      </em>
-                    </span>
-                    <span className="emerging-jobs-list__meta">
-                      {item.field_hint ?? '未归入领域'} · {item.member_count} 个成员岗位
-                    </span>
-                    <span className="emerging-jobs-list__scores">
-                      新颖度 {formatRatio(item.novelty)} · 内聚度 {formatRatio(item.coherence)}
-                      {item.growing_share > 0 && ` · 增长份额 ${formatRatio(item.growing_share)}`}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-            <ResourcePagination
-              page={list.data?.page ?? 1}
-              total={list.data?.total ?? 0}
-              hasNext={list.data?.has_next ?? false}
-              onPrevious={() => setPage((value) => Math.max(1, value - 1))}
-              onNext={() => setPage((value) => value + 1)}
-              label="新岗位候选分页"
-            />
-          </section>
+                    <td>
+                      <button
+                        type="button"
+                        className="rw-picker__name"
+                        onClick={() => setSelectedId(item.candidate_id)}
+                      >
+                        {item.name}
+                      </button>
+                    </td>
+                    <td className="is-muted">{item.field_hint ?? '未归入领域'}</td>
+                    <td className="is-numeric">{item.member_count}</td>
+                    <td className="is-numeric">{formatRatio(item.novelty)}</td>
+                    <td className="is-numeric">{formatRatio(item.coherence)}</td>
+                    <td className="is-numeric">
+                      {item.growing_share > 0 ? formatRatio(item.growing_share) : '—'}
+                    </td>
+                    <td><StatusPill status={item.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-          <section className="emerging-jobs-detail" aria-live="polite">
+          <ResourcePagination
+            page={list.data?.page ?? 1}
+            total={list.data?.total ?? 0}
+            hasNext={list.data?.has_next ?? false}
+            onPrevious={() => setPage((value) => Math.max(1, value - 1))}
+            onNext={() => setPage((value) => value + 1)}
+            label="新岗位候选分页"
+          />
+
+          <div aria-live="polite">
             {selectedId === null && (
-              <ResourceEmpty
-                title="选择一个候选"
-                description="从左侧列表查看它的成员岗位与技能画像，并记录复核结论。"
-                headingLevel={3}
-              />
+              <p className="emerging-jobs-page__hint">
+                从上表选择一条候选，查看它的成员岗位与技能画像，并记录复核结论。
+              </p>
             )}
             {selectedId !== null && detail.status === 'loading' && activeDetail === null && (
               <ResourceFeedback tone="loading" title="正在读取候选详情">请稍候</ResourceFeedback>
             )}
             {selectedId !== null && detail.status === 'error' && (
-              <ResourceFeedback tone="error" title="候选详情不可用">
-                {detail.error}
-              </ResourceFeedback>
+              <ResourceFeedback tone="error" title="候选详情不可用">{detail.error}</ResourceFeedback>
             )}
             {selectedId !== null && activeDetail !== null && (
               <CandidateDetail
@@ -263,8 +334,8 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
                 onReview={(status) => { void review(activeDetail.candidate_id, status) }}
               />
             )}
-          </section>
-        </div>
+          </div>
+        </>
       )}
     </section>
   )
@@ -286,20 +357,18 @@ function CandidateDetail({
   const isDecided = detail.status === 'approved' || detail.status === 'rejected'
 
   return (
-    <article className="emerging-jobs-candidate">
-      <header>
+    <article className="rw-detail emerging-jobs-candidate">
+      <header className="rw-detail__head">
         <div>
-          <span className="emerging-jobs-candidate__kicker">新岗位候选</span>
+          <span className="rw-detail__kicker">新岗位候选</span>
           <h2>{detail.name}</h2>
         </div>
-        <span className="emerging-jobs-candidate__status" data-status={detail.status}>
-          {emergingRoleStatusLabels[detail.status] ?? detail.status}
-        </span>
+        <StatusPill status={detail.status} />
       </header>
 
       <p className="emerging-jobs-candidate__summary">{detail.summary}</p>
 
-      <dl className="emerging-jobs-candidate__facts">
+      <dl className="rw-detail__facts">
         <div><dt>领域线索</dt><dd>{detail.field_hint ?? '未归入领域'}</dd></div>
         <div><dt>新颖度</dt><dd>{formatRatio(detail.novelty)}</dd></div>
         <div><dt>内聚度</dt><dd>{formatRatio(detail.coherence)}</dd></div>
@@ -314,83 +383,85 @@ function CandidateDetail({
         </div>
       </dl>
 
-      <section>
-        <h3>技能画像</h3>
-        {detail.skills.length > 0 ? (
-          <ul className="emerging-jobs-candidate__skills">
-            {detail.skills.map((skill) => (
-              <li key={skill.skill_id}>
-                <strong>{skill.name}</strong>
-                <small>
-                  {skill.requirement_type} · 权重 {skill.weight.toFixed(2)} ·{' '}
-                  {skill.member_count} 个成员岗位要求
-                </small>
-              </li>
-            ))}
-          </ul>
-        ) : <p>这条候选还没有解析出技能画像。</p>}
-      </section>
+      <div className="rw-detail__columns">
+        <section>
+          <h3>技能画像</h3>
+          {detail.skills.length > 0 ? (
+            <ul className="emerging-jobs-candidate__list">
+              {detail.skills.map((skill) => (
+                <li key={skill.skill_id}>
+                  <strong>{skill.name}</strong>
+                  <small>
+                    {skill.requirement_type} · 权重 {skill.weight.toFixed(2)} ·{' '}
+                    {skill.member_count} 个成员岗位要求
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : <p>这条候选还没有解析出技能画像。</p>}
+        </section>
 
-      <section>
-        <h3>成员岗位</h3>
-        {detail.members.length > 0 ? (
-          <ul className="emerging-jobs-candidate__members">
-            {detail.members.map((member) => (
-              <li key={member.job_id}>
-                <strong>{member.name}</strong>
-                <small>
-                  {member.field} · 新颖度 {formatRatio(member.novelty)} ·
-                  权重 {member.weight.toFixed(2)}
-                </small>
-              </li>
-            ))}
-          </ul>
-        ) : <p>这条候选没有列出成员岗位。</p>}
-      </section>
+        <section>
+          <h3>成员岗位</h3>
+          {detail.members.length > 0 ? (
+            <ul className="emerging-jobs-candidate__list">
+              {detail.members.map((member) => (
+                <li key={member.job_id}>
+                  <strong>{member.name}</strong>
+                  <small>
+                    {member.field} · 新颖度 {formatRatio(member.novelty)} · 权重{' '}
+                    {member.weight.toFixed(2)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : <p>这条候选没有列出成员岗位。</p>}
+        </section>
+      </div>
 
       {error && (
         <ResourceFeedback tone="error" title="复核未保存">{error}</ResourceFeedback>
       )}
 
-      {canReview ? (
-        <footer className="emerging-jobs-candidate__review">
-          <button
-            className="rw-button rw-button--primary"
-            type="button"
-            disabled={pendingStatus !== null}
-            onClick={() => onReview('approved')}
-          >
-            <Check size={15} aria-hidden="true" />
-            {pendingStatus === 'approved' ? '正在采纳…' : '采纳为新岗位候选'}
-          </button>
-          <button
-            className="rw-button"
-            type="button"
-            disabled={pendingStatus !== null}
-            onClick={() => onReview('rejected')}
-          >
-            <X size={15} aria-hidden="true" />
-            {pendingStatus === 'rejected' ? '正在驳回…' : '驳回'}
-          </button>
-          {isDecided && (
+      <footer className="emerging-jobs-candidate__review">
+        {canReview ? (
+          <>
             <button
-              className="rw-button rw-button--quiet"
+              className="rw-button rw-button--primary"
               type="button"
               disabled={pendingStatus !== null}
-              onClick={() => onReview('needs_review')}
+              onClick={() => onReview('approved')}
             >
-              退回待复核
+              <Check size={15} aria-hidden="true" />
+              {pendingStatus === 'approved' ? '正在采纳…' : '采纳为新岗位候选'}
             </button>
-          )}
-          <small>
-            采纳只记录复核结论，不会自动写进岗位库；正式发布仍走岗位库的生成与发布流程。
-          </small>
-        </footer>
-      ) : (
-        <footer className="emerging-jobs-candidate__review">
+            <button
+              className="rw-button"
+              type="button"
+              disabled={pendingStatus !== null}
+              onClick={() => onReview('rejected')}
+            >
+              <X size={15} aria-hidden="true" />
+              {pendingStatus === 'rejected' ? '正在驳回…' : '驳回'}
+            </button>
+            {isDecided && (
+              <button
+                className="rw-button rw-button--quiet"
+                type="button"
+                disabled={pendingStatus !== null}
+                onClick={() => onReview('needs_review')}
+              >
+                退回待复核
+              </button>
+            )}
+            <small>
+              采纳只记录复核结论，不会自动写进岗位库；正式发布仍走岗位库的生成与发布流程。
+            </small>
+          </>
+        ) : (
           <small>当前角色只能查看候选，复核需要岗位编辑权限。</small>
-        </footer>
-      )}
+        )}
+      </footer>
     </article>
   )
 }

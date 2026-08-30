@@ -526,8 +526,7 @@ export function ExecutionStream({
       {!run && !isRestoring && (
         <div className="aw-empty aw-stream__block">
           <span className="aw-empty__text">
-            还没有运行中的任务。在下方下达一条指令，Agent 会先规划再执行，
-            每一步的工具调用与证据都会落在这条执行流里。
+            还没有运行中的任务。在下方下达一条指令，Agent 会先规划再执行，每一步的工具调用与证据都会落在这条执行流里。
           </span>
         </div>
       )}

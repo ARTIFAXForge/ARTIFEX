@@ -396,8 +396,7 @@ export function TimeSeriesChart({
 
       {incompleteCount > 0 && (
         <p className="insight-board__source">
-          末尾 {incompleteCount} 个时间桶尚未走完（服务端 <code>complete: false</code>），
-          画成虚线与空心点。进行中的桶不能和已走完的桶直接比大小。
+          末尾 {incompleteCount} 个时间桶尚未走完（服务端 <code>complete: false</code>），画成虚线与空心点。进行中的桶不能和已走完的桶直接比大小。
         </p>
       )}
 

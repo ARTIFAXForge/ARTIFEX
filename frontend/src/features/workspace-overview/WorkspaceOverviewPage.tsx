@@ -551,8 +551,7 @@ export function WorkspaceOverviewPage({
         />
         <div className="workspace-overview__trend-layout">
           <p className="workspace-overview__trend-lead">
-            全景页只做已发布岗位的静态聚合。需求随时间怎么变、哪些来源在贡献增量、
-            某一次发现运行拉到了什么，都在岗位动态页上按窗口和来源筛选查看。
+            全景页只做已发布岗位的静态聚合。需求随时间怎么变、哪些来源在贡献增量、某一次发现运行拉到了什么，都在岗位动态页上按窗口和来源筛选查看。
           </p>
           <div className="workspace-overview__trend-actions">
             <button

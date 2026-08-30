@@ -699,8 +699,7 @@ export function ReviewView({
           </div>
           {!hasPagePreview && (
             <p className="rpx-review__skills-note">
-              这份简历没有恢复出版面坐标（扫描件以外的格式或识别未给出文本框），
-              仅显示技能级原文证据。
+              这份简历没有恢复出版面坐标（扫描件以外的格式或识别未给出文本框），仅显示技能级原文证据。
             </p>
           )}
           {hasPagePreview && docMode === 'page' ? (
