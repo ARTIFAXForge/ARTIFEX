@@ -944,7 +944,26 @@ const workspaceRecords = new Map([
 const workspaceApiKeys = new Map()
 // 一码多用的加入链接。真服务端只存哈希，这里存明文是为了 preview 能用同一条码走通
 // 「创建 → 分发 → 加入」；对外仍然只在创建与轮换时回明文。
-const workspaceInviteLinks = new Map()
+const workspaceInviteLinks = new Map([
+  [
+    'ilk_preview_seed_1',
+    {
+      // 有一条种子码，/join 才能在不先登录建码的情况下被打开验收。
+      invite_link_id: 'ilk_preview_seed_1',
+      workspace_id: 'ws_preview_primary',
+      label: '2026 秋招宣讲会',
+      code: 'il_preview_seed_00000000000000000000000000',
+      role: 'viewer',
+      max_uses: 30,
+      used_count: 7,
+      expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+      revoked_at: null,
+      last_used_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+      created_by_user_id: 'usr_preview_owner',
+      created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  ],
+])
 const memberRequestFields = new Set(['email', 'role'])
 const batchInviteRequestFields = new Set(['emails', 'role'])
 const inviteLinkRequestFields = new Set(['label', 'role', 'max_uses', 'expires_at'])
