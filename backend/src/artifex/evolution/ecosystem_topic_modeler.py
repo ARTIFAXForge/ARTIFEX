@@ -364,9 +364,33 @@ def _validate_output(
     candidate_topics: dict[str, TopicDefinition],
 ) -> EcosystemTopicInductionOutput:
     observed = [item.candidate_id for item in output.decisions]
-    if len(observed) != len(set(observed)) or set(observed) != set(allowed_evidence):
-        raise StructuredOutputRetry("decisions 必须逐一且仅一次覆盖输入 candidate_id")
-    for decision in output.decisions:
+    observed_ids = set(observed)
+    if len(observed) != len(observed_ids) or observed_ids - set(allowed_evidence):
+        raise StructuredOutputRetry("decisions 不得重复或包含未知 candidate_id")
+    missing_ids = tuple(
+        candidate_id
+        for candidate_id in candidate_topics
+        if candidate_id not in observed_ids
+    )
+    completed = (
+        output.model_copy(
+            update={
+                "decisions": [
+                    *output.decisions,
+                    *(
+                        _defer_omitted_candidate(
+                            candidate_topics[candidate_id],
+                            allowed_evidence[candidate_id],
+                        )
+                        for candidate_id in missing_ids
+                    ),
+                ]
+            }
+        )
+        if missing_ids
+        else output
+    )
+    for decision in completed.decisions:
         if set(decision.evidence_ids) - allowed_evidence[decision.candidate_id]:
             raise StructuredOutputRetry("主题归纳引用了不属于候选的 evidence_id")
         if decision.parent_topic_id is not None and (
@@ -427,7 +451,26 @@ def _validate_output(
             ):
                 continue
             raise StructuredOutputRetry("主题别名必须来自候选证据或名称缩写")
-    return output
+    return completed
+
+
+def _defer_omitted_candidate(
+    candidate: TopicDefinition,
+    evidence_ids: frozenset[str],
+) -> EcosystemTopicInductionDecision:
+    """Conservatively retain a candidate omitted from an otherwise valid batch."""
+
+    return EcosystemTopicInductionDecision(
+        candidate_id=candidate.topic_id,
+        decision="DEFER",
+        canonical_name=candidate.canonical_name or candidate.topic_name,
+        display_name=candidate.topic_name,
+        description=candidate.description or "Awaiting grounded topic induction",
+        topic_type=candidate.topic_type,
+        parent_topic_id=candidate.parent_topic_id,
+        evidence_ids=sorted(evidence_ids),
+        confidence=candidate.discovery_confidence,
+    )
 
 
 def _apply_decisions(
