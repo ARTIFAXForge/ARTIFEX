@@ -17,9 +17,22 @@ const AgentTestRoute = import.meta.env.DEV
   : null
 const InvitationRoute = lazy(() => import('./routes/LoginRoute').then((module) => ({ default: module.InvitationRoute })))
 const LoginRoute = lazy(() => import('./routes/LoginRoute'))
+const MarketingRoute = lazy(() => import('./routes/MarketingRoute'))
+const TechnologyRoute = lazy(() => import('./routes/TechnicalDetailsRoute'))
 const WorkbenchRoute = lazy(() => import('./routes/WorkbenchRoute'))
 
-function RouteLoadingFallback() {
+function RouteLoadingFallback({ publicSurface = false }: { publicSurface?: boolean }) {
+  if (publicSurface) {
+    return (
+      <div className="public-route-loading" role="status" aria-label="正在加载 ARTIFEX">
+        <span className="public-route-loading__mark" aria-hidden="true">
+          <img src="/artifex-hammer-mark-transparent.png" alt="" />
+        </span>
+        <span className="public-route-loading__line" aria-hidden="true" />
+      </div>
+    )
+  }
+
   return (
     <div className="workspace-content-loading" role="status" aria-label="正在加载内容">
       <div className="workspace-content-loading__column" aria-hidden="true">
@@ -47,13 +60,18 @@ function App() {
   }, [])
 
   const surface = getAppSurface(pathname)
+  const isPublicBrandSurface = surface === 'marketing' || surface === 'technical'
   return (
     <AuthProvider>
       {/* Outer net: a throw in the auth shell itself still renders a recovery. */}
       <AppErrorBoundary resetKey={pathname}>
-        <Suspense fallback={<RouteLoadingFallback />}>
+        <Suspense fallback={<RouteLoadingFallback publicSurface={isPublicBrandSurface} />}>
           {surface === 'agent-test' && AgentTestRoute !== null ? (
             <AgentTestRoute />
+          ) : surface === 'marketing' ? (
+            <MarketingRoute />
+          ) : surface === 'technical' ? (
+            <TechnologyRoute />
           ) : surface === 'workbench' ? (
             <WorkbenchRoute />
           ) : surface === 'invitation' ? (

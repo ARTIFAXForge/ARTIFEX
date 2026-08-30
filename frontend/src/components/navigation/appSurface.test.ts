@@ -37,10 +37,15 @@ describe('application surface routing', () => {
     assert.equal(getAppSurface('/app/imports'), 'workbench')
   })
 
-  it('routes authentication and public paths to the same entry surface', () => {
+  it('keeps the public marketing and technical surfaces explicit', () => {
+    assert.equal(getAppSurface('/'), 'marketing')
+    assert.equal(getAppSurface('/technology'), 'technical')
+    assert.equal(getAppSurface('/technology/extra'), 'login')
+  })
+
+  it('keeps authentication paths on the login surface', () => {
     assert.equal(getAppSurface('/login'), 'login')
     assert.equal(getAppSurface('/login/callback'), 'login')
-    assert.equal(getAppSurface('/'), 'login')
     assert.equal(getAppSurface('/unknown'), 'login')
   })
 

@@ -1,4 +1,10 @@
-export type AppSurface = 'agent-test' | 'invitation' | 'login' | 'workbench'
+export type AppSurface =
+  | 'agent-test'
+  | 'invitation'
+  | 'login'
+  | 'marketing'
+  | 'technical'
+  | 'workbench'
 
 export function getAppSurface(pathname: string): AppSurface {
   const isDevelopment = Boolean(
@@ -11,6 +17,14 @@ export function getAppSurface(pathname: string): AppSurface {
 
   if (pathname === '/app' || pathname.startsWith('/app/')) {
     return 'workbench'
+  }
+
+  if (pathname === '/') {
+    return 'marketing'
+  }
+
+  if (pathname === '/technology') {
+    return 'technical'
   }
 
   if (pathname === '/accept-invitation') {
