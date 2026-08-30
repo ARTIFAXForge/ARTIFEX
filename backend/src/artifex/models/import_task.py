@@ -75,10 +75,12 @@ class ImportTask(WorkspaceScoped, Base):
         ),
         CheckConstraint(
             "(origin = 'manual' AND review_status = 'not_required' "
-            "AND discovery_run_id IS NULL) OR "
+            "AND discovery_run_id IS NULL AND discovery_run_count = 0) OR "
             "(origin = 'discovery' AND review_status IN "
             "('pending', 'preparing', 'approved', 'rejected') "
-            "AND discovery_run_id IS NOT NULL)",
+            "AND discovery_run_count >= 1 AND "
+            "((discovery_run_count = 1 AND discovery_run_id IS NOT NULL) OR "
+            "(discovery_run_count > 1 AND discovery_run_id IS NULL)))",
             name="ck_import_tasks_review_origin",
         ),
         CheckConstraint(
@@ -93,6 +95,10 @@ class ImportTask(WorkspaceScoped, Base):
             "accepted_count >= 0 AND rejected_count >= 0 "
             "AND processed_count >= 0 AND failed_count >= 0",
             name="ck_import_tasks_counts",
+        ),
+        CheckConstraint(
+            "discovery_run_count >= 0",
+            name="ck_import_tasks_discovery_run_count",
         ),
         CheckConstraint(
             "attempt_count >= 0",
@@ -124,6 +130,16 @@ class ImportTask(WorkspaceScoped, Base):
             "task_id",
             postgresql_where=text("deleted_at IS NULL"),
         ),
+        Index(
+            "uq_import_tasks_pending_discovery_source",
+            "workspace_id",
+            "source_id",
+            unique=True,
+            postgresql_where=text(
+                "origin = 'discovery' AND review_status = 'pending' "
+                "AND deleted_at IS NULL"
+            ),
+        ),
     )
 
     task_id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -148,6 +164,12 @@ class ImportTask(WorkspaceScoped, Base):
     discovery_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("crawl_runs.run_id", ondelete="RESTRICT"),
         index=True,
+    )
+    discovery_run_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
     )
     reviewed_by_actor_id: Mapped[str | None] = mapped_column(String(200))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

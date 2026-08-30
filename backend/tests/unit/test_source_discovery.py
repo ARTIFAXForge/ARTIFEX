@@ -58,7 +58,6 @@ from artifex.ingestion.source_discovery.worker import (
 from artifex.models.data_source import DataSourceStatus
 from artifex.models.outbox import OutboxEventType
 from artifex.models.import_task import (
-    ImportItemStatus,
     ImportReviewStatus,
     ImportTask,
     ImportTaskOrigin,
@@ -3223,36 +3222,20 @@ def test_repository_schedules_overdue_full_scan_without_delaying_incremental() -
     assert params["run_type_m0"] == CrawlRunType.FULL.value
 
 
-def test_repository_packages_all_candidates_from_one_run_in_one_task() -> None:
+def test_repository_packages_source_candidates_with_set_based_statements() -> None:
     now = datetime.now(UTC)
-    candidates = [
-        SimpleNamespace(
-            candidate_id=f"candidate_{index:03d}",
-            workspace_id="ws_1",
-            source_id="source_1",
-            crawl_run_id="crawl_1",
-            source_job_key=f"source_1:external:{index:03d}",
-            import_task_id=None,
-            candidate_status=CandidateStatus.DISCOVERED.value,
-            attempt_count=2,
-            next_retry_at=now,
-            locked_by="old-worker",
-            locked_until=now,
-            updated_at=now,
-        )
-        for index in range(51)
-    ]
-    session = MagicMock()
-    session.scalar = AsyncMock(
-        return_value=SimpleNamespace(
-            run_id="crawl_1",
-            workspace_id="ws_1",
-            source_id="source_1",
-        )
+    run = SimpleNamespace(
+        run_id="crawl_1",
+        workspace_id="ws_1",
+        source_id="source_1",
     )
-    scalar_result = MagicMock()
-    scalar_result.all.return_value = candidates
-    session.scalars = AsyncMock(return_value=scalar_result)
+    session = MagicMock()
+    session.scalar = AsyncMock(side_effect=[run, "source_1", 51, None, 0])
+    aggregate = MagicMock()
+    aggregate.one.return_value = (51, 1, "crawl_1")
+    session.execute = AsyncMock(
+        side_effect=[MagicMock(), MagicMock(), aggregate]
+    )
     session.flush = AsyncMock()
 
     task_ids = asyncio.run(
@@ -3260,27 +3243,69 @@ def test_repository_packages_all_candidates_from_one_run_in_one_task() -> None:
     )
 
     assert len(task_ids) == 1
-    tasks = [call.args[0] for call in session.add.call_args_list]
-    assert all(isinstance(task, ImportTask) for task in tasks)
-    assert [task.review_status for task in tasks] == [
-        ImportReviewStatus.PENDING.value,
-    ]
-    assert [task.accepted_count for task in tasks] == [0]
-    item_batches = [call.args[0] for call in session.add_all.call_args_list]
-    assert [len(batch) for batch in item_batches] == [51]
-    assert all(
-        item.status == ImportItemStatus.PENDING_REVIEW.value
-        for batch in item_batches
-        for item in batch
+    task = session.add.call_args.args[0]
+    assert isinstance(task, ImportTask)
+    assert task.review_status == ImportReviewStatus.PENDING.value
+    assert task.discovery_run_count == 1
+    assert task.discovery_run_id == "crawl_1"
+    assert "51 条岗位发现结果" in task.message
+    statements = [call.args[0] for call in session.execute.await_args_list]
+    insert_sql = str(statements[0].compile(dialect=postgresql.dialect()))
+    candidate_update_sql = str(
+        statements[1].compile(dialect=postgresql.dialect())
     )
-    assert all(
-        candidate.candidate_status == CandidateStatus.PENDING_REVIEW.value
-        and candidate.import_task_id in task_ids
-        and candidate.locked_by is None
-        and candidate.locked_until is None
-        for candidate in candidates
+    assert "INSERT INTO import_task_items" in insert_sql
+    assert "SELECT job_candidates.workspace_id" in insert_sql
+    assert "job_candidates.workspace_id =" in insert_sql
+    assert "crawl_runs.workspace_id =" in insert_sql
+    assert "ON CONFLICT ON CONSTRAINT uq_import_task_items_candidate DO NOTHING" in (
+        insert_sql
     )
-    session.flush.assert_awaited_once_with()
+    assert statements[0].get_execution_options()[
+        "artifex_skip_workspace_scope"
+    ] is True
+    assert "UPDATE job_candidates" in candidate_update_sql
+    assert "SELECT import_task_items.candidate_id" in candidate_update_sql
+    assert session.flush.await_count == 2
+
+
+def test_repository_appends_new_runs_to_existing_source_review_task() -> None:
+    now = datetime.now(UTC)
+    run = SimpleNamespace(
+        run_id="crawl_2",
+        workspace_id="ws_1",
+        source_id="source_1",
+    )
+    task = SimpleNamespace(
+        task_id="task_discovery_source_1",
+        status=TaskStatus.PENDING.value,
+        progress=0,
+        finished_at=None,
+        locked_by=None,
+        locked_until=None,
+        discovery_run_id="crawl_1",
+        discovery_run_count=1,
+        message=None,
+        updated_at=now,
+    )
+    session = MagicMock()
+    session.scalar = AsyncMock(side_effect=[run, "source_1", 25, task, 51])
+    aggregate = MagicMock()
+    aggregate.one.return_value = (76, 2, "crawl_1")
+    session.execute = AsyncMock(
+        side_effect=[MagicMock(), MagicMock(), aggregate]
+    )
+    session.flush = AsyncMock()
+
+    task_ids = asyncio.run(
+        SourceDiscoveryRepository(session).package_discovered_candidates(now=now)
+    )
+
+    assert task_ids == (task.task_id,)
+    session.add.assert_not_called()
+    assert task.discovery_run_count == 2
+    assert task.discovery_run_id is None
+    assert "76 条岗位发现结果（2 次运行）" in task.message
 
 
 def test_repository_review_approves_only_selected_candidates() -> None:
@@ -3299,31 +3324,13 @@ def test_repository_review_approves_only_selected_candidates() -> None:
         finished_at=None,
         message=None,
     )
-    items = [
-        SimpleNamespace(
-            item_id=index,
-            status=ImportItemStatus.PENDING_REVIEW.value,
-            error_code=None,
-            error_message=None,
-            updated_at=now,
-        )
-        for index in (1, 2, 3)
-    ]
-    candidates = [
-        SimpleNamespace(
-            candidate_status=CandidateStatus.PENDING_REVIEW.value,
-            attempt_count=1,
-            next_retry_at=now,
-            last_error="old error",
-            updated_at=now,
-        )
-        for _index in items
-    ]
     session = MagicMock()
-    session.scalar = AsyncMock(return_value=task)
-    row_result = MagicMock()
-    row_result.all.return_value = list(zip(items, candidates, strict=True))
-    session.execute = AsyncMock(return_value=row_result)
+    session.scalar = AsyncMock(side_effect=[task, 2])
+    counts = MagicMock()
+    counts.one.return_value = (3, 3)
+    session.execute = AsyncMock(
+        side_effect=[counts, MagicMock(), MagicMock(), MagicMock()]
+    )
 
     outcome = asyncio.run(
         SourceDiscoveryRepository(session).review_candidate_import_task(
@@ -3341,13 +3348,60 @@ def test_repository_review_approves_only_selected_candidates() -> None:
     assert task.review_status == ImportReviewStatus.PREPARING.value
     assert task.status == TaskStatus.PENDING.value
     assert task.reviewed_by_actor_id == "actor_admin"
-    assert candidates[0].candidate_status == CandidateStatus.APPROVED.value
-    assert candidates[2].candidate_status == CandidateStatus.APPROVED.value
-    assert items[0].status == ImportItemStatus.PENDING_REVIEW.value
-    assert items[2].status == ImportItemStatus.PENDING_REVIEW.value
-    assert candidates[1].candidate_status == CandidateStatus.DISMISSED.value
-    assert items[1].status == ImportItemStatus.REJECTED.value
-    assert items[1].error_code == "MANUAL_NOT_SELECTED"
+    statements = [call.args[0] for call in session.execute.await_args_list]
+    sql = [str(statement.compile(dialect=postgresql.dialect())) for statement in statements]
+    assert "UPDATE job_candidates" in sql[1]
+    assert "UPDATE job_candidates" in sql[2]
+    assert "UPDATE import_task_items" in sql[3]
+    rejected_item_update = statements[3].compile(dialect=postgresql.dialect())
+    assert "MANUAL_NOT_SELECTED" in rejected_item_update.params.values()
+
+
+def test_repository_review_all_uses_one_set_based_candidate_update() -> None:
+    now = datetime.now(UTC)
+    task = SimpleNamespace(
+        task_id="task_discovery_all",
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        status=TaskStatus.PENDING.value,
+        accepted_count=0,
+        rejected_count=0,
+        reviewed_by_actor_id=None,
+        reviewed_at=None,
+        updated_at=now,
+        progress=0,
+        finished_at=None,
+        message=None,
+    )
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=task)
+    counts = MagicMock()
+    counts.one.return_value = (20_000, 20_000)
+    session.execute = AsyncMock(side_effect=[counts, MagicMock()])
+
+    outcome = asyncio.run(
+        SourceDiscoveryRepository(session).review_candidate_import_task(
+            task_id=task.task_id,
+            approve=True,
+            select_all=True,
+            selected_item_ids=(),
+            actor_id="actor_admin",
+            now=now,
+        )
+    )
+
+    assert outcome is not None
+    assert outcome.selected_count == 20_000
+    assert outcome.rejected_count == 0
+    assert session.scalar.await_count == 1
+    assert session.execute.await_count == 2
+    update_sql = str(
+        session.execute.await_args_list[1].args[0].compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "UPDATE job_candidates" in update_sql
+    assert "import_task_items.task_id" in update_sql
 
 
 def test_repository_review_recovers_prematurely_completed_discovery_task() -> None:
@@ -3370,31 +3424,18 @@ def test_repository_review_recovers_prematurely_completed_discovery_task() -> No
         locked_until=now,
         message="岗位数据导入完成",
     )
-    item = SimpleNamespace(
-        item_id=1,
-        status=ImportItemStatus.PENDING_REVIEW.value,
-        error_code=None,
-        error_message=None,
-        updated_at=now,
-    )
-    candidate = SimpleNamespace(
-        candidate_status=CandidateStatus.PENDING_REVIEW.value,
-        attempt_count=1,
-        next_retry_at=now,
-        last_error="old error",
-        updated_at=now,
-    )
     session = MagicMock()
     session.scalar = AsyncMock(return_value=task)
-    row_result = MagicMock()
-    row_result.all.return_value = [(item, candidate)]
-    session.execute = AsyncMock(return_value=row_result)
+    counts = MagicMock()
+    counts.one.return_value = (1, 1)
+    session.execute = AsyncMock(side_effect=[counts, MagicMock()])
 
     outcome = asyncio.run(
         SourceDiscoveryRepository(session).review_candidate_import_task(
             task_id=task.task_id,
             approve=True,
-            selected_item_ids=(1,),
+            select_all=True,
+            selected_item_ids=(),
             actor_id="actor_admin",
             now=now,
         )
@@ -3408,7 +3449,6 @@ def test_repository_review_recovers_prematurely_completed_discovery_task() -> No
     assert task.finished_at is None
     assert task.locked_by is None
     assert task.locked_until is None
-    assert candidate.candidate_status == CandidateStatus.APPROVED.value
 
 
 def test_candidate_claim_requires_a_human_preparing_discovery_task() -> None:

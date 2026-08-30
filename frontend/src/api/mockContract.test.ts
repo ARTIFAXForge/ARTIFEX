@@ -973,7 +973,7 @@ test('preview soft-deletes run histories and serves discovery records', async (c
   assert.equal('job_id' in (discoveryRun ?? {}), false)
 })
 
-test('preview discovery import batch defaults to zero and imports only selected items', async (context) => {
+test('preview discovery source review defaults to zero and imports all server-side', async (context) => {
   const { baseUrl, child } = await startPreviewServer()
   context.after(() => child.kill())
   const { auth } = await loginPreview(baseUrl)
@@ -985,6 +985,7 @@ test('preview discovery import batch defaults to zero and imports only selected 
       review_status: string
       accepted_count: number
       pending_count: number
+      discovery_run_count: number
     }>
   }>(baseUrl, '/imports', auth)
   const batch = list.payload.data.items.find(
@@ -993,6 +994,7 @@ test('preview discovery import batch defaults to zero and imports only selected 
   assert.ok(batch)
   assert.equal(batch.accepted_count, 0)
   assert.equal(batch.pending_count, 3)
+  assert.equal(batch.discovery_run_count, 2)
 
   const before = await businessRequest<{
     items: Array<{ item_id: number; status: string }>
@@ -1002,8 +1004,6 @@ test('preview discovery import batch defaults to zero and imports only selected 
     before.payload.data.items.every((item) => item.status === 'pending_review'),
   )
 
-  const selectedItemId = before.payload.data.items[1]?.item_id
-  assert.ok(selectedItemId)
   const reviewed = await businessRequest<{
     selected_count: number
     rejected_count: number
@@ -1012,12 +1012,13 @@ test('preview discovery import batch defaults to zero and imports only selected 
     method: 'POST',
     body: JSON.stringify({
       decision: 'approve',
-      selected_item_ids: [selectedItemId],
+      selection_mode: 'all',
+      selected_item_ids: [],
     }),
   })
   assert.equal(reviewed.response.status, 200)
-  assert.equal(reviewed.payload.data.selected_count, 1)
-  assert.equal(reviewed.payload.data.rejected_count, 2)
+  assert.equal(reviewed.payload.data.selected_count, 3)
+  assert.equal(reviewed.payload.data.rejected_count, 0)
   assert.equal(reviewed.payload.data.review_status, 'approved')
 
   const after = await businessRequest<{
@@ -1025,7 +1026,7 @@ test('preview discovery import batch defaults to zero and imports only selected 
   }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
   assert.deepEqual(
     after.payload.data.items.map((item) => item.status),
-    ['rejected', 'succeeded', 'rejected'],
+    ['succeeded', 'succeeded', 'succeeded'],
   )
 })
 

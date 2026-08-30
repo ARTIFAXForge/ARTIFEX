@@ -205,6 +205,12 @@ def test_raw_job_posting_rejects_url_credentials() -> None:
         {"decision": "approve", "selected_item_ids": []},
         {"decision": "reject", "selected_item_ids": [1]},
         {"decision": "approve", "selected_item_ids": [1, 1]},
+        {
+            "decision": "approve",
+            "selection_mode": "all",
+            "selected_item_ids": [1],
+        },
+        {"decision": "reject", "selection_mode": "all"},
     ],
 )
 def test_discovery_import_review_request_rejects_unsafe_selections(
@@ -214,13 +220,19 @@ def test_discovery_import_review_request_rejects_unsafe_selections(
         ReviewDiscoveryImportTaskRequest.model_validate(payload)
 
 
-def test_discovery_import_review_request_accepts_partial_or_whole_rejection() -> None:
+def test_discovery_import_review_request_accepts_selected_all_or_rejection() -> None:
     approved = ReviewDiscoveryImportTaskRequest.model_validate(
         {"decision": "approve", "selected_item_ids": [3, 8]}
     )
+    approved_all = ReviewDiscoveryImportTaskRequest.model_validate(
+        {"decision": "approve", "selection_mode": "all"}
+    )
     rejected = ReviewDiscoveryImportTaskRequest.model_validate({"decision": "reject"})
 
+    assert approved.selection_mode == "selected"
     assert approved.selected_item_ids == [3, 8]
+    assert approved_all.selection_mode == "all"
+    assert approved_all.selected_item_ids == []
     assert rejected.selected_item_ids == []
 
 
@@ -1299,6 +1311,7 @@ def test_review_discovery_import_endpoint_forwards_selected_items_and_actor() ->
     assert result["data"]["selected_count"] == 2
     command = service.review_import_task.await_args.args[0]
     assert command.task_id == "task_discovery_1"
+    assert command.selection_mode == "selected"
     assert command.selected_item_ids == (2, 3)
     assert command.actor_id == "actor_admin"
 
@@ -1433,6 +1446,7 @@ def test_get_import_task_returns_contract_task() -> None:
     assert result["data"]["task_id"] == "task_import_001"
     assert result["data"]["task_type"] == "import_job_postings"
     assert result["data"]["progress"] == 0.0
+    assert result["data"]["discovery_run_count"] == 0
     assert result["data"]["result"] == {
         "accepted_count": 1,
         "rejected_count": 2,
@@ -1528,10 +1542,17 @@ def test_import_openapi_matches_contract_response_models() -> None:
     )
     runtime_schemas = schema["components"]["schemas"]
     runtime_summary = runtime_schemas["ImportTaskSummary"]
+    runtime_task = runtime_schemas["Task"]
     runtime_review_request = runtime_schemas["ReviewDiscoveryImportTaskRequest"]
     runtime_review_result = runtime_schemas["ImportTaskReviewResult"]
     assert "pending_count" in runtime_summary["required"]
     assert "pending_count" in runtime_summary["properties"]
+    assert "discovery_run_count" in runtime_summary["required"]
+    assert "discovery_run_count" in runtime_task["required"]
+    assert runtime_review_request["properties"]["selection_mode"]["enum"] == [
+        "selected",
+        "all",
+    ]
     assert "maxItems" not in runtime_review_request["properties"]["selected_item_ids"]
     assert "maximum" not in runtime_review_result["properties"]["selected_count"]
     assert "maximum" not in runtime_review_result["properties"]["rejected_count"]
@@ -1541,10 +1562,32 @@ def test_import_openapi_matches_contract_response_models() -> None:
     )
     static_schemas = static_schema["components"]["schemas"]
     static_summary = static_schemas["ImportTaskSummary"]
+    static_task = static_schemas["Task"]
     static_review_request = static_schemas["ReviewDiscoveryImportTaskRequest"]
     static_review_result = static_schemas["ImportTaskReviewResult"]
     assert "pending_count" in static_summary["required"]
     assert "pending_count" in static_summary["properties"]
+    assert "discovery_run_count" in static_summary["required"]
+    assert "discovery_run_count" in static_task["required"]
+    assert static_review_request["properties"]["selection_mode"]["enum"] == [
+        "selected",
+        "all",
+    ]
+    review_validator = Draft202012Validator(static_review_request)
+    assert not list(
+        review_validator.iter_errors(
+            {"decision": "approve", "selection_mode": "all"}
+        )
+    )
+    assert list(
+        review_validator.iter_errors(
+            {
+                "decision": "approve",
+                "selection_mode": "all",
+                "selected_item_ids": [1],
+            }
+        )
+    )
     assert "maxItems" not in static_review_request["properties"]["selected_item_ids"]
     assert "maximum" not in static_review_result["properties"]["selected_count"]
     assert "maximum" not in static_review_result["properties"]["rejected_count"]

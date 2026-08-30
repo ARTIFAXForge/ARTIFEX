@@ -298,6 +298,7 @@ class Task(BaseModel):
     origin: ImportTaskOrigin
     review_status: ImportReviewStatus
     discovery_run_id: str | None = None
+    discovery_run_count: int = Field(ge=0)
     reviewed_by_actor_id: str | None = None
     reviewed_at: datetime | None = None
 
@@ -326,6 +327,7 @@ class ImportTaskSummary(BaseModel):
     origin: ImportTaskOrigin
     review_status: ImportReviewStatus
     discovery_run_id: str | None = None
+    discovery_run_count: int = Field(ge=0)
     reviewed_by_actor_id: str | None = None
     reviewed_at: datetime | None = None
 
@@ -455,6 +457,7 @@ class ImportTaskItemListResponse(BaseModel):
 
 class ReviewDiscoveryImportTaskRequest(StrictRequestModel):
     decision: Literal["approve", "reject"]
+    selection_mode: Literal["selected", "all"] = "selected"
     selected_item_ids: list[Annotated[int, Field(ge=1)]] = Field(
         default_factory=list,
     )
@@ -463,10 +466,18 @@ class ReviewDiscoveryImportTaskRequest(StrictRequestModel):
     def validate_selection(self) -> "ReviewDiscoveryImportTaskRequest":
         if len(set(self.selected_item_ids)) != len(self.selected_item_ids):
             raise ValueError("selected_item_ids 不能重复")
-        if self.decision == "approve" and not self.selected_item_ids:
+        if (
+            self.decision == "approve"
+            and self.selection_mode == "selected"
+            and not self.selected_item_ids
+        ):
             raise ValueError("确认导入时至少选择一个岗位")
-        if self.decision == "reject" and self.selected_item_ids:
-            raise ValueError("放弃整批时不能同时选择岗位")
+        if self.selection_mode == "all" and self.selected_item_ids:
+            raise ValueError("全部导入时不能同时提交 selected_item_ids")
+        if self.decision == "reject" and (
+            self.selection_mode != "selected" or self.selected_item_ids
+        ):
+            raise ValueError("全部不导入时不能同时选择岗位或全部导入")
         return self
 
 

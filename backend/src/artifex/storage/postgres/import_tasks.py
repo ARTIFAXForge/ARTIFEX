@@ -666,6 +666,7 @@ class ImportTaskRepository:
                     CleanedJobPosting,
                     DataSource,
                     ImportTask,
+                    JobCandidate.crawl_run_id.label("candidate_discovery_run_id"),
                 )
                 .join(
                     ImportTask,
@@ -685,6 +686,13 @@ class ImportTaskRepository:
                 .join(
                     DataSource,
                     DataSource.source_id == RawJobPosting.source_id,
+                )
+                .outerjoin(
+                    JobCandidate,
+                    and_(
+                        JobCandidate.candidate_id == ImportTaskItem.candidate_id,
+                        JobCandidate.workspace_id == ImportTaskItem.workspace_id,
+                    ),
                 )
                 .where(
                     ImportTaskItem.task_id == task_id,
@@ -709,7 +717,14 @@ class ImportTaskRepository:
         if row is None:
             return None
 
-        item, raw_posting, cleaned_posting, data_source, task = row
+        (
+            item,
+            raw_posting,
+            cleaned_posting,
+            data_source,
+            task,
+            candidate_discovery_run_id,
+        ) = row
         reclaimed = item.status == ImportItemStatus.PROCESSING.value
         item.status = ImportItemStatus.PROCESSING.value
         item.error_code = None
@@ -735,7 +750,7 @@ class ImportTaskRepository:
             reclaimed=reclaimed,
             import_origin=task.origin,
             candidate_id=item.candidate_id,
-            discovery_run_id=task.discovery_run_id,
+            discovery_run_id=candidate_discovery_run_id or task.discovery_run_id,
             title=raw_posting.title,
             company=raw_posting.company,
             location=raw_posting.location,

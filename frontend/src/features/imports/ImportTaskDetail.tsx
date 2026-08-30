@@ -58,6 +58,7 @@ type TaskAction =
   | 'rerun'
   | 'retry-failed'
   | 'approve-selection'
+  | 'approve-all'
   | 'reject-batch'
 
 type ActionState =
@@ -132,6 +133,9 @@ export function ImportTaskDetail({
   const [selectedItemIds, setSelectedItemIds] = useState<Set<number>>(
     () => new Set(),
   )
+  const [reviewableTotalCount, setReviewableTotalCount] = useState<
+    number | null
+  >(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -248,18 +252,30 @@ export function ImportTaskDetail({
     setActionState({ status: 'submitting', action })
 
     try {
-      if (action === 'approve-selection' || action === 'reject-batch') {
+      if (
+        action === 'approve-selection' ||
+        action === 'approve-all' ||
+        action === 'reject-batch'
+      ) {
         await reviewDiscoveryImportTask(
           taskId,
           action === 'approve-selection'
             ? {
                 decision: 'approve',
+                selection_mode: 'selected',
                 selected_item_ids: [...selectedItemIds].sort(
                   (left, right) => left - right,
                 ),
               }
+            : action === 'approve-all'
+              ? {
+                  decision: 'approve',
+                  selection_mode: 'all',
+                  selected_item_ids: [],
+                }
             : {
                 decision: 'reject',
+                selection_mode: 'selected',
                 selected_item_ids: [],
               },
           controller.signal,
@@ -308,7 +324,7 @@ export function ImportTaskDetail({
             <p>导入详情</p>
             <h2 id="import-task-detail-heading">
               {state.status === 'success' && state.data.origin === 'discovery'
-                ? '岗位发现导入批次'
+                ? '岗位发现结果'
                 : '岗位导入'}
             </h2>
           </div>
@@ -380,17 +396,24 @@ export function ImportTaskDetail({
           const confirmation =
             pendingAction === 'approve-selection'
               ? {
-                  title: `确认导入 ${selectedItemIds.size} 条岗位？`,
+                  title: `确认导入已选的 ${selectedItemIds.size} 条岗位？`,
                   description:
                     '仅勾选的岗位会进入导入流程，其余岗位不导入。',
-                  submitLabel: '确定提交',
+                  submitLabel: '导入已选岗位',
                 }
+              : pendingAction === 'approve-all'
+                ? {
+                    title: `确认全部导入 ${reviewableTotalCount ?? 0} 条岗位？`,
+                    description:
+                      '该数据源当前汇总的全部岗位都会进入导入流程。',
+                    submitLabel: '确认全部导入',
+                  }
               : pendingAction === 'reject-batch'
                 ? {
-                    title: '确认放弃整个发现批次？',
+                    title: '确认全部不导入？',
                     description:
-                      '本批次候选不会进入导入流程。',
-                    submitLabel: '确认放弃整批',
+                      '该数据源当前汇总的岗位都不会进入导入流程。',
+                    submitLabel: '确认全部不导入',
                   }
                 : pendingAction === 'rerun'
                   ? {
@@ -424,6 +447,12 @@ export function ImportTaskDetail({
                 ) : (
                   <div><dt>处理方式</dt><dd>提交后直接抽取</dd></div>
                 )}
+                {isDiscoveryTask && (
+                  <div>
+                    <dt>发现汇总</dt>
+                    <dd>{task.discovery_run_count} 次运行</dd>
+                  </div>
+                )}
                 <div><dt>创建时间</dt><dd>{formatDateTime(task.created_at)}</dd></div>
                 <div><dt>更新时间</dt><dd>{formatDateTime(task.updated_at)}</dd></div>
               </dl>
@@ -435,7 +464,12 @@ export function ImportTaskDetail({
                   </div>
                   {canManage ? (
                     <div className="import-task-detail-dialog__review-actions">
-                      <span>已勾选 {selectedItemIds.size} 条</span>
+                      <span>
+                        已选 {selectedItemIds.size} 条
+                        {reviewableTotalCount !== null
+                          ? ` · 共 ${reviewableTotalCount} 条`
+                          : ''}
+                      </span>
                       <button
                         type="button"
                         disabled={
@@ -447,7 +481,23 @@ export function ImportTaskDetail({
                           setPendingAction('approve-selection')
                         }}
                       >
-                        确认导入
+                        导入已选
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          reviewableTotalCount === null ||
+                          reviewableTotalCount === 0 ||
+                          actionState.status === 'submitting'
+                        }
+                        onClick={() => {
+                          setActionState({ status: 'idle' })
+                          setPendingAction('approve-all')
+                        }}
+                      >
+                        {reviewableTotalCount === null
+                          ? '全部导入'
+                          : `全部导入（${reviewableTotalCount}）`}
                       </button>
                       <button
                         type="button"
@@ -457,7 +507,7 @@ export function ImportTaskDetail({
                           setPendingAction('reject-batch')
                         }}
                       >
-                        放弃整批
+                        全部不导入
                       </button>
                     </div>
                   ) : (
@@ -571,6 +621,7 @@ export function ImportTaskDetail({
                 canManage={canManage}
                 selectedItemIds={selectedItemIds}
                 onSelectedItemIdsChange={setSelectedItemIds}
+                onReviewableTotalChange={setReviewableTotalCount}
               />
 
               {task.message && (

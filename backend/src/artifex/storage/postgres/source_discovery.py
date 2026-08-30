@@ -9,7 +9,7 @@ import json
 from typing import Any, Sequence
 from uuid import uuid4
 
-from sqlalchemy import and_, func, literal, or_, select
+from sqlalchemy import and_, false, func, literal, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +47,7 @@ from artifex.storage.postgres.job_status import (
     DiscoveryListingObservation,
     JobStatusRepository,
 )
+from artifex.storage.postgres.workspace_scope import SKIP_WORKSPACE_SCOPE
 
 
 @dataclass(frozen=True, slots=True)
@@ -992,11 +993,13 @@ class SourceDiscoveryRepository:
         *,
         now: datetime,
     ) -> tuple[str, ...]:
-        """Move every candidate from one terminal run into one review task."""
+        """Append terminal candidates to the source's single pending review task."""
 
         candidate_exists = (
             select(JobCandidate.candidate_id)
             .where(
+                JobCandidate.workspace_id == CrawlRun.workspace_id,
+                JobCandidate.source_id == CrawlRun.source_id,
                 JobCandidate.crawl_run_id == CrawlRun.run_id,
                 JobCandidate.import_task_id.is_(None),
                 JobCandidate.candidate_status.in_(
@@ -1032,70 +1035,172 @@ class SourceDiscoveryRepository:
         if run is None:
             return ()
 
-        candidates = list(
-            (
-                await self._session.scalars(
-                    select(JobCandidate)
-                    .where(
-                        JobCandidate.crawl_run_id == run.run_id,
-                        JobCandidate.import_task_id.is_(None),
-                        JobCandidate.candidate_status.in_(
-                            (
-                                CandidateStatus.DISCOVERED.value,
-                                CandidateStatus.RETRYABLE_FAILED.value,
-                            )
-                        ),
-                    )
-                    .order_by(
-                        JobCandidate.first_discovered_at.asc(),
-                        JobCandidate.candidate_id.asc(),
-                    )
-                    .with_for_update(of=JobCandidate)
-                )
-            ).all()
+        # The source row is the aggregation mutex.  Different sources still
+        # package concurrently, while runs for one source cannot create
+        # duplicate pending tasks or split candidates between tasks.
+        source_id = await self._session.scalar(
+            select(DataSource.source_id)
+            .where(
+                DataSource.workspace_id == run.workspace_id,
+                DataSource.source_id == run.source_id,
+            )
+            .with_for_update(of=DataSource)
         )
-        if not candidates:
+        if source_id is None:
             return ()
 
-        task_id = f"task_import_{uuid4().hex}"
-        task = ImportTask(
-            workspace_id=run.workspace_id,
-            task_id=task_id,
-            source_id=run.source_id,
-            status=TaskStatus.PENDING.value,
-            origin=ImportTaskOrigin.DISCOVERY.value,
-            review_status=ImportReviewStatus.PENDING.value,
-            discovery_run_id=run.run_id,
-            accepted_count=0,
-            rejected_count=0,
-            processed_count=0,
-            failed_count=0,
-            progress=Decimal("0"),
-            message=(
-                f"岗位发现批次包含 {len(candidates)} 条候选，等待人工选择；默认不会导入"
-            ),
+        terminal_statuses = (
+            CrawlRunStatus.SUCCEEDED.value,
+            CrawlRunStatus.FAILED.value,
+            CrawlRunStatus.CANCELLED.value,
         )
-        self._session.add(task)
-        self._session.add_all(
-            [
-                ImportTaskItem(
-                    workspace_id=run.workspace_id,
-                    task_id=task_id,
-                    candidate_id=candidate.candidate_id,
-                    external_id=candidate.source_job_key,
-                    status=ImportItemStatus.PENDING_REVIEW.value,
+        eligible_statuses = (
+            CandidateStatus.DISCOVERED.value,
+            CandidateStatus.RETRYABLE_FAILED.value,
+        )
+
+        eligible_candidates = (
+            select(
+                JobCandidate.workspace_id,
+                JobCandidate.candidate_id,
+                JobCandidate.source_job_key,
+            )
+            .join(CrawlRun, CrawlRun.run_id == JobCandidate.crawl_run_id)
+            .where(
+                JobCandidate.workspace_id == run.workspace_id,
+                JobCandidate.source_id == run.source_id,
+                JobCandidate.import_task_id.is_(None),
+                JobCandidate.candidate_status.in_(eligible_statuses),
+                CrawlRun.workspace_id == run.workspace_id,
+                CrawlRun.source_id == run.source_id,
+                CrawlRun.status.in_(terminal_statuses),
+            )
+        )
+        has_eligible_candidates = await self._session.scalar(
+            eligible_candidates.with_only_columns(literal(1)).limit(1)
+        )
+        if has_eligible_candidates is None:
+            return ()
+
+        task = await self._session.scalar(
+            select(ImportTask)
+            .where(
+                ImportTask.workspace_id == run.workspace_id,
+                ImportTask.source_id == run.source_id,
+                ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+                ImportTask.review_status == ImportReviewStatus.PENDING.value,
+                ImportTask.deleted_at.is_(None),
+            )
+            .with_for_update(of=ImportTask)
+        )
+        if task is None:
+            task = ImportTask(
+                workspace_id=run.workspace_id,
+                task_id=f"task_import_{uuid4().hex}",
+                source_id=run.source_id,
+                status=TaskStatus.PENDING.value,
+                origin=ImportTaskOrigin.DISCOVERY.value,
+                review_status=ImportReviewStatus.PENDING.value,
+                discovery_run_id=run.run_id,
+                discovery_run_count=1,
+                accepted_count=0,
+                rejected_count=0,
+                processed_count=0,
+                failed_count=0,
+                progress=Decimal("0"),
+                message="岗位发现结果正在汇总，等待人工确认",
+            )
+            self._session.add(task)
+            await self._session.flush()
+
+        task_id = task.task_id
+        previous_count = int(
+            await self._session.scalar(
+                select(func.count(ImportTaskItem.item_id)).where(
+                    ImportTaskItem.task_id == task_id
                 )
-                for candidate in candidates
-            ]
+            )
+            or 0
         )
-        for candidate in candidates:
-            candidate.import_task_id = task_id
-            candidate.candidate_status = CandidateStatus.PENDING_REVIEW.value
-            candidate.attempt_count = 0
-            candidate.next_retry_at = None
-            candidate.locked_by = None
-            candidate.locked_until = None
-            candidate.updated_at = now
+        item_source = eligible_candidates.with_only_columns(
+            JobCandidate.workspace_id,
+            literal(task_id),
+            JobCandidate.candidate_id,
+            JobCandidate.source_job_key,
+            literal(ImportItemStatus.PENDING_REVIEW.value),
+        )
+        await self._session.execute(
+            postgres_insert(ImportTaskItem)
+            .from_select(
+                (
+                    "workspace_id",
+                    "task_id",
+                    "candidate_id",
+                    "external_id",
+                    "status",
+                ),
+                item_source,
+            )
+            .on_conflict_do_nothing(constraint="uq_import_task_items_candidate")
+            .execution_options(**{SKIP_WORKSPACE_SCOPE: True})
+        )
+        task_candidate_ids = select(ImportTaskItem.candidate_id).where(
+            ImportTaskItem.task_id == task_id,
+            ImportTaskItem.candidate_id.is_not(None),
+        )
+        await self._session.execute(
+            update(JobCandidate)
+            .where(
+                JobCandidate.workspace_id == run.workspace_id,
+                JobCandidate.source_id == run.source_id,
+                JobCandidate.import_task_id.is_(None),
+                JobCandidate.candidate_status.in_(eligible_statuses),
+                JobCandidate.candidate_id.in_(task_candidate_ids),
+            )
+            .values(
+                import_task_id=task_id,
+                candidate_status=CandidateStatus.PENDING_REVIEW.value,
+                attempt_count=0,
+                next_retry_at=None,
+                locked_by=None,
+                locked_until=None,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+        aggregate = (
+            await self._session.execute(
+                select(
+                    func.count(ImportTaskItem.item_id),
+                    func.count(func.distinct(JobCandidate.crawl_run_id)),
+                    func.min(JobCandidate.crawl_run_id),
+                )
+                .join(
+                    JobCandidate,
+                    JobCandidate.candidate_id == ImportTaskItem.candidate_id,
+                )
+                .where(ImportTaskItem.task_id == task_id)
+            )
+        ).one()
+        total_count = int(aggregate[0] or 0)
+        run_count = int(aggregate[1] or 0)
+        representative_run_id = str(aggregate[2]) if aggregate[2] is not None else None
+        if total_count <= previous_count or run_count == 0:
+            return ()
+
+        task.discovery_run_count = run_count
+        task.discovery_run_id = representative_run_id if run_count == 1 else None
+        task.status = TaskStatus.PENDING.value
+        task.progress = Decimal("0")
+        task.finished_at = None
+        task.locked_by = None
+        task.locked_until = None
+        task.message = (
+            f"该数据源共汇总 {total_count} 条岗位发现结果（{run_count} 次运行），"
+            "等待人工确认；默认导入 0 条"
+        )
+        task.updated_at = now
         await self._session.flush()
         return (task_id,)
 
@@ -1104,6 +1209,7 @@ class SourceDiscoveryRepository:
         *,
         task_id: str,
         approve: bool,
+        select_all: bool = False,
         selected_item_ids: Sequence[int],
         actor_id: str,
         now: datetime,
@@ -1141,39 +1247,60 @@ class SourceDiscoveryRepository:
                 "只有等待人工确认的岗位发现任务可以提交决定"
             )
 
-        rows = list(
-            (
-                await self._session.execute(
-                    select(ImportTaskItem, JobCandidate)
-                    .join(
-                        JobCandidate,
-                        JobCandidate.candidate_id == ImportTaskItem.candidate_id,
-                    )
-                    .where(ImportTaskItem.task_id == task_id)
-                    .order_by(ImportTaskItem.item_id.asc())
-                    .with_for_update(of=(ImportTaskItem, JobCandidate))
+        counts = (
+            await self._session.execute(
+                select(
+                    func.count(ImportTaskItem.item_id),
+                    func.count(ImportTaskItem.item_id).filter(
+                        and_(
+                            ImportTaskItem.status
+                            == ImportItemStatus.PENDING_REVIEW.value,
+                            JobCandidate.candidate_status
+                            == CandidateStatus.PENDING_REVIEW.value,
+                        )
+                    ),
                 )
-            ).all()
-        )
-        if not rows:
+                .join(
+                    JobCandidate,
+                    JobCandidate.candidate_id == ImportTaskItem.candidate_id,
+                )
+                .where(ImportTaskItem.task_id == task_id)
+            )
+        ).one()
+        total_count = int(counts[0] or 0)
+        reviewable_count = int(counts[1] or 0)
+        if total_count == 0:
             raise DiscoveryImportReviewConflictError("岗位发现任务没有可审核条目")
-        if any(
-            item.status != ImportItemStatus.PENDING_REVIEW.value
-            or candidate.candidate_status != CandidateStatus.PENDING_REVIEW.value
-            for item, candidate in rows
-        ):
+        if reviewable_count != total_count:
             raise DiscoveryImportReviewConflictError(
                 "岗位发现任务的条目状态已变化，请刷新后重试"
             )
 
         selected = set(selected_item_ids)
-        available = {item.item_id for item, _candidate in rows}
-        if len(selected) != len(selected_item_ids) or not selected.issubset(available):
+        if len(selected) != len(selected_item_ids):
             raise DiscoveryImportSelectionError("选择中包含重复或不属于该任务的条目")
-        if approve and not selected:
+        if select_all and (not approve or selected):
+            raise DiscoveryImportSelectionError("全部导入不能同时指定岗位或用于放弃操作")
+        if approve and not select_all and not selected:
             raise DiscoveryImportSelectionError("确认导入时至少选择一个岗位")
         if not approve and selected:
             raise DiscoveryImportSelectionError("放弃整批时不能同时选择岗位")
+        if selected:
+            selected_count = int(
+                await self._session.scalar(
+                    select(func.count(ImportTaskItem.item_id)).where(
+                        ImportTaskItem.task_id == task_id,
+                        ImportTaskItem.item_id.in_(selected),
+                    )
+                )
+                or 0
+            )
+            if selected_count != len(selected):
+                raise DiscoveryImportSelectionError(
+                    "选择中包含重复或不属于该任务的条目"
+                )
+        else:
+            selected_count = total_count if select_all else 0
 
         if recoverable_premature_completion:
             task.status = TaskStatus.PENDING.value
@@ -1182,37 +1309,83 @@ class SourceDiscoveryRepository:
             task.locked_by = None
             task.locked_until = None
 
-        for item, candidate in rows:
-            if approve and item.item_id in selected:
-                candidate.candidate_status = CandidateStatus.APPROVED.value
-                candidate.attempt_count = 0
-                candidate.next_retry_at = None
-                candidate.last_error = None
-                candidate.updated_at = now
-                continue
-            item.status = ImportItemStatus.REJECTED.value
-            item.error_code = "MANUAL_NOT_SELECTED"
-            item.error_message = "人工审核未选择导入该岗位"
-            item.updated_at = now
-            candidate.candidate_status = CandidateStatus.DISMISSED.value
-            candidate.next_retry_at = None
-            candidate.last_error = "人工审核未选择导入该岗位"
-            candidate.updated_at = now
+        selected_condition = (
+            true()
+            if select_all
+            else (
+                ImportTaskItem.item_id.in_(selected)
+                if selected
+                else false()
+            )
+        )
+        selected_candidate_ids = select(ImportTaskItem.candidate_id).where(
+            ImportTaskItem.task_id == task_id,
+            selected_condition,
+            ImportTaskItem.candidate_id.is_not(None),
+        )
+        if selected_count:
+            await self._session.execute(
+                update(JobCandidate)
+                .where(JobCandidate.candidate_id.in_(selected_candidate_ids))
+                .values(
+                    candidate_status=CandidateStatus.APPROVED.value,
+                    attempt_count=0,
+                    next_retry_at=None,
+                    last_error=None,
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
 
-        task.accepted_count = len(selected)
-        task.rejected_count = len(rows) - len(selected)
+        rejected_count = total_count - selected_count
+        if rejected_count:
+            rejected_candidate_ids = select(ImportTaskItem.candidate_id).where(
+                ImportTaskItem.task_id == task_id,
+                ~selected_condition,
+                ImportTaskItem.candidate_id.is_not(None),
+            )
+            await self._session.execute(
+                update(JobCandidate)
+                .where(JobCandidate.candidate_id.in_(rejected_candidate_ids))
+                .values(
+                    candidate_status=CandidateStatus.DISMISSED.value,
+                    next_retry_at=None,
+                    last_error="人工审核未选择导入该岗位",
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await self._session.execute(
+                update(ImportTaskItem)
+                .where(
+                    ImportTaskItem.task_id == task_id,
+                    ~selected_condition,
+                )
+                .values(
+                    status=ImportItemStatus.REJECTED.value,
+                    error_code="MANUAL_NOT_SELECTED",
+                    error_message="人工审核未选择导入该岗位",
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+
+        task.accepted_count = selected_count
+        task.rejected_count = rejected_count
         task.reviewed_by_actor_id = actor_id
         task.reviewed_at = now
         task.updated_at = now
         if approve:
             task.review_status = ImportReviewStatus.PREPARING.value
-            task.message = f"人工已选择 {len(selected)} 条岗位，正在准备详情与导入数据"
+            task.message = (
+                f"人工已选择 {selected_count} 条岗位，正在准备详情与导入数据"
+            )
         else:
             task.review_status = ImportReviewStatus.REJECTED.value
             task.status = TaskStatus.CANCELLED.value
             task.progress = Decimal("1")
             task.finished_at = now
-            task.message = "人工已放弃该岗位发现批次，未导入任何岗位"
+            task.message = "人工已放弃该数据源的岗位发现结果，未导入任何岗位"
 
         return DiscoveryImportReviewOutcome(
             task_id=task.task_id,

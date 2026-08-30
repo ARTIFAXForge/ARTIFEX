@@ -591,9 +591,9 @@ export function ImportsPage({
           {pendingReviewCount > 0 && (
             <ResourceFeedback
               tone="notice"
-              title={`${pendingReviewCount} 个岗位发现批次等待人工确认`}
+              title={`${pendingReviewCount} 个数据源有岗位发现结果待确认`}
             >
-              请确认导入范围。
+              可逐条选择、全部导入或全部不导入。
             </ResourceFeedback>
           )}
           {hasActiveTasks && (
@@ -644,7 +644,9 @@ export function ImportsPage({
                     <div className="rw-run-card__identity">
                       <strong>{resolvedSourceName}</strong>
                       <small>
-                        {isDiscoveryTask ? '岗位发现导入批次' : '岗位导入'}
+                        {isDiscoveryTask
+                          ? `岗位发现结果 · 汇总 ${task.discovery_run_count} 次发现`
+                          : '岗位导入'}
                         {' · '}{formatDateTime(task.updated_at)}
                       </small>
                       {task.message && <small>{task.message}</small>}
@@ -668,13 +670,16 @@ export function ImportsPage({
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
                       {!isDiscoveryTask && <div><dt>接收</dt><dd>{task.accepted_count}</dd></div>}
-                      <div><dt>待处理</dt><dd>{task.pending_count}</dd></div>
+                      <div>
+                        <dt>{isAwaitingReview ? '待确认' : '待处理'}</dt>
+                        <dd>{task.pending_count}</dd>
+                      </div>
                       <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
                       {!isDiscoveryTask && <div><dt>拒绝</dt><dd>{task.rejected_count}</dd></div>}
                       <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
                     </dl>
                     <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
-                      {isAwaitingReview ? '选择岗位' : '查看运行'}
+                      {isAwaitingReview ? '审批岗位' : '查看运行'}
                     </button>
                   </article>
                 )

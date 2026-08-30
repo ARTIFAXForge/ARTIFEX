@@ -453,12 +453,14 @@ describe('feature API mutation routes', () => {
         name: 'review discovered import items',
         action: () => reviewDiscoveryImportTask('task /1', {
           decision: 'approve',
+          selection_mode: 'selected',
           selected_item_ids: [2, 5],
         }),
         method: 'POST',
         url: '/api/v1/imports/task%20%2F1/review',
         body: {
           decision: 'approve',
+          selection_mode: 'selected',
           selected_item_ids: [2, 5],
         },
       },

@@ -407,6 +407,16 @@ class JobCandidate(WorkspaceScoped, Base):
             "first_discovered_at",
             "candidate_id",
         ),
+        Index(
+            "ix_job_candidates_unassigned_review_source",
+            "workspace_id",
+            "source_id",
+            "crawl_run_id",
+            postgresql_where=text(
+                "import_task_id IS NULL AND candidate_status IN "
+                "('discovered', 'retryable_failed')"
+            ),
+        ),
     )
 
     candidate_id: Mapped[str] = mapped_column(String, primary_key=True)

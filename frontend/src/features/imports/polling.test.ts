@@ -20,6 +20,7 @@ function createTask(status: TaskStatus): ImportTaskSummary {
     origin: 'manual',
     review_status: 'not_required',
     discovery_run_id: null,
+    discovery_run_count: 0,
     reviewed_by_actor_id: null,
     reviewed_at: null,
     accepted_count: 1,

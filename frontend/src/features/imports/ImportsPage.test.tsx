@@ -56,6 +56,7 @@ const taskPage: ImportTaskPage = {
       origin: 'manual',
       review_status: 'not_required',
       discovery_run_id: null,
+      discovery_run_count: 0,
       reviewed_by_actor_id: null,
       reviewed_at: null,
       accepted_count: 2,
@@ -204,6 +205,7 @@ describe('ImportsPage', () => {
         ...taskPage.items[0],
         origin: 'discovery',
         review_status: 'pending',
+        discovery_run_count: 3,
         accepted_count: 2,
         rejected_count: 3,
       }],
@@ -211,10 +213,13 @@ describe('ImportsPage', () => {
     render(<ImportsPage />)
 
     expect(await screen.findByText('示例招聘官网', { selector: 'strong' })).toBeVisible()
-    expect(screen.getByText(/岗位发现导入批次 ·/, { selector: 'small' })).toBeVisible()
+    expect(screen.getByText(/岗位发现结果 · 汇总 3 次发现 ·/, { selector: 'small' })).toBeVisible()
+    expect(screen.getByText('1 个数据源有岗位发现结果待确认')).toBeVisible()
+    expect(screen.getByRole('button', { name: '审批岗位' })).toBeVisible()
     expect(screen.queryByText('已选')).not.toBeInTheDocument()
     expect(screen.queryByText('未选')).not.toBeInTheDocument()
     expect(screen.queryByText('接收')).not.toBeInTheDocument()
     expect(screen.queryByText('拒绝')).not.toBeInTheDocument()
+    expect(screen.getByText('待确认')).toBeVisible()
   })
 })

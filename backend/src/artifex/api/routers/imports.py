@@ -242,13 +242,14 @@ async def review_discovery_import_task(
     request: Request,
     service: FromDishka[SourceDiscoveryService],
 ) -> Any:
-    """Approve selected discovered jobs or reject the complete review batch."""
+    """Approve selected/all source discoveries or reject the complete result."""
 
     try:
         result = await service.review_import_task(
             ReviewDiscoveryImportCommand(
                 task_id=task_id,
                 decision=payload.decision,
+                selection_mode=payload.selection_mode,
                 selected_item_ids=tuple(payload.selected_item_ids),
                 actor_id=request.state.principal.actor_id,
             )
@@ -407,6 +408,7 @@ async def get_import_task(
         origin=task.origin,
         review_status=task.review_status,
         discovery_run_id=task.discovery_run_id,
+        discovery_run_count=task.discovery_run_count,
         reviewed_by_actor_id=task.reviewed_by_actor_id,
         reviewed_at=task.reviewed_at,
     )
