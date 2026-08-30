@@ -177,6 +177,7 @@ frontend/
 │   │   ├── auth/                  # 登录、邀请、组织初始化、工作区与账号安全
 │   │   ├── task-workbench/        # 正式 Agent 会话、Run、事件与追问工作台
 │   │   ├── agent/                 # Agent API、WebSocket、状态和时间线
+│   │   ├── agent-workbench/       # 正式 /app/agent 对话页：对话列表、消息流、审批与追问
 │   │   ├── agent-test/            # 开发态完整协议/R2 Action 验证页
 │   │   ├── data-sources/          # 数据源配置、手工导入和生命周期
 │   │   ├── imports/               # 导入创建、轮询、条目明细与任务操作

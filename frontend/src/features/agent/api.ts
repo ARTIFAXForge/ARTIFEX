@@ -3,7 +3,6 @@ import type {
   AgentAction,
   AgentMessagePage,
   AgentRun,
-  AgentRunArtifactList,
   AgentRunEventPage,
   AgentRuntimeReadiness,
   AgentSession,
@@ -12,7 +11,6 @@ import type {
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
-  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
   ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
@@ -66,14 +64,6 @@ export function buildSessionsPath(
   // The server rejects a cursor it did not mint, so only forward a real one.
   if (options.cursor) query.set('cursor', options.cursor)
   return `${sessionsPath}?${query.toString()}`
-}
-
-export function buildRunArtifactsPath(
-  runId: string,
-  options: ListAgentRunArtifactsOptions = {},
-): string {
-  const query = new URLSearchParams({ limit: String(options.limit ?? 50) })
-  return `${runsPath}/${encodeURIComponent(runId)}/artifacts?${query.toString()}`
 }
 
 export function buildRunControlPath(
@@ -183,20 +173,6 @@ export function listAgentSessions(
   })
 }
 
-/**
- * Entities this Run produced, so the artifact panel can rebind to a real read
- * endpoint. Read-only runs legitimately return an empty list.
- */
-export function listAgentRunArtifacts(
-  runId: string,
-  options: ListAgentRunArtifactsOptions = {},
-): Promise<AgentRunArtifactList> {
-  return apiRequest<AgentRunArtifactList>(
-    buildRunArtifactsPath(runId, options),
-    { signal: options.signal },
-  )
-}
-
 export function listAgentSessionMessages(
   sessionId: string,
   options: ListAgentMessagesOptions = {},
@@ -300,10 +276,6 @@ export type {
   AgentMessage,
   AgentMessagePage,
   AgentRun,
-  AgentRunArtifact,
-  AgentRunArtifactKind,
-  AgentRunArtifactLink,
-  AgentRunArtifactList,
   AgentRunEvent,
   AgentRunEventPage,
   AgentRunStatus,
@@ -316,7 +288,6 @@ export type {
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
-  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
   ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,

@@ -1,5 +1,12 @@
 # ARTIFEX Agent 工作台 · 续做交接
 
+> **2026-08-30：三栏工作台已改版成对话式，本文件的界面部分作废。**
+> 常驻工件面板（`ArtifactPanel.tsx` / `artifactApi.ts` / `jobGraphAdapter.ts`）、意图标签
+> （`intents.ts`）、执行模式开关、左栏数据源页脚全部删除；`ExecutionStream.tsx` 换成
+> `ChatThread.tsx`，按「用户气泡 → 折叠的执行过程 → Agent 回答」渲染一条对话。
+> 数据层（`features/agent/`：Session、Run、事件恢复、WebSocket、追问、R2 审批）没有动，
+> 本文第二、四节关于它们的内容仍然有效；凡是描述三栏布局或工件面板的段落只当历史读。
+>
 > 面向新会话的接手文档。第一轮完成设计落地、后端补齐、真实 E2E 与一次企业级评审；
 > 第二轮关闭了审计留下的 7 条 major（见第三节）。本文件是继续开发所需的**全部**上下文，
 > 不需要回看历史对话。

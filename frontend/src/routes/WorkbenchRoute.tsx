@@ -389,9 +389,7 @@ function WorkbenchApp({
         return (
           <AgentWorkbenchPage
             canRunAgent={can('agent.run')}
-            canDecide={can('catalog.edit')}
             workspaceId={currentWorkspace.workspace_id}
-            reviewer={user.display_name || user.email || 'ARTIFEX 用户'}
             initialRunId={route.agentRunId}
             onRunChange={(runId, options) => {
               const nextRoute: WorkspaceRoute = {

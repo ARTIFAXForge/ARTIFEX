@@ -40,7 +40,7 @@
 - 岗位详情已展示服务端返回的 JD 综合分、五个维度、评分规则和快照时间；没有评分时保持“未评测”说明，不把缺失证据显示为 0 分。
 - 数据源页面已覆盖编辑、手工导入、归档、恢复和删除；删除数据源时按来源归属处理关联任务/岗位，不可写成“任意单岗位硬删除”。
 - 来源发现 Worker 已对可重试抓取错误执行有上限的指数退避，并在 HTTP 与浏览器抓取之间共享域级并发、限流和 `Retry-After` 冷却；持久化错误会脱敏并限制长度。它提升故障恢复能力，不代表外部来源始终可访问。
-- 简历解析、人岗匹配、能力图谱、GraphRAG、导入运行、技能/领域治理和 Agent 工作台均有实际入口；正式 Agent 工作台支持会话、Run、事件、追问、运行控制，以及 R2 Action 的脱敏摘要与批准/拒绝（`ExecutionStream` + `useAgentRun.decideAgentAction`）。开发态 `/agent-test` 只作完整协议验证，不再是 R2 决策的唯一入口。
+- 简历解析、人岗匹配、能力图谱、GraphRAG、导入运行、技能/领域治理和 Agent 工作台均有实际入口；正式 Agent 工作台支持会话、Run、事件、追问、运行控制，以及 R2 Action 的脱敏摘要与批准/拒绝（`ChatThread` + `useAgentRun.decideAgentAction`）。开发态 `/agent-test` 只作完整协议验证，不再是 R2 决策的唯一入口。
 - 仓库已提供后端、前端和独立 Embedding 服务的 Docker 打包与 Compose 编排；这证明交付配置已进入代码库，不等于任何目标环境已经部署或完成生产验收。
 - 导航中的“新岗位发现”（`/app/insights/emerging-jobs`）已接入真实接口，读真实候选池，不含占位控件。“岗位动态”整块已于 2026-08-30 下线：页面、导航、路由与 `features/job-dynamics/` 全部删除，`/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source` 因此没有前端消费方。
 
