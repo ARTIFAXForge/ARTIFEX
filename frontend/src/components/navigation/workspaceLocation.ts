@@ -12,20 +12,20 @@ export type DevelopmentPlanView = 'recommendations'
 export type ResumeParseView = 'import' | 'queue' | 'review' | 'mobile'
 
 /**
- * 岗位动态页的时间窗档位。同时是解析时的白名单：地址栏里出现别的值不是「就近
- * 取整」，而是一个我们没生成过的链接，按 notFound 处理。
+ * 洞察类页面（今天只剩采集运行状况）的时间窗档位。同时是解析时的白名单：地址栏里
+ * 出现别的值不是「就近取整」，而是一个我们没生成过的链接，按 notFound 处理。
  */
-export const jobDynamicsWindowChoices = [7, 30, 90] as const
+export const insightWindowChoices = [7, 30, 90] as const
 
-export type JobDynamicsWindowDays = (typeof jobDynamicsWindowChoices)[number]
+export type InsightWindowDays = (typeof insightWindowChoices)[number]
 
-function parseJobDynamicsWindow(
+function parseInsightWindow(
   raw: string | null,
-): JobDynamicsWindowDays | undefined {
+): InsightWindowDays | undefined {
   if (raw === null) return undefined
   const parsed = Number(raw)
-  return (jobDynamicsWindowChoices as readonly number[]).includes(parsed)
-    ? (parsed as JobDynamicsWindowDays)
+  return (insightWindowChoices as readonly number[]).includes(parsed)
+    ? (parsed as InsightWindowDays)
     : undefined
 }
 
@@ -89,21 +89,16 @@ export type WorkspaceRoute = {
   /** 画布视图态（view/color/pivot/hops/sel/筛选/关键词），详见 graphRouteQuery。 */
   graphQuery?: GraphViewQuery | undefined
   /**
-   * 岗位动态页的筛选状态。
+   * 采集运行状况页的下钻参数。没有它们的时候，从待关注事项跳过来只能落到未筛选的
+   * 第一页，用户还得自己把刚才看到的来源和状态再选一遍。
    *
    * 它们必须住在 WorkspaceRoute 里，不能用 useSearchParams：WorkbenchRoute 每次
    * 路由变化都会用 getWorkspaceRouteHref(route) 重写地址栏，任何没被这里复现的
    * 查询参数会被静默抹掉。
    */
-  dynamicsWindowDays?: JobDynamicsWindowDays | undefined
-  dynamicsSource?: string | undefined
-  /**
-   * 采集运行状况页的下钻参数。没有它们的时候，从待关注事项或岗位动态跳过来
-   * 只能落到未筛选的第一页，用户还得自己把刚才看到的来源和状态再选一遍。
-   */
   discoverySourceId?: string | undefined
   discoveryStatus?: DiscoveryRunStatusFilter | undefined
-  discoveryWindowDays?: JobDynamicsWindowDays | undefined
+  discoveryWindowDays?: InsightWindowDays | undefined
   /** 评测运行 id。契约没有运行列表接口，不进 URL 就刷新即丢。 */
   evaluationRunId?: string | undefined
   isNotFound?: boolean | undefined
@@ -125,7 +120,6 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'discovery-records',
   'evaluation',
   'graphs',
-  'job-dynamics',
   'emerging-jobs',
   'audit',
   'workspace-admin',
@@ -392,7 +386,7 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     const discoveryStatus = parseDiscoveryRunStatus(rawStatus)
     if (rawStatus !== null && discoveryStatus === undefined) return notFound()
     const rawWindow = params.get('window')
-    const discoveryWindowDays = parseJobDynamicsWindow(rawWindow)
+    const discoveryWindowDays = parseInsightWindow(rawWindow)
     if (rawWindow !== null && discoveryWindowDays === undefined) {
       return notFound()
     }
@@ -410,23 +404,6 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     && segments.length === 3
   ) {
     return { section: 'extraction-runs' }
-  }
-  if (
-    segments[1] === 'insights'
-    && segments[2] === 'job-dynamics'
-    && segments.length === 3
-  ) {
-    const params = new URLSearchParams(search)
-    const rawWindow = params.get('window')
-    const dynamicsWindowDays = parseJobDynamicsWindow(rawWindow)
-    // 参数缺省是合法的（用页面默认值）；参数存在但不在白名单里不是。
-    if (rawWindow !== null && dynamicsWindowDays === undefined) return notFound()
-    const dynamicsSource = params.get('source')?.trim()
-    return {
-      section: 'job-dynamics',
-      ...(dynamicsWindowDays !== undefined ? { dynamicsWindowDays } : {}),
-      ...(dynamicsSource ? { dynamicsSource } : {}),
-    }
   }
   if (
     segments[1] === 'insights'
@@ -477,7 +454,6 @@ export function getWorkspaceHref(
     'discovery-records': '/app/governance/discovery-records',
     evaluation: '/app/governance/evaluation',
     graphs: '/app/graphs',
-    'job-dynamics': '/app/insights/job-dynamics',
     'emerging-jobs': '/app/insights/emerging-jobs',
     audit: '/app/audit',
     'workspace-admin': '/app/settings/workspace',
@@ -538,12 +514,6 @@ export function getWorkspaceRouteHref(
       status: route.discoveryStatus,
       windowDays: route.discoveryWindowDays,
     })
-  } else if (route.section === 'job-dynamics') {
-    // 带查询串，必须直接 return：下面的 pathname 收尾会丢掉 ?window/?source。
-    return getJobDynamicsHref({
-      windowDays: route.dynamicsWindowDays,
-      sourceId: route.dynamicsSource,
-    })
   } else if (route.section === 'evaluation' && route.evaluationRunId) {
     pathname = getEvaluationRunHref(route.evaluationRunId)
   } else if (route.section === 'graphs') {
@@ -555,35 +525,15 @@ export function getWorkspaceRouteHref(
 }
 
 /**
- * 岗位动态页的链接。参数缺省时不写查询串，这样 getWorkspaceRoute 解析回来的
+ * 采集运行状况页的链接。参数缺省时不写查询串，这样 getWorkspaceRoute 解析回来的
  * route 和传进来的 route 完全一致——WorkbenchRoute 的 replaceState 对账依赖这个
  * 往返一致性，否则地址栏会在每次渲染时来回跳。
- */
-export function getJobDynamicsHref(
-  options: {
-    windowDays?: JobDynamicsWindowDays | undefined
-    sourceId?: string | undefined
-  } = {},
-): string {
-  const query = new URLSearchParams()
-  if (options.windowDays !== undefined) {
-    query.set('window', String(options.windowDays))
-  }
-  if (options.sourceId) query.set('source', options.sourceId)
-  const suffix = query.toString()
-  const base = getWorkspaceHref('job-dynamics')
-  return suffix ? `${base}?${suffix}` : base
-}
-
-/**
- * 采集运行状况页的链接。与 getJobDynamicsHref 同一套规则：参数缺省时不写查询串，
- * 保证 route → href → route 完全往返。
  */
 export function getDiscoveryRecordsHref(
   options: {
     sourceId?: string | undefined
     status?: DiscoveryRunStatusFilter | undefined
-    windowDays?: JobDynamicsWindowDays | undefined
+    windowDays?: InsightWindowDays | undefined
   } = {},
 ): string {
   const query = new URLSearchParams()

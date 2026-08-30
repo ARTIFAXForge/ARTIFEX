@@ -13,8 +13,8 @@ import {
   type StackSegment,
 } from '../../components/data-display/index.ts'
 import {
-  jobDynamicsWindowChoices,
-  type JobDynamicsWindowDays,
+  insightWindowChoices,
+  type InsightWindowDays,
 } from '../../components/navigation/workspaceLocation.ts'
 import { getDashboardDynamics } from '../dashboard-panorama/api.ts'
 import './DiscoveryRecordsPage.css'
@@ -108,9 +108,9 @@ function currentWindowAnchor(): number {
 }
 
 export type CollectionHealthSectionProps = {
-  windowDays: JobDynamicsWindowDays
+  windowDays: InsightWindowDays
   sourceId?: string
-  onWindowChange: (windowDays: JobDynamicsWindowDays) => void
+  onWindowChange: (windowDays: InsightWindowDays) => void
 }
 
 export function CollectionHealthSection({
@@ -202,7 +202,7 @@ export function CollectionHealthSection({
           <div className="insight-board__control" role="group" aria-label="统计窗口">
             <span aria-hidden="true">窗口</span>
             <div className="insight-board__segmented">
-              {jobDynamicsWindowChoices.map((days) => (
+              {insightWindowChoices.map((days) => (
                 <button
                   key={days}
                   type="button"

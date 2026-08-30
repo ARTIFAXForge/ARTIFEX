@@ -1,7 +1,12 @@
 # Dashboard 正式开发：接口与文件白名单
 
+> **2026-08-30 更新：「岗位动态」整块已下线。** `/app/insights/job-dynamics`、
+> `features/job-dynamics/` 与 `getDashboardPostingTrend` / `getDashboardRoleGrowthBySource`
+> 都已删除；下文凡是要求新建或维护这一页的段落（尤其第 6 至第 9 节与
+> `docs/research/job-dynamics-delivery-plan.md`）均已作废，只当历史记录读。运维口径仍在
+> `discovery-records`，市场口径只剩 Dashboard 上的 `/dashboard/role-growth` 摘要行。
+>
 > 状态：当前唯一有效清单；已纳入 2026-08-25 新增的评测、增长、清洗验证和图谱接口。
-> 2026-08-29 按「岗位动态独立成页」四期方案扩展写入边界，详见第 6 至第 9 节。
 > 基线：从 `origin/main` 提交 `2c87037` 集成的 Dashboard API 实现；本轮扩展基线为 `main` @ `f2bb596`。
 > 核对日期：2026-08-25 首次；2026-08-29 扩展核对（Asia/Shanghai）。
 > 目标页面：`/app` 路由当前挂载的是 `DashboardPanoramaPage`（`frontend/src/routes/WorkbenchRoute.tsx`），

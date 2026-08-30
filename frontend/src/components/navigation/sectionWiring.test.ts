@@ -92,11 +92,11 @@ describe('workspace section wiring', () => {
     }
   })
 
-  it('exposes job-dynamics as a delivered section, not a placeholder', () => {
-    const item = navigationItemBySection['job-dynamics']
-    assert.ok(item, 'job-dynamics 仍然是 planned，最近访问面板会崩')
+  it('exposes emerging-jobs as a delivered section, not a placeholder', () => {
+    const item = navigationItemBySection['emerging-jobs']
+    assert.ok(item, 'emerging-jobs 仍然是 planned，最近访问面板会崩')
     assert.equal(item.status, 'available')
     assert.equal(item.badge, undefined, '已交付的入口不应该还挂「待接入」')
-    assert.equal(getWorkspaceHref('job-dynamics'), '/app/insights/job-dynamics')
+    assert.equal(getWorkspaceHref('emerging-jobs'), '/app/insights/emerging-jobs')
   })
 })

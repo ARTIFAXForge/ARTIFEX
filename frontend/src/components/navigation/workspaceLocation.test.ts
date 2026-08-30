@@ -11,7 +11,6 @@ import {
   getGraphSkillHref,
   getGraphSnapshotHref,
   getJobEvidenceQualityHref,
-  getJobDynamicsHref,
   getJobHref,
   getJobVersionsHref,
   getMatchDevelopmentHref,
@@ -27,6 +26,7 @@ import {
   getWorkspaceRouteHref,
   getWorkspaceRoute,
   getWorkspaceSectionFromSearch,
+  isWorkspaceSection,
   upgradeLegacyGraphRoute,
 } from './workspaceLocation.ts'
 
@@ -668,87 +668,20 @@ describe('workspace location helpers', () => {
       isNotFound: true,
     })
   })
-})
-
-describe('job dynamics route', () => {
-  it('parses the page and both of its filters', () => {
-    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics'), {
-      section: 'job-dynamics',
-    })
-    assert.deepEqual(
-      getWorkspaceRoute('/app/insights/job-dynamics', '?window=90'),
-      { section: 'job-dynamics', dynamicsWindowDays: 90 },
-    )
-    assert.deepEqual(
-      getWorkspaceRoute(
-        '/app/insights/job-dynamics',
-        '?window=7&source=src%2F1',
-      ),
-      { section: 'job-dynamics', dynamicsWindowDays: 7, dynamicsSource: 'src/1' },
-    )
-  })
-
-  it('rejects a window value we never generate instead of rounding it', () => {
-    // 白名单外的值不是「就近取整」，是一个我们没生成过的链接。
-    assert.deepEqual(
-      getWorkspaceRoute('/app/insights/job-dynamics', '?window=45'),
-      { section: 'dashboard', isNotFound: true },
-    )
-    assert.deepEqual(
-      getWorkspaceRoute('/app/insights/job-dynamics', '?window=abc'),
-      { section: 'dashboard', isNotFound: true },
-    )
-    // 参数缺省仍然合法：页面用自己的默认值。
-    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics', '?source='), {
-      section: 'job-dynamics',
-    })
-  })
-
-  it('rejects extra path segments', () => {
-    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics/extra'), {
-      section: 'dashboard',
-      isNotFound: true,
-    })
-    assert.deepEqual(getWorkspaceRoute('/app/insights'), {
-      section: 'dashboard',
-      isNotFound: true,
-    })
-  })
-
-  it('builds hrefs that percent-encode the source id', () => {
-    assert.equal(getJobDynamicsHref(), '/app/insights/job-dynamics')
-    assert.equal(
-      getJobDynamicsHref({ windowDays: 90 }),
-      '/app/insights/job-dynamics?window=90',
-    )
-    assert.equal(
-      getJobDynamicsHref({ windowDays: 7, sourceId: 'src/1' }),
-      '/app/insights/job-dynamics?window=7&source=src%2F1',
-    )
-  })
 
   /*
-   * WorkbenchRoute 每次路由变化都会用 getWorkspaceRouteHref(route) 重写地址栏。
-   * 如果 href 和 parse 不是一对一的，地址栏会在渲染之间来回跳，或者悄悄丢掉筛选。
+   * 「岗位动态」已下线。旧书签必须落到 notFound——静默回落 dashboard 会让用户以为
+   * 自己点错了，而不是这一页没了；`?section=job-dynamics` 同理。
    */
-  it('round-trips route -> href -> route', () => {
-    const routes = [
-      { section: 'job-dynamics' as const },
-      { section: 'job-dynamics' as const, dynamicsWindowDays: 30 as const },
-      {
-        section: 'job-dynamics' as const,
-        dynamicsWindowDays: 7 as const,
-        dynamicsSource: 'src/1',
-      },
-    ]
-    for (const route of routes) {
-      const href = getWorkspaceRouteHref(route)
-      const [pathname, search] = href.split('?')
-      assert.deepEqual(
-        getWorkspaceRoute(pathname, search ? `?${search}` : ''),
-        route,
-        href,
-      )
-    }
+  it('treats the retired job-dynamics links as not found', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/insights/job-dynamics'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(
+      getWorkspaceRoute('/app/insights/job-dynamics', '?window=30'),
+      { section: 'dashboard', isNotFound: true },
+    )
+    assert.equal(isWorkspaceSection('job-dynamics'), false)
   })
 })

@@ -22,7 +22,6 @@ export type WorkspaceSection =
   | 'discovery-records'
   | 'evaluation'
   | 'graphs'
-  | 'job-dynamics'
   | 'emerging-jobs'
   | 'audit'
   | 'workspace-admin'
@@ -73,7 +72,6 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   evaluation: '评测',
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
-  'job-dynamics': '岗位动态',
   'emerging-jobs': '新岗位发现',
   audit: '审计记录',
   'workspace-admin': '工作区设置',
@@ -86,7 +84,6 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   imports: '岗位',
   jobs: '岗位',
   graphs: '岗位',
-  'job-dynamics': '岗位',
   'emerging-jobs': '岗位',
   parse: '候选人',
   resumes: '候选人',
@@ -173,18 +170,6 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'emerging-jobs',
         // 读候选是 catalog.read；跑分析与复核是 catalog.edit，由页面自己再收敛。
-        permission: 'catalog.read',
-      },
-      {
-        id: 'job-dynamics',
-        label: '岗位动态',
-        // 「跨招聘网站」在后端补齐来源维度之前兑现不了，描述先按实际能力写。
-        description: '按时间窗观察岗位到达量与标准岗位的招聘份额变化',
-        icon: 'insights',
-        status: 'available',
-        section: 'job-dynamics',
-        // 页面同时读 /dashboard/dynamics（data.read）与 /dashboard/role-growth
-        // （catalog.read）。取更严的那个作为入口门槛，避免进去半屏都是 403。
         permission: 'catalog.read',
       },
     ],

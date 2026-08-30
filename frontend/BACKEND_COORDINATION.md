@@ -60,8 +60,9 @@
    以任务状态、条目和 `result` 为事实，不能依赖 Mock 的 `result_id`。
 4. 继续用真实数据量验证异步任务的启动延迟、退避轮询、稳定排序、分页并发、stale
    `running` 恢复和重跑/失败重试冲突语义；这些属于部署 SLA，不应由前端猜测。
-5. “岗位动态”与“新岗位发现”均已独立成页并接真实接口，导航中不再有 `planned` 条目；
-   提交材料按已完成页面计入，截图和演示脚本需同步这两页。
+5. “新岗位发现”已独立成页并接真实接口，导航中不再有 `planned` 条目。“岗位动态”整块已下线，
+   `/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source` 因此没有前端消费方（已在
+   `openapiContract.test.ts` 的 unwiredEndpoints 里签字）。截图和演示脚本按现状同步。
 6. 正式 `/app` Agent 页面已具备 R2 Action 脱敏摘要与批准/拒绝；仍需在真实部署验证
    Receipt 与领域资源终态，HTTP 成功不等于业务完成。
 
