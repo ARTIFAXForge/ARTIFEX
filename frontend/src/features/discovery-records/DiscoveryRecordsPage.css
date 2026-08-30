@@ -349,20 +349,3 @@
     transition: none;
   }
 }
-
-/* ------------------------------------------------- 采集运行状况汇总 ------ */
-
-/*
- * 从工作区概览搬下来的运维口径汇总。它用 data-display 的看板原语，
- * 和本页其余部分的 rw- 设计系统并存：这里只负责把两套之间的间距接上。
- */
-.collection-health {
-  display: grid;
-  gap: var(--space-4);
-  margin-block-end: var(--space-2);
-}
-
-.collection-health .insight-board__panel {
-  padding-block-start: 0;
-  border-block-start: 0;
-}

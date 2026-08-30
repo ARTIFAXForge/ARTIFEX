@@ -96,6 +96,9 @@ describe('DiscoveryRecordsPage', () => {
     expect(screen.queryByText('candidate_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('job_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('岗位编号')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', { name: '采集运行状况' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows an incompatible backend response as a page-level error', async () => {

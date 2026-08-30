@@ -621,10 +621,6 @@ function WorkbenchApp({
           <DiscoveryRecordsPage
             initialSourceId={route.discoverySourceId}
             initialStatus={route.discoveryStatus}
-            healthWindowDays={route.discoveryWindowDays ?? 30}
-            onHealthWindowChange={(windowDays) =>
-              commitRoute({ ...route, section: 'discovery-records', discoveryWindowDays: windowDays })
-            }
           />
         )
       case 'extraction-runs':

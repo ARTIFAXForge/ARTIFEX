@@ -22,7 +22,6 @@ import {
 import {
   discoveryRunStatusChoices,
   type DiscoveryRunStatusFilter,
-  type InsightWindowDays,
 } from '../../components/navigation/workspaceLocation.ts'
 import {
   getDiscoveryRunRecords,
@@ -30,7 +29,6 @@ import {
   type DiscoveryRunRecordPage,
   type DiscoveryRunStatus,
 } from './api.ts'
-import { CollectionHealthSection } from './CollectionHealthSection.tsx'
 import './DiscoveryRecordsPage.css'
 
 /*
@@ -48,8 +46,6 @@ export type DiscoveryRecordsPageProps = {
   /** 来自路由的下钻参数：从待关注事项或岗位动态跳过来时预置筛选。 */
   initialSourceId?: string
   initialStatus?: DiscoveryRunStatusFilter
-  healthWindowDays?: InsightWindowDays
-  onHealthWindowChange?: (windowDays: InsightWindowDays) => void
 }
 
 type RecordsState =
@@ -276,8 +272,6 @@ function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
 export function DiscoveryRecordsPage({
   initialSourceId,
   initialStatus,
-  healthWindowDays = 30,
-  onHealthWindowChange,
 }: DiscoveryRecordsPageProps = {}) {
   const [keywordInput, setKeywordInput] = useState('')
   const [sourceInput, setSourceInput] = useState(initialSourceId ?? '')
@@ -363,16 +357,6 @@ export function DiscoveryRecordsPage({
             <RefreshCw size={15} aria-hidden="true" />刷新
           </button>
         )}
-      />
-
-      {/*
-        运维口径的汇总从工作区概览搬到这里：先看管线整体好不好，再往下看逐条运行。
-        概览只保留一行摘要与入口。
-      */}
-      <CollectionHealthSection
-        windowDays={healthWindowDays}
-        sourceId={filters.sourceId || undefined}
-        onWindowChange={(days) => onHealthWindowChange?.(days)}
       />
 
       <form className="rw-commandbar discovery-records-commandbar" role="search" onSubmit={applyFilters}>
