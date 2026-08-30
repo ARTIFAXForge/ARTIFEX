@@ -1,0 +1,437 @@
+/*
+ * 评测页：左侧评测集、右侧数据集详情 + 运行结果。
+ * 骨架与新岗位发现、版本管理保持一致（同一套 --rw-* 令牌，同样的两栏 + 1080px 折叠）。
+ */
+.evaluation-page__lead {
+  max-width: 62ch;
+  margin: 14px 0 0;
+  color: var(--rw-ink-soft);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.evaluation-page__lead code {
+  padding: 1px 5px;
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-muted);
+  font-size: 12px;
+}
+
+.evaluation-workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.7fr);
+  margin-top: 18px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md);
+  overflow: hidden;
+}
+
+.evaluation-datasets {
+  min-width: 0;
+  padding: 12px;
+  border-right: 1px solid var(--rw-line);
+  background: var(--rw-surface-muted);
+}
+
+.evaluation-datasets__filter {
+  margin-bottom: 10px;
+}
+
+.evaluation-datasets__filter label {
+  display: grid;
+  gap: 4px;
+}
+
+.evaluation-datasets__filter span {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+}
+
+.evaluation-datasets__filter select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--rw-btn-line-soft);
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink);
+  background: var(--rw-surface);
+  font-size: 13px;
+}
+
+.evaluation-datasets ol {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.evaluation-datasets li > button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--rw-radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.evaluation-datasets li > button:hover {
+  background: var(--rw-surface);
+}
+
+.evaluation-datasets li.is-selected > button {
+  border-color: var(--rw-accent);
+  background: var(--rw-surface);
+}
+
+.evaluation-datasets li > button:focus-visible {
+  outline: 2px solid var(--rw-accent);
+  outline-offset: 1px;
+}
+
+.evaluation-datasets__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.evaluation-datasets__title strong {
+  overflow-wrap: anywhere;
+  color: var(--rw-ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.evaluation-datasets__title em,
+.evaluation-dataset-card__type {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.evaluation-datasets__meta {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+}
+
+.evaluation-detail {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  padding: 18px 20px;
+}
+
+.evaluation-dataset-card > header,
+.evaluation-run > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.evaluation-dataset-card__kicker,
+.evaluation-run__kicker {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.evaluation-dataset-card h2,
+.evaluation-run h2 {
+  margin: 4px 0 0;
+  color: var(--rw-ink);
+  font-size: 20px;
+}
+
+.evaluation-dataset-card p,
+.evaluation-run p {
+  margin: 12px 0 0;
+  color: var(--rw-ink-soft);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.evaluation-dataset-card__facts,
+.evaluation-run__facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0 0;
+}
+
+.evaluation-dataset-card__facts dt,
+.evaluation-run__facts dt {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+}
+
+.evaluation-dataset-card__facts dd,
+.evaluation-run__facts dd {
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  color: var(--rw-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.evaluation-run-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.evaluation-run-form label {
+  display: grid;
+  gap: 4px;
+  min-width: 240px;
+}
+
+.evaluation-run-form span {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+}
+
+.evaluation-run-form input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rw-btn-line-soft);
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink);
+  background: var(--rw-surface);
+  font-size: 13px;
+}
+
+.evaluation-run-form small,
+.evaluation-run-form__denied {
+  flex: 1 1 200px;
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.evaluation-run {
+  padding-top: 20px;
+  border-top: 1px solid var(--rw-line);
+}
+
+.evaluation-run__head-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.evaluation-run__status {
+  padding: 1px 8px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: 11px;
+}
+
+.evaluation-run__status[data-status='succeeded'] {
+  border-color: var(--rw-success);
+  background: var(--rw-success-soft);
+}
+
+.evaluation-run__status[data-status='failed'],
+.evaluation-run__status[data-status='cancelled'] {
+  border-color: var(--rw-danger);
+  background: var(--rw-danger-soft);
+}
+
+/* 达标与否用图标 + 文案双重编码，不只靠颜色。 */
+.evaluation-run__verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--rw-success);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-success-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.evaluation-run__verdict.is-failed {
+  border-color: var(--rw-danger);
+  background: var(--rw-danger-soft);
+}
+
+.evaluation-run section {
+  margin-top: 24px;
+}
+
+.evaluation-run h3 {
+  margin: 0 0 9px;
+  color: var(--rw-ink);
+  font-size: 14px;
+}
+
+.evaluation-run__table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+}
+
+.evaluation-run table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.evaluation-run th,
+.evaluation-run td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rw-line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.evaluation-run th {
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.evaluation-run tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.evaluation-run tr.is-primary td {
+  font-weight: 650;
+}
+
+.evaluation-run td em {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: var(--rw-radius-sm);
+  color: var(--rw-ink-soft);
+  background: var(--rw-surface-muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.evaluation-run td [data-pass='true'] {
+  color: var(--rw-success);
+}
+
+.evaluation-run td [data-pass='false'] {
+  color: var(--rw-danger);
+}
+
+.evaluation-run__na {
+  color: var(--rw-ink-faint);
+}
+
+.evaluation-failures {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.evaluation-failures li {
+  padding: 12px 14px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-muted);
+}
+
+.evaluation-failures__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.evaluation-failures__head strong {
+  color: var(--rw-ink);
+  font-size: 13px;
+}
+
+.evaluation-failures__head em {
+  color: var(--rw-danger);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.evaluation-failures p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.evaluation-failures__compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.evaluation-failures__compare span {
+  color: var(--rw-ink-faint);
+  font-size: 11px;
+}
+
+.evaluation-failures pre {
+  overflow-x: auto;
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.evaluation-failures small {
+  display: block;
+  margin-top: 8px;
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+}
+
+@media (max-width: 1080px) {
+  .evaluation-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .evaluation-datasets {
+    border-right: 0;
+    border-bottom: 1px solid var(--rw-line);
+  }
+
+  .evaluation-dataset-card__facts,
+  .evaluation-run__facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .evaluation-failures__compare {
+    grid-template-columns: 1fr;
+  }
+
+  .evaluation-dataset-card > header,
+  .evaluation-run > header {
+    display: grid;
+  }
+}

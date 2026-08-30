@@ -20,6 +20,7 @@ export type WorkspaceSection =
   | 'skills'
   | 'extraction-runs'
   | 'discovery-records'
+  | 'evaluation'
   | 'graphs'
   | 'job-dynamics'
   | 'emerging-jobs'
@@ -69,6 +70,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   fields: '领域字典',
   skills: '技能库',
   'extraction-runs': '抽取记录',
+  evaluation: '评测',
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
   'job-dynamics': '岗位动态',
@@ -93,6 +95,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   fields: '治理',
   skills: '治理',
   'extraction-runs': '治理',
+  evaluation: '治理',
   'discovery-records': '治理',
   audit: '治理',
   'workspace-admin': '工作区',
@@ -266,6 +269,16 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'evaluation',
         status: 'available',
         section: 'extraction-runs',
+        permission: 'catalog.read',
+      },
+      {
+        id: 'evaluation',
+        label: '评测',
+        description: '在不可变数据集上运行确定性评测，查看指标、阈值判定与失败样例',
+        icon: 'evaluation',
+        status: 'available',
+        section: 'evaluation',
+        // 读评测集与结果是 catalog.read；发起运行是 analysis.run，由页面自己再收敛。
         permission: 'catalog.read',
       },
       {

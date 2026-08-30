@@ -1423,6 +1423,261 @@ function releaseSuccessfulLogin(reservation) {
 }
 
 /*
+ * 生态趋势热榜与证据原文。
+ *
+ * mock 此前完全没有 /ecosystem-trends/*，本地预览里「技术热点」永远是错误态，
+ * 证据下钻自然也无从验证。这里给一份形状对齐 EcosystemTrendSnapshot 的最小快照，
+ * 每个主题都带真实可查的 evidence_id。
+ */
+const ecosystemEvidenceSeeds = [
+  {
+    evidence_id: 'ecoev_preview_rag',
+    source_type: 'tech_forum',
+    source_role: 'practice',
+    source_item_id: 'post_10231',
+    url: 'https://example.com/posts/10231',
+    canonical_url: 'https://example.com/posts/10231',
+    title: '在生产环境把 RAG 检索延迟压到 200ms 的几个取舍',
+    raw_text: '把召回从单路向量改成向量+BM25 混合之后，命中率上去了，但延迟也上去了。'
+      + '最后靠的是把重排模型换成更小的交叉编码器，并把候选集从 100 降到 30。',
+    published_at: '2026-08-24T09:12:00+08:00',
+    collected_at: '2026-08-25T02:00:00+08:00',
+    time_window: '2026-W34',
+    rank: 3,
+    metrics: { score: 412, comments: 87 },
+    canonical_entity: 'RAG',
+    entity_type: 'technique',
+    tags: ['rag', 'retrieval', 'latency'],
+    language: 'zh',
+    source_weight: 0.82,
+    content_digest: 'a1b2c3d4e5f60718293a4b5c6d7e8f900112233445566778899aabbccddeeff0',
+  },
+  {
+    evidence_id: 'ecoev_preview_eval',
+    source_type: 'release_notes',
+    source_role: 'vendor',
+    source_item_id: 'rel_884',
+    url: 'https://example.com/releases/884',
+    canonical_url: 'https://example.com/releases/884',
+    title: '评测框架发布：确定性回放与失败样例导出',
+    raw_text: '新版把评测运行改成确定性回放，同一份数据集与模型版本必然得到同一组指标；'
+      + '失败样例可以按 case 导出，便于人工复核。',
+    published_at: '2026-08-20T10:00:00+08:00',
+    collected_at: '2026-08-21T02:00:00+08:00',
+    time_window: '2026-W34',
+    rank: 7,
+    metrics: { score: 233 },
+    canonical_entity: 'LLM Evaluation',
+    entity_type: 'practice',
+    tags: ['evaluation', 'reproducibility'],
+    language: 'zh',
+    source_weight: 0.74,
+    content_digest: 'f0e1d2c3b4a5968778695a4b3c2d1e0fedcba98765432100112233445566778',
+  },
+]
+
+const ecosystemEvidence = new Map(
+  ecosystemEvidenceSeeds.map((item) => [item.evidence_id, item]),
+)
+
+function previewEcosystemTopic(seed, index) {
+  const timestamp = now()
+  return {
+    topic_id: `ecotopic_preview_${index + 1}`,
+    topic_name: seed.canonical_entity,
+    capability_id: `cap_${seed.canonical_entity.toLowerCase().replace(/\s+/g, '_')}`,
+    capability_name: seed.canonical_entity,
+    lifecycle_state: index === 0 ? 'rising' : 'emerging',
+    weekly_score: 0.82 - index * 0.11,
+    monthly_score: 0.76 - index * 0.09,
+    quarterly_score: 0.61 - index * 0.07,
+    momentum: 0.34 - index * 0.08,
+    confidence: 0.79 - index * 0.05,
+    independent_event_count: 5 - index,
+    source_count: 3,
+    source_role_count: 2,
+    practice_source_count: 1,
+    entity_count: 1,
+    evidence_ids: [seed.evidence_id],
+    event_ids: [],
+    source_types: [seed.source_type],
+    source_roles: [seed.source_role],
+    entities: [seed.canonical_entity],
+    first_seen_at: timestamp,
+    last_seen_at: timestamp,
+    reason_codes: ['cross_source_confirmed'],
+    robust_cross_source: index === 0,
+    canonical_name: seed.canonical_entity,
+    description: seed.title,
+    topic_type: 'capability',
+    parent_topic_id: null,
+    aliases: [],
+    ecosystems: ['LLM'],
+    categories: ['ai'],
+    concepts: seed.tags,
+    use_cases: [],
+    discovery_method: 'taxonomy_match',
+    created_by: 'preview',
+    score_breakdown: null,
+    job_relevance: null,
+  }
+}
+
+function previewEcosystemSnapshot() {
+  const timestamp = now()
+  const topics = ecosystemEvidenceSeeds.map(previewEcosystemTopic)
+  return {
+    scan_run_id: 'ecoscan_preview_1',
+    status: 'succeeded',
+    previous_scan_run_id: null,
+    taxonomy_version: 'taxonomy/preview',
+    source_policy_version: 'source-policy/preview',
+    requested_sources: ['tech_forum', 'release_notes'],
+    source_results: [],
+    evidence_count: ecosystemEvidenceSeeds.length,
+    matched_evidence_count: ecosystemEvidenceSeeds.length,
+    novel_evidence_count: 1,
+    ambiguous_evidence_count: 0,
+    noise_evidence_count: 0,
+    discovered_topic_count: 1,
+    topic_count: topics.length,
+    fetch_request_count: 2,
+    web_request_count: 2,
+    cache_hit_count: 0,
+    llm_request_count: 1,
+    llm_tokens: 1840,
+    topic_modeling_error: null,
+    duration_ms: 4200,
+    stage_timings_ms: { fetch: 1800, match: 900, model: 1500 },
+    started_at: timestamp,
+    finished_at: timestamp,
+    topics,
+  }
+}
+
+/*
+ * 评测集与评测运行。
+ *
+ * 数据集三条对齐赛题的三项准确率口径；`content_sha256` 是「同一份语料」的凭据，
+ * 所以按内容算而不是随手编一个。运行不是立刻出结果——GET 时按已过去的时间结算，
+ * 这样预览能真正走一遍「排队 → 运行中 → 终态」的轮询路径。
+ */
+const evaluationDatasetSeeds = [
+  {
+    dataset_id: 'evalset_jd_parsing_v1',
+    dataset_name: 'JD 解析验收集',
+    evaluation_type: 'jd_parsing',
+    dataset_version: '2026.08.1',
+    prediction_model_version: 'extraction/3.0.0',
+    description: '冻结的 120 条岗位 JD 及其人工标注结果。',
+    sample_count: 120,
+    metrics: { accuracy: 0.934, field_accuracy: 0.921 },
+    thresholds: { accuracy: 0.9, field_accuracy: 0.9 },
+    primary_metric: 'accuracy',
+  },
+  {
+    dataset_id: 'evalset_resume_extraction_v1',
+    dataset_name: '简历提取验收集',
+    evaluation_type: 'resume_extraction',
+    dataset_version: '2026.08.1',
+    prediction_model_version: 'resume-extraction/3.0.0',
+    description: '冻结的 100 份简历及其技能项标注。',
+    sample_count: 100,
+    metrics: { accuracy: 0.912, skill_recall: 0.887 },
+    thresholds: { accuracy: 0.9, skill_recall: 0.85 },
+    primary_metric: 'accuracy',
+  },
+  {
+    dataset_id: 'evalset_matching_v1',
+    dataset_name: '人岗匹配验收集',
+    evaluation_type: 'matching',
+    dataset_version: '2026.08.1',
+    prediction_model_version: 'evidence-grounded/2.2.0',
+    description: '冻结的 100 个人岗对及其人工判定。',
+    sample_count: 100,
+    // 这一项刻意低于阈值：未达标分支和失败样例列表也需要能在预览里验到。
+    metrics: { accuracy: 0.881, gap_precision: 0.902 },
+    thresholds: { accuracy: 0.9, gap_precision: 0.9 },
+    primary_metric: 'accuracy',
+  },
+]
+
+const evaluationDatasets = evaluationDatasetSeeds.map((seed) => ({
+  dataset_id: seed.dataset_id,
+  dataset_name: seed.dataset_name,
+  evaluation_type: seed.evaluation_type,
+  dataset_version: seed.dataset_version,
+  prediction_model_version: seed.prediction_model_version,
+  description: seed.description,
+  sample_count: seed.sample_count,
+  status: 'ready',
+  content_sha256: createHash('sha256').update(JSON.stringify(seed)).digest('hex'),
+  created_at: now(),
+}))
+
+const evaluationRuns = new Map()
+let evaluationRunSerial = 0
+
+/** 结算前后都要能读；跑够 2.5 秒才落终态，让轮询有东西可轮。 */
+const evaluationSettleMs = 2500
+
+function createPreviewEvaluationRun(dataset, modelVersion) {
+  evaluationRunSerial += 1
+  const seed = evaluationDatasetSeeds.find((item) => item.dataset_id === dataset.dataset_id)
+  const runId = `evalrun_preview_${evaluationRunSerial}`
+  const startedAtMs = Date.now()
+  const failures = seed.primary_metric && seed.metrics[seed.primary_metric] < seed.thresholds[seed.primary_metric]
+    ? Array.from({ length: 6 }, (_unused, index) => ({
+      failure_id: `${runId}_f${index + 1}`,
+      run_id: runId,
+      case_id: `case_${String(index + 1).padStart(3, '0')}`,
+      input_summary: `${dataset.dataset_name} 第 ${index + 1} 条样本`,
+      expected: { label: 'match', score_band: 'high' },
+      actual: { label: 'partial', score_band: 'medium' },
+      error_type: index % 2 === 0 ? 'label_mismatch' : 'score_band_mismatch',
+      note: index === 0 ? '证据不足导致置信度下降' : null,
+      created_at: now(),
+    }))
+    : []
+
+  const run = {
+    run_id: runId,
+    evaluation_type: dataset.evaluation_type,
+    dataset_id: dataset.dataset_id,
+    model_version: modelVersion || dataset.prediction_model_version,
+    status: 'running',
+    metrics: {},
+    thresholds: seed.thresholds,
+    primary_metric: seed.primary_metric,
+    metric_policy_version: 'metric-policy/1.0',
+    sample_count: dataset.sample_count,
+    passed: null,
+    error_message: null,
+    failed_cases_url: `/api/v1/evaluation/runs/${runId}/failures`,
+    started_at: now(),
+    finished_at: null,
+    created_at: now(),
+    failures,
+    startedAtMs,
+    finalMetrics: seed.metrics,
+  }
+  evaluationRuns.set(runId, run)
+  return run
+}
+
+function settlePreviewEvaluationRun(run) {
+  if (run.status === 'running' && Date.now() - run.startedAtMs >= evaluationSettleMs) {
+    run.status = 'succeeded'
+    run.metrics = run.finalMetrics
+    run.finished_at = now()
+    run.passed = Object.entries(run.thresholds)
+      .every(([metric, threshold]) => (run.metrics[metric] ?? 0) >= threshold)
+  }
+  const { failures: _failures, startedAtMs: _startedAtMs, finalMetrics: _finalMetrics, ...visible } = run
+  return visible
+}
+
+/*
  * 新兴岗位候选池。种子按「一个主题 = 若干成员岗位」组织，与后端聚类产出同形；
  * analyze 会就地重建它，好让预览能验到「跑一轮 → 候选变化 → 复核改状态」整条链路。
  */
@@ -3557,6 +3812,52 @@ function handleRoute(method, pathname, requestUrl, body, request) {
   }
 
   /*
+   * 确定性评测。三个种子数据集刻意对齐赛题的三项准确率口径（120 JD / 100 简历 /
+   * 100 匹配），其中「人岗匹配」一项故意低于阈值，好让未达标分支和失败样例
+   * 在本地预览里也能验到。
+   */
+  if (parts[0] === 'ecosystem-trends' && parts[1] === 'latest' && method === 'GET' && parts.length === 2) {
+    return { status: 200, body: ok(previewEcosystemSnapshot(), 'req_preview_ecosystem_latest') }
+  }
+  if (
+    parts[0] === 'ecosystem-trends' && parts[1] === 'evidence' && parts[2]
+    && method === 'GET' && parts.length === 3
+  ) {
+    const evidence = ecosystemEvidence.get(parts[2])
+    return evidence
+      ? { status: 200, body: ok(evidence, 'req_preview_ecosystem_evidence') }
+      : fail(404, 'ECOSYSTEM_EVIDENCE_NOT_FOUND', '证据不存在')
+  }
+
+  if (parts[0] === 'evaluation' && parts[1] === 'datasets' && method === 'GET' && parts.length === 2) {
+    const datasetType = requestUrl.searchParams.get('dataset_type')
+    const visible = datasetType
+      ? evaluationDatasets.filter((item) => item.evaluation_type === datasetType)
+      : evaluationDatasets
+    return { status: 200, body: ok(pageData(visible, requestUrl), 'req_preview_evaluation_datasets') }
+  }
+  if (parts[0] === 'evaluation' && parts[1] === 'runs' && method === 'POST' && parts.length === 2) {
+    const dataset = evaluationDatasets.find((item) => item.dataset_id === body?.dataset_id)
+    if (!dataset) return fail(404, 'EVALUATION_DATASET_NOT_FOUND', '评测集不存在')
+    const run = createPreviewEvaluationRun(dataset, body?.model_version)
+    return { status: 202, body: ok({ task_id: run.run_id, status: run.status }, 'req_preview_evaluation_run_created') }
+  }
+  if (parts[0] === 'evaluation' && parts[1] === 'runs' && parts[2] && parts.length === 3 && method === 'GET') {
+    const run = evaluationRuns.get(parts[2])
+    if (!run) return fail(404, 'EVALUATION_RUN_NOT_FOUND', '评测记录不存在')
+    return { status: 200, body: ok(settlePreviewEvaluationRun(run), 'req_preview_evaluation_run') }
+  }
+  if (
+    parts[0] === 'evaluation' && parts[1] === 'runs' && parts[2]
+    && parts[3] === 'failures' && parts.length === 4 && method === 'GET'
+  ) {
+    const run = evaluationRuns.get(parts[2])
+    if (!run) return fail(404, 'EVALUATION_RUN_NOT_FOUND', '评测记录不存在')
+    settlePreviewEvaluationRun(run)
+    return { status: 200, body: ok(pageData(run.failures, requestUrl), 'req_preview_evaluation_failures') }
+  }
+
+  /*
    * 新兴岗位发现（赛题核心功能①）。三条路由此前 mock 一条都没有，本地预览里
    * 这条链路完全不可见。分析是同步的：跑一轮就地重建候选池，与后端一致。
    */
@@ -3764,6 +4065,40 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const summary = jobs.find((item) => item.job_id === parts[1])
       if (summary) Object.assign(summary, { job_name: detail.job_name, normalized_name: detail.normalized_name, field: detail.field, level: detail.level, confidence: target.payload.overall_confidence, updated_at: detail.updated_at })
       return { status: 200, body: ok({ changed: true, current: nextRevision, revision: nextRevision }, 'req_preview_extraction_restored'), headers: { ETag: `"${nextRevision.revision_no}"` } }
+    }
+    // 当前已发布能力画像：从岗位自己的已发布技能推出来，保证与详情页看到的一致。
+    if (parts[1] && method === 'GET' && parts[2] === 'evolution' && parts[3] === 'profile' && parts.length === 4) {
+      const detail = jobDetails.get(parts[1])
+      if (!detail) return fail(404, 'JOB_NOT_FOUND', '岗位不存在')
+      const items = [
+        ...(detail.required_skills ?? []).map((skill) => ({ skill, level: 'required' })),
+        ...(detail.preferred_skills ?? []).map((skill) => ({ skill, level: 'preferred' })),
+      ].map(({ skill, level }, index) => ({
+        item_type: 'skill',
+        item_id: skill.skill_id,
+        name: skill.skill_name,
+        requirement_level: level,
+        trend_state: index === 0 ? 'rising' : 'stable',
+        scope: 'job',
+        confidence: skill.confidence ?? 0.8,
+        details: { weight: skill.weight ?? 0 },
+      }))
+      return {
+        status: 200,
+        body: ok({
+          job_id: detail.job_id,
+          profile_version_id: `capprof_${detail.job_id}_v1`,
+          version: 1,
+          profile_hash: createHash('sha256').update(JSON.stringify(items)).digest('hex'),
+          algorithm_version: 'capability-profile/preview',
+          source_evolution_id: null,
+          previous_profile_version_id: null,
+          published_by: 'preview_user',
+          publish_note: '本地演示画像，由岗位已发布技能推导。',
+          published_at: detail.updated_at ?? now(),
+          items,
+        }, 'req_preview_capability_profile'),
+      }
     }
     if (parts[1] && method === 'GET' && parts[2] === 'extraction' && parts.length === 3) {
       const revision = extractionRevisions.get(parts[1])

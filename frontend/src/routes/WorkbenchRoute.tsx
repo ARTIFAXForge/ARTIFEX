@@ -49,6 +49,7 @@ const GraphWorkbench = lazy(() => import('../features/graphs/GraphWorkbench').th
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
 const JobDynamicsPage = lazy(() => import('../features/job-dynamics/JobDynamicsPage').then((module) => ({ default: module.JobDynamicsPage })))
 const EmergingJobsPage = lazy(() => import('../features/emerging-jobs/EmergingJobsPage').then((module) => ({ default: module.EmergingJobsPage })))
+const EvaluationPage = lazy(() => import('../features/evaluation/EvaluationPage').then((module) => ({ default: module.EvaluationPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
 const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
@@ -625,6 +626,19 @@ function WorkbenchApp({
         )
       case 'emerging-jobs':
         return <EmergingJobsPage canReview={can('catalog.edit')} />
+      case 'evaluation':
+        return (
+          <EvaluationPage
+            runId={route.evaluationRunId}
+            canRun={can('analysis.run')}
+            onOpenRun={(runId) =>
+              commitRoute({
+                section: 'evaluation',
+                ...(runId ? { evaluationRunId: runId } : {}),
+              })
+            }
+          />
+        )
       case 'discovery-records':
         return (
           <DiscoveryRecordsPage

@@ -45,6 +45,79 @@ const knownAbsentEndpoints = new Map<string, string>([
   ],
 ])
 
+function decided(paths: string[], reason: string): [string, string][] {
+  return paths.map((path) => [path, reason])
+}
+
+/**
+ * 契约里存在、前端**刻意不接**的路径，以及不接的原因。
+ *
+ * 这份清单是给下一个人看的：不写理由，下次审计又要把这几十条重新判断一遍。
+ * 后端新增路由时，要么接上，要么在这里签个字。接上之后要把条目删掉——
+ * 「未接清单没有沉淀成过期条目」那条测试会盯着。
+ */
+const unwiredEndpoints = new Map<string, string>([
+  ...decided(
+    [
+      '/dev/evidence/{workspace_id}/{evidence_id}',
+      '/dev/graphrag/{workspace_id}/graph',
+      '/dev/graphrag/{workspace_id}/entities/{entity_id}',
+      '/dev/graphrag/{workspace_id}/entities/{entity_id}/provenance',
+      '/dev/graphrag/{workspace_id}/relationships/{relationship_id}',
+      '/dev/graphrag/{workspace_id}/relationships/{relationship_id}/provenance',
+      '/dev/graphrag/{workspace_id}/query',
+      '/internal/evidence/debug/search',
+    ],
+    '开发态 / 内部调试路由。它们按 workspace_id 走路径参数而不是 X-Workspace-ID 头，'
+      + '本来就不面向工作区用户；产品界面接上去等于把调试面板当功能卖。',
+  ),
+  ...decided(
+    ['/evidence/search', '/evidence/{evidence_id}'],
+    '全局证据检索。产品里的证据一律从各自宿主就地下钻（JD 质量页、图谱节点、匹配报告），'
+      + '不存在「先搜证据再找岗位」的用户路径；开这个入口等于再造一个搜索产品。',
+  ),
+  ...decided(
+    ['/agent/operations/observation', '/agent/operations/rollout'],
+    '面向运维的观测与放量开关，不是工作区用户的功能。'
+      + '正式页只接 /agent/operations/readiness，因为「Worker 起没起来」会直接影响用户能否发起 Run。',
+  ),
+  ...decided(
+    ['/auth/sso/{provider}/callback'],
+    '浏览器重定向目标：provider 回跳到这条后端路由，后端建立会话再 302 回前端。'
+      + '前端从不 fetch 它，接了反而会破坏 state/nonce 校验。',
+  ),
+  ...decided(
+    [
+      '/job-source-bindings/{binding_id}/locators',
+      '/job-source-bindings/{binding_id}/resolve-locator',
+    ],
+    '采集管道内部的多级 Locator 排查接口。数据源页面暴露的是「配置、跑一轮、看结果」，'
+      + 'Locator 解析属于后端抓取实现细节，放进界面只会让运营以为自己该去调它。',
+  ),
+  ...decided(
+    ['/resumes/{resume_id}/progress'],
+    '单份简历的解析进度。解析工作台读 /resume-workbench/queue 的聚合队列，'
+      + '一次拿到全部在解析中的条目及其进度，逐份轮询是重复能力且会放大请求数。',
+  ),
+  ...decided(
+    ['/resume-skills/{resume_skill_id}/archive', '/resume-skills/{resume_skill_id}/unarchive'],
+    '单条简历技能的归档。当前产品在「简历」这一粒度做归档/恢复，'
+      + '技能条目由解析结果与人工确认共同决定，没有单独归档的用户场景。',
+  ),
+  ...decided(
+    [
+      '/learning-paths',
+      '/learning-paths/{learning_path_id}',
+      '/learning-paths/{learning_path_id}/progress',
+      '/learning-paths/{learning_path_id}/progress-events',
+      '/matches/{match_id}/learning-path',
+    ],
+    '独立的学习路径资源与进度跟踪。赛题要求到「岗位学习路径规划」为止：生成走'
+      + ' /resume-workbench/learning-paths，匹配报告的 report.path 已经带回可展示的三阶段，'
+      + '刷新后也还在。学习进度打卡是运营功能，超出题面，本轮不做。',
+  ),
+])
+
 function readSpecPaths(): string[] {
   const paths: string[] = []
   for (const line of readFileSync(specPath, 'utf8').split(/\r?\n/)) {
@@ -123,6 +196,17 @@ function normalise(path: string): string {
 function isEndpointCandidate(path: string): boolean {
   if (!path.startsWith('/')) return false
   if (nonEndpointExact.has(path)) return false
+  /*
+   * 全是占位段的路径不携带任何信息，必须丢掉。
+   * `api/client.ts` 自己的归一化语句 `` `/${path}` `` 会展开成 `/{p}`，而 `{p}` 在
+   * matchesSpec 里匹配一切——留着它，契约里每一条单段路径都会被判成「前端已接」，
+   * 反向门禁直接失效。
+   */
+  const segments = path.split('/').filter(Boolean)
+  if (segments.length === 0) return false
+  if (segments.every((segment) => segment.startsWith('{') && segment.endsWith('}'))) {
+    return false
+  }
   return !nonEndpointPrefixes.some(
     (prefix) => path === prefix || path.startsWith(`${prefix}/`),
   )
@@ -130,13 +214,62 @@ function isEndpointCandidate(path: string): boolean {
 
 type RequestPath = { path: string; file: string }
 
-function collectRequestPaths(): RequestPath[] {
+const allSourceFiles = collectSourceFiles(join(frontendRoot, 'src'))
+
+function importsApiClient(source: string): boolean {
+  return /from\s+'[^']*api\/client(\.ts)?'/.test(source)
+}
+
+/**
+ * 路径拼接常常住在**不**自己 import `api/client` 的兄弟模块里
+ * （`graphs/graphRequests.ts`、`audit/auditQuery.ts` 就是），只扫发请求的模块会漏掉它们。
+ * 这里把发请求模块的相对 import 也拉进来，多一跳即可覆盖现有写法。
+ */
+function collectHelperModules(): Set<string> {
+  const helpers = new Set<string>()
+
+  for (const file of allSourceFiles) {
+    const source = readFileSync(file, 'utf8')
+    if (!importsApiClient(source)) continue
+
+    for (const match of source.matchAll(/from\s+'(\.[^']*)'/g)) {
+      const specifier = match[1]
+      if (specifier === undefined) continue
+      const base = join(file, '..', specifier.replace(/\.tsx?$/, ''))
+      for (const candidate of [`${base}.ts`, `${base}.tsx`]) {
+        if (!allSourceFiles.includes(candidate)) continue
+        /*
+         * 导航模块拼的是**应用内路由**，不是 API 路径。放进来会造成假的「已接」
+         * 判定：`workspaceLocation.ts` 里那些 `/app/.../learning-paths/...` 片段
+         * 会让反向门禁以为 `/learning-paths` 已经接上了。
+         */
+        if (candidate.split(/[\\/]/).includes('navigation')) continue
+        helpers.add(candidate)
+      }
+    }
+  }
+
+  return helpers
+}
+
+const helperModules = collectHelperModules()
+
+/**
+ * `scope: 'strict'` 只看发请求的模块——正向门禁要的是精确：把 `extractionDiff.ts`
+ * 里 `/title`、`/weight` 这类 JSON Pointer 当成端点会造出一堆假报警。
+ *
+ * `scope: 'wide'` 再加上一跳的辅助模块——反向门禁要的是召回：漏掉一个拼接函数就会
+ * 把已经接好的接口写成「刻意不接」，那比多认几条无害的字符串糟糕得多
+ *（多认的那些匹配不上任何契约路径，对判定没有影响）。
+ */
+function collectRequestPaths(scope: 'strict' | 'wide' = 'strict'): RequestPath[] {
   const found: RequestPath[] = []
 
-  for (const file of collectSourceFiles(join(frontendRoot, 'src'))) {
+  for (const file of allSourceFiles) {
     const source = readFileSync(file, 'utf8')
-    // 只扫真正会发请求的模块，避免把界面文案里的斜杠串当成端点。
-    if (!/from\s+'[^']*api\/client(\.ts)?'/.test(source)) continue
+    const included = importsApiClient(source)
+      || (scope === 'wide' && helperModules.has(file))
+    if (!included) continue
 
     const definitions = collectDefinitions(source)
     const relativeFile = relative(repoRoot, file).split('\\').join('/')
@@ -170,7 +303,8 @@ function matchesSpec(requestPath: string, specPath: string): boolean {
 
 describe('前端请求路径与 contracts/api/openapi.yaml', () => {
   const specPaths = readSpecPaths()
-  const requestPaths = collectRequestPaths()
+  const requestPaths = collectRequestPaths('strict')
+  const widePaths = collectRequestPaths('wide').map((item) => item.path)
 
   it('契约本身能被解析出成规模的路径表', () => {
     // 解析器一旦被 YAML 结构变化打瞎，下面那条断言会假绿；先证明它还看得见东西。
@@ -215,6 +349,41 @@ describe('前端请求路径与 contracts/api/openapi.yaml', () => {
       `以下路径不在 contracts/api/openapi.yaml 中：\n${report}\n` +
         '要么契约漏了这条路由，要么前端打了一条不存在的路径。'
         + '若这是带明确降级路径的前瞻探测，加进 knownAbsentEndpoints 并写清降级方式。',
+    )
+  })
+
+  it('契约里的每条路径都有明确归属', () => {
+    /*
+     * 反方向的门禁。上面那条防的是「前端打了契约里没有的路径」；这条防的是
+     * 「后端加了路由，前端既没接也没人记录为什么不接」——那 40 多条未接接口此前
+     * 没有任何记录，每次审计都要重新列一遍、重新判断一遍。
+     *
+     * 归属只有两种：扫描器能证明前端在打，或者在 unwiredEndpoints 里写明原因。
+     */
+    const undecided = specPaths.filter((specPath) => {
+      if (widePaths.some((request) => matchesSpec(request, specPath))) return false
+      return !unwiredEndpoints.has(specPath)
+    })
+
+    assert.deepEqual(
+      undecided,
+      [],
+      '以下契约路径前端既没有调用，也没有在 unwiredEndpoints 里说明为什么不接：\n'
+        + undecided.map((path) => `  ${path}`).join('\n')
+        + '\n新增后端路由时必须做出决定并记录，不能让它悄悄躺成盲区。',
+    )
+  })
+
+  it('未接清单没有沉淀成过期条目', () => {
+    // 前端后来接上了某条，却忘了从清单里删掉——那条理由就变成了谎言。
+    const stale = [...unwiredEndpoints.keys()].filter((specPath) =>
+      widePaths.some((request) => matchesSpec(request, specPath)),
+    )
+
+    assert.deepEqual(
+      stale,
+      [],
+      `以下路径前端已经接上，请从 unwiredEndpoints 移除：\n${stale.map((p) => `  ${p}`).join('\n')}`,
     )
   })
 

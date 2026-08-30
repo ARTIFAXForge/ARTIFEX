@@ -517,6 +517,84 @@ export function getLatestGenerationTrends(
   return apiRequest<EcosystemTrendSnapshot>('/ecosystem-trends/latest', { signal })
 }
 
+/**
+ * 一条生态证据的原文与来源元数据。
+ *
+ * 热点主题只带 `evidence_ids`，没有原文；不能下钻的话「这个技术在涨」就是一句
+ * 无法核对的断言。证据可追溯是幻觉防控的最后一公里，必须能点开看到出处。
+ */
+export type EcosystemTrendEvidence = {
+  evidence_id: string
+  source_type: string
+  source_role: string
+  source_item_id: string
+  url: string
+  canonical_url: string
+  title: string
+  raw_text: string
+  published_at: string | null
+  collected_at: string
+  time_window: string
+  rank: number | null
+  metrics: Record<string, unknown>
+  canonical_entity: string | null
+  entity_type: string | null
+  tags: string[]
+  language: string | null
+  source_weight: number
+  content_digest: string
+}
+
+export function getEcosystemTrendEvidence(
+  evidenceId: string,
+  signal?: AbortSignal,
+): Promise<EcosystemTrendEvidence> {
+  return apiRequest<EcosystemTrendEvidence>(
+    `/ecosystem-trends/evidence/${encodeURIComponent(evidenceId)}`,
+    { signal },
+  )
+}
+
+/** 岗位当前已发布的能力画像条目。 */
+export type CapabilityProfileItem = {
+  item_type: string
+  item_id: string
+  name: string
+  requirement_level: string
+  trend_state: string
+  scope: string
+  confidence: number
+  details: Record<string, unknown>
+}
+
+export type CapabilityProfile = {
+  job_id: string
+  profile_version_id: string | null
+  version: number | null
+  profile_hash: string | null
+  algorithm_version: string | null
+  source_evolution_id: string | null
+  previous_profile_version_id: string | null
+  published_by: string | null
+  publish_note: string | null
+  published_at: string | null
+  items: CapabilityProfileItem[]
+}
+
+/**
+ * 当前已发布的能力画像。发起「更新岗位能力」之前先读它，界面上才有 Before 可比，
+ * 否则用户只能看到一份优化结果，无从判断到底动了什么。
+ */
+export function getJobEvolutionProfile(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<CapabilityProfile> {
+  return apiRequest<CapabilityProfile>(
+    `${jobsPath}/${encodeURIComponent(jobId)}/evolution/profile`,
+    { signal },
+  )
+}
+
 export function generateEmergingJob(
   input: GenerateEmergingJobInput,
   options: { idempotencyKey: string; signal?: AbortSignal },
