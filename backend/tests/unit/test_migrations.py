@@ -163,6 +163,24 @@ def test_pending_discovery_reviews_have_source_uniqueness_and_packaging_index() 
     )
 
 
+def test_discovery_review_migration_matches_worker_parent_lock_order() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260830_0081_group_discovery_reviews_by_source.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    crawl_lock = upgrade.index("LOCK TABLE crawl_runs IN EXCLUSIVE MODE")
+    source_lock = upgrade.index("LOCK TABLE data_sources IN EXCLUSIVE MODE")
+    task_ddl = upgrade.index("op.add_column(")
+    assert crawl_lock < source_lock < task_ddl
+
+
 def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
@@ -252,6 +270,28 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_resume_workbench_migration_preserves_reconciled_trigger_state() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260830_0083_add_resume_workbench_state.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+
+    column_guard = 'if "trigger" not in _column_names("resume_parse_runs"):'
+    constraint_guard = (
+        'if "ck_resume_parse_runs_trigger" not in _check_constraint_names('
+    )
+    assert upgrade.index(column_guard) < upgrade.index('"trigger",')
+    assert upgrade.index(constraint_guard) < upgrade.index(
+        '"ck_resume_parse_runs_trigger",'
+    )
 
 
 def test_generated_job_quality_table_keeps_role_scoring_separate_from_jd_scoring() -> (

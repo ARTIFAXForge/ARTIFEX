@@ -9,6 +9,11 @@ review surface is source-owned, so this migration consolidates still-pending
 tasks for the same Workspace and data source, records how many crawl runs are
 represented, and prevents concurrent workers from creating duplicate pending
 review rows.
+
+Discovery packaging locks ``crawl_runs`` before ``data_sources`` and then
+``import_tasks``.  Take the same parent-table lock order before the task-table
+DDL so an active worker finishes before the migration holds the task lock,
+instead of deadlocking while PostgreSQL checks the source foreign key.
 """
 
 from __future__ import annotations
@@ -48,6 +53,11 @@ _LEGACY_ORIGIN_CHECK = (
 
 
 def upgrade() -> None:
+    # EXCLUSIVE still allows plain SELECTs, but blocks new SELECT ... FOR UPDATE
+    # and writes while this short consolidation transaction owns import_tasks.
+    op.execute(sa.text("LOCK TABLE crawl_runs IN EXCLUSIVE MODE"))
+    op.execute(sa.text("LOCK TABLE data_sources IN EXCLUSIVE MODE"))
+
     op.add_column(
         _TASK_TABLE,
         sa.Column(
