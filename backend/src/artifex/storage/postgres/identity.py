@@ -18,6 +18,7 @@ from artifex.models.identity import (
     Workspace,
     WorkspaceApiKey,
     WorkspaceInvitation,
+    WorkspaceInviteLink,
     WorkspaceMembership,
 )
 from artifex.storage.postgres.post_commit import (
@@ -404,6 +405,71 @@ class IdentityRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def list_invitations(
+        self,
+        workspace_id: str,
+    ) -> tuple[WorkspaceInvitation, ...]:
+        result = await self._session.scalars(
+            select(WorkspaceInvitation)
+            .where(WorkspaceInvitation.workspace_id == workspace_id)
+            .order_by(WorkspaceInvitation.created_at.desc())
+        )
+        return tuple(result)
+
+    async def get_invitation(
+        self,
+        workspace_id: str,
+        invitation_id: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceInvitation | None:
+        statement = select(WorkspaceInvitation).where(
+            WorkspaceInvitation.workspace_id == workspace_id,
+            WorkspaceInvitation.invitation_id == invitation_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def list_invite_links(
+        self,
+        workspace_id: str,
+    ) -> tuple[WorkspaceInviteLink, ...]:
+        result = await self._session.scalars(
+            select(WorkspaceInviteLink)
+            .where(WorkspaceInviteLink.workspace_id == workspace_id)
+            .order_by(WorkspaceInviteLink.created_at.desc())
+        )
+        return tuple(result)
+
+    async def get_invite_link(
+        self,
+        workspace_id: str,
+        invite_link_id: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceInviteLink | None:
+        statement = select(WorkspaceInviteLink).where(
+            WorkspaceInviteLink.workspace_id == workspace_id,
+            WorkspaceInviteLink.invite_link_id == invite_link_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_invite_link_by_code_hash(
+        self,
+        code_hash: str,
+        *,
+        for_update: bool = False,
+    ) -> WorkspaceInviteLink | None:
+        statement = select(WorkspaceInviteLink).where(
+            WorkspaceInviteLink.code_hash == code_hash
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
     async def list_api_keys(
         self,
         workspace_id: str,
@@ -452,6 +518,9 @@ class IdentityRepository:
                 invited_by_user_id=invited_by_user_id,
                 expires_at=expires_at,
                 accepted_at=None,
+                revoked_at=None,
+                send_count=1,
+                last_sent_at=func.now(),
             )
             .on_conflict_do_update(
                 constraint="uq_workspace_invitations_workspace_email",
@@ -461,6 +530,11 @@ class IdentityRepository:
                     "invited_by_user_id": invited_by_user_id,
                     "expires_at": expires_at,
                     "accepted_at": None,
+                    # 重新邀请等于撤销的反面：旧的撤销状态必须清掉，否则新令牌一签出来
+                    # 就是「已撤销」，接受时被挡在门外。
+                    "revoked_at": None,
+                    "send_count": WorkspaceInvitation.send_count + 1,
+                    "last_sent_at": func.now(),
                     "created_at": func.now(),
                 },
             )

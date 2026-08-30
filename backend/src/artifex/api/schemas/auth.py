@@ -34,6 +34,37 @@ class InvitationAcceptRequest(StrictRequestModel):
     display_name: RequiredName
 
 
+# 邀请码是 `il_` + 32 字节随机串的十六进制/URL-safe 表示，长度固定在这个区间内；
+# 放宽到任意长度只会让爆破者能用超长串探测服务端行为。
+InviteLinkCode = Annotated[str, StringConstraints(min_length=32, max_length=200)]
+
+
+class InviteLinkPreviewRequest(StrictRequestModel):
+    """用 POST 而不是 GET：邀请码是凭据，放进 URL 会被网关日志和浏览器历史留底。"""
+
+    code: InviteLinkCode
+
+
+class InviteLinkJoinRequest(StrictRequestModel):
+    code: InviteLinkCode
+    email: EmailStr
+    password: Password
+    display_name: RequiredName
+
+
+class InviteLinkPreviewData(BaseModel):
+    workspace_name: str
+    role: WorkspaceRole
+    expires_at: datetime | None
+
+
+class InviteLinkPreviewResponse(BaseModel):
+    success: Literal[True]
+    data: InviteLinkPreviewData
+    error: None
+    meta: ApiMeta
+
+
 class SessionData(BaseModel):
     user_id: str
     email: EmailStr | None
@@ -163,6 +194,9 @@ __all__ = [
     "BootstrapCompleteRequest",
     "CurrentUserResponse",
     "InvitationAcceptRequest",
+    "InviteLinkJoinRequest",
+    "InviteLinkPreviewRequest",
+    "InviteLinkPreviewResponse",
     "LoginRequest",
     "SSOAuthorizationResponse",
     "SSOCallbackResponse",

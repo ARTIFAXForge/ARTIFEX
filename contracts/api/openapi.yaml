@@ -1188,6 +1188,65 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /auth/invite-links/preview:
+    post:
+      tags: [authentication]
+      summary: 预览邀请码指向的 Workspace
+      description: >-
+        邀请码是凭据，因此用 POST body 传递而不是路径参数，避免落进网关日志与浏览器历史。
+        不校验密码也不消耗名额。
+      operationId: previewWorkspaceInviteLink
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteLinkPreviewRequest"
+      responses:
+        "200":
+          description: 邀请码可用，返回目标 Workspace 与角色
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteLinkPreviewResponse"
+        "410":
+          description: 邀请码无效或已失效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/invite-links/join:
+    post:
+      tags: [authentication]
+      summary: 凭邀请码加入 Workspace
+      operationId: joinWorkspaceViaInviteLink
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteLinkJoinRequest"
+      responses:
+        "200":
+          description: 已加入 Workspace 并创建会话
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "410":
+          description: 邀请码无效或已失效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /users/me/sso-identities/{provider}/authorize:
     post:
       tags: [authentication]
@@ -1449,6 +1508,21 @@ paths:
           $ref: "#/components/responses/Conflict"
 
   /workspaces/{workspace_id}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [organizations]
+      summary: 查询 Workspace 邀请
+      operationId: listWorkspaceInvitations
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 邀请看板列表，不返回明文 token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationListResponse"
     post:
       tags: [organizations]
       summary: 邀请 Workspace 成员
@@ -1456,7 +1530,6 @@ paths:
       security:
         - SessionCookie: []
       parameters:
-        - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/CsrfToken"
       requestBody:
         required: true
@@ -1471,6 +1544,154 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InvitationResponse"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/invitations/batch:
+    post:
+      tags: [organizations]
+      summary: 批量邀请 Workspace 成员
+      operationId: inviteWorkspaceMembersInBatch
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteMembersBatchRequest"
+      responses:
+        "201":
+          description: 逐条返回签发结果，跳过的邮箱带原因
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchInvitationResponse"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/invitations/{invitation_id}:
+    delete:
+      tags: [organizations]
+      summary: 撤销 Workspace 邀请
+      operationId: revokeWorkspaceInvitation
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/InvitationId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: 邀请已撤销
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/invitations/{invitation_id}/resend:
+    post:
+      tags: [organizations]
+      summary: 重发 Workspace 邀请
+      operationId: resendWorkspaceInvitation
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/InvitationId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 已换发新 token 并顺延有效期，明文仅本次返回
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /workspaces/{workspace_id}/invite-links:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [organizations]
+      summary: 查询 Workspace 邀请码
+      operationId: listWorkspaceInviteLinks
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 邀请码列表，不返回明文邀请码
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteLinkListResponse"
+    post:
+      tags: [organizations]
+      summary: 创建 Workspace 邀请码
+      operationId: createWorkspaceInviteLink
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInviteLinkRequest"
+      responses:
+        "201":
+          description: 邀请码已创建，明文仅返回一次
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteLinkResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
+  /workspaces/{workspace_id}/invite-links/{invite_link_id}:
+    delete:
+      tags: [organizations]
+      summary: 吊销 Workspace 邀请码
+      operationId: revokeWorkspaceInviteLink
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/InviteLinkId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: 邀请码已吊销
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /workspaces/{workspace_id}/invite-links/{invite_link_id}/rotate:
+    post:
+      tags: [organizations]
+      summary: 轮换 Workspace 邀请码
+      operationId: rotateWorkspaceInviteLink
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - $ref: "#/components/parameters/InviteLinkId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 旧码立即失效，新明文仅本次返回，标签与用量保留
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteLinkResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
 
@@ -5982,6 +6203,20 @@ components:
       schema:
         type: string
         minLength: 1
+    InvitationId:
+      name: invitation_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    InviteLinkId:
+      name: invite_link_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     CsrfToken:
       name: X-CSRF-Token
       in: header
@@ -8151,6 +8386,18 @@ components:
       type: string
       enum: [data_manager, reviewer, analyst, viewer]
 
+    InviteLinkRole:
+      type: string
+      enum: [data_manager, reviewer, analyst, viewer]
+
+    InvitationStatus:
+      type: string
+      enum: [pending, accepted, revoked, expired]
+
+    InviteLinkStatus:
+      type: string
+      enum: [active, exhausted, revoked, expired]
+
     LoginRequest:
       type: object
       additionalProperties: false
@@ -8508,6 +8755,73 @@ components:
         role:
           $ref: "#/components/schemas/AssignableWorkspaceRole"
 
+    InviteMembersBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [emails, role]
+      properties:
+        emails:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            format: email
+        role:
+          $ref: "#/components/schemas/AssignableWorkspaceRole"
+
+    CreateInviteLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [label, role]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 分发场景标签，用来把加入量归因到「校招群」这类来源
+        role:
+          $ref: "#/components/schemas/InviteLinkRole"
+        max_uses:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 1000
+          description: 留空表示不限次数
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+
+    InviteLinkPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 32
+          maxLength: 200
+
+    InviteLinkJoinRequest:
+      type: object
+      additionalProperties: false
+      required: [code, email, password, display_name]
+      properties:
+        code:
+          type: string
+          minLength: 32
+          maxLength: 200
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 15
+          maxLength: 128
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
     CreateApiKeyRequest:
       type: object
       additionalProperties: false
@@ -8617,28 +8931,221 @@ components:
               items:
                 $ref: "#/components/schemas/WorkspaceMember"
 
+    InvitationData:
+      type: object
+      additionalProperties: false
+      required: [invitation_id, email, role, token, expires_at]
+      properties:
+        invitation_id:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/AssignableWorkspaceRole"
+        token:
+          type: string
+          description: 仅本次响应返回明文
+        expires_at:
+          type: string
+          format: date-time
+
     InvitationResponse:
       allOf:
         - $ref: "#/components/schemas/ApiSuccess"
         - type: object
           properties:
             data:
-              type: object
-              required: [invitation_id, email, role, token, expires_at]
-              properties:
-                invitation_id:
-                  type: string
-                email:
-                  type: string
-                  format: email
-                role:
-                  $ref: "#/components/schemas/AssignableWorkspaceRole"
-                token:
-                  type: string
-                  description: 仅本次响应返回明文
-                expires_at:
-                  type: string
-                  format: date-time
+              $ref: "#/components/schemas/InvitationData"
+
+    InvitationSummaryData:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          invitation_id,
+          email,
+          role,
+          status,
+          send_count,
+          invited_by_user_id,
+          expires_at,
+          last_sent_at,
+          created_at,
+          accepted_at,
+          revoked_at,
+        ]
+      properties:
+        invitation_id:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/AssignableWorkspaceRole"
+        status:
+          $ref: "#/components/schemas/InvitationStatus"
+        send_count:
+          type: integer
+          minimum: 1
+          description: 首发计 1，每次重发加 1
+        invited_by_user_id:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        last_sent_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+
+    InvitationListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/InvitationSummaryData"
+
+    SkippedInvitationData:
+      type: object
+      additionalProperties: false
+      required: [email, reason]
+      properties:
+        email:
+          type: string
+        reason:
+          type: string
+
+    BatchInvitationData:
+      type: object
+      additionalProperties: false
+      required: [issued, skipped]
+      properties:
+        issued:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvitationData"
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedInvitationData"
+
+    BatchInvitationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/BatchInvitationData"
+
+    InviteLinkData:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          invite_link_id,
+          label,
+          code_prefix,
+          role,
+          status,
+          max_uses,
+          used_count,
+          expires_at,
+          revoked_at,
+          last_used_at,
+          created_by_user_id,
+          created_at,
+        ]
+      properties:
+        invite_link_id:
+          type: string
+        label:
+          type: string
+        code_prefix:
+          type: string
+        role:
+          $ref: "#/components/schemas/InviteLinkRole"
+        status:
+          $ref: "#/components/schemas/InviteLinkStatus"
+        max_uses:
+          type: [integer, "null"]
+        used_count:
+          type: integer
+          minimum: 0
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+        created_by_user_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    InviteLinkCreatedData:
+      allOf:
+        - $ref: "#/components/schemas/InviteLinkData"
+        - type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              description: 仅创建与轮换时返回明文
+
+    InviteLinkResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/InviteLinkCreatedData"
+
+    InviteLinkListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/InviteLinkData"
+
+    InviteLinkPreviewData:
+      type: object
+      additionalProperties: false
+      required: [workspace_name, role, expires_at]
+      properties:
+        workspace_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+
+    InviteLinkPreviewResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/InviteLinkPreviewData"
 
     ApiKeyData:
       type: object

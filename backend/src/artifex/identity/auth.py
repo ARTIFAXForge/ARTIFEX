@@ -31,6 +31,8 @@ from artifex.models.identity import (
     LocalPasswordCredential,
     OrganizationMembership,
     User,
+    Workspace,
+    WorkspaceInviteLink,
     WorkspaceMembership,
 )
 from artifex.storage.postgres import AsyncSessionFactory
@@ -54,6 +56,13 @@ class BootstrapCompletionError(ValueError):
 
 class InvitationError(ValueError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class InviteLinkPreview:
+    workspace_name: str
+    role: str
+    expires_at: datetime | None
 
 
 class LoginRateLimitExceededError(RuntimeError):
@@ -333,6 +342,7 @@ class AuthService:
         if (
             invitation is None
             or invitation.accepted_at is not None
+            or invitation.revoked_at is not None
             or invitation.expires_at <= now
         ):
             raise InvitationError("邀请无效或已过期")
@@ -340,44 +350,121 @@ class AuthService:
         if workspace is None:
             raise InvitationError("邀请所属 Workspace 不存在")
 
-        await self._repository.lock_email_identity(invitation.email_normalized)
+        user = await self._resolve_local_user(
+            email_normalized=invitation.email_normalized,
+            password=password,
+            display_name=display_name,
+            now=now,
+        )
+        await self._grant_membership(
+            workspace=workspace,
+            user=user,
+            role=invitation.role,
+        )
+        invitation.accepted_at = now
+        return self._issue_session(user, bootstrap_restricted=False, now=now)
+
+    async def preview_invite_link(self, *, code: str) -> InviteLinkPreview:
+        """在注册表单之前告诉来人他要加入的是哪个工作区、拿到什么角色。
+
+        不校验密码，也不消耗名额；无效码一律走同一个 InvitationError，
+        避免把「码错了」和「码对但名额满了」的区别泄漏给爆破者。
+        """
+        invite_link = self._require_usable_invite_link(
+            await self._repository.get_invite_link_by_code_hash(hash_secret(code)),
+            now=datetime.now(UTC),
+        )
+        workspace = await self._repository.get_workspace(invite_link.workspace_id)
+        if workspace is None:
+            raise InvitationError("邀请所属 Workspace 不存在")
+        return InviteLinkPreview(
+            workspace_name=workspace.name,
+            role=invite_link.role,
+            expires_at=invite_link.expires_at,
+        )
+
+    async def join_via_invite_link(
+        self,
+        *,
+        code: str,
+        email: str,
+        password: str,
+        display_name: str,
+    ) -> IssuedSession:
+        self._method_policy.require_enabled(AuthMethod.PASSWORD)
+        now = datetime.now(UTC)
+        # 行锁必须在名额判断之前拿到：两个人同时点最后一个名额时，没有锁的话
+        # 两边都会读到 used_count = max_uses - 1，然后各加一次。
+        invite_link = self._require_usable_invite_link(
+            await self._repository.get_invite_link_by_code_hash(
+                hash_secret(code),
+                for_update=True,
+            ),
+            now=now,
+        )
+        workspace = await self._repository.get_workspace(invite_link.workspace_id)
+        if workspace is None:
+            raise InvitationError("邀请所属 Workspace 不存在")
+
+        try:
+            email_normalized = normalize_email(email)
+        except InvalidEmailError as error:
+            raise InvitationError("邮箱格式不正确") from error
+
+        user = await self._resolve_local_user(
+            email_normalized=email_normalized,
+            password=password,
+            display_name=display_name,
+            now=now,
+        )
+        granted = await self._grant_membership(
+            workspace=workspace,
+            user=user,
+            role=invite_link.role,
+        )
+        if granted:
+            # 已经是成员的人再点一次链接只是登录，不该吃掉别人的名额。
+            invite_link.used_count += 1
+            invite_link.last_used_at = now
+        return self._issue_session(user, bootstrap_restricted=False, now=now)
+
+    @staticmethod
+    def _require_usable_invite_link(
+        invite_link: WorkspaceInviteLink | None,
+        *,
+        now: datetime,
+    ) -> WorkspaceInviteLink:
+        if (
+            invite_link is None
+            or invite_link.revoked_at is not None
+            or (invite_link.expires_at is not None and invite_link.expires_at <= now)
+            or (
+                invite_link.max_uses is not None
+                and invite_link.used_count >= invite_link.max_uses
+            )
+        ):
+            raise InvitationError("邀请码无效或已失效")
+        return invite_link
+
+    async def _resolve_local_user(
+        self,
+        *,
+        email_normalized: str,
+        password: str,
+        display_name: str,
+        now: datetime,
+    ) -> User:
+        """按邮箱找到或建出本地密码账号。
+
+        新人用这次填的密码开户；老账号必须验对密码才算数——否则任何拿到邀请的人
+        都能凭一个已存在的邮箱把自己塞进工作区。
+        """
+        await self._repository.lock_email_identity(email_normalized)
         user = await self._repository.get_user_by_email(
-            invitation.email_normalized,
+            email_normalized,
             for_update=True,
         )
-        if user is None:
-            user_id = new_identifier("usr")
-            identity_id = new_identifier("idn")
-            user = User(
-                user_id=user_id,
-                email=invitation.email_normalized,
-                email_normalized=invitation.email_normalized,
-                display_name=display_name.strip() or invitation.email_normalized,
-            )
-            identity = AuthIdentity(
-                identity_id=identity_id,
-                user_id=user_id,
-                provider="local",
-                subject=invitation.email_normalized,
-                email_at_link=invitation.email_normalized,
-                last_login_at=now,
-            )
-            credential = LocalPasswordCredential(
-                identity_id=identity_id,
-                password_hash=self._password_hasher.hash(password),
-                password_changed_at=now,
-            )
-            # These models intentionally use foreign-key identifiers without ORM
-            # relationships. Persist each dependency level before the membership
-            # lookups below trigger autoflush, otherwise PostgreSQL may insert the
-            # identity before its parent user.
-            self._repository.add(user)
-            await self._repository.flush()
-            self._repository.add(identity)
-            await self._repository.flush()
-            self._repository.add(credential)
-            await self._repository.flush()
-        else:
+        if user is not None:
             record = await self._repository.get_local_login_by_user_id(
                 user.user_id,
                 for_update=True,
@@ -392,18 +479,61 @@ class AuthService:
             ):
                 raise InvalidCredentialsError("已有账号密码错误")
             record.identity.last_login_at = now
+            return user
 
+        user_id = new_identifier("usr")
+        identity_id = new_identifier("idn")
+        user = User(
+            user_id=user_id,
+            email=email_normalized,
+            email_normalized=email_normalized,
+            display_name=display_name.strip() or email_normalized,
+        )
+        identity = AuthIdentity(
+            identity_id=identity_id,
+            user_id=user_id,
+            provider="local",
+            subject=email_normalized,
+            email_at_link=email_normalized,
+            last_login_at=now,
+        )
+        credential = LocalPasswordCredential(
+            identity_id=identity_id,
+            password_hash=self._password_hasher.hash(password),
+            password_changed_at=now,
+        )
+        # These models intentionally use foreign-key identifiers without ORM
+        # relationships. Persist each dependency level before the membership
+        # lookups below trigger autoflush, otherwise PostgreSQL may insert the
+        # identity before its parent user.
+        self._repository.add(user)
+        await self._repository.flush()
+        self._repository.add(identity)
+        await self._repository.flush()
+        self._repository.add(credential)
+        await self._repository.flush()
+        return user
+
+    async def _grant_membership(
+        self,
+        *,
+        workspace: Workspace,
+        user: User,
+        role: str,
+    ) -> bool:
+        """把用户挂进工作区及其组织，返回是否真的新建了工作区成员关系。"""
         membership = await self._repository.get_membership(
-            invitation.workspace_id,
+            workspace.workspace_id,
             user.user_id,
             for_update=True,
         )
-        if membership is None:
+        granted = membership is None
+        if granted:
             self._repository.add(
                 WorkspaceMembership(
-                    workspace_id=invitation.workspace_id,
+                    workspace_id=workspace.workspace_id,
                     user_id=user.user_id,
-                    role=invitation.role,
+                    role=role,
                 )
             )
         organization_membership = await self._repository.get_organization_membership(
@@ -417,8 +547,7 @@ class AuthService:
                     user_id=user.user_id,
                 )
             )
-        invitation.accepted_at = now
-        return self._issue_session(user, bootstrap_restricted=False, now=now)
+        return granted
 
     def _issue_session(
         self,
@@ -503,6 +632,7 @@ __all__ = [
     "BootstrapCompletionError",
     "InvalidCredentialsError",
     "InvitationError",
+    "InviteLinkPreview",
     "IssuedSession",
     "LoginRateLimitExceededError",
     "LoginRateLimiter",

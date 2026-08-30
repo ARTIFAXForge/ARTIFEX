@@ -1,14 +1,20 @@
 import { apiRequest } from '../../api/client.ts'
 import type {
+  BatchInvitationResult,
   ChangeMemberRoleInput,
   CreateApiKeyInput,
+  CreateInviteLinkInput,
   InviteMemberInput,
+  InviteMembersBatchInput,
   TransferWorkspaceInput,
   UpdateWorkspaceInput,
   WorkspaceApiKey,
   WorkspaceApiKeyCreated,
   WorkspaceDetail,
   WorkspaceInvitation,
+  WorkspaceInvitationSummary,
+  WorkspaceInviteLink,
+  WorkspaceInviteLinkCreated,
   WorkspaceMember,
 } from './types.ts'
 
@@ -33,6 +39,24 @@ export function buildMemberPath(
 
 export function buildInvitationsPath(workspaceId: string): string {
   return `${workspacePath(workspaceId)}/invitations`
+}
+
+export function buildInvitationPath(
+  workspaceId: string,
+  invitationId: string,
+): string {
+  return `${buildInvitationsPath(workspaceId)}/${encodeURIComponent(invitationId)}`
+}
+
+export function buildInviteLinksPath(workspaceId: string): string {
+  return `${workspacePath(workspaceId)}/invite-links`
+}
+
+export function buildInviteLinkPath(
+  workspaceId: string,
+  inviteLinkId: string,
+): string {
+  return `${buildInviteLinksPath(workspaceId)}/${encodeURIComponent(inviteLinkId)}`
 }
 
 export function buildApiKeysPath(workspaceId: string): string {
@@ -108,6 +132,101 @@ export function inviteWorkspaceMember(
   })
 }
 
+export function getWorkspaceInvitations(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceInvitationSummary[]> {
+  return apiRequest<WorkspaceInvitationSummary[]>(
+    buildInvitationsPath(workspaceId),
+    { signal },
+  )
+}
+
+export function inviteWorkspaceMembersInBatch(
+  workspaceId: string,
+  input: InviteMembersBatchInput,
+  signal?: AbortSignal,
+): Promise<BatchInvitationResult> {
+  return apiRequest<BatchInvitationResult>(
+    `${buildInvitationsPath(workspaceId)}/batch`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal,
+    },
+  )
+}
+
+export function resendWorkspaceInvitation(
+  workspaceId: string,
+  invitationId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceInvitation> {
+  return apiRequest<WorkspaceInvitation>(
+    `${buildInvitationPath(workspaceId, invitationId)}/resend`,
+    { method: 'POST', signal },
+  )
+}
+
+export function revokeWorkspaceInvitation(
+  workspaceId: string,
+  invitationId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return apiRequest(buildInvitationPath(workspaceId, invitationId), {
+    method: 'DELETE',
+    responseType: 'empty',
+    signal,
+  })
+}
+
+export function getWorkspaceInviteLinks(
+  workspaceId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceInviteLink[]> {
+  return apiRequest<WorkspaceInviteLink[]>(buildInviteLinksPath(workspaceId), {
+    signal,
+  })
+}
+
+export function createWorkspaceInviteLink(
+  workspaceId: string,
+  input: CreateInviteLinkInput,
+  signal?: AbortSignal,
+): Promise<WorkspaceInviteLinkCreated> {
+  return apiRequest<WorkspaceInviteLinkCreated>(
+    buildInviteLinksPath(workspaceId),
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal,
+    },
+  )
+}
+
+export function rotateWorkspaceInviteLink(
+  workspaceId: string,
+  inviteLinkId: string,
+  signal?: AbortSignal,
+): Promise<WorkspaceInviteLinkCreated> {
+  return apiRequest<WorkspaceInviteLinkCreated>(
+    `${buildInviteLinkPath(workspaceId, inviteLinkId)}/rotate`,
+    { method: 'POST', signal },
+  )
+}
+
+export function revokeWorkspaceInviteLink(
+  workspaceId: string,
+  inviteLinkId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return apiRequest(buildInviteLinkPath(workspaceId, inviteLinkId), {
+    method: 'DELETE',
+    responseType: 'empty',
+    signal,
+  })
+}
+
 export function changeWorkspaceMemberRole(
   workspaceId: string,
   userId: string,
@@ -168,14 +287,23 @@ export function revokeWorkspaceApiKey(
 export type {
   ApiKeyRole,
   AssignableWorkspaceRole,
+  BatchInvitationResult,
   ChangeMemberRoleInput,
   CreateApiKeyInput,
+  CreateInviteLinkInput,
+  InviteLinkRole,
+  InviteLinkStatus,
   InviteMemberInput,
+  InviteMembersBatchInput,
   TransferWorkspaceInput,
   UpdateWorkspaceInput,
   WorkspaceApiKey,
   WorkspaceApiKeyCreated,
   WorkspaceDetail,
   WorkspaceInvitation,
+  WorkspaceInvitationStatus,
+  WorkspaceInvitationSummary,
+  WorkspaceInviteLink,
+  WorkspaceInviteLinkCreated,
   WorkspaceMember,
 } from './types.ts'

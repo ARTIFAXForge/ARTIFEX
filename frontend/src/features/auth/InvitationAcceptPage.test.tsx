@@ -27,6 +27,7 @@ function createAuthContextValue(
     login: noop,
     completeBootstrap: noop,
     acceptInvitation,
+    joinViaInviteLink: noop,
     restartAuthentication: noop,
     switchWorkspace: noop,
     logout: noop,

@@ -74,6 +74,19 @@ export type InvitationAcceptInput = {
   display_name: string
 }
 
+export type InviteLinkPreview = {
+  workspace_name: string
+  role: WorkspaceRole
+  expires_at: string | null
+}
+
+export type InviteLinkJoinInput = {
+  code: string
+  email: string
+  password: string
+  display_name: string
+}
+
 export function getAuthMethods(signal?: AbortSignal) {
   return apiRequest<AuthMethods>('/auth/methods', {
     signal,
@@ -123,6 +136,31 @@ export function acceptWorkspaceInvitation(
   signal?: AbortSignal,
 ) {
   return apiRequest<SessionData>('/auth/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+    suppressUnauthorizedHandler: true,
+  })
+}
+
+/**
+ * The code travels in the body, never the URL: it is a bearer credential, and a
+ * query string ends up in gateway logs and browser history.
+ */
+export function previewWorkspaceInviteLink(code: string, signal?: AbortSignal) {
+  return apiRequest<InviteLinkPreview>('/auth/invite-links/preview', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+    signal,
+    suppressUnauthorizedHandler: true,
+  })
+}
+
+export function joinWorkspaceViaInviteLink(
+  input: InviteLinkJoinInput,
+  signal?: AbortSignal,
+) {
+  return apiRequest<SessionData>('/auth/invite-links/join', {
     method: 'POST',
     body: JSON.stringify(input),
     signal,

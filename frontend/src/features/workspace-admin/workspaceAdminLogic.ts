@@ -4,8 +4,15 @@ import type {
   ApiKeyRole,
   AssignableWorkspaceRole,
   CreateApiKeyInput,
+  CreateInviteLinkInput,
+  InviteLinkRole,
+  InviteLinkStatus,
   InviteMemberInput,
+  InviteMembersBatchInput,
   WorkspaceApiKey,
+  WorkspaceInvitationStatus,
+  WorkspaceInvitationSummary,
+  WorkspaceInviteLink,
   WorkspaceMember,
 } from './types.ts'
 
@@ -23,6 +30,16 @@ export const apiKeyRoles: ApiKeyRole[] = [
   'analyst',
   'viewer',
 ]
+
+export const inviteLinkRoles: InviteLinkRole[] = [
+  'data_manager',
+  'reviewer',
+  'analyst',
+  'viewer',
+]
+
+/** Mirrors INVITE_BATCH_MAX_EMAILS in backend/src/artifex/api/schemas/workspace.py. */
+export const INVITE_BATCH_MAX_EMAILS = 50
 
 export function getWorkspaceRoleLabel(role: string): string {
   return (
@@ -185,4 +202,189 @@ export function sortMembers(members: WorkspaceMember[]): WorkspaceMember[] {
  */
 export function buildInvitationLink(token: string, origin: string): string {
   return `${origin.replace(/\/+$/, '')}/accept-invitation?token=${encodeURIComponent(token)}`
+}
+
+/** The multi-use counterpart: one code, handed to a whole group. */
+export function buildInviteLinkUrl(code: string, origin: string): string {
+  return `${origin.replace(/\/+$/, '')}/join?code=${encodeURIComponent(code)}`
+}
+
+export const invitationStatusLabels: Record<WorkspaceInvitationStatus, string> = {
+  pending: '待接受',
+  accepted: '已加入',
+  expired: '已过期',
+  revoked: '已撤销',
+}
+
+export const inviteLinkStatusLabels: Record<InviteLinkStatus, string> = {
+  active: '可用',
+  exhausted: '名额已满',
+  expired: '已过期',
+  revoked: '已吊销',
+}
+
+export type InvitationFunnel = {
+  total: number
+  pending: number
+  accepted: number
+  expired: number
+  revoked: number
+  /** Share of issued invitations that turned into members, 0–1. */
+  acceptanceRate: number
+  /** Sends per invitation; above 1 means people had to be chased. */
+  averageSends: number
+}
+
+/**
+ * Derived on the client from the same rows the board renders.
+ *
+ * A dedicated stats endpoint would compute this from the same table, so the
+ * only thing it would buy is a second place for the two numbers to disagree.
+ */
+export function summariseInvitationFunnel(
+  invitations: WorkspaceInvitationSummary[],
+): InvitationFunnel {
+  const counts = { pending: 0, accepted: 0, expired: 0, revoked: 0 }
+  let sends = 0
+  for (const invitation of invitations) {
+    counts[invitation.status] += 1
+    sends += invitation.send_count
+  }
+  const total = invitations.length
+  /*
+   * Revoked invitations are excluded from the denominator: they were pulled
+   * back by an admin, so counting them as "did not convert" would punish good
+   * hygiene and make the rate drift down every time someone tidies the list.
+   */
+  const decidable = total - counts.revoked
+  return {
+    total,
+    ...counts,
+    acceptanceRate: decidable === 0 ? 0 : counts.accepted / decidable,
+    averageSends: total === 0 ? 0 : sends / total,
+  }
+}
+
+export function formatPercentage(value: number): string {
+  return `${Math.round(value * 100)}%`
+}
+
+/** Only a pending or expired invitation can still be chased or pulled back. */
+export function canActOnInvitation(
+  invitation: WorkspaceInvitationSummary,
+): boolean {
+  return invitation.status !== 'accepted'
+}
+
+export function canRotateInviteLink(link: WorkspaceInviteLink): boolean {
+  return link.status !== 'revoked'
+}
+
+export function describeInviteLinkUsage(link: WorkspaceInviteLink): string {
+  if (link.max_uses === null) return `${link.used_count} 次 / 不限`
+  return `${link.used_count} 次 / ${link.max_uses}`
+}
+
+/**
+ * Accepts whatever an admin pastes out of a spreadsheet or chat window:
+ * newlines, commas, semicolons, spaces, and the trailing separator that always
+ * comes with a copied column.
+ */
+export function parseEmailList(raw: string): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const candidate of raw.split(/[\s,;]+/)) {
+    const trimmed = candidate.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+  }
+  return result
+}
+
+export function validateBatchInviteForm(
+  raw: string,
+  role: AssignableWorkspaceRole | '',
+): ValidationResult<InviteMembersBatchInput> {
+  const errors: Record<string, string> = {}
+  const emails = parseEmailList(raw)
+
+  if (emails.length === 0) {
+    errors.emails = '请至少填写一个受邀人邮箱'
+  } else if (emails.length > INVITE_BATCH_MAX_EMAILS) {
+    errors.emails = `一次最多邀请 ${INVITE_BATCH_MAX_EMAILS} 人，当前 ${emails.length} 人`
+  } else {
+    const malformed = emails.filter((email) => !looksLikeEmail(email))
+    if (malformed.length > 0) {
+      errors.emails = `以下邮箱格式不正确：${malformed.slice(0, 3).join('、')}${
+        malformed.length > 3 ? ` 等 ${malformed.length} 个` : ''
+      }`
+    }
+  }
+
+  if (!role) {
+    errors.role = '请选择成员角色'
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors }
+
+  return { ok: true, value: { emails, role: role as AssignableWorkspaceRole } }
+}
+
+export function validateInviteLinkForm(
+  label: string,
+  role: InviteLinkRole | '',
+  maxUses: string,
+  expiresAt: string,
+): ValidationResult<CreateInviteLinkInput> {
+  const errors: Record<string, string> = {}
+  const trimmedLabel = label.trim()
+  const trimmedMaxUses = maxUses.trim()
+  const trimmedExpiry = expiresAt.trim()
+
+  if (!trimmedLabel) {
+    errors.label = '请填写用途标签'
+  } else if (trimmedLabel.length > 200) {
+    errors.label = '用途标签不能超过 200 个字符'
+  }
+
+  if (!role) {
+    errors.role = '请选择加入角色'
+  }
+
+  let parsedMaxUses: number | undefined
+  if (trimmedMaxUses) {
+    const value = Number(trimmedMaxUses)
+    if (!Number.isInteger(value) || value < 1 || value > 1000) {
+      errors.maxUses = '可用次数需为 1–1000 的整数，留空表示不限'
+    } else {
+      parsedMaxUses = value
+    }
+  }
+
+  let expiresIso: string | undefined
+  if (trimmedExpiry) {
+    const parsed = new Date(trimmedExpiry)
+    if (Number.isNaN(parsed.getTime())) {
+      errors.expiresAt = '过期时间格式不正确'
+    } else if (parsed.getTime() <= Date.now()) {
+      errors.expiresAt = '过期时间必须晚于当前时间'
+    } else {
+      expiresIso = parsed.toISOString()
+    }
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors }
+
+  return {
+    ok: true,
+    value: {
+      label: trimmedLabel,
+      role: role as InviteLinkRole,
+      ...(parsedMaxUses === undefined ? {} : { max_uses: parsedMaxUses }),
+      ...(expiresIso ? { expires_at: expiresIso } : {}),
+    },
+  }
 }

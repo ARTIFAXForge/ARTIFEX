@@ -60,6 +60,13 @@
   scroll-margin-block: 24px;
 }
 
+/* 邀请码在表单渲染前先探一次有效性，这行是那次探测的状态位。 */
+.invitation-form__status {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--login-muted, #6b7280);
+}
+
 @media (min-width: 961px) and (max-height: 760px) {
   .login-content--invitation {
     justify-content: flex-start;

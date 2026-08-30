@@ -4,6 +4,7 @@ import type {
   BootstrapCompleteInput,
   CurrentUser,
   InvitationAcceptInput,
+  InviteLinkJoinInput,
   LoginInput,
   SessionData,
   WorkspaceAccessItem,
@@ -42,6 +43,7 @@ export type AuthContextValue = {
   login: (input: LoginInput) => Promise<void>
   completeBootstrap: (input: BootstrapCompleteInput) => Promise<void>
   acceptInvitation: (input: InvitationAcceptInput) => Promise<void>
+  joinViaInviteLink: (input: InviteLinkJoinInput) => Promise<void>
   restartAuthentication: () => Promise<void>
   switchWorkspace: (workspaceId: string) => Promise<void>
   logout: () => Promise<void>
