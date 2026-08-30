@@ -691,7 +691,6 @@
   .workspace-overview__level-layout {
     grid-template-columns: minmax(130px, 0.7fr) minmax(160px, 1fr);
   }
-
 }
 
 @media (max-width: 560px) {

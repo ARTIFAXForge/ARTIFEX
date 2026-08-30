@@ -600,16 +600,14 @@
   gap: 20px;
 }
 
-.evidence-quality-section-heading h2,
-.evidence-quality-policy h2 {
+.evidence-quality-section-heading h2 {
   margin: 0;
   color: var(--rw-ink);
   font-size: 16px;
   line-height: 1.5;
 }
 
-.evidence-quality-section-heading p,
-.evidence-quality-policy p {
+.evidence-quality-section-heading p {
   max-width: 76ch;
   margin: 5px 0 0;
   color: var(--rw-ink-soft);
@@ -1048,25 +1046,6 @@
   margin: 0;
 }
 
-.evidence-quality-policy {
-  display: grid;
-  grid-template-columns: minmax(200px, 0.4fr) minmax(0, 1fr);
-  gap: 28px;
-  padding: 22px 24px 24px;
-  background: color-mix(in srgb, var(--rw-surface-muted) 54%, var(--rw-surface));
-}
-
-.evidence-quality-policy ul {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 22px;
-  margin: 0;
-  padding-left: 18px;
-  color: var(--rw-ink-soft);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .generated-quality-view {
   display: grid;
   gap: var(--space-8);
@@ -1259,8 +1238,7 @@
     border-left: 0;
   }
 
-  .evidence-quality-overview,
-  .evidence-quality-policy {
+  .evidence-quality-overview {
     grid-template-columns: 1fr;
   }
 
@@ -1365,8 +1343,7 @@
 
   .evidence-quality-overview__summary,
   .evidence-quality-score,
-  .evidence-quality-section,
-  .evidence-quality-policy {
+  .evidence-quality-section {
     padding: 18px 16px;
   }
 
@@ -1450,7 +1427,6 @@
 
   .evidence-quality-finding,
   .evidence-quality-finding dl,
-  .evidence-quality-policy ul,
   .evidence-quality-claim-evidence,
   .evidence-quality-claim-pair {
     grid-template-columns: 1fr;

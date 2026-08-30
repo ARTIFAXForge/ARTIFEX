@@ -524,7 +524,6 @@
   }
 }
 
-
 .insight-board__bar-label {
   min-inline-size: 0;
   overflow: hidden;
@@ -1077,8 +1076,6 @@
     flex: 1 1 auto;
   }
 }
-
-
 
 @media (prefers-reduced-motion: reduce) {
   .insight-board__segmented button {

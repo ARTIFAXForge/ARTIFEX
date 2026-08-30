@@ -67,12 +67,6 @@
   text-overflow: ellipsis;
 }
 
-.rpx-review__elapsed {
-  font-size: 11px;
-  color: var(--rpx-faint);
-  white-space: nowrap;
-}
-
 /* W3 顶部徽标比 W2 表格徽标略大：mono 11px，padding 2px 8px */
 .rpx-review__badge {
   font-size: 11px;
@@ -130,166 +124,7 @@
   line-height: 1.4;
 }
 
-.rpx-review__page {
-  font-size: 11px;
-  color: var(--rpx-faint);
-  white-space: nowrap;
-}
-
-.rpx-review__zoom {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--rpx-faint);
-  white-space: nowrap;
-}
-
-.rpx-review__zoom-btn {
-  border: 0;
-  background: none;
-  padding: 0 2px;
-  font-family: var(--rpx-font-mono);
-  font-size: 12px;
-  line-height: 1;
-  color: var(--rpx-ink-2);
-  cursor: pointer;
-}
-
-.rpx-review__zoom-btn:hover {
-  color: var(--rpx-green);
-}
-
-.rpx-review__zoom-btn:disabled {
-  color: var(--rpx-muted);
-  cursor: not-allowed;
-}
-
-/* 「区块标注 ●」开关：11px，1px 边，radius 4，白底 */
-.rpx-review__blocks-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--rpx-font-sans);
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--rpx-ink-2);
-  border: 1px solid var(--rpx-line-2);
-  border-radius: 4px;
-  padding: 3px 8px;
-  background: var(--rpx-white);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.rpx-review__blocks-toggle:hover {
-  filter: brightness(0.97);
-}
-
-.rpx-review__blocks-dot {
-  font-size: 9px;
-  line-height: 1;
-  color: var(--rpx-line-strong);
-}
-
-.rpx-review__blocks-dot.is-on {
-  color: var(--rpx-green);
-}
-
 /* ———— 文档画布 ———— */
-
-.rpx-review__canvas-shell {
-  overflow: hidden;
-}
-
-.rpx-review__canvas {
-  position: relative;
-  height: 520px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--rpx-white);
-  background-image: var(--rpx-review-stripes);
-  border: 1px solid var(--rpx-border-2);
-  border-radius: 6px;
-  transform-origin: top center;
-}
-
-.rpx-review__canvas-placeholder {
-  font-size: 11px;
-  color: var(--rpx-placeholder);
-}
-
-/* 区块框：高置信 1.5px 绿框；待确认（未激活）琥珀细框；
- * 激活 2px 琥珀框 + 半透明琥珀底（与右侧联动中） */
-.rpx-review__block {
-  position: absolute;
-  box-sizing: border-box;
-  border: 1.5px solid var(--rpx-green-frame);
-  border-radius: 4px;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-}
-
-.rpx-review__block.is-review {
-  border-color: var(--rpx-amber-frame);
-}
-
-.rpx-review__block.is-active {
-  border-width: 2px;
-  border-color: var(--rpx-amber-frame);
-  background: var(--rpx-review-amber-veil);
-}
-
-.rpx-review__block-chip {
-  position: absolute;
-  top: -9px;
-  left: 8px;
-  font-size: 9.5px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: var(--rpx-green-bg);
-  border: 1px solid var(--rpx-green-line);
-  color: var(--rpx-green);
-}
-
-.rpx-review__block.is-review .rpx-review__block-chip,
-.rpx-review__block.is-active .rpx-review__block-chip {
-  background: var(--rpx-amber-bg);
-  border-color: var(--rpx-amber-line);
-  color: var(--rpx-amber);
-}
-
-.rpx-review__block.is-active .rpx-review__block-chip {
-  font-weight: 600;
-}
-
-/* 图例 */
-.rpx-review__legend {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 10px;
-  font-size: 10.5px;
-  color: var(--rpx-faint);
-}
-
-.rpx-review__legend-swatch--green {
-  color: var(--rpx-green);
-}
-
-.rpx-review__legend-swatch--amber {
-  color: var(--rpx-amber-frame);
-}
-
-.rpx-review__legend-swatch--gray {
-  color: var(--rpx-line-strong);
-}
 
 /* ———— 右栏 54%：结构化结果 ———— */
 
@@ -345,23 +180,6 @@
   margin-left: auto;
 }
 
-.rpx-review__located {
-  margin-left: auto;
-  font-size: 10.5px;
-  color: var(--rpx-faint);
-  white-space: nowrap;
-}
-
-/* 琥珀警示卡（工作 / 实习经历） */
-.rpx-review__card--amber {
-  border-color: var(--rpx-amber-line);
-  background: var(--rpx-amber-row);
-}
-
-.rpx-review__card--amber .rpx-review__card-head {
-  border-bottom-color: var(--rpx-review-amber-sep);
-}
-
 /* ———— 基本信息字段 ———— */
 
 .rpx-review__fields {
@@ -410,10 +228,6 @@
   text-overflow: ellipsis;
 }
 
-.rpx-review__field-value--strong {
-  font-weight: 600;
-}
-
 .rpx-review__field-conf {
   margin-left: auto;
   font-size: 10px;
@@ -458,18 +272,6 @@
   font-size: 11px;
   color: var(--rpx-ink-3);
   white-space: nowrap;
-}
-
-.rpx-review__exp-pending {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--rpx-amber);
-  white-space: nowrap;
-}
-
-.rpx-review__exp-done {
-  margin-left: auto;
 }
 
 .rpx-review__exp-warning {
@@ -520,11 +322,6 @@
 
 .rpx-review__mini-btn:hover {
   filter: brightness(0.97);
-}
-
-.rpx-review__mini-btn--amber {
-  border-color: var(--rpx-amber-2);
-  color: var(--rpx-ink);
 }
 
 .rpx-review__mini-btn--dark {
@@ -584,14 +381,6 @@
 .rpx-review__edu-period {
   font-size: 11px;
   color: var(--rpx-ink-3);
-  white-space: nowrap;
-}
-
-.rpx-review__edu-conf {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--rpx-green);
   white-space: nowrap;
 }
 
@@ -694,21 +483,6 @@
   color: var(--rpx-amber);
 }
 
-.rpx-review__chip-evidence {
-  border: 0;
-  background: none;
-  padding: 0;
-  font-family: var(--rpx-font-sans);
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--rpx-amber);
-  cursor: pointer;
-}
-
-.rpx-review__chip-evidence:hover {
-  color: var(--rpx-green);
-}
-
 /* 「＋ 添加技能」虚线 chip 与行内输入 */
 .rpx-review__chip--add {
   border: 1.5px dashed var(--rpx-line-strong);
@@ -719,10 +493,6 @@
 .rpx-review__chip--add:hover {
   filter: none;
   color: var(--rpx-ink-2);
-}
-
-.rpx-review__chip--static {
-  cursor: default;
 }
 
 .rpx-review__add-input {

@@ -187,15 +187,6 @@
   padding: 9px 20px;
 }
 
-.rpx-import-actions__draft {
-  padding: 9px 16px;
-}
-
-.rpx-import-actions__saved {
-  font-size: 11px;
-  color: var(--rpx-green);
-}
-
 .rpx-import-actions__error {
   font-size: 12px;
   color: var(--rpx-red);
