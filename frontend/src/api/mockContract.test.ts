@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createServer } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 
@@ -85,6 +85,11 @@ const previewOwner = {
 const previewReviewer = {
   email: 'reviewer@example.com',
   password: 'preview-reviewer-password',
+}
+
+const previewDataManager = {
+  email: 'data-manager@example.com',
+  password: 'preview-data-manager-password',
 }
 
 const previewUnassigned = {
@@ -207,6 +212,130 @@ function businessRequest<T>(
   init?: RequestInit,
 ): Promise<{ response: Response; payload: ApiEnvelope<T> }> {
   return request<T>(baseUrl, path, authenticatedInit(auth, init))
+}
+
+type WebSocketFrame = Record<string, unknown> & { type?: string }
+
+type AgentEventSocketProbe = {
+  frames: WebSocketFrame[]
+  waitFor: (
+    predicate: (frame: WebSocketFrame) => boolean,
+    timeoutMs?: number,
+  ) => Promise<WebSocketFrame>
+  close: () => void
+}
+
+function decodeServerWebSocketFrames(
+  input: Buffer,
+): { frames: WebSocketFrame[]; remainder: Buffer } {
+  const frames: WebSocketFrame[] = []
+  let offset = 0
+  while (input.length - offset >= 2) {
+    const first = input[offset] ?? 0
+    const second = input[offset + 1] ?? 0
+    let payloadLength = second & 0x7f
+    let headerLength = 2
+    if (payloadLength === 126) {
+      if (input.length - offset < 4) break
+      payloadLength = input.readUInt16BE(offset + 2)
+      headerLength = 4
+    } else if (payloadLength === 127) {
+      if (input.length - offset < 10) break
+      const length = input.readBigUInt64BE(offset + 2)
+      assert.ok(length <= BigInt(Number.MAX_SAFE_INTEGER))
+      payloadLength = Number(length)
+      headerLength = 10
+    }
+    if (input.length - offset < headerLength + payloadLength) break
+    const payload = input.subarray(
+      offset + headerLength,
+      offset + headerLength + payloadLength,
+    )
+    if ((first & 0x0f) === 0x1) {
+      frames.push(JSON.parse(payload.toString('utf8')) as WebSocketFrame)
+    }
+    offset += headerLength + payloadLength
+  }
+  return { frames, remainder: input.subarray(offset) }
+}
+
+async function openAgentEventSocket(
+  baseUrl: string,
+  auth: AuthContext,
+): Promise<AgentEventSocketProbe> {
+  const apiUrl = new URL(baseUrl)
+  const socket: Socket = connect({
+    host: apiUrl.hostname,
+    port: Number(apiUrl.port),
+  })
+  const frames: WebSocketFrame[] = []
+  let buffer = Buffer.alloc(0)
+  let handshakeComplete = false
+  let handshakeResolve: (() => void) | null = null
+  let handshakeReject: ((error: Error) => void) | null = null
+  const handshake = new Promise<void>((resolve, reject) => {
+    handshakeResolve = resolve
+    handshakeReject = reject
+  })
+
+  socket.on('connect', () => {
+    const path = `/api/v1/agent/events?workspace_id=${encodeURIComponent(auth.workspaceId)}&after_sequence=0`
+    socket.write([
+      `GET ${path} HTTP/1.1`,
+      `Host: ${apiUrl.hostname}:${apiUrl.port}`,
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      'Sec-WebSocket-Version: 13',
+      'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+      `Cookie: ${auth.cookie}`,
+      '\r\n',
+    ].join('\r\n'))
+  })
+  socket.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk])
+    if (!handshakeComplete) {
+      const headerEnd = buffer.indexOf('\r\n\r\n')
+      if (headerEnd === -1) return
+      const responseHead = buffer.subarray(0, headerEnd).toString('utf8')
+      if (!responseHead.startsWith('HTTP/1.1 101')) {
+        handshakeReject?.(new Error(`WebSocket upgrade failed: ${responseHead}`))
+        socket.destroy()
+        return
+      }
+      handshakeComplete = true
+      buffer = buffer.subarray(headerEnd + 4)
+      handshakeResolve?.()
+    }
+    const decoded = decodeServerWebSocketFrames(buffer)
+    frames.push(...decoded.frames)
+    buffer = decoded.remainder
+  })
+  socket.on('error', (error) => {
+    if (!handshakeComplete) handshakeReject?.(error)
+  })
+
+  await Promise.race([
+    handshake,
+    delay(1_000).then(() => {
+      throw new Error('Timed out opening Agent event socket')
+    }),
+  ])
+
+  return {
+    frames,
+    async waitFor(predicate, timeoutMs = 1_000) {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        const frame = frames.find(predicate)
+        if (frame) return frame
+        await delay(10)
+      }
+      throw new Error('Timed out waiting for Agent WebSocket frame')
+    },
+    close() {
+      socket.destroy()
+    },
+  }
 }
 
 test('preview auth uses a real cookie, restores the session, scopes workspaces and revokes logout', async (context) => {
@@ -1713,9 +1842,28 @@ type AgentRunData = {
   effective_model: string
   approval_policy: 'always_ask'
   status: string
+  pending_input_id: string | null
+  pending_input_version: number | null
+  pending_action_id: string | null
+  pending_action_version: number | null
+  checkpoint_version: number | null
   last_event_sequence: number
   budget_limits: { max_turns: number; max_llm_requests: number }
   terminal_reason: string | null
+}
+
+type AgentActionData = {
+  action_id: string
+  run_id: string
+  action_version: number
+  action_digest: string
+  input_digest: string
+  tool_name: string
+  tool_version: string
+  risk_level: number
+  status: string
+  summary: Record<string, unknown>
+  current_decision_outcome: 'approve' | 'deny' | null
 }
 
 type AgentEventPageData = {
@@ -1908,7 +2056,7 @@ test('preview agent configuration persists per session and freezes each run', as
       body: JSON.stringify({}),
     },
   )
-  assert.equal(cancelledFirst.response.status, 200)
+  assert.equal(cancelledFirst.response.status, 202)
   assert.equal(cancelledFirst.payload.data.status, 'cancelled')
 
   const reconfigured = await businessRequest<AgentSessionConfigurationData>(
@@ -1963,6 +2111,310 @@ test('preview agent configuration persists per session and freezes each run', as
   assert.equal(secondRun.payload.data.requested_reasoning_effort, 'minimal')
   assert.equal(secondRun.payload.data.effective_reasoning_effort, 'minimal')
   assert.equal(secondRun.payload.data.approval_policy, 'always_ask')
+
+  await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${secondRun.payload.data.run_id}/cancel`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-config-cancel-2' },
+      body: JSON.stringify({}),
+    },
+  )
+  const sameTextNewTurn = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-config-run-3' },
+      body: JSON.stringify({
+        ...runBody,
+        purpose: '验证单次运行覆盖',
+        user_message: '验证单次运行覆盖',
+        model: 'preview-agent-fast',
+        reasoning_effort: 'minimal',
+        approval_policy: 'always_ask',
+      }),
+    },
+  )
+  assert.equal(sameTextNewTurn.response.status, 202)
+  assert.notEqual(sameTextNewTurn.payload.data.run_id, secondRun.payload.data.run_id)
+  assert.equal(sameTextNewTurn.payload.data.session_id, sessionId)
+})
+
+test('preview agent resources and event streams remain private to their creating actor', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_AGENT_AUTOPLAY: '1',
+    ARTIFEX_PREVIEW_AGENT_ACTIONS: '1',
+  })
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const dataManager = await loginPreview(baseUrl, previewDataManager)
+  assert.equal(dataManager.auth.workspaceId, owner.auth.workspaceId)
+
+  const ownerSocket = await openAgentEventSocket(baseUrl, owner.auth)
+  context.after(() => ownerSocket.close())
+  await ownerSocket.waitFor((frame) => frame.type === 'connection.ready')
+  const foreignSocket = await openAgentEventSocket(baseUrl, dataManager.auth)
+  context.after(() => foreignSocket.close())
+  await foreignSocket.waitFor((frame) => frame.type === 'connection.ready')
+
+  const session = await businessRequest<AgentSessionData>(
+    baseUrl,
+    '/agent/sessions',
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Actor 隔离验证' }),
+    },
+  )
+  assert.equal(session.response.status, 201)
+  const sessionId = session.payload.data.session_id
+  const runBody = {
+    workflow_name: 'job_research',
+    workflow_version: '1',
+    purpose: '验证同 Workspace 的 Agent 资源不会跨账号泄漏',
+    mode: 'ask_me',
+    user_message: '验证 Agent actor 隔离',
+  }
+  const created = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-owner-run' },
+      body: JSON.stringify(runBody),
+    },
+  )
+  assert.equal(created.response.status, 202)
+  const runId = created.payload.data.run_id
+
+  let waitingInput = created
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    waitingInput = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${runId}`,
+      owner.auth,
+    )
+    if (waitingInput.payload.data.status === 'waiting_input') break
+    await delay(50)
+  }
+  assert.equal(waitingInput.payload.data.status, 'waiting_input')
+  await ownerSocket.waitFor((frame) => {
+    if (frame.type !== 'agent.event' ||
+      typeof frame.event !== 'object' || frame.event === null) return false
+    return (frame.event as { run_id?: string }).run_id === runId
+  })
+
+  const foreignSessions = await businessRequest<{
+    items: Array<{ session_id: string }>
+  }>(baseUrl, '/agent/sessions?limit=100', dataManager.auth)
+  assert.equal(foreignSessions.response.status, 200)
+  assert.ok(!foreignSessions.payload.data.items.some((item) => item.session_id === sessionId))
+
+  const foreignConfiguration = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    dataManager.auth,
+  )
+  assert.equal(foreignConfiguration.response.status, 404)
+  assert.equal(foreignConfiguration.payload.error?.code, 'AGENT_SESSION_NOT_FOUND')
+  const foreignConfigurationUpdate = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/configuration`,
+    dataManager.auth,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: 0,
+        configuration: { reasoning_effort: 'low' },
+      }),
+    },
+  )
+  assert.equal(foreignConfigurationUpdate.response.status, 404)
+  assert.equal(foreignConfigurationUpdate.payload.error?.code, 'AGENT_SESSION_NOT_FOUND')
+
+  const foreignRunCreate = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    dataManager.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-foreign-run' },
+      body: JSON.stringify(runBody),
+    },
+  )
+  assert.equal(foreignRunCreate.response.status, 404)
+  assert.equal(foreignRunCreate.payload.error?.code, 'AGENT_SESSION_NOT_FOUND')
+
+  const foreignMessages = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/messages`,
+    dataManager.auth,
+  )
+  assert.equal(foreignMessages.response.status, 404)
+  assert.equal(foreignMessages.payload.error?.code, 'AGENT_SESSION_NOT_FOUND')
+
+  for (const path of [
+    `/agent/runs/${runId}`,
+    `/agent/runs/${runId}/events`,
+  ]) {
+    const response = await businessRequest<unknown>(baseUrl, path, dataManager.auth)
+    assert.equal(response.response.status, 404)
+    assert.equal(response.payload.error?.code, 'AGENT_RUN_NOT_FOUND')
+  }
+
+  const foreignAnswer = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/messages`,
+    dataManager.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-foreign-answer' },
+      body: JSON.stringify({
+        pending_input_id: waitingInput.payload.data.pending_input_id,
+        pending_input_version: waitingInput.payload.data.pending_input_version,
+        expected_checkpoint_version: waitingInput.payload.data.checkpoint_version,
+        answers: { scope: '仅当前岗位', evidence_threshold: '0.8' },
+      }),
+    },
+  )
+  assert.equal(foreignAnswer.response.status, 404)
+  assert.equal(foreignAnswer.payload.error?.code, 'AGENT_RUN_NOT_FOUND')
+
+  const foreignControl = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    dataManager.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-foreign-pause' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(foreignControl.response.status, 404)
+  assert.equal(foreignControl.payload.error?.code, 'AGENT_RUN_NOT_FOUND')
+
+  const foreignEvents = await businessRequest<{
+    items: Array<{ run_id: string }>
+    next_after_sequence: number
+    head_sequence: number
+  }>(baseUrl, '/agent/events?after_sequence=0&limit=200', dataManager.auth)
+  assert.equal(foreignEvents.response.status, 200)
+  assert.deepEqual(foreignEvents.payload.data.items, [])
+  assert.ok(foreignEvents.payload.data.head_sequence > 0)
+  assert.equal(
+    foreignEvents.payload.data.next_after_sequence,
+    foreignEvents.payload.data.head_sequence,
+  )
+  const ownerEvents = await businessRequest<{
+    items: Array<{ run_id: string }>
+  }>(baseUrl, '/agent/events?after_sequence=0&limit=200', owner.auth)
+  assert.ok(ownerEvents.payload.data.items.some((item) => item.run_id === runId))
+  assert.ok(!foreignSocket.frames.some((frame) => frame.type === 'agent.event'))
+
+  const answered = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/messages`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-owner-answer' },
+      body: JSON.stringify({
+        pending_input_id: waitingInput.payload.data.pending_input_id,
+        pending_input_version: waitingInput.payload.data.pending_input_version,
+        expected_checkpoint_version: waitingInput.payload.data.checkpoint_version,
+        answers: { scope: '仅当前岗位', evidence_threshold: '0.8' },
+      }),
+    },
+  )
+  assert.equal(answered.response.status, 202)
+
+  let waitingDecision = answered
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    waitingDecision = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${runId}`,
+      owner.auth,
+    )
+    if (waitingDecision.payload.data.status === 'waiting_decision') break
+    await delay(50)
+  }
+  assert.equal(waitingDecision.payload.data.status, 'waiting_decision')
+  const actionId = waitingDecision.payload.data.pending_action_id
+  assert.ok(actionId)
+  const ownerAction = await businessRequest<AgentActionData>(
+    baseUrl,
+    `/agent/actions/${actionId}`,
+    owner.auth,
+  )
+  assert.equal(ownerAction.response.status, 200)
+
+  const foreignAction = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/actions/${actionId}`,
+    dataManager.auth,
+  )
+  assert.equal(foreignAction.response.status, 404)
+  assert.equal(foreignAction.payload.error?.code, 'AGENT_ACTION_NOT_FOUND')
+  const decisionBody = {
+    outcome: 'approve',
+    expected_action_digest: ownerAction.payload.data.action_digest,
+    expected_action_version: ownerAction.payload.data.action_version,
+  }
+  const foreignDecision = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/actions/${actionId}/decision`,
+    dataManager.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-foreign-decision' },
+      body: JSON.stringify(decisionBody),
+    },
+  )
+  assert.equal(foreignDecision.response.status, 404)
+  assert.equal(foreignDecision.payload.error?.code, 'AGENT_ACTION_NOT_FOUND')
+
+  const approved = await businessRequest<AgentActionData>(
+    baseUrl,
+    `/agent/actions/${actionId}/decision`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-actor-private-owner-decision' },
+      body: JSON.stringify(decisionBody),
+    },
+  )
+  assert.equal(approved.response.status, 202)
+
+  let completed = waitingDecision
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    completed = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${runId}`,
+      owner.auth,
+    )
+    if (completed.payload.data.status === 'completed') break
+    await delay(50)
+  }
+  assert.equal(completed.payload.data.status, 'completed')
+  await delay(50)
+  assert.ok(!foreignSocket.frames.some((frame) => frame.type === 'agent.event'))
+
+  const foreignEventsAfterCompletion = await businessRequest<{
+    items: Array<{ run_id: string }>
+    next_after_sequence: number
+    head_sequence: number
+  }>(baseUrl, '/agent/events?after_sequence=0&limit=200', dataManager.auth)
+  assert.deepEqual(foreignEventsAfterCompletion.payload.data.items, [])
+  assert.equal(
+    foreignEventsAfterCompletion.payload.data.next_after_sequence,
+    foreignEventsAfterCompletion.payload.data.head_sequence,
+  )
 })
 
 test('preview agent autoplay emits a self-contained input request', async (context) => {
@@ -2029,6 +2481,195 @@ test('preview agent autoplay emits a self-contained input request', async (conte
     suspended.payload.data.checkpoint_version,
   )
   assert.ok(Array.isArray(inputRequest.content.questions))
+})
+
+test('preview agent completes version-bound question and approval flow', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_AGENT_AUTOPLAY: '1',
+    ARTIFEX_PREVIEW_AGENT_ACTIONS: '1',
+  })
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const session = await businessRequest<AgentSessionData>(
+    baseUrl,
+    '/agent/sessions',
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ title: '人工介入闭环' }) },
+  )
+  const sessionId = session.payload.data.session_id
+  const created = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-run' },
+      body: JSON.stringify({
+        workflow_name: 'agent_chat',
+        workflow_version: '1',
+        purpose: '验证人工介入闭环',
+        mode: 'ask_me',
+        user_message: '验证人工介入闭环',
+      }),
+    },
+  )
+
+  let run = created
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (run.payload.data.status === 'waiting_input') break
+    await delay(100)
+    run = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${created.payload.data.run_id}`,
+      owner.auth,
+    )
+  }
+  assert.equal(run.payload.data.status, 'waiting_input')
+  assert.ok(run.payload.data.pending_input_id)
+  assert.ok(run.payload.data.pending_input_version)
+  assert.ok(run.payload.data.checkpoint_version)
+
+  const answerBody = {
+    pending_input_id: run.payload.data.pending_input_id,
+    pending_input_version: run.payload.data.pending_input_version,
+    expected_checkpoint_version: run.payload.data.checkpoint_version,
+    answers: {
+      scope: '仅当前岗位',
+      evidence_threshold: '0.8',
+    },
+  }
+  const answered = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${run.payload.data.run_id}/messages`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-answer' },
+      body: JSON.stringify(answerBody),
+    },
+  )
+  assert.equal(answered.response.status, 202)
+
+  const answerReplay = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${run.payload.data.run_id}/messages`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-answer' },
+      body: JSON.stringify(answerBody),
+    },
+  )
+  assert.equal(answerReplay.response.status, 202)
+  const answerConflict = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${run.payload.data.run_id}/messages`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-answer' },
+      body: JSON.stringify({
+        ...answerBody,
+        answers: { ...answerBody.answers, evidence_threshold: '0.9' },
+      }),
+    },
+  )
+  assert.equal(answerConflict.response.status, 409)
+  assert.equal(
+    answerConflict.payload.error?.code,
+    'AGENT_MESSAGE_IDEMPOTENCY_CONFLICT',
+  )
+
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    run = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${run.payload.data.run_id}`,
+      owner.auth,
+    )
+    if (run.payload.data.status === 'waiting_decision') break
+    await delay(100)
+  }
+  assert.equal(run.payload.data.status, 'waiting_decision')
+  assert.ok(run.payload.data.pending_action_id)
+
+  const action = await businessRequest<AgentActionData>(
+    baseUrl,
+    `/agent/actions/${run.payload.data.pending_action_id}`,
+    owner.auth,
+  )
+  assert.equal(action.response.status, 200)
+  assert.equal(action.payload.data.status, 'waiting_decision')
+  assert.equal(action.payload.data.run_id, run.payload.data.run_id)
+
+  const decisionBody = {
+    outcome: 'approve',
+    expected_action_digest: action.payload.data.action_digest,
+    expected_action_version: action.payload.data.action_version,
+    reason: '同意本地预览操作',
+  }
+  const decided = await businessRequest<AgentActionData>(
+    baseUrl,
+    `/agent/actions/${action.payload.data.action_id}/decision`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-decision' },
+      body: JSON.stringify(decisionBody),
+    },
+  )
+  assert.equal(decided.response.status, 202)
+  assert.equal(decided.payload.data.current_decision_outcome, 'approve')
+
+  const decisionReplay = await businessRequest<AgentActionData>(
+    baseUrl,
+    `/agent/actions/${action.payload.data.action_id}/decision`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-decision' },
+      body: JSON.stringify(decisionBody),
+    },
+  )
+  assert.equal(decisionReplay.response.status, 202)
+  const decisionConflict = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/actions/${action.payload.data.action_id}/decision`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-hitl-decision' },
+      body: JSON.stringify({ ...decisionBody, outcome: 'deny' }),
+    },
+  )
+  assert.equal(decisionConflict.response.status, 409)
+  assert.equal(
+    decisionConflict.payload.error?.code,
+    'AGENT_DECISION_IDEMPOTENCY_CONFLICT',
+  )
+
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    run = await businessRequest<AgentRunData>(
+      baseUrl,
+      `/agent/runs/${run.payload.data.run_id}`,
+      owner.auth,
+    )
+    if (run.payload.data.status === 'completed') break
+    await delay(100)
+  }
+  assert.equal(run.payload.data.status, 'completed')
+
+  const events = await businessRequest<AgentEventPageData>(
+    baseUrl,
+    `/agent/runs/${run.payload.data.run_id}/events`,
+    owner.auth,
+  )
+  const eventTypes = events.payload.data.items.map((event) => event.event_type)
+  assert.ok(eventTypes.includes('run.input_received'))
+  assert.ok(eventTypes.includes('run.action_requested'))
+  assert.ok(eventTypes.includes('run.action_decided'))
+  assert.ok(eventTypes.includes('run.tool_succeeded'))
+  assert.ok(eventTypes.includes('run.completed'))
 })
 
 test('preview agent runs gate on agent.run, honour idempotency and stream cursor events', async (context) => {
@@ -2189,10 +2830,40 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
       body: JSON.stringify({ reason: '需要人工核对' }),
     },
   )
-  assert.equal(paused.response.status, 200)
+  assert.equal(paused.response.status, 202)
   assert.equal(paused.payload.data.status, 'paused')
+  const pausedCommandSequence = paused.payload.data.command_sequence
 
-  const pausedTwice = await businessRequest<unknown>(
+  const pausedReplay = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-pause-1' },
+      body: JSON.stringify({ reason: '需要人工核对' }),
+    },
+  )
+  assert.equal(pausedReplay.response.status, 202)
+  assert.equal(pausedReplay.payload.data.command_sequence, pausedCommandSequence)
+
+  const pauseIdempotencyConflict = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/runs/${runId}/pause`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-pause-1' },
+      body: JSON.stringify({ reason: '改成另一条原因' }),
+    },
+  )
+  assert.equal(pauseIdempotencyConflict.response.status, 409)
+  assert.equal(
+    pauseIdempotencyConflict.payload.error?.code,
+    'AGENT_CONTROL_IDEMPOTENCY_CONFLICT',
+  )
+
+  const pausedNoop = await businessRequest<AgentRunData>(
     baseUrl,
     `/agent/runs/${runId}/pause`,
     owner.auth,
@@ -2202,7 +2873,8 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
       body: JSON.stringify({}),
     },
   )
-  assert.equal(pausedTwice.response.status, 409)
+  assert.equal(pausedNoop.response.status, 202)
+  assert.equal(pausedNoop.payload.data.command_sequence, pausedCommandSequence)
 
   // The cursor returns only what the client has not seen yet.
   const afterFirst = await businessRequest<AgentEventPageData>(
@@ -2224,7 +2896,22 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
       body: JSON.stringify({}),
     },
   )
+  assert.equal(resumed.response.status, 202)
   assert.equal(resumed.payload.data.status, 'running')
+  const resumedCommandSequence = resumed.payload.data.command_sequence
+
+  const resumedReplay = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/resume`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-resume-1' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(resumedReplay.response.status, 202)
+  assert.equal(resumedReplay.payload.data.command_sequence, resumedCommandSequence)
 
   const cancelled = await businessRequest<AgentRunData>(
     baseUrl,
@@ -2236,10 +2923,25 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
       body: JSON.stringify({ reason: '不再需要' }),
     },
   )
+  assert.equal(cancelled.response.status, 202)
   assert.equal(cancelled.payload.data.status, 'cancelled')
   assert.equal(cancelled.payload.data.terminal_reason, '不再需要')
+  const cancelledCommandSequence = cancelled.payload.data.command_sequence
 
-  const cancelledTwice = await businessRequest<unknown>(
+  const cancelledReplay = await businessRequest<AgentRunData>(
+    baseUrl,
+    `/agent/runs/${runId}/cancel`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-cancel-1' },
+      body: JSON.stringify({ reason: '不再需要' }),
+    },
+  )
+  assert.equal(cancelledReplay.response.status, 202)
+  assert.equal(cancelledReplay.payload.data.command_sequence, cancelledCommandSequence)
+
+  const cancelledNoop = await businessRequest<AgentRunData>(
     baseUrl,
     `/agent/runs/${runId}/cancel`,
     owner.auth,
@@ -2249,7 +2951,8 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
       body: JSON.stringify({}),
     },
   )
-  assert.equal(cancelledTwice.response.status, 409)
+  assert.equal(cancelledNoop.response.status, 202)
+  assert.equal(cancelledNoop.payload.data.command_sequence, cancelledCommandSequence)
 
   const foreignRun = await businessRequest<unknown>(
     baseUrl,

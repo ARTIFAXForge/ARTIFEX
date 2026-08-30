@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Monitor, Moon, Sun, X } from 'lucide-react'
 import {
@@ -8,7 +8,12 @@ import {
   type ThemePreference,
 } from '../../../components/shell/theme'
 import type {
+  AgentApprovalPolicy,
+  AgentModelOption,
+  AgentPermissionMode,
+  AgentRun,
   AgentRuntimeReadiness,
+  AgentSessionConfigurationInput,
   AgentStreamStatus,
 } from '../../agent/types'
 import { getAgentStreamStatusLabel } from '../../agent/agentLogic'
@@ -18,7 +23,6 @@ import {
   effortLabels,
   fontSizeMax,
   fontSizeMin,
-  reasoningEffortOptions,
   type WorkbenchSettings,
 } from './workbenchSettings'
 import './settings.css'
@@ -32,6 +36,43 @@ const themeOptions: readonly {
   { id: 'dark', icon: Moon },
 ]
 
+const permissionModeLabels: Record<AgentPermissionMode, string> = {
+  ask_me: '逐步确认',
+}
+
+const approvalPolicyLabels: Record<AgentApprovalPolicy, string> = {
+  always_ask: '始终询问',
+}
+
+function configurationKey(
+  configuration: AgentSessionConfigurationInput | null,
+  availableModels: AgentModelOption[],
+  configurationError: string | null,
+): string {
+  return JSON.stringify({
+    configuration,
+    models: availableModels.map((model) => ({
+      id: model.id,
+      efforts: model.supported_reasoning_efforts,
+    })),
+    configurationError,
+  })
+}
+
+function normalizeConfiguration(
+  configuration: AgentSessionConfigurationInput | null,
+  availableModels: AgentModelOption[],
+): AgentSessionConfigurationInput | null {
+  if (configuration === null || configuration.reasoning_effort === null) {
+    return configuration
+  }
+  const model = availableModels.find((option) => option.id === configuration.model)
+  if (!model || model.supported_reasoning_efforts.includes(configuration.reasoning_effort)) {
+    return configuration
+  }
+  return { ...configuration, reasoning_effort: null }
+}
+
 export type SettingsPanelProps = {
   settings: WorkbenchSettings
   onChange: (settings: WorkbenchSettings) => void
@@ -40,6 +81,18 @@ export type SettingsPanelProps = {
   readiness: AgentRuntimeReadiness | null
   readinessError: string | null
   streamStatus: AgentStreamStatus
+  run: AgentRun | null
+  configuration: AgentSessionConfigurationInput | null
+  availableModels: AgentModelOption[]
+  permissionModes: AgentPermissionMode[]
+  approvalPolicies: AgentApprovalPolicy[]
+  isConfigurationLoading: boolean
+  isConfigurationSaving: boolean
+  configurationError: string | null
+  canEditConfiguration: boolean
+  onSaveConfiguration: (
+    configuration: AgentSessionConfigurationInput,
+  ) => Promise<boolean>
   onResetLayout: () => void
   onClose: () => void
 }
@@ -54,7 +107,22 @@ export type SettingsPanelProps = {
  * 主题走全站那一份偏好（components/shell/theme.ts）：在这里改主题和在顶栏里改
  * 应该是同一件事，各存一份必然会打架。
  */
-export function SettingsPanel({
+export function SettingsPanel(props: SettingsPanelProps) {
+  /*
+   * A conflict refresh replaces the server snapshot and error. Keying the
+   * stateful form to both values discards the stale draft without a
+   * setState-in-effect cascade, so the next edit always starts from the
+   * revision that useAgentConfiguration just recovered.
+   */
+  const key = configurationKey(
+    props.configuration,
+    props.availableModels,
+    props.configurationError,
+  )
+  return <SettingsPanelContent key={key} {...props} />
+}
+
+function SettingsPanelContent({
   settings,
   onChange,
   theme,
@@ -62,9 +130,23 @@ export function SettingsPanel({
   readiness,
   readinessError,
   streamStatus,
+  run,
+  configuration,
+  availableModels,
+  permissionModes,
+  approvalPolicies,
+  isConfigurationLoading,
+  isConfigurationSaving,
+  configurationError,
+  canEditConfiguration,
+  onSaveConfiguration,
   onResetLayout,
   onClose,
 }: SettingsPanelProps) {
+  const [draft, setDraft] = useState<AgentSessionConfigurationInput | null>(() =>
+    normalizeConfiguration(configuration, availableModels),
+  )
+
   // Escape 关闭：这是接管型面板的通用逃生口。
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent): void => {
@@ -82,6 +164,54 @@ export function SettingsPanel({
 
   const readinessTone =
     readiness === null ? undefined : readiness.accepts_runs ? 'good' : 'bad'
+  const selectedModel = useMemo(
+    () => availableModels.find((option) => option.id === draft?.model) ?? null,
+    [availableModels, draft?.model],
+  )
+  const supportedEfforts = selectedModel?.supported_reasoning_efforts ?? []
+  const dirty =
+    draft !== null
+    && configuration !== null
+    && JSON.stringify(draft) !== JSON.stringify(configuration)
+  const controlsDisabled =
+    !canEditConfiguration
+    || isConfigurationLoading
+    || isConfigurationSaving
+    || draft === null
+  const effortDescription =
+    draft?.reasoning_effort === null || draft?.reasoning_effort === undefined
+      ? effortDescriptions['']
+      : effortDescriptions[draft.reasoning_effort]
+  const runModel = run?.effective_model ?? run?.requested_model ?? null
+
+  function changeModel(modelId: string): void {
+    const model = availableModels.find((option) => option.id === modelId)
+    if (!draft || !model) return
+    const effort = draft.reasoning_effort
+    setDraft({
+      ...draft,
+      model: model.id,
+      reasoning_effort:
+        effort !== null && !model.supported_reasoning_efforts.includes(effort)
+          ? null
+          : effort,
+    })
+  }
+
+  function resetConfiguration(): void {
+    setDraft(normalizeConfiguration(configuration, availableModels))
+  }
+
+  async function saveConfiguration(): Promise<void> {
+    if (!draft) return
+    const saved = await onSaveConfiguration(draft)
+    if (!saved) {
+      // Revision conflicts are recovered by the parent hook. The keyed remount
+      // picks up a changed snapshot; this fallback also handles a revision-only
+      // conflict whose configuration values happen to be identical.
+      resetConfiguration()
+    }
+  }
 
   return (
     <div
@@ -218,32 +348,71 @@ export function SettingsPanel({
         <section className="dsh-settings__section">
           <div className="dsh-settings__section-title">模型</div>
 
+          {configurationError && (
+            <div className="dsh-settings__alert" role="alert">
+              {configurationError}
+            </div>
+          )}
+
+          <div className="dsh-settings__row">
+            <div className="dsh-settings__row-text">
+              <div className="dsh-settings__row-title">模型</div>
+              <div className="dsh-settings__row-desc">
+                {runModel
+                  ? `当前运行使用 ${runModel}；保存的配置从下一次运行开始生效。`
+                  : '由服务端允许列表提供，保存后成为当前会话的持久配置。'}
+              </div>
+            </div>
+            <div className="dsh-settings__control">
+              <select
+                className="dsh-settings__value dsh-settings__select"
+                value={draft?.model ?? ''}
+                aria-label="Agent 模型"
+                disabled={controlsDisabled || availableModels.length === 0}
+                onChange={(event) => changeModel(event.target.value)}
+              >
+                {draft && !availableModels.some((option) => option.id === draft.model) && (
+                  <option value={draft.model}>{draft.model}（当前不可用）</option>
+                )}
+                {availableModels.length === 0 && <option value="">没有可用模型</option>}
+                {availableModels.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="dsh-settings__row">
             <div className="dsh-settings__row-text">
               <div className="dsh-settings__row-title">默认推理档位</div>
               <div className="dsh-settings__row-desc">
                 {/* 整句写在一行：JSX 折行会在两段中文之间插进一个空格
                     （见 src/cjkJsxWhitespace.test.ts）。 */}
-                <span>新建运行时带上的档位。显式档位必须由模型原生支持，服务端不会自动降档。</span>{' '}
-                <span>当前选择：{effortDescriptions[settings.defaultEffort]}。</span>
+                <span>选项来自当前模型声明的能力。切换到不兼容的模型时会恢复为模型默认。</span>{' '}
+                <span>当前选择：{effortDescription}。</span>
               </div>
             </div>
             <div className="dsh-settings__control">
               <select
-                className="dsh-settings__value"
-                style={{ minWidth: 140, textAlign: 'left' }}
-                value={settings.defaultEffort}
+                className="dsh-settings__value dsh-settings__select"
+                value={draft?.reasoning_effort ?? ''}
                 aria-label="默认推理档位"
-                onChange={(event) =>
-                  onChange({
-                    ...settings,
-                    defaultEffort: event.target
-                      .value as WorkbenchSettings['defaultEffort'],
+                disabled={controlsDisabled || selectedModel === null}
+                onChange={(event) => {
+                  if (!draft) return
+                  setDraft({
+                    ...draft,
+                    reasoning_effort: event.target.value
+                      ? event.target.value as AgentSessionConfigurationInput['reasoning_effort']
+                      : null,
                   })
-                }
+                }}
               >
-                {reasoningEffortOptions.map((effort) => (
-                  <option key={effort || 'default'} value={effort}>
+                <option value="">{effortLabels['']}</option>
+                {supportedEfforts.map((effort) => (
+                  <option key={effort} value={effort}>
                     {effortLabels[effort]}
                   </option>
                 ))}
@@ -255,15 +424,90 @@ export function SettingsPanel({
             <div className="dsh-settings__row-text">
               <div className="dsh-settings__row-title">监管模式</div>
               <div className="dsh-settings__row-desc">
-                <span>当前后端只接受「逐步确认」（ask_me）：R2 及以上的工具调用必须由人裁决。</span>{' '}
-                <span>另外两种模式在契约里存在，但创建接口尚未开放。</span>
+                服务端对当前工作区开放的权限模式；未开放的模式不会出现在列表中。
               </div>
             </div>
             <div className="dsh-settings__control">
-              <span className="dsh-settings__value" style={{ minWidth: 96 }}>
-                逐步确认
-              </span>
+              <select
+                className="dsh-settings__value dsh-settings__select"
+                value={draft?.permission_mode ?? ''}
+                aria-label="监管模式"
+                disabled={controlsDisabled || permissionModes.length < 2}
+                onChange={(event) => {
+                  if (!draft) return
+                  setDraft({
+                    ...draft,
+                    permission_mode: event.target.value as AgentPermissionMode,
+                  })
+                }}
+              >
+                {permissionModes.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {permissionModeLabels[mode] ?? mode}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
+
+          <div className="dsh-settings__row">
+            <div className="dsh-settings__row-text">
+              <div className="dsh-settings__row-title">审批策略</div>
+              <div className="dsh-settings__row-desc">
+                决定高风险工具调用是否必须进入人工审批座位。
+              </div>
+            </div>
+            <div className="dsh-settings__control">
+              <select
+                className="dsh-settings__value dsh-settings__select"
+                value={draft?.approval_policy ?? ''}
+                aria-label="审批策略"
+                disabled={controlsDisabled || approvalPolicies.length < 2}
+                onChange={(event) => {
+                  if (!draft) return
+                  setDraft({
+                    ...draft,
+                    approval_policy: event.target.value as AgentApprovalPolicy,
+                  })
+                }}
+              >
+                {approvalPolicies.map((policy) => (
+                  <option key={policy} value={policy}>
+                    {approvalPolicyLabels[policy] ?? policy}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="dsh-settings__actions">
+            <span className="dsh-settings__save-state" role="status">
+              {isConfigurationLoading
+                ? '正在读取服务端配置…'
+                : isConfigurationSaving
+                  ? '正在保存…'
+                  : !canEditConfiguration
+                    ? '运行期间或权限不足时配置只读。'
+                    : dirty
+                      ? '有尚未保存的修改。'
+                      : '配置已与服务端同步。'}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!dirty || isConfigurationSaving}
+              onClick={resetConfiguration}
+            >
+              撤销
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!dirty || controlsDisabled || draft === null}
+              onClick={() => void saveConfiguration()}
+            >
+              {isConfigurationSaving ? '保存中…' : '保存配置'}
+            </Button>
           </div>
         </section>
 

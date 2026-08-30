@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiRequestError } from '../../api/client'
 import { readStoredTheme, type ThemePreference } from '../../components/shell/theme'
@@ -11,6 +11,7 @@ import {
 } from '../agent/agentLogic'
 import { getAgentRuntimeReadiness, listAgentSessions } from '../agent/api'
 import type {
+  AgentReasoningEffort,
   AgentRuntimeComponent,
   AgentRuntimeReadiness,
   AgentSessionSummary,
@@ -41,7 +42,6 @@ import {
   effortDescriptions,
   effortLabels,
   readWorkbenchSettings,
-  reasoningEffortOptions,
   writeWorkbenchSettings,
   type WorkbenchSettings,
 } from './settings/workbenchSettings'
@@ -54,6 +54,7 @@ import {
   formatElapsed,
   getAgentSessionTitle,
 } from './workbenchLogic'
+import { useAgentConfiguration } from './useAgentConfiguration'
 import './styles/tokens.css'
 import './AgentWorkbenchPage.css'
 
@@ -96,6 +97,51 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : '请求失败'
 }
 
+function TakeoverRecovery({
+  title,
+  description,
+  busy,
+  onRetry,
+}: {
+  title: string
+  description: string
+  busy: boolean
+  onRetry: () => void
+}) {
+  return (
+    <div className="dsh-takeover">
+      <div
+        className="dsh-takeover__card"
+        role="status"
+        aria-label={title}
+      >
+        <div className="dsh-takeover__header">
+          <div>
+            <div className="dsh-takeover__eyebrow">需要人工处理</div>
+            <h2 className="dsh-takeover__title">{title}</h2>
+          </div>
+        </div>
+        <div className="dsh-takeover__body">
+          <div className="dsh-takeover__feedback">{description}</div>
+        </div>
+        <div className="dsh-takeover__footer">
+          <span />
+          <div className="dsh-takeover__footer-actions">
+            <button
+              type="button"
+              className="dsh-btn dsh-btn--outline dsh-btn--sm"
+              disabled={busy}
+              onClick={onRetry}
+            >
+              {busy ? '读取中…' : '重新读取'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Agent 工作台。
  *
@@ -105,7 +151,22 @@ function messageOf(error: unknown): string {
  * 这一层只做三件事：把服务端的事实取回来（会话列表、运行时就绪）、把 Run 深链
  * 同步到地址栏、把状态分给三栏。真正的交互都在各自的组件里。
  */
-export function AgentWorkbenchPage({
+export function AgentWorkbenchPage(props: AgentWorkbenchPageProps) {
+  /*
+   * A Workspace is a hard privacy boundary, including unsent Composer text.
+   * Keying the stateful page makes the first committed render of a switched
+   * Workspace start clean; there is no effect-sized frame in which the old
+   * draft, open settings form, or panel state can be reused or submitted.
+   */
+  return (
+    <AgentWorkbenchPageContent
+      key={props.workspaceId ?? 'workspace-context'}
+      {...props}
+    />
+  )
+}
+
+function AgentWorkbenchPageContent({
   canRunAgent = false,
   workspaceId,
   initialRunId = null,
@@ -139,21 +200,34 @@ export function AgentWorkbenchPage({
    */
   const runStatus = agent.run?.status ?? null
   const [sessionsToken, setSessionsToken] = useState(0)
-  const sessionsStamp = `${workspaceId ?? ''}::${runStatus ?? ''}::${sessionsToken}`
+  const workspaceStamp = workspaceId ?? 'workspace-context'
+  const sessionsStamp = `${workspaceStamp}::${runStatus ?? ''}::${sessionsToken}`
   const [sessionsState, setSessionsState] = useState<{
+    workspaceStamp: string | null
     stamp: string | null
     items: AgentSessionSummary[]
     nextCursor: string | null
     error: string | null
-  }>({ stamp: null, items: [], nextCursor: null, error: null })
-  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  }>({
+    workspaceStamp: null,
+    stamp: null,
+    items: [],
+    nextCursor: null,
+    error: null,
+  })
+  const [loadingMoreStamp, setLoadingMoreStamp] = useState<string | null>(null)
+  const isLoadingMore = loadingMoreStamp === sessionsStamp
+  const loadMoreControllerRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
+    loadMoreControllerRef.current?.abort()
+    loadMoreControllerRef.current = null
     const controller = new AbortController()
     listAgentSessions({ limit: 30, signal: controller.signal })
       .then((page) => {
         if (controller.signal.aborted) return
         setSessionsState({
+          workspaceStamp,
           stamp: sessionsStamp,
           items: page.items,
           nextCursor: page.has_more ? page.next_cursor : null,
@@ -163,6 +237,7 @@ export function AgentWorkbenchPage({
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setSessionsState({
+          workspaceStamp,
           stamp: sessionsStamp,
           items: [],
           nextCursor: null,
@@ -170,19 +245,39 @@ export function AgentWorkbenchPage({
         })
       })
     return () => controller.abort()
-  }, [sessionsStamp])
+  }, [sessionsStamp, workspaceStamp])
 
-  const sessions = sessionsState.items
-  const nextCursor = sessionsState.nextCursor
-  // 第一次加载还没落定；之后的刷新保留旧行，不把侧栏刷白。
-  const isLoadingSessions = sessionsState.stamp === null
+  const hasCurrentWorkspaceSessions =
+    sessionsState.workspaceStamp === workspaceStamp
+  const sessions = hasCurrentWorkspaceSessions ? sessionsState.items : []
+  const nextCursor = hasCurrentWorkspaceSessions
+    ? sessionsState.nextCursor
+    : null
+  const sessionsError = hasCurrentWorkspaceSessions
+    ? sessionsState.error
+    : null
+  // 同一 Workspace 的刷新保留旧行；切换 Workspace 时立即挡住旧列表。
+  const isLoadingSessions =
+    !hasCurrentWorkspaceSessions || sessionsState.stamp === null
 
   const loadMoreSessions = useCallback(() => {
     if (nextCursor === null || isLoadingMore) return
-    setIsLoadingMore(true)
-    listAgentSessions({ cursor: nextCursor, limit: 30 })
+    loadMoreControllerRef.current?.abort()
+    const controller = new AbortController()
+    const requestWorkspaceStamp = workspaceStamp
+    const requestSessionsStamp = sessionsStamp
+    const requestCursor = nextCursor
+    loadMoreControllerRef.current = controller
+    setLoadingMoreStamp(requestSessionsStamp)
+    listAgentSessions({
+      cursor: requestCursor,
+      limit: 30,
+      signal: controller.signal,
+    })
       .then((page) => {
+        if (controller.signal.aborted) return
         setSessionsState((current) => {
+          if (current.workspaceStamp !== requestWorkspaceStamp) return current
           const seen = new Set(current.items.map((item) => item.session_id))
           return {
             ...current,
@@ -194,14 +289,25 @@ export function AgentWorkbenchPage({
           }
         })
       })
-      .catch((error: unknown) =>
-        setSessionsState((current) => ({
-          ...current,
-          error: messageOf(error),
-        })),
-      )
-      .finally(() => setIsLoadingMore(false))
-  }, [isLoadingMore, nextCursor])
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setSessionsState((current) =>
+          current.workspaceStamp === requestWorkspaceStamp
+            ? { ...current, error: messageOf(error) }
+            : current,
+        )
+      })
+      .finally(() => {
+        setLoadingMoreStamp((current) =>
+          current === requestSessionsStamp ? null : current,
+        )
+        if (loadMoreControllerRef.current === controller) {
+          loadMoreControllerRef.current = null
+        }
+      })
+  }, [isLoadingMore, nextCursor, sessionsStamp, workspaceStamp])
+
+  useEffect(() => () => loadMoreControllerRef.current?.abort(), [])
 
   // ── 运行时就绪 ────────────────────────────────────────────
   /**
@@ -213,32 +319,46 @@ export function AgentWorkbenchPage({
    * 由服务端用 503 明确拒绝。
    */
   const [readinessToken, setReadinessToken] = useState(0)
-  const readinessStamp = `${workspaceId ?? ''}::${readinessToken}`
+  const readinessStamp = `${workspaceStamp}::${readinessToken}`
   const [readinessState, setReadinessState] = useState<{
+    workspaceStamp: string | null
     stamp: string | null
     value: AgentRuntimeReadiness | null
     error: string | null
-  }>({ stamp: null, value: null, error: null })
+  }>({ workspaceStamp: null, stamp: null, value: null, error: null })
 
   useEffect(() => {
     const controller = new AbortController()
     getAgentRuntimeReadiness(controller.signal)
       .then((value) => {
         if (controller.signal.aborted) return
-        setReadinessState({ stamp: readinessStamp, value, error: null })
+        setReadinessState({
+          workspaceStamp,
+          stamp: readinessStamp,
+          value,
+          error: null,
+        })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setReadinessState({
+          workspaceStamp,
           stamp: readinessStamp,
           value: null,
           error: messageOf(error),
         })
       })
     return () => controller.abort()
-  }, [readinessStamp])
+  }, [readinessStamp, workspaceStamp])
 
-  const readiness = readinessState.value
+  const hasCurrentWorkspaceReadiness =
+    readinessState.workspaceStamp === workspaceStamp
+  const readiness = hasCurrentWorkspaceReadiness
+    ? readinessState.value
+    : null
+  const readinessError = hasCurrentWorkspaceReadiness
+    ? readinessState.error
+    : null
   const runtimeBlockedReason =
     readiness !== null && !readiness.accepts_runs
       ? `Agent 运行时未就绪，暂不接受新任务（缺少 ${readiness.missing_components
@@ -265,6 +385,7 @@ export function AgentWorkbenchPage({
   const calls = useMemo(() => deriveAgentToolCalls(agent.events), [agent.events])
 
   const activeSessionId = workbench.sessionId
+  const configuration = useAgentConfiguration(activeSessionId, workspaceId)
   const activeSession = sessions.find(
     (session) => session.session_id === activeSessionId,
   )
@@ -273,23 +394,39 @@ export function AgentWorkbenchPage({
     ? getAgentSessionTitle(activeSession)
     : (run?.purpose ?? '新对话')
 
-  const canStart = canRunAgent && runtimeBlockedReason === null
+  const configurationBlockedReason = configuration.isLoading
+    ? '正在读取 Agent 模型配置。'
+    : configuration.value === null
+      ? configuration.error ?? 'Agent 模型配置暂不可用。'
+      : null
+  const canStart =
+    canRunAgent &&
+    runtimeBlockedReason === null &&
+    configurationBlockedReason === null
   const blockedReason = !canRunAgent
     ? '当前角色没有 Agent 运行权限。'
-    : runtimeBlockedReason
+    : runtimeBlockedReason ?? configurationBlockedReason
+  const configuredEffort = configuration.value?.reasoning_effort ?? ''
+  const configuredModel = configuration.availableModels.find(
+    (model) => model.id === configuration.value?.model,
+  )
+  const availableEfforts: readonly (AgentReasoningEffort | '')[] = [
+    '',
+    ...(configuredModel?.supported_reasoning_efforts ?? []),
+  ]
 
   function handleSend(): void {
     const text = draft.trim()
     if (!text) return
-    setDraft('')
     void workbench
-      .send(text, { reasoningEffort: settings.defaultEffort })
+      .send(text, configuration.value ?? undefined)
       .then((created) => {
         // 被拒的那一刻正是就绪位重要的时候：重读一次证明，而不是等下次挂载
         // 才发现 worker 已经死了。这是一次性重读，不是轮询。
         if (created === null) {
           setReadinessToken((value) => value + 1)
-          setDraft(text)
+        } else {
+          setDraft((current) => (current.trim() === text ? '' : current))
         }
       })
   }
@@ -318,6 +455,8 @@ export function AgentWorkbenchPage({
     agent.action !== null && agent.action.status === 'waiting_decision'
       ? agent.action
       : null
+  const waitingForInput = run?.status === 'waiting_input'
+  const waitingForDecision = run?.status === 'waiting_decision'
 
   /**
    * 输入卡上方的通知区。三种情况会说话，可以同时出现：
@@ -338,25 +477,25 @@ export function AgentWorkbenchPage({
       </div>,
     )
   }
-  if (readinessState.error !== null || runtimeBlockedReason !== null) {
+  if (readinessError !== null || runtimeBlockedReason !== null) {
     notices.push(
       <div
         key="readiness"
         className={
-          readinessState.error !== null
+          readinessError !== null
             ? 'dsh-notice dsh-notice--error'
             : 'dsh-notice'
         }
-        role={readinessState.error !== null ? 'alert' : 'status'}
+        role={readinessError !== null ? 'alert' : 'status'}
       >
         <span className="dsh-notice__title">
-          {readinessState.error !== null
+          {readinessError !== null
             ? '运行时状态读取失败'
             : 'Agent 运行时未就绪'}
         </span>
-        <span>{readinessState.error ?? runtimeBlockedReason}</span>
+        <span>{readinessError ?? runtimeBlockedReason}</span>
         <span>
-          {readinessState.error !== null
+          {readinessError !== null
             ? '无法确认 Agent 是否接受新任务；提交仍会由服务端裁决。'
             : '请确认后端已启用 Agent worker 后重试。'}
         </span>
@@ -367,6 +506,24 @@ export function AgentWorkbenchPage({
             onClick={() => setReadinessToken((value) => value + 1)}
           >
             重新检查
+          </button>
+        </div>
+      </div>,
+    )
+  }
+  if (!configuration.isLoading && configuration.error !== null) {
+    notices.push(
+      <div className="dsh-notice dsh-notice--error" role="alert" key="configuration">
+        <span className="dsh-notice__title">Agent 配置读取失败</span>
+        <span>{configuration.error}</span>
+        <span>为避免使用错误模型，配置恢复前不会创建新运行。</span>
+        <div className="dsh-notice__row">
+          <button
+            type="button"
+            className="dsh-btn dsh-btn--outline dsh-btn--sm"
+            onClick={configuration.reload}
+          >
+            重新读取
           </button>
         </div>
       </div>,
@@ -383,6 +540,16 @@ export function AgentWorkbenchPage({
         isSubmitting={agent.isAnswering}
         onSubmit={(answers) => void agent.answer(answers)}
       />
+    ) : waitingForInput ? (
+      <TakeoverRecovery
+        title="正在恢复 Agent 追问"
+        description={
+          agent.error ??
+          '运行已经停在人工输入点，但题面尚未恢复。可以重新读取当前运行。'
+        }
+        busy={agent.isRestoring}
+        onRetry={() => void agent.refreshCurrentRun()}
+      />
     ) : pendingAction !== null ? (
       <ApprovalPanel
         action={pendingAction}
@@ -391,6 +558,16 @@ export function AgentWorkbenchPage({
         onDecide={(outcome, reason) =>
           void agent.decideAction(outcome, reason)
         }
+      />
+    ) : waitingForDecision ? (
+      <TakeoverRecovery
+        title={agent.isActionLoading ? '正在加载待审批操作' : '待审批操作尚未恢复'}
+        description={
+          agent.actionError ??
+          '运行正在等待人工裁决；重新读取后会恢复经过安全投影的操作摘要。'
+        }
+        busy={agent.isActionLoading || agent.isRestoring}
+        onRetry={() => void agent.refreshCurrentRun()}
       />
     ) : (
       <>
@@ -424,31 +601,44 @@ export function AgentWorkbenchPage({
           rightItems={
             <ChipSelect
               label="推理档位"
-              value={effortLabels[settings.defaultEffort]}
-              selectedId={settings.defaultEffort}
-              disabled={live}
+              value={
+                configuration.isLoading
+                  ? '读取中'
+                  : effortLabels[configuredEffort]
+              }
+              selectedId={configuredEffort}
+              disabled={
+                live ||
+                configuration.isLoading ||
+                configuration.isSaving ||
+                configuration.value === null
+              }
               tooltip={
                 live
                   ? '运行中不能改档位；下一条消息会用新的档位。'
-                  : '新建运行时带上的推理档位'
+                  : `下一轮使用 ${configuredModel?.label ?? configuration.value?.model ?? '服务端模型'} 的推理档位`
               }
               menuWidth={260}
               sections={[
                 {
                   heading: '推理档位',
-                  items: reasoningEffortOptions.map((effort) => ({
+                  items: availableEfforts.map((effort) => ({
                     id: effort,
                     label: effortLabels[effort],
                     description: effortDescriptions[effort],
                   })),
                 },
               ]}
-              onSelect={(id) =>
-                setSettings((current) => ({
+              onSelect={(id) => {
+                const current = configuration.value
+                if (current === null) return
+                void configuration.save({
                   ...current,
-                  defaultEffort: id as WorkbenchSettings['defaultEffort'],
-                }))
-              }
+                  reasoning_effort: id === ''
+                    ? null
+                    : (id as AgentReasoningEffort),
+                })
+              }}
             />
           }
         />
@@ -510,7 +700,7 @@ export function AgentWorkbenchPage({
               sessions={sessions}
               activeSessionId={activeSessionId}
               isLoading={isLoadingSessions}
-              error={sessionsState.error}
+              error={sessionsError}
               hasMore={nextCursor !== null}
               isLoadingMore={isLoadingMore}
               canStartSession={canStart}
@@ -580,8 +770,18 @@ export function AgentWorkbenchPage({
             theme={theme}
             onThemeChange={setTheme}
             readiness={readiness}
-            readinessError={readinessState.error}
+            readinessError={readinessError}
             streamStatus={agent.streamStatus}
+            run={run}
+            configuration={configuration.value}
+            availableModels={configuration.availableModels}
+            permissionModes={configuration.permissionModes}
+            approvalPolicies={configuration.approvalPolicies}
+            isConfigurationLoading={configuration.isLoading}
+            isConfigurationSaving={configuration.isSaving}
+            configurationError={configuration.error}
+            canEditConfiguration={!live && canRunAgent}
+            onSaveConfiguration={configuration.save}
             onResetLayout={() => setPanels(defaultPanelState)}
             onClose={() => setSettingsOpen(false)}
           />

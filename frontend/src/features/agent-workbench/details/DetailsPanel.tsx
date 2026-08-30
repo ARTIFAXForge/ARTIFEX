@@ -52,6 +52,9 @@ export function DetailsPanel({
 
   const effort =
     run.effective_reasoning_effort ?? run.requested_reasoning_effort ?? ''
+  const requestedModel = run.requested_model ?? null
+  const effectiveModel = run.effective_model ?? null
+  const visibleModel = effectiveModel ?? requestedModel ?? '服务端未提供'
 
   return (
     <div className="dsh-details">
@@ -92,6 +95,17 @@ export function DetailsPanel({
                   （请求的是 {modeLabels[run.requested_mode] ?? run.requested_mode}）
                 </span>
               )}
+            </dd>
+            <dt>模型</dt>
+            <dd>
+              {visibleModel}
+              {requestedModel !== null
+                && effectiveModel !== null
+                && effectiveModel !== requestedModel && (
+                  <span className="dsh-details__note">
+                    （请求的是 {requestedModel}）
+                  </span>
+                )}
             </dd>
             <dt>推理档位</dt>
             <dd>

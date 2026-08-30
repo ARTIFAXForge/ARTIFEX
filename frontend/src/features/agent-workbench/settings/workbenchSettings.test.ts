@@ -6,7 +6,6 @@ import {
   defaultWorkbenchSettings,
   fontSizeMax,
   fontSizeMin,
-  isReasoningEffort,
   readWorkbenchSettings,
   writeWorkbenchSettings,
 } from './workbenchSettings.ts'
@@ -46,23 +45,15 @@ describe('workbench settings', () => {
     assert.equal(clampFontSize('14'), defaultWorkbenchSettings.fontSize)
   })
 
-  it('accepts the empty effort as "let the server decide"', () => {
-    assert.equal(isReasoningEffort(''), true)
-    assert.equal(isReasoningEffort('high'), true)
-    assert.equal(isReasoningEffort('turbo'), false)
-  })
-
   it('round-trips a full settings object', () => {
     withStorage()
     writeWorkbenchSettings({
       fontSize: 16,
-      defaultEffort: 'high',
       keepRunPill: false,
     })
 
     assert.deepEqual(readWorkbenchSettings(), {
       fontSize: 16,
-      defaultEffort: 'high',
       keepRunPill: false,
     })
   })
@@ -74,6 +65,7 @@ describe('workbench settings', () => {
     withStorage({
       [storageKey]: JSON.stringify({
         fontSize: 'huge',
+        // 旧版把推理档位存在浏览器里；现在必须忽略它，由 Session 配置唯一托管。
         defaultEffort: 'high',
         keepRunPill: 'yes',
       }),
@@ -81,7 +73,6 @@ describe('workbench settings', () => {
 
     assert.deepEqual(readWorkbenchSettings(), {
       fontSize: defaultWorkbenchSettings.fontSize,
-      defaultEffort: 'high',
       keepRunPill: defaultWorkbenchSettings.keepRunPill,
     })
   })

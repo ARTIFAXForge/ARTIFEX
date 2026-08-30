@@ -46,9 +46,9 @@ from artifex.agent.failure_summary import (
     AgentFailureSummaryGenerator,
     LLMAgentFailureSummaryGenerator,
 )
-from artifex.agent.planner import AgentTurnPlanner, StructuredAgentTurnPlanner
+from artifex.agent.planner import AgentTurnPlanner
 from artifex.agent.operations import AgentOperationQueryService
-from artifex.agent.observer import build_observed_planner
+from artifex.agent.observer import build_agent_planner, build_observed_planner
 from artifex.agent.observability.records import UsageRecordSink
 from artifex.agent.runtime import DurableAgentGraphRunner, F1B_TOOL_REGISTRY
 from artifex.agent.stream import (
@@ -97,7 +97,6 @@ from artifex.llm import (
     LocalSentenceTransformerEmbeddingProvider,
     OpenAIEmbeddingProvider,
     StructuredLLMRuntime,
-    build_llm_model_settings,
     create_llm_runtime,
     model_reasoning_profile,
 )
@@ -1263,26 +1262,25 @@ class AppProvider(Provider):
         readiness: AgentRuntimeReadiness,
         settings: Settings,
     ) -> RunControlService:
-        reasoning_profile = model_reasoning_profile(
-            settings,
-            scenario="agent_planner",
-        )
         llm_profile = settings.llm_profile("agent_planner")
+        reasoning_profile = model_reasoning_profile(llm_profile)
+        available_models: list[AgentModelOption] = []
+        for model_profile in settings.llm_available_models("agent_planner"):
+            model_reasoning = model_reasoning_profile(model_profile)
+            available_models.append(
+                AgentModelOption(
+                    id=model_profile.model,
+                    label=model_profile.name or model_profile.model,
+                    supported_reasoning_efforts=model_reasoning.supported_efforts,
+                )
+            )
         return RunControlService(
             repository,
             outbox_repository,
             readiness,
             default_model=llm_profile.model,
             default_model_label=llm_profile.name or llm_profile.model,
-            available_models=(
-                AgentModelOption(
-                    id=llm_profile.model,
-                    label=llm_profile.name or llm_profile.model,
-                    supported_reasoning_efforts=(
-                        reasoning_profile.supported_efforts or ()
-                    ),
-                ),
-            ),
+            available_models=tuple(available_models),
             default_reasoning_effort=reasoning_profile.default_effort,
             supported_reasoning_efforts=reasoning_profile.supported_efforts,
         )
@@ -1755,17 +1753,10 @@ class AppProvider(Provider):
         llm_capacity_limiter: LLMCapacityLimiter,
         settings: Settings,
     ) -> AgentTurnPlanner:
-        llm_config = settings.llm_profile("agent_planner")
-        return StructuredAgentTurnPlanner(
+        return build_agent_planner(
             llm_runtime,
-            llm_capacity_limiter,
-            timeout_seconds=llm_config.timeout_seconds,
-            retries=llm_config.max_retries,
-            model_settings=build_llm_model_settings(llm_config),
-            reasoning_settings_factory=lambda effort: build_llm_model_settings(
-                llm_config,
-                reasoning_effort=effort,
-            ),
+            settings,
+            capacity_limiter=llm_capacity_limiter,
             tool_registry=F1B_TOOL_REGISTRY,
         )
 

@@ -112,6 +112,13 @@ class StructuredAgentTurnPlanner:
         timeout_seconds: float = 60.0,
         retries: int = 1,
         model_settings: Mapping[str, Any] | None = None,
+        model_settings_factory: (
+            Callable[
+                [str | None, ReasoningEffort | None],
+                Mapping[str, Any],
+            ]
+            | None
+        ) = None,
         reasoning_settings_factory: (
             Callable[[ReasoningEffort], Mapping[str, Any]] | None
         ) = None,
@@ -126,6 +133,7 @@ class StructuredAgentTurnPlanner:
         self._timeout_seconds = timeout_seconds
         self._retries = retries
         self._model_settings = dict(model_settings or {})
+        self._model_settings_factory = model_settings_factory
         self._reasoning_settings_factory = reasoning_settings_factory
         self._tool_registry = tool_registry
 
@@ -192,7 +200,25 @@ class StructuredAgentTurnPlanner:
         retries = min(self._retries, request.remaining_llm_requests - 1)
         usage = LLMUsageAccumulator()
         model_settings = dict(self._model_settings)
-        if request.reasoning_effort is not None:
+        if self._model_settings_factory is not None:
+            try:
+                model_settings = dict(
+                    self._model_settings_factory(
+                        request.model,
+                        request.reasoning_effort,
+                    )
+                )
+            except UnsupportedReasoningEffortError as error:
+                raise PlannerExecutionError(
+                    "PLANNER_REASONING_EFFORT_UNSUPPORTED",
+                    LLMUsage(),
+                ) from error
+            except KeyError as error:
+                raise PlannerExecutionError(
+                    "PLANNER_MODEL_UNSUPPORTED",
+                    LLMUsage(),
+                ) from error
+        elif request.reasoning_effort is not None:
             if self._reasoning_settings_factory is None:
                 raise PlannerExecutionError(
                     "PLANNER_REASONING_EFFORT_UNSUPPORTED",

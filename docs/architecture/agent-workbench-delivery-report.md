@@ -1,3 +1,5 @@
+> 当前版本见 [`agent-workbench-harness-delivery.md`](./agent-workbench-harness-delivery.md)，本文保留为历史记录。
+
 # Agent 工作台 · 交付报告
 
 > **2026-08-30：本报告描述的三栏界面已改版成对话式。** 工件面板、意图标签、执行模式开关

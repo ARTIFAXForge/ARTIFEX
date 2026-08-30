@@ -9,11 +9,6 @@ import type { AgentReasoningEffort } from '../../agent/types'
 export type WorkbenchSettings = {
   /** 正文字号（px），12–17；界面所有字阶按同一增量随动。 */
   fontSize: number
-  /**
-   * 新建运行时默认带上的推理档位。
-   * `''` 表示不显式指定，由服务端的模型 profile 决定。
-   */
-  defaultEffort: AgentReasoningEffort | ''
   /** 运行结束时是否把标题栏的运行胶囊留在原地（关掉更安静）。 */
   keepRunPill: boolean
 }
@@ -23,28 +18,10 @@ export const fontSizeMax = 17
 
 export const defaultWorkbenchSettings: WorkbenchSettings = {
   fontSize: 14,
-  defaultEffort: '',
   keepRunPill: true,
 }
 
 const storageKey = 'artifex:agent-workbench:settings'
-
-const efforts: readonly (AgentReasoningEffort | '')[] = [
-  '',
-  'off',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-]
-
-export function isReasoningEffort(
-  value: unknown,
-): value is AgentReasoningEffort | '' {
-  return efforts.some((effort) => effort === value)
-}
 
 /**
  * 读回持久化偏好。任何一个字段坏掉都只回退**那一个**字段，
@@ -61,9 +38,6 @@ export function readWorkbenchSettings(): WorkbenchSettings {
     const record = parsed as Record<string, unknown>
     return {
       fontSize: clampFontSize(record.fontSize),
-      defaultEffort: isReasoningEffort(record.defaultEffort)
-        ? record.defaultEffort
-        : defaultWorkbenchSettings.defaultEffort,
       keepRunPill:
         typeof record.keepRunPill === 'boolean'
           ? record.keepRunPill
@@ -112,6 +86,3 @@ export const effortDescriptions: Record<AgentReasoningEffort | '', string> = {
   xhigh: '很长的推理，明显更慢',
   max: '最长推理，只在难题上值得',
 }
-
-export const reasoningEffortOptions: readonly (AgentReasoningEffort | '')[] =
-  efforts

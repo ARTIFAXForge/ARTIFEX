@@ -874,6 +874,68 @@ def test_structured_planner_applies_persisted_run_model_override() -> None:
     }
 
 
+def test_structured_planner_uses_selected_model_effort_settings_and_override() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+    factory_calls: list[tuple[str | None, ReasoningEffort | None]] = []
+
+    def selected_model_settings(
+        model: str | None,
+        effort: ReasoningEffort | None,
+    ) -> dict[str, object]:
+        factory_calls.append((model, effort))
+        return {
+            "reasoning_effort": effort.value if effort is not None else "off",
+            "temperature": 0.2,
+        }
+
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        model_settings={"reasoning_effort": "low", "temperature": 0.0},
+        model_settings_factory=selected_model_settings,
+    )
+
+    asyncio.run(
+        planner.plan(
+            _request(
+                "find job-1",
+                model="deepseek-reasoner",
+                reasoning_effort=ReasoningEffort.MAX,
+            )
+        )
+    )
+
+    assert factory_calls == [("deepseek-reasoner", ReasoningEffort.MAX)]
+    assert runtime.calls[0]["model_settings"] == {
+        "reasoning_effort": "max",
+        "temperature": 0.2,
+        "__artifex_model_name": "deepseek-reasoner",
+    }
+
+
+def test_structured_planner_rejects_model_missing_from_runtime_catalog() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+
+    def missing_model(
+        model: str | None,
+        effort: ReasoningEffort | None,
+    ) -> dict[str, object]:
+        raise KeyError((model, effort))
+
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        model_settings_factory=missing_model,
+    )
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(planner.plan(_request("find job-1", model="removed-model")))
+
+    assert raised.value.error_code == "PLANNER_MODEL_UNSUPPORTED"
+    assert raised.value.usage.requests == 0
+    assert runtime.calls == []
+
+
 def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> None:
     runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
 

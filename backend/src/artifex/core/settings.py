@@ -20,6 +20,7 @@ from artifex.core.auth_methods import AuthMethod, parse_auth_methods
 from artifex.core.llm_config import (
     LLMCatalog,
     LLMConfigurationError,
+    LLMResolvedProfile,
     LLMTokenCost,
     load_llm_catalog,
 )
@@ -173,9 +174,7 @@ class Settings(BaseSettings):
     )
     extraction_lease_renew_interval_seconds: float = Field(default=60.0, gt=0)
     job_quality_lexical_threshold: float = Field(default=0.82, gt=0, le=1)
-    job_quality_trigram_recall_threshold: float = Field(
-        default=0.30, gt=0, le=1
-    )
+    job_quality_trigram_recall_threshold: float = Field(default=0.30, gt=0, le=1)
     job_quality_lexical_candidate_limit: int = Field(default=100, ge=1, le=500)
     job_quality_embedding_batch_size: int = Field(default=64, ge=1, le=256)
     job_quality_embedding_top_k: int = Field(default=30, ge=1, le=100)
@@ -334,13 +333,9 @@ class Settings(BaseSettings):
         ge=1,
         le=256,
     )
-    skill_resolution_semantic_mode: Literal["off", "shadow", "candidate"] = (
-        "shadow"
-    )
+    skill_resolution_semantic_mode: Literal["off", "shadow", "candidate"] = "shadow"
     skill_resolution_semantic_top_k: int = Field(default=30, ge=1, le=50)
-    matching_semantic_retrieval_mode: Literal["off", "shadow", "active"] = (
-        "shadow"
-    )
+    matching_semantic_retrieval_mode: Literal["off", "shadow", "active"] = "shadow"
     matching_semantic_min_score: float = Field(default=0.45, ge=-1, le=1)
     recommendation_rag_enabled: bool = True
     recommendation_rag_top_k: int = Field(default=5, ge=1, le=12)
@@ -802,31 +797,22 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"LLM 场景 {scenario!r} 的 profile {profile_name!r} 无法解析: {error}"
             ) from error
-        return LLMProfileSettings(
-            profile_id=resolved.profile_id,
-            provider_id=resolved.provider_id,
-            catalog_model_id=resolved.catalog_model_id,
-            name=resolved.name,
-            api=resolved.api,
-            base_url=resolved.base_url,
-            api_key=resolved.api_key,
-            model=resolved.model,
-            timeout_seconds=resolved.timeout_seconds,
-            max_retries=resolved.max_retries,
-            temperature=resolved.temperature,
-            seed=resolved.seed,
-            request_max_output_tokens=resolved.request_max_output_tokens,
-            route_config_version=resolved.route_config_version,
-            thinking_enabled=resolved.thinking_enabled,
-            reasoning_effort=resolved.reasoning_effort,
-            supported_reasoning_efforts=resolved.supported_reasoning_efforts,
-            headers=resolved.headers,
-            body=resolved.body,
-            cost=resolved.cost,
-            context_window=resolved.context_window,
-            max_output_tokens=resolved.max_output_tokens,
-            variant_id=resolved.variant_id,
-        )
+        return _profile_settings(resolved)
+
+    def llm_available_models(
+        self,
+        scenario: LLMScenarioName,
+    ) -> tuple[LLMProfileSettings, ...]:
+        """Return enabled models usable by the scenario's existing provider client."""
+
+        profile_name = getattr(self, f"llm_{scenario}_profile")
+        try:
+            resolved = self._llm_catalog.available_models_for_profile(profile_name)
+        except LLMConfigurationError as error:
+            raise ValueError(
+                f"LLM 场景 {scenario!r} 的可用模型目录无法解析: {error}"
+            ) from error
+        return tuple(_profile_settings(item) for item in resolved)
 
     @property
     def import_worker_concurrency(self) -> int:
@@ -841,6 +827,36 @@ class Settings(BaseSettings):
     @property
     def enabled_auth_methods(self) -> tuple[AuthMethod, ...]:
         return parse_auth_methods(self.auth_enabled_methods)
+
+
+def _profile_settings(resolved: LLMResolvedProfile) -> LLMProfileSettings:
+    """Project one validated catalogue route into the runtime settings model."""
+
+    return LLMProfileSettings(
+        profile_id=resolved.profile_id,
+        provider_id=resolved.provider_id,
+        catalog_model_id=resolved.catalog_model_id,
+        name=resolved.name,
+        api=resolved.api,
+        base_url=resolved.base_url,
+        api_key=resolved.api_key,
+        model=resolved.model,
+        timeout_seconds=resolved.timeout_seconds,
+        max_retries=resolved.max_retries,
+        temperature=resolved.temperature,
+        seed=resolved.seed,
+        request_max_output_tokens=resolved.request_max_output_tokens,
+        route_config_version=resolved.route_config_version,
+        thinking_enabled=resolved.thinking_enabled,
+        reasoning_effort=resolved.reasoning_effort,
+        supported_reasoning_efforts=resolved.supported_reasoning_efforts,
+        headers=resolved.headers,
+        body=resolved.body,
+        cost=resolved.cost,
+        context_window=resolved.context_window,
+        max_output_tokens=resolved.max_output_tokens,
+        variant_id=resolved.variant_id,
+    )
 
 
 def _has_configured_value(value: str | SecretStr | None) -> bool:

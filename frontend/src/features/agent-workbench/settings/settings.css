@@ -154,6 +154,76 @@
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-settings__select {
+  min-width: 160px;
+  height: 32px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  outline: none;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-settings__select:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.dsh-settings__select:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: 2px solid color-mix(
+    in srgb,
+    var(--dsw-alias-state-business-primary) 22%,
+    transparent
+  );
+  outline-offset: 1px;
+}
+
+.dsh-settings__select:disabled {
+  color: var(--dsw-alias-label-caption);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.dsh-settings__alert {
+  margin: 8px 0 4px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(
+    in srgb,
+    var(--dsw-alias-state-error-primary) 32%,
+    transparent
+  );
+  border-radius: 8px;
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-error-primary) 8%,
+    transparent
+  );
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-settings__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 48px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-settings__save-state {
+  flex: 1;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 /* 开关：与轨迹工具条同一颗，尺寸放大到设置行的量级。 */
 .dsh-settings__switch {
   position: relative;
@@ -227,5 +297,26 @@
   .dsh-settings__switch,
   .dsh-settings__switch::after {
     transition: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .dsh-settings__row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .dsh-settings__control,
+  .dsh-settings__select {
+    width: 100%;
+  }
+
+  .dsh-settings__actions {
+    flex-wrap: wrap;
+  }
+
+  .dsh-settings__save-state {
+    flex-basis: 100%;
   }
 }

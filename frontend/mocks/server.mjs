@@ -919,8 +919,11 @@ const agentRunRoles = new Set(['owner', 'admin', 'data_manager', 'analyst'])
 const agentSessions = new Map()
 const agentSessionConfigurations = new Map()
 const agentRuns = new Map()
+const agentActions = new Map()
 const agentRunEvents = new Map()
-const agentIdempotency = new Map()
+const agentAnswerIdempotency = new Map()
+const agentDecisionIdempotency = new Map()
+const agentControlIdempotency = new Map()
 const agentRunIdempotency = new Map()
 const agentRunIdempotencySignatures = new Map()
 // Session 内的消息（含结构化追问与回答），前端首屏和断线恢复都读它。
@@ -932,6 +935,7 @@ const agentStreamClients = new Set()
 const AGENT_STREAM_SCHEMA_VERSION = 'artifex-agent-stream/1.0'
 const AGENT_STREAM_HEARTBEAT_MS = 30000
 const agentAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_AUTOPLAY === '1'
+const agentActionAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_ACTIONS === '1'
 const agentRunRequestFields = new Set([
   'workflow_name', 'workflow_version', 'purpose', 'mode', 'model',
   'reasoning_effort', 'approval_policy', 'user_message', 'budget',
@@ -1092,9 +1096,44 @@ function agentRunIdempotencyScope(workspaceId, sessionId, actorId, idempotencyKe
   return JSON.stringify([workspaceId, sessionId, actorId, idempotencyKey])
 }
 
+function agentOperationIdempotencyScope(
+  kind,
+  workspaceId,
+  targetId,
+  actorId,
+  idempotencyKey,
+) {
+  return JSON.stringify([kind, workspaceId, targetId, actorId, idempotencyKey])
+}
+
+function stableAgentDigest(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+
 function activeAgentRunForSession(sessionId) {
   return [...agentRuns.values()].find((run) =>
     run.session_id === sessionId && !agentTerminalRunStatuses.has(run.status))
+}
+
+function ownsAgentSession(session, workspaceId, actorId) {
+  return Boolean(
+    session &&
+    session.workspace_id === workspaceId &&
+    session.created_by_actor_id === actorId,
+  )
+}
+
+function ownsAgentRun(run, workspaceId, actorId) {
+  return Boolean(
+    run &&
+    run.workspace_id === workspaceId &&
+    run.created_by_actor_id === actorId,
+  )
+}
+
+function ownsAgentWorkspaceEvent(workspaceEvent, actorId) {
+  const run = agentRuns.get(workspaceEvent.run_id)
+  return Boolean(run && run.created_by_actor_id === actorId)
 }
 
 function agentRunSummary(run) {
@@ -1261,6 +1300,61 @@ function scheduleAgentRunProgress(runId) {
   }, 600)
 }
 
+function completePreviewAgentRun(run, text = '预览运行已结束。本地预览不写入任何业务数据。') {
+  if (!run || run.status !== 'running') return
+  const summary = appendAgentMessage(run, {
+    role: 'assistant',
+    messageType: 'assistant_message',
+    content: { text },
+  })
+  run.status = 'completed'
+  run.terminal_reason = 'completed'
+  appendAgentEvent(run.run_id, 'run.completed', {}, summary)
+}
+
+function schedulePreviewAgentAction(runId) {
+  setTimeout(() => {
+    const run = agentRuns.get(runId)
+    if (!run || run.status !== 'running') return
+    const actionId = nextId('agact')
+    const createdAt = now()
+    const safeSummary = {
+      workspace: run.workspace_id,
+      operation: '生成本地预览结果',
+      writes_business_data: false,
+    }
+    const action = {
+      action_id: actionId,
+      run_id: run.run_id,
+      invocation_id: nextId('aginv'),
+      tool_name: 'preview.generate_summary',
+      tool_version: '1',
+      action_version: 1,
+      action_digest: stableAgentDigest({ run_id: run.run_id, safeSummary }),
+      input_digest: stableAgentDigest(safeSummary),
+      risk_level: 2,
+      status: 'waiting_decision',
+      summary: safeSummary,
+      current_decision_id: null,
+      current_decision_source: null,
+      current_decision_outcome: null,
+      created_at: createdAt,
+      updated_at: createdAt,
+    }
+    agentActions.set(actionId, action)
+    run.status = 'waiting_decision'
+    run.pending_action_id = actionId
+    run.pending_action_version = action.action_version
+    appendAgentEvent(run.run_id, 'run.action_requested', {
+      action_id: actionId,
+      action_version: action.action_version,
+      tool_name: action.tool_name,
+      tool_version: action.tool_version,
+      risk_level: action.risk_level,
+    })
+  }, 600)
+}
+
 function encodeWebSocketFrame(payload) {
   const data = Buffer.from(payload, 'utf8')
   const length = data.length
@@ -1292,7 +1386,8 @@ function sendStreamFrame(client, frame) {
 
 function broadcastAgentEvent(workspaceId, workspaceEvent) {
   for (const client of agentStreamClients) {
-    if (client.workspaceId !== workspaceId) continue
+    if (client.workspaceId !== workspaceId ||
+      !ownsAgentWorkspaceEvent(workspaceEvent, client.actorId)) continue
     sendStreamFrame(client, {
       type: 'agent.event',
       schema_version: AGENT_STREAM_SCHEMA_VERSION,
@@ -4561,7 +4656,11 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (method === 'GET' && parts[1] === 'sessions' && parts.length === 2) {
       const limit = Math.max(1, Math.min(Number(requestUrl.searchParams.get('limit') ?? 30), 100))
       const items = [...agentSessions.values()]
-        .filter((session) => session.workspace_id === workspaceId)
+        .filter((session) => ownsAgentSession(
+          session,
+          workspaceId,
+          access.user.user_id,
+        ))
         .map(agentSessionSummary)
         .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
         .slice(0, limit)
@@ -4614,7 +4713,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (parts[1] === 'sessions' && parts[2] &&
       parts[3] === 'configuration' && parts.length === 4) {
       const session = agentSessions.get(decodeURIComponent(parts[2]))
-      if (!session || session.workspace_id !== workspaceId) {
+      if (!ownsAgentSession(session, workspaceId, access.user.user_id)) {
         return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
       }
 
@@ -4676,7 +4775,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
 
     if (method === 'POST' && parts[1] === 'sessions' && parts[3] === 'runs' && parts.length === 4) {
       const session = agentSessions.get(decodeURIComponent(parts[2]))
-      if (!session || session.workspace_id !== workspaceId) {
+      if (!ownsAgentSession(session, workspaceId, access.user.user_id)) {
         return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
       }
       const idempotencyKey = request.headers['idempotency-key']
@@ -4801,7 +4900,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
 
     if (method === 'GET' && parts[1] === 'sessions' && parts[3] === 'messages' && parts.length === 4) {
       const session = agentSessions.get(decodeURIComponent(parts[2]))
-      if (!session || session.workspace_id !== workspaceId) {
+      if (!ownsAgentSession(session, workspaceId, access.user.user_id)) {
         return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
       }
       const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
@@ -4825,22 +4924,167 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const limit = Math.max(1, Math.min(200, Number(requestUrl.searchParams.get('limit') ?? '100')))
       const all = agentWorkspaceEvents.get(workspaceId) ?? []
       const pending = all.filter((item) => item.stream_sequence > afterSequence)
-      const items = pending.slice(0, limit)
+      // The real stream scans a workspace-global page and advances across events
+      // owned by other actors, but projects only the current actor's Runs.
+      const scanned = pending.slice(0, limit)
+      const items = scanned.filter((item) =>
+        ownsAgentWorkspaceEvent(item, access.user.user_id))
       return {
         status: 200,
         body: ok({
           items,
           after_sequence: afterSequence,
-          next_after_sequence: items.length > 0 ? items[items.length - 1].stream_sequence : afterSequence,
-          has_more: pending.length > items.length,
+          next_after_sequence: scanned.length > 0
+            ? scanned[scanned.length - 1].stream_sequence
+            : afterSequence,
+          has_more: pending.length > scanned.length,
           head_sequence: workspaceEventHead(workspaceId),
         }, 'req_preview_agent_workspace_events'),
       }
     }
 
+    if (parts[1] === 'actions' && parts[2]) {
+      const action = agentActions.get(decodeURIComponent(parts[2]))
+      const actionRun = action ? agentRuns.get(action.run_id) : null
+      if (!action || !ownsAgentRun(actionRun, workspaceId, access.user.user_id)) {
+        return fail(404, 'AGENT_ACTION_NOT_FOUND', '待审批操作不存在')
+      }
+
+      if (method === 'GET' && parts.length === 3) {
+        return {
+          status: 200,
+          body: ok(action, 'req_preview_agent_action'),
+        }
+      }
+
+      if (method === 'POST' && parts[3] === 'decision' && parts.length === 4) {
+        const idempotencyKey = request.headers['idempotency-key']
+        if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200) {
+          return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key')
+        }
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => ![
+            'outcome', 'expected_action_digest', 'expected_action_version', 'reason',
+          ].includes(field)) ||
+          !['approve', 'deny'].includes(body.outcome) ||
+          typeof body.expected_action_digest !== 'string' ||
+          !Number.isInteger(body.expected_action_version) ||
+          body.expected_action_version < 1 ||
+          (body.reason !== undefined &&
+            (typeof body.reason !== 'string' || body.reason.length > 1000))) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+
+        const decisionScope = agentOperationIdempotencyScope(
+          'decision',
+          workspaceId,
+          action.action_id,
+          access.user.user_id,
+          idempotencyKey.trim(),
+        )
+        const requestSignature = JSON.stringify(body)
+        const replay = agentDecisionIdempotency.get(decisionScope)
+        if (replay) {
+          if (replay.signature !== requestSignature) {
+            return fail(
+              409,
+              'AGENT_DECISION_IDEMPOTENCY_CONFLICT',
+              '幂等键已用于不同的审批请求',
+            )
+          }
+          return {
+            status: 202,
+            body: ok(action, 'req_preview_agent_decision_replay'),
+          }
+        }
+
+        if (action.status !== 'waiting_decision' ||
+          actionRun.status !== 'waiting_decision' ||
+          actionRun.pending_action_id !== action.action_id ||
+          body.expected_action_digest !== action.action_digest ||
+          body.expected_action_version !== action.action_version) {
+          return fail(
+            409,
+            'AGENT_ACTION_STATE_CONFLICT',
+            '审批状态已经变化，请重新读取后再决定',
+          )
+        }
+
+        agentDecisionIdempotency.set(decisionScope, { signature: requestSignature })
+        const decidedAt = now()
+        action.action_version += 1
+        action.status = body.outcome === 'approve' ? 'approved' : 'denied'
+        action.current_decision_id = nextId('agdec')
+        action.current_decision_source = 'human'
+        action.current_decision_outcome = body.outcome
+        action.updated_at = decidedAt
+        actionRun.status = 'running'
+        actionRun.pending_action_id = null
+        actionRun.pending_action_version = null
+        appendAgentEvent(actionRun.run_id, 'run.action_decided', {
+          action_id: action.action_id,
+          action_version: action.action_version,
+          outcome: body.outcome,
+          reason: typeof body.reason === 'string' && body.reason.trim()
+            ? body.reason.trim()
+            : null,
+        })
+
+        if (body.outcome === 'approve') {
+          setTimeout(() => {
+            const currentRun = agentRuns.get(actionRun.run_id)
+            const currentAction = agentActions.get(action.action_id)
+            if (!currentRun || !currentAction || currentRun.status !== 'running') return
+            currentAction.status = 'executing'
+            currentAction.action_version += 1
+            currentAction.updated_at = now()
+            appendAgentEvent(currentRun.run_id, 'run.tool_called', {
+              action_id: currentAction.action_id,
+              invocation_id: currentAction.invocation_id,
+              tool_name: currentAction.tool_name,
+              tool_version: currentAction.tool_version,
+              summary: '正在生成本地预览结果',
+            })
+            setTimeout(() => {
+              if (currentRun.status !== 'running') return
+              currentAction.status = 'succeeded'
+              currentAction.action_version += 1
+              currentAction.updated_at = now()
+              appendAgentEvent(currentRun.run_id, 'run.tool_succeeded', {
+                action_id: currentAction.action_id,
+                invocation_id: currentAction.invocation_id,
+                tool_name: currentAction.tool_name,
+                tool_version: currentAction.tool_version,
+                summary: '本地预览结果已生成',
+              })
+              completePreviewAgentRun(
+                currentRun,
+                '预览运行已完成。追问与审批链路均已通过，本地预览未写入业务数据。',
+              )
+            }, 500)
+          }, 400)
+        } else {
+          setTimeout(() => {
+            const currentRun = agentRuns.get(actionRun.run_id)
+            if (!currentRun || currentRun.status !== 'running') return
+            currentRun.status = 'cancelled'
+            currentRun.terminal_reason = 'action_denied'
+            appendAgentEvent(currentRun.run_id, 'run.cancelled', {
+              reason: '人工驳回待审批操作',
+            })
+          }, 300)
+        }
+
+        return {
+          status: 202,
+          body: ok(action, 'req_preview_agent_decision'),
+        }
+      }
+    }
+
     if (parts[1] === 'runs' && parts[2]) {
       const run = agentRuns.get(decodeURIComponent(parts[2]))
-      if (!run || run.workspace_id !== workspaceId) {
+      if (!ownsAgentRun(run, workspaceId, access.user.user_id)) {
         return fail(404, 'AGENT_RUN_NOT_FOUND', 'Agent Run 不存在')
       }
 
@@ -4870,28 +5114,64 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200) {
           return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key')
         }
-        // 幂等重放：同一个键重复提交返回当前 Run，不重复推进状态。
-        if (agentIdempotency.has(idempotencyKey)) {
-          return { status: 202, body: ok(run, 'req_preview_agent_answer_replay') }
-        }
         if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => ![
+            'pending_input_id', 'pending_input_version',
+            'expected_checkpoint_version', 'answers',
+          ].includes(field)) ||
           typeof body.pending_input_id !== 'string' ||
-          typeof body.pending_input_version !== 'number' ||
-          typeof body.expected_checkpoint_version !== 'number' ||
+          !Number.isInteger(body.pending_input_version) || body.pending_input_version < 1 ||
+          !Number.isInteger(body.expected_checkpoint_version) || body.expected_checkpoint_version < 1 ||
           body.answers === null || typeof body.answers !== 'object' || Array.isArray(body.answers)) {
           return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
         }
+        const requestSignature = JSON.stringify(body)
+        const answerScope = agentOperationIdempotencyScope(
+          'answer',
+          workspaceId,
+          run.run_id,
+          access.user.user_id,
+          idempotencyKey.trim(),
+        )
+        const replay = agentAnswerIdempotency.get(answerScope)
+        if (replay) {
+          if (replay.signature !== requestSignature) {
+            return fail(
+              409,
+              'AGENT_MESSAGE_IDEMPOTENCY_CONFLICT',
+              '幂等键已用于不同的输入回答',
+            )
+          }
+          return { status: 202, body: ok(run, 'req_preview_agent_answer_replay') }
+        }
         if (run.status !== 'waiting_input' || !run.pending_input_id) {
-          return fail(409, 'AGENT_RUN_CONFLICT', '当前运行没有等待回答的追问')
+          return fail(409, 'AGENT_INPUT_STATE_CONFLICT', '当前运行没有等待回答的追问')
         }
         // 追问身份必须完全匹配，否则说明界面渲染的是过期的挂起点。
         if (body.pending_input_id !== run.pending_input_id ||
           body.pending_input_version !== run.pending_input_version ||
           body.expected_checkpoint_version !== run.checkpoint_version) {
-          return fail(409, 'AGENT_PENDING_INPUT_CONFLICT', '追问已过期，请重新读取运行状态')
+          return fail(409, 'AGENT_INPUT_STATE_CONFLICT', '追问已过期，请重新读取运行状态')
         }
 
-        agentIdempotency.set(idempotencyKey, run.run_id)
+        const messages = agentSessionMessages.get(run.session_id) ?? []
+        const questionMessage = [...messages].reverse().find((message) =>
+          message.run_id === run.run_id &&
+          message.message_type === 'input_request' &&
+          message.pending_input_id === run.pending_input_id)
+        const expectedQuestionIds = (questionMessage?.content?.questions ?? [])
+          .map((question) => question?.question_id)
+          .filter((questionId) => typeof questionId === 'string')
+        const answerEntries = Object.entries(body.answers)
+        if (expectedQuestionIds.length === 0 ||
+          answerEntries.length !== expectedQuestionIds.length ||
+          answerEntries.some(([questionId, value]) =>
+            !expectedQuestionIds.includes(questionId) ||
+            typeof value !== 'string' || !value.trim() || value.length > 20000)) {
+          return fail(400, 'VALIDATION_ERROR', '回答必须完整覆盖当前追问且内容不能为空')
+        }
+
+        agentAnswerIdempotency.set(answerScope, { signature: requestSignature })
         const answerMessage = appendAgentMessage(run, {
           role: 'user',
           messageType: 'input_response',
@@ -4904,18 +5184,11 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         run.pending_input_version = null
         appendAgentEvent(run.run_id, 'run.input_received', { pending_input_id: answeredInputId }, answerMessage)
 
-        setTimeout(() => {
-          const current = agentRuns.get(run.run_id)
-          if (!current || current.status !== 'running') return
-          const summary = appendAgentMessage(current, {
-            role: 'assistant',
-            messageType: 'assistant_message',
-            content: { text: '预览运行已结束。本地预览不执行真实工具调用，也不写入任何业务数据。' },
-          })
-          current.status = 'completed'
-          current.terminal_reason = 'completed'
-          appendAgentEvent(current.run_id, 'run.completed', {}, summary)
-        }, 900)
+        if (agentActionAutoplayEnabled) {
+          schedulePreviewAgentAction(run.run_id)
+        } else {
+          setTimeout(() => completePreviewAgentRun(run), 900)
+        }
 
         return { status: 202, body: ok(run, 'req_preview_agent_answer') }
       }
@@ -4932,35 +5205,93 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
         }
 
-        if (parts[3] === 'pause') {
-          if (terminal.has(run.status) || run.status === 'paused') {
-            return fail(409, 'AGENT_RUN_CONFLICT', '当前状态不允许暂停')
+        const controlAction = parts[3]
+        if (!['pause', 'resume', 'cancel'].includes(controlAction)) {
+          return fail(404, 'HTTP_404', '资源不存在')
+        }
+        const controlScope = agentOperationIdempotencyScope(
+          `control:${controlAction}`,
+          workspaceId,
+          run.run_id,
+          access.user.user_id,
+          controlKey.trim(),
+        )
+        const requestDigest = stableAgentDigest({
+          workspace_id: workspaceId,
+          actor_id: access.user.user_id,
+          run_id: run.run_id,
+          action: controlAction,
+          reason,
+        })
+        const receipt = agentControlIdempotency.get(controlScope)
+        if (receipt) {
+          if (receipt.requestDigest !== requestDigest) {
+            return fail(
+              409,
+              'AGENT_CONTROL_IDEMPOTENCY_CONFLICT',
+              '幂等键已用于不同的 Run 控制请求',
+            )
+          }
+          return {
+            status: 202,
+            body: ok(run, `req_preview_agent_${controlAction}_replay`),
+          }
+        }
+        const acceptControl = (requestId) => {
+          agentControlIdempotency.set(controlScope, { requestDigest })
+          return { status: 202, body: ok(run, requestId) }
+        }
+
+        if (controlAction === 'pause') {
+          if (run.status === 'paused') {
+            return acceptControl('req_preview_agent_pause_noop')
+          }
+          if (terminal.has(run.status) || ['waiting_input', 'waiting_decision'].includes(run.status)) {
+            return fail(409, 'AGENT_RUN_STATE_CONFLICT', '当前状态不允许暂停')
           }
           run.status = 'paused'
           run.command_sequence += 1
           appendAgentEvent(run.run_id, 'run.paused', reason ? { reason } : {})
-          return { status: 200, body: ok(run, 'req_preview_agent_pause') }
+          return acceptControl('req_preview_agent_pause')
         }
 
-        if (parts[3] === 'resume') {
+        if (controlAction === 'resume') {
+          if (['queued', 'running'].includes(run.status)) {
+            return acceptControl('req_preview_agent_resume_noop')
+          }
           if (run.status !== 'paused') {
-            return fail(409, 'AGENT_RUN_CONFLICT', '只有已暂停的运行可以恢复')
+            return fail(409, 'AGENT_RUN_STATE_CONFLICT', '只有已暂停的运行可以恢复')
           }
           run.status = 'running'
           run.command_sequence += 1
           appendAgentEvent(run.run_id, 'run.resumed', reason ? { reason } : {})
-          return { status: 200, body: ok(run, 'req_preview_agent_resume') }
+          return acceptControl('req_preview_agent_resume')
         }
 
-        if (parts[3] === 'cancel') {
+        if (controlAction === 'cancel') {
+          if (run.status === 'cancelled') {
+            return acceptControl('req_preview_agent_cancel_noop')
+          }
           if (terminal.has(run.status)) {
-            return fail(409, 'AGENT_RUN_CONFLICT', '运行已结束')
+            return fail(409, 'AGENT_RUN_STATE_CONFLICT', '运行已结束')
+          }
+          if (run.pending_action_id) {
+            const pendingAction = agentActions.get(run.pending_action_id)
+            if (pendingAction?.status === 'waiting_decision') {
+              pendingAction.status = 'invalidated'
+              pendingAction.action_version += 1
+              pendingAction.updated_at = now()
+            }
           }
           run.status = 'cancelled'
+          run.pending_input_id = null
+          run.pending_input_version = null
+          run.pending_action_id = null
+          run.pending_action_version = null
           run.terminal_reason = reason ?? 'cancelled_by_user'
           run.command_sequence += 1
           appendAgentEvent(run.run_id, 'run.cancelled', reason ? { reason } : {})
-          return { status: 200, body: ok(run, 'req_preview_agent_cancel') }
+          return acceptControl('req_preview_agent_cancel')
         }
       }
     }
@@ -5389,7 +5720,7 @@ server.on('upgrade', (request, socket) => {
   ].join('\r\n'))
   socket.setNoDelay(true)
 
-  const client = { socket, workspaceId }
+  const client = { socket, workspaceId, actorId: auth.user.user_id }
   agentStreamClients.add(client)
 
   const afterSequence = Math.max(0, Number(requestUrl.searchParams.get('after_sequence') ?? '0'))
@@ -5416,7 +5747,9 @@ server.on('upgrade', (request, socket) => {
       head_sequence: head,
     })
   } else {
-    for (const event of log.filter((item) => item.stream_sequence > afterSequence)) {
+    for (const event of log.filter((item) =>
+      item.stream_sequence > afterSequence &&
+      ownsAgentWorkspaceEvent(item, auth.user.user_id))) {
       sendStreamFrame(client, {
         type: 'agent.event',
         schema_version: AGENT_STREAM_SCHEMA_VERSION,

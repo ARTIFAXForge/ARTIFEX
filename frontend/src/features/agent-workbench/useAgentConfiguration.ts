@@ -57,6 +57,7 @@ export function useAgentConfiguration(
   })
   const [savingStamp, setSavingStamp] = useState<string | null>(null)
   const savingStampRef = useRef<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -94,7 +95,7 @@ export function useAgentConfiguration(
         })
       })
     return () => controller.abort()
-  }, [sessionId, stamp])
+  }, [reloadToken, sessionId, stamp])
 
   const current = snapshot.stamp === stamp ? snapshot : null
   const isLoading = current === null
@@ -194,6 +195,10 @@ export function useAgentConfiguration(
     })
   }, [current, save])
 
+  const reload = useCallback(() => {
+    setReloadToken((value) => value + 1)
+  }, [])
+
   return useMemo(() => ({
     value: current?.value ?? null,
     availableModels: current?.availableModels ?? [],
@@ -204,5 +209,6 @@ export function useAgentConfiguration(
     isSaving,
     save,
     selectModel,
-  }), [current, isLoading, isSaving, save, selectModel])
+    reload,
+  }), [current, isLoading, isSaving, reload, save, selectModel])
 }
