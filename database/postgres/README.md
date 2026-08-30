@@ -206,7 +206,8 @@ MVP 阶段可以直接保存 `raw_text`。当原始文档体积变大时，增�
 | `status` | `varchar(20)` | 任务状态 |
 | `origin` | `varchar(20)` | `manual` 或 `discovery` |
 | `review_status` | `varchar(20)` | `not_required/pending/preparing/approved/rejected` |
-| `discovery_run_id` | `text` FK | 岗位发现运行，可空；仅 `discovery` 任务必填 |
+| `discovery_run_id` | `text` FK | 仅汇总一次运行时记录该运行；跨运行汇总时为空 |
+| `discovery_run_count` | `integer` | 当前任务汇总的发现运行数；人工导入为 0 |
 | `reviewed_by_actor_id` | `varchar(200)` | 提交人工决定的 Actor，可空 |
 | `reviewed_at` | `timestamptz` | 提交人工决定的时间，可空 |
 | `accepted_count` | `integer` | 已接收数量 |
@@ -232,12 +233,16 @@ pending → running → succeeded
 pending/running → cancelled
 ```
 
-岗位发现完成后，`SourceDiscoveryWorker` 不再为每个候选自动创建并启动导入。它按同一
-Workspace、数据源和发现运行分组，每批最多 50 条，创建
-`origin=discovery, review_status=pending` 的待确认任务。此时 `accepted_count=0`，
+岗位发现完成后，`SourceDiscoveryWorker` 不再为每个候选自动创建并启动导入。同一
+Workspace、同一数据源只保留一条可见的 `origin=discovery, review_status=pending`
+待确认任务，后续已结束运行发现的新岗位继续追加到该任务，不设置条数硬上限。部分
+唯一索引 `uq_import_tasks_pending_discovery_source` 防止并发 Worker 拆出重复审批任务，
+数据源行锁负责串行聚合；候选挂载使用 `INSERT ... SELECT` 与批量 `UPDATE`，不把整个
+结果集加载到 Worker 内存。此时 `accepted_count=0`，
 `ImportWorker` 直接领取 `origin = 'manual' AND review_status = 'not_required'` 的人工
 导入；岗位发现任务只有在 `origin = 'discovery' AND review_status = 'approved'` 后才会
-被领取。人工可以放弃整批，或只选择任务内部分条目；选择后任务先进入
+被领取。人工可以全部不导入、只导入勾选条目，或通过服务端集合更新全部导入；“全部
+导入”请求不传输全部条目 ID，也不逐条加载候选。选择后任务先进入
 `preparing`，详情抓取和清洗全部完成后才进入 `approved` 并交给正常导入 Worker。
 清空运行记录只写入 `deleted_at`，不会删除任务、明细、原始岗位或抽取结果，也不会
 取消已经开始的后台处理；列表、详情、重跑和人工确认入口只读取 `deleted_at IS NULL`
@@ -276,6 +281,10 @@ UNIQUE (task_id, external_id)
 UNIQUE (candidate_id)
 CREATE INDEX ix_import_task_items_task_status_locked_until
     ON import_task_items (task_id, status, locked_until, item_id);
+CREATE INDEX ix_job_candidates_unassigned_review_source
+    ON job_candidates (workspace_id, source_id, crawl_run_id)
+    WHERE import_task_id IS NULL
+      AND candidate_status IN ('discovered', 'retryable_failed');
 ```
 
 Worker 使用 `FOR UPDATE SKIP LOCKED` 在短事务内领取父任务和明细，写入

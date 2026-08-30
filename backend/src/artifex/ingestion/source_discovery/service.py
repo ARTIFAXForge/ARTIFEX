@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Sequence
+from typing import Literal, Sequence
 
 from artifex.models.data_source import DataSourceStatus
 from artifex.models.source_discovery import (
@@ -105,7 +105,8 @@ class DiscoveryRunRecordPageResult:
 @dataclass(frozen=True, slots=True)
 class ReviewDiscoveryImportCommand:
     task_id: str
-    decision: str
+    decision: Literal["approve", "reject"]
+    selection_mode: Literal["selected", "all"]
     selected_item_ids: tuple[int, ...]
     actor_id: str
 
@@ -338,6 +339,7 @@ class SourceDiscoveryService:
             result = await self._repository.review_candidate_import_task(
                 task_id=command.task_id,
                 approve=command.decision == "approve",
+                select_all=command.selection_mode == "all",
                 selected_item_ids=command.selected_item_ids,
                 actor_id=command.actor_id,
                 now=datetime.now(UTC),

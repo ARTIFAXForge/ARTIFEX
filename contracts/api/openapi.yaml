@@ -2616,8 +2616,8 @@ paths:
   /imports/{task_id}/review:
     post:
       tags: [data-sources]
-      summary: 审核岗位发现导入批次
-      description: 岗位发现结果默认不导入。同一次发现运行的候选岗位进入同一个待确认任务；数据管理员可跨页选择任意数量的候选开始导入，或放弃整批；决定只能提交一次。
+      summary: 审核数据源岗位发现结果
+      description: 岗位发现结果默认不导入。同一 Workspace、同一数据源尚未决定的多次发现结果合并为一个待确认任务；数据管理员可跨页选择任意数量、由服务端一次导入全部候选，或全部不导入；决定只能提交一次。
       operationId: reviewDiscoveryImportTask
       parameters:
         - $ref: "#/components/parameters/TaskId"
@@ -8912,7 +8912,7 @@ components:
 
     Task:
       type: object
-      required: [task_id, task_type, status, progress, origin, review_status, created_at, updated_at]
+      required: [task_id, task_type, status, progress, origin, review_status, discovery_run_count, created_at, updated_at]
       properties:
         task_id:
           type: string
@@ -8930,6 +8930,11 @@ components:
           $ref: "#/components/schemas/ImportReviewStatus"
         discovery_run_id:
           type: [string, "null"]
+          description: 仅汇总一次发现运行时返回该运行编号；跨运行聚合时为 null。
+        discovery_run_count:
+          type: integer
+          minimum: 0
+          description: 该导入任务汇总的岗位发现运行数；人工导入为 0。
         reviewed_by_actor_id:
           type: [string, "null"]
         reviewed_at:
@@ -8951,7 +8956,7 @@ components:
 
     ImportTaskSummary:
       type: object
-      required: [task_id, source_id, task_type, status, progress, origin, review_status, accepted_count, pending_count, rejected_count, processed_count, failed_count, created_at, updated_at]
+      required: [task_id, source_id, task_type, status, progress, origin, review_status, discovery_run_count, accepted_count, pending_count, rejected_count, processed_count, failed_count, created_at, updated_at]
       properties:
         task_id:
           type: string
@@ -8972,6 +8977,11 @@ components:
           $ref: "#/components/schemas/ImportReviewStatus"
         discovery_run_id:
           type: [string, "null"]
+          description: 仅汇总一次发现运行时返回该运行编号；跨运行聚合时为 null。
+        discovery_run_count:
+          type: integer
+          minimum: 0
+          description: 该导入任务汇总的岗位发现运行数；人工导入为 0。
         reviewed_by_actor_id:
           type: [string, "null"]
         reviewed_at:
@@ -9465,6 +9475,11 @@ components:
         decision:
           type: string
           enum: [approve, reject]
+        selection_mode:
+          type: string
+          enum: [selected, all]
+          default: selected
+          description: selected 仅导入 selected_item_ids；all 由服务端选择该数据源待确认任务的全部岗位。
         selected_item_ids:
           type: array
           uniqueItems: true
@@ -9473,9 +9488,16 @@ components:
             minimum: 1
       allOf:
         - if:
-            properties:
-              decision:
-                const: approve
+            allOf:
+              - properties:
+                  decision:
+                    const: approve
+                required: [decision]
+              - not:
+                  properties:
+                    selection_mode:
+                      const: all
+                  required: [selection_mode]
           then:
             required: [selected_item_ids]
             properties:
@@ -9484,9 +9506,23 @@ components:
         - if:
             properties:
               decision:
-                const: reject
+                const: approve
+              selection_mode:
+                const: all
+            required: [decision, selection_mode]
           then:
             properties:
+              selected_item_ids:
+                maxItems: 0
+        - if:
+            properties:
+              decision:
+                const: reject
+            required: [decision]
+          then:
+            properties:
+              selection_mode:
+                const: selected
               selected_item_ids:
                 maxItems: 0
 

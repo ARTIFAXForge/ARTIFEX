@@ -10,6 +10,7 @@ from sqlalchemy.schema import CreateTable
 from artifex.models.agent_action import AgentToolReceipt
 from artifex.models.graph_projection import GraphProjectionState
 from artifex.models.identity import AuthIdentity, SSOOAuthState
+from artifex.models.import_task import ImportTask
 from artifex.models.matching import MatchResult
 from artifex.models.raw_job_posting import RawJobPosting
 from artifex.models.source_discovery import JobCandidate
@@ -136,11 +137,38 @@ def test_agent_receipt_run_index_matches_model_and_builds_concurrently() -> None
     )
 
 
+def test_pending_discovery_reviews_have_source_uniqueness_and_packaging_index() -> None:
+    task_indexes = {index.name: index for index in ImportTask.__table__.indexes}
+    pending_source = task_indexes["uq_import_tasks_pending_discovery_source"]
+    assert pending_source.unique is True
+    assert [column.name for column in pending_source.columns] == [
+        "workspace_id",
+        "source_id",
+    ]
+    assert "review_status = 'pending'" in str(
+        pending_source.dialect_options["postgresql"]["where"]
+    )
+
+    candidate_indexes = {
+        index.name: index for index in JobCandidate.__table__.indexes
+    }
+    unassigned = candidate_indexes["ix_job_candidates_unassigned_review_source"]
+    assert [column.name for column in unassigned.columns] == [
+        "workspace_id",
+        "source_id",
+        "crawl_run_id",
+    ]
+    assert "import_task_id IS NULL" in str(
+        unassigned.dialect_options["postgresql"]["where"]
+    )
+
+
 def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260830_0080"]
+    assert script.get_heads() == ["20260830_0081"]
+    assert script.get_revision("20260830_0081").down_revision == "20260830_0080"
     assert script.get_revision("20260830_0080").down_revision == "20260829_0079"
     assert script.get_revision("20260829_0079").down_revision == "20260830_0083"
     assert script.get_revision("20260830_0083").down_revision == "20260828_0082"

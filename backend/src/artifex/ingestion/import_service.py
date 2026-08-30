@@ -90,6 +90,7 @@ class ImportTaskResult:
     origin: str = ImportTaskOrigin.MANUAL.value
     review_status: str = ImportReviewStatus.NOT_REQUIRED.value
     discovery_run_id: str | None = None
+    discovery_run_count: int = 0
     reviewed_by_actor_id: str | None = None
     reviewed_at: datetime | None = None
 
@@ -112,6 +113,7 @@ class ImportTaskSummaryResult:
     origin: str = ImportTaskOrigin.MANUAL.value
     review_status: str = ImportReviewStatus.NOT_REQUIRED.value
     discovery_run_id: str | None = None
+    discovery_run_count: int = 0
     reviewed_by_actor_id: str | None = None
     reviewed_at: datetime | None = None
 
@@ -486,6 +488,7 @@ class ImportService:
             origin=task.origin or ImportTaskOrigin.MANUAL.value,
             review_status=(task.review_status or ImportReviewStatus.NOT_REQUIRED.value),
             discovery_run_id=task.discovery_run_id,
+            discovery_run_count=task.discovery_run_count,
             reviewed_by_actor_id=task.reviewed_by_actor_id,
             reviewed_at=task.reviewed_at,
         )
@@ -695,6 +698,7 @@ class ImportService:
                         task.review_status or ImportReviewStatus.NOT_REQUIRED.value
                     ),
                     discovery_run_id=task.discovery_run_id,
+                    discovery_run_count=task.discovery_run_count,
                     reviewed_by_actor_id=task.reviewed_by_actor_id,
                     reviewed_at=task.reviewed_at,
                 )

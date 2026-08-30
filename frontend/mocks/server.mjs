@@ -619,13 +619,14 @@ const discoveryPreviewTask = {
   origin: 'discovery',
   review_status: 'pending',
   discovery_run_id: 'crawl_discovery_review_preview',
+  discovery_run_count: 2,
   reviewed_by_actor_id: null,
   reviewed_at: null,
   accepted_count: 0,
   rejected_count: 0,
   processed_count: 0,
   failed_count: 0,
-  message: '岗位发现批次包含 3 条候选，等待人工选择；默认不会导入',
+  message: '该数据源共汇总 3 条岗位发现结果（2 次运行），等待人工确认；默认导入 0 条',
   created_at: '2026-08-24T03:00:00Z',
   updated_at: '2026-08-24T03:00:00Z',
   deleted_at: null,
@@ -3214,6 +3215,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         origin: 'manual',
         review_status: 'not_required',
         discovery_run_id: null,
+        discovery_run_count: 0,
         reviewed_by_actor_id: null,
         reviewed_at: null,
         accepted_count: body.items.length,
@@ -3260,6 +3262,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           origin: task.origin,
           review_status: task.review_status,
           discovery_run_id: task.discovery_run_id,
+          discovery_run_count: task.discovery_run_count,
           reviewed_by_actor_id: task.reviewed_by_actor_id,
           reviewed_at: task.reviewed_at,
           message: task.message,
@@ -3287,22 +3290,32 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       if (task.origin !== 'discovery' || task.review_status !== 'pending') {
         return fail(409, 'IMPORT_TASK_NOT_REVIEWABLE', '任务已不在等待人工确认状态')
       }
+      const selectionMode = isRequestObject(body)
+        ? body.selection_mode ?? 'selected'
+        : 'selected'
+      const requestedItemIds = isRequestObject(body)
+        ? body.selected_item_ids ?? []
+        : []
       if (
         !isRequestObject(body) ||
         !['approve', 'reject'].includes(body.decision) ||
-        !Array.isArray(body.selected_item_ids) ||
-        body.selected_item_ids.length > 50 ||
-        new Set(body.selected_item_ids).size !== body.selected_item_ids.length
+        !['selected', 'all'].includes(selectionMode) ||
+        !Array.isArray(requestedItemIds) ||
+        new Set(requestedItemIds).size !== requestedItemIds.length
       ) {
         return fail(400, 'IMPORT_REVIEW_SELECTION_INVALID', '请求中的岗位选择不合法')
       }
       const items = importItemsByTask.get(task.task_id) ?? []
       const availableItemIds = new Set(items.map((item) => item.item_id))
-      const selectedItemIds = new Set(body.selected_item_ids)
+      const selectedItemIds = selectionMode === 'all'
+        ? new Set(availableItemIds)
+        : new Set(requestedItemIds)
       if (
+        (selectionMode === 'all' && body.decision !== 'approve') ||
+        (selectionMode === 'all' && requestedItemIds.length > 0) ||
         (body.decision === 'approve' && selectedItemIds.size === 0) ||
         (body.decision === 'reject' && selectedItemIds.size > 0) ||
-        [...selectedItemIds].some((itemId) => !availableItemIds.has(itemId))
+        requestedItemIds.some((itemId) => !availableItemIds.has(itemId))
       ) {
         return fail(400, 'IMPORT_REVIEW_SELECTION_INVALID', '请求中的岗位选择不合法')
       }
@@ -3329,8 +3342,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         processed_count: selectedItemIds.size,
         failed_count: 0,
         message: approve
-          ? `本地演示已导入人工选择的 ${selectedItemIds.size} 条岗位`
-          : '人工已放弃该岗位发现批次，未导入任何岗位',
+          ? `本地演示已导入 ${selectedItemIds.size} 条岗位`
+          : '人工已放弃该数据源的岗位发现结果，未导入任何岗位',
         updated_at: timestamp,
       })
       return {
@@ -3365,6 +3378,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         origin: 'manual',
         review_status: 'not_required',
         discovery_run_id: null,
+        discovery_run_count: 0,
         reviewed_by_actor_id: null,
         reviewed_at: null,
         accepted_count: selectedItems.length,

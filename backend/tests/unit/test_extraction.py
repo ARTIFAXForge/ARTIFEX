@@ -3128,6 +3128,7 @@ def test_repository_claims_expired_item_with_short_lease_and_skip_locked() -> No
         cleaned_posting,
         data_source,
         SimpleNamespace(origin="manual", discovery_run_id=None),
+        None,
     )
     session.execute = AsyncMock(return_value=rows)
     locked_until = now + timedelta(minutes=15)

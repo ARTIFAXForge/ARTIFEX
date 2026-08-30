@@ -111,7 +111,7 @@ const taskStatusLabels: Record<ImportTaskSummary['status'], string> = {
 
 function getImportTaskTitle(task: ImportTaskSummary) {
   if (task.origin === 'discovery') {
-    return '岗位发现导入批次'
+    return '岗位发现结果'
   }
   const message = task.message?.trim()
   return message && message.length <= 56 ? message : '岗位 JD 导入'
@@ -119,7 +119,7 @@ function getImportTaskTitle(task: ImportTaskSummary) {
 
 function getImportTaskMeta(task: ImportTaskSummary) {
   if (task.origin === 'discovery' && task.review_status === 'pending') {
-    return '待人工确认 · 默认导入 0 条'
+    return `汇总 ${task.discovery_run_count} 次发现 · 待人工确认 · 默认导入 0 条`
   }
   const total = task.accepted_count + task.rejected_count
   const progress = total > 0 ? `${task.processed_count}/${total} 条` : '等待数据'

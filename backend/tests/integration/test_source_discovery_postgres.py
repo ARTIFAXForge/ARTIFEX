@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -247,7 +248,7 @@ def test_discovery_page_inserts_candidates_in_one_postgres_statement() -> None:
     asyncio.run(exercise())
 
 
-def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
+def test_discovered_candidates_share_one_source_review_across_runs() -> None:
     async def exercise() -> None:
         engine = create_postgres_engine(_postgres_test_settings())
         suffix = uuid4().hex
@@ -384,6 +385,17 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                     second = await repository.persist_discovery_page(**persist_args)
                     assert len(first.new_candidate_ids) == 51
                     assert second.new_candidate_ids == ()
+                    assert await repository.complete_run(
+                        claim,
+                        now=now + timedelta(seconds=2),
+                        stats_json={"integration": True},
+                    )
+
+                    first_task_ids = await repository.package_discovered_candidates(
+                        now=now + timedelta(seconds=3)
+                    )
+                    await session.flush()
+                    assert len(first_task_ids) == 1
 
                     later_run = await repository.create_run(
                         workspace_id=workspace_id,
@@ -402,14 +414,26 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                     )
                     assert later_claim is not None
                     assert later_claim.run_id == later_run.run_id
+                    later_observations = (
+                        *observations,
+                        replace(
+                            observations[0],
+                            source_job_key=f"{source_id}:external:REQ-NEW-051",
+                            external_job_id="REQ-NEW-051",
+                            detail_url="https://jobs.example.com/jobs/new-051",
+                            title="AI Engineer New 051",
+                            item_index=51,
+                        ),
+                    )
                     repeated = await repository.persist_discovery_page(
                         **{
                             **persist_args,
                             "claim": later_claim,
+                            "observations": later_observations,
                             "fetched_at": now + timedelta(seconds=2),
                         }
                     )
-                    assert repeated.new_candidate_ids == ()
+                    assert len(repeated.new_candidate_ids) == 1
                     assert repeated.known_count == 51
                     assert await repository.complete_run(
                         later_claim,
@@ -422,17 +446,12 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                         )
                     )
                     assert original_run_id == run.run_id
-                    assert await repository.complete_run(
-                        claim,
-                        now=now + timedelta(seconds=3),
-                        stats_json={"integration": True},
-                    )
 
                     task_ids = await repository.package_discovered_candidates(
                         now=now + timedelta(seconds=4)
                     )
                     await session.flush()
-                    assert len(task_ids) == 1
+                    assert task_ids == first_task_ids
                     task_item_counts = [
                         int(
                             await session.scalar(
@@ -444,7 +463,7 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                         )
                         for task_id in task_ids
                     ]
-                    assert task_item_counts == [51]
+                    assert task_item_counts == [52]
                     tasks = list(
                         (
                             await session.scalars(
@@ -457,6 +476,8 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                     assert all(
                         task.review_status == ImportReviewStatus.PENDING.value
                         and task.accepted_count == 0
+                        and task.discovery_run_count == 2
+                        and task.discovery_run_id is None
                         for task in tasks
                     )
 
@@ -469,28 +490,17 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                         )
                         is None
                     )
-                    first_task_items = list(
-                        (
-                            await session.scalars(
-                                select(ImportTaskItem)
-                                .where(ImportTaskItem.task_id == task_ids[0])
-                                .order_by(ImportTaskItem.item_id)
-                            )
-                        ).all()
-                    )
                     review = await repository.review_candidate_import_task(
                         task_id=task_ids[0],
                         approve=True,
-                        selected_item_ids=(
-                            first_task_items[0].item_id,
-                            first_task_items[1].item_id,
-                        ),
+                        select_all=True,
+                        selected_item_ids=(),
                         actor_id="actor_integration_admin",
                         now=now + timedelta(seconds=5),
                     )
                     assert review is not None
-                    assert review.selected_count == 2
-                    assert review.rejected_count == 49
+                    assert review.selected_count == 52
+                    assert review.rejected_count == 0
                     candidate_claim = await repository.claim_next_candidate(
                         worker_id="source-candidate-integration",
                         now=now + timedelta(seconds=6),
@@ -513,7 +523,7 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                     assert record.new_candidates == 51
                     assert (
                         record.candidate_status_counts[CandidateStatus.APPROVED.value]
-                        == 2
+                        == 51
                     )
                     assert (
                         record.candidate_status_counts[
@@ -521,10 +531,10 @@ def test_discovered_candidates_wait_for_review_in_one_run_task() -> None:
                         ]
                         == 0
                     )
-                    assert (
-                        record.candidate_status_counts[CandidateStatus.DISMISSED.value]
-                        == 49
-                    )
+                    assert record.candidate_status_counts.get(
+                        CandidateStatus.DISMISSED.value,
+                        0,
+                    ) == 0
                     assert record.candidate_processing_complete is False
 
                     scheduled_now = now + timedelta(seconds=10)

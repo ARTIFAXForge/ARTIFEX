@@ -45,6 +45,7 @@ export type ImportTaskSummary = {
   origin: ImportTaskOrigin
   review_status: ImportReviewStatus
   discovery_run_id: string | null
+  discovery_run_count: number
   reviewed_by_actor_id: string | null
   reviewed_at: string | null
   accepted_count: number
@@ -78,6 +79,7 @@ export type ImportTaskDetail = {
   origin: ImportTaskOrigin
   review_status: ImportReviewStatus
   discovery_run_id?: string | null
+  discovery_run_count: number
   reviewed_by_actor_id?: string | null
   reviewed_at?: string | null
   message?: string | null
@@ -122,10 +124,17 @@ export type ImportTaskItemPage = {
 export type ReviewDiscoveryImportTaskInput =
   | {
       decision: 'approve'
+      selection_mode: 'selected'
       selected_item_ids: number[]
     }
   | {
+      decision: 'approve'
+      selection_mode: 'all'
+      selected_item_ids?: []
+    }
+  | {
       decision: 'reject'
+      selection_mode?: 'selected'
       selected_item_ids?: []
     }
 

@@ -42,6 +42,7 @@ type ImportTaskItemsPanelProps = {
   canManage?: boolean
   selectedItemIds?: ReadonlySet<number>
   onSelectedItemIdsChange?: (itemIds: Set<number>) => void
+  onReviewableTotalChange?: (count: number | null) => void
 }
 
 const emptySelectedItemIds = new Set<number>()
@@ -83,6 +84,7 @@ export function ImportTaskItemsPanel({
   canManage = false,
   selectedItemIds = emptySelectedItemIds,
   onSelectedItemIdsChange,
+  onReviewableTotalChange,
 }: ImportTaskItemsPanelProps) {
   const [requestVersion, setRequestVersion] = useState(0)
   const [page, setPage] = useState(1)
@@ -92,28 +94,50 @@ export function ImportTaskItemsPanel({
 
   useEffect(() => {
     const controller = new AbortController()
+    if (selectable) {
+      onReviewableTotalChange?.(null)
+    }
 
     void getImportTaskItems(taskId, {
       page,
       pageSize: selectable ? 100 : 20,
-      status: statusFilter || undefined,
+      status: selectable ? 'pending_review' : statusFilter || undefined,
       signal: controller.signal,
     })
       .then((data) => {
         if (!controller.signal.aborted) {
           setState({ status: 'success', data })
+          if (selectable) {
+            onReviewableTotalChange?.(data.total)
+          }
         }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setState({ status: 'error', message: getItemsErrorMessage(error) })
+          if (selectable) {
+            onReviewableTotalChange?.(null)
+          }
         }
       })
 
     return () => controller.abort()
-  }, [page, refreshVersion, requestVersion, selectable, statusFilter, taskId])
+  }, [
+    onReviewableTotalChange,
+    page,
+    refreshVersion,
+    requestVersion,
+    selectable,
+    statusFilter,
+    taskId,
+  ])
 
   useEffect(() => {
+    if (selectable) {
+      onFailedCountChange({ status: 'success', count: 0 })
+      return
+    }
+
     const controller = new AbortController()
     onFailedCountChange({ status: 'loading' })
 
@@ -135,7 +159,7 @@ export function ImportTaskItemsPanel({
       })
 
     return () => controller.abort()
-  }, [onFailedCountChange, refreshVersion, taskId])
+  }, [onFailedCountChange, refreshVersion, selectable, taskId])
 
   const reviewableItemIds =
     state.status === 'success'
