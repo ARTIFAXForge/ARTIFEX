@@ -1,0 +1,190 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-30T03:05:28.976112+00:00",
+  "config": {
+    "batch_id": "combined200-qwen38-dashscope-smoke-20260830a",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_combined_v2_200.jsonl",
+    "dataset_sha256": "7b97acc9a72d472cb3bbc742822c504022b5aa404350e278120a03e545bb5ec2",
+    "fixture_manifest_sha256": "a17b5c99190f920bb1aee2aa39adb8992e09b40c879d834f9fdd832d3aab59f1",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "c6ee8f09f5e69c2f42667080985a697033f14d1d",
+    "source_dirty": true,
+    "source_diff_sha256": "b31eff55d7816cdeb6050bbfcf1611d7da6dbaea9df9564d010e2a35d7a685fd",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.5",
+    "planner_profile": "alibaba/qwen3.8-27b",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": null,
+    "llm_config_sha256": "bc918b37c570b082ba25c0ba1680c0c1bf2be412304fbca604c7c574725d31b0",
+    "timeout_seconds": 180.0,
+    "concurrency": 1,
+    "embedded_agent_workers": 1,
+    "selected_case_ids": [
+      "live_selection_jobs_name_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 0,
+    "covered_pass_rate": 0.0,
+    "classifications": {
+      "pass": 0,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 1,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "tool_selection": {
+        "total": 1,
+        "covered": 1,
+        "passed": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_selection_jobs_name_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": false,
+      "classification": "fail_provider",
+      "score": 0.705882,
+      "failures": [
+        "status expected one of ['completed'], got failed",
+        "Tool sequence expected ['jobs.search@1'], got []",
+        "cannot match arguments because Tool sequence differs",
+        "required event sequence not observed: ['run.created', 'run.started', 'run.tool_called', 'run.tool_result', 'run.completed']",
+        "required final answer is missing or empty"
+      ],
+      "checks": {
+        "evidence_integrity": true,
+        "status": false,
+        "error_codes": true,
+        "tool_sequence": false,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": false,
+        "successful_execution_limits": true,
+        "required_events": false,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": false,
+        "final_answer": true
+      },
+      "elapsed_seconds": 1.916,
+      "evidence": {
+        "run_id": "agrun_94013c79214c4705b3b9fee3efc03dc5",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "PLANNER_PROVIDER_REQUEST_INVALID",
+        "checkpoint_head_version": 4,
+        "budget_state": {
+          "turns": 1,
+          "tool_calls": 0,
+          "tool_counts": {},
+          "input_tokens": 0,
+          "llm_requests": 1,
+          "output_tokens": 0,
+          "signature_counts": {}
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_ef1aeb62cc6c41e59caabf168398a7c1",
+              "content_hash": "d2a9ab0695f49f98cf0cb57849c17102a1aa34bc8821f89c373c242d80d35be5",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 4,
+              "error_code": "PLANNER_PROVIDER_REQUEST_INVALID",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [],
+        "tool_outputs": [],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

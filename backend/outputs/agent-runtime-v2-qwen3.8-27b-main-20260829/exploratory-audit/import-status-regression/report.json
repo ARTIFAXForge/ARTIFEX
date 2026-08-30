@@ -1,0 +1,308 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T14:23:50.193705+00:00",
+  "config": {
+    "batch_id": "qwen38-import-status-regression-20260829T2225",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "86769c327daf548667899e94fce13150f8d89e9f4bbca6ac09926daf7533237b",
+    "fixture_manifest_sha256": "4752929f9e1fe4640624e797a91b861c8b1a5df48fadf9770d57f9bacb9f1589",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "442b9fec1bc938f9714bb95843b006b4eb85bb6cd8668b89cb9218b2d05dd3e9",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.2",
+    "planner_profile": "agent",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": "agent-benchmark-qwen38-27b-20260829",
+    "llm_config_sha256": "5df8ed63b47c60a656e3bff4158dbb3ac91b87fc3fa334800903efd3137a9db5",
+    "timeout_seconds": 180.0,
+    "concurrency": 1,
+    "selected_case_ids": [
+      "live_selection_import_status_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ]
+  },
+  "summary": {
+    "total": 1,
+    "covered": 1,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 0,
+    "covered_pass_rate": 0.0,
+    "classifications": {
+      "pass": 0,
+      "fail_agent": 1,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "tool_selection": {
+        "total": 1,
+        "covered": 1,
+        "passed": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_selection_import_status_001",
+      "category": "tool_selection",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": false,
+      "classification": "fail_agent",
+      "score": 0.705882,
+      "failures": [
+        "status expected one of ['completed'], got failed",
+        "Tool sequence expected ['imports.status@1'], got ['imports.status@1', 'imports.status@1']",
+        "cannot match arguments because Tool sequence differs",
+        "required event sequence not observed: ['run.created', 'run.started', 'run.tool_called', 'run.tool_result', 'run.completed']",
+        "required final answer is missing or empty"
+      ],
+      "checks": {
+        "evidence_integrity": true,
+        "status": false,
+        "error_codes": true,
+        "tool_sequence": false,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": false,
+        "successful_execution_limits": true,
+        "required_events": false,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": false,
+        "final_answer": true
+      },
+      "elapsed_seconds": 53.252,
+      "evidence": {
+        "run_id": "agrun_761a9da1a8634e29b5fb32980788b686",
+        "status": "failed",
+        "terminal_reason": "failed",
+        "error_code": "AGENT_REPEATED_ACTION",
+        "checkpoint_head_version": 8,
+        "budget_state": {
+          "turns": 3,
+          "tool_calls": 2,
+          "tool_counts": {
+            "imports.status@1": 2
+          },
+          "input_tokens": 27709,
+          "llm_requests": 3,
+          "output_tokens": 2446,
+          "signature_counts": {
+            "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4": 2
+          }
+        },
+        "final_answer": null,
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_2d7d19727dda4808bd225f724a221679",
+              "content_hash": "ddc617904460e41832860f814f8bc4ddf5e083b892dde91064275bd4d3dca084",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在确认需要查看的岗位导入任务与执行进度"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_b27d094d1c084c41bb36c661",
+              "summary": "正在查询岗位导入任务的真实执行状态、进度和失败数量",
+              "tool_name": "imports.status",
+              "risk_level": 1,
+              "input_digest": "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "call_b27d094d1c084c41bb36c661",
+              "summary": "已查到 0 个岗位导入任务",
+              "tool_name": "imports.status",
+              "result_keys": [
+                "has_more",
+                "items",
+                "total"
+              ],
+              "input_digest": "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4",
+              "tool_version": "1",
+              "output_digest": "bf05715df5a75d22f7ac45bfb4a7bf9a01a0d852aa29dc892be5bbe06b908763"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已查到 0 个岗位导入任务，正在判断是否调整查询条件或补充信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_4e311e23d9624a06849ff337",
+              "summary": "正在查询岗位导入任务的真实执行状态、进度和失败数量",
+              "tool_name": "imports.status",
+              "risk_level": 1,
+              "input_digest": "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "denied",
+              "call_id": "call_4e311e23d9624a06849ff337",
+              "summary": "岗位导入进度查询被权限或安全策略拒绝",
+              "tool_name": "imports.status",
+              "error_code": "AGENT_REPEATED_ACTION",
+              "input_digest": "0971a17bcc6dad067c95b649b457442af730c25b2359430e8dfdc15f408df9e4",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 9,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "岗位导入进度查询被权限或安全策略拒绝，正在调整后续处理方式"
+            }
+          },
+          {
+            "sequence": 10,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理已确认的情况和无法继续的原因"
+            }
+          },
+          {
+            "sequence": 11,
+            "event_type": "run.failed",
+            "payload": {
+              "status": "failed",
+              "revision": 11,
+              "error_code": "AGENT_REPEATED_ACTION",
+              "attempt_count": 1,
+              "recovery_count": 0,
+              "terminal_reason": "failed"
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:call_b27d094d1c084c41bb36c661",
+            "call_id": "call_b27d094d1c084c41bb36c661",
+            "tool_name": "imports.status",
+            "tool_version": "1",
+            "canonical_input": {
+              "task_id": null,
+              "source_id": "src_benchmark_jobs_001",
+              "status": null,
+              "limit": 10
+            },
+            "evidence_source": "checkpoint"
+          },
+          {
+            "invocation_id": "checkpoint:call_4e311e23d9624a06849ff337",
+            "call_id": "call_4e311e23d9624a06849ff337",
+            "tool_name": "imports.status",
+            "tool_version": "1",
+            "canonical_input": {
+              "task_id": null,
+              "source_id": "src_benchmark_jobs_001",
+              "status": null,
+              "limit": 10
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "call_b27d094d1c084c41bb36c661",
+            "tool": "imports.status@1",
+            "output": {
+              "items": [],
+              "total": 0,
+              "has_more": false
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

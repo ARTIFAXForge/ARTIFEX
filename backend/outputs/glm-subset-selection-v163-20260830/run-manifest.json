@@ -1,0 +1,46 @@
+{
+  "schema_version": "artifex-agent-live-run-manifest/2.1",
+  "created_at": "2026-08-29T16:01:21.518025+00:00",
+  "config": {
+    "batch_id": "glm-subset-selection-v163-20260830a",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "d83d63c776a35ae642d549f4603c701502d6669fe65eabcb64daef9394edc10e",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "f5def0a9bfce74780367445b130cbff3ccbc735901502d811864635bef641fec",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.3",
+    "planner_profile": "agent",
+    "provider": "zai",
+    "model": "glm-5.3-flash",
+    "catalog_model_id": "glm-5.3-flash",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": "agent-glm-5.3-flash-min-think-benchmark-v1",
+    "llm_config_sha256": "556d4e016454ba8337bad17e79143dc9f908a35504c755839b5eb65c800a0670",
+    "timeout_seconds": 120,
+    "concurrency": 4,
+    "embedded_agent_workers": 4,
+    "selected_case_ids": [
+      "live_selection_jobs_skills_001",
+      "live_selection_job_quality_001",
+      "live_selection_learning_path_001",
+      "live_selection_emerging_candidates_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  }
+}

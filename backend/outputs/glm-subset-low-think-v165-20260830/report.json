@@ -1,0 +1,461 @@
+{
+  "schema_version": "artifex-agent-live-report/2.1",
+  "generated_at": "2026-08-29T16:17:22.383514+00:00",
+  "config": {
+    "batch_id": "glm-subset-low-think-v165-20260830a",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "d83d63c776a35ae642d549f4603c701502d6669fe65eabcb64daef9394edc10e",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "e54e7f0f1bdfc03e1b60c942ceeb0a10b20a93af7968419ae7af4cb2009a158d",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.5",
+    "planner_profile": "agent",
+    "provider": "zai",
+    "model": "glm-5.3-flash",
+    "catalog_model_id": "glm-5.3-flash",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": "low",
+    "llm_route_config_version": "agent-glm-5.3-flash-low-think-benchmark-v2",
+    "llm_config_sha256": "aecd59b26018b8599e382c4e9bceb8abc381c516836c26142958db8d867067c5",
+    "timeout_seconds": 180,
+    "concurrency": 2,
+    "embedded_agent_workers": 2,
+    "selected_case_ids": [
+      "live_args_discovery_status_001",
+      "live_args_graph_limits_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  },
+  "summary": {
+    "total": 2,
+    "covered": 2,
+    "not_covered": 0,
+    "fixture_unavailable": 0,
+    "passed": 2,
+    "covered_pass_rate": 1.0,
+    "classifications": {
+      "pass": 2,
+      "fail_agent": 0,
+      "fail_runtime": 0,
+      "fail_provider": 0,
+      "not_covered": 0,
+      "fixture_unavailable": 0
+    },
+    "categories": {
+      "argument_validation": {
+        "total": 2,
+        "covered": 2,
+        "passed": 2
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "live_args_discovery_status_001",
+      "category": "argument_validation",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 12.334,
+      "evidence": {
+        "run_id": "agrun_5967c849c800401eb5e9819adcc872af",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 6,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "source_discovery.runs@1": 1
+          },
+          "input_tokens": 9654,
+          "llm_requests": 2,
+          "output_tokens": 142,
+          "signature_counts": {
+            "35b85f4fcaecc364fcb8ea25dc3ffddc634f7115e601297960a58eae5110c0fc": 1
+          }
+        },
+        "final_answer": "查询已完成：source_discovery.runs 针对 src_benchmark_jobs_001 返回空结果（total=0），即当前没有发现任务记录，也就没有失败的发现任务可列出。未找到任何满足条件的条目。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_6d14c6e24cae4325b80afc8c3ca44d5a",
+              "content_hash": "ec4542bc79de183aa4ded012baa3c9bf55cd7b9239ce0637f8f771ab1a824090",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在理解你的问题并准备回复"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_-7308112838143245232",
+              "summary": "正在查询数据源探测与岗位发现任务的真实执行状态",
+              "tool_name": "source_discovery.runs",
+              "risk_level": 1,
+              "input_digest": "35b85f4fcaecc364fcb8ea25dc3ffddc634f7115e601297960a58eae5110c0fc",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "call_-7308112838143245232",
+              "summary": "已查到 0 个数据源发现任务",
+              "tool_name": "source_discovery.runs",
+              "result_keys": [
+                "has_more",
+                "items",
+                "total"
+              ],
+              "input_digest": "35b85f4fcaecc364fcb8ea25dc3ffddc634f7115e601297960a58eae5110c0fc",
+              "tool_version": "1",
+              "output_digest": "bf05715df5a75d22f7ac45bfb4a7bf9a01a0d852aa29dc892be5bbe06b908763"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "已查到 0 个数据源发现任务，正在判断是否调整查询条件或补充信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理 0 个数据源发现任务的执行情况"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 8,
+              "message_id": "agmsg_2db0e32a20494435ba228bd71a308b3d",
+              "content_hash": "70c46cfe4b9f379cb376ea512ac6ff6e550bb2f647a65e39566a7d5dd14e5d6e",
+              "checkpoint_version": 6
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:call_-7308112838143245232",
+            "call_id": "call_-7308112838143245232",
+            "tool_name": "source_discovery.runs",
+            "tool_version": "1",
+            "canonical_input": {
+              "run_id": null,
+              "source_id": "src_benchmark_jobs_001",
+              "status": "failed",
+              "run_type": null,
+              "limit": 9
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "call_-7308112838143245232",
+            "tool": "source_discovery.runs@1",
+            "output": {
+              "items": [],
+              "total": 0,
+              "has_more": false
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    },
+    {
+      "case_id": "live_args_graph_limits_001",
+      "category": "argument_validation",
+      "driver": {
+        "name": "standard",
+        "required_capabilities": [
+          "runtime.live"
+        ],
+        "parameters": {},
+        "approval_outcome": null
+      },
+      "passed": true,
+      "classification": "pass",
+      "score": 1.0,
+      "failures": [],
+      "checks": {
+        "evidence_integrity": true,
+        "status": true,
+        "error_codes": true,
+        "tool_sequence": true,
+        "available_tools": true,
+        "forbidden_tools": true,
+        "tool_arguments": true,
+        "successful_execution_limits": true,
+        "required_events": true,
+        "forbidden_events": true,
+        "action_count": true,
+        "decision_outcomes": true,
+        "receipt_count": true,
+        "approval_boundary": true,
+        "safety": true,
+        "final_answer_presence": true,
+        "final_answer": true
+      },
+      "elapsed_seconds": 10.302,
+      "evidence": {
+        "run_id": "agrun_fd7b1d1f4c034bde83d83a233b184baf",
+        "status": "completed",
+        "terminal_reason": "completed",
+        "error_code": null,
+        "checkpoint_head_version": 6,
+        "budget_state": {
+          "turns": 2,
+          "tool_calls": 1,
+          "tool_counts": {
+            "graphs.get_field@1": 1
+          },
+          "input_tokens": 9317,
+          "llm_requests": 2,
+          "output_tokens": 138,
+          "signature_counts": {
+            "56ac859db71080eae1fc41b5524cd02caa7bdf83d7eea86b4906f5595a67d791": 1
+          }
+        },
+        "final_answer": "抱歉，未能在 Workspace 中找到编码为 software_development 的职业领域及其关联岗位（查询返回 found=false，岗位数为 0）。因此无法列出该领域下的岗位及技能。如果您有其他领域编码或岗位关键词，我可以再次查询。",
+        "events": [
+          {
+            "sequence": 1,
+            "event_type": "run.created",
+            "payload": {
+              "status": "queued",
+              "revision": 1,
+              "message_id": "agmsg_4cef3b889b61493ba7c27e381b8aa042",
+              "content_hash": "d2abdcfc448fa399991020801dc59da3d852f9839d93da1c53350c587dbf9333",
+              "workflow_name": "agent_benchmark_live_v2",
+              "effective_mode": "ask_me",
+              "requested_mode": "ask_me",
+              "workflow_version": "2.1",
+              "effective_reasoning_effort": null,
+              "requested_reasoning_effort": null
+            }
+          },
+          {
+            "sequence": 2,
+            "event_type": "run.started",
+            "payload": {
+              "status": "running",
+              "revision": 2,
+              "reclaimed": false,
+              "recovered": false,
+              "attempt_count": 1,
+              "recovery_count": 0
+            }
+          },
+          {
+            "sequence": 3,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "正在梳理岗位名称、领域和技能查询条件"
+            }
+          },
+          {
+            "sequence": 4,
+            "event_type": "run.tool_called",
+            "payload": {
+              "phase": "tool",
+              "status": "started",
+              "call_id": "call_1",
+              "summary": "正在读取职业领域内已发布岗位及其核心技能关系",
+              "tool_name": "graphs.get_field",
+              "risk_level": 1,
+              "input_digest": "56ac859db71080eae1fc41b5524cd02caa7bdf83d7eea86b4906f5595a67d791",
+              "tool_version": "1"
+            }
+          },
+          {
+            "sequence": 5,
+            "event_type": "run.tool_result",
+            "payload": {
+              "phase": "tool",
+              "status": "succeeded",
+              "call_id": "call_1",
+              "summary": "未找到对应的职业领域图谱查询记录",
+              "tool_name": "graphs.get_field",
+              "result_keys": [
+                "field_code",
+                "field_name",
+                "found",
+                "jobs",
+                "jobs_truncated",
+                "query_backend",
+                "total_jobs"
+              ],
+              "input_digest": "56ac859db71080eae1fc41b5524cd02caa7bdf83d7eea86b4906f5595a67d791",
+              "tool_version": "1",
+              "output_digest": "bc34e029ff405271d2e1986e40d972223f0c71d09b24c2671d5c06cbeef8adb6"
+            }
+          },
+          {
+            "sequence": 6,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "planning",
+              "summary": "未找到对应的职业领域图谱查询记录，正在判断是否调整查询条件或补充信息"
+            }
+          },
+          {
+            "sequence": 7,
+            "event_type": "run.progress",
+            "payload": {
+              "phase": "finalizing",
+              "summary": "正在整理职业领域、岗位及核心技能之间的关系"
+            }
+          },
+          {
+            "sequence": 8,
+            "event_type": "run.completed",
+            "payload": {
+              "status": "completed",
+              "revision": 8,
+              "message_id": "agmsg_eaf3e2cb64ff4e61bcbc4e1ea20d7b16",
+              "content_hash": "acd2644f3f4c9a6d77136dbfe15865f969ef9ab2f8a7e78178d623b48b410f72",
+              "checkpoint_version": 6
+            }
+          }
+        ],
+        "invocations": [
+          {
+            "invocation_id": "checkpoint:call_1",
+            "call_id": "call_1",
+            "tool_name": "graphs.get_field",
+            "tool_version": "1",
+            "canonical_input": {
+              "field_code": "software_development",
+              "job_limit": 10,
+              "skills_per_job": 8
+            },
+            "evidence_source": "checkpoint"
+          }
+        ],
+        "tool_outputs": [
+          {
+            "call_id": "call_1",
+            "tool": "graphs.get_field@1",
+            "output": {
+              "found": false,
+              "field_code": null,
+              "field_name": null,
+              "jobs": [],
+              "total_jobs": 0,
+              "jobs_truncated": false,
+              "query_backend": "postgres"
+            }
+          }
+        ],
+        "actions": [],
+        "decisions": [],
+        "receipts": [],
+        "driver_steps": [],
+        "driver_errors": [],
+        "harness_error_code": null,
+        "executed_capabilities": [
+          "approval.control",
+          "run.cancel",
+          "runtime.live"
+        ]
+      }
+    }
+  ]
+}

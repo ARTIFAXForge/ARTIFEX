@@ -1,0 +1,42 @@
+{
+  "schema_version": "artifex-agent-live-run-manifest/2.1",
+  "created_at": "2026-08-29T15:44:05.562566+00:00",
+  "config": {
+    "batch_id": "driver-cancel-restore-fix-20260829",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "d83d63c776a35ae642d549f4603c701502d6669fe65eabcb64daef9394edc10e",
+    "fixture_manifest_sha256": "9ce9fbc440ad5b0098cd6ae943496f6cdaed220355c1c555b7b6d420186478ff",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "ed6b990d7be4c2d70a604617fca7f3ad395ea8384ff1bbd7ce19e62608e1a020",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.2",
+    "planner_profile": "alibaba/qwen3.8-27b",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": null,
+    "llm_config_sha256": "d765e60d08e1ac385cb688dc404b880e45fc21105982a5cfc191d1090010df76",
+    "timeout_seconds": 60.0,
+    "concurrency": 1,
+    "selected_case_ids": [
+      "live_checkpoint_cancel_restore_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": true,
+      "exclusive_agent_worker": true,
+      "isolated_database": true,
+      "lane_concurrency": 1
+    }
+  }
+}

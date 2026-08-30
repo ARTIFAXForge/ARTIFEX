@@ -1,0 +1,36 @@
+{
+  "schema_version": "artifex-agent-live-run-manifest/2.1",
+  "created_at": "2026-08-29T14:22:56.937918+00:00",
+  "config": {
+    "batch_id": "qwen38-import-status-regression-20260829T2225",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_cases_v2_100.jsonl",
+    "dataset_sha256": "86769c327daf548667899e94fce13150f8d89e9f4bbca6ac09926daf7533237b",
+    "fixture_manifest_sha256": "4752929f9e1fe4640624e797a91b861c8b1a5df48fadf9770d57f9bacb9f1589",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "4cf255ac8fc576f4b2bbe3268190b95f696b6916",
+    "source_dirty": true,
+    "source_diff_sha256": "442b9fec1bc938f9714bb95843b006b4eb85bb6cd8668b89cb9218b2d05dd3e9",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.2",
+    "planner_profile": "agent",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": "agent-benchmark-qwen38-27b-20260829",
+    "llm_config_sha256": "5df8ed63b47c60a656e3bff4158dbb3ac91b87fc3fa334800903efd3137a9db5",
+    "timeout_seconds": 180.0,
+    "concurrency": 1,
+    "selected_case_ids": [
+      "live_selection_import_status_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ]
+  }
+}

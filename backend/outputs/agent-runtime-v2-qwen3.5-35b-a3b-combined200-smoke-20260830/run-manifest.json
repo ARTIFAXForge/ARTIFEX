@@ -1,0 +1,43 @@
+{
+  "schema_version": "artifex-agent-live-run-manifest/2.1",
+  "created_at": "2026-08-30T03:06:11.250942+00:00",
+  "config": {
+    "batch_id": "combined200-qwen35-siliconflow-smoke-20260830a",
+    "cases_file": "/Users/zyw/Desktop/ARTIFEX/ARTIFEX-agent-benchmark/benchmarks/agent/live/artifex_runtime_live_combined_v2_200.jsonl",
+    "dataset_sha256": "7b97acc9a72d472cb3bbc742822c504022b5aa404350e278120a03e545bb5ec2",
+    "fixture_manifest_sha256": "a17b5c99190f920bb1aee2aa39adb8992e09b40c879d834f9fdd832d3aab59f1",
+    "case_schema": "artifex-agent-live-case/2.1",
+    "case_schema_sha256": "ab86928c2a23be5a902b502063735222f3742507ec364fcc978bfb8134034871",
+    "source_commit": "c6ee8f09f5e69c2f42667080985a697033f14d1d",
+    "source_dirty": true,
+    "source_diff_sha256": "b31eff55d7816cdeb6050bbfcf1611d7da6dbaea9df9564d010e2a35d7a685fd",
+    "runtime_version": "structured-llm-langgraph/1.2.0",
+    "planner_prompt_version": "1.6.5",
+    "planner_profile": "alibaba/qwen3.8-27b",
+    "provider": "alibaba",
+    "model": "qwen3.8-27b",
+    "catalog_model_id": "qwen3.8-27b",
+    "temperature": 0.0,
+    "seed": null,
+    "reasoning_effort": null,
+    "llm_route_config_version": null,
+    "llm_config_sha256": "6b256afe24b17c623605243ee6ba07109a7d429f8d4ea53301b9e897223202d1",
+    "timeout_seconds": 180.0,
+    "concurrency": 1,
+    "embedded_agent_workers": 1,
+    "selected_case_ids": [
+      "live_selection_jobs_name_001"
+    ],
+    "runner_capabilities": [
+      "approval.control",
+      "run.cancel",
+      "runtime.live"
+    ],
+    "specialized_drivers": {
+      "enabled": false,
+      "exclusive_agent_worker": false,
+      "isolated_database": false,
+      "lane_concurrency": 1
+    }
+  }
+}
