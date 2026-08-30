@@ -47,7 +47,6 @@ const ExtractionRunsPage = lazy(() => import('../features/extraction-runs/Extrac
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
 const GraphWorkbench = lazy(() => import('../features/graphs/GraphWorkbench').then((module) => ({ default: module.GraphWorkbench })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
-const JobDynamicsPage = lazy(() => import('../features/job-dynamics/JobDynamicsPage').then((module) => ({ default: module.JobDynamicsPage })))
 const EmergingJobsPage = lazy(() => import('../features/emerging-jobs/EmergingJobsPage').then((module) => ({ default: module.EmergingJobsPage })))
 const EvaluationPage = lazy(() => import('../features/evaluation/EvaluationPage').then((module) => ({ default: module.EvaluationPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
@@ -603,27 +602,6 @@ function WorkbenchApp({
         return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
         return <SkillsPage canEdit={can('catalog.edit')} />
-      case 'job-dynamics':
-        return (
-          <JobDynamicsPage
-            windowDays={route.dynamicsWindowDays ?? 30}
-            sourceId={route.dynamicsSource}
-            onFiltersChange={(next) =>
-              commitRoute({
-                section: 'job-dynamics',
-                dynamicsWindowDays: next.windowDays,
-                ...(next.sourceId ? { dynamicsSource: next.sourceId } : {}),
-              })
-            }
-            onOpenJob={(jobId) => commitRoute({ section: 'jobs', jobId })}
-            onOpenDataSource={(sourceId) =>
-              commitRoute({ section: 'data-sources', sourceId })
-            }
-            onOpenDiscoveryRecords={() =>
-              commitRoute({ section: 'discovery-records' })
-            }
-          />
-        )
       case 'emerging-jobs':
         return <EmergingJobsPage canReview={can('catalog.edit')} />
       case 'evaluation':

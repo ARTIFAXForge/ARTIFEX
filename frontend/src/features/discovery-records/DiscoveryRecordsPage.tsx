@@ -22,7 +22,7 @@ import {
 import {
   discoveryRunStatusChoices,
   type DiscoveryRunStatusFilter,
-  type JobDynamicsWindowDays,
+  type InsightWindowDays,
 } from '../../components/navigation/workspaceLocation.ts'
 import {
   getDiscoveryRunRecords,
@@ -48,8 +48,8 @@ export type DiscoveryRecordsPageProps = {
   /** 来自路由的下钻参数：从待关注事项或岗位动态跳过来时预置筛选。 */
   initialSourceId?: string
   initialStatus?: DiscoveryRunStatusFilter
-  healthWindowDays?: JobDynamicsWindowDays
-  onHealthWindowChange?: (windowDays: JobDynamicsWindowDays) => void
+  healthWindowDays?: InsightWindowDays
+  onHealthWindowChange?: (windowDays: InsightWindowDays) => void
 }
 
 type RecordsState =

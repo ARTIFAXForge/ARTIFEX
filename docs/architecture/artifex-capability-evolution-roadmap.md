@@ -48,7 +48,7 @@
 | 岗位/技能版本管理 | 已实现 | 岗位不可变版本、抽取修订、Skill 生命周期、Outbox 与图投影 |
 | Workspace/RBAC/隐私 | 已实现基础 | Workspace 隔离、权限、审计、简历脱敏与不可信输入边界已有代码；仍需部署态安全验收 |
 | 统一工作台 | 已实现主要入口 | 数据源、导入、岗位、简历、匹配、图谱、治理和 Agent 页面可用 |
-| 岗位动态页面 | 已实现 | `/app/insights/job-dynamics` 读 `/dashboard/dynamics`、`/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source`；导航状态为 `available` |
+| 岗位动态页面 | 已下线（2026-08-30） | 页面、导航、路由与 `features/job-dynamics/` 全部删除；`/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source` 后端仍在，但已无前端消费方（在 `openapiContract.test.ts` 的 unwiredEndpoints 里签字） |
 | 新岗位发现页面 | 已实现 | `/app/insights/emerging-jobs` 接 `emerging-jobs` 的 analyze／候选池／人工复核；采纳只改候选状态，不直接写岗位库 |
 | 容器化与部署 | 未计入本轮完成度 | 按比赛材料单独验收，不得用本地可运行替代部署证明 |
 | 比赛正式评测 | 待执行 | 已准备 120 JD、100 简历、100 匹配测试资产和自动 oracle；尚未执行锁定模型的正式推理 |

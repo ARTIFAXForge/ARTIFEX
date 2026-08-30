@@ -32,8 +32,8 @@ import {
   type WorkspaceSection,
 } from '../../components/navigation/navigationConfig.ts'
 import {
-  jobDynamicsWindowChoices,
-  type JobDynamicsWindowDays,
+  insightWindowChoices,
+  type InsightWindowDays,
   type WorkspaceRoute,
 } from '../../components/navigation/workspaceLocation.ts'
 import type { WorkspaceRole } from '../auth/api.ts'
@@ -82,7 +82,7 @@ export type DashboardPanoramaPageProps = {
  * 概览的窗口档位和岗位动态页共用同一份白名单，这样「查看岗位动态」把当前窗口带
  * 过去时，一定是一个 getWorkspaceRoute 认得的值，不会被判成 notFound。
  */
-const WINDOW_CHOICES = jobDynamicsWindowChoices
+const WINDOW_CHOICES = insightWindowChoices
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const WINDOW_ANCHOR_MS = 60 * 1000
@@ -446,7 +446,7 @@ export function DashboardPanoramaPage({
 }: DashboardPanoramaPageProps) {
   const idPrefix = useId()
   const [scope, setScope] = useState<PanoramaScopeFilters>({})
-  const [windowDays, setWindowDays] = useState<JobDynamicsWindowDays>(30)
+  const [windowDays, setWindowDays] = useState<InsightWindowDays>(30)
   const [windowAnchor, setWindowAnchor] = useState<number>(currentWindowAnchor)
   const [refreshToken, setRefreshToken] = useState(0)
 
@@ -912,18 +912,13 @@ export function DashboardPanoramaPage({
             ) : null
           }
           action={
-            canRoleReachSection(role, 'job-dynamics') ? (
+            canRoleReachSection(role, 'jobs') ? (
               <button
                 className="rw-button"
                 type="button"
-                onClick={() =>
-                  onNavigate({
-                    section: 'job-dynamics',
-                    dynamicsWindowDays: windowDays,
-                  })
-                }
+                onClick={() => onNavigate({ section: 'jobs' })}
               >
-                查看岗位动态
+                查看岗位库
                 <ArrowUpRight size={14} aria-hidden="true" />
               </button>
             ) : null

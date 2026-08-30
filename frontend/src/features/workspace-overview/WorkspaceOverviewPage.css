@@ -538,39 +538,6 @@
   white-space: nowrap;
 }
 
-.workspace-overview__trend {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--artifex-divider);
-  border-radius: var(--radius-md);
-  background: var(--artifex-bg-container);
-}
-
-.workspace-overview__trend > .workspace-overview__panel-header {
-  margin-bottom: 6px;
-}
-
-.workspace-overview__trend-layout {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 18px;
-  align-items: center;
-}
-
-.workspace-overview__trend-lead {
-  margin: 0;
-  color: var(--artifex-text-secondary);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-}
-
-.workspace-overview__trend-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
 .workspace-overview__jobs {
   padding: 10px 0 0;
 }
@@ -644,9 +611,6 @@
     justify-self: start;
   }
 
-  .workspace-overview__trend-layout {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 820px) {
@@ -770,11 +734,6 @@
   .workspace-overview__coverage-list li {
     grid-template-columns: minmax(72px, 0.32fr) minmax(80px, 1fr) 38px;
     gap: 7px;
-  }
-
-  .workspace-overview__trend {
-    margin-top: 8px;
-    padding: 12px;
   }
 
   .workspace-overview__jobs {

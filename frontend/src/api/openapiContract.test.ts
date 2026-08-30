@@ -82,6 +82,13 @@ const unwiredEndpoints = new Map<string, string>([
       + '正式页只接 /agent/operations/readiness，因为「Worker 起没起来」会直接影响用户能否发起 Run。',
   ),
   ...decided(
+    ['/dashboard/role-growth-by-source', '/dashboard/posting-trend'],
+    '按来源拆开的份额透视表与发帖时间轴。它们唯一的消费者是已下线的「岗位动态」页；'
+      + '其余界面读的是 /dashboard/role-growth（跨来源 canonical 去重）与 '
+      + '/dashboard/dynamics（采集口径），三者去重基准互不相同，不能互相替代。'
+      + '要重新接上，得先有一个页面负责把 dedupe_basis 的差异讲清楚。',
+  ),
+  ...decided(
     ['/auth/sso/{provider}/callback'],
     '浏览器重定向目标：provider 回跳到这条后端路由，后端建立会话再 302 回前端。'
       + '前端从不 fetch 它，接了反而会破坏 state/nonce 校验。',

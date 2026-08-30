@@ -608,13 +608,9 @@ describe('三行口径摘要', () => {
 
     await user.click(screen.getByRole('button', { name: '90 天' }))
 
-    await user.click(
-      await screen.findByRole('button', { name: /查看岗位动态/ }),
-    )
-    expect(onNavigate).toHaveBeenCalledWith({
-      section: 'job-dynamics',
-      dynamicsWindowDays: 90,
-    })
+    // 市场口径没有自己的专页了（「岗位动态」已下线），入口落到岗位库，不带窗口。
+    await user.click(await screen.findByRole('button', { name: /查看岗位库/ }))
+    expect(onNavigate).toHaveBeenCalledWith({ section: 'jobs' })
 
     await user.click(
       screen.getByRole('button', { name: /查看采集运行状况/ }),
