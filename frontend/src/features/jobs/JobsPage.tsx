@@ -62,6 +62,8 @@ import {
   updateCurrentExtraction,
 } from './extractionApi'
 import { getJobErrorMessage, isJobConflict } from './jobErrors'
+import { CapabilityProfilePanel } from './CapabilityProfilePanel'
+import { EcosystemEvidenceDrawer } from './EcosystemEvidenceDrawer'
 import './JobsPage.css'
 
 type JobsPageProps = {
@@ -660,6 +662,7 @@ export function JobsPage({
   const [optimizationConflict, setOptimizationConflict] = useState(false)
   const [optimizationResult, setOptimizationResult] = useState<JobOptimizationResult | null>(null)
   const [ecosystemTrendState, setEcosystemTrendState] = useState<EcosystemTrendState>({ status: 'idle' })
+  const [trendEvidence, setTrendEvidence] = useState<{ evidenceId: string; topicName: string } | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [mutationError, setMutationError] = useState<string | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null)
@@ -1707,6 +1710,9 @@ export function JobsPage({
                         <span className="jobs-page__optimization-version">v{displayedDetailState.data.version}</span>
                       </div>
 
+                      {/* 优化前的 Before：没有它，下面那份优化结果就无从比对。 */}
+                      <CapabilityProfilePanel jobId={displayedDetailState.data.job_id} />
+
                       <div className="jobs-page__trend-panel">
                         <div className="jobs-page__trend-heading">
                           <div className="jobs-page__trend-title">
@@ -1781,13 +1787,9 @@ export function JobsPage({
                                     .map((topic) => {
                                       const capabilityName = formatEcosystemCapability(topic)
                                       const relation = topic.job_relevance?.role_relation
-                                      return (
-                                        <span
-                                          key={topic.topic_id}
-                                          className={`jobs-page__trend-topic${relation === 'DIRECT' ? ' is-direct' : ''}`}
-                                          role="listitem"
-                                          title={formatEcosystemTrendDetails(topic, ecosystemTrendState.data.topics)}
-                                        >
+                                      const firstEvidenceId = topic.evidence_ids[0]
+                                      const body = (
+                                        <>
                                           <span className="jobs-page__trend-topic-indicator" aria-hidden="true" />
                                           <span className="jobs-page__trend-topic-name">{capabilityName}</span>
                                           <span className="jobs-page__trend-topic-state">
@@ -1798,6 +1800,37 @@ export function JobsPage({
                                               {ecosystemRelationLabels[relation]}
                                             </span>
                                           )}
+                                        </>
+                                      )
+                                      const className = `jobs-page__trend-topic${relation === 'DIRECT' ? ' is-direct' : ''}`
+                                      const details = formatEcosystemTrendDetails(topic, ecosystemTrendState.data.topics)
+                                      /*
+                                       * 有证据的主题做成按钮：「这个技术在涨」必须能点回原文，
+                                       * 否则它就是一句无法核对的断言。没有 evidence_ids 的主题
+                                       * 保持静态，不做点了没反应的假按钮。
+                                       */
+                                      return firstEvidenceId ? (
+                                        <button
+                                          key={topic.topic_id}
+                                          type="button"
+                                          className={`${className} is-actionable`}
+                                          role="listitem"
+                                          title={`${details}\n点击查看证据原文`}
+                                          onClick={() => setTrendEvidence({
+                                            evidenceId: firstEvidenceId,
+                                            topicName: capabilityName,
+                                          })}
+                                        >
+                                          {body}
+                                        </button>
+                                      ) : (
+                                        <span
+                                          key={topic.topic_id}
+                                          className={className}
+                                          role="listitem"
+                                          title={details}
+                                        >
+                                          {body}
                                         </span>
                                       )
                                     })}
@@ -1921,6 +1954,14 @@ export function JobsPage({
             <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>取消</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? '处理中……' : archiveTarget.action === 'archive' ? '确认归档' : '确认取消归档'}</button></footer>
           </div>
         </JobDialog>
+      )}
+
+      {trendEvidence && (
+        <EcosystemEvidenceDrawer
+          evidenceId={trendEvidence.evidenceId}
+          topicName={trendEvidence.topicName}
+          onClose={() => setTrendEvidence(null)}
+        />
       )}
 
     </section>

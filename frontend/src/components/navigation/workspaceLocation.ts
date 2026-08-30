@@ -104,6 +104,8 @@ export type WorkspaceRoute = {
   discoverySourceId?: string | undefined
   discoveryStatus?: DiscoveryRunStatusFilter | undefined
   discoveryWindowDays?: JobDynamicsWindowDays | undefined
+  /** 评测运行 id。契约没有运行列表接口，不进 URL 就刷新即丢。 */
+  evaluationRunId?: string | undefined
   isNotFound?: boolean | undefined
 }
 
@@ -121,6 +123,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'skills',
   'extraction-runs',
   'discovery-records',
+  'evaluation',
   'graphs',
   'job-dynamics',
   'emerging-jobs',
@@ -432,6 +435,18 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   ) {
     return { section: 'emerging-jobs' }
   }
+  if (segments[1] === 'governance' && segments[2] === 'evaluation') {
+    if (segments.length === 3) return { section: 'evaluation' }
+    /*
+     * 评测没有 `GET /evaluation/runs` 列表，只能按 run_id 单查。
+     * run id 不进路径的话，刷新一次就再也找不回刚跑的那次评测。
+     */
+    if (segments.length === 5 && segments[3] === 'runs') {
+      const evaluationRunId = decodePathSegment(segments[4])
+      return evaluationRunId ? { section: 'evaluation', evaluationRunId } : notFound()
+    }
+    return notFound()
+  }
   if (
     segments[1] === 'settings'
     && segments[2] === 'workspace'
@@ -460,6 +475,7 @@ export function getWorkspaceHref(
     skills: '/app/resources/skills',
     'extraction-runs': '/app/governance/extraction-runs',
     'discovery-records': '/app/governance/discovery-records',
+    evaluation: '/app/governance/evaluation',
     graphs: '/app/graphs',
     'job-dynamics': '/app/insights/job-dynamics',
     'emerging-jobs': '/app/insights/emerging-jobs',
@@ -528,6 +544,8 @@ export function getWorkspaceRouteHref(
       windowDays: route.dynamicsWindowDays,
       sourceId: route.dynamicsSource,
     })
+  } else if (route.section === 'evaluation' && route.evaluationRunId) {
+    pathname = getEvaluationRunHref(route.evaluationRunId)
   } else if (route.section === 'graphs') {
     // 带查询串，必须直接 return：下面的 pathname 收尾会丢掉 ?view/?pivot/…
     return getGraphWorkbenchHref(route)
@@ -661,6 +679,10 @@ export function upgradeLegacyGraphRoute(
 
 export function getJobEvidenceQualityHref(jobId: string): string {
   return `${getJobHref(jobId)}/evidence-quality`
+}
+
+export function getEvaluationRunHref(runId: string): string {
+  return `${getWorkspaceHref('evaluation')}/runs/${encodeURIComponent(runId)}`
 }
 
 export function getJobVersionsHref(jobId: string): string {
