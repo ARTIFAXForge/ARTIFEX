@@ -7,6 +7,8 @@ FROM python:3.12-slim-bookworm
 
 ARG DEBIAN_MIRROR=http://deb.debian.org/debian
 ARG DEBIAN_SECURITY_MIRROR=http://deb.debian.org/debian-security
+ARG PYPI_INDEX_URL=https://pypi.org/simple
+ARG PYPI_PACKAGE_BASE_URL=https://pypi.org
 
 ENV PATH="/opt/artifex/backend/.venv/bin:${PATH}" \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
@@ -19,7 +21,14 @@ COPY --from=uv /uv /uvx /bin/
 COPY backend/pyproject.toml backend/uv.lock backend/README.md ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    sed -i \
+      "s#https://pypi.tuna.tsinghua.edu.cn#${PYPI_PACKAGE_BASE_URL}#g" \
+      uv.lock \
+    && uv sync \
+      --frozen \
+      --default-index "${PYPI_INDEX_URL}" \
+      --no-dev \
+      --no-install-project
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -38,7 +47,10 @@ COPY backend/tools/neo4j_migrate.py backend/tools/setup_agent_checkpoints.py ./t
 COPY database /opt/artifex/database
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev \
+    uv sync \
+      --frozen \
+      --default-index "${PYPI_INDEX_URL}" \
+      --no-dev \
     && groupadd --gid 10001 artifex \
     && useradd --uid 10001 --gid artifex --create-home --shell /usr/sbin/nologin artifex \
     && mkdir -p /opt/artifex/runtime \

@@ -1,0 +1,78 @@
+name: ${COMPOSE_PROJECT_NAME:-artifex-data}
+
+services:
+  postgres:
+    image: ${ARTIFEX_POSTGRES_IMAGE:-postgres:17-alpine}
+    environment:
+      POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
+      POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set-ARTIFEX_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+    ports:
+      - "${ARTIFEX_DATA_BIND:?set-private-ARTIFEX_DATA_BIND}:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    shm_size: 128mb
+    restart: unless-stopped
+
+  neo4j:
+    image: ${ARTIFEX_NEO4J_IMAGE:-neo4j:5.26-community}
+    environment:
+      NEO4J_AUTH: ${ARTIFEX_NEO4J_USER:-neo4j}/${ARTIFEX_NEO4J_PASSWORD:?set-ARTIFEX_NEO4J_PASSWORD}
+      ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
+      ARTIFEX_NEO4J_PASSWORD: ${ARTIFEX_NEO4J_PASSWORD:?set-ARTIFEX_NEO4J_PASSWORD}
+      NEO4J_server_memory_heap_initial__size: ${NEO4J_HEAP_INITIAL_SIZE:-256m}
+      NEO4J_server_memory_heap_max__size: ${NEO4J_HEAP_MAX_SIZE:-512m}
+      NEO4J_server_memory_pagecache_size: ${NEO4J_PAGECACHE_SIZE:-256m}
+    ports:
+      - "${ARTIFEX_DATA_BIND:?set-private-ARTIFEX_DATA_BIND}:7687:7687"
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          cypher-shell -a bolt://127.0.0.1:7687
+          -u "$${ARTIFEX_NEO4J_USER}"
+          -p "$${ARTIFEX_NEO4J_PASSWORD}"
+          "RETURN 1;" >/dev/null 2>&1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  qdrant:
+    image: ${ARTIFEX_QDRANT_IMAGE:-qdrant/qdrant:v1.15.5}
+    environment:
+      QDRANT__SERVICE__API_KEY: ${ARTIFEX_QDRANT_API_KEY:?set-ARTIFEX_QDRANT_API_KEY}
+    ports:
+      - "${ARTIFEX_DATA_BIND:?set-private-ARTIFEX_DATA_BIND}:6333:6333"
+      - "${ARTIFEX_DATA_BIND:?set-private-ARTIFEX_DATA_BIND}:6334:6334"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bash -ec 'exec 3<>/dev/tcp/127.0.0.1/6333;
+          printf "GET /healthz HTTP/1.1\r\nHost: localhost\r\napi-key: %s\r\nConnection: close\r\n\r\n"
+          "$${QDRANT__SERVICE__API_KEY}" >&3;
+          grep -q "200 OK" <&3'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  neo4j-data:
+  neo4j-logs:
+  qdrant-data:

@@ -110,6 +110,47 @@ def test_cache_coalesces_concurrent_loads() -> None:
     assert asyncio.run(exercise()) == ["shared"] * 4
 
 
+def test_cancelled_cache_owner_stops_load_and_allows_retry() -> None:
+    cache = DashboardCache()
+    calls = 0
+
+    async def exercise() -> None:
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+
+        async def cancelled_loader() -> str:
+            nonlocal calls
+            calls += 1
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+            return "unreachable"
+
+        owner = asyncio.create_task(
+            cache.get_or_load(
+                workspace_id="ws_a",
+                block=DashboardCacheBlock.QUALITY,
+                loader=cancelled_loader,
+            )
+        )
+        await started.wait()
+        owner.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await owner
+        await cancelled.wait()
+
+        assert await cache.get_or_load(
+            workspace_id="ws_a",
+            block=DashboardCacheBlock.QUALITY,
+            loader=lambda: asyncio.sleep(0, result="recovered"),
+        ) == "recovered"
+
+    asyncio.run(exercise())
+    assert calls == 1
+
+
 def test_cache_partitions_workspace_and_panel() -> None:
     cache = DashboardCache()
     calls: dict[str, int] = {}

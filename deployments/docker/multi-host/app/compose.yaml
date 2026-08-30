@@ -1,0 +1,132 @@
+name: ${COMPOSE_PROJECT_NAME:-artifex-app}
+
+x-backend-environment: &backend-environment
+  ARTIFEX_ENV: ${ARTIFEX_ENV:-production}
+  ARTIFEX_LOG_FILE_PATH: /opt/artifex/runtime/logs/artifex.log
+  ARTIFEX_RESUME_STORAGE_PATH: /opt/artifex/runtime/resumes
+  ARTIFEX_GRAPHRAG_STORAGE_PATH: /opt/artifex/runtime/graphrag
+  ARTIFEX_AUTH_BOOTSTRAP_CREDENTIALS_PATH: /opt/artifex/runtime/bootstrap/owner-credentials.json
+  ARTIFEX_LLM_CONFIG_FILE: /run/secrets/llm.json
+  ARTIFEX_LLM_JOB_EXTRACTION_PROFILE: ${ARTIFEX_LLM_JOB_EXTRACTION_PROFILE:-job-extraction}
+  ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE: ${ARTIFEX_LLM_JOB_FIELD_RELABEL_PROFILE:-job-field-relabel}
+  ARTIFEX_LLM_JOB_QUALITY_PROFILE: ${ARTIFEX_LLM_JOB_QUALITY_PROFILE:-job-quality}
+  ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE: ${ARTIFEX_LLM_RESUME_EXTRACTION_PROFILE:-resume-extraction}
+  ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE: ${ARTIFEX_LLM_SKILL_PAIR_REVIEW_PROFILE:-skill-pair-review}
+  ARTIFEX_LLM_AGENT_PLANNER_PROFILE: ${ARTIFEX_LLM_AGENT_PLANNER_PROFILE:-agent-planner}
+  ARTIFEX_LLM_SOURCE_PROFILE_PROFILE: ${ARTIFEX_LLM_SOURCE_PROFILE_PROFILE:-source-profile}
+  ARTIFEX_LLM_JOB_STATUS_PROFILE: ${ARTIFEX_LLM_JOB_STATUS_PROFILE:-job-status}
+  ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE: ${ARTIFEX_LLM_EVOLUTION_CONTEXT_PROFILE:-evolution-context}
+  ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE: ${ARTIFEX_LLM_AGENT_EVAL_JUDGE_PROFILE:-agent-eval-judge}
+  ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE: ${ARTIFEX_LLM_OFFLINE_SKILL_EVALUATION_PROFILE:-offline-skill-evaluation}
+  ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE: ${ARTIFEX_LLM_OFFLINE_TRAINING_RELABEL_PROFILE:-offline-training-relabel}
+  ARTIFEX_EMBEDDED_WORKERS_ENABLED: "${ARTIFEX_EMBEDDED_WORKERS_ENABLED:-true}"
+  ARTIFEX_AGENT_WORKER_ENABLED: "${ARTIFEX_AGENT_WORKER_ENABLED:-false}"
+  ARTIFEX_EXTRACTION_TASK_CONCURRENCY: ${ARTIFEX_EXTRACTION_TASK_CONCURRENCY:-20}
+  ARTIFEX_LLM_CONCURRENCY: ${ARTIFEX_LLM_CONCURRENCY:-4}
+  ARTIFEX_DB_OPERATION_CONCURRENCY: ${ARTIFEX_DB_OPERATION_CONCURRENCY:-4}
+  ARTIFEX_POSTGRES_POOL_SIZE: ${ARTIFEX_POSTGRES_POOL_SIZE:-10}
+  ARTIFEX_POSTGRES_MAX_OVERFLOW: ${ARTIFEX_POSTGRES_MAX_OVERFLOW:-5}
+  ARTIFEX_AUTH_MODE: ${ARTIFEX_AUTH_MODE:-required}
+  ARTIFEX_AUTH_COOKIE_SECURE: "${ARTIFEX_AUTH_COOKIE_SECURE:-true}"
+  ARTIFEX_POSTGRES_HOST: ${ARTIFEX_POSTGRES_HOST:?set-private-ARTIFEX_POSTGRES_HOST}
+  ARTIFEX_POSTGRES_PORT: ${ARTIFEX_POSTGRES_PORT:-5432}
+  ARTIFEX_POSTGRES_USER: ${ARTIFEX_POSTGRES_USER:-artifex}
+  ARTIFEX_POSTGRES_PASSWORD: ${ARTIFEX_POSTGRES_PASSWORD:?set-ARTIFEX_POSTGRES_PASSWORD}
+  ARTIFEX_POSTGRES_DB: ${ARTIFEX_POSTGRES_DB:-artifex}
+  ARTIFEX_NEO4J_URI: ${ARTIFEX_NEO4J_URI:?set-private-ARTIFEX_NEO4J_URI}
+  ARTIFEX_NEO4J_USER: ${ARTIFEX_NEO4J_USER:-neo4j}
+  ARTIFEX_NEO4J_PASSWORD: ${ARTIFEX_NEO4J_PASSWORD:?set-ARTIFEX_NEO4J_PASSWORD}
+  ARTIFEX_NEO4J_DB: ${ARTIFEX_NEO4J_DB:-neo4j}
+  ARTIFEX_QDRANT_HOST: ${ARTIFEX_QDRANT_HOST:?set-private-ARTIFEX_QDRANT_HOST}
+  ARTIFEX_QDRANT_PORT: ${ARTIFEX_QDRANT_PORT:-6333}
+  ARTIFEX_QDRANT_GRPC_PORT: ${ARTIFEX_QDRANT_GRPC_PORT:-6334}
+  ARTIFEX_QDRANT_PREFER_GRPC: "${ARTIFEX_QDRANT_PREFER_GRPC:-false}"
+  ARTIFEX_QDRANT_HTTPS: "${ARTIFEX_QDRANT_HTTPS:-false}"
+  ARTIFEX_QDRANT_API_KEY: ${ARTIFEX_QDRANT_API_KEY:?set-ARTIFEX_QDRANT_API_KEY}
+  ARTIFEX_EMBEDDING_ENABLED: "${ARTIFEX_EMBEDDING_ENABLED:-true}"
+  ARTIFEX_EMBEDDING_BACKEND: openai
+  ARTIFEX_EMBEDDING_BASE_URL: ${ARTIFEX_EMBEDDING_BASE_URL:?set-private-ARTIFEX_EMBEDDING_BASE_URL}
+  ARTIFEX_EMBEDDING_API_KEY: ${ARTIFEX_EMBEDDING_API_KEY:?set-ARTIFEX_EMBEDDING_API_KEY}
+  ARTIFEX_EMBEDDING_MODEL: ${ARTIFEX_EMBEDDING_CLIENT_MODEL:-text-embeddings-inference}
+  ARTIFEX_EMBEDDING_DIMENSION: ${ARTIFEX_EMBEDDING_DIMENSION:-1024}
+  ARTIFEX_EMBEDDING_TIMEOUT_SECONDS: ${ARTIFEX_EMBEDDING_TIMEOUT_SECONDS:-120}
+  ARTIFEX_JOB_QUALITY_EMBEDDING_BATCH_SIZE: ${ARTIFEX_JOB_QUALITY_EMBEDDING_BATCH_SIZE:-8}
+  ARTIFEX_EVIDENCE_RERANK_ENABLED: "${ARTIFEX_EVIDENCE_RERANK_ENABLED:-false}"
+  ARTIFEX_EVIDENCE_RERANK_PROVIDER: remote
+  ARTIFEX_EVIDENCE_RERANK_BASE_URL: ${ARTIFEX_EVIDENCE_RERANK_BASE_URL:?set-private-ARTIFEX_EVIDENCE_RERANK_BASE_URL}
+  ARTIFEX_EVIDENCE_RERANK_API_KEY: ${ARTIFEX_EVIDENCE_RERANK_API_KEY:?set-ARTIFEX_EVIDENCE_RERANK_API_KEY}
+  ARTIFEX_EVIDENCE_RERANK_MODEL: ${ARTIFEX_RERANK_MODEL_ID:-BAAI/bge-reranker-v2-m3}
+  ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS: ${ARTIFEX_EVIDENCE_RERANK_TIMEOUT_MS:-30000}
+
+services:
+  migration:
+    profiles:
+      - migrate
+    image: artifex-backend:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: ../../../..
+      dockerfile: backend/Dockerfile
+      args:
+        DEBIAN_MIRROR: ${ARTIFEX_DEBIAN_MIRROR:-http://deb.debian.org/debian}
+        DEBIAN_SECURITY_MIRROR: ${ARTIFEX_DEBIAN_SECURITY_MIRROR:-http://deb.debian.org/debian-security}
+        PYPI_INDEX_URL: ${ARTIFEX_PYPI_INDEX_URL:-https://pypi.org/simple}
+        PYPI_PACKAGE_BASE_URL: ${ARTIFEX_PYPI_PACKAGE_BASE_URL:-https://pypi.org}
+    environment:
+      <<: *backend-environment
+      ARTIFEX_EMBEDDED_WORKERS_ENABLED: "false"
+      ARTIFEX_AGENT_WORKER_ENABLED: "false"
+    secrets:
+      - source: artifex-llm-config
+        target: llm.json
+    volumes:
+      - artifex-runtime:/opt/artifex/runtime
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        alembic upgrade head
+        python tools/setup_agent_checkpoints.py
+        python tools/neo4j_migrate.py upgrade head
+        python tools/neo4j_migrate.py check
+    restart: "no"
+
+  backend:
+    image: artifex-backend:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: ../../../..
+      dockerfile: backend/Dockerfile
+      args:
+        DEBIAN_MIRROR: ${ARTIFEX_DEBIAN_MIRROR:-http://deb.debian.org/debian}
+        DEBIAN_SECURITY_MIRROR: ${ARTIFEX_DEBIAN_SECURITY_MIRROR:-http://deb.debian.org/debian-security}
+        PYPI_INDEX_URL: ${ARTIFEX_PYPI_INDEX_URL:-https://pypi.org/simple}
+        PYPI_PACKAGE_BASE_URL: ${ARTIFEX_PYPI_PACKAGE_BASE_URL:-https://pypi.org}
+    environment: *backend-environment
+    secrets:
+      - source: artifex-llm-config
+        target: llm.json
+    volumes:
+      - artifex-runtime:/opt/artifex/runtime
+    init: true
+    shm_size: 1gb
+    restart: unless-stopped
+
+  frontend:
+    image: artifex-frontend:${ARTIFEX_IMAGE_TAG:-local}
+    build:
+      context: ../../../../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    ports:
+      - "${ARTIFEX_HTTP_BIND:-127.0.0.1}:${ARTIFEX_HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  artifex-llm-config:
+    file: ${ARTIFEX_LLM_CONFIG_FILE_HOST:-../../../../configs/llm.json}
+
+volumes:
+  artifex-runtime:
