@@ -261,7 +261,7 @@
 cd benchmarks/resume_matching
 uv venv .venv --python 3.12
 uv pip install --python .venv/Scripts/python.exe python-docx jieba scikit-learn rank-bm25 numpy pandas \
-    -i https://pypi.tuna.tsinghua.edu.cn/simple
+    --index-url https://pypi.org/simple
 .venv/Scripts/python.exe src/extract_baseline.py
 .venv/Scripts/python.exe src/data_gen.py
 .venv/Scripts/python.exe src/benchmark.py

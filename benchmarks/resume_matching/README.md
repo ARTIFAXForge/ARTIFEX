@@ -49,10 +49,10 @@ benchmarks/resume_matching/
 ## 复现步骤
 
 ```bash
-# 1. 创建虚拟环境并安装依赖（清华镜像加速）
+# 1. 创建虚拟环境并从官方 PyPI 安装依赖
 uv venv .venv --python 3.12
 uv pip install --python .venv/Scripts/python.exe -r requirements.txt \
-    -i https://pypi.tuna.tsinghua.edu.cn/simple
+    --index-url https://pypi.org/simple
 
 # 2. 生成数据（需要桌面存在 苏简浅简历.docx 作为基准）
 .venv/Scripts/python.exe src/extract_baseline.py

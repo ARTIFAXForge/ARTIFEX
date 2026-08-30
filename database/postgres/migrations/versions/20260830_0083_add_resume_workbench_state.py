@@ -1,8 +1,13 @@
 """Add durable resume workbench settings, reviews, and skill overrides.
 
 Revision ID: 20260830_0083
-Revises: 20260827_0077
+Revises: 20260828_0082
 Create Date: 2026-08-28
+
+The development database received ``resume_parse_runs.trigger`` and its
+canonical check constraint outside the checked-in Alembic chain.  Preserve
+that column (and its existing retry/reparse values) when it is already present,
+while still creating the complete workbench schema on clean databases.
 """
 
 from __future__ import annotations
@@ -17,6 +22,20 @@ revision: str = "20260830_0083"
 down_revision: str | Sequence[str] | None = "20260828_0082"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+
+def _column_names(table_name: str) -> set[str]:
+    inspector = sa.inspect(op.get_bind())
+    return {column["name"] for column in inspector.get_columns(table_name)}
+
+
+def _check_constraint_names(table_name: str) -> set[str]:
+    inspector = sa.inspect(op.get_bind())
+    return {
+        constraint["name"]
+        for constraint in inspector.get_check_constraints(table_name)
+        if constraint["name"] is not None
+    }
 
 
 def upgrade() -> None:
@@ -63,15 +82,16 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.add_column(
-        "resume_parse_runs",
-        sa.Column(
-            "trigger",
-            sa.String(length=20),
-            server_default=sa.text("'upload'"),
-            nullable=False,
-        ),
-    )
+    if "trigger" not in _column_names("resume_parse_runs"):
+        op.add_column(
+            "resume_parse_runs",
+            sa.Column(
+                "trigger",
+                sa.String(length=20),
+                server_default=sa.text("'upload'"),
+                nullable=False,
+            ),
+        )
     op.add_column(
         "resume_parse_runs",
         sa.Column(
@@ -165,11 +185,14 @@ def upgrade() -> None:
         ["parse_run_id"],
         ondelete="SET NULL",
     )
-    op.create_check_constraint(
-        "ck_resume_parse_runs_trigger",
-        "resume_parse_runs",
-        "trigger IN ('upload', 'retry', 'reparse')",
-    )
+    if "ck_resume_parse_runs_trigger" not in _check_constraint_names(
+        "resume_parse_runs"
+    ):
+        op.create_check_constraint(
+            "ck_resume_parse_runs_trigger",
+            "resume_parse_runs",
+            "trigger IN ('upload', 'retry', 'reparse')",
+        )
     op.create_index(
         "ix_resume_parse_parent",
         "resume_parse_runs",
