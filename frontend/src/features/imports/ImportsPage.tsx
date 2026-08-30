@@ -593,7 +593,7 @@ export function ImportsPage({
               tone="notice"
               title={`${pendingReviewCount} 个数据源有岗位发现结果待确认`}
             >
-              可逐条选择、全部导入或全部不导入。
+              可分批导入已选岗位，未选岗位继续保留；也可一次全部导入或全部不导入。
             </ResourceFeedback>
           )}
           {hasActiveTasks && (

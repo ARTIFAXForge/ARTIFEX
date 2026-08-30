@@ -3871,39 +3871,94 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       }
       const timestamp = now()
       const approve = body.decision === 'approve'
-      for (const item of items) {
-        const selected = approve && selectedItemIds.has(item.item_id)
-        Object.assign(item, {
-          raw_posting_id: selected ? nextId('raw_job') : null,
-          status: selected ? 'succeeded' : 'rejected',
-          error_code: selected ? null : 'MANUAL_NOT_SELECTED',
-          error_message: selected ? null : '人工审核未选择导入该岗位',
+      const selectedItems = items.filter((item) => selectedItemIds.has(item.item_id))
+      const remainingItems = items.filter((item) => !selectedItemIds.has(item.item_id))
+      let importTaskId = null
+      let pendingCount = 0
+      let rejectedCount = 0
+
+      if (approve && remainingItems.length > 0) {
+        importTaskId = nextId('task_import')
+        const importedItems = selectedItems.map((item) => ({
+          ...item,
+          raw_posting_id: nextId('raw_job'),
+          status: 'succeeded',
+          error_code: null,
+          error_message: null,
+          updated_at: timestamp,
+        }))
+        const selectedTask = {
+          ...task,
+          task_id: importTaskId,
+          status: 'succeeded',
+          progress: 1,
+          review_status: 'approved',
+          reviewed_by_actor_id: access.user.user_id,
+          reviewed_at: timestamp,
+          accepted_count: selectedItems.length,
+          rejected_count: 0,
+          processed_count: selectedItems.length,
+          failed_count: 0,
+          message: `本地演示已导入 ${selectedItems.length} 条岗位`,
+          created_at: timestamp,
+          updated_at: timestamp,
+          deleted_at: null,
+        }
+        imports.unshift(selectedTask)
+        importItemsByTask.set(importTaskId, importedItems)
+        importItemsByTask.set(task.task_id, remainingItems)
+        pendingCount = remainingItems.length
+        Object.assign(task, {
+          status: 'pending',
+          progress: 0,
+          review_status: 'pending',
+          reviewed_by_actor_id: null,
+          reviewed_at: null,
+          accepted_count: 0,
+          rejected_count: 0,
+          processed_count: 0,
+          failed_count: 0,
+          message: `已提交 ${selectedItems.length} 条岗位导入；剩余 ${pendingCount} 条继续待人工确认`,
+          updated_at: timestamp,
+        })
+      } else {
+        importTaskId = approve ? task.task_id : null
+        rejectedCount = approve ? 0 : items.length
+        for (const item of items) {
+          Object.assign(item, {
+            raw_posting_id: approve ? nextId('raw_job') : null,
+            status: approve ? 'succeeded' : 'rejected',
+            error_code: approve ? null : 'MANUAL_REJECTED',
+            error_message: approve ? null : '人工明确选择不导入该岗位',
+            updated_at: timestamp,
+          })
+        }
+        Object.assign(task, {
+          status: approve ? 'succeeded' : 'cancelled',
+          progress: 1,
+          review_status: approve ? 'approved' : 'rejected',
+          reviewed_by_actor_id: access.user.user_id,
+          reviewed_at: timestamp,
+          accepted_count: approve ? selectedItems.length : 0,
+          rejected_count: rejectedCount,
+          processed_count: approve ? selectedItems.length : 0,
+          failed_count: 0,
+          message: approve
+            ? `本地演示已导入 ${selectedItems.length} 条岗位`
+            : '人工已放弃该数据源的岗位发现结果，未导入任何岗位',
           updated_at: timestamp,
         })
       }
-      Object.assign(task, {
-        status: approve ? 'succeeded' : 'cancelled',
-        progress: 1,
-        review_status: approve ? 'approved' : 'rejected',
-        reviewed_by_actor_id: access.user.user_id,
-        reviewed_at: timestamp,
-        accepted_count: selectedItemIds.size,
-        rejected_count: items.length - selectedItemIds.size,
-        processed_count: selectedItemIds.size,
-        failed_count: 0,
-        message: approve
-          ? `本地演示已导入 ${selectedItemIds.size} 条岗位`
-          : '人工已放弃该数据源的岗位发现结果，未导入任何岗位',
-        updated_at: timestamp,
-      })
       return {
         status: 200,
         body: ok({
           task_id: task.task_id,
+          import_task_id: importTaskId,
           status: task.status,
           review_status: task.review_status,
           selected_count: selectedItemIds.size,
-          rejected_count: items.length - selectedItemIds.size,
+          rejected_count: rejectedCount,
+          pending_count: pendingCount,
           reviewed_at: timestamp,
           reviewed_by_actor_id: access.user.user_id,
         }, 'req_preview_import_review'),

@@ -242,7 +242,7 @@ async def review_discovery_import_task(
     request: Request,
     service: FromDishka[SourceDiscoveryService],
 ) -> Any:
-    """Approve selected/all source discoveries or reject the complete result."""
+    """Import selected/all discoveries or reject all remaining candidates."""
 
     try:
         result = await service.review_import_task(

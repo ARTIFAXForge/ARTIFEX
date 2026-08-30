@@ -490,17 +490,55 @@ def test_discovered_candidates_share_one_source_review_across_runs() -> None:
                         )
                         is None
                     )
+                    selected_item_id = await session.scalar(
+                        select(func.min(ImportTaskItem.item_id)).where(
+                            ImportTaskItem.task_id == task_ids[0]
+                        )
+                    )
+                    assert selected_item_id is not None
                     review = await repository.review_candidate_import_task(
                         task_id=task_ids[0],
                         approve=True,
-                        select_all=True,
-                        selected_item_ids=(),
+                        selected_item_ids=(int(selected_item_id),),
                         actor_id="actor_integration_admin",
                         now=now + timedelta(seconds=5),
                     )
                     assert review is not None
-                    assert review.selected_count == 52
+                    assert review.selected_count == 1
                     assert review.rejected_count == 0
+                    assert review.pending_count == 51
+                    assert review.import_task_id not in {None, task_ids[0]}
+                    pending_task = await session.scalar(
+                        select(ImportTask).where(ImportTask.task_id == task_ids[0])
+                    )
+                    selected_task = await session.scalar(
+                        select(ImportTask).where(
+                            ImportTask.task_id == review.import_task_id
+                        )
+                    )
+                    assert pending_task is not None
+                    assert selected_task is not None
+                    assert pending_task.review_status == ImportReviewStatus.PENDING.value
+                    assert pending_task.accepted_count == 0
+                    assert selected_task.review_status == ImportReviewStatus.PREPARING.value
+                    assert selected_task.accepted_count == 1
+                    remaining_item_count = int(
+                        await session.scalar(
+                            select(func.count())
+                            .select_from(ImportTaskItem)
+                            .where(ImportTaskItem.task_id == task_ids[0])
+                        )
+                        or 0
+                    )
+                    selected_item_count = int(
+                        await session.scalar(
+                            select(func.count())
+                            .select_from(ImportTaskItem)
+                            .where(ImportTaskItem.task_id == review.import_task_id)
+                        )
+                        or 0
+                    )
+                    assert (remaining_item_count, selected_item_count) == (51, 1)
                     candidate_claim = await repository.claim_next_candidate(
                         worker_id="source-candidate-integration",
                         now=now + timedelta(seconds=6),
@@ -517,6 +555,19 @@ def test_discovered_candidates_share_one_source_review_across_runs() -> None:
                         candidate_claim,
                         now=now + timedelta(seconds=7),
                     )
+                    remaining_review = await repository.review_candidate_import_task(
+                        task_id=task_ids[0],
+                        approve=True,
+                        select_all=True,
+                        selected_item_ids=(),
+                        actor_id="actor_integration_admin",
+                        now=now + timedelta(seconds=8),
+                    )
+                    assert remaining_review is not None
+                    assert remaining_review.import_task_id == task_ids[0]
+                    assert remaining_review.selected_count == 51
+                    assert remaining_review.rejected_count == 0
+                    assert remaining_review.pending_count == 0
                     record = await repository.get_run(run.run_id)
                     assert record is not None
                     assert record.pages_fetched == 1

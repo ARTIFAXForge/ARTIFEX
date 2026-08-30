@@ -241,9 +241,11 @@ Workspace、同一数据源只保留一条可见的 `origin=discovery, review_st
 结果集加载到 Worker 内存。此时 `accepted_count=0`，
 `ImportWorker` 直接领取 `origin = 'manual' AND review_status = 'not_required'` 的人工
 导入；岗位发现任务只有在 `origin = 'discovery' AND review_status = 'approved'` 后才会
-被领取。人工可以全部不导入、只导入勾选条目，或通过服务端集合更新全部导入；“全部
-导入”请求不传输全部条目 ID，也不逐条加载候选。选择后任务先进入
-`preparing`，详情抓取和清洗全部完成后才进入 `approved` 并交给正常导入 Worker。
+被领取。人工可以分批导入勾选条目、全部导入当前待确认条目，或明确全部不导入；“全部
+导入”请求不传输全部条目 ID，也不逐条加载候选。部分导入会在同一事务中把已选条目
+移动到新的 `preparing` 导入任务，原待确认任务继续保留未选条目并接收后续发现结果；
+只有全部导入或全部不导入才结束原待确认任务。进入 `preparing` 的任务在详情抓取和
+清洗全部完成后才进入 `approved` 并交给正常导入 Worker。
 清空运行记录只写入 `deleted_at`，不会删除任务、明细、原始岗位或抽取结果，也不会
 取消已经开始的后台处理；列表、详情、重跑和人工确认入口只读取 `deleted_at IS NULL`
 的记录。

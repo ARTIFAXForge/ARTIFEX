@@ -483,10 +483,12 @@ class ReviewDiscoveryImportTaskRequest(StrictRequestModel):
 
 class ImportTaskReviewResult(BaseModel):
     task_id: str
+    import_task_id: str | None
     status: TaskStatus
     review_status: ImportReviewStatus
     selected_count: int = Field(ge=0)
     rejected_count: int = Field(ge=0)
+    pending_count: int = Field(ge=0)
     reviewed_at: datetime
     reviewed_by_actor_id: str
 

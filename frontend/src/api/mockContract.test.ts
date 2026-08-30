@@ -1038,8 +1038,11 @@ test('preview discovery source review defaults to zero and imports all server-si
   )
 
   const reviewed = await businessRequest<{
+    task_id: string
+    import_task_id: string | null
     selected_count: number
     rejected_count: number
+    pending_count: number
     review_status: string
   }>(baseUrl, `/imports/${batch.task_id}/review`, auth, {
     method: 'POST',
@@ -1052,6 +1055,8 @@ test('preview discovery source review defaults to zero and imports all server-si
   assert.equal(reviewed.response.status, 200)
   assert.equal(reviewed.payload.data.selected_count, 3)
   assert.equal(reviewed.payload.data.rejected_count, 0)
+  assert.equal(reviewed.payload.data.pending_count, 0)
+  assert.equal(reviewed.payload.data.import_task_id, batch.task_id)
   assert.equal(reviewed.payload.data.review_status, 'approved')
 
   const after = await businessRequest<{
@@ -1060,6 +1065,67 @@ test('preview discovery source review defaults to zero and imports all server-si
   assert.deepEqual(
     after.payload.data.items.map((item) => item.status),
     ['succeeded', 'succeeded', 'succeeded'],
+  )
+})
+
+test('preview discovery review imports a selection and keeps the remainder pending', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+
+  const list = await businessRequest<{
+    items: Array<{ task_id: string; origin: string; review_status: string }>
+  }>(baseUrl, '/imports', auth)
+  const batch = list.payload.data.items.find(
+    (task) => task.origin === 'discovery' && task.review_status === 'pending',
+  )
+  assert.ok(batch)
+
+  const before = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
+  const selectedItemId = before.payload.data.items[0]?.item_id
+  assert.equal(typeof selectedItemId, 'number')
+
+  const reviewed = await businessRequest<{
+    task_id: string
+    import_task_id: string | null
+    selected_count: number
+    rejected_count: number
+    pending_count: number
+    review_status: string
+  }>(baseUrl, `/imports/${batch.task_id}/review`, auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      decision: 'approve',
+      selection_mode: 'selected',
+      selected_item_ids: [selectedItemId],
+    }),
+  })
+
+  assert.equal(reviewed.response.status, 200)
+  assert.equal(reviewed.payload.data.task_id, batch.task_id)
+  assert.notEqual(reviewed.payload.data.import_task_id, batch.task_id)
+  assert.equal(reviewed.payload.data.selected_count, 1)
+  assert.equal(reviewed.payload.data.rejected_count, 0)
+  assert.equal(reviewed.payload.data.pending_count, 2)
+  assert.equal(reviewed.payload.data.review_status, 'pending')
+
+  const remaining = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${batch.task_id}/items`, auth)
+  assert.equal(remaining.payload.data.items.length, 2)
+  assert.ok(
+    remaining.payload.data.items.every((item) => item.status === 'pending_review'),
+  )
+
+  assert.ok(reviewed.payload.data.import_task_id)
+  const imported = await businessRequest<{
+    items: Array<{ item_id: number; status: string }>
+  }>(baseUrl, `/imports/${reviewed.payload.data.import_task_id}/items`, auth)
+  assert.deepEqual(
+    imported.payload.data.items.map((item) => item.status),
+    ['succeeded'],
   )
 })
 

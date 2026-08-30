@@ -2,10 +2,12 @@
   "success": true,
   "data": {
     "task_id": "task_import_discovery_001",
+    "import_task_id": "task_import_discovery_selected_002",
     "status": "pending",
-    "review_status": "preparing",
+    "review_status": "pending",
     "selected_count": 2,
-    "rejected_count": 48,
+    "rejected_count": 0,
+    "pending_count": 48,
     "reviewed_at": "2026-08-24T14:30:00+08:00",
     "reviewed_by_actor_id": "user_data_manager_001"
   },

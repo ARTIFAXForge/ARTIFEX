@@ -153,10 +153,12 @@ beforeEach(() => {
   )
   vi.mocked(reviewDiscoveryImportTask).mockResolvedValue({
     task_id: task.task_id,
+    import_task_id: 'task_import_selected_1',
     status: 'pending',
-    review_status: 'preparing',
+    review_status: 'pending',
     selected_count: 1,
-    rejected_count: 1,
+    rejected_count: 0,
+    pending_count: 1,
     reviewed_at: '2026-08-24T03:05:00Z',
     reviewed_by_actor_id: 'actor_admin',
   })
@@ -183,7 +185,7 @@ describe('ImportTaskDetail discovery review', () => {
 
     expect(await screen.findByText('提交后直接抽取')).toBeVisible()
     expect(screen.queryByRole('heading', { name: '人工决定导入范围' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '导入已选' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /导入已选/ })).not.toBeInTheDocument()
   })
 
   it('imports only explicitly selected items after confirmation', async () => {
@@ -207,20 +209,28 @@ describe('ImportTaskDetail discovery review', () => {
     expect(screen.queryByText(task.task_id)).not.toBeInTheDocument()
     expect(screen.queryByText(task.discovery_run_id as string)).not.toBeInTheDocument()
     expect(screen.queryByText('source:external:1')).not.toBeInTheDocument()
-    const importButton = screen.getByRole('button', { name: '导入已选' })
+    const importButton = screen.getByRole('button', { name: '导入已选（0）' })
     expect(importButton).toBeDisabled()
+    expect(
+      screen.getByText('可分批提交已选岗位；未选条目会继续保留，稍后仍可处理。'),
+    ).toBeVisible()
 
     const checkboxes = await screen.findAllByRole('checkbox', {
       name: '导入此岗位',
     })
     await user.click(checkboxes[1])
-    expect(importButton).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: '导入已选（1）' }),
+    ).toBeEnabled()
     expect(screen.getByText(/已选 1 条 · 共 2 条/)).toBeVisible()
 
-    await user.click(importButton)
+    await user.click(screen.getByRole('button', { name: '导入已选（1）' }))
     expect(screen.getByText('确认导入已选的 1 条岗位？')).toBeVisible()
+    expect(
+      screen.getByText('已选岗位会创建新的导入运行，其余 1 条继续保留待确认。'),
+    ).toBeVisible()
     await user.click(
-      screen.getByRole('button', { name: '导入已选岗位' }),
+      screen.getByRole('button', { name: '提交已选岗位' }),
     )
 
     await waitFor(() => {
@@ -235,6 +245,9 @@ describe('ImportTaskDetail discovery review', () => {
       )
     })
     expect(onTaskUpdated).toHaveBeenCalledTimes(1)
+    expect(
+      await screen.findByText('已提交 1 条岗位导入，剩余 1 条继续待确认。'),
+    ).toBeVisible()
   })
 
   it('keeps selections while paging through a batch larger than one page', async () => {
@@ -281,9 +294,9 @@ describe('ImportTaskDetail discovery review', () => {
     await user.click(screen.getByRole('checkbox', { name: '导入此岗位' }))
     expect(screen.getByText(/已选 2 条 · 共 101 条/)).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: '导入已选' }))
+    await user.click(screen.getByRole('button', { name: '导入已选（2）' }))
     await user.click(
-      screen.getByRole('button', { name: '导入已选岗位' }),
+      screen.getByRole('button', { name: '提交已选岗位' }),
     )
 
     await waitFor(() => {
@@ -301,6 +314,17 @@ describe('ImportTaskDetail discovery review', () => {
 
   it('imports all source results without selecting or loading every page', async () => {
     const user = userEvent.setup()
+    vi.mocked(reviewDiscoveryImportTask).mockResolvedValue({
+      task_id: task.task_id,
+      import_task_id: task.task_id,
+      status: 'pending',
+      review_status: 'preparing',
+      selected_count: 2,
+      rejected_count: 0,
+      pending_count: 0,
+      reviewed_at: '2026-08-24T03:05:00Z',
+      reviewed_by_actor_id: 'actor_admin',
+    })
 
     render(
       <ImportTaskDetail
@@ -333,6 +357,17 @@ describe('ImportTaskDetail discovery review', () => {
 
   it('can explicitly reject all source results without selecting an item', async () => {
     const user = userEvent.setup()
+    vi.mocked(reviewDiscoveryImportTask).mockResolvedValue({
+      task_id: task.task_id,
+      import_task_id: null,
+      status: 'cancelled',
+      review_status: 'rejected',
+      selected_count: 0,
+      rejected_count: 2,
+      pending_count: 0,
+      reviewed_at: '2026-08-24T03:05:00Z',
+      reviewed_by_actor_id: 'actor_admin',
+    })
 
     render(
       <ImportTaskDetail
@@ -343,7 +378,7 @@ describe('ImportTaskDetail discovery review', () => {
     )
 
     await user.click(
-      await screen.findByRole('button', { name: '全部不导入' }),
+      await screen.findByRole('button', { name: '全部不导入（2）' }),
     )
     expect(screen.getByText('确认全部不导入？')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '确认全部不导入' }))
