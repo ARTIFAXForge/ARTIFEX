@@ -1,0 +1,92 @@
+name: ${COMPOSE_PROJECT_NAME:-artifex-model}
+
+services:
+  embedding:
+    image: ${ARTIFEX_EMBEDDING_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07}
+    environment:
+      API_KEY: ${ARTIFEX_EMBEDDING_API_KEY:?set-ARTIFEX_EMBEDDING_API_KEY}
+      RAYON_NUM_THREADS: ${ARTIFEX_EMBEDDING_THREADS:-2}
+    command:
+      - --model-id
+      - ${ARTIFEX_EMBEDDING_MODEL_ID:-BAAI/bge-m3}
+      - --revision
+      - ${ARTIFEX_EMBEDDING_MODEL_REVISION:-5617a9f61b028005a4858fdac845db406aefb181}
+      - --served-model-name
+      - ${ARTIFEX_EMBEDDING_CLIENT_MODEL:-text-embeddings-inference}
+      - --dtype
+      - ${ARTIFEX_EMBEDDING_DTYPE:-float32}
+      - --tokenization-workers
+      - ${ARTIFEX_EMBEDDING_TOKENIZATION_WORKERS:-1}
+      - --max-concurrent-requests
+      - ${ARTIFEX_EMBEDDING_MAX_CONCURRENT_REQUESTS:-8}
+      - --max-batch-tokens
+      - ${ARTIFEX_EMBEDDING_MAX_BATCH_TOKENS:-2048}
+      - --max-batch-requests
+      - ${ARTIFEX_EMBEDDING_MAX_BATCH_REQUESTS:-8}
+      - --auto-truncate
+      - --max-client-batch-size
+      - ${ARTIFEX_EMBEDDING_MAX_CLIENT_BATCH_SIZE:-8}
+    ports:
+      - "${ARTIFEX_MODEL_BIND:?set-private-ARTIFEX_MODEL_BIND}:${ARTIFEX_EMBEDDING_PORT:-8080}:80"
+    volumes:
+      - embedding-models:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl --fail --silent --show-error
+          --header "Authorization: Bearer $${API_KEY}"
+          http://127.0.0.1:80/health >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20m
+    init: true
+    restart: unless-stopped
+
+  reranker:
+    profiles:
+      - rerank
+    image: ${ARTIFEX_RERANK_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07}
+    environment:
+      API_KEY: ${ARTIFEX_RERANK_API_KEY:?set-ARTIFEX_RERANK_API_KEY}
+      RAYON_NUM_THREADS: ${ARTIFEX_RERANK_THREADS:-2}
+    command:
+      - --model-id
+      - ${ARTIFEX_RERANK_MODEL_ID:-BAAI/bge-reranker-v2-m3}
+      - --revision
+      - ${ARTIFEX_RERANK_MODEL_REVISION:-953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e}
+      - --dtype
+      - ${ARTIFEX_RERANK_DTYPE:-float32}
+      - --tokenization-workers
+      - ${ARTIFEX_RERANK_TOKENIZATION_WORKERS:-1}
+      - --max-concurrent-requests
+      - ${ARTIFEX_RERANK_MAX_CONCURRENT_REQUESTS:-4}
+      - --max-batch-tokens
+      - ${ARTIFEX_RERANK_MAX_BATCH_TOKENS:-2048}
+      - --max-batch-requests
+      - ${ARTIFEX_RERANK_MAX_BATCH_REQUESTS:-4}
+      - --auto-truncate
+      - --max-client-batch-size
+      - ${ARTIFEX_RERANK_MAX_CLIENT_BATCH_SIZE:-8}
+    ports:
+      - "${ARTIFEX_MODEL_BIND:?set-private-ARTIFEX_MODEL_BIND}:${ARTIFEX_RERANK_PORT:-8081}:80"
+    volumes:
+      - reranker-models:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl --fail --silent --show-error
+          --header "Authorization: Bearer $${API_KEY}"
+          http://127.0.0.1:80/health >/dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20m
+    init: true
+    restart: unless-stopped
+
+volumes:
+  embedding-models:
+  reranker-models:

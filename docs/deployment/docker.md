@@ -32,11 +32,16 @@ cp configs/llm.example.json configs/llm.json
 
 修改 `deployments/docker/.env` 中的 PostgreSQL、Neo4j 密码，并在
 `configs/llm.json` 中填写真实的字面量 API Key。不要提交这两个文件。
+Linux 主机上的 backend 和 migration 容器以 UID/GID `10001` 运行；若该 Secret
+权限设为 `600`，还需执行 `sudo chown 10001:10001 configs/llm.json`，否则容器无法读取。
 示例 LLM Key 只用于展示配置结构；未替换时后端会以 LLM 降级模式启动，基础
 `/api/v1/health` 可用不代表各 LLM profile 已通过启动依赖检查，应同时查看 backend
 启动日志中的 dependency health report。
 如果目标网络访问 Debian 官方源很慢，可在 `.env` 中将两个 `ARTIFEX_DEBIAN_*_MIRROR`
 构建参数改为可信的区域镜像；它们只影响 Chromium 系统依赖的镜像构建。
+`ARTIFEX_PYPI_INDEX_URL` 与 `ARTIFEX_PYPI_PACKAGE_BASE_URL` 则控制 Python 依赖的索引
+和包文件来源。锁文件中的哈希仍会校验下载内容；两个地址必须属于同一个可信镜像，
+并保留与 PyPI 相同的 `/simple`、`/packages` 路径结构。
 
 先检查最终 Compose 配置，再构建并启动：
 
@@ -172,3 +177,11 @@ DOCKER_DEFAULT_PLATFORM=linux/amd64 \
 后端包含 Chromium、OCR 和 GraphRAG，但不包含本地 Embedding/Rerank 模型运行时。
 Dockerfile 将依赖安装与源码复制分层，并使用 BuildKit cache mount；后续只改源码时
 不会重新下载全部依赖。BGE-M3 模型由独立 TEI 容器按固定 revision 管理。
+
+## 三台服务器拆分
+
+仓库根目录的 `compose.yaml` 只负责单机部署，Docker Compose 的服务名和
+`depends_on` 不跨物理主机。三台固定内网服务器应使用
+[`deployments/docker/multi-host/README.md`](../../deployments/docker/multi-host/README.md)
+中的应用、数据、模型三套独立 Compose，并按“数据 → 模型 → Migration → 应用”顺序
+启动。该方案通过显式内网地址连接，不要求 Swarm，但仍是单实例容量拆分而非高可用。

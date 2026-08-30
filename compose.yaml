@@ -191,6 +191,8 @@ services:
       args:
         DEBIAN_MIRROR: ${ARTIFEX_DEBIAN_MIRROR:-http://deb.debian.org/debian}
         DEBIAN_SECURITY_MIRROR: ${ARTIFEX_DEBIAN_SECURITY_MIRROR:-http://deb.debian.org/debian-security}
+        PYPI_INDEX_URL: ${ARTIFEX_PYPI_INDEX_URL:-https://pypi.org/simple}
+        PYPI_PACKAGE_BASE_URL: ${ARTIFEX_PYPI_PACKAGE_BASE_URL:-https://pypi.org}
     environment:
       <<: *backend-environment
       ARTIFEX_EMBEDDED_WORKERS_ENABLED: "false"
@@ -223,6 +225,8 @@ services:
       args:
         DEBIAN_MIRROR: ${ARTIFEX_DEBIAN_MIRROR:-http://deb.debian.org/debian}
         DEBIAN_SECURITY_MIRROR: ${ARTIFEX_DEBIAN_SECURITY_MIRROR:-http://deb.debian.org/debian-security}
+        PYPI_INDEX_URL: ${ARTIFEX_PYPI_INDEX_URL:-https://pypi.org/simple}
+        PYPI_PACKAGE_BASE_URL: ${ARTIFEX_PYPI_PACKAGE_BASE_URL:-https://pypi.org}
     environment: *backend-environment
     secrets:
       - source: artifex-llm-config
