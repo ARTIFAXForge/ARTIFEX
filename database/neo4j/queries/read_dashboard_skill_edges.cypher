@@ -30,7 +30,7 @@ RETURN job.job_id AS job_id,
        properties(skill) AS skill,
        job_skill_edge_total AS job_skill_edge_total
 ORDER BY job.job_id,
-         CASE type(relationship) WHEN 'REQUIRES' THEN 0 ELSE 1 END,
+         CASE relationship_type WHEN 'REQUIRES' THEN 0 ELSE 1 END,
          coalesce(relationship.weight, 0.0) DESC,
          coalesce(relationship.confidence, 0.0) DESC,
          coalesce(skill.normalized_name, skill.name, ''),
