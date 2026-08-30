@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { KeyRound, RefreshCw, Settings2, TriangleAlert, Users } from 'lucide-react'
+import {
+  KeyRound,
+  Link2,
+  MailPlus,
+  RefreshCw,
+  Settings2,
+  TriangleAlert,
+  Users,
+} from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
 import {
   ResourceDrawer,
@@ -10,36 +18,61 @@ import {
 import {
   changeWorkspaceMemberRole,
   createWorkspaceApiKey,
+  createWorkspaceInviteLink,
   deleteWorkspace,
   getWorkspace,
   getWorkspaceApiKeys,
+  getWorkspaceInvitations,
+  getWorkspaceInviteLinks,
   getWorkspaceMembers,
   inviteWorkspaceMember,
+  inviteWorkspaceMembersInBatch,
   removeWorkspaceMember,
+  resendWorkspaceInvitation,
   revokeWorkspaceApiKey,
+  revokeWorkspaceInvitation,
+  revokeWorkspaceInviteLink,
+  rotateWorkspaceInviteLink,
   transferWorkspace,
   updateWorkspace,
 } from './api'
 import {
+  INVITE_BATCH_MAX_EMAILS,
   apiKeyRoles,
   assignableWorkspaceRoles,
   buildInvitationLink,
+  buildInviteLinkUrl,
+  canActOnInvitation,
   canManageMember,
+  canRotateInviteLink,
   describeApiKeyState,
+  describeInviteLinkUsage,
+  formatPercentage,
   getWorkspaceRoleLabel,
+  invitationStatusLabels,
+  inviteLinkRoles,
+  inviteLinkStatusLabels,
   isDeleteConfirmationValid,
   sortMembers,
+  summariseInvitationFunnel,
   validateApiKeyForm,
+  validateBatchInviteForm,
   validateInviteForm,
+  validateInviteLinkForm,
   validateWorkspaceName,
 } from './workspaceAdminLogic'
 import type {
   ApiKeyRole,
   AssignableWorkspaceRole,
+  BatchInvitationResult,
+  InviteLinkRole,
   WorkspaceApiKey,
   WorkspaceApiKeyCreated,
   WorkspaceDetail,
   WorkspaceInvitation,
+  WorkspaceInvitationSummary,
+  WorkspaceInviteLink,
+  WorkspaceInviteLinkCreated,
   WorkspaceMember,
 } from './types'
 import './WorkspaceAdminPage.css'
@@ -51,8 +84,12 @@ type LoadState<T> =
 
 type Dialog =
   | { kind: 'invite' }
+  | { kind: 'batch-invite' }
+  | { kind: 'invite-link' }
   | { kind: 'api-key' }
   | { kind: 'remove-member'; member: WorkspaceMember }
+  | { kind: 'revoke-invitation'; invitation: WorkspaceInvitationSummary }
+  | { kind: 'revoke-invite-link'; inviteLink: WorkspaceInviteLink }
   | { kind: 'revoke-key'; apiKey: WorkspaceApiKey }
   | { kind: 'transfer' }
   | { kind: 'delete' }
@@ -127,6 +164,12 @@ export function WorkspaceAdminPage({
   const [membersState, setMembersState] = useState<LoadState<WorkspaceMember[]>>(
     canManageMembers ? { status: 'loading' } : { status: 'success', data: [] },
   )
+  const [invitationsState, setInvitationsState] = useState<
+    LoadState<WorkspaceInvitationSummary[]>
+  >(canManageMembers ? { status: 'loading' } : { status: 'success', data: [] })
+  const [inviteLinksState, setInviteLinksState] = useState<
+    LoadState<WorkspaceInviteLink[]>
+  >(canManageMembers ? { status: 'loading' } : { status: 'success', data: [] })
   const [keysState, setKeysState] = useState<LoadState<WorkspaceApiKey[]>>(
     canManageApiKeys ? { status: 'loading' } : { status: 'success', data: [] },
   )
@@ -137,6 +180,12 @@ export function WorkspaceAdminPage({
   const [pendingAction, setPendingAction] = useState(false)
   const [issuedInvitation, setIssuedInvitation] =
     useState<WorkspaceInvitation | null>(null)
+  // 重发与轮换同样只回一次明文，但发生在表格行上而不是抽屉里，
+  // 所以各自需要一块面板级的告示位。
+  const [resentInvitation, setResentInvitation] =
+    useState<WorkspaceInvitation | null>(null)
+  const [issuedInviteLink, setIssuedInviteLink] =
+    useState<WorkspaceInviteLinkCreated | null>(null)
   const [issuedApiKey, setIssuedApiKey] =
     useState<WorkspaceApiKeyCreated | null>(null)
   const [nameDraft, setNameDraft] = useState(workspaceName)
@@ -178,6 +227,42 @@ export function WorkspaceAdminPage({
   }, [workspaceId, version, canManageMembers])
 
   useEffect(() => {
+    if (!canManageMembers) return
+
+    const controller = new AbortController()
+
+    void getWorkspaceInvitations(workspaceId, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        setInvitationsState({ status: 'success', data })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setInvitationsState({ status: 'error', message: getErrorMessage(error) })
+      })
+
+    return () => controller.abort()
+  }, [workspaceId, version, canManageMembers])
+
+  useEffect(() => {
+    if (!canManageMembers) return
+
+    const controller = new AbortController()
+
+    void getWorkspaceInviteLinks(workspaceId, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        setInviteLinksState({ status: 'success', data })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setInviteLinksState({ status: 'error', message: getErrorMessage(error) })
+      })
+
+    return () => controller.abort()
+  }, [workspaceId, version, canManageMembers])
+
+  useEffect(() => {
     if (!canManageApiKeys) return
 
     const controller = new AbortController()
@@ -197,7 +282,11 @@ export function WorkspaceAdminPage({
 
   const reload = useCallback(() => {
     setWorkspaceState({ status: 'loading' })
-    if (canManageMembers) setMembersState({ status: 'loading' })
+    if (canManageMembers) {
+      setMembersState({ status: 'loading' })
+      setInvitationsState({ status: 'loading' })
+      setInviteLinksState({ status: 'loading' })
+    }
     if (canManageApiKeys) setKeysState({ status: 'loading' })
     setVersion((current) => current + 1)
   }, [canManageMembers, canManageApiKeys])
@@ -250,6 +339,46 @@ export function WorkspaceAdminPage({
     }
   }
 
+  /**
+   * 重发与轮换不弹确认框，但都会换掉明文，所以结果必须当场展示——
+   * 走 runAction 的话新链接会随着抽屉一起消失。
+   */
+  async function resendInvitation(invitation: WorkspaceInvitationSummary) {
+    if (pendingAction) return
+    setPendingAction(true)
+    setFeedback(null)
+    try {
+      const issued = await resendWorkspaceInvitation(
+        workspaceId,
+        invitation.invitation_id,
+      )
+      setResentInvitation(issued)
+      reload()
+    } catch (error) {
+      setInvitationsState({ status: 'error', message: getErrorMessage(error) })
+    } finally {
+      setPendingAction(false)
+    }
+  }
+
+  async function rotateInviteLink(inviteLink: WorkspaceInviteLink) {
+    if (pendingAction) return
+    setPendingAction(true)
+    setFeedback(null)
+    try {
+      const rotated = await rotateWorkspaceInviteLink(
+        workspaceId,
+        inviteLink.invite_link_id,
+      )
+      setIssuedInviteLink(rotated)
+      reload()
+    } catch (error) {
+      setInviteLinksState({ status: 'error', message: getErrorMessage(error) })
+    } finally {
+      setPendingAction(false)
+    }
+  }
+
   async function toggleReviewerAgent(next: boolean) {
     if (pendingAction) return
     setPendingAction(true)
@@ -272,6 +401,11 @@ export function WorkspaceAdminPage({
   const workspace = workspaceState.status === 'success' ? workspaceState.data : null
   const members = membersState.status === 'success' ? membersState.data : []
   const apiKeys = keysState.status === 'success' ? keysState.data : []
+  const invitations =
+    invitationsState.status === 'success' ? invitationsState.data : []
+  const inviteLinks =
+    inviteLinksState.status === 'success' ? inviteLinksState.data : []
+  const funnel = summariseInvitationFunnel(invitations)
 
   return (
     <section className="rw-page" aria-labelledby="workspace-admin-title">
@@ -470,6 +604,296 @@ export function WorkspaceAdminPage({
         </section>
       )}
 
+      {canManageMembers && (
+        <section
+          className="workspace-admin__panel"
+          aria-labelledby="workspace-admin-invitations"
+        >
+          <div className="workspace-admin__panel-head">
+            <h2 id="workspace-admin-invitations">
+              <MailPlus size={16} aria-hidden="true" />邀请
+            </h2>
+            <button
+              className="rw-button"
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setDialog({ kind: 'batch-invite' })
+              }}
+            >
+              批量邀请
+            </button>
+          </div>
+
+          <dl className="workspace-admin__funnel">
+            <div>
+              <dt>已发出</dt>
+              <dd>{funnel.total}</dd>
+            </div>
+            <div>
+              <dt>待接受</dt>
+              <dd>{funnel.pending}</dd>
+            </div>
+            <div>
+              <dt>已加入</dt>
+              <dd>{funnel.accepted}</dd>
+            </div>
+            <div>
+              <dt>已过期</dt>
+              <dd>{funnel.expired}</dd>
+            </div>
+            <div>
+              <dt>已撤销</dt>
+              <dd>{funnel.revoked}</dd>
+            </div>
+            <div>
+              <dt>接受率</dt>
+              <dd>{formatPercentage(funnel.acceptanceRate)}</dd>
+            </div>
+          </dl>
+          <p className="workspace-admin__hint">
+            接受率的分母不含已撤销的邀请，撤销是管理动作而不是没转化。平均发送{' '}
+            {funnel.averageSends.toFixed(1)} 次，高于 1 说明有人被反复催过。
+          </p>
+
+          {resentInvitation && (
+            <ResourceFeedback
+              tone="notice"
+              title="新的邀请链接只显示这一次"
+              action={
+                <button
+                  className="rw-button rw-button--quiet"
+                  type="button"
+                  onClick={() => setResentInvitation(null)}
+                >
+                  我已保存
+                </button>
+              }
+            >
+              <code className="workspace-admin__secret">
+                {buildInvitationLink(
+                  resentInvitation.token,
+                  window.location.origin,
+                )}
+              </code>
+              <span>
+                {resentInvitation.email} 的旧链接已失效，请把这条交给他。
+              </span>
+            </ResourceFeedback>
+          )}
+
+          {invitationsState.status === 'loading' && (
+            <ResourceFeedback tone="loading">正在读取邀请列表……</ResourceFeedback>
+          )}
+          {invitationsState.status === 'error' && (
+            <ResourceFeedback tone="error" title="邀请列表不可用">
+              {invitationsState.message}
+            </ResourceFeedback>
+          )}
+          {invitationsState.status === 'success' && (
+            invitations.length === 0 ? (
+              <ResourceEmpty
+                title="暂无邀请记录"
+                description="逐个邀请或批量邀请后，这里会显示每条邀请的状态与转化。"
+              />
+            ) : (
+              <div className="workspace-admin__table-scroll">
+                <table className="workspace-admin__table">
+                  <thead>
+                    <tr>
+                      <th scope="col">受邀邮箱</th>
+                      <th scope="col">角色</th>
+                      <th scope="col">状态</th>
+                      <th scope="col">发送次数</th>
+                      <th scope="col">最近发送</th>
+                      <th scope="col">过期时间</th>
+                      <th scope="col"><span className="rw-visually-hidden">操作</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invitations.map((invitation) => (
+                      <tr key={invitation.invitation_id}>
+                        <td><strong>{invitation.email}</strong></td>
+                        <td>{getWorkspaceRoleLabel(invitation.role)}</td>
+                        <td>
+                          <span
+                            className={`workspace-admin__status workspace-admin__status--${invitation.status}`}
+                          >
+                            {invitationStatusLabels[invitation.status]}
+                          </span>
+                        </td>
+                        <td>{invitation.send_count}</td>
+                        <td>{formatDateTime(invitation.last_sent_at)}</td>
+                        <td>{formatDateTime(invitation.expires_at)}</td>
+                        <td>
+                          {canActOnInvitation(invitation) && (
+                            <div className="workspace-admin__row-actions">
+                              <button
+                                className="rw-button rw-button--quiet"
+                                type="button"
+                                disabled={pendingAction}
+                                onClick={() => {
+                                  void resendInvitation(invitation)
+                                }}
+                              >
+                                重发
+                              </button>
+                              {invitation.status !== 'revoked' && (
+                                <button
+                                  className="rw-button rw-button--quiet"
+                                  type="button"
+                                  onClick={() => {
+                                    setFeedback(null)
+                                    setDialog({ kind: 'revoke-invitation', invitation })
+                                  }}
+                                >
+                                  撤销
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+        </section>
+      )}
+
+      {canManageMembers && (
+        <section
+          className="workspace-admin__panel"
+          aria-labelledby="workspace-admin-invite-links"
+        >
+          <div className="workspace-admin__panel-head">
+            <h2 id="workspace-admin-invite-links">
+              <Link2 size={16} aria-hidden="true" />邀请码
+            </h2>
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setIssuedInviteLink(null)
+                setDialog({ kind: 'invite-link' })
+              }}
+            >
+              新建邀请码
+            </button>
+          </div>
+
+          <p className="workspace-admin__hint">
+            一条链接发给一群人，按用途标签归因加入量。邀请码不授予管理员权限，请按可用次数和有效期收口。
+          </p>
+
+          {issuedInviteLink && (
+            <ResourceFeedback
+              tone="notice"
+              title="邀请链接只显示这一次"
+              action={
+                <button
+                  className="rw-button rw-button--quiet"
+                  type="button"
+                  onClick={() => setIssuedInviteLink(null)}
+                >
+                  我已保存
+                </button>
+              }
+            >
+              <code className="workspace-admin__secret">
+                {buildInviteLinkUrl(
+                  issuedInviteLink.code,
+                  window.location.origin,
+                )}
+              </code>
+              <span>
+                关闭后无法再次读取；需要重新分发时用「轮换」换一条新的。
+              </span>
+            </ResourceFeedback>
+          )}
+
+          {inviteLinksState.status === 'loading' && (
+            <ResourceFeedback tone="loading">正在读取邀请码……</ResourceFeedback>
+          )}
+          {inviteLinksState.status === 'error' && (
+            <ResourceFeedback tone="error" title="邀请码不可用">
+              {inviteLinksState.message}
+            </ResourceFeedback>
+          )}
+          {inviteLinksState.status === 'success' && (
+            inviteLinks.length === 0 ? (
+              <ResourceEmpty
+                title="暂无邀请码"
+                description="为一次校招宣讲或一个内部群签发一条限次限期的加入链接。"
+              />
+            ) : (
+              <div className="workspace-admin__table-scroll">
+                <table className="workspace-admin__table">
+                  <thead>
+                    <tr>
+                      <th scope="col">用途</th>
+                      <th scope="col">前缀</th>
+                      <th scope="col">角色</th>
+                      <th scope="col">状态</th>
+                      <th scope="col">已用</th>
+                      <th scope="col">过期时间</th>
+                      <th scope="col"><span className="rw-visually-hidden">操作</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inviteLinks.map((inviteLink) => (
+                      <tr key={inviteLink.invite_link_id}>
+                        <td><strong>{inviteLink.label}</strong></td>
+                        <td><code>{inviteLink.code_prefix}</code></td>
+                        <td>{getWorkspaceRoleLabel(inviteLink.role)}</td>
+                        <td>
+                          <span
+                            className={`workspace-admin__status workspace-admin__status--${inviteLink.status}`}
+                          >
+                            {inviteLinkStatusLabels[inviteLink.status]}
+                          </span>
+                        </td>
+                        <td>{describeInviteLinkUsage(inviteLink)}</td>
+                        <td>{formatDateTime(inviteLink.expires_at)}</td>
+                        <td>
+                          {canRotateInviteLink(inviteLink) && (
+                            <div className="workspace-admin__row-actions">
+                              <button
+                                className="rw-button rw-button--quiet"
+                                type="button"
+                                disabled={pendingAction}
+                                onClick={() => {
+                                  void rotateInviteLink(inviteLink)
+                                }}
+                              >
+                                轮换
+                              </button>
+                              <button
+                                className="rw-button rw-button--quiet"
+                                type="button"
+                                onClick={() => {
+                                  setFeedback(null)
+                                  setDialog({ kind: 'revoke-invite-link', inviteLink })
+                                }}
+                              >
+                                吊销
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+        </section>
+      )}
+
       {canManageApiKeys && (
         <section className="workspace-admin__panel" aria-labelledby="workspace-admin-keys">
           <div className="workspace-admin__panel-head">
@@ -629,6 +1053,108 @@ export function WorkspaceAdminPage({
             }
             return null
           }}
+        />
+      )}
+
+      {dialog?.kind === 'batch-invite' && (
+        <BatchInviteDrawer
+          pending={pendingAction}
+          actionError={actionError}
+          onClose={closeDialog}
+          onSubmit={async (raw, role) => {
+            const validated = validateBatchInviteForm(raw, role)
+            if (!validated.ok) return { errors: validated.errors, result: null }
+            setPendingAction(true)
+            setActionError(null)
+            try {
+              const result = await inviteWorkspaceMembersInBatch(
+                workspaceId,
+                validated.value,
+              )
+              reload()
+              return { errors: null, result }
+            } catch (error) {
+              setActionError(getErrorMessage(error))
+              return { errors: null, result: null }
+            } finally {
+              setPendingAction(false)
+            }
+          }}
+        />
+      )}
+
+      {dialog?.kind === 'invite-link' && (
+        <CreateInviteLinkDrawer
+          pending={pendingAction}
+          actionError={actionError}
+          onClose={closeDialog}
+          onSubmit={async (label, role, maxUses, expiresAt) => {
+            const validated = validateInviteLinkForm(
+              label,
+              role,
+              maxUses,
+              expiresAt,
+            )
+            if (!validated.ok) return validated.errors
+            setPendingAction(true)
+            setActionError(null)
+            try {
+              const created = await createWorkspaceInviteLink(
+                workspaceId,
+                validated.value,
+              )
+              setIssuedInviteLink(created)
+              setFeedback(`邀请码「${created.label}」已创建。`)
+              closeDialog()
+              reload()
+            } catch (error) {
+              setActionError(getErrorMessage(error))
+              setPendingAction(false)
+            }
+            return null
+          }}
+        />
+      )}
+
+      {dialog?.kind === 'revoke-invitation' && (
+        <ConfirmDrawer
+          title="撤销邀请"
+          description={`${dialog.invitation.email} 手中的链接会立即失效；如果只是想换一条新链接，请改用「重发」。`}
+          confirmLabel="确认撤销"
+          pending={pendingAction}
+          actionError={actionError}
+          onClose={closeDialog}
+          onConfirm={() =>
+            runAction(
+              () =>
+                revokeWorkspaceInvitation(
+                  workspaceId,
+                  dialog.invitation.invitation_id,
+                ),
+              `${dialog.invitation.email} 的邀请已撤销。`,
+            )
+          }
+        />
+      )}
+
+      {dialog?.kind === 'revoke-invite-link' && (
+        <ConfirmDrawer
+          title="吊销邀请码"
+          description={`「${dialog.inviteLink.label}」会立即失效，已经拿到链接但还没加入的人都会被挡下。吊销不可撤销，之后只能新建。`}
+          confirmLabel="确认吊销"
+          pending={pendingAction}
+          actionError={actionError}
+          onClose={closeDialog}
+          onConfirm={() =>
+            runAction(
+              () =>
+                revokeWorkspaceInviteLink(
+                  workspaceId,
+                  dialog.inviteLink.invite_link_id,
+                ),
+              `邀请码「${dialog.inviteLink.label}」已吊销。`,
+            )
+          }
         />
       )}
 
@@ -828,6 +1354,238 @@ function InviteMemberDrawer({
           <button type="button" onClick={onClose} disabled={pending}>取消</button>
           <button className="rw-button rw-button--primary" type="submit" disabled={pending}>
             {pending ? '签发中…' : '签发邀请'}
+          </button>
+        </footer>
+      </form>
+    </ResourceDrawer>
+  )
+}
+
+type BatchInviteDrawerProps = {
+  pending: boolean
+  actionError: string | null
+  onClose: () => void
+  onSubmit: (
+    raw: string,
+    role: AssignableWorkspaceRole | '',
+  ) => Promise<{
+    errors: Record<string, string> | null
+    result: BatchInvitationResult | null
+  }>
+}
+
+function BatchInviteDrawer({
+  pending,
+  actionError,
+  onClose,
+  onSubmit,
+}: BatchInviteDrawerProps) {
+  const [raw, setRaw] = useState('')
+  const [role, setRole] = useState<AssignableWorkspaceRole | ''>('analyst')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [result, setResult] = useState<BatchInvitationResult | null>(null)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending) return
+    const outcome = await onSubmit(raw, role)
+    setErrors(outcome.errors ?? {})
+    if (outcome.result) setResult(outcome.result)
+  }
+
+  if (result) {
+    return (
+      <ResourceDrawer
+        eyebrow="工作区成员"
+        title="批量邀请结果"
+        description="每条链接只能使用一次，请分别通过可信渠道交给对应的人。"
+        onClose={onClose}
+      >
+        <div className="workspace-admin__invitation">
+          {result.issued.length > 0 && (
+            <label>
+              <span>已签发 {result.issued.length} 条</span>
+              <textarea
+                readOnly
+                rows={Math.min(10, result.issued.length + 1)}
+                value={result.issued
+                  .map(
+                    (invitation) =>
+                      `${invitation.email}\t${buildInvitationLink(
+                        invitation.token,
+                        window.location.origin,
+                      )}`,
+                  )
+                  .join('\n')}
+              />
+            </label>
+          )}
+          {result.skipped.length > 0 && (
+            <div className="workspace-admin__skipped">
+              <strong>跳过 {result.skipped.length} 条</strong>
+              <ul>
+                {result.skipped.map((item) => (
+                  <li key={item.email}>
+                    <code>{item.email}</code>
+                    <span>{item.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="workspace-admin__hint">
+            关闭后无法再次读取这些链接。需要补发时在邀请列表里对单条使用「重发」。
+          </p>
+          <footer>
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={onClose}
+            >
+              完成
+            </button>
+          </footer>
+        </div>
+      </ResourceDrawer>
+    )
+  }
+
+  return (
+    <ResourceDrawer
+      eyebrow="工作区成员"
+      title="批量邀请"
+      description={`一次最多 ${INVITE_BATCH_MAX_EMAILS} 人，粘贴即可：换行、逗号、分号、空格都能分隔。`}
+      onClose={onClose}
+    >
+      <form className="workspace-admin__form" onSubmit={handleSubmit} noValidate>
+        <label>
+          <span>受邀人邮箱</span>
+          <textarea
+            rows={6}
+            value={raw}
+            aria-invalid={Boolean(errors.emails)}
+            onChange={(event) => setRaw(event.target.value)}
+          />
+          {errors.emails && <small role="alert">{errors.emails}</small>}
+        </label>
+        <label>
+          <span>角色</span>
+          <select
+            value={role}
+            aria-invalid={Boolean(errors.role)}
+            onChange={(event) =>
+              setRole(event.target.value as AssignableWorkspaceRole | '')
+            }
+          >
+            <option value="">请选择角色</option>
+            {assignableWorkspaceRoles.map((item) => (
+              <option key={item} value={item}>{getWorkspaceRoleLabel(item)}</option>
+            ))}
+          </select>
+          {errors.role && <small role="alert">{errors.role}</small>}
+        </label>
+        {actionError && <p className="workspace-admin__form-error" role="alert">{actionError}</p>}
+        <footer>
+          <button type="button" onClick={onClose} disabled={pending}>取消</button>
+          <button className="rw-button rw-button--primary" type="submit" disabled={pending}>
+            {pending ? '签发中…' : '批量签发'}
+          </button>
+        </footer>
+      </form>
+    </ResourceDrawer>
+  )
+}
+
+type InviteLinkDrawerProps = {
+  pending: boolean
+  actionError: string | null
+  onClose: () => void
+  onSubmit: (
+    label: string,
+    role: InviteLinkRole | '',
+    maxUses: string,
+    expiresAt: string,
+  ) => Promise<Record<string, string> | null>
+}
+
+function CreateInviteLinkDrawer({
+  pending,
+  actionError,
+  onClose,
+  onSubmit,
+}: InviteLinkDrawerProps) {
+  const [label, setLabel] = useState('')
+  const [role, setRole] = useState<InviteLinkRole | ''>('viewer')
+  const [maxUses, setMaxUses] = useState('')
+  const [expiresAt, setExpiresAt] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending) return
+    setErrors((await onSubmit(label, role, maxUses, expiresAt)) ?? {})
+  }
+
+  return (
+    <ResourceDrawer
+      eyebrow="工作区成员"
+      title="新建邀请码"
+      description="一条链接发给一群人。邀请码不授予所有者或管理员权限。"
+      onClose={onClose}
+    >
+      <form className="workspace-admin__form" onSubmit={handleSubmit} noValidate>
+        <label>
+          <span>用途标签</span>
+          <input
+            value={label}
+            maxLength={200}
+            placeholder="例如：2026 秋招宣讲会"
+            aria-invalid={Boolean(errors.label)}
+            onChange={(event) => setLabel(event.target.value)}
+          />
+          {errors.label && <small role="alert">{errors.label}</small>}
+        </label>
+        <label>
+          <span>加入角色</span>
+          <select
+            value={role}
+            aria-invalid={Boolean(errors.role)}
+            onChange={(event) => setRole(event.target.value as InviteLinkRole | '')}
+          >
+            <option value="">请选择角色</option>
+            {inviteLinkRoles.map((item) => (
+              <option key={item} value={item}>{getWorkspaceRoleLabel(item)}</option>
+            ))}
+          </select>
+          {errors.role && <small role="alert">{errors.role}</small>}
+        </label>
+        <label>
+          <span>可用次数（留空表示不限）</span>
+          <input
+            type="number"
+            min={1}
+            max={1000}
+            value={maxUses}
+            aria-invalid={Boolean(errors.maxUses)}
+            onChange={(event) => setMaxUses(event.target.value)}
+          />
+          {errors.maxUses && <small role="alert">{errors.maxUses}</small>}
+        </label>
+        <label>
+          <span>过期时间（留空表示长期有效）</span>
+          <input
+            type="datetime-local"
+            value={expiresAt}
+            aria-invalid={Boolean(errors.expiresAt)}
+            onChange={(event) => setExpiresAt(event.target.value)}
+          />
+          {errors.expiresAt && <small role="alert">{errors.expiresAt}</small>}
+        </label>
+        {actionError && <p className="workspace-admin__form-error" role="alert">{actionError}</p>}
+        <footer>
+          <button type="button" onClick={onClose} disabled={pending}>取消</button>
+          <button className="rw-button rw-button--primary" type="submit" disabled={pending}>
+            {pending ? '创建中…' : '创建邀请码'}
           </button>
         </footer>
       </form>
