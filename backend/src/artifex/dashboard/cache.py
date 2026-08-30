@@ -162,7 +162,8 @@ class DashboardCache:
             self._entries.pop(key, None)
 
         task = self._inflight.get(key)
-        if task is None:
+        owns_load = task is None
+        if owns_load:
             generation = self._generations.get((workspace_id, block), 0)
             task = asyncio.create_task(
                 self._populate(key=key, generation=generation, loader=loader),
@@ -170,7 +171,12 @@ class DashboardCache:
             )
             self._inflight[key] = task
 
-        # One disconnected request must not cancel the shared database read.
+        if owns_load:
+            # The owner supplies the request-scoped database session. Its
+            # cancellation must stop the load before that Session is closed.
+            return cast(ValueT, await task)
+
+        # A disconnected follower must not cancel the owner's database read.
         return cast(ValueT, await asyncio.shield(task))
 
     def invalidate(
