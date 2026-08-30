@@ -473,7 +473,10 @@ def test_quality_summary_recomposes_current_scores_like_job_detail() -> None:
 
     assert view.population.scored == 1
     assert view.population.expired == 0
-    assert view.overall_score.mean == 70
+    # 行声明的是 v4：E（内容独立性）不进综合分，A/B/C/D 按 0.85 归一化。
+    # 0.20*80 + 0.30*70 + 0.20*90 + 0.15*40 = 61；61 / 0.85 = 71.8。
+    # 70 是 v2 的算法（再加 0.15*60），那条策略已经不是这一行的策略了。
+    assert view.overall_score.mean == 71.8
     assert view.overall_score.denominator == 1
     by_key = {item.key.value: item for item in view.dimensions}
     assert by_key["temporal"].mean == 40

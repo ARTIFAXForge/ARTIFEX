@@ -1588,8 +1588,15 @@ def recompose_current_quality_metrics(
     content_independence_score: float | None,
     temporal: TemporalEvaluationOutcome,
     score_as_of: datetime,
+    score_policy_version: str,
 ) -> CurrentQualityScoreMetrics:
-    """Recompute the current status and overall score from persisted static scores."""
+    """Recompute the current status and overall score from persisted static scores.
+
+    ``score_policy_version`` must be the version the snapshot was **scored
+    under**, not the current one: v2 and v3 required fewer dimensions for an
+    overall score, so recomposing an old evaluation under v4 would demote it to
+    ``partial`` for a dimension that did not exist when it was written.
+    """
 
     _require_aware(score_as_of, "score_as_of")
     values: dict[MissingDimension, float | None] = {
@@ -1604,7 +1611,6 @@ def recompose_current_quality_metrics(
         values[name] is None
         for name in ("data_record", "content_quality", "extraction_evidence")
     )
-    score_policy_version = snapshot.versions.score_policy_version
     required_dimensions_present = _required_overall_values_present(
         values=values,
         score_policy_version=score_policy_version,
@@ -1656,6 +1662,7 @@ def recompose_comprehensive_evaluation(
         content_independence_score=scores.content_independence_score,
         temporal=temporal,
         score_as_of=score_as_of,
+        score_policy_version=snapshot.versions.score_policy_version,
     )
     findings = [
         finding

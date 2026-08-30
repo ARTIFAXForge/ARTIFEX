@@ -12,6 +12,7 @@ import type {
   DashboardDynamicsData,
   DashboardQualitySummaryData,
   DashboardRoleGrowthData,
+  DashboardRoleGrowthItem,
 } from './types.ts'
 
 vi.mock('./api.ts', () => ({
@@ -264,6 +265,32 @@ function growthFixture(
     page_size: 6,
     total: 0,
     has_next: false,
+    ...overrides,
+  }
+}
+
+/**
+ * 一条增长项。必填字段一个都不能省：这个类型是被
+ * `contracts/api/examples/dashboard-role-growth.json` 钉住的运行时形状，
+ * 用 Partial 拼夹具会让「读了服务端根本不发的键」这类 bug 重新变得测不出来。
+ */
+function growthItem(
+  overrides: Partial<DashboardRoleGrowthItem> &
+    Pick<DashboardRoleGrowthItem, 'job_id' | 'job_name' | 'field'>,
+): DashboardRoleGrowthItem {
+  return {
+    level: 'intermediate',
+    baseline_count: 0,
+    current_count: 0,
+    baseline_share: 0,
+    current_share: 0,
+    delta_pp: 0,
+    growth_rate: 0,
+    trend: 'stable',
+    change_p_value: null,
+    change_significant: false,
+    support_source_count: 1,
+    support_company_count: 1,
     ...overrides,
   }
 }
@@ -727,39 +754,38 @@ describe('筛选、刷新与入口', () => {
         baseline_total: 14,
         current_total: 30,
         total: 3,
+        // 键名按 contracts/api/examples/dashboard-role-growth.json，不是猜的。
         items: [
-          {
-            role_key: 'role_private_1',
-            name: '算法工程师',
+          growthItem({
+            job_id: 'job_algo',
+            job_name: '算法工程师',
             field: 'artificial_intelligence',
-            field_name: null,
             level: 'senior',
             trend: 'growing',
             current_count: 12,
             baseline_count: 0,
-          },
-          {
-            role_key: 'role_private_2',
-            name: '机器学习工程师',
+            growth_rate: null,
+          }),
+          growthItem({
+            job_id: 'job_ml',
+            job_name: '机器学习工程师',
             field: 'artificial_intelligence',
-            field_name: null,
             level: 'intermediate',
             trend: 'growing',
             current_count: 8,
             baseline_count: 4,
-          },
-          {
-            role_key: 'role_private_3',
-            name: '后端工程师',
+          }),
+          growthItem({
+            job_id: 'job_backend',
+            job_name: '后端工程师',
             field: 'software_development',
-            field_name: null,
             level: 'intermediate',
             trend: 'stable',
             current_count: 10,
             baseline_count: 10,
-            source_count: 3,
-            company_count: 5,
-          },
+            support_source_count: 3,
+            support_company_count: 5,
+          }),
         ],
       }),
     )

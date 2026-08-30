@@ -933,6 +933,12 @@ def _recompose_quality_row(
         content_independence_score=row.content_independence_score,
         temporal=temporal,
         score_as_of=as_of,
+        # 用行上持久化的策略版本，不是当前版本：老评测按 v2/v3 的必填维度打的分，
+        # 拿 v4 重算会把它们判成 partial。行有 evaluation_id 就必然写过这个字段，
+        # 兜底只是为了不在 None 上炸。
+        score_policy_version=(
+            row.score_policy_version or CURRENT_SCORE_POLICY_VERSION
+        ),
     )
     findings = [
         finding
