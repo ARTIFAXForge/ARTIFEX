@@ -17,7 +17,7 @@
 | 岗位生命周期 | 岗位库查看/编辑 → 归档 → 恢复为 published | `archiveJob` / `unarchiveJob` | 支持归档和恢复；编辑会产生可追溯新版本 | 当前没有单岗位硬删除 API；数据源删除不等于单岗位删除 |
 | 简历解析与人岗匹配 | PDF/DOCX → 经历证据画像 → 岗位成功画像 → 逐要求 evidence adjudication → 匹配、差距和追问 | 简历 Prompt `3.0.0`；匹配算法 `evidence-grounded/2.2.0`；匹配 Prompt `1.1.0` | 支持 direct/equivalent/transferable/potential 等逐项证据裁决和版本绑定 | 未执行正式 100 份简历、100 对匹配验收前，不能写“准确率 ≥90%” |
 | 全景与图谱 | 已发布岗位/技能 → 多维聚合；PostgreSQL 事实 → Outbox → Neo4j/Qdrant 可重建投影 | Panorama 三个只读 API；岗位/领域/GraphRAG 页面 | 可按领域、级别、技能技术栈查看并追溯到岗位版本 | 图页面能打开不等于所有业务事实均已通过质量门禁 |
-| Agent | 会话/Run/事件/暂停恢复/Action 决策 → 已注册读写 Tool → Receipt 与审计 | 当前写 Tool 使用 `ask_me` 监督模式 | 后端核心运行时和 25 个业务 Tool 已实现；开发态 `/agent-test` 可验证 R2 Action 决策 | 正式 `/app` Agent 工作台尚未接入 R2 批准/拒绝界面；`review_for_me`、`full_access` 也未完成；Agent 动作审批与岗位发布审批不是同一概念 |
+| Agent | 会话/Run/事件/暂停恢复/Action 决策 → 已注册读写 Tool → Receipt 与审计 | 当前写 Tool 使用 `ask_me` 监督模式 | 后端核心运行时和 25 个业务 Tool 已实现；正式 `/app` Agent 工作台与开发态 `/agent-test` 都能完成 R2 Action 决策 | 真实部署的 Worker/Receipt 终态尚未验证；`review_for_me`、`full_access` 未完成；Agent 动作审批与岗位发布审批不是同一概念 |
 
 新岗位和既有岗位在当前产品中的闭环是：
 
@@ -40,9 +40,9 @@
 - 岗位详情已展示服务端返回的 JD 综合分、五个维度、评分规则和快照时间；没有评分时保持“未评测”说明，不把缺失证据显示为 0 分。
 - 数据源页面已覆盖编辑、手工导入、归档、恢复和删除；删除数据源时按来源归属处理关联任务/岗位，不可写成“任意单岗位硬删除”。
 - 来源发现 Worker 已对可重试抓取错误执行有上限的指数退避，并在 HTTP 与浏览器抓取之间共享域级并发、限流和 `Retry-After` 冷却；持久化错误会脱敏并限制长度。它提升故障恢复能力，不代表外部来源始终可访问。
-- 简历解析、人岗匹配、能力图谱、GraphRAG、导入运行、技能/领域治理和 Agent 工作台均有实际入口；正式 Agent 工作台支持会话、Run、事件、追问与运行控制，R2 Action 决策界面当前只在开发态 `/agent-test` 验证页存在。
+- 简历解析、人岗匹配、能力图谱、GraphRAG、导入运行、技能/领域治理和 Agent 工作台均有实际入口；正式 Agent 工作台支持会话、Run、事件、追问、运行控制，以及 R2 Action 的脱敏摘要与批准/拒绝（`ExecutionStream` + `useAgentRun.decideAgentAction`）。开发态 `/agent-test` 只作完整协议验证，不再是 R2 决策的唯一入口。
 - 仓库已提供后端、前端和独立 Embedding 服务的 Docker 打包与 Compose 编排；这证明交付配置已进入代码库，不等于任何目标环境已经部署或完成生产验收。
-- 导航中的“岗位动态”仍是 `planned / 待接入` 占位项；它不能作为已完成页面计分。若提交前按计划移除，应同步更新截图、PPT 和演示脚本。
+- 导航中的“岗位动态”已独立成页（`/app/insights/job-dynamics`），状态为 `available`；“新岗位发现”（`/app/insights/emerging-jobs`）同样已接入真实接口。两者都读真实聚合与候选池，不含占位控件。
 
 ## 3. 报告可信度分层
 

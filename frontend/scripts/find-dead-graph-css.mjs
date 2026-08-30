@@ -15,7 +15,9 @@
  *   - 规则「可整条删除」= 所有分支都永不匹配。
  *
  * 用法：
- *   node scripts/find-dead-graph-css.mjs            # 人类可读报告
+ *   node scripts/find-dead-graph-css.mjs            # 人类可读报告（默认两份图谱 CSS）
+ *   node scripts/find-dead-graph-css.mjs --all      # 扫 src 下全部 .css
+ *   node scripts/find-dead-graph-css.mjs a.css b.css  # 指定文件
  *   node scripts/find-dead-graph-css.mjs --json     # 机器可读
  *   node scripts/find-dead-graph-css.mjs --summary  # 只要统计数字（用于删除前后对比）
  *   node scripts/find-dead-graph-css.mjs --apply    # 按上述判定实际删除
@@ -31,11 +33,23 @@ import { fileURLToPath } from 'node:url'
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 process.chdir(ROOT)
 
-/** 本次审计的目标文件；GraphCanvas.css 归属渲染内核，后续阶段单独处理，这里不碰。 */
-const TARGETS = [
+/** 默认目标；GraphCanvas.css 归属渲染内核，后续阶段单独处理，这里不碰。 */
+const DEFAULT_TARGETS = [
   'src/features/graphs/GraphsPage.css',
   'src/features/graphs/GraphExplorer.css',
 ]
+
+/*
+ * 命令行上给出的 .css 路径覆盖默认目标；`--all` 扫 src 下全部 .css。
+ * 这两个开关是为了顶掉 scripts/find-dead-css.mjs——那份基于 postcss，而 postcss
+ * 从来不在 package.json 里，`npm ci` 之后照样跑不起来。本脚本零依赖。
+ */
+const argvTargets = process.argv.slice(2).filter((arg) => arg.endsWith('.css'))
+const TARGETS = process.argv.includes('--all')
+  ? walk('src', (p) => p.endsWith('.css')).sort()
+  : argvTargets.length > 0
+    ? argvTargets
+    : DEFAULT_TARGETS
 
 const CLASS_RE = /\.(-?[a-zA-Z_][a-zA-Z0-9_-]*)/g
 

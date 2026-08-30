@@ -139,7 +139,7 @@ source_count, company_count, significant
 - `ATTENTION_SECTIONS`（`DashboardPanoramaPage.tsx:136-143`）是 7 条 `kind → section` 硬映射。消费点 `attentionAction`（`:1205-1236`）里**只有 `import_review` 一支用了 `item.resource_id`**，其余六类的 ID 全部丢弃，用户落到列表页首屏还得自己再搜一遍。
 - `discovery-records` 是全站唯一既无入参也无出参的孤岛页（`WorkbenchRoute` 渲染它时不传任何 props）。
 - `GET /discovery-records`（候选记录级）在 `frontend/src/features/discovery-records/api.ts` 里已导出 `getDiscoveryRecords`，但**除测试外全前端无人调用**——这一层目前没有 UI 落点。
-- 旧页 `frontend/src/features/workspace-overview/WorkspaceOverviewPage.tsx:530-574` 的「岗位动态监测」区块是纯占位：`<fieldset disabled>` 里三个写死 `value='待配置'` 的控件（招聘网站 / 岗位关键词 / 采集周期），一次请求都不发。**它承诺的三个筛选就是新页真正该实现的产品意图**。
+- 旧页 `WorkspaceOverviewPage.tsx` 的「岗位动态监测」区块曾是纯占位：`<fieldset disabled>` 里三个写死 `value='待配置'` 的控件（招聘网站 / 岗位关键词 / 采集周期），一次请求都不发。**它承诺的三个筛选就是新页真正该实现的产品意图**。该占位已删除，概览页现在只保留指向 `/app/insights/job-dynamics` 的真实入口。
 - `workspace-overview` 目录：`WorkspaceOverviewPage.tsx`（631 行）/ `.css`（21KB）/ `.test.tsx` 三件可删（全仓零引用）；**`api.ts` 必须保留**——被 `dashboard-panorama/api.ts:16` re-export，还有 `featureApis.test.ts:49` 依赖。
 
 ### 2.6 缓存与查询代价
