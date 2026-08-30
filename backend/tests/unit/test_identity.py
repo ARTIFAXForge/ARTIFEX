@@ -35,6 +35,7 @@ from artifex.api.schemas.workspace import (
 from artifex.identity.auth import (
     AuthService,
     InvalidCredentialsError,
+    InvitationError,
     LoginRateLimitExceededError,
     LoginRateLimiter,
 )
@@ -52,7 +53,13 @@ from artifex.identity.security import (
     validate_password,
 )
 from artifex.identity.types import Principal
-from artifex.identity.workspaces import WorkspaceConflictError, WorkspaceService
+from artifex.identity.workspaces import (
+    WorkspaceConflictError,
+    WorkspaceNotFoundError,
+    WorkspaceService,
+    invitation_status,
+    invite_link_status,
+)
 from artifex.main import create_app
 from artifex.models.base import Base, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import DataSource
@@ -66,6 +73,7 @@ from artifex.models.identity import (
     User,
     Workspace,
     WorkspaceInvitation,
+    WorkspaceInviteLink,
     WorkspaceMembership,
 )
 from artifex.storage.postgres.identity import (
@@ -1802,6 +1810,405 @@ def test_accept_invitation_locks_normalized_email_before_account_lookup() -> Non
         dependency_calls[2].args[0], LocalPasswordCredential
     )
     assert invitation.accepted_at is not None
+
+
+def _invitation(
+    *,
+    invitation_id: str = "inv_1",
+    email: str = "member@example.com",
+    accepted_at: datetime | None = None,
+    revoked_at: datetime | None = None,
+    expires_in: timedelta = timedelta(days=1),
+) -> WorkspaceInvitation:
+    invitation = WorkspaceInvitation(
+        invitation_id=invitation_id,
+        workspace_id="ws_1",
+        email_normalized=email,
+        role="reviewer",
+        token_hash=hash_secret("old-token"),
+        invited_by_user_id="usr_owner",
+        expires_at=datetime.now(UTC) + expires_in,
+        accepted_at=accepted_at,
+        revoked_at=revoked_at,
+    )
+    invitation.send_count = 1
+    invitation.last_sent_at = datetime.now(UTC)
+    return invitation
+
+
+def _invite_link(
+    *,
+    role: str = "viewer",
+    max_uses: int | None = None,
+    used_count: int = 0,
+    revoked_at: datetime | None = None,
+    expires_at: datetime | None = None,
+) -> WorkspaceInviteLink:
+    return WorkspaceInviteLink(
+        invite_link_id="ilk_1",
+        workspace_id="ws_1",
+        label="秋招宣讲",
+        code_hash=hash_secret("invite-code"),
+        code_prefix="il_preview_00000",
+        role=role,
+        max_uses=max_uses,
+        used_count=used_count,
+        revoked_at=revoked_at,
+        expires_at=expires_at,
+        created_by_user_id="usr_owner",
+    )
+
+
+def test_invitation_and_invite_link_status_read_from_one_place() -> None:
+    now = datetime.now(UTC)
+
+    assert invitation_status(_invitation(), now=now) == "pending"
+    assert invitation_status(_invitation(accepted_at=now), now=now) == "accepted"
+    assert invitation_status(_invitation(revoked_at=now), now=now) == "revoked"
+    assert (
+        invitation_status(_invitation(expires_in=-timedelta(minutes=1)), now=now)
+        == "expired"
+    )
+    # 已接受压过已撤销：撤销接口本来就拒绝动已接受的邀请，反过来显示会让
+    # 「谁已经在工作区里」这件事说不清。
+    assert (
+        invitation_status(_invitation(accepted_at=now, revoked_at=now), now=now)
+        == "accepted"
+    )
+
+    assert invite_link_status(_invite_link(), now=now) == "active"
+    assert invite_link_status(_invite_link(revoked_at=now), now=now) == "revoked"
+    assert (
+        invite_link_status(
+            _invite_link(expires_at=now - timedelta(minutes=1)), now=now
+        )
+        == "expired"
+    )
+    assert (
+        invite_link_status(_invite_link(max_uses=2, used_count=2), now=now)
+        == "exhausted"
+    )
+
+
+def test_batch_invitation_skips_conflicts_without_dropping_the_rest() -> None:
+    member = User(
+        user_id="usr_member",
+        email="taken@example.com",
+        email_normalized="taken@example.com",
+        display_name="Taken",
+    )
+
+    async def get_user_by_email(email: str, *, for_update: bool = False) -> User | None:
+        return member if email == "taken@example.com" else None
+
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_user_by_email = AsyncMock(side_effect=get_user_by_email)
+    repository.get_membership = AsyncMock(return_value=MagicMock())
+    repository.upsert_invitation = AsyncMock(
+        side_effect=lambda **kwargs: _invitation(
+            invitation_id=kwargs["invitation_id"],
+            email=kwargs["email_normalized"],
+        )
+    )
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    outcomes = asyncio.run(
+        service.invite_members(
+            "ws_1",
+            emails=[
+                "First@Example.com",
+                "taken@example.com",
+                "first@example.com",
+            ],
+            role=WorkspaceRole.ANALYST,
+            invited_by_user_id="usr_owner",
+        )
+    )
+
+    assert [outcome.email for outcome in outcomes] == [
+        "first@example.com",
+        "taken@example.com",
+        "first@example.com",
+    ]
+    assert [outcome.issued for outcome in outcomes] == [True, False, False]
+    assert outcomes[1].reason == "该用户已经是 Workspace 成员"
+    # 同一批里的重复必须被拦下：邮箱在工作区内唯一，第二次会覆盖第一次的令牌，
+    # 而管理员手上却握着两条链接。
+    assert outcomes[2].reason == "本次名单中重复出现"
+    assert repository.upsert_invitation.await_count == 1
+
+
+def test_resend_rotates_the_token_and_undoes_a_revocation() -> None:
+    invitation = _invitation(revoked_at=datetime.now(UTC))
+    invitation.expires_at = datetime.now(UTC) + timedelta(minutes=1)
+    previous_hash = invitation.token_hash
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_invitation = AsyncMock(return_value=invitation)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    issued = asyncio.run(
+        service.resend_invitation(
+            "ws_1",
+            "inv_1",
+            invited_by_user_id="usr_admin",
+        )
+    )
+
+    assert invitation.token_hash == hash_secret(issued.token)
+    assert invitation.token_hash != previous_hash
+    assert invitation.revoked_at is None
+    assert invitation.send_count == 2
+    assert invitation.invited_by_user_id == "usr_admin"
+    assert invitation.expires_at > datetime.now(UTC) + timedelta(days=1)
+    repository.get_invitation.assert_awaited_once_with(
+        "ws_1", "inv_1", for_update=True
+    )
+
+
+def test_accepted_invitations_can_be_neither_resent_nor_revoked() -> None:
+    invitation = _invitation(accepted_at=datetime.now(UTC))
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_invitation = AsyncMock(return_value=invitation)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(WorkspaceConflictError):
+        asyncio.run(
+            service.resend_invitation(
+                "ws_1", "inv_1", invited_by_user_id="usr_admin"
+            )
+        )
+    with pytest.raises(WorkspaceConflictError):
+        asyncio.run(service.revoke_invitation("ws_1", "inv_1"))
+
+    assert invitation.revoked_at is None
+
+
+def test_accept_invitation_refuses_a_revoked_invitation() -> None:
+    invitation = _invitation(revoked_at=datetime.now(UTC))
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_invitation_by_token_hash = AsyncMock(return_value=invitation)
+    repository.get_workspace = AsyncMock(return_value=None)
+    service = AuthService(repository, PasswordHasher(), _settings())
+
+    with pytest.raises(InvitationError):
+        asyncio.run(
+            service.accept_invitation(
+                token="old-token",
+                password="a-secure-password",
+                display_name="Member",
+            )
+        )
+
+    # 撤销必须在查 Workspace 之前就把人挡下来，否则「已撤销」只是个显示状态。
+    repository.get_workspace.assert_not_awaited()
+
+
+def test_invite_links_never_mint_owners_or_admins() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    for role in (WorkspaceRole.OWNER, WorkspaceRole.ADMIN):
+        with pytest.raises(WorkspaceConflictError):
+            asyncio.run(
+                service.create_invite_link(
+                    "ws_1",
+                    label="秋招宣讲",
+                    role=role,
+                    max_uses=None,
+                    expires_at=None,
+                    created_by_user_id="usr_owner",
+                )
+            )
+    repository.add.assert_not_called()
+
+
+def test_rotating_a_revoked_invite_link_is_refused() -> None:
+    invite_link = _invite_link(revoked_at=datetime.now(UTC))
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_invite_link = AsyncMock(return_value=invite_link)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(WorkspaceConflictError):
+        asyncio.run(service.rotate_invite_link("ws_1", "ilk_1"))
+
+    assert invite_link.code_hash == hash_secret("invite-code")
+
+    repository.get_invite_link = AsyncMock(return_value=None)
+    with pytest.raises(WorkspaceNotFoundError):
+        asyncio.run(service.rotate_invite_link("ws_1", "missing"))
+
+
+def _join_repository(invite_link: WorkspaceInviteLink) -> MagicMock:
+    workspace = Workspace(
+        workspace_id="ws_1",
+        organization_id="org_1",
+        name="One",
+        slug="one",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_invite_link_by_code_hash = AsyncMock(return_value=invite_link)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.lock_email_identity = AsyncMock()
+    repository.get_user_by_email = AsyncMock(return_value=None)
+    repository.get_membership = AsyncMock(return_value=None)
+    repository.get_organization_membership = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    return repository
+
+
+def test_join_via_invite_link_claims_a_seat_under_the_row_lock() -> None:
+    invite_link = _invite_link(max_uses=1)
+    repository = _join_repository(invite_link)
+    service = AuthService(repository, PasswordHasher(), _settings())
+
+    asyncio.run(
+        service.join_via_invite_link(
+            code="invite-code",
+            email="Newcomer@Example.COM",
+            password="a-secure-password",
+            display_name="Newcomer",
+        )
+    )
+
+    assert invite_link.used_count == 1
+    assert invite_link.last_used_at is not None
+    # 名额判断必须发生在行锁之内，否则最后一个位置会被两个人同时抢到。
+    repository.get_invite_link_by_code_hash.assert_awaited_once_with(
+        hash_secret("invite-code"), for_update=True
+    )
+    repository.lock_email_identity.assert_awaited_once_with("newcomer@example.com")
+
+    with pytest.raises(InvitationError):
+        asyncio.run(
+            service.join_via_invite_link(
+                code="invite-code",
+                email="second@example.com",
+                password="a-secure-password",
+                display_name="Second",
+            )
+        )
+    assert invite_link.used_count == 1
+
+
+def test_rejoining_as_an_existing_member_does_not_spend_a_seat() -> None:
+    invite_link = _invite_link(max_uses=5)
+    repository = _join_repository(invite_link)
+    member = User(
+        user_id="usr_member",
+        email="member@example.com",
+        email_normalized="member@example.com",
+        display_name="Member",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_member",
+        user_id="usr_member",
+        provider="local",
+        subject="member@example.com",
+        email_at_link="member@example.com",
+    )
+    hasher = PasswordHasher()
+    credential = LocalPasswordCredential(
+        identity_id="idn_member",
+        password_hash=hasher.hash("a-secure-password"),
+        password_changed_at=datetime.now(UTC),
+    )
+    repository.get_user_by_email = AsyncMock(return_value=member)
+    repository.get_local_login_by_user_id = AsyncMock(
+        return_value=LocalLoginRecord(
+            user=member, identity=identity, credential=credential
+        )
+    )
+    repository.get_membership = AsyncMock(
+        return_value=WorkspaceMembership(
+            workspace_id="ws_1",
+            user_id="usr_member",
+            role="viewer",
+        )
+    )
+    service = AuthService(repository, hasher, _settings())
+
+    asyncio.run(
+        service.join_via_invite_link(
+            code="invite-code",
+            email="member@example.com",
+            password="a-secure-password",
+            display_name="Member",
+        )
+    )
+
+    assert invite_link.used_count == 0
+    assert invite_link.last_used_at is None
+
+
+def test_join_via_invite_link_requires_the_existing_account_password() -> None:
+    invite_link = _invite_link()
+    repository = _join_repository(invite_link)
+    hasher = PasswordHasher()
+    member = User(
+        user_id="usr_member",
+        email="member@example.com",
+        email_normalized="member@example.com",
+        display_name="Member",
+        status="active",
+    )
+    identity = AuthIdentity(
+        identity_id="idn_member",
+        user_id="usr_member",
+        provider="local",
+        subject="member@example.com",
+        email_at_link="member@example.com",
+    )
+    credential = LocalPasswordCredential(
+        identity_id="idn_member",
+        password_hash=hasher.hash("the-real-password"),
+        password_changed_at=datetime.now(UTC),
+    )
+    repository.get_user_by_email = AsyncMock(return_value=member)
+    repository.get_local_login_by_user_id = AsyncMock(
+        return_value=LocalLoginRecord(
+            user=member, identity=identity, credential=credential
+        )
+    )
+    service = AuthService(repository, hasher, _settings())
+
+    # 否则任何拿到群发链接的人，都能用一个已存在的邮箱把自己塞进工作区。
+    with pytest.raises(InvalidCredentialsError):
+        asyncio.run(
+            service.join_via_invite_link(
+                code="invite-code",
+                email="member@example.com",
+                password="a-guessed-password",
+                display_name="Impostor",
+            )
+        )
+    assert invite_link.used_count == 0
+
+
+def test_invite_link_preview_hides_why_a_code_is_unusable() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace = AsyncMock(return_value=None)
+    service = AuthService(repository, PasswordHasher(), _settings())
+
+    unusable = [
+        None,
+        _invite_link(revoked_at=datetime.now(UTC)),
+        _invite_link(expires_at=datetime.now(UTC) - timedelta(minutes=1)),
+        _invite_link(max_uses=1, used_count=1),
+    ]
+    messages = set()
+    for invite_link in unusable:
+        repository.get_invite_link_by_code_hash = AsyncMock(return_value=invite_link)
+        with pytest.raises(InvitationError) as error:
+            asyncio.run(service.preview_invite_link(code="invite-code"))
+        messages.add(str(error.value))
+
+    # 四种失效原因回同一句话：区分它们等于给爆破者一个「码对不对」的判据。
+    assert messages == {"邀请码无效或已失效"}
 
 
 def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:

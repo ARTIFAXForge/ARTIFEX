@@ -4,26 +4,84 @@ import { describe, it } from 'node:test'
 import {
   buildApiKeyPath,
   buildApiKeysPath,
+  buildInvitationPath,
   buildInvitationsPath,
+  buildInviteLinkPath,
+  buildInviteLinksPath,
   buildMemberPath,
   buildMembersPath,
   buildWorkspacePath,
 } from './api.ts'
 import {
+  INVITE_BATCH_MAX_EMAILS,
   apiKeyRoles,
   assignableWorkspaceRoles,
   buildInvitationLink,
+  buildInviteLinkUrl,
+  canActOnInvitation,
   canManageMember,
+  canRotateInviteLink,
   describeApiKeyState,
+  describeInviteLinkUsage,
+  formatPercentage,
   getWorkspaceRoleLabel,
+  inviteLinkRoles,
   isApiKeyActive,
   isDeleteConfirmationValid,
+  parseEmailList,
   sortMembers,
+  summariseInvitationFunnel,
   validateApiKeyForm,
+  validateBatchInviteForm,
   validateInviteForm,
+  validateInviteLinkForm,
   validateWorkspaceName,
 } from './workspaceAdminLogic.ts'
-import type { WorkspaceApiKey, WorkspaceMember } from './types.ts'
+import type {
+  WorkspaceApiKey,
+  WorkspaceInvitationSummary,
+  WorkspaceInviteLink,
+  WorkspaceMember,
+} from './types.ts'
+
+function makeInvitation(
+  overrides: Partial<WorkspaceInvitationSummary> = {},
+): WorkspaceInvitationSummary {
+  return {
+    invitation_id: 'inv_1',
+    email: 'member@example.com',
+    role: 'analyst',
+    status: 'pending',
+    send_count: 1,
+    invited_by_user_id: 'usr_owner',
+    expires_at: '2026-09-01T00:00:00Z',
+    last_sent_at: '2026-08-25T00:00:00Z',
+    created_at: '2026-08-25T00:00:00Z',
+    accepted_at: null,
+    revoked_at: null,
+    ...overrides,
+  }
+}
+
+function makeInviteLink(
+  overrides: Partial<WorkspaceInviteLink> = {},
+): WorkspaceInviteLink {
+  return {
+    invite_link_id: 'ilk_1',
+    label: '秋招宣讲',
+    code_prefix: 'il_preview_0000',
+    role: 'viewer',
+    status: 'active',
+    max_uses: null,
+    used_count: 0,
+    expires_at: null,
+    revoked_at: null,
+    last_used_at: null,
+    created_by_user_id: 'usr_owner',
+    created_at: '2026-08-25T00:00:00Z',
+    ...overrides,
+  }
+}
 
 function makeMember(
   overrides: Partial<WorkspaceMember> = {},
@@ -253,6 +311,193 @@ describe('invitation link', () => {
     assert.equal(
       buildInvitationLink('a/b+c', 'https://x.test'),
       'https://x.test/accept-invitation?token=a%2Fb%2Bc',
+    )
+  })
+
+  it('builds the multi-use join link on its own public path', () => {
+    assert.equal(
+      buildInviteLinkUrl('il_a/b', 'https://artifex.example.com/'),
+      'https://artifex.example.com/join?code=il_a%2Fb',
+    )
+  })
+})
+
+describe('invitation and invite-link paths', () => {
+  it('nests every action under the resource it acts on', () => {
+    assert.equal(
+      buildInvitationPath('ws 1', 'inv/1'),
+      '/workspaces/ws%201/invitations/inv%2F1',
+    )
+    assert.equal(buildInviteLinksPath('ws 1'), '/workspaces/ws%201/invite-links')
+    assert.equal(
+      buildInviteLinkPath('ws 1', 'ilk/1'),
+      '/workspaces/ws%201/invite-links/ilk%2F1',
+    )
+  })
+})
+
+describe('invitation funnel', () => {
+  it('buckets by status and reads the rate off the decidable ones', () => {
+    const funnel = summariseInvitationFunnel([
+      makeInvitation({ invitation_id: 'a', status: 'accepted', send_count: 1 }),
+      makeInvitation({ invitation_id: 'b', status: 'accepted', send_count: 3 }),
+      makeInvitation({ invitation_id: 'c', status: 'pending', send_count: 2 }),
+      makeInvitation({ invitation_id: 'd', status: 'expired', send_count: 2 }),
+      makeInvitation({ invitation_id: 'e', status: 'revoked', send_count: 2 }),
+    ])
+
+    assert.equal(funnel.total, 5)
+    assert.equal(funnel.accepted, 2)
+    assert.equal(funnel.pending, 1)
+    assert.equal(funnel.expired, 1)
+    assert.equal(funnel.revoked, 1)
+    // 撤销的那条不进分母：2 / (5 - 1)，否则清理旧邀请会把接受率越算越低。
+    assert.equal(funnel.acceptanceRate, 0.5)
+    assert.equal(funnel.averageSends, 2)
+  })
+
+  it('reports zeros instead of NaN on an empty or fully revoked board', () => {
+    const empty = summariseInvitationFunnel([])
+    assert.equal(empty.acceptanceRate, 0)
+    assert.equal(empty.averageSends, 0)
+
+    const allRevoked = summariseInvitationFunnel([
+      makeInvitation({ status: 'revoked' }),
+    ])
+    assert.equal(allRevoked.acceptanceRate, 0)
+  })
+
+  it('renders the rate as a whole percentage', () => {
+    assert.equal(formatPercentage(0), '0%')
+    assert.equal(formatPercentage(0.666), '67%')
+    assert.equal(formatPercentage(1), '100%')
+  })
+
+  it('offers resend and revoke on everything except an accepted invitation', () => {
+    assert.equal(canActOnInvitation(makeInvitation({ status: 'pending' })), true)
+    assert.equal(canActOnInvitation(makeInvitation({ status: 'expired' })), true)
+    assert.equal(canActOnInvitation(makeInvitation({ status: 'revoked' })), true)
+    assert.equal(canActOnInvitation(makeInvitation({ status: 'accepted' })), false)
+  })
+})
+
+describe('batch invitation input', () => {
+  it('accepts whatever separators a pasted column carries', () => {
+    assert.deepEqual(
+      parseEmailList('a@x.com, b@x.com;\nc@x.com  d@x.com,'),
+      ['a@x.com', 'b@x.com', 'c@x.com', 'd@x.com'],
+    )
+  })
+
+  it('drops case-insensitive duplicates before they reach the server', () => {
+    assert.deepEqual(parseEmailList('A@x.com\na@x.com'), ['A@x.com'])
+  })
+
+  it('rejects an empty list, a malformed address and an oversized batch', () => {
+    assert.deepEqual(validateBatchInviteForm('   ', 'analyst'), {
+      ok: false,
+      errors: { emails: '请至少填写一个受邀人邮箱' },
+    })
+
+    const malformed = validateBatchInviteForm('a@x.com\nnot-an-email', 'analyst')
+    assert.equal(malformed.ok, false)
+    assert.match(
+      malformed.ok ? '' : (malformed.errors.emails ?? ''),
+      /not-an-email/,
+    )
+
+    const emails = Array.from(
+      { length: INVITE_BATCH_MAX_EMAILS + 1 },
+      (_unused, index) => `person${index}@x.com`,
+    ).join('\n')
+    const oversized = validateBatchInviteForm(emails, 'analyst')
+    assert.equal(oversized.ok, false)
+    assert.match(
+      oversized.ok ? '' : (oversized.errors.emails ?? ''),
+      new RegExp(String(INVITE_BATCH_MAX_EMAILS)),
+    )
+  })
+
+  it('passes the deduplicated list through when everything is valid', () => {
+    assert.deepEqual(validateBatchInviteForm('a@x.com b@x.com', 'viewer'), {
+      ok: true,
+      value: { emails: ['a@x.com', 'b@x.com'], role: 'viewer' },
+    })
+  })
+})
+
+describe('invite links', () => {
+  it('never offers a role that can administer the workspace', () => {
+    assert.deepEqual(inviteLinkRoles, [
+      'data_manager',
+      'reviewer',
+      'analyst',
+      'viewer',
+    ])
+    assert.equal(inviteLinkRoles.includes('admin' as never), false)
+  })
+
+  it('reads usage against the cap, or says it has none', () => {
+    assert.equal(
+      describeInviteLinkUsage(makeInviteLink({ used_count: 3 })),
+      '3 次 / 不限',
+    )
+    assert.equal(
+      describeInviteLinkUsage(makeInviteLink({ used_count: 3, max_uses: 10 })),
+      '3 次 / 10',
+    )
+  })
+
+  it('stops offering rotation once the code is revoked', () => {
+    assert.equal(canRotateInviteLink(makeInviteLink()), true)
+    assert.equal(
+      canRotateInviteLink(makeInviteLink({ status: 'exhausted' })),
+      true,
+    )
+    assert.equal(canRotateInviteLink(makeInviteLink({ status: 'revoked' })), false)
+  })
+
+  it('requires a label and keeps the quota inside the server range', () => {
+    assert.deepEqual(validateInviteLinkForm('  ', '', '', ''), {
+      ok: false,
+      errors: { label: '请填写用途标签', role: '请选择加入角色' },
+    })
+
+    for (const quota of ['0', '1001', '2.5', 'abc']) {
+      const result = validateInviteLinkForm('秋招', 'viewer', quota, '')
+      assert.equal(result.ok, false, quota)
+      assert.equal(
+        result.ok ? '' : result.errors.maxUses,
+        '可用次数需为 1–1000 的整数，留空表示不限',
+      )
+    }
+
+    const past = validateInviteLinkForm('秋招', 'viewer', '', '2000-01-01T00:00')
+    assert.equal(past.ok, false)
+    assert.equal(
+      past.ok ? '' : past.errors.expiresAt,
+      '过期时间必须晚于当前时间',
+    )
+  })
+
+  it('omits blank optional fields rather than sending nulls', () => {
+    assert.deepEqual(validateInviteLinkForm(' 秋招宣讲 ', 'viewer', '', ''), {
+      ok: true,
+      value: { label: '秋招宣讲', role: 'viewer' },
+    })
+
+    const future = new Date(Date.now() + 86_400_000)
+    const withQuota = validateInviteLinkForm(
+      '秋招宣讲',
+      'analyst',
+      '25',
+      future.toISOString(),
+    )
+    assert.equal(withQuota.ok, true)
+    assert.equal(withQuota.ok ? withQuota.value.max_uses : null, 25)
+    assert.equal(
+      withQuota.ok ? withQuota.value.expires_at : null,
+      future.toISOString(),
     )
   })
 })
