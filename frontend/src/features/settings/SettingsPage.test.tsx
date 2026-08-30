@@ -162,6 +162,16 @@ describe('工作区栏', () => {
     })
   })
 
+  it('把建组织从空状态页搬进设置，任何成员都能再开一条业务线', async () => {
+    renderSettings('workspace')
+
+    await userEvent.click(await screen.findByText('新建组织'))
+
+    expect(
+      screen.getByRole('textbox', { name: /组织名称/ }),
+    ).toBeInTheDocument()
+  })
+
   it('没有权限时不去打管理接口', async () => {
     renderSettings('workspace', {
       canManageMembers: false,
