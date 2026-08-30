@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { PanelLeft, Settings, SquarePen } from 'lucide-react'
+import {
+  ChevronRight,
+  Folder,
+  FolderPlus,
+  LayoutGrid,
+  PanelLeft,
+  Plus,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  SquarePen,
+} from 'lucide-react'
 import type { AgentSessionSummary } from '../../agent/types'
 import { StateDot } from '../ui/atoms'
 import { Tooltip } from '../ui/Tooltip'
@@ -9,7 +20,6 @@ import {
   formatClockTime,
   getAgentSessionTitle,
   getAgentTaskDotKind,
-  groupAgentSessions,
 } from '../workbenchLogic'
 import './shell.css'
 
@@ -36,6 +46,7 @@ export type SidebarProps = {
   width: number
   /** 展开态下这一栏会有多宽；收起动画期间内容冻结在这个宽度上淡出。 */
   expandedWidth: number
+  workspaceName: string
   sessions: AgentSessionSummary[]
   activeSessionId: string | null
   isLoading: boolean
@@ -50,6 +61,7 @@ export type SidebarProps = {
   onLoadMore: () => void
   onRetry: () => void
   onOpenSettings: () => void
+  onExit?: () => void
 }
 
 /**
@@ -63,6 +75,7 @@ export function Sidebar({
   collapsed,
   width,
   expandedWidth,
+  workspaceName,
   sessions,
   activeSessionId,
   isLoading,
@@ -77,6 +90,7 @@ export function Sidebar({
   onLoadMore,
   onRetry,
   onOpenSettings,
+  onExit,
 }: SidebarProps) {
   /*
    * 导轨态的三档：
@@ -143,8 +157,22 @@ export function Sidebar({
     }
   }, [pointerInside])
 
-  const groups = groupAgentSessions(sessions)
   const newSessionLabel = '新建对话'
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(true)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortByTitle, setSortByTitle] = useState(false)
+  const needle = searchQuery.trim().toLocaleLowerCase()
+  const matchingSessions = needle === ''
+    ? sessions
+    : sessions.filter((session) =>
+        getAgentSessionTitle(session).toLocaleLowerCase().includes(needle),
+      )
+  const visibleSessions = sortByTitle
+    ? [...matchingSessions].sort((left, right) =>
+        getAgentSessionTitle(left).localeCompare(getAgentSessionTitle(right), 'zh-CN'),
+      )
+    : matchingSessions
 
   return (
     <div
@@ -223,6 +251,60 @@ export function Sidebar({
       <div className="dsh-sidebar__region">
         {wide ? (
           <div className="dsh-sidebar__scroll dsh-sidebar__wide">
+            <div className="dsh-workspaces__header">
+              <span className={cx(
+                'dsh-workspaces__label',
+                searchOpen && 'is-hidden',
+              )}>
+                工作区
+              </span>
+              <div className={cx(
+                'dsh-workspaces__search',
+                searchOpen && 'is-expanded',
+              )}>
+                <button
+                  type="button"
+                  className="dsh-workspaces__icon-button"
+                  aria-label={searchOpen ? '关闭会话搜索' : '搜索会话'}
+                  onClick={() => {
+                    setSearchOpen((current) => !current)
+                    if (searchOpen) setSearchQuery('')
+                  }}
+                >
+                  <Search size={16} strokeWidth={1.7} />
+                </button>
+                <input
+                  value={searchQuery}
+                  aria-label="搜索会话"
+                  placeholder="搜索"
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+              </div>
+              {!searchOpen && (
+                <>
+                  <button
+                    type="button"
+                    className="dsh-workspaces__icon-button"
+                    aria-label="视图选项"
+                    aria-pressed={sortByTitle}
+                    title={sortByTitle ? '按最近更新排列' : '按标题排列'}
+                    onClick={() => setSortByTitle((current) => !current)}
+                  >
+                    <SlidersHorizontal size={16} strokeWidth={1.7} />
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-workspaces__icon-button"
+                    aria-label="添加工作区"
+                    title="当前由 ARTIFEX 工作区管理"
+                    disabled
+                  >
+                    <FolderPlus size={16} strokeWidth={1.7} />
+                  </button>
+                </>
+              )}
+            </div>
+
             {isLoading && (
               <div aria-label="对话列表加载中">
                 {[0, 1, 2, 3, 4].map((row) => (
@@ -245,16 +327,45 @@ export function Sidebar({
               </div>
             )}
 
-            {!isLoading && error === null && sessions.length === 0 && (
-              <div className="dsh-sidebar__status">
-                还没有对话。在右侧描述任务即可开始。
-              </div>
-            )}
+            {!isLoading && error === null && (
+              <div className="dsh-workspaces__group" role="tree">
+                <div
+                  className="dsh-workspaces__project-row"
+                  role="treeitem"
+                  aria-expanded={workspaceExpanded}
+                  onClick={() => setWorkspaceExpanded((current) => !current)}
+                >
+                  <span className="dsh-workspaces__project-leading">
+                    <Folder className="dsh-workspaces__folder" size={16} strokeWidth={1.6} />
+                    <ChevronRight
+                      className={cx(
+                        'dsh-workspaces__chevron',
+                        workspaceExpanded && 'is-open',
+                      )}
+                      size={14}
+                      strokeWidth={2}
+                    />
+                  </span>
+                  <span className="dsh-workspaces__project-title" title={workspaceName}>
+                    {workspaceName}
+                  </span>
+                  <span className="dsh-workspaces__project-actions">
+                    <button
+                      type="button"
+                      className="dsh-workspaces__row-action"
+                      aria-label={`在 ${workspaceName} 中新建会话`}
+                      disabled={!canStartSession}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onNewSession()
+                      }}
+                    >
+                      <Plus size={16} strokeWidth={1.8} />
+                    </button>
+                  </span>
+                </div>
 
-            {groups.map((group) => (
-              <div key={group.id} className="dsh-sidebar__group">
-                <div className="dsh-sidebar__group-title">{group.label}</div>
-                {group.sessions.map((session) => (
+                {workspaceExpanded && visibleSessions.map((session) => (
                   <SessionRow
                     key={session.session_id}
                     session={session}
@@ -262,8 +373,15 @@ export function Sidebar({
                     onSelect={onSelectSession}
                   />
                 ))}
+
+                {workspaceExpanded && sessions.length === 0 && (
+                  <div className="dsh-workspaces__empty">暂无会话</div>
+                )}
+                {workspaceExpanded && sessions.length > 0 && visibleSessions.length === 0 && (
+                  <div className="dsh-workspaces__empty">没有匹配的会话</div>
+                )}
               </div>
-            ))}
+            )}
 
             {hasMore && (
               <button
@@ -280,6 +398,21 @@ export function Sidebar({
       </div>
 
       <div className="dsh-sidebar__foot">
+        {onExit !== undefined && (
+          <Tooltip label="返回 ARTIFEX 工作区" delayMs={500} disabled={wide}>
+            <button
+              type="button"
+              className="dsh-sidebar__foot-item"
+              aria-label="返回 ARTIFEX 工作区"
+              onClick={onExit}
+            >
+              <span className="dsh-sidebar__foot-icon" aria-hidden="true">
+                <LayoutGrid size={16} strokeWidth={1.7} />
+              </span>
+              {wide && <span className="dsh-sidebar__foot-label">ARTIFEX 工作区</span>}
+            </button>
+          </Tooltip>
+        )}
         <Tooltip label="设置" delayMs={500} disabled={wide}>
           <button
             type="button"

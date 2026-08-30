@@ -73,6 +73,7 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
   await sidebar.getByRole('button', { name: '设置', exact: true }).click()
   let settings = page.getByRole('dialog', { name: 'Agent 工作台设置' })
   await expect(settings).toBeVisible()
+  await settings.getByRole('button', { name: '模型' }).click()
   await settings.getByLabel('Agent 模型').selectOption('preview-agent-fast')
   await settings.getByLabel('默认推理档位').selectOption('low')
   await settings.getByRole('button', { name: '保存配置' }).click()
@@ -110,6 +111,7 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
     exact: true,
   }).click()
   settings = page.getByRole('dialog', { name: 'Agent 工作台设置' })
+  await settings.getByRole('button', { name: '模型' }).click()
   await expect(settings.getByLabel('Agent 模型')).toHaveValue('preview-agent-fast')
   await expect(settings.getByLabel('默认推理档位')).toHaveValue('low')
   await settings.getByRole('button', { name: '关闭设置' }).click()

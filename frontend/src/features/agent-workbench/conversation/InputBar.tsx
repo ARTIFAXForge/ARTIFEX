@@ -28,7 +28,7 @@ export type InputBarProps = {
   leftItems?: ReactNode
   /** 控件行右侧、发送键之前的额外控件。 */
   rightItems?: ReactNode
-  /** 命令菜单的触发；缺省则不渲染 `+` 圆钮。 */
+  /** 命令菜单的触发；缺省时仍保留 Harness 的 `+` 圆钮，但不可点击。 */
   onToggleCommands?: () => void
   commandsOpen?: boolean
   /** 卡片上方的通知条。 */
@@ -236,22 +236,20 @@ export function InputBar({
 
         <div className="dsh-input__row">
           <div className="dsh-input__tools">
-            {onToggleCommands !== undefined && (
-              <Tooltip label="常用指令" side="top" delayMs={500}>
-                <button
-                  type="button"
-                  className="dsh-input__add"
-                  aria-label="常用指令"
-                  aria-haspopup="listbox"
-                  aria-expanded={commandsOpen}
-                  disabled={!editable}
-                  onMouseDown={keepFocus}
-                  onClick={onToggleCommands}
-                >
-                  <Plus size={14} strokeWidth={2} />
-                </button>
-              </Tooltip>
-            )}
+            <Tooltip label="常用指令" side="top" delayMs={500}>
+              <button
+                type="button"
+                className="dsh-input__add"
+                aria-label="常用指令"
+                aria-haspopup="listbox"
+                aria-expanded={commandsOpen}
+                disabled={!editable || onToggleCommands === undefined}
+                onMouseDown={keepFocus}
+                onClick={onToggleCommands}
+              >
+                <Plus size={14} strokeWidth={2} />
+              </button>
+            </Tooltip>
             <div className="dsh-input__modes">{leftItems}</div>
           </div>
 

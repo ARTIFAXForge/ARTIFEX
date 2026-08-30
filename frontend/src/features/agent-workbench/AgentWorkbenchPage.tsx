@@ -63,8 +63,12 @@ export type AgentWorkbenchPageProps = {
   canRunAgent?: boolean
   /** 套接字发不了请求头，工作区 id 随连接一起走。 */
   workspaceId?: string
+  /** Harness 的 Workspace 层级标签；只影响会话树展示。 */
+  workspaceName?: string
   initialRunId?: string | null
   onRunChange?: (runId: string | null, options?: { replace?: boolean }) => void
+  /** 沉浸式 Harness 壳里的返回入口。 */
+  onExit?: () => void
 }
 
 /**
@@ -169,8 +173,10 @@ export function AgentWorkbenchPage(props: AgentWorkbenchPageProps) {
 function AgentWorkbenchPageContent({
   canRunAgent = false,
   workspaceId,
+  workspaceName = '当前工作区',
   initialRunId = null,
   onRunChange,
+  onExit,
 }: AgentWorkbenchPageProps) {
   const [draft, setDraft] = useState('')
   const [tab, setTab] = useState<ConversationTab>('chat')
@@ -531,6 +537,44 @@ function AgentWorkbenchPageContent({
   }
   const notice = notices.length > 0 ? <>{notices}</> : null
 
+  const effortPicker = (
+    <ChipSelect
+      label="推理档位"
+      value={configuration.isLoading ? '读取中' : effortLabels[configuredEffort]}
+      selectedId={configuredEffort}
+      disabled={
+        live ||
+        configuration.isLoading ||
+        configuration.isSaving ||
+        configuration.value === null
+      }
+      tooltip={
+        live
+          ? '运行中不能改档位；下一条消息会用新的档位。'
+          : `下一轮使用 ${configuredModel?.label ?? configuration.value?.model ?? '服务端模型'} 的推理档位`
+      }
+      menuWidth={260}
+      sections={[
+        {
+          heading: '推理档位',
+          items: availableEfforts.map((effort) => ({
+            id: effort,
+            label: effortLabels[effort],
+            description: effortDescriptions[effort],
+          })),
+        },
+      ]}
+      onSelect={(id) => {
+        const current = configuration.value
+        if (current === null) return
+        void configuration.save({
+          ...current,
+          reasoning_effort: id === '' ? null : (id as AgentReasoningEffort),
+        })
+      }}
+    />
+  )
+
   const seat =
     pendingInput !== null ? (
       <QuestionCard
@@ -572,13 +616,7 @@ function AgentWorkbenchPageContent({
     ) : (
       <>
         {phase === 'hero' && (
-          <EmptyHero
-            disabled={!canStart}
-            onPick={(text) => {
-              setDraft(text)
-              focusComposer()
-            }}
-          />
+          <EmptyHero workspaceName={workspaceName} modelControl={effortPicker} />
         )}
         <InputBar
           draft={draft}
@@ -591,56 +629,16 @@ function AgentWorkbenchPageContent({
             blockedReason ??
             (live
               ? '任务运行中。可以先停止，或等它结束再发下一条。'
-              : '描述你要交给 Agent 的任务，Enter 发送，Shift+Enter 换行')
+              : phase === 'hero'
+                ? '描述你想要构建的内容…'
+                : '描述你要交给 Agent 的任务，Enter 发送，Shift+Enter 换行')
           }
           running={live}
           busy={workbench.isSending || agent.isRestoring}
           disabled={!canStart || agent.isRestoring}
           variant={phase === 'hero' ? 'hero' : 'docked'}
           notice={notice}
-          rightItems={
-            <ChipSelect
-              label="推理档位"
-              value={
-                configuration.isLoading
-                  ? '读取中'
-                  : effortLabels[configuredEffort]
-              }
-              selectedId={configuredEffort}
-              disabled={
-                live ||
-                configuration.isLoading ||
-                configuration.isSaving ||
-                configuration.value === null
-              }
-              tooltip={
-                live
-                  ? '运行中不能改档位；下一条消息会用新的档位。'
-                  : `下一轮使用 ${configuredModel?.label ?? configuration.value?.model ?? '服务端模型'} 的推理档位`
-              }
-              menuWidth={260}
-              sections={[
-                {
-                  heading: '推理档位',
-                  items: availableEfforts.map((effort) => ({
-                    id: effort,
-                    label: effortLabels[effort],
-                    description: effortDescriptions[effort],
-                  })),
-                },
-              ]}
-              onSelect={(id) => {
-                const current = configuration.value
-                if (current === null) return
-                void configuration.save({
-                  ...current,
-                  reasoning_effort: id === ''
-                    ? null
-                    : (id as AgentReasoningEffort),
-                })
-              }}
-            />
-          }
+          rightItems={phase === 'active' ? effortPicker : undefined}
         />
       </>
     )
@@ -697,6 +695,7 @@ function AgentWorkbenchPageContent({
               collapsed={collapsed}
               width={width}
               expandedWidth={expandedWidth}
+              workspaceName={workspaceName}
               sessions={sessions}
               activeSessionId={activeSessionId}
               isLoading={isLoadingSessions}
@@ -718,6 +717,7 @@ function AgentWorkbenchPageContent({
               onLoadMore={loadMoreSessions}
               onRetry={() => setSessionsToken((value) => value + 1)}
               onOpenSettings={() => setSettingsOpen(true)}
+              onExit={onExit}
             />
           )}
           center={

@@ -10,9 +10,8 @@
  * ResizeObserver 把列的实时宽度写成 --dsh-conversation-column-width，clamp
  * 取更宽列的 64%、在 920px 封顶控制行长、并保住一条地板。
  *
- * 地板取 560px 而不是上游的 680px：上游那一栏占的是整个窗口，这里左边还站着
- * 全站的导航导轨，同样的窗口宽度下中栏本来就更窄；沿用 680 会让 1440 及以下的
- * 屏幕长期顶着地板跑，正文列反而比可用空间还宽。
+ * Agent 路由现在与上游一样独占整个视口，所以宽度地板也恢复为官方的 680px；
+ * 用户拖动正文两侧的隐形手柄后，偏好通过 --dsh-chat-user-width 覆盖自适应值。
  */
 
 .dsh-conv {
@@ -23,10 +22,9 @@
   min-width: 0;
   background: var(--dsw-alias-bg-base);
 
-  --dsh-chat-content-width: clamp(
-    560px,
-    calc(var(--dsh-conversation-column-width, 0px) * 0.64),
-    920px
+  --dsh-chat-content-width: var(
+    --dsh-chat-user-width,
+    clamp(680px, calc(var(--dsh-conversation-column-width, 0px) * 0.64), 920px)
   );
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-side-clearance: 16px;
@@ -921,74 +919,120 @@
 .dsh-hero {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-  width: 100%;
+  align-items: center;
+  width: min(940px, calc(100% - 40px));
+  margin: auto auto 0;
+  padding-bottom: 18px;
 }
 
+.dsh-conv__width-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 8;
+  width: min(
+    40px,
+    calc((100% - var(--dsh-chat-content-width)) / 2 - 48px)
+  );
+  cursor: col-resize;
+}
+
+.dsh-conv__width-handle[data-side='left'] {
+  right: calc(50% + var(--dsh-chat-content-width) / 2 + 24px);
+}
+
+.dsh-conv__width-handle[data-side='right'] {
+  left: calc(50% + var(--dsh-chat-content-width) / 2 + 24px);
+}
+
+.dsh-conv__width-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to bottom,
+    transparent calc(var(--dsh-width-handle-pointer-y, 50%) - 52px),
+    var(--dsw-alias-scrollbar-hover-l1) calc(var(--dsh-width-handle-pointer-y, 50%) - 12px),
+    var(--dsw-alias-scrollbar-hover-l1) calc(var(--dsh-width-handle-pointer-y, 50%) + 12px),
+    transparent calc(var(--dsh-width-handle-pointer-y, 50%) + 52px)
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dsh-conv__width-handle[data-side='left']::after { right: 16px; }
+.dsh-conv__width-handle[data-side='right']::after { left: 16px; }
+.dsh-conv__width-handle:hover::after,
+.dsh-conv__width-handle[data-dragging]::after { opacity: 1; }
+
 .dsh-hero__headline {
-  display: flex;
+  display: grid;
+  grid-template-columns: 34px auto auto;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 9px;
+  color: var(--dsw-alias-label-primary);
   font-size: 26px;
   line-height: 32px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  letter-spacing: -0.02em;
 }
 
-.dsh-hero__mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.dsh-hero__brand {
+  display: grid;
+  place-items: center;
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: var(--dsw-alias-brand-primary);
   color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: var(--dsw-shadow-lv1);
 }
 
-.dsh-hero__sub {
-  margin: -4px 0 0;
-  text-align: center;
+.dsh-hero__title {
+  white-space: nowrap;
+}
+
+.dsh-hero__preview {
+  align-self: start;
+  margin-top: 1px;
+  color: var(--dsw-alias-label-caption);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.dsh-hero__workspace-row {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  margin-top: 16px;
+  gap: 8px;
   color: var(--dsw-alias-label-tertiary);
   font-size: 13px;
   line-height: 20px;
 }
 
-.dsh-hero__prompts {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 8px;
-}
-
-.dsh-hero__prompt {
+.dsh-hero__workspace {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
-  min-height: 30px;
-  padding: 0 12px;
+  max-width: 300px;
+  height: 28px;
+  padding: 0 9px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 16px;
-  background: var(--dsw-alias-button-elevated-fill);
+  border-radius: 8px;
   color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-  cursor: pointer;
-  text-align: left;
+  background: var(--dsw-alias-bg-layer-2);
 }
 
-.dsh-hero__prompt:hover:not(:disabled) {
-  background: var(--dsw-alias-button-floating-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-.dsh-hero__prompt:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.dsh-hero__workspace > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -169,6 +169,69 @@
   color: var(--dsw-alias-label-caption);
 }
 
+/* Harness 的概览带：先看三条泳道，再在下方账本里读完整事件。 */
+.dsh-traj__timeline {
+  flex: none;
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+  box-sizing: border-box;
+  height: 50px;
+  padding: 4px 8px 4px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.dsh-traj__timeline-lane {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  min-height: 0;
+}
+
+.dsh-traj__timeline-label {
+  color: var(--dsw-alias-label-caption);
+  font-size: 9px;
+  line-height: 12px;
+  text-align: right;
+  padding-right: 7px;
+}
+
+.dsh-traj__timeline-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dsh-traj__timeline-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  opacity: 0.76;
+  cursor: pointer;
+}
+
+.dsh-traj__timeline-span[data-kind='tool'] {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.dsh-traj__timeline-span[data-kind='context'] {
+  background: var(--dsw-alias-label-caption);
+}
+
+.dsh-traj__timeline-span:hover,
+.dsh-traj__timeline-span:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--dsw-alias-label-primary);
+  outline-offset: -1px;
+}
+
 /* ── 账本 ───────────────────────────────────────────────────────────*/
 
 .dsh-traj__ledger {

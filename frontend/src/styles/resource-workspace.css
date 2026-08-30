@@ -102,6 +102,35 @@
   padding-top: var(--workbench-topbar-height);
 }
 
+/* Agent is an immersive Harness surface. Its own sidebar is the application
+ * chrome, so the ARTIFEX topbar/rail must not compress the upstream three-
+ * column frame a second time. Navigation remains available through the
+ * `sidebar.footer.action`-equivalent row rendered inside the Agent sidebar. */
+.app-shell--workbench.app-shell--agent .app-topbar,
+.app-shell--workbench.app-shell--agent .workspace-navigation {
+  display: none;
+}
+
+.app-shell--workbench.app-shell--agent .workspace-content--with-rail,
+.app-shell--workbench.app-shell--agent .workspace-content--agent {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.app-shell--workbench.app-shell--agent .agent-workbench {
+  height: 100dvh;
+  min-height: 0;
+}
+
 .app-shell--workbench .workspace-content--with-rail {
   position: relative;
   display: block;

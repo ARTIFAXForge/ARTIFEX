@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Monitor, Moon, Sun, X } from 'lucide-react'
+import { Activity, Bot, Monitor, Moon, Settings2, Sun, X } from 'lucide-react'
 import {
   applyThemePreference,
   getThemeLabel,
@@ -97,6 +97,8 @@ export type SettingsPanelProps = {
   onClose: () => void
 }
 
+type SettingsSection = 'general' | 'model' | 'runtime'
+
 /**
  * 设置面板。
  *
@@ -108,6 +110,7 @@ export type SettingsPanelProps = {
  * 应该是同一件事，各存一份必然会打架。
  */
 export function SettingsPanel(props: SettingsPanelProps) {
+  const [activeSection, setActiveSection] = useState<SettingsSection>('general')
   /*
    * A conflict refresh replaces the server snapshot and error. Keying the
    * stateful form to both values discards the stale draft without a
@@ -119,7 +122,14 @@ export function SettingsPanel(props: SettingsPanelProps) {
     props.availableModels,
     props.configurationError,
   )
-  return <SettingsPanelContent key={key} {...props} />
+  return (
+    <SettingsPanelContent
+      key={key}
+      {...props}
+      activeSection={activeSection}
+      setActiveSection={setActiveSection}
+    />
+  )
 }
 
 function SettingsPanelContent({
@@ -142,7 +152,12 @@ function SettingsPanelContent({
   onSaveConfiguration,
   onResetLayout,
   onClose,
-}: SettingsPanelProps) {
+  activeSection,
+  setActiveSection,
+}: SettingsPanelProps & {
+  activeSection: SettingsSection
+  setActiveSection: (section: SettingsSection) => void
+}) {
   const [draft, setDraft] = useState<AgentSessionConfigurationInput | null>(() =>
     normalizeConfiguration(configuration, availableModels),
   )
@@ -216,27 +231,76 @@ function SettingsPanelContent({
   return (
     <div
       className="dsh-settings"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Agent 工作台设置"
       onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === 'Escape') onClose()
       }}
     >
-      <div className="dsh-settings__head">
-        <h1 className="dsh-settings__title">设置</h1>
-        <button
-          type="button"
-          className="dsh-conv__icon-btn"
-          aria-label="关闭设置"
-          onClick={onClose}
-        >
-          <X size={16} />
-        </button>
-      </div>
+      <button
+        type="button"
+        className="dsh-settings__mask"
+        aria-label="关闭设置"
+        onClick={onClose}
+      />
+      <div
+        className="dsh-settings__panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Agent 工作台设置"
+      >
+        <aside className="dsh-settings__nav">
+          <h1 className="dsh-settings__nav-title">设置</h1>
+          <nav className="dsh-settings__nav-list" aria-label="设置分类">
+            <button
+              type="button"
+              className="dsh-settings__nav-item"
+              aria-current={activeSection === 'general' ? 'page' : undefined}
+              onClick={() => setActiveSection('general')}
+            >
+              <Settings2 size={16} strokeWidth={1.8} />
+              通用设置
+            </button>
+            <button
+              type="button"
+              className="dsh-settings__nav-item"
+              aria-current={activeSection === 'model' ? 'page' : undefined}
+              onClick={() => setActiveSection('model')}
+            >
+              <Bot size={16} strokeWidth={1.8} />
+              模型
+            </button>
+            <button
+              type="button"
+              className="dsh-settings__nav-item"
+              aria-current={activeSection === 'runtime' ? 'page' : undefined}
+              onClick={() => setActiveSection('runtime')}
+            >
+              <Activity size={16} strokeWidth={1.8} />
+              运行时
+            </button>
+          </nav>
+        </aside>
 
-      <div className="dsh-settings__body">
-        <section className="dsh-settings__section">
+        <main className="dsh-settings__content">
+          <div className="dsh-settings__head">
+            <h2 className="dsh-settings__title">
+              {activeSection === 'general'
+                ? '通用设置'
+                : activeSection === 'model'
+                  ? '模型'
+                  : '运行时'}
+            </h2>
+            <button
+              type="button"
+              className="dsh-conv__icon-btn"
+              aria-label="关闭设置"
+              onClick={onClose}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="dsh-settings__body">
+        {activeSection === 'general' && <section className="dsh-settings__section">
           <div className="dsh-settings__section-title">外观</div>
 
           <div className="dsh-settings__row">
@@ -343,9 +407,9 @@ function SettingsPanelContent({
               </Button>
             </div>
           </div>
-        </section>
+        </section>}
 
-        <section className="dsh-settings__section">
+        {activeSection === 'model' && <section className="dsh-settings__section">
           <div className="dsh-settings__section-title">模型</div>
 
           {configurationError && (
@@ -509,9 +573,9 @@ function SettingsPanelContent({
               {isConfigurationSaving ? '保存中…' : '保存配置'}
             </Button>
           </div>
-        </section>
+        </section>}
 
-        <section className="dsh-settings__section">
+        {activeSection === 'runtime' && <section className="dsh-settings__section">
           <div className="dsh-settings__section-title">运行时</div>
           <div className="dsh-settings__facts">
             <span className="dsh-settings__fact-key">接受新任务</span>
@@ -529,7 +593,9 @@ function SettingsPanelContent({
               {getAgentStreamStatusLabel(streamStatus)}
             </span>
           </div>
-        </section>
+        </section>}
+          </div>
+        </main>
       </div>
     </div>
   )

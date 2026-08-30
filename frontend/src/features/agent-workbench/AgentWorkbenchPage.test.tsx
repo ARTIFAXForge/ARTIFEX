@@ -411,13 +411,13 @@ function renderPage(overrides: Record<string, unknown> = {}) {
 }
 
 describe('对话列表', () => {
-  it('渲染真实会话列表并按运行中分组', async () => {
+  it('在工作区树中渲染真实会话列表', async () => {
     renderPage()
 
     expect(
       await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ }),
     ).toBeInTheDocument()
-    expect(screen.getByText('运行中 · 1')).toBeInTheDocument()
+    expect(screen.getByRole('treeitem', { expanded: true })).toBeInTheDocument()
     expect(listAgentSessions).toHaveBeenCalledWith(
       expect.objectContaining({ limit: 30 }),
     )
@@ -581,11 +581,12 @@ describe('对话外壳', () => {
     expect(screen.queryByText(/^数据源 \d+ \/ \d+$/)).toBeNull()
   })
 
-  it('空态给出对话式引导，并说明高风险操作要人工确认', async () => {
+  it('空态沿用 Harness 的品牌标题、预览标识与工作区选择', async () => {
     renderPage()
 
-    expect(await screen.findByText('今天想让 Agent 做什么？')).toBeInTheDocument()
-    expect(screen.getByText(/会先停下来问你/)).toBeInTheDocument()
+    expect(await screen.findByText('探索未至之境')).toBeInTheDocument()
+    expect(screen.getByText('预览版')).toBeInTheDocument()
+    expect(document.querySelector('.dsh-hero__workspace')).toHaveTextContent('当前工作区')
   })
 
   it('意图没有了，任务目标就是用户自己那句话', async () => {
@@ -595,7 +596,7 @@ describe('对话外壳', () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
 
     await user.type(screen.getByLabelText('指令输入'), '比对候选人与算法工程师')
     await user.click(screen.getByRole('button', { name: '发送' }))
@@ -680,7 +681,7 @@ describe('对话外壳', () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
 
     await user.click(screen.getByRole('button', { name: /推理档位/ }))
     await user.click(await screen.findByRole('menuitemradio', { name: /^高/ }))
@@ -701,7 +702,7 @@ describe('对话外壳', () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
 
     await user.type(screen.getByLabelText('指令输入'), '分析岗位能力变化')
     await user.click(screen.getByRole('button', { name: '发送' }))
@@ -766,7 +767,7 @@ describe('对话外壳', () => {
       screen.getByRole('button', { name: '新建对话', hidden: true }),
     )
 
-    expect(await screen.findByText('今天想让 Agent 做什么？')).toBeInTheDocument()
+    expect(await screen.findByText('探索未至之境')).toBeInTheDocument()
     expect(screen.queryByText('梳理近 30 天的新兴岗位')).toBeNull()
   })
 })
@@ -783,7 +784,7 @@ describe('输入卡键盘', () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
     const field = screen.getByLabelText('指令输入')
 
     await user.type(field, '第一行{Shift>}{Enter}{/Shift}第二行')
@@ -807,7 +808,7 @@ describe('输入卡键盘', () => {
     mockedFn(createAgentRun).mockResolvedValue(run)
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
     const field = screen.getByLabelText('指令输入')
 
     await user.type(field, '岗位')
@@ -851,7 +852,7 @@ describe('输入卡键盘', () => {
   it('空草稿的 Enter 什么都不做', async () => {
     const user = userEvent.setup()
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
 
     await user.type(screen.getByLabelText('指令输入'), '{Enter}')
     expect(createAgentSession).not.toHaveBeenCalled()
@@ -979,6 +980,12 @@ describe('运行轨迹', () => {
   it('没有事件时说明轨迹为空，而不是渲染一张空表', async () => {
     const user = userEvent.setup()
     mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(listAgentSessionMessages).mockResolvedValue({
+      items: [userMessage('检查这次运行')],
+      after_sequence: 0,
+      next_after_sequence: 1,
+      has_more: false,
+    })
 
     renderPage({ initialRunId: 'run_1' })
     await waitFor(() => expect(getAgentRun).toHaveBeenCalled())
@@ -1022,7 +1029,7 @@ describe('运行时就绪', () => {
   it('就绪时不渲染任何拦截提示', async () => {
     renderPage()
 
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
     expect(screen.queryByText('Agent 运行时未就绪')).not.toBeInTheDocument()
     expect(screen.getByLabelText('指令输入')).toBeEnabled()
   })
@@ -1054,7 +1061,7 @@ describe('运行时就绪', () => {
     )
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
     expect(getAgentRuntimeReadiness).toHaveBeenCalledTimes(1)
 
     await user.type(screen.getByLabelText('指令输入'), '发现新兴岗位')
@@ -1363,6 +1370,7 @@ describe('设置', () => {
     await waitFor(() => expect(getAgentSessionConfiguration).toHaveBeenCalled())
     await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
     const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
+    await user.click(within(dialog).getByRole('button', { name: '模型' }))
     const model = within(dialog).getByLabelText('Agent 模型')
 
     await user.selectOptions(model, 'model_beta')
@@ -1382,6 +1390,7 @@ describe('设置', () => {
     const refreshedDialog = screen.getByRole('dialog', {
       name: 'Agent 工作台设置',
     })
+    await user.click(within(refreshedDialog).getByRole('button', { name: '模型' }))
     expect(within(refreshedDialog).getByRole('alert')).toHaveTextContent(
       '配置已在其他页面更新，请重新打开设置后再保存。',
     )
@@ -1408,7 +1417,7 @@ describe('设置', () => {
   it('侧栏底部打开设置，字号偏好落到页面上并被持久化', async () => {
     const user = userEvent.setup()
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
 
     await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
     const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
@@ -1434,7 +1443,7 @@ describe('设置', () => {
   it('设置面板只盖住工作台，不隐藏对话列表以外的逃生口', async () => {
     const user = userEvent.setup()
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('探索未至之境')
 
     await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
     const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })

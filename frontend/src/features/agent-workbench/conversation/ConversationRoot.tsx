@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ArrowDown, PanelRight, Pause, Play } from 'lucide-react'
 import { cx } from '../ui/cx'
 import { Tooltip } from '../ui/Tooltip'
@@ -29,6 +29,106 @@ export type ConversationRootProps = {
   seat: ReactNode
   /** 内容变化时若原本贴底则继续贴底；这个值变了就重新判定一次。 */
   stickToken: string
+}
+
+const widthPreferenceKey = 'dsh.conversation.contentWidth'
+const contentMin = 640
+const contentEdgeBudget = 176
+
+function readWidthPreference(): number | null {
+  const raw = localStorage.getItem(widthPreferenceKey)
+  if (raw === null) return null
+  const value = Number(raw)
+  return Number.isFinite(value) && value > 0 ? value : null
+}
+
+function resolveContentWidth(columnWidth: number, preference: number | null): number {
+  const max = Math.max(contentMin, columnWidth - contentEdgeBudget)
+  if (preference !== null) return Math.min(Math.max(preference, contentMin), max)
+  return Math.max(680, Math.min(columnWidth * 0.64, 920))
+}
+
+function WidthHandle({
+  side,
+  onStart,
+  onDrag,
+  onCommit,
+  onEnd,
+}: {
+  side: 'left' | 'right'
+  onStart: () => number
+  onDrag: (width: number) => void
+  onCommit: (width: number) => void
+  onEnd: () => void
+}) {
+  const [dragging, setDragging] = useState(false)
+  const base = useRef(0)
+  const origin = useRef(0)
+  const latest = useRef(0)
+  const frame = useRef<number | null>(null)
+
+  const outwardWidth = useCallback(() => {
+    const distance = latest.current - origin.current
+    return base.current + (side === 'right' ? distance : -distance) * 2
+  }, [side])
+
+  const cancelFrame = useCallback(() => {
+    if (frame.current === null) return
+    cancelAnimationFrame(frame.current)
+    frame.current = null
+  }, [])
+
+  const pointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    origin.current = event.clientX
+    latest.current = event.clientX
+    base.current = onStart()
+    setDragging(true)
+  }, [onStart])
+
+  const pointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    event.currentTarget.style.setProperty(
+      '--dsh-width-handle-pointer-y',
+      `${event.clientY - box.top}px`,
+    )
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+    latest.current = event.clientX
+    frame.current ??= requestAnimationFrame(() => {
+      frame.current = null
+      onDrag(outwardWidth())
+    })
+  }, [onDrag, outwardWidth])
+
+  const pointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+    event.currentTarget.releasePointerCapture(event.pointerId)
+    cancelFrame()
+    latest.current = event.clientX
+    if (latest.current !== origin.current) onCommit(outwardWidth())
+    setDragging(false)
+    onEnd()
+  }, [cancelFrame, onCommit, onEnd, outwardWidth])
+
+  const pointerCancel = useCallback(() => {
+    cancelFrame()
+    setDragging(false)
+    onEnd()
+  }, [cancelFrame, onEnd])
+
+  return (
+    <div
+      className="dsh-conv__width-handle"
+      data-side={side}
+      data-dragging={dragging || undefined}
+      onPointerDown={pointerDown}
+      onPointerMove={pointerMove}
+      onPointerUp={pointerUp}
+      onPointerCancel={pointerCancel}
+      onLostPointerCapture={pointerCancel}
+    />
+  )
 }
 
 /**
@@ -70,17 +170,27 @@ export function ConversationRoot({
   const seatRef = useRef<HTMLDivElement | null>(null)
   const atBottom = useRef(true)
 
+  const publishWidths = useCallback((element: HTMLDivElement): void => {
+    const width = element.getBoundingClientRect().width
+    if (width <= 0) return
+    element.style.setProperty('--dsh-conversation-column-width', `${width}px`)
+    const preference = readWidthPreference()
+    if (preference === null) {
+      element.style.removeProperty('--dsh-chat-user-width')
+    } else {
+      element.style.setProperty(
+        '--dsh-chat-user-width',
+        `${resolveContentWidth(width, preference)}px`,
+      )
+    }
+  }, [])
+
   // 列宽 → CSS 变量。rAF 节流，拖拽栏宽时不至于每帧多跑一次布局；
   // 环境里没有 ResizeObserver（jsdom）就退回 window resize。
   useEffect(() => {
     const element = root.current
     if (element === null) return
-    const publish = (): void => {
-      const width = element.getBoundingClientRect().width
-      if (width > 0) {
-        element.style.setProperty('--dsh-conversation-column-width', `${width}px`)
-      }
-    }
+    const publish = (): void => publishWidths(element)
     publish()
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', publish)
@@ -98,7 +208,33 @@ export function ConversationRoot({
       observer.disconnect()
       if (raf !== null) cancelAnimationFrame(raf)
     }
+  }, [publishWidths])
+
+  const onHandleStart = useCallback((): number => {
+    const element = root.current
+    return element === null
+      ? 680
+      : resolveContentWidth(element.offsetWidth, readWidthPreference())
   }, [])
+  const onHandleDrag = useCallback((width: number): void => {
+    const element = root.current
+    if (element === null) return
+    element.style.setProperty(
+      '--dsh-chat-user-width',
+      `${resolveContentWidth(element.offsetWidth, width)}px`,
+    )
+  }, [])
+  const onHandleCommit = useCallback((width: number): void => {
+    const element = root.current
+    if (element === null) return
+    localStorage.setItem(
+      widthPreferenceKey,
+      `${resolveContentWidth(element.offsetWidth, width)}`,
+    )
+  }, [])
+  const onHandleEnd = useCallback((): void => {
+    if (root.current !== null) publishWidths(root.current)
+  }, [publishWidths])
 
   // 座位高度 → CSS 变量。没有 ResizeObserver 时就不发布：CSS 侧那个变量本来就
   // 带兜底值（152px），少一次订正好过为它再造一套测量。
@@ -144,7 +280,7 @@ export function ConversationRoot({
 
   return (
     <div ref={root} className="dsh-conv" data-phase={phase}>
-      <div className="dsh-conv__header">
+      {phase === 'active' && <div className="dsh-conv__header">
         <div className="dsh-conv__title-row">
           <div className="dsh-conv__crumbs">
             <span className="dsh-conv__crumb" title={title}>
@@ -216,7 +352,7 @@ export function ConversationRoot({
             运行轨迹
           </button>
         </div>
-      </div>
+      </div>}
 
       <div className="dsh-conv__body">
         <div
@@ -257,6 +393,16 @@ export function ConversationRoot({
             {seat}
           </div>
         </div>
+        {phase === 'active' && !fullBleed && (['left', 'right'] as const).map((side) => (
+          <WidthHandle
+            key={side}
+            side={side}
+            onStart={onHandleStart}
+            onDrag={onHandleDrag}
+            onCommit={onHandleCommit}
+            onEnd={onHandleEnd}
+          />
+        ))}
       </div>
     </div>
   )

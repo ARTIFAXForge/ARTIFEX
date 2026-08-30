@@ -8,6 +8,7 @@ panel structure include adaptations from DeepSeek Harness:
 
 - Project: DeepSeek Harness
 - Upstream: https://github.com/deepseek-ai/deepseek-harness
+- Source baseline: `0a53fb55bea101816fa226bb964ae2bed71c343b`
 - License: MIT
 - Local adaptations: `frontend/src/features/agent-workbench/`
 

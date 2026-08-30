@@ -391,7 +391,9 @@ function WorkbenchApp({
           <AgentWorkbenchPage
             canRunAgent={can('agent.run')}
             workspaceId={currentWorkspace.workspace_id}
+            workspaceName={currentWorkspace.workspace_name}
             initialRunId={route.agentRunId}
+            onExit={() => selectSection('dashboard')}
             onRunChange={(runId, options) => {
               const nextRoute: WorkspaceRoute = {
                 section: 'agent',
@@ -670,7 +672,7 @@ function WorkbenchApp({
   }
 
   return (
-    <div className="app-shell app-shell--workbench">
+    <div className={`app-shell app-shell--workbench${activeSection === 'agent' ? ' app-shell--agent' : ''}`}>
       <a className="skip-link" href="#workspace-content" aria-hidden={isNavigationOpen || undefined} tabIndex={isNavigationOpen ? -1 : undefined}>
         跳至主要内容
       </a>

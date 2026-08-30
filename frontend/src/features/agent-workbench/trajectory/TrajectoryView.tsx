@@ -40,6 +40,7 @@ export function TrajectoryView({
   const [active, setActive] = useState<Set<TrajectoryRowKind>>(new Set())
   const [query, setQuery] = useState('')
   const [relative, setRelative] = useState(false)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
 
   const rows = useMemo(() => buildTrajectoryRows(events), [events])
   const needle = query.trim().toLowerCase()
@@ -114,6 +115,37 @@ export function TrajectoryView({
         </div>
       </div>
 
+      {visible.length > 0 && (
+        <div className="dsh-traj__timeline" aria-label="运行轨迹时间线">
+          {(['消息', '工具', '上下文'] as const).map((label, lane) => (
+            <div key={label} className="dsh-traj__timeline-lane">
+              <span className="dsh-traj__timeline-label">{label}</span>
+              <div className="dsh-traj__timeline-track">
+                {visible.map((row, index) => {
+                  const rowLane = row.kind === 'tool' ? 1 : row.kind === 'context' ? 2 : 0
+                  if (rowLane !== lane) return null
+                  return (
+                    <button
+                      key={row.key}
+                      type="button"
+                      className="dsh-traj__timeline-span"
+                      data-kind={row.kind}
+                      aria-label={`定位到第 ${row.index} 条事件：${row.text}`}
+                      title={row.text}
+                      style={{
+                        left: `${(index / visible.length) * 100}%`,
+                        width: `${Math.max(2, 88 / visible.length)}%`,
+                      }}
+                      onClick={() => setSelectedKey(row.key)}
+                    />
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="dsh-traj__ledger">
         {rows.length === 0 ? (
           <div className="dsh-traj__empty">
@@ -132,10 +164,11 @@ export function TrajectoryView({
                 key={row.key}
                 className={cx(
                   'dsh-traj__row',
-                  highlightCallId !== null &&
-                    row.text.includes(highlightCallId) &&
+                  (selectedKey === row.key ||
+                    (highlightCallId !== null && row.text.includes(highlightCallId))) &&
                     'is-selected',
                 )}
+                onClick={() => setSelectedKey(row.key)}
               >
                 <span className="dsh-traj__index">{row.index}</span>
                 <span className="dsh-traj__tag-slot">

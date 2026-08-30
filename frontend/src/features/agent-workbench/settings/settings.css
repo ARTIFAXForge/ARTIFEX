@@ -1,36 +1,119 @@
-/*
- * Agent 工作台 · 设置面板
- *
- * 上游把设置做成铺满视口的接管面板（而不是弹窗）：设置项多，弹窗会一直滚。
- * 这里跟随这个选择，但把它限制在工作台的方框内——它不该盖住全站的顶栏与导航。
- */
+/* DeepSeek Harness 当前设置外壳：全视口遮罩内的 800px 双栏面板。 */
 
 .dsh-settings {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-settings__mask {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-100) 38%, transparent);
+  backdrop-filter: blur(5px);
+  cursor: default;
+}
+
+.dsh-settings__panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  width: min(800px, calc(100vw - 48px));
+  height: min(800px, calc(100vh - 48px));
+  max-height: 800px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 24px;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv4);
+}
+
+.dsh-settings__nav {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 24px 12px;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.dsh-settings__nav-title {
+  margin: 0 12px 18px;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.dsh-settings__nav-list {
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-bg-base);
+  gap: 4px;
+}
+
+.dsh-settings__nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-settings__nav-item:hover {
   color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-settings__nav-item[aria-current='page'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-module-platform);
+  font-weight: 500;
+}
+
+.dsh-settings__nav-item:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.dsh-settings__content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-base);
 }
 
 .dsh-settings__head {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 56px;
-  padding: 0 16px 0 24px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  gap: 16px;
+  height: 72px;
+  padding: 0 20px 0 32px;
 }
 
 .dsh-settings__title {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 18px;
+  line-height: 26px;
   font-weight: 600;
 }
 
@@ -38,13 +121,13 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 24px 32px;
+  padding: 0 32px 32px;
 }
 
 .dsh-settings__section {
-  max-width: 720px;
+  max-width: 100%;
   margin: 0 auto;
-  padding: 12px 0;
+  padding: 0;
 }
 
 .dsh-settings__section + .dsh-settings__section {
@@ -93,20 +176,23 @@
 
 /* 分段控件（外观三态）：一条浅槽里的三个按钮，选中项用抬起的卡面。 */
 .dsh-settings__segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-module-platform);
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  background: transparent;
 }
 
 .dsh-settings__segment {
-  display: inline-flex;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 8px;
+  gap: 8px;
+  height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 13px;
@@ -116,12 +202,24 @@
 
 .dsh-settings__segment:hover {
   color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .dsh-settings__segment[aria-pressed='true'] {
-  background: var(--dsw-alias-button-elevated-fill);
+  border-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-primary);
-  box-shadow: var(--dsw-shadow-lv1);
+}
+
+.dsh-settings__row:has(.dsh-settings__segmented) {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-settings__row:has(.dsh-settings__segmented) .dsh-settings__control {
+  width: 100%;
 }
 
 .dsh-settings__segment:focus-visible {

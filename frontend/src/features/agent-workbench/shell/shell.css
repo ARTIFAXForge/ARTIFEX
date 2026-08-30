@@ -370,6 +370,219 @@
   scrollbar-gutter: stable;
 }
 
+/* Workspace browser. Ported from Harness
+ * packages/client/ui-workspace/{WorkspaceBrowser,Rows}. The ARTIFEX backend
+ * exposes one selected workspace, so the tree has one project node while
+ * retaining the upstream row, search and disclosure mechanics. */
+.dsh-workspaces__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 36px;
+  margin: 2px -4px 4px 0;
+  padding-left: 4px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-workspaces__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  opacity: 1;
+  transition: opacity 120ms var(--ds-ease-in-out);
+}
+
+.dsh-workspaces__label.is-hidden {
+  flex: 0;
+  width: 0;
+  opacity: 0;
+}
+
+.dsh-workspaces__search {
+  display: flex;
+  flex: 0 0 28px;
+  align-items: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-secondary);
+  transition:
+    flex-basis 180ms var(--ds-ease-in-out),
+    width 180ms var(--ds-ease-in-out),
+    border-color 180ms var(--ds-ease-in-out),
+    border-radius 180ms var(--ds-ease-in-out);
+}
+
+.dsh-workspaces__search.is-expanded {
+  flex: 1 1 100%;
+  width: 100%;
+  height: 30px;
+  border-color: var(--dsw-alias-border-l2);
+  border-radius: 10px;
+}
+
+.dsh-workspaces__icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dsh-workspaces__icon-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-workspaces__icon-button[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-workspaces__icon-button:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.dsh-workspaces__search.is-expanded .dsh-workspaces__icon-button:hover {
+  background: transparent;
+}
+
+.dsh-workspaces__search input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0 6px 0 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dsh-workspaces__search.is-expanded input {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dsh-workspaces__search input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-workspaces__group {
+  position: relative;
+}
+
+.dsh-workspaces__project-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.dsh-workspaces__project-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-workspaces__project-leading {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-workspaces__chevron {
+  display: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 150ms var(--ds-ease-in-out);
+}
+
+.dsh-workspaces__chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.dsh-workspaces__project-row:hover .dsh-workspaces__folder {
+  display: none;
+}
+
+.dsh-workspaces__project-row:hover .dsh-workspaces__chevron {
+  display: block;
+}
+
+.dsh-workspaces__project-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.dsh-workspaces__project-actions {
+  display: none;
+  flex: none;
+  align-items: center;
+}
+
+.dsh-workspaces__project-row:hover .dsh-workspaces__project-actions {
+  display: inline-flex;
+}
+
+.dsh-workspaces__row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.dsh-workspaces__row-action:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-workspaces__empty {
+  height: 28px;
+  padding: 0 12px 0 28px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 28px;
+}
+
 .dsh-sidebar__group + .dsh-sidebar__group {
   margin-top: 8px;
 }
