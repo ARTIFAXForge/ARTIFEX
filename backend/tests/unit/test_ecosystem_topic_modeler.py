@@ -367,6 +367,72 @@ def test_induction_batches_without_capping_the_number_of_topics() -> None:
     )
 
 
+def test_partial_candidate_coverage_defers_only_omitted_topics() -> None:
+    evidence = (_evidence("amberflux"), _evidence("bronzelight"))
+    by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    runtime = FakeStructuredLLMRuntime(
+        {"decisions": [_decision(candidates[0], by_name[candidates[0].topic_name])]}
+    )
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=evidence,
+        )
+    )
+
+    assert modeled.error is None
+    retained = {
+        item.topic_id
+        for item in modeled.discovery.definitions
+        if item.created_by == "llm_topic_modeler"
+    }
+    assert retained == {candidates[0].topic_id}
+    omitted_evidence = by_name[candidates[1].topic_name]
+    omitted = next(
+        item
+        for item in modeled.discovery.novelty_candidates
+        if item.evidence_id == omitted_evidence.evidence_id
+    )
+    assert omitted.status == "pending"
+    assert omitted.proposed_topic_id is None
+    assert "llm_requested_more_evidence" in omitted.reason_codes
+    assert "topic_modeling_unavailable" not in omitted.reason_codes
+
+
+@pytest.mark.parametrize("coverage_error", ("duplicate", "unknown"))
+def test_candidate_coverage_still_rejects_duplicate_or_unknown_ids(
+    coverage_error: str,
+) -> None:
+    evidence = (_evidence("amberflux"), _evidence("bronzelight"))
+    by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    decision = _decision(candidates[0], by_name[candidates[0].topic_name])
+    decisions = [decision, dict(decision)]
+    if coverage_error == "unknown":
+        decisions[1]["candidate_id"] = "eco_topic_unknown"
+    runtime = FakeStructuredLLMRuntime({"decisions": decisions})
+
+    with pytest.raises(StructuredOutputRetry, match="candidate_id"):
+        asyncio.run(
+            EcosystemTopicModeler(runtime, _profile()).model(
+                discovery,
+                evidence=evidence,
+            )
+        )
+
+
 def test_failed_batch_does_not_stop_later_induction_batches(monkeypatch) -> None:
     monkeypatch.setattr(topic_modeler_module, "_MAX_PARALLEL_BATCHES", 1)
     names = (
@@ -428,9 +494,7 @@ def test_failed_batch_does_not_stop_later_induction_batches(monkeypatch) -> None
         for item in modeled.discovery.definitions
         if item.created_by == "llm_topic_modeler"
     }
-    assert retained == {
-        item.topic_id for item in (*candidates[:5], *candidates[10:])
-    }
+    assert retained == {item.topic_id for item in (*candidates[:5], *candidates[10:])}
     assert not retained.intersection(item.topic_id for item in candidates[5:10])
 
     deferred_evidence = by_name[candidates[5].topic_name]
