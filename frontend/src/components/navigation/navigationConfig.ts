@@ -24,7 +24,7 @@ export type WorkspaceSection =
   | 'graphs'
   | 'emerging-jobs'
   | 'audit'
-  | 'workspace-admin'
+  | 'settings'
 
 export type NavigationItem = {
   id: string
@@ -74,7 +74,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   graphs: '能力图谱',
   'emerging-jobs': '新岗位发现',
   audit: '审计记录',
-  'workspace-admin': '工作区设置',
+  settings: '设置',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
@@ -95,7 +95,7 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   evaluation: '治理',
   'discovery-records': '治理',
   audit: '治理',
-  'workspace-admin': '工作区',
+  settings: '工作区',
 }
 
 /*
@@ -299,16 +299,17 @@ export const navigationGroups: NavigationGroup[] = [
     placement: 'utility',
     items: [
       {
-        id: 'workspace-admin',
-        label: '工作区设置',
-        description: '管理成员角色、邀请、API 密钥与工作区归属',
+        id: 'settings',
+        label: '设置',
+        description: '账户偏好、工作区成员与邀请、版本与运行信息',
         icon: 'settings',
         status: 'available',
-        section: 'workspace-admin',
-        // Reading the workspace needs only workspace.read, but the page exists
-        // to manage it; member.manage is the narrowest permission that makes
-        // any panel on it actionable.
-        permission: 'member.manage',
+        section: 'settings',
+        /*
+         * 不挂权限：设置区的账户与关于两栏人人可进，工作区那一栏在页内按
+         * member.manage 显隐。挂上 member.manage 会让查看者连自己的外观和
+         * 语言都改不了。
+         */
       },
     ],
   },

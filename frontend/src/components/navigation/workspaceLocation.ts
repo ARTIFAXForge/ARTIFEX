@@ -11,6 +11,17 @@ export type DevelopmentPlanView = 'recommendations'
 
 export type ResumeParseView = 'import' | 'queue' | 'review' | 'mobile'
 
+/** 设置区的三个可寻址页签。 */
+export const settingsTabs = ['account', 'workspace', 'about'] as const
+
+export type SettingsTab = (typeof settingsTabs)[number]
+
+function parseSettingsTab(raw: string | undefined): SettingsTab | undefined {
+  return (settingsTabs as readonly string[]).includes(raw ?? '')
+    ? (raw as SettingsTab)
+    : undefined
+}
+
 /**
  * 洞察类页面（今天只剩采集运行状况）的时间窗档位。同时是解析时的白名单：地址栏里
  * 出现别的值不是「就近取整」，而是一个我们没生成过的链接，按 notFound 处理。
@@ -67,6 +78,7 @@ export type WorkspaceRoute = {
   developmentView?: DevelopmentPlanView | undefined
   recommendationId?: string | undefined
   parseView?: ResumeParseView | undefined
+  settingsTab?: SettingsTab | undefined
   reviewResumeId?: string | undefined
   talentId?: string | undefined
   matchReportId?: string | undefined
@@ -122,7 +134,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'graphs',
   'emerging-jobs',
   'audit',
-  'workspace-admin',
+  'settings',
 ])
 
 function decodePathSegment(segment: string | undefined): string | undefined {
@@ -424,12 +436,15 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     }
     return notFound()
   }
-  if (
-    segments[1] === 'settings'
-    && segments[2] === 'workspace'
-    && segments.length === 3
-  ) {
-    return { section: 'workspace-admin' }
+  if (segments[1] === 'settings') {
+    if (segments.length === 2) {
+      return { section: 'settings', settingsTab: 'account' }
+    }
+    if (segments.length === 3) {
+      const settingsTab = parseSettingsTab(decodePathSegment(segments[2]))
+      return settingsTab ? { section: 'settings', settingsTab } : notFound()
+    }
+    return notFound()
   }
 
   return notFound()
@@ -456,10 +471,14 @@ export function getWorkspaceHref(
     graphs: '/app/graphs',
     'emerging-jobs': '/app/insights/emerging-jobs',
     audit: '/app/audit',
-    'workspace-admin': '/app/settings/workspace',
+    settings: '/app/settings/account',
   }
 
   return hrefs[section]
+}
+
+export function getSettingsHref(tab: SettingsTab): string {
+  return `/app/settings/${tab}`
 }
 
 export function getWorkspaceRouteHref(
@@ -477,6 +496,8 @@ export function getWorkspaceRouteHref(
     } else if (route.parseView === 'mobile') {
       pathname = getParseMobileHref()
     }
+  } else if (route.section === 'settings' && route.settingsTab) {
+    pathname = getSettingsHref(route.settingsTab)
   } else if (route.section === 'talent' && route.matchReportId) {
     pathname = getMatchReportHref(route.matchReportId)
   } else if (route.section === 'talent' && route.talentId) {

@@ -56,7 +56,7 @@ const ResumeParsePage = lazy(() => import('../features/resume-parse/ResumeParseP
 const TalentLibraryPage = lazy(() => import('../features/resume-parse/TalentLibraryPage').then((module) => ({ default: module.TalentLibraryPage })))
 const TalentProfilePage = lazy(() => import('../features/resume-parse/TalentProfilePage').then((module) => ({ default: module.TalentProfilePage })))
 const MatchReportPage = lazy(() => import('../features/resume-parse/MatchReportPage').then((module) => ({ default: module.MatchReportPage })))
-const WorkspaceAdminPage = lazy(() => import('../features/workspace-admin/WorkspaceAdminPage').then((module) => ({ default: module.WorkspaceAdminPage })))
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
 const AgentWorkbenchPage = lazy(() => import('../features/agent-workbench/AgentWorkbenchPage').then((module) => ({ default: module.AgentWorkbenchPage })))
 const WorkspaceOverviewPage = lazy(() => import('../features/dashboard-panorama/DashboardPanoramaPage').then((module) => ({ default: module.DashboardPanoramaPage })))
@@ -258,6 +258,33 @@ function WorkbenchApp({
   useEffect(() => {
     commitRouteRef.current = commitRoute
   })
+
+  /*
+   * Ctrl/⌘ + , 打开设置——菜单里一直挂着这个提示，但此前没有任何处理器接它。
+   * 输入控件里让开：中文输入法和编辑器都可能把逗号组合键用作自己的功能。
+   */
+  useEffect(() => {
+    function handleSettingsShortcut(event: KeyboardEvent) {
+      if (event.key !== ',') return
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) {
+        return
+      }
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      ) {
+        return
+      }
+      event.preventDefault()
+      commitRouteRef.current({ section: 'settings', settingsTab: 'account' })
+    }
+
+    document.addEventListener('keydown', handleSettingsShortcut)
+    return () =>
+      document.removeEventListener('keydown', handleSettingsShortcut)
+  }, [])
 
   function commitRoute(
     nextRoute: WorkspaceRoute,
@@ -654,17 +681,20 @@ function WorkbenchApp({
             onNavigate={commitGraphRoute}
           />
         )
-      case 'workspace-admin':
+      case 'settings':
         return (
-          <WorkspaceAdminPage
-            key={currentWorkspace.workspace_id}
-            workspaceId={currentWorkspace.workspace_id}
-            workspaceName={currentWorkspace.workspace_name}
+          <SettingsPage
+            tab={route.settingsTab ?? 'account'}
+            user={user}
+            currentWorkspace={currentWorkspace}
             canManageMembers={can('member.manage')}
             canManageApiKeys={can('api_key.manage')}
             canConfigure={can('workspace.configure')}
             canTransfer={can('workspace.transfer')}
             canDelete={can('workspace.delete')}
+            onSelectTab={(settingsTab) =>
+              commitRoute({ section: 'settings', settingsTab })
+            }
             onWorkspaceChanged={() => void onWorkspaceChanged()}
           />
         )
@@ -731,6 +761,9 @@ function WorkbenchApp({
               isLogoutPending={isLogoutPending}
               onSwitchWorkspace={handleWorkspaceSwitch}
               onLogout={handleLogout}
+              onOpenSettings={() => {
+                commitRoute({ section: 'settings', settingsTab: 'account' })
+              }}
             />
           </div>
         </div>

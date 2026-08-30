@@ -151,6 +151,26 @@
   outline: none;
 }
 
+/*
+ * 侧栏里的账号卡片贴在窗口底部，向下弹的菜单整块落在视口外——箭头翻上去了，
+ * 却什么都看不见。侧栏这一份改成向上弹，二级面板改成向右展开（侧栏本身贴着
+ * 左边缘，向左展开同样会出屏）。
+ */
+.auth-user-menu--rail .auth-user-menu__popover {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: auto;
+  max-height: min(500px, calc(100dvh - 120px));
+}
+
+.auth-user-menu--rail .auth-user-menu__workspace-popover {
+  top: auto;
+  bottom: 0;
+  left: calc(100% + 8px);
+  right: auto;
+}
+
 .auth-user-menu__account {
   min-width: 0;
   display: grid;

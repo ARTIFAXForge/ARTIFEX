@@ -21,12 +21,14 @@ import {
   getParseQueueHref,
   getParseReviewHref,
   getResumeHref,
+  getSettingsHref,
   getTalentProfileHref,
   getWorkspaceHref,
   getWorkspaceRouteHref,
   getWorkspaceRoute,
   getWorkspaceSectionFromSearch,
   isWorkspaceSection,
+  settingsTabs,
   upgradeLegacyGraphRoute,
 } from './workspaceLocation.ts'
 
@@ -664,6 +666,36 @@ describe('workspace location helpers', () => {
       isNotFound: true,
     })
     assert.deepEqual(getWorkspaceRoute('/app/graphs/unknown/value'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+  })
+
+  it('round-trips every settings tab and defaults the bare path to account', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/settings'), {
+      section: 'settings',
+      settingsTab: 'account',
+    })
+    for (const tab of settingsTabs) {
+      const path = getSettingsHref(tab)
+      assert.deepEqual(getWorkspaceRoute(path), {
+        section: 'settings',
+        settingsTab: tab,
+      })
+      assert.equal(
+        getWorkspaceRouteHref({ section: 'settings', settingsTab: tab }),
+        path,
+      )
+    }
+    assert.equal(getWorkspaceHref('settings'), '/app/settings/account')
+  })
+
+  it('rejects unknown or deeper settings paths', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/settings/billing'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/settings/account/extra'), {
       section: 'dashboard',
       isNotFound: true,
     })
