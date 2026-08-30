@@ -53,6 +53,11 @@ describe('application surface routing', () => {
     assert.equal(getAppSurface('/accept-invitation'), 'invitation')
     assert.equal(getAppSurface('/accept-invitation/extra'), 'login')
   })
+
+  it('gives the multi-use invite link its own public surface', () => {
+    assert.equal(getAppSurface('/join'), 'join')
+    assert.equal(getAppSurface('/join/extra'), 'login')
+  })
 })
 
 describe('workspace transition feedback', () => {

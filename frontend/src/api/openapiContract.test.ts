@@ -25,7 +25,13 @@ const specPath = join(repoRoot, 'contracts', 'api', 'openapi.yaml')
  * - 应用内路由（`/app/...`、`/login`）在少数 api 模块里被用来拼跳转链接；
  * - 打包进产物的静态资源。
  */
-const nonEndpointPrefixes = ['/app', '/login', '/accept-invitation', '/agent-test']
+const nonEndpointPrefixes = [
+  '/app',
+  '/login',
+  '/accept-invitation',
+  '/join',
+  '/agent-test',
+]
 const nonEndpointExact = new Set([
   '/',
   '/api/v1', // API_BASE_URL 的默认值，不是端点。

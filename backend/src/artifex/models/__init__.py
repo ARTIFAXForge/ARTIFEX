@@ -96,6 +96,7 @@ from artifex.models.identity import (
     Workspace,
     WorkspaceApiKey,
     WorkspaceInvitation,
+    WorkspaceInviteLink,
     WorkspaceMembership,
 )
 from artifex.models.matching import (
@@ -340,6 +341,7 @@ __all__ = [
     "Workspace",
     "WorkspaceApiKey",
     "WorkspaceInvitation",
+    "WorkspaceInviteLink",
     "WorkspaceMembership",
     "OutboxEvent",
     "OutboxEventType",

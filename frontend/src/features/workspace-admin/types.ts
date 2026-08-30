@@ -35,6 +35,63 @@ export type WorkspaceInvitation = {
   expires_at: string
 }
 
+/** Mirrors InvitationStatus in backend/src/artifex/identity/workspaces.py. */
+export type WorkspaceInvitationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'revoked'
+  | 'expired'
+
+/**
+ * The board row. It deliberately has no `token`: the plaintext is returned only
+ * when an invitation is issued or resent, so listing it would turn a one-time
+ * secret into something any member manager could read back at will.
+ */
+export type WorkspaceInvitationSummary = {
+  invitation_id: string
+  email: string
+  role: AssignableWorkspaceRole
+  status: WorkspaceInvitationStatus
+  send_count: number
+  invited_by_user_id: string
+  expires_at: string
+  last_sent_at: string
+  created_at: string
+  accepted_at: string | null
+  revoked_at: string | null
+}
+
+export type BatchInvitationResult = {
+  issued: WorkspaceInvitation[]
+  skipped: { email: string; reason: string }[]
+}
+
+/** Mirrors InviteLinkRole: shareable codes never mint owners or admins. */
+export type InviteLinkRole = 'data_manager' | 'reviewer' | 'analyst' | 'viewer'
+
+/** Mirrors InviteLinkStatus in backend/src/artifex/identity/workspaces.py. */
+export type InviteLinkStatus = 'active' | 'exhausted' | 'revoked' | 'expired'
+
+export type WorkspaceInviteLink = {
+  invite_link_id: string
+  label: string
+  code_prefix: string
+  role: InviteLinkRole
+  status: InviteLinkStatus
+  max_uses: number | null
+  used_count: number
+  expires_at: string | null
+  revoked_at: string | null
+  last_used_at: string | null
+  created_by_user_id: string
+  created_at: string
+}
+
+/** The plaintext code comes back exactly once, at creation or rotation. */
+export type WorkspaceInviteLinkCreated = WorkspaceInviteLink & {
+  code: string
+}
+
 export type WorkspaceApiKey = {
   api_key_id: string
   name: string
@@ -59,6 +116,18 @@ export type UpdateWorkspaceInput = {
 export type InviteMemberInput = {
   email: string
   role: AssignableWorkspaceRole
+}
+
+export type InviteMembersBatchInput = {
+  emails: string[]
+  role: AssignableWorkspaceRole
+}
+
+export type CreateInviteLinkInput = {
+  label: string
+  role: InviteLinkRole
+  max_uses?: number
+  expires_at?: string
 }
 
 export type ChangeMemberRoleInput = {

@@ -10,6 +10,7 @@ import { useAuth } from '../features/auth/authContext'
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const LoginPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.LoginPage })))
 const InvitationAcceptPage = lazy(() => import('../features/auth/InvitationAcceptPage').then((module) => ({ default: module.InvitationAcceptPage })))
+const JoinWorkspacePage = lazy(() => import('../features/auth/JoinWorkspacePage').then((module) => ({ default: module.JoinWorkspacePage })))
 
 function replaceLocation(href: string) {
   window.history.replaceState(window.history.state, '', href)
@@ -60,22 +61,41 @@ export default function LoginRoute() {
   return <LoginPage />
 }
 
-export function InvitationRoute() {
+/**
+ * 两个公开入口的可达性判断完全一样：都在未登录时提供「建号 + 入组」，
+ * 都要在 bootstrap 未完成或会话不可恢复时退回登录页。
+ */
+function usePublicJoinFallback(): 'loading' | 'login' | null {
   const { status, unavailable } = useAuth()
 
-  if (status === 'checking') {
-    return <AuthLoadingPage />
-  }
+  if (status === 'checking') return 'loading'
   if (
     status === 'bootstrap-required' ||
     (status === 'unavailable' &&
       (unavailable?.reason === 'session-recovery' ||
         unavailable?.reason === 'csrf-missing'))
   ) {
-    return <LoginPage />
+    return 'login'
   }
+  return null
+}
+
+export function InvitationRoute() {
+  const fallback = usePublicJoinFallback()
+
+  if (fallback === 'loading') return <AuthLoadingPage />
+  if (fallback === 'login') return <LoginPage />
 
   return (
     <InvitationAcceptPage onAccepted={() => replaceLocation('/app')} />
   )
+}
+
+export function JoinRoute() {
+  const fallback = usePublicJoinFallback()
+
+  if (fallback === 'loading') return <AuthLoadingPage />
+  if (fallback === 'login') return <LoginPage />
+
+  return <JoinWorkspacePage onJoined={() => replaceLocation('/app')} />
 }

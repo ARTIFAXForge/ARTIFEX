@@ -30,6 +30,8 @@ WORKSPACE_ROLES = (
     "viewer",
 )
 API_KEY_ROLES = ("data_manager", "reviewer", "analyst", "viewer")
+# 与 API Key 同样的收窄：可群发的凭据一律不带 owner / admin。
+INVITE_LINK_ROLES = ("data_manager", "reviewer", "analyst", "viewer")
 
 
 class User(Base):
@@ -349,6 +351,10 @@ class WorkspaceInvitation(Base):
             "role IN ('admin', 'data_manager', 'reviewer', 'analyst', 'viewer')",
             name="ck_workspace_invitations_role",
         ),
+        CheckConstraint(
+            "send_count >= 1",
+            name="ck_workspace_invitations_send_count",
+        ),
         UniqueConstraint(
             "workspace_id",
             "email_normalized",
@@ -372,6 +378,68 @@ class WorkspaceInvitation(Base):
         DateTime(timezone=True), nullable=False
     )
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 首次签发即算一次发送，重发在此基础上累加，用来分辨「没人理」和「压根没发出去」。
+    send_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    last_sent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class WorkspaceInviteLink(Base):
+    """一码多用的加入链接：面向群发拉新，与逐个邮箱的 WorkspaceInvitation 互补。
+
+    邀请码不落明文（与 API Key 一致），因此列表里只回 code_prefix 做人肉辨认；
+    需要重新分发时走 rotate，旧码立刻失效而标签与用量统计保留。
+    """
+
+    __tablename__ = "workspace_invite_links"
+    __table_args__ = (
+        # 群发链接不发放 owner / admin：批量入口一旦泄露，管理员权限的爆炸半径
+        # 远大于只读角色。要给管理员权限，走逐人邀请或事后改角色。
+        CheckConstraint(
+            "role IN ('data_manager', 'reviewer', 'analyst', 'viewer')",
+            name="ck_workspace_invite_links_role",
+        ),
+        CheckConstraint(
+            "max_uses IS NULL OR max_uses > 0",
+            name="ck_workspace_invite_links_max_uses",
+        ),
+        CheckConstraint(
+            "used_count >= 0",
+            name="ck_workspace_invite_links_used_count",
+        ),
+        CheckConstraint(
+            "max_uses IS NULL OR used_count <= max_uses",
+            name="ck_workspace_invite_links_capacity",
+        ),
+    )
+
+    invite_link_id: Mapped[str] = mapped_column(String, primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(
+        ForeignKey("workspaces.workspace_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    code_prefix: Mapped[str] = mapped_column(String(24), nullable=False)
+    role: Mapped[str] = mapped_column(String(30), nullable=False)
+    max_uses: Mapped[int | None] = mapped_column(Integer)
+    used_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -409,6 +477,7 @@ class WorkspaceApiKey(Base):
 
 __all__ = [
     "API_KEY_ROLES",
+    "INVITE_LINK_ROLES",
     "AuthIdentity",
     "AuthLoginThrottle",
     "AuthSession",
@@ -421,5 +490,6 @@ __all__ = [
     "Workspace",
     "WorkspaceApiKey",
     "WorkspaceInvitation",
+    "WorkspaceInviteLink",
     "WorkspaceMembership",
 ]

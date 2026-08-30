@@ -17,6 +17,9 @@ from artifex.api.schemas.auth import (
     AuthMethodsResponse,
     CurrentUserResponse,
     InvitationAcceptRequest,
+    InviteLinkJoinRequest,
+    InviteLinkPreviewRequest,
+    InviteLinkPreviewResponse,
     LoginRequest,
     SessionResponse,
 )
@@ -308,6 +311,74 @@ async def accept_workspace_invitation(
     try:
         issued = await service.accept_invitation(
             token=payload.token,
+            password=payload.password,
+            display_name=payload.display_name,
+        )
+    except InvalidCredentialsError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(error),
+        ) from error
+    except InvitationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=str(error),
+        ) from error
+    except AuthMethodDisabledError as error:
+        raise auth_method_disabled_exception(error) from error
+    set_session_cookie(response, issued, settings)
+    return api_success(session_data(issued))
+
+
+@router.post(
+    "/invite-links/preview",
+    operation_id="previewWorkspaceInviteLink",
+    response_model=InviteLinkPreviewResponse,
+    responses={status.HTTP_410_GONE: {"description": "邀请码无效或已失效"}},
+)
+async def preview_workspace_invite_link(
+    payload: InviteLinkPreviewRequest,
+    service: FromDishka[AuthService],
+) -> dict[str, object]:
+    try:
+        preview = await service.preview_invite_link(code=payload.code)
+    except InvitationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=str(error),
+        ) from error
+    return api_success(
+        {
+            "workspace_name": preview.workspace_name,
+            "role": preview.role,
+            "expires_at": preview.expires_at,
+        }
+    )
+
+
+@router.post(
+    "/invite-links/join",
+    operation_id="joinWorkspaceViaInviteLink",
+    response_model=SessionResponse,
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {"description": "已有账号密码错误"},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "密码登录方式未启用",
+            "model": ErrorResponse,
+        },
+        status.HTTP_410_GONE: {"description": "邀请码无效或已失效"},
+    },
+)
+async def join_workspace_via_invite_link(
+    payload: InviteLinkJoinRequest,
+    response: Response,
+    service: FromDishka[AuthService],
+    settings: FromDishka[Settings],
+) -> dict[str, object]:
+    try:
+        issued = await service.join_via_invite_link(
+            code=payload.code,
+            email=str(payload.email),
             password=payload.password,
             display_name=payload.display_name,
         )

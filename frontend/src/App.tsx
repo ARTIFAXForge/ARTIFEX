@@ -16,6 +16,7 @@ const AgentTestRoute = import.meta.env.DEV
   ? lazy(() => import('./routes/AgentTestRoute'))
   : null
 const InvitationRoute = lazy(() => import('./routes/LoginRoute').then((module) => ({ default: module.InvitationRoute })))
+const JoinRoute = lazy(() => import('./routes/LoginRoute').then((module) => ({ default: module.JoinRoute })))
 const LoginRoute = lazy(() => import('./routes/LoginRoute'))
 const MarketingRoute = lazy(() => import('./routes/MarketingRoute'))
 const TechnologyRoute = lazy(() => import('./routes/TechnicalDetailsRoute'))
@@ -76,6 +77,8 @@ function App() {
             <WorkbenchRoute />
           ) : surface === 'invitation' ? (
             <InvitationRoute />
+          ) : surface === 'join' ? (
+            <JoinRoute />
           ) : (
             <LoginRoute />
           )}

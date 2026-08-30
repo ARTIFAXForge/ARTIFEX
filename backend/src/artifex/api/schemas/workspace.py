@@ -10,8 +10,14 @@ from artifex.api.schemas.data_source import ApiMeta
 from artifex.identity.permissions import (
     ApiKeyRole,
     AssignableWorkspaceRole,
+    InviteLinkRole,
     WorkspaceRole,
 )
+from artifex.identity.workspaces import InvitationStatus, InviteLinkStatus
+
+# 一次群发的上限。响应里每个成功条目都带着一把明文令牌，名单越长，泄漏面越大，
+# 而管理员真正需要的是「一个班/一个群」这种量级。
+INVITE_BATCH_MAX_EMAILS = 50
 
 
 class CreateOrganizationRequest(StrictRequestModel):
@@ -58,6 +64,18 @@ class ChangeMemberRoleRequest(StrictRequestModel):
 class InviteMemberRequest(StrictRequestModel):
     email: EmailStr
     role: AssignableWorkspaceRole
+
+
+class InviteMembersBatchRequest(StrictRequestModel):
+    emails: list[EmailStr] = Field(min_length=1, max_length=INVITE_BATCH_MAX_EMAILS)
+    role: AssignableWorkspaceRole
+
+
+class CreateInviteLinkRequest(StrictRequestModel):
+    label: RequiredName
+    role: InviteLinkRole
+    max_uses: int | None = Field(default=None, ge=1, le=1000)
+    expires_at: datetime | None = None
 
 
 class CreateApiKeyRequest(StrictRequestModel):
@@ -133,6 +151,85 @@ class InvitationData(BaseModel):
 class InvitationResponse(BaseModel):
     success: Literal[True]
     data: InvitationData
+    error: None
+    meta: ApiMeta
+
+
+class InvitationSummaryData(BaseModel):
+    """看板行：不含令牌。
+
+    令牌只在签发那一刻回一次；列表接口再回一次，等于把「一次性」变成「随时可取」，
+    任何能读成员页的人都能拿走别人的邀请链接。要重新分发就走 resend。
+    """
+
+    invitation_id: str
+    email: EmailStr
+    role: AssignableWorkspaceRole
+    status: InvitationStatus
+    send_count: int
+    invited_by_user_id: str
+    expires_at: datetime
+    last_sent_at: datetime
+    created_at: datetime
+    accepted_at: datetime | None
+    revoked_at: datetime | None
+
+
+class InvitationListResponse(BaseModel):
+    success: Literal[True]
+    data: list[InvitationSummaryData]
+    error: None
+    meta: ApiMeta
+
+
+class SkippedInvitationData(BaseModel):
+    email: str
+    reason: str
+
+
+class BatchInvitationData(BaseModel):
+    issued: list[InvitationData]
+    skipped: list[SkippedInvitationData]
+
+
+class BatchInvitationResponse(BaseModel):
+    success: Literal[True]
+    data: BatchInvitationData
+    error: None
+    meta: ApiMeta
+
+
+class InviteLinkData(BaseModel):
+    invite_link_id: str
+    label: str
+    code_prefix: str
+    role: InviteLinkRole
+    status: InviteLinkStatus
+    max_uses: int | None
+    used_count: int
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    last_used_at: datetime | None
+    created_by_user_id: str
+    created_at: datetime
+
+
+class InviteLinkCreatedData(InviteLinkData):
+    """明文邀请码只在创建与轮换时出现一次，与 API Key 的处理方式一致。"""
+
+    code: str
+
+
+class InviteLinkResponse(BaseModel):
+    success: Literal[True]
+    data: InviteLinkCreatedData
+    error: None
+    meta: ApiMeta
+
+
+class InviteLinkListResponse(BaseModel):
+    success: Literal[True]
+    data: list[InviteLinkData]
     error: None
     meta: ApiMeta
 

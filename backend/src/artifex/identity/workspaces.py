@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from artifex.core.settings import Settings
 from artifex.identity.permissions import WorkspaceRole
@@ -14,11 +16,13 @@ from artifex.identity.security import (
 )
 from artifex.models.identity import (
     API_KEY_ROLES,
+    INVITE_LINK_ROLES,
     Organization,
     OrganizationMembership,
     Workspace,
     WorkspaceApiKey,
     WorkspaceInvitation,
+    WorkspaceInviteLink,
     WorkspaceMembership,
 )
 from artifex.models.base import DEFAULT_WORKSPACE_ID
@@ -28,6 +32,45 @@ from artifex.storage.postgres.identity import (
     OrganizationWorkspaceRow,
     WorkspaceMemberRow,
 )
+
+
+InvitationStatus = Literal["pending", "accepted", "revoked", "expired"]
+InviteLinkStatus = Literal["active", "exhausted", "revoked", "expired"]
+
+
+def invitation_status(
+    invitation: WorkspaceInvitation,
+    *,
+    now: datetime,
+) -> InvitationStatus:
+    """把三个可空时间戳压成一个状态词。
+
+    这是拉新看板唯一的口径：前端的转化统计按它分桶，接受流程按同样的条件放行，
+    两边不能各算各的。
+    """
+    if invitation.accepted_at is not None:
+        return "accepted"
+    if invitation.revoked_at is not None:
+        return "revoked"
+    if invitation.expires_at <= now:
+        return "expired"
+    return "pending"
+
+
+def invite_link_status(
+    invite_link: WorkspaceInviteLink,
+    *,
+    now: datetime,
+) -> InviteLinkStatus:
+    if invite_link.revoked_at is not None:
+        return "revoked"
+    if invite_link.expires_at is not None and invite_link.expires_at <= now:
+        return "expired"
+    if invite_link.max_uses is not None and invite_link.used_count >= (
+        invite_link.max_uses
+    ):
+        return "exhausted"
+    return "active"
 
 
 class WorkspaceNotFoundError(LookupError):
@@ -52,6 +95,30 @@ class CreatedOrganization:
 class IssuedInvitation:
     invitation: WorkspaceInvitation
     token: str
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedInviteLink:
+    invite_link: WorkspaceInviteLink
+    code: str
+
+
+@dataclass(frozen=True, slots=True)
+class BatchInviteOutcome:
+    """批量邀请里单个邮箱的结果。
+
+    群发一旦有人失败就整批回滚，管理员只能靠肉眼二分找出是哪一个；所以这里逐条
+    记账：成功的照常拿到令牌，失败的带着原因回去，两者在同一次响应里。
+    """
+
+    email: str
+    invitation: WorkspaceInvitation | None
+    token: str | None
+    reason: str | None
+
+    @property
+    def issued(self) -> bool:
+        return self.invitation is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,21 +309,218 @@ class WorkspaceService:
         if role is WorkspaceRole.OWNER:
             raise WorkspaceConflictError("邀请角色不能是 owner")
         email_normalized = normalize_email(email)
-        user = await self._repository.get_user_by_email(email_normalized)
-        if user is not None:
-            membership = await self._repository.get_membership(
+        await self._require_not_a_member(workspace_id, email_normalized)
+        return await self._issue_invitation(
+            workspace_id,
+            email_normalized=email_normalized,
+            role=role.value,
+            invited_by_user_id=invited_by_user_id,
+        )
+
+    async def invite_members(
+        self,
+        workspace_id: str,
+        *,
+        emails: Sequence[str],
+        role: WorkspaceRole,
+        invited_by_user_id: str,
+    ) -> tuple[BatchInviteOutcome, ...]:
+        if role is WorkspaceRole.OWNER:
+            raise WorkspaceConflictError("邀请角色不能是 owner")
+
+        outcomes: list[BatchInviteOutcome] = []
+        seen: set[str] = set()
+        for email in emails:
+            email_normalized = normalize_email(email)
+            if email_normalized in seen:
+                # 同一批里重复的邮箱不能各发一次：邮箱唯一约束会让后一次覆盖前一次，
+                # 前一个令牌当场作废，而管理员手里却握着两条链接。
+                outcomes.append(
+                    BatchInviteOutcome(
+                        email=email_normalized,
+                        invitation=None,
+                        token=None,
+                        reason="本次名单中重复出现",
+                    )
+                )
+                continue
+            seen.add(email_normalized)
+            try:
+                await self._require_not_a_member(workspace_id, email_normalized)
+            except WorkspaceConflictError as error:
+                outcomes.append(
+                    BatchInviteOutcome(
+                        email=email_normalized,
+                        invitation=None,
+                        token=None,
+                        reason=str(error),
+                    )
+                )
+                continue
+            issued = await self._issue_invitation(
                 workspace_id,
-                user.user_id,
+                email_normalized=email_normalized,
+                role=role.value,
+                invited_by_user_id=invited_by_user_id,
             )
-            if membership is not None:
-                raise WorkspaceConflictError("该用户已经是 Workspace 成员")
+            outcomes.append(
+                BatchInviteOutcome(
+                    email=email_normalized,
+                    invitation=issued.invitation,
+                    token=issued.token,
+                    reason=None,
+                )
+            )
+        return tuple(outcomes)
+
+    async def list_invitations(
+        self,
+        workspace_id: str,
+    ) -> tuple[WorkspaceInvitation, ...]:
+        return await self._repository.list_invitations(workspace_id)
+
+    async def resend_invitation(
+        self,
+        workspace_id: str,
+        invitation_id: str,
+        *,
+        invited_by_user_id: str,
+    ) -> IssuedInvitation:
+        invitation = await self._repository.get_invitation(
+            workspace_id,
+            invitation_id,
+            for_update=True,
+        )
+        if invitation is None:
+            raise WorkspaceNotFoundError(invitation_id)
+        if invitation.accepted_at is not None:
+            raise WorkspaceConflictError("邀请已被接受，无法重发")
+        now = datetime.now(UTC)
+        raw_token = new_secret(32)
+        invitation.token_hash = hash_secret(raw_token)
+        invitation.invited_by_user_id = invited_by_user_id
+        invitation.expires_at = now + timedelta(
+            seconds=self._settings.auth_invitation_ttl_seconds
+        )
+        # 重发同时也是撤销的撤销：链接重新发出去了，就不该再被当作已作废。
+        invitation.revoked_at = None
+        invitation.send_count += 1
+        invitation.last_sent_at = now
+        await self._repository.flush()
+        return IssuedInvitation(invitation, raw_token)
+
+    async def revoke_invitation(self, workspace_id: str, invitation_id: str) -> None:
+        invitation = await self._repository.get_invitation(
+            workspace_id,
+            invitation_id,
+            for_update=True,
+        )
+        if invitation is None:
+            raise WorkspaceNotFoundError(invitation_id)
+        if invitation.accepted_at is not None:
+            raise WorkspaceConflictError("邀请已被接受，请改为移除成员")
+        if invitation.revoked_at is None:
+            invitation.revoked_at = datetime.now(UTC)
+
+    async def create_invite_link(
+        self,
+        workspace_id: str,
+        *,
+        label: str,
+        role: WorkspaceRole,
+        max_uses: int | None,
+        expires_at: datetime | None,
+        created_by_user_id: str,
+    ) -> IssuedInviteLink:
+        raw_code = f"il_{new_secret(32)}"
+        invite_link = WorkspaceInviteLink(
+            invite_link_id=new_identifier("ilk"),
+            workspace_id=workspace_id,
+            label=self._required_name(label),
+            code_hash=hash_secret(raw_code),
+            code_prefix=raw_code[:16],
+            role=self._required_invite_link_role(role),
+            max_uses=self._required_max_uses(max_uses),
+            expires_at=self._required_future_expiry(expires_at),
+            created_by_user_id=created_by_user_id,
+        )
+        self._repository.add(invite_link)
+        await self._repository.flush()
+        return IssuedInviteLink(invite_link, raw_code)
+
+    async def list_invite_links(
+        self,
+        workspace_id: str,
+    ) -> tuple[WorkspaceInviteLink, ...]:
+        return await self._repository.list_invite_links(workspace_id)
+
+    async def rotate_invite_link(
+        self,
+        workspace_id: str,
+        invite_link_id: str,
+    ) -> IssuedInviteLink:
+        invite_link = await self._repository.get_invite_link(
+            workspace_id,
+            invite_link_id,
+            for_update=True,
+        )
+        if invite_link is None:
+            raise WorkspaceNotFoundError(invite_link_id)
+        if invite_link.revoked_at is not None:
+            # 吊销是终态：让它可以被轮换出来，等于给「已经作废」留了一个后门，
+            # 审计上再也说不清某个时刻这条链接到底能不能用。
+            raise WorkspaceConflictError("邀请码已吊销，请新建一条")
+        raw_code = f"il_{new_secret(32)}"
+        invite_link.code_hash = hash_secret(raw_code)
+        invite_link.code_prefix = raw_code[:16]
+        await self._repository.flush()
+        return IssuedInviteLink(invite_link, raw_code)
+
+    async def revoke_invite_link(
+        self,
+        workspace_id: str,
+        invite_link_id: str,
+    ) -> None:
+        invite_link = await self._repository.get_invite_link(
+            workspace_id,
+            invite_link_id,
+            for_update=True,
+        )
+        if invite_link is None:
+            raise WorkspaceNotFoundError(invite_link_id)
+        if invite_link.revoked_at is None:
+            invite_link.revoked_at = datetime.now(UTC)
+
+    async def _require_not_a_member(
+        self,
+        workspace_id: str,
+        email_normalized: str,
+    ) -> None:
+        user = await self._repository.get_user_by_email(email_normalized)
+        if user is None:
+            return
+        membership = await self._repository.get_membership(
+            workspace_id,
+            user.user_id,
+        )
+        if membership is not None:
+            raise WorkspaceConflictError("该用户已经是 Workspace 成员")
+
+    async def _issue_invitation(
+        self,
+        workspace_id: str,
+        *,
+        email_normalized: str,
+        role: str,
+        invited_by_user_id: str,
+    ) -> IssuedInvitation:
         now = datetime.now(UTC)
         raw_token = new_secret(32)
         invitation = await self._repository.upsert_invitation(
             invitation_id=new_identifier("inv"),
             workspace_id=workspace_id,
             email_normalized=email_normalized,
-            role=role.value,
+            role=role,
             token_hash=hash_secret(raw_token),
             invited_by_user_id=invited_by_user_id,
             expires_at=now
@@ -275,11 +539,7 @@ class WorkspaceService:
     ) -> IssuedApiKey:
         if role.value not in API_KEY_ROLES:
             raise WorkspaceConflictError("API Key 不能使用 owner 或 admin 角色")
-        if expires_at is not None:
-            if expires_at.tzinfo is None or expires_at <= datetime.now(UTC):
-                raise WorkspaceConflictError(
-                    "API Key 过期时间必须包含时区且晚于当前时间"
-                )
+        expires_at = self._required_future_expiry(expires_at, subject="API Key")
         raw_token = f"ak_{new_secret(32)}"
         api_key = WorkspaceApiKey(
             api_key_id=new_identifier("key"),
@@ -319,13 +579,43 @@ class WorkspaceService:
             raise WorkspaceConflictError("名称不能为空")
         return result
 
+    @staticmethod
+    def _required_invite_link_role(role: WorkspaceRole) -> str:
+        if role.value not in INVITE_LINK_ROLES:
+            raise WorkspaceConflictError("邀请码不能使用 owner 或 admin 角色")
+        return role.value
+
+    @staticmethod
+    def _required_max_uses(value: int | None) -> int | None:
+        if value is not None and value <= 0:
+            raise WorkspaceConflictError("邀请码可用次数必须大于 0")
+        return value
+
+    @staticmethod
+    def _required_future_expiry(
+        value: datetime | None,
+        *,
+        subject: str,
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value <= datetime.now(UTC):
+            raise WorkspaceConflictError(f"{subject} 过期时间必须包含时区且晚于当前时间")
+        return value
+
 
 __all__ = [
+    "BatchInviteOutcome",
     "CreatedOrganization",
+    "InvitationStatus",
+    "InviteLinkStatus",
     "IssuedApiKey",
     "IssuedInvitation",
+    "IssuedInviteLink",
     "MembershipNotFoundError",
     "WorkspaceConflictError",
     "WorkspaceNotFoundError",
     "WorkspaceService",
+    "invitation_status",
+    "invite_link_status",
 ]

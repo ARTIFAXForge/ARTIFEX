@@ -23,6 +23,7 @@ function createUnavailableAuthContext(): AuthContextValue {
     login: noop,
     completeBootstrap: noop,
     acceptInvitation: noop,
+    joinViaInviteLink: noop,
     restartAuthentication: noop,
     switchWorkspace: noop,
     logout: noop,

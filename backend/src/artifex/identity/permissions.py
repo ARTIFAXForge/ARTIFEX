@@ -27,6 +27,19 @@ class ApiKeyRole(StrEnum):
     VIEWER = "viewer"
 
 
+class InviteLinkRole(StrEnum):
+    """一码多用的加入链接能授予的角色。
+
+    取值当前与 ApiKeyRole 相同，但两者收窄的理由不同——API Key 是机器凭据，
+    邀请码是群发凭据——复用同一个名字会让契约读者以为改一个就该改另一个。
+    """
+
+    DATA_MANAGER = "data_manager"
+    REVIEWER = "reviewer"
+    ANALYST = "analyst"
+    VIEWER = "viewer"
+
+
 class Permission(StrEnum):
     WORKSPACE_READ = "workspace.read"
     WORKSPACE_CONFIGURE = "workspace.configure"
@@ -108,6 +121,7 @@ __all__ = [
     "PERMISSION_ROLES",
     "ApiKeyRole",
     "AssignableWorkspaceRole",
+    "InviteLinkRole",
     "Permission",
     "WorkspaceRole",
     "role_has_permission",

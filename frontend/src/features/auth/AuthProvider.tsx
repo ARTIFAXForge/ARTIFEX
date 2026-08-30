@@ -16,12 +16,14 @@ import {
   completeOwnerBootstrap,
   getAuthMethods,
   getCurrentUser,
+  joinWorkspaceViaInviteLink,
   loginWithPassword,
   logoutCurrentSession,
   type AuthMethods,
   type BootstrapCompleteInput,
   type CurrentUser,
   type InvitationAcceptInput,
+  type InviteLinkJoinInput,
   type LoginInput,
   type SessionData,
   type WorkspaceAccessItem,
@@ -379,6 +381,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [adoptIssuedSession],
   )
 
+  const joinViaInviteLink = useCallback(
+    async (input: InviteLinkJoinInput) => {
+      const session = await joinWorkspaceViaInviteLink(input)
+      await adoptIssuedSession(session)
+    },
+    [adoptIssuedSession],
+  )
+
   const switchWorkspace = useCallback(
     async (workspaceId: string) => {
       if (!user) return
@@ -467,6 +477,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       completeBootstrap,
       acceptInvitation,
+      joinViaInviteLink,
       restartAuthentication,
       switchWorkspace,
       logout,
@@ -485,6 +496,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       completeBootstrap,
       acceptInvitation,
+      joinViaInviteLink,
       restartAuthentication,
       switchWorkspace,
       logout,

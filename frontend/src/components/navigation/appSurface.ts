@@ -1,6 +1,7 @@
 export type AppSurface =
   | 'agent-test'
   | 'invitation'
+  | 'join'
   | 'login'
   | 'marketing'
   | 'technical'
@@ -29,6 +30,10 @@ export function getAppSurface(pathname: string): AppSurface {
 
   if (pathname === '/accept-invitation') {
     return 'invitation'
+  }
+
+  if (pathname === '/join') {
+    return 'join'
   }
 
   return 'login'
