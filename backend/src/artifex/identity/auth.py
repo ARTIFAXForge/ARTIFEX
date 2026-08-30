@@ -406,10 +406,10 @@ class AuthService:
         if workspace is None:
             raise InvitationError("邀请所属 Workspace 不存在")
 
-        try:
-            email_normalized = normalize_email(email)
-        except InvalidEmailError as error:
-            raise InvitationError("邮箱格式不正确") from error
+        # EmailStr 默认放行国际化地址，而 normalize_email 关掉了 SMTPUTF8，
+        # 两者会在这类地址上分歧；让 InvalidEmailError 原样上浮，由路由回 400，
+        # 而不是套进 InvitationError 里变成一句「邀请码失效」的假话。
+        email_normalized = normalize_email(email)
 
         user = await self._resolve_local_user(
             email_normalized=email_normalized,
