@@ -1,8 +1,17 @@
+/*
+ * 显式 `.ts` 后缀：这个模块的纯函数单测由 `node --test` 直接跑
+ * （`--experimental-strip-types`，没有打包器的扩展名补全），值导入必须写全。
+ * 同目录里的 `agent/api.ts` 是同样的原因。
+ */
+import { getAgentEventLabel, getAgentMessageText } from '../agent/agentLogic.ts'
 import type {
+  AgentMessage,
+  AgentMessageType,
+  AgentRunEventType,
   AgentRunStatus,
   AgentSessionSummary,
   AgentTimelineEvent,
-} from '../agent/types'
+} from '../agent/types.ts'
 
 /**
  * Chinese labels for the tools the runtime actually registers. Mirrors
@@ -448,4 +457,225 @@ export function describeSessionMeta(
           ? '失败'
           : '待修复'
   return `${label} · ${formatClockTime(finishedAt)}`
+}
+
+/* ────────────────────────────────────────────────────────────────────
+ * 以下是对话式工作台新增的推导。上面那些（工具卡合成、阶段推导、会话分组、
+ * 计时格式化）保持原样——它们描述的是后端契约，不是某一版界面。
+ * ──────────────────────────────────────────────────────────────────── */
+
+/** 转录里的一条。process 是活运行的执行过程块，没有对应的消息。 */
+export type TranscriptItem =
+  | { kind: 'user'; key: string; message: AgentMessage }
+  | { kind: 'assistant'; key: string; message: AgentMessage }
+  | { kind: 'system'; key: string; message: AgentMessage }
+  | { kind: 'question'; key: string; message: AgentMessage }
+  | { kind: 'answer'; key: string; message: AgentMessage }
+  | { kind: 'process'; key: string }
+
+const transcriptKinds: Record<AgentMessageType, TranscriptItem['kind'] | null> =
+  {
+    user_message: 'user',
+    assistant_message: 'assistant',
+    system_message: 'system',
+    input_request: 'question',
+    input_response: 'answer',
+  }
+
+/**
+ * 把一个 Session 的消息流排成转录。
+ *
+ * 会话可以有多个 Run（同 Session 续聊），消息列表本身就是跨 Run 的完整记录，
+ * 所以转录直接按 `sequence` 排，不按 Run 切段——读者看到的是一条连续的对话。
+ *
+ * 执行过程块只有一个，插在**可见 Run** 的第一条 assistant 回答之前；那条回答
+ * 还没到就挂在末尾。这就是「用户气泡 → 收起的执行过程 → 回答」的读法：过程
+ * 是回答的注脚，不是独立的一段。
+ *
+ * 事件流只覆盖可见 Run，所以更早的 Run 只有消息、没有过程块——这是诚实的：
+ * 那些事件确实还没取回来，切到那个 Run 才会有。
+ */
+export function buildTranscript(
+  messages: AgentMessage[],
+  visibleRunId: string | null,
+  hasProcess: boolean,
+): TranscriptItem[] {
+  const ordered = [...messages].sort((left, right) => left.sequence - right.sequence)
+  const items: TranscriptItem[] = []
+  let processPlaced = false
+
+  for (const message of ordered) {
+    const kind = transcriptKinds[message.message_type] ?? null
+    if (kind === null) continue
+
+    if (
+      hasProcess &&
+      !processPlaced &&
+      kind === 'assistant' &&
+      message.run_id === visibleRunId
+    ) {
+      items.push({ kind: 'process', key: 'process' })
+      processPlaced = true
+    }
+
+    // 纯文本类消息没有正文就不占位；追问与回答由各自的内容渲染，不看 text。
+    if (
+      (kind === 'user' || kind === 'assistant' || kind === 'system') &&
+      !getAgentMessageText(message)
+    ) {
+      continue
+    }
+    items.push({ kind, key: message.message_id, message } as TranscriptItem)
+  }
+
+  if (hasProcess && !processPlaced) {
+    items.push({ kind: 'process', key: 'process' })
+  }
+  return items
+}
+
+/** 运行轨迹账本里的一行。 */
+export type TrajectoryRowKind =
+  | 'system'
+  | 'user'
+  | 'message'
+  | 'tool'
+  | 'context'
+
+export type TrajectoryRow = {
+  key: string
+  index: number
+  kind: TrajectoryRowKind
+  /** 类型标签上的短词。 */
+  tag: string
+  /** 主文本，一行内省略。 */
+  text: string
+  /** 右侧第一列：数量类指标（工具耗时、结果字段数）。 */
+  metric: string | null
+  /** 右侧第二列：时钟。 */
+  time: string
+  /** 相对第一条事件的毫秒偏移，供「相对时间」开关使用。 */
+  offsetMs: number | null
+  eventType: AgentRunEventType
+}
+
+const trajectoryKinds: Partial<Record<AgentRunEventType, TrajectoryRowKind>> = {
+  'run.created': 'system',
+  'run.started': 'system',
+  'run.progress': 'context',
+  'run.tool_called': 'tool',
+  'run.tool_result': 'tool',
+  'run.tool_succeeded': 'tool',
+  'run.tool_failed': 'tool',
+  'run.retry_scheduled': 'context',
+  'run.input_requested': 'user',
+  'run.input_received': 'user',
+  'run.action_requested': 'user',
+  'run.action_decided': 'user',
+  'run.pause_requested': 'system',
+  'run.pause_cancelled': 'system',
+  'run.paused': 'system',
+  'run.resumed': 'system',
+  'run.cancel_requested': 'system',
+  'run.cancelled': 'system',
+  'run.completed': 'message',
+  'run.failed': 'message',
+  'run.manual_repair': 'message',
+  'run.manual_repair_summary': 'message',
+}
+
+const trajectoryTags: Record<TrajectoryRowKind, string> = {
+  system: '系统',
+  user: '人工',
+  message: '结论',
+  tool: '工具',
+  context: '上下文',
+}
+
+/**
+ * 把事件流投影成账本行。
+ *
+ * 每条事件一行，不做折叠——轨迹页存在的意义就是「按发生顺序看到全部」，
+ * 折叠的视图在对话页已经有了。未登记的事件类型归到 `system` 并原样显示
+ * 类型名，而不是丢掉：服务端可能先于界面加新类型，静默丢弃会让账本不完整。
+ */
+export function buildTrajectoryRows(
+  events: AgentTimelineEvent[],
+): TrajectoryRow[] {
+  const ordered = [...events].sort((left, right) => left.sequence - right.sequence)
+  const first = ordered.length > 0 ? Date.parse(ordered[0]!.occurred_at) : Number.NaN
+
+  return ordered.map((event, index) => {
+    const kind = trajectoryKinds[event.event_type] ?? 'system'
+    const occurred = Date.parse(event.occurred_at)
+    const toolName = readString(event.payload, 'tool_name')
+    const summary = readString(event.payload, 'summary')
+    const phase = readString(event.payload, 'phase')
+    const status = readString(event.payload, 'status')
+    const reason = readString(event.payload, 'reason')
+    const errorCode = readString(event.payload, 'error_code')
+
+    const head =
+      kind === 'tool' && toolName
+        ? `${getAgentToolLabel(toolName)}${status ? ` · ${getAgentToolCallStatusLabel(status as AgentToolCallStatus)}` : ''}`
+        : phase
+          ? getAgentPhaseLabel(phase)
+          : getAgentEventLabel(event.event_type, event.payload)
+
+    const detail = summary ?? reason ?? errorCode ?? null
+    const resultKeys = readStringArray(event.payload, 'result_keys')
+
+    return {
+      key: event.event_id,
+      index: index + 1,
+      kind,
+      tag: trajectoryTags[kind],
+      text: detail ? `${head} · ${detail}` : head,
+      metric: resultKeys.length > 0 ? `${resultKeys.length} 字段` : null,
+      time: formatClockTime(event.occurred_at),
+      offsetMs:
+        Number.isFinite(first) && Number.isFinite(occurred)
+          ? Math.max(0, occurred - first)
+          : null,
+      eventType: event.event_type,
+    }
+  })
+}
+
+/** `mm:ss.mmm` 形式的相对偏移，账本的「相对时间」列用。 */
+export function formatOffset(offsetMs: number | null): string {
+  if (offsetMs === null) return '—'
+  const total = Math.floor(offsetMs / 1000)
+  const millis = offsetMs % 1000
+  const seconds = total % 60
+  const minutes = Math.floor(total / 60)
+  const pad = (value: number, width = 2) => String(value).padStart(width, '0')
+  return `${pad(minutes)}:${pad(seconds)}.${pad(millis, 3)}`
+}
+
+/**
+ * 一次运行的一句话状态，用在回合状态行上。
+ *
+ * 优先说最近一条进度摘要——它是服务端自己写的、关于此刻在做什么的说明；
+ * 没有摘要时退回阶段名，再退回运行状态。
+ */
+export function describeRunActivity(
+  events: AgentTimelineEvent[],
+  status: AgentRunStatus | null,
+): string {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]!
+    if (event.event_type !== 'run.progress') continue
+    const summary = readString(event.payload, 'summary')
+    const phase = readString(event.payload, 'phase')
+    if (summary) return summary
+    if (phase) return getAgentPhaseLabel(phase)
+    break
+  }
+  if (status === 'queued') return '正在排队'
+  if (status === 'waiting_input') return '等待你的补充信息'
+  if (status === 'waiting_decision') return '等待你的审批'
+  if (status === 'paused') return '已暂停'
+  if (status === 'cancelling') return '正在取消'
+  return '正在思考'
 }

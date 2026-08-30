@@ -1,0 +1,1009 @@
+/*
+ * Agent 工作台 · 对话列
+ *
+ * 一条共享的宽度轴管住整列：正文列宽 W（--dsh-chat-content-width）用于转录、
+ * 停靠卡片与接管卡片，输入卡单独是 W + 32px。窄视口下三者一起缩，转录与接管
+ * 卡片各留 clearance + 16px，输入卡只留 clearance，所以「输入卡 = 正文 + 32」
+ * 在任何宽度上都成立。
+ *
+ * W 跟的是**列宽**不是视口宽（收起侧栏会加宽这一列而窗口没变）：组件用
+ * ResizeObserver 把列的实时宽度写成 --dsh-conversation-column-width，clamp
+ * 取更宽列的 64%、在 920px 封顶控制行长、并保住一条地板。
+ *
+ * 地板取 560px 而不是上游的 680px：上游那一栏占的是整个窗口，这里左边还站着
+ * 全站的导航导轨，同样的窗口宽度下中栏本来就更窄；沿用 680 会让 1440 及以下的
+ * 屏幕长期顶着地板跑，正文列反而比可用空间还宽。
+ */
+
+.dsh-conv {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--dsw-alias-bg-base);
+
+  --dsh-chat-content-width: clamp(
+    560px,
+    calc(var(--dsh-conversation-column-width, 0px) * 0.64),
+    920px
+  );
+  --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
+  --dsh-composer-side-clearance: 16px;
+}
+
+/* ── 头部 ───────────────────────────────────────────────────────────*/
+
+.dsh-conv__header {
+  position: relative;
+  flex: none;
+  padding: 12px 28px 0 20px;
+  border-bottom: 1px solid transparent;
+}
+
+/* 底边发丝线画在 ::after 上而不是 border 上：选中的 tab 的 2px 指示条要压在
+   它上面，用真 border 会被 tab 的 z-index 顶到线下面去。 */
+.dsh-conv__header::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  left: 0;
+  z-index: 0;
+  height: 1px;
+  background: var(--dsw-alias-border-l2);
+  pointer-events: none;
+}
+
+.dsh-conv__title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.dsh-conv__crumbs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.dsh-conv__crumb {
+  max-width: 320px;
+  overflow: hidden;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-conv__runpill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-conv__runpill[data-tone='waiting'] {
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.dsh-conv__runpill[data-tone='error'] {
+  background: var(--dsw-alias-state-error-tertiary);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-conv__header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.dsh-conv__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.dsh-conv__icon-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-conv__icon-btn:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.dsh-conv__icon-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.dsh-conv__icon-btn[aria-pressed='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 35px 的 tab 条，间距 36，底对齐。选中态走业务蓝而不是品牌墨色：
+   在这套令牌里 brand-primary 解析成中性黑，做不出「选中」的语义。 */
+.dsh-conv__tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 36px;
+  margin-top: 4px;
+  padding-left: 8px;
+}
+
+.dsh-conv__tab {
+  position: relative;
+  padding: 0 0 11px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.dsh-conv__tab::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.dsh-conv__tab:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-conv__tab.is-active {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-conv__tab.is-active::after {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-conv__tab:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── 主体 ───────────────────────────────────────────────────────────*/
+
+.dsh-conv__body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dsh-conv__scroll-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  /* 无条件预留：输入卡座位贴的是这个盒子的 content box，`auto` 会让滚动条
+     出现的一刻把输入卡横向推走一整条滚动条的宽度。 */
+  scrollbar-gutter: stable;
+}
+
+.dsh-conv[data-phase='hero'] .dsh-conv__scroll-body {
+  justify-content: center;
+}
+
+.dsh-conv__view-area {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dsh-conv[data-phase='active'] .dsh-conv__view-area {
+  flex: 1 0 auto;
+  min-height: auto;
+}
+
+/* 运行轨迹这类自带滚动容器的视图接管整块，不共享转录的滚动流。 */
+.dsh-conv__view-area.is-full-bleed {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 输入座位。粘在底部；渐变遮罩让转录在座位顶部固定的 36px 带里淡出，
+   往下完全实色——用 px 而不是百分比，草稿变高只会加宽实色区，
+   淡出带的高度不跟着拉伸。 */
+.dsh-conv__composer-seat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  --dsh-composer-text-max-height: 336px;
+}
+
+.dsh-conv[data-phase='active'] .dsh-conv__composer-seat {
+  position: sticky;
+  bottom: 0;
+  z-index: 7;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,
+    var(--dsw-alias-bg-base) 36px
+  );
+}
+
+/* hero 态：整摞（标题 + 输入卡）在列里居中。用 flex 而不是
+   absolute + transform——transform 会让这个盒子成为 position:fixed 后代的
+   包含块，把浮层和弹窗一起缩进来。 */
+.dsh-conv__composer-hero {
+  align-self: center;
+  gap: 8px;
+  padding-bottom: 32px;
+  width: min(
+    calc(
+      var(--dsh-composer-card-max-width) + 2 *
+        var(--dsh-composer-side-clearance)
+    ),
+    100%
+  );
+  z-index: 1;
+}
+
+/* ── 转录 ───────────────────────────────────────────────────────────*/
+
+.dsh-chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dsh-chat__scroll {
+  flex: 0 0 auto;
+  min-height: auto;
+  /* 两侧 = 输入卡 clearance + 16px：窄视口下转录正好比输入卡窄 32px。 */
+  padding: 16px calc(var(--dsh-composer-side-clearance) + 16px);
+}
+
+.dsh-chat__column {
+  max-width: var(--dsh-chat-content-width);
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-chat__column > * + * {
+  margin-top: var(--dsh-chat-flow-gap, 16px);
+}
+
+/* 收起的执行过程读起来应该是「一句摘要紧跟着它的答案」，所以这一对之间的
+   行距收窄；展开后回到 16px 的常规节奏。 */
+.dsh-chat__flow-item[data-process-answer] {
+  --dsh-chat-flow-gap: 8px;
+}
+
+.dsh-chat__flow-item:empty {
+  display: none;
+}
+
+.dsh-chat__hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
+}
+
+.dsh-chat__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+}
+
+.dsh-chat__error button {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* 回合状态行：保留原来加载器的一行占位。一条淡蓝色带从左往右扫过文字；
+   减少动效时保持静态。 */
+.dsh-chat__turn-status {
+  align-self: flex-start;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: calc(26px + var(--dsh-content-font-delta, 0px));
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  font-weight: 500;
+  white-space: nowrap;
+  background: linear-gradient(
+    90deg,
+    var(--dsw-alias-label-secondary) 0%,
+    var(--dsw-alias-label-secondary) 40%,
+    var(--dsw-alias-state-business-primary) 50%,
+    var(--dsw-alias-label-secondary) 60%,
+    var(--dsw-alias-label-secondary) 100%
+  );
+  background-position: 100% 0;
+  background-size: 250% 100%;
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: dsh-turn-status-shimmer 1.8s linear infinite;
+}
+
+.dsh-chat__turn-clock {
+  margin-left: 8px;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-caption);
+  -webkit-text-fill-color: var(--dsw-alias-label-caption);
+}
+
+@keyframes dsh-turn-status-shimmer {
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* 回到底部：零高度的粘性槽位，控件靠 translate 进入视口，
+   这样它不会撑长 scrollHeight。 */
+.dsh-conv__to-bottom-slot {
+  position: sticky;
+  bottom: calc(var(--dsh-composer-height, 152px) + 16px);
+  z-index: 8;
+  height: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: max(
+    0px,
+    calc((100% - var(--dsh-chat-content-width)) / 2)
+  );
+  pointer-events: none;
+}
+
+.dsh-conv__to-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-top: -34px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 100px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-fill);
+  box-shadow: var(--dsw-shadow-lv2);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dsh-conv__to-bottom:hover {
+  background: var(--dsw-alias-button-floating-hover);
+}
+
+/* ── 消息 ───────────────────────────────────────────────────────────*/
+
+.dsh-msg-user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.dsh-msg-user__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
+}
+
+.dsh-bubble {
+  max-width: 100%;
+  background: var(--dsw-specific-bubble);
+  border-radius: 22px;
+  padding: 10px 16px;
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 消息尾部动作行：最新一条常驻，更早的靠悬停/聚焦显形。
+   用 opacity 而不是 display，布局高度不变，指针不会因为行高跳动而失的。 */
+.dsh-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(28px + var(--dsh-content-font-delta, 0px));
+}
+
+.dsh-msg-actions__time {
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.dsh-msg-actions__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px + var(--dsh-content-font-delta, 0px));
+  height: calc(28px + var(--dsh-content-font-delta, 0px));
+  padding: 6px;
+  border: none;
+  border-radius: 28px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.dsh-msg-actions__btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+@media (hover: hover) {
+  [data-actions-reveal='hover'] .dsh-msg-actions {
+    opacity: 0;
+    transition: opacity 80ms ease;
+  }
+
+  [data-actions-reveal='hover']:hover .dsh-msg-actions,
+  [data-actions-reveal='hover']:focus-within .dsh-msg-actions {
+    opacity: 1;
+  }
+}
+
+/* Agent 正文。没有气泡：长回答加底色反而更难读。 */
+.dsh-answer {
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.dsh-answer p {
+  margin: 0 0 12px;
+}
+
+.dsh-answer p:last-child {
+  margin-bottom: 0;
+}
+
+.dsh-answer h1,
+.dsh-answer h2,
+.dsh-answer h3 {
+  margin: 20px 0 8px;
+  font-weight: 700;
+}
+
+.dsh-answer h1 {
+  font-size: calc(21px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(30px + var(--dsh-content-font-delta, 0px));
+}
+
+.dsh-answer h2 {
+  font-size: calc(19px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(28px + var(--dsh-content-font-delta, 0px));
+}
+
+.dsh-answer h3 {
+  font-size: calc(18px + var(--dsh-content-font-delta, 0px));
+  line-height: calc(26px + var(--dsh-content-font-delta, 0px));
+}
+
+.dsh-answer > :first-child {
+  margin-top: 0;
+}
+
+.dsh-answer ul,
+.dsh-answer ol {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+.dsh-answer li {
+  margin: 2px 0;
+}
+
+.dsh-answer code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--dsw-alias-inline-code);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.dsh-answer pre {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: var(--dsw-alias-code-block);
+}
+
+.dsh-answer pre code {
+  padding: 0;
+  background: none;
+  font-size: 11px;
+  line-height: 19px;
+}
+
+/* ── 执行过程（收起的一条） ─────────────────────────────────────────*/
+
+.dsh-process {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: 33px;
+  padding: 0 0 8px;
+  border: none;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-process:not([data-open]) {
+  margin-bottom: 8px;
+}
+
+.dsh-process__label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-process__chevron {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  transform: rotate(-90deg);
+  transition: transform 100ms ease;
+}
+
+.dsh-process[data-open] .dsh-process__chevron {
+  transform: rotate(0deg);
+}
+
+.dsh-process-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 10px;
+}
+
+/* ── 工具行 ─────────────────────────────────────────────────────────
+ * 默认尺寸下是 24px 单行：[16 前导] gap6 [标题 13/24] gap8 [2×2 圆点]
+ * gap8 [摘要 撑满并省略]。字号偏好通过 body 上的轴改行高与图标框。 */
+
+.dsh-tool {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.dsh-tool__row {
+  position: relative; /* 扫光遮罩的定位锚 */
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: calc(24px + var(--dsh-content-font-delta, 0px));
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-tool__row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-tool__row:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+/* 执行中的扫光：一条固定宽度的「玻璃反光」带从左掠到右，经过时把字与图标
+   往背景色方向洗淡。ease-out 加上末段 10% 的停顿，让每一趟之间有个呼吸。 */
+.dsh-tool[data-state='running'] .dsh-tool__row::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 300px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--dsw-alias-bg-base) 60%, transparent) 55%,
+    transparent 100%
+  );
+  animation: dsh-tool-sweep 2.6s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes dsh-tool-sweep {
+  0% {
+    left: -300px;
+  }
+
+  90%,
+  100% {
+    left: 100%;
+  }
+}
+
+.dsh-tool__leading {
+  position: relative;
+  flex: none;
+  width: calc(16px + var(--dsh-content-font-delta, 0px));
+  height: calc(16px + var(--dsh-content-font-delta, 0px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 悬停时前导图标换成展开箭头：静息态给的是「这是什么」，
+   悬停态给的是「点它会怎样」。两层叠在同一格里做透明度互换，不改布局。 */
+.dsh-tool__icon-idle,
+.dsh-tool__icon-hover {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 100ms ease;
+}
+
+.dsh-tool__icon-hover {
+  opacity: 0;
+}
+
+.dsh-tool__row:hover .dsh-tool__icon-idle,
+.dsh-tool__row:focus-visible .dsh-tool__icon-idle {
+  opacity: 0;
+}
+
+.dsh-tool__row:hover .dsh-tool__icon-hover,
+.dsh-tool__row:focus-visible .dsh-tool__icon-hover {
+  opacity: 1;
+}
+
+.dsh-tool__title {
+  flex: none;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-tool__sep {
+  flex: none;
+  width: 2px;
+  height: 2px;
+  border-radius: 1px;
+  margin: 0 8px;
+  background: var(--dsw-alias-label-caption);
+}
+
+.dsh-tool__summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-tool__summary--error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-tool__trailing {
+  flex: none;
+  margin-left: 8px;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 展开态的取证卡：与代码块同族的表面与圆角；两段各自内衬，
+   分隔线因此能横穿整张卡。 */
+.dsh-tool__card {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 4px 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-code-block);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-tool__section {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 14px;
+  row-gap: 2px;
+  align-items: baseline;
+  padding: 10px 16px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.dsh-tool__section::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+
+.dsh-tool__label {
+  align-self: start;
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-tool__value {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-tool__value[data-error] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-tool__divider {
+  flex: none;
+  height: 1px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.dsh-tool__note {
+  margin: 0;
+  padding: 8px 16px 10px;
+  color: var(--dsw-alias-label-caption);
+  font-family: var(--dsw-font-family);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* 悬停显形的「查看轨迹」小药丸：在展开卡片下方占一整行（它预留自己的行，
+   显形不会推动布局）。 */
+.dsh-tool__inspect {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 2px 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.dsh-tool:hover .dsh-tool__inspect,
+.dsh-tool__inspect:focus-visible {
+  opacity: 1;
+}
+
+.dsh-tool__inspect:hover {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* ── 通知条 ─────────────────────────────────────────────────────────*/
+
+.dsh-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: var(--dsh-composer-card-max-width);
+  margin: 0 auto 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-notice--error {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-notice__title {
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-notice--error .dsh-notice__title {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-notice__row {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* ── hero 空态 ──────────────────────────────────────────────────────*/
+
+.dsh-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+}
+
+.dsh-hero__headline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-hero__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.dsh-hero__sub {
+  margin: -4px 0 0;
+  text-align: center;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-hero__prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.dsh-hero__prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 16px;
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-hero__prompt:hover:not(:disabled) {
+  background: var(--dsw-alias-button-floating-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-hero__prompt:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-chat__turn-status {
+    background-position: 0 0;
+    background-size: 100% 100%;
+    animation: none;
+  }
+
+  .dsh-tool[data-state='running'] .dsh-tool__row::after,
+  .dsh-process__chevron,
+  .dsh-tool__icon-idle,
+  .dsh-tool__icon-hover,
+  .dsh-tool__inspect {
+    animation: none;
+    transition: none;
+  }
+}

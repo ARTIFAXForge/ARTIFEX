@@ -1,0 +1,321 @@
+/*
+ * Agent 工作台 · 运行轨迹账本
+ *
+ * 与对话页刻意不同源：对话是读的，账本是查的。所以这里是全出血的等宽栅格、
+ * 12px 的密集字号、粘顶的工具条，行高固定 38px——一屏能扫过更多事件。
+ */
+
+.dsh-traj {
+  --dsh-traj-toolbar-height: 32px;
+
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+/* ── 工具条 ─────────────────────────────────────────────────────────*/
+
+.dsh-traj__toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--dsh-traj-toolbar-height);
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dsh-traj__toolbar-inner {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 6px;
+  gap: 8px;
+}
+
+.dsh-traj__filters {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.dsh-traj__toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  gap: 4px;
+  border: 0;
+  border-radius: 3px;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-traj__toggle:hover,
+.dsh-traj__toggle[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-traj__toggle:focus-visible {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+/* 相对/绝对时间的小开关：20×10 的轨道 + 6px 滑块。 */
+.dsh-traj__switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 5px;
+  gap: 6px;
+  border: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-traj__switch:hover,
+.dsh-traj__switch[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-traj__switch-track {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--dsw-alias-border-l2);
+  transition: background-color 120ms var(--ds-ease-in-out);
+}
+
+.dsh-traj__switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1);
+  transition: transform 120ms var(--ds-ease-in-out);
+}
+
+.dsh-traj__switch-track[data-on='true'] {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-traj__switch-track[data-on='true'] .dsh-traj__switch-thumb {
+  transform: translateX(10px);
+}
+
+.dsh-traj__search {
+  display: flex;
+  flex: 0 1 200px;
+  align-items: center;
+  min-width: 96px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 6px;
+  gap: 4px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-caption);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.dsh-traj__search:hover {
+  border-color: var(--dsw-alias-label-caption);
+}
+
+.dsh-traj__search:focus-within {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dsh-traj__search input {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-traj__search input::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+/* ── 账本 ───────────────────────────────────────────────────────────*/
+
+.dsh-traj__ledger {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px 24px;
+}
+
+.dsh-traj__group + .dsh-traj__group {
+  margin-top: 10px;
+}
+
+.dsh-traj__group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-traj__row {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 38px;
+  padding: 0 8px 0 12px;
+  margin-top: 4px;
+  gap: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-3);
+  min-width: 0;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.dsh-traj__row.is-selected {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--dsw-alias-state-business-primary);
+}
+
+.dsh-traj__index {
+  flex: none;
+  width: 30px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-traj__tag-slot {
+  flex: none;
+  width: 64px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dsh-traj__tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dsh-traj__tag[data-kind='system'] {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dsh-traj__tag[data-kind='user'] {
+  color: var(--dsw-alias-state-success-primary);
+  background: var(--dsw-alias-state-success-tertiary);
+}
+
+.dsh-traj__tag[data-kind='context'] {
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.dsh-traj__tag[data-kind='message'] {
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+}
+
+.dsh-traj__tag[data-kind='tool'] {
+  color: var(--dsw-alias-state-warn-label);
+  background: var(--dsw-alias-state-warn-tertiary);
+}
+
+.dsh-traj__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-traj__trailing {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 200px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dsh-traj__metric,
+.dsh-traj__time {
+  flex: none;
+  width: 88px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-traj__empty {
+  padding: 24px 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-traj__switch-track,
+  .dsh-traj__switch-thumb {
+    transition: none;
+  }
+}

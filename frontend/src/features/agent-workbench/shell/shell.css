@@ -1,0 +1,585 @@
+/*
+ * Agent 工作台 · 外壳（三栏框架 + 侧栏）
+ *
+ * 框架自己拥有栅格轨道、拖拽手柄和让位链（columns.ts）。展开/收起动画的是
+ * grid-template-columns，走 --ds-transition-duration-slow 的曲线；拖拽期间
+ * 整条过渡必须停掉，否则列边缘会脱离指针。
+ */
+
+/* ── 框架 ───────────────────────────────────────────────────────────*/
+
+.dsh-frame {
+  position: relative; /* 拖拽手柄跨在列边界上，需要这个定位参照 */
+  display: grid;
+  grid-template-rows: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  transition: grid-template-columns var(--ds-transition-duration-slow)
+    var(--ds-ease-in-out);
+}
+
+.dsh-frame[data-dragging] {
+  transition: none;
+}
+
+.dsh-frame__sidebar-col {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--dsw-specific-sidebar-fill);
+  border-right: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-frame__center-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dsh-frame__details-col {
+  min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--dsw-alias-border-l2);
+}
+
+/* 详情子树在 0 宽时仍然挂载，这条边框不能留下 1px 的接缝。 */
+.dsh-frame[data-details-collapsed] .dsh-frame__details-col {
+  border-left: none;
+}
+
+/* 拖拽手柄是框架的子节点（列自身裁剪 overflow）：8px 命中带，用内联 left
+   压在列边界上。详情侧额外画一颗 12×32 的药丸，指针进入该列才显形。 */
+.dsh-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  margin-left: -4px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+  transition: left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+.dsh-frame[data-dragging] .dsh-handle {
+  transition: none;
+}
+
+.dsh-handle[data-side='details']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 32px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  background: var(--dsw-alias-button-floating-fill);
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  opacity: 0;
+  transition:
+    opacity var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    background var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+.dsh-frame__details-col:hover ~ .dsh-handle[data-side='details']::after,
+.dsh-handle[data-side='details']:hover::after,
+.dsh-handle[data-side='details'][data-dragging]::after {
+  opacity: 1;
+}
+
+.dsh-handle[data-side='details']:hover::after,
+.dsh-handle[data-side='details'][data-dragging]::after {
+  background: var(--dsw-alias-button-floating-hover);
+  border-color: var(--dsw-alias-border-l3);
+}
+
+/* ── 侧栏 ───────────────────────────────────────────────────────────
+ * 收起是「滑动 + 交叉淡出」而不是形变：内容先在冻结的展开宽度上原地淡出
+ * （.is-fading），滑动的列把它裁掉；导轨布局（.is-collapsed）等淡出落定后
+ * 才应用，所以滑动过程中没有任何重排。 */
+
+.dsh-sidebar {
+  --dsh-sidebar-inline-padding: 12px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 6px var(--dsh-sidebar-inline-padding);
+  box-sizing: border-box;
+  background: var(--dsw-specific-sidebar-fill);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.dsh-sidebar.is-collapsed {
+  padding: 18px 10px 6px;
+}
+
+/* 列里的滚动条是指针可供性：指针不在列内时把间接量重绑成透明，
+   嵌套的滚动区域整片跟着失去滚动条。用 transparent 而不是隐藏滚动条，
+   是为了让 scrollbar-gutter 的占位继续生效——显形时不会推动任何一行。 */
+.dsh-sidebar.is-quiet-bars {
+  --dsh-scrollbar-thumb: transparent;
+  --dsh-scrollbar-thumb-hover: transparent;
+}
+
+.dsh-sidebar.is-fading > * {
+  opacity: 0;
+  transition: opacity 150ms var(--ds-ease-in-out);
+}
+
+.dsh-sidebar__wide {
+  animation: dsh-wide-in 200ms var(--ds-ease-in-out);
+}
+
+@keyframes dsh-wide-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 落定到导轨的那一刻，上部控件从原来的导轨右边缘滑入，用掉框架轨道过渡
+   剩下的 150ms。底部的设置座只跟着淡入，水平不动。 */
+.dsh-sidebar.is-rail-in .dsh-sidebar__icon-btn,
+.dsh-sidebar.is-rail-in .dsh-sidebar__new,
+.dsh-sidebar.is-rail-in .dsh-sidebar__region {
+  animation: dsh-rail-in 150ms var(--ds-ease-in-out) backwards;
+}
+
+.dsh-sidebar.is-rail-in .dsh-sidebar__foot {
+  animation: dsh-rail-fade-in 150ms var(--ds-ease-in-out) backwards;
+}
+
+@keyframes dsh-rail-in {
+  from {
+    opacity: 0;
+    transform: translateX(49px);
+  }
+}
+
+@keyframes dsh-rail-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dsh-sidebar__logo-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  height: 60px;
+  padding: 8px 0 8px 4px;
+  margin-bottom: 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.is-collapsed .dsh-sidebar__logo-row {
+  height: 36px;
+  padding: 0;
+  margin-bottom: 12px;
+  justify-content: flex-start;
+}
+
+/* 品牌位在行为上是个按钮（新建对话的快捷入口），但视觉上不做 hover 装饰：
+   指针形状就是全部的可供性。 */
+.dsh-sidebar__brand {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  height: 24px;
+}
+
+.dsh-sidebar__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.dsh-sidebar__brand-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: 24px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-sidebar__icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-sidebar__icon-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-sidebar__icon-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.is-collapsed .dsh-sidebar__icon-btn {
+  width: 36px;
+  height: 36px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 导轨态的标识切换：静息时是品牌方块（无 hover 圆底），悬停换成面板图标
+   ——那才是「展开」的可供性。 */
+.is-collapsed .dsh-sidebar__toggle .dsh-sidebar__panel-icon {
+  display: none;
+}
+
+.is-collapsed .dsh-sidebar__toggle:hover .dsh-sidebar__panel-icon,
+.is-collapsed .dsh-sidebar__toggle:focus-visible .dsh-sidebar__panel-icon {
+  display: inline-flex;
+}
+
+.is-collapsed .dsh-sidebar__toggle:hover .dsh-sidebar__rail-mark,
+.is-collapsed .dsh-sidebar__toggle:focus-visible .dsh-sidebar__rail-mark {
+  display: none;
+}
+
+.dsh-sidebar__rail-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 新建对话：38px 高、12px 圆角的实体条；收起后退化成导轨上的图标控件。 */
+.dsh-sidebar__new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 8px 16px;
+  margin: 0 2px 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.dsh-sidebar__new:hover:not(:disabled) {
+  background: var(--dsw-alias-button-floating-hover);
+}
+
+.dsh-sidebar__new:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dsh-sidebar__new:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.is-collapsed .dsh-sidebar__new {
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin: 0 0 12px;
+  gap: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.is-collapsed .dsh-sidebar__new:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-sidebar__new-label {
+  max-width: 200px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* 会话浏览区：始终挂载，所以底部的座位永远不会移动。
+   负的右外边距抵掉外壳的内衬，让嵌套的滚动条贴到侧栏边缘。 */
+.dsh-sidebar__region {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-left: -4px;
+  margin-right: calc(-1 * var(--dsh-sidebar-inline-padding));
+  padding-left: 4px;
+  overflow: hidden;
+}
+
+.is-collapsed .dsh-sidebar__region {
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 0;
+  align-items: center;
+}
+
+.dsh-sidebar__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: var(--dsh-sidebar-inline-padding);
+  scrollbar-gutter: stable;
+}
+
+.dsh-sidebar__group + .dsh-sidebar__group {
+  margin-top: 8px;
+}
+
+.dsh-sidebar__group-title {
+  padding: 6px 8px 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+/* 会话行：高 32、8px 内衬、16px 状态槽，然后 4px 到标题。
+   挂载淡入只发生在真正新出现的行上（key 稳定，已可见的行不会重放）。 */
+.dsh-session-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  animation: dsh-row-in 150ms var(--ds-ease-in-out);
+}
+
+@keyframes dsh-row-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.dsh-session-row:hover,
+.dsh-session-row.is-selected {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-session-row:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.dsh-session-row__slot {
+  flex: none;
+  width: 16px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-session-row__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0 6px 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.dsh-session-row__time {
+  flex: none;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 悬停时时间让位给 meta（工具数 / 计时），信息密度不变但更贴当下。 */
+.dsh-session-row__meta {
+  display: none;
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-session-row:hover .dsh-session-row__time,
+.dsh-session-row.is-selected .dsh-session-row__time {
+  display: none;
+}
+
+.dsh-session-row:hover .dsh-session-row__meta,
+.dsh-session-row.is-selected .dsh-session-row__meta {
+  display: inline-block;
+}
+
+.dsh-sidebar__status {
+  padding: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-sidebar__status--error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-sidebar__more {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-sidebar__more:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-sidebar__more:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dsh-sidebar__skeleton {
+  height: 32px;
+  margin: 2px 0;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-skeleton);
+}
+
+/* 底部：附加动作叠在设置之上，两者都是整行控件。 */
+.dsh-sidebar__foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+}
+
+.is-collapsed .dsh-sidebar__foot {
+  align-items: center;
+}
+
+.dsh-sidebar__foot-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dsh-sidebar__foot-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-sidebar__foot-item:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.is-collapsed .dsh-sidebar__foot-item {
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+.is-collapsed .dsh-sidebar__foot-label {
+  display: none;
+}
+
+.dsh-sidebar__foot-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-frame,
+  .dsh-handle,
+  .dsh-sidebar.is-fading > *,
+  .dsh-sidebar__wide,
+  .dsh-session-row,
+  .dsh-sidebar.is-rail-in .dsh-sidebar__icon-btn,
+  .dsh-sidebar.is-rail-in .dsh-sidebar__new,
+  .dsh-sidebar.is-rail-in .dsh-sidebar__region,
+  .dsh-sidebar.is-rail-in .dsh-sidebar__foot {
+    transition: none;
+    animation: none;
+  }
+}

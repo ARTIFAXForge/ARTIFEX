@@ -2,15 +2,20 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type {
+  AgentMessage,
   AgentSessionSummary,
   AgentTimelineEvent,
 } from '../agent/types.ts'
 import {
+  buildTrajectoryRows,
+  buildTranscript,
   countCompletedPhases,
   deriveAgentPhaseRows,
   deriveAgentToolCalls,
+  describeRunActivity,
   describeSessionMeta,
   formatElapsed,
+  formatOffset,
   formatToolDuration,
   getAgentPhaseLabel,
   getAgentSessionTitle,
@@ -420,5 +425,212 @@ describe('elapsed formatting', () => {
   it('formats sub-second tool durations in milliseconds', () => {
     assert.equal(formatToolDuration(420), '420ms')
     assert.equal(formatToolDuration(null), null)
+  })
+})
+
+function message(
+  overrides: Partial<AgentMessage> &
+    Pick<AgentMessage, 'message_id' | 'sequence' | 'message_type'>,
+): AgentMessage {
+  return {
+    session_id: 'agsess_1',
+    run_id: 'agent_run_001',
+    role: 'user',
+    content_schema_version: '1',
+    content: { text: '正文' },
+    pending_input_id: null,
+    created_at: '2026-08-13T08:00:00.000Z',
+    ...overrides,
+  }
+}
+
+describe('transcript', () => {
+  it('orders by sequence across runs, so one session reads as one conversation', () => {
+    const items = buildTranscript(
+      [
+        message({ message_id: 'm3', sequence: 3, message_type: 'user_message', run_id: 'run_2' }),
+        message({ message_id: 'm1', sequence: 1, message_type: 'user_message' }),
+        message({
+          message_id: 'm2',
+          sequence: 2,
+          message_type: 'assistant_message',
+          role: 'assistant',
+        }),
+      ],
+      'run_2',
+      false,
+    )
+
+    assert.deepEqual(
+      items.map((item) => item.key),
+      ['m1', 'm2', 'm3'],
+    )
+  })
+
+  it('places the process block right before the visible run\u2019s answer', () => {
+    const items = buildTranscript(
+      [
+        message({ message_id: 'm1', sequence: 1, message_type: 'user_message' }),
+        message({
+          message_id: 'm2',
+          sequence: 2,
+          message_type: 'assistant_message',
+          role: 'assistant',
+        }),
+      ],
+      'agent_run_001',
+      true,
+    )
+
+    assert.deepEqual(
+      items.map((item) => item.kind),
+      ['user', 'process', 'assistant'],
+    )
+  })
+
+  it('parks the process block at the tail while the answer has not arrived', () => {
+    const items = buildTranscript(
+      [message({ message_id: 'm1', sequence: 1, message_type: 'user_message' })],
+      'agent_run_001',
+      true,
+    )
+
+    assert.deepEqual(
+      items.map((item) => item.kind),
+      ['user', 'process'],
+    )
+  })
+
+  /*
+   * 事件流只覆盖可见 Run。更早的 Run 只有消息、没有过程块——把过程块挂到它的
+   * 回答前面会让读者以为那些工具调用属于那一次运行。
+   */
+  it('never attaches the process block to an older run\u2019s answer', () => {
+    const items = buildTranscript(
+      [
+        message({
+          message_id: 'm1',
+          sequence: 1,
+          message_type: 'assistant_message',
+          role: 'assistant',
+          run_id: 'run_old',
+        }),
+        message({ message_id: 'm2', sequence: 2, message_type: 'user_message' }),
+      ],
+      'agent_run_001',
+      true,
+    )
+
+    assert.deepEqual(
+      items.map((item) => item.kind),
+      ['assistant', 'user', 'process'],
+    )
+  })
+
+  it('drops blank text turns but keeps question and answer rows', () => {
+    const items = buildTranscript(
+      [
+        message({
+          message_id: 'm1',
+          sequence: 1,
+          message_type: 'user_message',
+          content: {},
+        }),
+        message({
+          message_id: 'm2',
+          sequence: 2,
+          message_type: 'input_request',
+          content: { questions: [] },
+        }),
+      ],
+      null,
+      false,
+    )
+
+    assert.deepEqual(
+      items.map((item) => item.kind),
+      ['question'],
+    )
+  })
+})
+
+describe('trajectory ledger', () => {
+  it('numbers every event in sequence order and tags it by kind', () => {
+    const rows = buildTrajectoryRows([
+      event({ event_type: 'run.tool_called', sequence: 2, payload: { tool_name: 'jobs.search' } }),
+      event({ event_type: 'run.created', sequence: 1 }),
+    ])
+
+    assert.deepEqual(
+      rows.map((row) => [row.index, row.tag]),
+      [
+        [1, '系统'],
+        [2, '工具'],
+      ],
+    )
+  })
+
+  /*
+   * 未登记的事件类型归到「系统」并原样显示，而不是丢掉：服务端可能先于界面加
+   * 新类型，静默丢弃会让账本不完整——而账本的全部价值就是完整。
+   */
+  it('keeps an unknown event type instead of dropping it', () => {
+    const rows = buildTrajectoryRows([
+      event({ event_type: 'run.brand_new' as AgentTimelineEvent['event_type'] }),
+    ])
+
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0]?.tag, '系统')
+  })
+
+  it('measures offsets from the first event and formats them to the millisecond', () => {
+    const rows = buildTrajectoryRows([
+      event({ event_type: 'run.created', sequence: 1, occurred_at: '2026-08-13T08:00:00.000Z' }),
+      event({ event_type: 'run.completed', sequence: 2, occurred_at: '2026-08-13T08:01:02.250Z' }),
+    ])
+
+    assert.equal(formatOffset(rows[0]?.offsetMs ?? null), '00:00.000')
+    assert.equal(formatOffset(rows[1]?.offsetMs ?? null), '01:02.250')
+    assert.equal(formatOffset(null), '—')
+  })
+
+  it('carries the server summary into the row text', () => {
+    const rows = buildTrajectoryRows([
+      event({
+        event_type: 'run.tool_result',
+        payload: { tool_name: 'jobs.search', status: 'succeeded', summary: '检索到 12 条岗位' },
+      }),
+    ])
+
+    assert.equal(rows[0]?.text, '岗位检索 · 成功 · 检索到 12 条岗位')
+  })
+})
+
+describe('run activity line', () => {
+  it('prefers the newest server-authored progress summary', () => {
+    const line = describeRunActivity(
+      [
+        event({ event_type: 'run.progress', sequence: 1, payload: { phase: 'planning', summary: '正在分析' } }),
+        event({ event_type: 'run.progress', sequence: 2, payload: { phase: 'tool', summary: '正在取证' } }),
+      ],
+      'running',
+    )
+
+    assert.equal(line, '正在取证')
+  })
+
+  it('falls back to the phase name when the server sent no summary', () => {
+    const line = describeRunActivity(
+      [event({ event_type: 'run.progress', payload: { phase: 'finalizing' } })],
+      'running',
+    )
+
+    assert.equal(line, '整理结论')
+  })
+
+  it('describes the waiting states without any progress event at all', () => {
+    assert.equal(describeRunActivity([], 'waiting_input'), '等待你的补充信息')
+    assert.equal(describeRunActivity([], 'waiting_decision'), '等待你的审批')
+    assert.equal(describeRunActivity([], 'running'), '正在思考')
   })
 })
