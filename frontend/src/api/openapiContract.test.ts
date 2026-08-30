@@ -82,6 +82,18 @@ const unwiredEndpoints = new Map<string, string>([
       + '正式页只接 /agent/operations/readiness，因为「Worker 起没起来」会直接影响用户能否发起 Run。',
   ),
   ...decided(
+    [
+      '/jobs/{job_id}/evolution/analyze',
+      '/jobs/{job_id}/evolution/latest',
+      '/jobs/{job_id}/evolution/{evolution_id}/approve',
+      '/jobs/{job_id}/evolution/supplements/{supplement_run_id}',
+    ],
+    '岗位能力演化的分析与逐项裁决。唯一接过它们的是 Agent 页那块常驻工件面板，'
+      + '而 Agent 页已经改成纯对话——把「跑一次分析、勾选候选项、写回图谱」这种多步'
+      + '裁决塞进对话流，操作者会在滚动里丢掉自己勾了什么。这套界面要回来，得挂在'
+      + '岗位详情页（那里本来就有版本与能力项的上下文），不是挂回对话里。',
+  ),
+  ...decided(
     ['/dashboard/role-growth-by-source', '/dashboard/posting-trend'],
     '按来源拆开的份额透视表与发帖时间轴。它们唯一的消费者是已下线的「岗位动态」页；'
       + '其余界面读的是 /dashboard/role-growth（跨来源 canonical 去重）与 '

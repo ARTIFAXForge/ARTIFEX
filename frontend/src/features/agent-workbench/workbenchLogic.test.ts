@@ -2,18 +2,14 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type {
-  AgentRunArtifact,
   AgentSessionSummary,
   AgentTimelineEvent,
 } from '../agent/types.ts'
 import {
-  buildDefaultEvolutionWindows,
   countCompletedPhases,
   deriveAgentPhaseRows,
   deriveAgentToolCalls,
   describeSessionMeta,
-  findArtifactByKind,
-  findLinkedJobId,
   formatElapsed,
   formatToolDuration,
   getAgentPhaseLabel,
@@ -21,10 +17,6 @@ import {
   getAgentTaskDotKind,
   getAgentToolCallStatusLabel,
   getAgentToolLabel,
-  describeArtifactAttributes,
-  getArtifactTabForKind,
-  getAvailableArtifactTabs,
-  selectUnlinkedArtifacts,
   groupAgentSessions,
   isTerminalRunStatus,
 } from './workbenchLogic.ts'
@@ -84,23 +76,6 @@ function run(
     finished_at: null,
     created_at: '2026-08-13T08:00:00.000Z',
     updated_at: '2026-08-13T08:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function artifact(
-  overrides: Partial<AgentRunArtifact> = {},
-): AgentRunArtifact {
-  return {
-    artifact_kind: 'job_graph',
-    artifact_id: 'job_001',
-    invocation_id: 'aginv_1',
-    action_id: 'agact_1',
-    tool_name: 'graphs.generate_job',
-    tool_version: '1',
-    attributes: {},
-    links: [{ relation: 'job', target_id: 'job_001' }],
-    produced_at: '2026-08-13T08:00:00.000Z',
     ...overrides,
   }
 }
@@ -445,235 +420,5 @@ describe('elapsed formatting', () => {
   it('formats sub-second tool durations in milliseconds', () => {
     assert.equal(formatToolDuration(420), '420ms')
     assert.equal(formatToolDuration(null), null)
-  })
-})
-
-describe('evolution analysis windows', () => {
-  /*
-   * `AnalyzeEvolutionRequest` rejects overlapping windows, caps each window at
-   * 366 days and the baseline-start-to-current-end span at 1096. A default the
-   * server would 400 on would make the trigger button useless.
-   */
-  it('builds two adjacent, non-overlapping 90-day quarters ending today', () => {
-    const windows = buildDefaultEvolutionWindows(new Date(2026, 7, 29))
-
-    assert.deepEqual(windows, {
-      baseline_window: { start: '2026-03-03', end: '2026-05-31' },
-      current_window: { start: '2026-06-01', end: '2026-08-29' },
-    })
-    assert.ok(
-      windows.baseline_window.end < windows.current_window.start,
-      'baseline must end strictly before the current window starts',
-    )
-  })
-
-  it('keeps both windows and the total span inside the server limits', () => {
-    const windows = buildDefaultEvolutionWindows(new Date(2026, 0, 1))
-    const days = (from: string, to: string) =>
-      (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
-        86_400_000 +
-      1
-
-    assert.equal(days(windows.baseline_window.start, windows.baseline_window.end), 90)
-    assert.equal(days(windows.current_window.start, windows.current_window.end), 90)
-    assert.ok(
-      days(windows.baseline_window.start, windows.current_window.end) <= 1096,
-    )
-  })
-
-  it('crosses a year boundary without producing an invalid date', () => {
-    const windows = buildDefaultEvolutionWindows(new Date(2026, 1, 15))
-
-    assert.equal(windows.current_window.end, '2026-02-15')
-    assert.equal(windows.current_window.start, '2025-11-18')
-    assert.equal(windows.baseline_window.end, '2025-11-17')
-    assert.equal(windows.baseline_window.start, '2025-08-20')
-  })
-})
-
-describe('artifact routing', () => {
-  it('maps each artifact kind to the tab that can open it', () => {
-    assert.equal(getArtifactTabForKind('job_graph'), 'graph')
-    assert.equal(getArtifactTabForKind('match_report'), 'match')
-    // These three carry no entity link. Routing them at 岗位定义 lit a tab that
-    // could never load, because that tab is fed by findLinkedJobId.
-    assert.equal(getArtifactTabForKind('emerging_role_analysis'), 'output')
-    assert.equal(getArtifactTabForKind('job_posting_import'), 'output')
-    assert.equal(getArtifactTabForKind('data_source'), 'output')
-  })
-
-  it('offers job-scoped tabs only when a job link exists', () => {
-    assert.deepEqual(getAvailableArtifactTabs([]), [])
-    assert.deepEqual(getAvailableArtifactTabs([artifact()]), [
-      'definition',
-      'graph',
-      'evidence',
-      'changes',
-    ])
-  })
-
-  it('offers the match tab for a match report and its linked job', () => {
-    const tabs = getAvailableArtifactTabs([
-      artifact({
-        artifact_kind: 'match_report',
-        artifact_id: 'match_001',
-        links: [
-          { relation: 'job', target_id: 'job_001' },
-          { relation: 'resume', target_id: 'resume_001' },
-        ],
-      }),
-    ])
-
-    assert.deepEqual(tabs, [
-      'definition',
-      'graph',
-      'evidence',
-      'changes',
-      'match',
-    ])
-  })
-
-  it('does not invent a job link when an artifact has none', () => {
-    const tabs = getAvailableArtifactTabs([
-      artifact({
-        artifact_kind: 'emerging_role_analysis',
-        artifact_id: 'disc_1',
-        links: [],
-      }),
-    ])
-
-    assert.deepEqual(tabs, ['output'])
-    assert.equal(findLinkedJobId([artifact({ links: [] })]), null)
-  })
-
-  it('keeps 运行产出 last so a job-linked run still opens on 岗位定义', () => {
-    const tabs = getAvailableArtifactTabs([
-      artifact(),
-      artifact({
-        artifact_kind: 'data_source',
-        artifact_id: 'src_1',
-        invocation_id: 'aginv_2',
-        links: [],
-      }),
-    ])
-
-    assert.deepEqual(tabs, [
-      'definition',
-      'graph',
-      'evidence',
-      'changes',
-      'output',
-    ])
-  })
-
-  it('finds the first job link and an artifact by kind', () => {
-    const artifacts = [
-      artifact({ artifact_kind: 'emerging_role_analysis', links: [] }),
-      artifact({ links: [{ relation: 'job', target_id: 'job_042' }] }),
-    ]
-
-    assert.equal(findLinkedJobId(artifacts), 'job_042')
-    assert.equal(findArtifactByKind(artifacts, 'job_graph')?.artifact_id, 'job_001')
-    assert.equal(findArtifactByKind(artifacts, 'match_report'), null)
-  })
-
-  it('selects only the artifacts the 运行产出 tab can render', () => {
-    const unlinked = artifact({
-      artifact_kind: 'job_posting_import',
-      artifact_id: 'task_1',
-      invocation_id: 'aginv_2',
-      links: [],
-    })
-
-    assert.deepEqual(selectUnlinkedArtifacts([artifact(), unlinked]), [unlinked])
-    assert.deepEqual(selectUnlinkedArtifacts([artifact()]), [])
-  })
-})
-
-describe('artifact attribute rows', () => {
-  it('renders an import task from the counts the server actually sent', () => {
-    const rows = describeArtifactAttributes(
-      artifact({
-        artifact_kind: 'job_posting_import',
-        artifact_id: 'task_1',
-        tool_name: 'job_postings.import',
-        links: [],
-        attributes: {
-          status: 'succeeded',
-          submitted_count: 3,
-          accepted_count: 1,
-          rejected_count: 0,
-        },
-      }),
-    )
-
-    assert.deepEqual(rows, [
-      { key: 'status', label: '状态', value: '成功' },
-      { key: 'submitted_count', label: '提交条数', value: '3' },
-      { key: 'accepted_count', label: '接受', value: '1' },
-      { key: 'rejected_count', label: '拒绝', value: '0' },
-    ])
-  })
-
-  it('skips a field the tool did not return rather than padding it', () => {
-    const rows = describeArtifactAttributes(
-      artifact({
-        artifact_kind: 'data_source',
-        artifact_id: 'src_1',
-        tool_name: 'data_sources.create',
-        links: [],
-        attributes: { name: '招聘站 A', status: 'active' },
-      }),
-    )
-
-    assert.deepEqual(
-      rows.map((row) => row.key),
-      ['name', 'status'],
-    )
-    assert.equal(rows[1].value, '启用')
-  })
-
-  it('renders declared order, not the order the object happens to carry', () => {
-    const rows = describeArtifactAttributes(
-      artifact({
-        artifact_kind: 'emerging_role_analysis',
-        artifact_id: 'disc_1',
-        tool_name: 'emerging_jobs.analyze',
-        links: [],
-        attributes: {
-          candidate_count: 4,
-          novelty_threshold: 0.625,
-          analysis_version: 'v3',
-          listed_count: 120,
-        },
-      }),
-    )
-
-    assert.deepEqual(
-      rows.map((row) => row.key),
-      ['analysis_version', 'listed_count', 'candidate_count', 'novelty_threshold'],
-    )
-    // A fractional score keeps two decimals; integers stay integers.
-    assert.equal(rows[3].value, '0.63')
-    assert.equal(rows[1].value, '120')
-  })
-
-  it('drops a value whose type the projection never promised', () => {
-    const rows = describeArtifactAttributes(
-      artifact({
-        artifact_kind: 'data_source',
-        artifact_id: 'src_1',
-        links: [],
-        attributes: {
-          name: '',
-          source_type: { nested: true },
-          trust_level: 'high',
-        },
-      }),
-    )
-
-    assert.deepEqual(rows, [
-      { key: 'trust_level', label: '可信级别', value: '高' },
-    ])
   })
 })

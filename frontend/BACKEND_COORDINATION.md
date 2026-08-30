@@ -63,8 +63,9 @@
 5. “新岗位发现”已独立成页并接真实接口，导航中不再有 `planned` 条目。“岗位动态”整块已下线，
    `/dashboard/posting-trend` 与 `/dashboard/role-growth-by-source` 因此没有前端消费方（已在
    `openapiContract.test.ts` 的 unwiredEndpoints 里签字）。截图和演示脚本按现状同步。
-6. 正式 `/app` Agent 页面已具备 R2 Action 脱敏摘要与批准/拒绝；仍需在真实部署验证
-   Receipt 与领域资源终态，HTTP 成功不等于业务完成。
+6. 正式 `/app` Agent 页面已改为对话式，仍具备 R2 Action 脱敏摘要与批准/拒绝；常驻工件面板
+   已下线，`/agent/runs/{run_id}/artifacts` 与 `/jobs/{job_id}/evolution/*` 随之没有前端消费方。
+   仍需在真实部署验证 Receipt 与领域资源终态，HTTP 成功不等于业务完成。
 
 ## 4. 联调证据规则
 
