@@ -38,3 +38,4 @@ export function getAppSurface(pathname: string): AppSurface {
 
   return 'login'
 }
+
