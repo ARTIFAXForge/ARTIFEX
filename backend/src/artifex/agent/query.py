@@ -49,11 +49,12 @@ from artifex.agent.progress import (
 from artifex.agent.digest import tool_output_digest
 from artifex.agent.tools import ToolCallPipeline, ToolRegistry, invocation_signature
 from artifex.agent.errors import ToolNotFoundError
+from artifex.agent.terminal import resolve_terminal_state
 from artifex.identity.permissions import Permission
 from artifex.models.agent import AgentRunEventType
 
 
-AGENT_GRAPH_VERSION = "agent-query-graph/1.3.0"
+AGENT_GRAPH_VERSION = "agent-query-graph/1.4.0"
 
 
 class AgentGraphState(TypedDict, total=False):
@@ -357,10 +358,17 @@ class AgentQueryGraph:
                 ),
                 node="plan",
             )
+            terminal = resolve_terminal_state(
+                {
+                    "observations": state.get("observations", []),
+                    "pending_input": state.get("pending_input"),
+                    "pending_action": state.get("pending_action"),
+                },
+                proposed_final_response=turn.final_response,
+            )
             return {
                 **base,
-                "final_response": turn.final_response,
-                "terminal_reason": TerminalReason.COMPLETED.value,
+                **terminal,
                 "pending_calls": [],
                 "pending_input": None,
                 "pending_action": None,

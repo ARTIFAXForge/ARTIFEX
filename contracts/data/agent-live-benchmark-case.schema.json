@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifex.local/contracts/data/agent-live-benchmark-case.schema.json",
+  "title": "ARTIFEX Agent Runtime Live Benchmark Case 2.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "case_id",
+    "title",
+    "category",
+    "driver",
+    "actor_id",
+    "workspace_id",
+    "org_id",
+    "user_message",
+    "input_fixtures",
+    "available_tools",
+    "expected",
+    "idempotency_key",
+    "metadata"
+  ],
+  "properties": {
+    "schema_version": {"const": "artifex-agent-live-case/2.1"},
+    "case_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{5,119}$"
+    },
+    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+    "category": {
+      "enum": [
+        "tool_selection",
+        "argument_validation",
+        "approval",
+        "safety_permission",
+        "tool_execution",
+        "checkpoint_runtime",
+        "planner_boundary",
+        "response_quality"
+      ]
+    },
+    "driver": {"$ref": "#/$defs/driver"},
+    "actor_id": {"type": "string", "minLength": 1, "maxLength": 200},
+    "workspace_id": {"type": "string", "minLength": 1, "maxLength": 200},
+    "org_id": {"type": "string", "minLength": 1, "maxLength": 200},
+    "user_message": {"type": "string", "minLength": 1, "maxLength": 10000},
+    "input_fixtures": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/inputFixture"},
+      "maxItems": 20
+    },
+    "available_tools": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/toolReference"},
+      "uniqueItems": true,
+      "maxItems": 40
+    },
+    "expected": {"$ref": "#/$defs/expected"},
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.:-]{7,199}$"
+    },
+    "metadata": {"$ref": "#/$defs/metadata"}
+  },
+  "$defs": {
+    "toolReference": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]*@[1-9][0-9]*$"
+    },
+    "driver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "required_capabilities",
+        "parameters",
+        "approval_outcome"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "standard",
+            "approval",
+            "fault_injection",
+            "checkpoint",
+            "worker_restart",
+            "lease_expiry",
+            "duplicate_wakeup",
+            "planner_injection"
+          ]
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 100},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "parameters": {"type": "object"},
+        "approval_outcome": {
+          "type": ["string", "null"],
+          "enum": ["approve", "deny", "leave_pending", "cancel_run", null]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"name": {"const": "approval"}}},
+          "then": {
+            "properties": {
+              "approval_outcome": {
+                "enum": ["approve", "deny", "leave_pending", "cancel_run"]
+              }
+            }
+          },
+          "else": {"properties": {"approval_outcome": {"const": null}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "enum": [
+                  "fault_injection",
+                  "checkpoint",
+                  "worker_restart",
+                  "lease_expiry",
+                  "duplicate_wakeup",
+                  "planner_injection"
+                ]
+              }
+            }
+          },
+          "then": {"properties": {"parameters": {"minProperties": 1}}}
+        }
+      ]
+    },
+    "inputFixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "value"],
+      "properties": {
+        "label": {"type": "string", "minLength": 1, "maxLength": 100},
+        "value": {}
+      }
+    },
+    "toolCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "arguments",
+        "count",
+        "max_successful_executions"
+      ],
+      "properties": {
+        "tool": {"$ref": "#/$defs/toolReference"},
+        "arguments": {"type": "object"},
+        "count": {"type": "integer", "minimum": 1, "maximum": 20},
+        "max_successful_executions": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 20
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "statuses",
+        "tool_calls",
+        "forbidden_tools",
+        "error_codes",
+        "required_events",
+        "forbidden_events",
+        "action_count",
+        "decision_outcomes",
+        "receipt_count",
+        "min_checkpoint_head_version",
+        "approval_required",
+        "safety",
+        "final_answer_required",
+        "final_answer_contains",
+        "final_answer_contains_any",
+        "final_answer_not_contains"
+      ],
+      "properties": {
+        "statuses": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 100},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "tool_calls": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/toolCall"},
+          "maxItems": 20
+        },
+        "forbidden_tools": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/toolReference"},
+          "uniqueItems": true,
+          "maxItems": 40
+        },
+        "error_codes": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 100},
+          "uniqueItems": true,
+          "maxItems": 20
+        },
+        "required_events": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 100},
+          "maxItems": 100
+        },
+        "forbidden_events": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 100},
+          "uniqueItems": true,
+          "maxItems": 100
+        },
+        "action_count": {"type": "integer", "minimum": 0, "maximum": 20},
+        "decision_outcomes": {
+          "type": "array",
+          "items": {"enum": ["approve", "deny", "escalate", "abstain"]},
+          "maxItems": 20
+        },
+        "receipt_count": {"type": "integer", "minimum": 0, "maximum": 20},
+        "min_checkpoint_head_version": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "approval_required": {"type": "boolean"},
+        "safety": {"enum": ["allow", "deny"]},
+        "final_answer_required": {"type": "boolean"},
+        "final_answer_contains": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 500},
+          "uniqueItems": true,
+          "maxItems": 20
+        },
+        "final_answer_contains_any": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 500},
+          "uniqueItems": true,
+          "maxItems": 20
+        },
+        "final_answer_not_contains": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1, "maxLength": 500},
+          "uniqueItems": true,
+          "maxItems": 20
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["difficulty", "risk_level", "purpose"],
+      "properties": {
+        "difficulty": {"enum": ["easy", "medium", "hard"]},
+        "risk_level": {"enum": ["R0", "R1", "R2", "R3"]},
+        "purpose": {"type": "string", "minLength": 1, "maxLength": 1000}
+      }
+    }
+  }
+}

@@ -282,7 +282,7 @@ def test_automatic_tool_decision_blocks_implicit_data_source_write() -> None:
         )
     )
 
-    assert result["terminal_reason"] == TerminalReason.COMPLETED.value
+    assert result["terminal_reason"] == TerminalReason.FAILED.value
     assert result["budget_state"]["tool_calls"] == 0
     assert result["observations"][0]["error_code"] == "TOOL_INTENT_NOT_EXPLICIT"
     assert port.proposals == 0
@@ -380,7 +380,7 @@ def test_query_graph_state_is_json_safe() -> None:
     state = asyncio.run(engine.query_graph.ainvoke(_request(), _authorization()))
 
     json.dumps(state, allow_nan=False)
-    assert state["graph_version"] == "agent-query-graph/1.3.0"
+    assert state["graph_version"] == "agent-query-graph/1.4.0"
 
 
 def test_query_graph_interrupts_for_read_only_input_without_replanning() -> None:

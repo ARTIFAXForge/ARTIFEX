@@ -81,7 +81,13 @@ class SafetyGateway:
             if not allowed:
                 return self._finish(action, capability, self._evaluation(action, SafetyDecision.DENY, "AGENT_DATA_EGRESS_DENIED", f"Sensitive {kind} data cannot be sent to the external provider", risk, fingerprint))
         run_seen = self._seen.setdefault(action.run_id, set())
-        if fingerprint in run_seen:
+        # Exact replay protection is mandatory for writes and network egress.
+        # Local read projections are idempotent and may be repeated when the
+        # user explicitly asks for consistency; logical Agent budgets still
+        # bound their count and stop accidental loops.
+        if fingerprint in run_seen and (
+            manifest.write_resources or manifest.network_required
+        ):
             return self._finish(action, capability, self._evaluation(action, SafetyDecision.DENY, "AGENT_REPEATED_ACTION", "The same canonical action was already evaluated", risk, fingerprint))
         counts = self._counts.setdefault(action.run_id, {"tools": 0, "web": 0, "writes": 0})
         if counts["tools"] >= capability.max_tool_calls:

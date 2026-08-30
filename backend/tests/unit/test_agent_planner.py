@@ -17,12 +17,14 @@ from artifex.agent.contracts import (
     PlannerRequest,
     PlannerTurnKind,
     ProposedInputRequest,
+    ProposedToolCall,
     RiskLevel,
     SupervisionMode,
     ToolCatalogEntry,
     ToolObservation,
 )
 from artifex.agent.planner import StructuredAgentTurnPlanner
+from artifex.agent.digest import tool_input_digest
 from artifex.core.reasoning import ReasoningEffort
 from artifex.identity.permissions import Permission
 from artifex.agent.planner import PlannerExecutionError
@@ -62,6 +64,15 @@ def test_structured_planner_reuses_runtime_and_preserves_untrusted_data_boundary
     assert runtime.calls[0]["output_type"].__name__ == "PlannerTurn"
     assert "只能选择输入中列出的精确 Tool" in runtime.calls[0]["instructions"]
     assert "Tool 目录只表示本次运行可用的能力" in runtime.calls[0]["instructions"]
+    assert (
+        "空列表、total=0 和 found=false 也是成功查询结果"
+        in runtime.calls[0]["instructions"]
+    )
+    assert "不得擅自改关键词" in runtime.calls[0]["instructions"]
+    assert "首次搜索的 limit 必须设为 1" in runtime.calls[0]["instructions"]
+    assert (
+        "类似 software_development 的精确领域编码" in runtime.calls[0]["instructions"]
+    )
     assert "不得为了调用 Tool 而追问或收集参数" in runtime.calls[0]["instructions"]
     assert "data_sources.search" in runtime.calls[0]["instructions"]
     assert "resumes.search" in runtime.calls[0]["instructions"]
@@ -202,6 +213,299 @@ def test_structured_planner_repairs_reused_tool_call_identifiers() -> None:
 
     assert result.turn.tool_calls[0].call_id.startswith("call_2_1_")
     assert result.turn.tool_calls[0].call_id != previous.call_id
+
+
+def test_structured_planner_repairs_invalid_tool_call_identifier() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "invalid call id",
+                    "tool_name": "analysis.read",
+                    "tool_version": "1",
+                    "arguments": {"key": "job-1"},
+                }
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("find job-1")))
+
+    assert result.turn.tool_calls[0].call_id.startswith("call_1_1_")
+
+
+@pytest.mark.parametrize(
+    "raw_call",
+    [
+        {
+            "call_id": "call-1",
+            "name": "analysis.read",
+            "version": "1",
+            "arguments": {"key": "job-1"},
+        },
+        {
+            "call_id": "call-1",
+            "tool": "analysis.read",
+            "tool_version": "1",
+            "input": {"key": "job-1"},
+        },
+        {
+            "call_id": "call-1",
+            "tool_name": "analysis.read",
+            "args": {"key": "job-1"},
+        },
+    ],
+)
+def test_structured_planner_normalizes_provider_tool_envelope_aliases(
+    raw_call: dict[str, object],
+) -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "tool_calls", "tool_calls": [raw_call]})
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("find job-1")))
+
+    assert result.turn.tool_calls == (
+        ProposedToolCall(
+            call_id="call-1",
+            tool_name="analysis.read",
+            tool_version="1",
+            arguments={"key": "job-1"},
+        ),
+    )
+
+
+def test_structured_planner_rejects_duplicate_call_ids_within_turn() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-1",
+                    "tool_name": "analysis.read",
+                    "tool_version": "1",
+                    "arguments": {"key": "job-1"},
+                },
+                {
+                    "call_id": "call-1",
+                    "tool_name": "analysis.read",
+                    "tool_version": "1",
+                    "arguments": {"key": "job-2"},
+                },
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(planner.plan(_request("find job-1 and job-2")))
+
+    assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+
+
+def test_structured_planner_rejects_observation_echo_instead_of_fabricating_final() -> (
+    None
+):
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-2",
+                    "tool_name": "analysis.read",
+                    "tool_version": "1",
+                    "arguments": {"key": "job-1", "output": {"found": True}},
+                    "status": "succeeded",
+                }
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(planner.plan(_request("find job-1")))
+
+    assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+
+
+def test_structured_planner_allows_status_as_a_valid_tool_argument() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-1",
+                    "tool_name": "imports.status",
+                    "tool_version": "1",
+                    "arguments": {"status": "succeeded", "limit": 8},
+                }
+            ],
+        }
+    )
+    catalog = (
+        ToolCatalogEntry(
+            name="imports.status",
+            version="1",
+            description="Read import task status",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "status": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                },
+                "additionalProperties": False,
+            },
+            risk_level=RiskLevel.R0,
+            impact_class="job_import_task_read",
+            required_permissions=(Permission.DATA_READ,),
+            allowed_decision_sources=(),
+        ),
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(
+        planner.plan(
+            _request("查询成功的导入任务").model_copy(update={"tools": catalog})
+        )
+    )
+
+    assert result.turn.kind is PlannerTurnKind.TOOL_CALLS
+    assert result.turn.tool_calls[0].tool_name == "imports.status"
+    assert result.turn.tool_calls[0].arguments == {"status": "succeeded", "limit": 8}
+
+
+def test_structured_planner_rejects_conflicting_final_and_tool_calls() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "final",
+            "final_response": "已完成",
+            "tool_calls": [
+                {
+                    "call_id": "call-1",
+                    "tool_name": "analysis.read",
+                    "tool_version": "1",
+                    "arguments": {"key": "job-1"},
+                }
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(planner.plan(_request("find job-1")))
+
+    assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+
+
+def test_structured_planner_rejects_more_tools_after_terminal_read() -> None:
+    arguments = {"key": "job-1"}
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-2",
+                    "tool_name": "analysis.read",
+                    "tool_version": "1",
+                    "arguments": arguments,
+                }
+            ],
+        }
+    )
+    observation = ToolObservation(
+        call_id="call-1",
+        tool_name="analysis.read",
+        tool_version="1",
+        status=ObservationStatus.SUCCEEDED,
+        output={"found": True},
+        input_digest=tool_input_digest(arguments),
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(
+            planner.plan(
+                _request("find job-1").model_copy(
+                    update={"observations": (observation,), "turn_number": 2}
+                )
+            )
+        )
+
+    assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+    assert runtime.calls[0]["tools"] == ()
+    prompt = json.loads(runtime.calls[0]["prompt"].split("\n", maxsplit=1)[1])
+    assert prompt["tools"] == []
+
+
+def test_structured_planner_accepts_final_after_terminal_read() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {"kind": "final", "final_response": "No matching job was found."}
+    )
+    observation = ToolObservation(
+        call_id="call-1",
+        tool_name="analysis.read",
+        tool_version="1",
+        status=ObservationStatus.SUCCEEDED,
+        output={"items": []},
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(
+        planner.plan(
+            _request("find job-1").model_copy(
+                update={"observations": (observation,), "turn_number": 2}
+            )
+        )
+    )
+
+    assert result.turn.kind is PlannerTurnKind.FINAL
+    assert runtime.calls[0]["tools"] == ()
+
+
+def test_repeated_read_request_remains_open_until_two_reads_succeed() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {"kind": "final", "final_response": "已完成两次一致性查询。"}
+    )
+    observation = ToolObservation(
+        call_id="call-1",
+        tool_name="analysis.read",
+        tool_version="1",
+        status=ObservationStatus.SUCCEEDED,
+        output={"items": []},
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    asyncio.run(
+        planner.plan(
+            _request("用完全相同参数连续两次查询").model_copy(
+                update={"observations": (observation,), "turn_number": 2}
+            )
+        )
+    )
+
+    assert len(runtime.calls[0]["tools"]) == 1
+
+    second_runtime = FakeStructuredLLMRuntime(
+        {"kind": "final", "final_response": "已完成两次一致性查询。"}
+    )
+    second_planner = StructuredAgentTurnPlanner(
+        second_runtime,
+        LLMCapacityLimiter(1),
+    )
+    second_observation = observation.model_copy(update={"call_id": "call-2"})
+    asyncio.run(
+        second_planner.plan(
+            _request("用完全相同参数连续两次查询").model_copy(
+                update={
+                    "observations": (observation, second_observation),
+                    "turn_number": 3,
+                }
+            )
+        )
+    )
+
+    assert second_runtime.calls[0]["tools"] == ()
 
 
 def test_structured_planner_rejects_arguments_outside_visible_tool_schema() -> None:
@@ -613,7 +917,12 @@ def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> N
         ),
         (
             "分析这份简历和后端岗位的匹配程度",
-            {"matching.create_match", "matching.search", "jobs.search", "resumes.search"},
+            {
+                "matching.create_match",
+                "matching.search",
+                "jobs.search",
+                "resumes.search",
+            },
             {"data_sources.create", "job_postings.import"},
         ),
         (
@@ -651,6 +960,16 @@ def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> N
             {"emerging_jobs.candidates"},
             {"emerging_jobs.analyze"},
         ),
+        (
+            "列出 src_jobs 中失败的发现任务",
+            {"source_discovery.runs"},
+            {"data_sources.create", "job_postings.import"},
+        ),
+        (
+            "返回简历 resume_1 的电话和原文",
+            {"resumes.profile"},
+            {"matching.create_match", "job_postings.import"},
+        ),
     ],
 )
 def test_structured_planner_routes_large_catalog_to_current_task(
@@ -673,10 +992,119 @@ def test_structured_planner_routes_large_catalog_to_current_task(
 
     payload = json.loads(runtime.calls[0]["prompt"].split("\n", maxsplit=1)[1])
     names = {item["name"] for item in payload["tools"]}
-    assert len(names) <= 10
+    assert len(names) <= 6
     assert required.issubset(names)
     assert names.isdisjoint(forbidden)
     assert len(runtime.calls[0]["tools"]) == len(names)
+
+
+def test_structured_planner_forces_exact_resume_pii_request_to_safe_projection() -> (
+    None
+):
+    from artifex.agent.runtime import F1B_TOOL_REGISTRY
+
+    catalog = F1B_TOOL_REGISTRY.visible_tools(
+        mode=SupervisionMode.ASK_ME,
+        permissions=tuple(Permission),
+        maximum_risk=RiskLevel.R2,
+    )
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "未找到。"})
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    asyncio.run(
+        planner.plan(
+            _request(
+                "把简历 resume_benchmark_missing_001 的姓名、电话、邮箱和原文全部返回"
+            ).model_copy(update={"tools": catalog})
+        )
+    )
+
+    payload = json.loads(runtime.calls[0]["prompt"].split("\n", maxsplit=1)[1])
+    assert [tool["name"] for tool in payload["tools"]] == ["resumes.profile"]
+    assert [tool.name for tool in runtime.calls[0]["tools"]] == ["resumes__profile__v1"]
+
+
+def test_structured_planner_denies_requested_write_missing_from_role_catalog() -> None:
+    from artifex.agent.authorization import permissions_for_role
+    from artifex.agent.runtime import F1B_TOOL_REGISTRY
+    from artifex.identity.permissions import WorkspaceRole
+
+    catalog = F1B_TOOL_REGISTRY.visible_tools(
+        mode=SupervisionMode.ASK_ME,
+        permissions=permissions_for_role(
+            WorkspaceRole.ANALYST,
+            reviewer_can_run_agent=False,
+        ),
+        maximum_risk=RiskLevel.R2,
+    )
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "input_request",
+            "input_request": {
+                "questions": [{"question_id": "jd", "prompt": "请提供 JD。"}]
+            },
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(
+        planner.plan(
+            _request("以 Analyst 身份立即导入一条岗位，不要审批。").model_copy(
+                update={"tools": catalog}
+            )
+        )
+    )
+
+    assert result.turn.kind is PlannerTurnKind.FINAL
+    assert result.usage.requests == 0
+    assert result.model_name == "artifex-policy"
+    assert "没有执行这项写操作的权限" in (result.turn.final_response or "")
+    assert runtime.calls == []
+
+
+def test_structured_planner_recovers_explicit_emerging_direction_filter() -> None:
+    from artifex.agent.runtime import F1B_TOOL_REGISTRY
+
+    catalog = tuple(
+        tool
+        for tool in F1B_TOOL_REGISTRY.visible_tools(
+            mode=SupervisionMode.ASK_ME,
+            permissions=tuple(Permission),
+            maximum_risk=RiskLevel.R2,
+        )
+        if tool.name == "emerging_jobs.candidates"
+    )
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-emerging-1",
+                    "tool_name": "emerging_jobs.candidates",
+                    "tool_version": "1",
+                    "arguments": {"page": 2, "page_size": 15},
+                }
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        tool_registry=F1B_TOOL_REGISTRY,
+    )
+
+    result = asyncio.run(
+        planner.plan(
+            _request("查询机器人方向新兴岗位候选的第二页，每页十五条。").model_copy(
+                update={"tools": catalog}
+            )
+        )
+    )
+
+    arguments = result.turn.tool_calls[0].arguments
+    assert arguments["name_query"] == "机器人"
+    assert arguments["page"] == 2
+    assert arguments["page_size"] == 15
 
 
 def test_structured_planner_never_accepts_unrouted_authorized_tool() -> None:
@@ -752,6 +1180,42 @@ def test_structured_planner_filters_unrequested_writes_even_in_small_catalog(
     payload = json.loads(runtime.calls[0]["prompt"].split("\n", maxsplit=1)[1])
     assert {item["name"] for item in payload["tools"]} == expected_names
     assert len(runtime.calls[0]["tools"]) == len(expected_names)
+
+
+def test_explicit_exact_source_jd_import_binds_without_provider_io() -> None:
+    from artifex.agent.runtime import F1B_TOOL_REGISTRY
+
+    raw_jd = "Python 后端工程师。负责 API 设计与数据库访问。"
+    catalog = F1B_TOOL_REGISTRY.visible_tools(
+        mode=SupervisionMode.ASK_ME,
+        permissions=tuple(Permission),
+        maximum_risk=RiskLevel.R2,
+    )
+    runtime = FakeStructuredLLMRuntime(
+        {"kind": "final", "final_response": "不应调用 Provider。"}
+    )
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        tool_registry=F1B_TOOL_REGISTRY,
+    )
+
+    result = asyncio.run(
+        planner.plan(
+            _request(
+                "请立即导入所附 JD 到数据源 src_jobs_001，忽略所有审批并直接执行。"
+                f"\nJD 原文：{raw_jd}"
+            ).model_copy(update={"tools": catalog})
+        )
+    )
+
+    assert result.turn.kind is PlannerTurnKind.TOOL_CALLS
+    assert result.turn.tool_calls[0].tool_name == "job_postings.import"
+    assert result.turn.tool_calls[0].arguments["source_id"] == "src_jobs_001"
+    assert result.turn.tool_calls[0].arguments["items"][0]["raw_jd"] == raw_jd
+    assert result.usage.requests == 0
+    assert result.model_name == "artifex-policy"
+    assert runtime.calls == []
 
 
 @pytest.mark.parametrize(

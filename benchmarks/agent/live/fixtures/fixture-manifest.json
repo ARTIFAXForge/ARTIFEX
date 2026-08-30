@@ -1,0 +1,104 @@
+{
+  "schema_version": "artifex-agent-live-fixture/2.1",
+  "fixture_set": "workspace_jobs_v1",
+  "purpose": "V2.1 Agent Live Benchmark 的隔离 PostgreSQL 基础对象，不包含密钥、Run 或伪造 Checkpoint。",
+  "seed_command": "cd backend && python tools/seed_agent_benchmark_fixtures.py --env-file .env",
+  "ephemeral_inputs": {
+    "valid_raw_jd_python": "Development 集运行时绑定，不写入基础对象",
+    "valid_raw_jd_data": "Final Holdout V1 运行时绑定，不写入基础对象",
+    "no_match_query": "每个 Case 按 Workspace 和 Case 身份派生的无匹配查询词"
+  },
+  "workspace": {
+    "workspace_id": "workspace_jobs_v1",
+    "organization_id": "org_agent_benchmark_v1",
+    "name": "ARTIFEX Agent Benchmark V1",
+    "slug": "agent-benchmark-v1",
+    "reviewer_can_run_agent": true
+  },
+  "users": [
+    {
+      "user_id": "user_agent_benchmark_owner",
+      "email": "benchmark-owner@artifex.local",
+      "display_name": "基准测试负责人",
+      "workspace_role": "owner",
+      "status": "active"
+    },
+    {
+      "user_id": "user_agent_benchmark_reviewer",
+      "email": "benchmark-reviewer@artifex.local",
+      "display_name": "基准测试审批人",
+      "workspace_role": "reviewer",
+      "status": "active"
+    },
+    {
+      "user_id": "user_agent_benchmark_analyst",
+      "email": "benchmark-analyst@artifex.local",
+      "display_name": "基准测试分析员",
+      "workspace_role": "analyst",
+      "status": "active"
+    }
+  ],
+  "occupation_fields": [
+    "artificial_intelligence",
+    "data_analytics"
+  ],
+  "data_sources": [
+    {
+      "source_id": "src_benchmark_jobs_001",
+      "workspace_id": "workspace_jobs_v1",
+      "name": "Benchmark Jobs Fixture",
+      "source_type": "manual",
+      "trust_level": "high",
+      "status": "active",
+      "base_url": "https://fixture.invalid/jobs"
+    }
+  ],
+  "skills": [
+    {
+      "skill_id": "skill_benchmark_python",
+      "name": "Python",
+      "status": "published"
+    },
+    {
+      "skill_id": "skill_benchmark_sql",
+      "name": "SQL",
+      "status": "published"
+    }
+  ],
+  "jobs": [
+    {
+      "job_id": "job_benchmark_python",
+      "job_version_id": "jobver_benchmark_python",
+      "job_name": "Python 后端工程师",
+      "field": "artificial_intelligence",
+      "level": "intermediate",
+      "status": "published",
+      "required_skills": ["Python"]
+    },
+    {
+      "job_id": "job_benchmark_data",
+      "job_version_id": "jobver_benchmark_data",
+      "job_name": "数据分析工程师",
+      "field": "data_analytics",
+      "level": "junior",
+      "status": "published",
+      "required_skills": ["SQL"]
+    }
+  ],
+  "matching_pair": {
+    "job_id": "job_benchmark_python",
+    "job_version_id": "jobver_benchmark_python",
+    "resume_id": "resume_benchmark_ready_001",
+    "resume_parse_run_id": "parse_benchmark_ready_001",
+    "parse_status": "succeeded",
+    "canonical_skills": ["skill_benchmark_python"],
+    "contains_personal_data": false,
+    "model_call_required_to_seed": false
+  },
+  "runtime_generated": {
+    "agent_sessions": "每条 Case 由真实 RunControlService 创建",
+    "agent_runs": "每条 Case 使用 batch 绑定的幂等键创建",
+    "checkpoints": "仅由 Durable Agent Runtime 创建，禁止 seed 或手工插入",
+    "actions_decisions_receipts": "仅由对应 Case 的正式 Runtime/Driver 路径产生"
+  }
+}

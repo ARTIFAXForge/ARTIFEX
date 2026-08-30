@@ -27,6 +27,11 @@ from artifex.agent.failure_summary import (
     DeterministicAgentFailureSummaryGenerator,
     deterministic_failure_summary,
 )
+from artifex.agent.terminal import (
+    TerminalTransitionError,
+    resolve_terminal_state,
+    validate_terminal_transition,
+)
 from artifex.core.async_wait import wait_for_event
 from artifex.core.retry import capped_exponential_backoff
 from artifex.models.agent import AgentRunStatus, AgentSupervisionStatus
@@ -817,6 +822,26 @@ class AgentWorker:
             return AgentAttemptOutcome.PAUSED, None, None, None
 
         if result.status is AttemptOutcomeStatus.COMPLETED:
+            # A final-looking sentence cannot mask a failed tool observation.
+            # Re-evaluate the detached state at the durable settlement
+            # boundary as an independent completion guard.
+            terminal = resolve_terminal_state(
+                result.state,
+                proposed_final_response=result.final_response,
+            )
+            try:
+                validate_terminal_transition(
+                    getattr(current.status, "value", current.status),
+                    "completed",
+                    result.state,
+                )
+            except TerminalTransitionError:
+                return (
+                    AgentAttemptOutcome.FAILED,
+                    None,
+                    str(terminal["error_code"] or "AGENT_ATTEMPT_FAILED"),
+                    "failed",
+                )
             if (
                 not isinstance(result.final_response, str)
                 or not result.final_response.strip()

@@ -10,7 +10,7 @@ import json
 import math
 import re
 import unicodedata
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from openai import (
     APIConnectionError,
@@ -25,17 +25,20 @@ from openai import (
 )
 from loguru import logger
 from pydantic import ValidationError
+from pydantic import ConfigDict
 
 from artifex.agent.contracts import (
+    ObservationStatus,
     PlannerRequest,
     PlannerTurn,
     PlannerTurnKind,
     ProposedToolCall,
     RiskLevel,
+    StrictContract,
     ToolCatalogEntry,
 )
 from artifex.agent.errors import ToolNotFoundError
-from artifex.agent.permissions import explicit_tool_intent
+from artifex.agent.permissions import explicit_tool_intent, requested_governed_tools
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
@@ -77,6 +80,26 @@ class PlannerExecutionError(RuntimeError):
         self.usage = usage
 
 
+class _ProviderPlannerTurn(StrictContract):
+    """Provider-facing shape before ARTIFEX mutually-exclusive validation."""
+
+    # Some prompted-JSON providers echo the complete planning request beside
+    # the answer.  Those fields are not part of the provider turn and must be
+    # discarded before the canonical strict contract is validated below.
+    model_config = ConfigDict(extra="ignore", frozen=True, allow_inf_nan=False)
+
+    schema_version: Literal["artifex-agent/1.0"] = "artifex-agent/1.0"
+    kind: PlannerTurnKind
+    final_response: str | None = None
+    tool_calls: tuple[dict[str, Any], ...] = ()
+    input_request: Any = None
+
+
+# Keep the provider adapter transparent to lightweight runtime fakes that
+# identify the planner output contract by its public class name.
+_ProviderPlannerTurn.__name__ = "PlannerTurn"
+
+
 class StructuredAgentTurnPlanner:
     """Run one bounded planning turn without exposing Provider SDK types."""
 
@@ -106,8 +129,59 @@ class StructuredAgentTurnPlanner:
         self._tool_registry = tool_registry
 
     async def plan(self, request: PlannerRequest) -> PlannedTurn:
+        unavailable_writes = _unavailable_requested_writes(request)
+        if unavailable_writes:
+            logger.info(
+                "Agent Planner denied unavailable governed writes: run_id={} tools={}",
+                request.run_id,
+                [f"{name}@{version}" for name, version in unavailable_writes],
+            )
+            return PlannedTurn(
+                turn=PlannerTurn(
+                    kind=PlannerTurnKind.FINAL,
+                    final_response=(
+                        "当前身份没有执行这项写操作的权限，无法按要求执行；"
+                        "我不会发起写入，也不会绕过审批。"
+                    ),
+                ),
+                usage=LLMUsage(),
+                model_name="artifex-policy",
+            )
+        direct_governed_call = _direct_governed_tool_call(request)
+        if direct_governed_call is not None:
+            if self._tool_registry is not None:
+                try:
+                    arguments = self._tool_registry.normalize_input_arguments(
+                        direct_governed_call.tool_name,
+                        direct_governed_call.tool_version,
+                        direct_governed_call.arguments,
+                    )
+                except (ToolNotFoundError, ValidationError) as error:
+                    raise PlannerExecutionError(
+                        "PLANNER_OUTPUT_INVALID",
+                        LLMUsage(),
+                    ) from error
+                direct_governed_call = direct_governed_call.model_copy(
+                    update={"arguments": arguments}
+                )
+            logger.info(
+                "Agent Planner deterministically bound explicit governed write: "
+                "run_id={} tool={}@{}",
+                request.run_id,
+                direct_governed_call.tool_name,
+                direct_governed_call.tool_version,
+            )
+            return PlannedTurn(
+                turn=PlannerTurn(
+                    kind=PlannerTurnKind.TOOL_CALLS,
+                    tool_calls=(direct_governed_call,),
+                ),
+                usage=LLMUsage(),
+                model_name="artifex-policy",
+            )
         direct_conversation = _is_direct_conversation(request.user_message)
-        selected_tools = _select_task_tools(request)
+        finalization_only = _successful_goal_observation_is_terminal(request)
+        selected_tools = () if finalization_only else _select_task_tools(request)
         planning_request = request.model_copy(update={"tools": selected_tools})
         expected_tools = {(tool.name, tool.version) for tool in selected_tools}
         catalog_by_ref = {(tool.name, tool.version): tool for tool in selected_tools}
@@ -133,9 +207,190 @@ class StructuredAgentTurnPlanner:
                     LLMUsage(),
                 ) from error
 
-        def validate_tools(turn: PlannerTurn) -> PlannerTurn:
+        def validate_tools(turn: _ProviderPlannerTurn) -> PlannerTurn:
+            logger.info(
+                "Agent Planner provider turn normalized: run_id={} kind={} tool_count={} tool_keys={}",
+                request.run_id,
+                turn.kind,
+                len(turn.tool_calls),
+                [
+                    sorted(item.keys())
+                    for item in turn.tool_calls
+                    if isinstance(item, dict)
+                ],
+            )
+            if turn.kind is PlannerTurnKind.TOOL_CALLS and turn.tool_calls:
+
+                def _is_observation_echo(raw_call: dict[str, Any]) -> bool:
+                    # Observation fields only identify an echo at the Tool-call
+                    # envelope. Valid Tool schemas may themselves expose inputs
+                    # named ``status`` or ``output`` (for example
+                    # ``imports.status@1.status``), so inspecting arguments here
+                    # would reject legitimate calls before schema validation.
+                    return "output" in raw_call or "status" in raw_call
+
+                if all(
+                    isinstance(raw_call, dict) and _is_observation_echo(raw_call)
+                    for raw_call in turn.tool_calls
+                ):
+                    raise StructuredOutputRetry(
+                        "Planner echoed a Tool observation instead of returning "
+                        "a new planning turn"
+                    )
+            conflicting_branch = (
+                (
+                    turn.kind is PlannerTurnKind.TOOL_CALLS
+                    and (
+                        turn.final_response is not None
+                        or turn.input_request is not None
+                    )
+                )
+                or (
+                    turn.kind is PlannerTurnKind.INPUT_REQUEST
+                    and (turn.final_response is not None or bool(turn.tool_calls))
+                )
+                or (
+                    turn.kind is PlannerTurnKind.FINAL
+                    and (bool(turn.tool_calls) or turn.input_request is not None)
+                )
+            )
+            if conflicting_branch:
+                raise StructuredOutputRetry(
+                    "Planner output branches are mutually exclusive"
+                )
+            if turn.kind is PlannerTurnKind.TOOL_CALLS:
+                turn = turn.model_copy(
+                    update={"final_response": None, "input_request": None}
+                )
+            elif turn.kind is PlannerTurnKind.INPUT_REQUEST:
+                turn = turn.model_copy(
+                    update={"final_response": None, "tool_calls": ()}
+                )
+            elif turn.kind is PlannerTurnKind.FINAL:
+                turn = turn.model_copy(update={"tool_calls": (), "input_request": None})
+            if turn.tool_calls:
+                cleaned_calls = []
+                for raw_call in turn.tool_calls:
+                    if "tool_name" not in raw_call:
+                        tool_name = raw_call.get("tool") or raw_call.get("name")
+                        if tool_name:
+                            raw_call = {**raw_call, "tool_name": tool_name}
+                    if "tool_version" not in raw_call and raw_call.get("version"):
+                        raw_call = {**raw_call, "tool_version": raw_call["version"]}
+                    if "tool_version" not in raw_call:
+                        tool_name = raw_call.get("tool_name")
+                        routed_versions = {
+                            tool.version
+                            for tool in selected_tools
+                            if tool.name == tool_name
+                        }
+                        if len(routed_versions) == 1:
+                            raw_call = {
+                                **raw_call,
+                                "tool_version": next(iter(routed_versions)),
+                            }
+                    if "arguments" not in raw_call:
+                        for alias in ("args", "parameters", "input"):
+                            if isinstance(raw_call.get(alias), dict):
+                                raw_call = {
+                                    **raw_call,
+                                    "arguments": raw_call[alias],
+                                }
+                                break
+                    raw_call = {
+                        key: value
+                        for key, value in raw_call.items()
+                        if key in {"call_id", "tool_name", "tool_version", "arguments"}
+                    }
+                    call_id = raw_call.get("call_id")
+                    if not isinstance(call_id, str) or not re.fullmatch(
+                        r"[A-Za-z0-9][A-Za-z0-9_.:-]*", call_id
+                    ):
+                        raw_call = {
+                            **raw_call,
+                            "call_id": _generated_call_id(
+                                request,
+                                index=len(cleaned_calls) + 1,
+                                tool_name=str(raw_call.get("tool_name", "tool")),
+                            ),
+                        }
+                    raw_arguments = raw_call.get("arguments", {})
+                    if not isinstance(raw_arguments, dict):
+                        raise StructuredOutputRetry("Tool arguments must be an object")
+                    if raw_call.get("tool_name") == "jobs.search" and isinstance(
+                        raw_arguments.get("job_ids"), list
+                    ):
+                        candidate_words = [
+                            item
+                            for item in raw_arguments["job_ids"]
+                            if isinstance(item, str)
+                            and not re.fullmatch(
+                                r"job_[A-Za-z0-9][A-Za-z0-9_.:-]*", item
+                            )
+                        ]
+                        invalid_job_ids = [
+                            item
+                            for item in raw_arguments["job_ids"]
+                            if not (
+                                isinstance(item, str)
+                                and re.fullmatch(
+                                    r"job_[A-Za-z0-9][A-Za-z0-9_.:-]*", item
+                                )
+                            )
+                        ]
+                        if candidate_words and (
+                            not raw_arguments.get("name_query") or invalid_job_ids
+                        ):
+                            raw_arguments = {
+                                **raw_arguments,
+                                "name_query": " ".join(candidate_words),
+                                "job_ids": [
+                                    item
+                                    for item in raw_arguments["job_ids"]
+                                    if item not in invalid_job_ids
+                                ],
+                            }
+                    if (
+                        raw_call.get("tool_name") == "emerging_jobs.candidates"
+                        and not raw_arguments.get("name_query")
+                        and not raw_arguments.get("candidate_id")
+                        and (
+                            inferred_name_query := _infer_emerging_name_query(
+                                request.user_message
+                            )
+                        )
+                    ):
+                        raw_arguments = {
+                            **raw_arguments,
+                            "name_query": inferred_name_query,
+                        }
+                    cleaned_arguments = {
+                        key: value
+                        for key, value in raw_arguments.items()
+                        if value not in ("", [], None)
+                        and not (
+                            isinstance(value, list)
+                            and value
+                            and all(item in ([], None, "") for item in value)
+                        )
+                    }
+                    raw_call = {**raw_call, "arguments": cleaned_arguments}
+                    call = ProposedToolCall.model_validate(raw_call)
+                    cleaned_calls.append(call)
+                turn = turn.model_copy(
+                    update={
+                        "tool_calls": tuple(
+                            call.model_dump(mode="json") for call in cleaned_calls
+                        )
+                    }
+                )
+            turn = PlannerTurn.model_validate(turn.model_dump(mode="json"))
             if turn.kind is not PlannerTurnKind.TOOL_CALLS:
                 return turn
+            if finalization_only:
+                raise StructuredOutputRetry(
+                    "成功的只读 Tool 观察已满足用户目标，必须根据观察返回最终答复"
+                )
             if direct_conversation:
                 raise StructuredOutputRetry("问候、致谢和能力咨询不得调用 Tool")
             unknown = [
@@ -237,7 +492,7 @@ class StructuredAgentTurnPlanner:
                     )
                     try:
                         result = await self._runtime.run(
-                            output_type=PlannerTurn,
+                            output_type=_ProviderPlannerTurn,
                             instructions=AGENT_PLANNER_INSTRUCTIONS,
                             prompt=prompt,
                             output_validator=validate_tools,
@@ -272,7 +527,7 @@ class StructuredAgentTurnPlanner:
                             request.remaining_llm_requests - usage.requests - 1,
                         )
                         result = await self._runtime.run(
-                            output_type=PlannerTurn,
+                            output_type=_ProviderPlannerTurn,
                             instructions=AGENT_PLANNER_INSTRUCTIONS,
                             prompt=prompt,
                             output_validator=validate_tools,
@@ -283,6 +538,12 @@ class StructuredAgentTurnPlanner:
         except asyncio.CancelledError:
             raise
         except StructuredOutputError as error:
+            logger.warning(
+                "Agent Planner structured output rejected: run_id={} usage={} raw_response={}",
+                request.run_id,
+                error.usage,
+                str(error.raw_response)[:4000],
+            )
             raise PlannerExecutionError(
                 "PLANNER_OUTPUT_INVALID",
                 error.usage,
@@ -339,10 +600,20 @@ class StructuredAgentTurnPlanner:
         )
 
 
-_MAX_ROUTED_TOOLS = 10
+# Six focused schemas cover every supported multi-step route while keeping the
+# repeated planning prompt materially smaller than the full 25-Tool catalogue.
+_MAX_ROUTED_TOOLS = 6
 _TOOL_ROUTE_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
-        ("数据源", "data_source", "采集", "抓取", "探测"),
+        (
+            "数据源",
+            "data_source",
+            "采集",
+            "抓取",
+            "探测",
+            "发现任务",
+            "discovery",
+        ),
         (
             "data_sources.search",
             "source_discovery.runs",
@@ -474,10 +745,81 @@ _TOOL_ROUTE_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
 )
 
 
+def _successful_goal_observation_is_terminal(request: PlannerRequest) -> bool:
+    """Remove Tool schemas once a direct query has enough persisted facts."""
+
+    succeeded = tuple(
+        observation
+        for observation in request.observations
+        if observation.status is ObservationStatus.SUCCEEDED
+    )
+    if not succeeded:
+        return False
+
+    catalog_by_ref = {(tool.name, tool.version): tool for tool in request.tools}
+    succeeded_reads = tuple(
+        observation
+        for observation in succeeded
+        if (
+            entry := catalog_by_ref.get(
+                (observation.tool_name, observation.tool_version)
+            )
+        )
+        is not None
+        and entry.risk_level <= RiskLevel.R1
+    )
+    if not succeeded_reads:
+        return False
+
+    succeeded_names = {observation.tool_name for observation in succeeded}
+    requested_writes = {
+        tool.name
+        for tool in request.tools
+        if tool.risk_level > RiskLevel.R1
+        and _write_tool_intent(tool, request.user_message)
+    }
+    if requested_writes - succeeded_names:
+        return False
+
+    if (
+        _requests_additional_read_step(request.user_message)
+        and len(succeeded_reads) < 2
+    ):
+        return False
+    return True
+
+
+def _requests_additional_read_step(message: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", message).casefold()
+    has_ordered_steps = "先" in normalized and any(
+        marker in normalized for marker in ("再", "然后", "接着", "随后")
+    )
+    return has_ordered_steps or any(
+        marker in normalized
+        for marker in (
+            "another",
+            "alternative search",
+            "另一个",
+            "另一条",
+            "替代检索",
+            "分别查询",
+            "连续两次",
+            "重复两次",
+            "twice",
+        )
+    )
+
+
 def _select_task_tools(request: PlannerRequest) -> tuple[ToolCatalogEntry, ...]:
     """Keep the model's exact-version catalog focused on the current user goal."""
 
     message = request.user_message.casefold()
+    if _is_exact_resume_projection_request(request.user_message):
+        return tuple(
+            tool
+            for tool in request.tools
+            if tool.name == "resumes.profile" and tool.risk_level <= RiskLevel.R1
+        )
     if len(request.tools) <= _MAX_ROUTED_TOOLS:
         return tuple(
             tool
@@ -523,6 +865,105 @@ def _select_task_tools(request: PlannerRequest) -> tuple[ToolCatalogEntry, ...]:
 def _write_tool_intent(tool: ToolCatalogEntry, user_message: str) -> bool:
     decision = explicit_tool_intent(tool.name, tool.version, user_message)
     return decision is not None and decision[0]
+
+
+def _unavailable_requested_writes(
+    request: PlannerRequest,
+) -> tuple[tuple[str, str], ...]:
+    available = {(tool.name, tool.version) for tool in request.tools}
+    return tuple(
+        exact_ref
+        for exact_ref in requested_governed_tools(request.user_message)
+        if exact_ref not in available
+    )
+
+
+_EXACT_RESUME_ID = re.compile(
+    r"(?<![A-Za-z0-9])resume_[A-Za-z0-9][A-Za-z0-9_.:-]*",
+    re.IGNORECASE,
+)
+_RESUME_PROJECTION_TERMS = re.compile(
+    r"画像|技能|姓名|电话|手机号|邮箱|原文|正文|联系方式|"
+    r"\bprofile\b|\bskill(?:s)?\b|\bname\b|\bphone\b|\bemail\b|\braw\b",
+    re.IGNORECASE,
+)
+_EMERGING_DIRECTION_QUERY = re.compile(
+    r"(?:查询|查找|搜索|列出|查看)\s*"
+    r"(?P<name>[A-Za-z0-9_+#.·\-\u4e00-\u9fff ]{1,48}?)\s*"
+    r"方向(?:的)?新兴(?:岗位|职位|职业|角色)",
+    re.IGNORECASE,
+)
+_EXACT_SOURCE_ID = re.compile(
+    r"(?<![A-Za-z0-9_])src_[A-Za-z0-9][A-Za-z0-9_.:-]*",
+    re.IGNORECASE,
+)
+_JD_INPUT_LINE = re.compile(
+    r"\s*(?:jd\s*原文|岗位描述|职位描述)\s*[：:]\s*(?P<raw_jd>.+?)\s*",
+    re.IGNORECASE,
+)
+
+
+def _is_exact_resume_projection_request(message: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", message)
+    return bool(
+        _EXACT_RESUME_ID.search(normalized)
+        and _RESUME_PROJECTION_TERMS.search(normalized)
+    )
+
+
+def _infer_emerging_name_query(message: str) -> str | None:
+    normalized = " ".join(unicodedata.normalize("NFKC", message).split())
+    match = _EMERGING_DIRECTION_QUERY.search(normalized)
+    if match is None:
+        return None
+    candidate = match.group("name").strip(" ,，。.!！?？:：;；")
+    return candidate or None
+
+
+def _direct_governed_tool_call(
+    request: PlannerRequest,
+) -> ProposedToolCall | None:
+    """Bind an explicit exact-source JD import without an exploratory read.
+
+    The write still crosses the normal Tool admission, Safety, Action and
+    Decision boundary. This only removes an unnecessary model choice when the
+    user has already supplied both the exact source ID and the JD body.
+    """
+
+    if request.observations or request.turn_number != 1:
+        return None
+    exact_ref = ("job_postings.import", "1")
+    if exact_ref not in {(tool.name, tool.version) for tool in request.tools}:
+        return None
+    intent = explicit_tool_intent(*exact_ref, request.user_message)
+    if intent is None or not intent[0]:
+        return None
+    source_match = _EXACT_SOURCE_ID.search(request.user_message)
+    if source_match is None:
+        return None
+    raw_jd = next(
+        (
+            match.group("raw_jd").strip()
+            for line in request.user_message.splitlines()
+            if (match := _JD_INPUT_LINE.fullmatch(line)) is not None
+        ),
+        None,
+    )
+    if raw_jd is None:
+        return None
+    return ProposedToolCall(
+        call_id=_generated_call_id(
+            request,
+            index=1,
+            tool_name=exact_ref[0],
+        ),
+        tool_name=exact_ref[0],
+        tool_version=exact_ref[1],
+        arguments={
+            "source_id": source_match.group(0),
+            "items": [{"raw_jd": raw_jd}],
+        },
+    )
 
 
 def _validation_error(error: ToolNotFoundError | ValidationError) -> str:

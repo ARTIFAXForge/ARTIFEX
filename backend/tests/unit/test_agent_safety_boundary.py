@@ -143,13 +143,25 @@ def test_r2_write_does_not_execute_before_approval() -> None:
     assert called is False
 
 
-def test_repeat_and_workspace_scope_are_fail_closed() -> None:
+def test_repeat_policy_allows_local_reads_but_blocks_network_replay() -> None:
     gateway = SafetyGateway(manifests=default_manifests())
     capability = _capability("jobs.search", risk=RiskLevel.R1)
     action = _action("jobs.search", {"keyword": "后端工程师", "limit": 5})
     assert asyncio.run(gateway.evaluate_action(action, capability)).decision is SafetyDecision.ALLOW
     repeated = asyncio.run(gateway.evaluate_action(action.model_copy(update={"action_id": "new-call-id"}), capability))
-    assert repeated.reason_code == "AGENT_REPEATED_ACTION"
+    assert repeated.decision is SafetyDecision.ALLOW
+
+    web_capability = _capability("web.search", risk=RiskLevel.R1)
+    web_action = _action("web.search", {"query": "AI Agent jobs"})
+    assert asyncio.run(gateway.evaluate_action(web_action, web_capability)).decision is SafetyDecision.ALLOW
+    repeated_web = asyncio.run(
+        gateway.evaluate_action(
+            web_action.model_copy(update={"action_id": "new-web-call-id"}),
+            web_capability,
+        )
+    )
+    assert repeated_web.reason_code == "AGENT_REPEATED_ACTION"
+
     cross_workspace = asyncio.run(gateway.evaluate_action(_action("jobs.search", {"keyword": "x"}, workspace="ws_b"), capability))
     assert cross_workspace.reason_code == "AGENT_WORKSPACE_SCOPE_DENIED"
 
