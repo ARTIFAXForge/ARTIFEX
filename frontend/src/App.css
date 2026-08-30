@@ -4,6 +4,54 @@
   background: var(--artifex-bg-page);
 }
 
+/* Public brand routes load as a separate lazy chunk. Keep the first frame on
+ * the same dark field instead of flashing the workbench canvas. */
+.public-route-loading {
+  display: grid;
+  min-height: 100vh;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  color: #f6f8fc;
+  background:
+    radial-gradient(circle at 50% 43%, rgb(70 116 191 / 0.22), transparent 28rem),
+    #05070b;
+}
+
+.public-route-loading__mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.07);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 11px;
+}
+
+.public-route-loading__mark img {
+  width: 45px;
+  height: 45px;
+  object-fit: cover;
+  filter: grayscale(1) brightness(2.3);
+}
+
+.public-route-loading__line {
+  width: 72px;
+  height: 1px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.public-route-loading__line::after {
+  display: block;
+  width: 45%;
+  height: 100%;
+  margin-inline: auto;
+  background: #7da7ff;
+  content: '';
+}
+
 .skip-link {
   position: fixed;
   top: 8px;
