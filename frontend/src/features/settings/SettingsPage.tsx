@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import {
   BriefcaseBusiness,
+  Building2,
   ChevronRight,
   CircleHelp,
   Languages,
@@ -24,6 +25,7 @@ import {
 } from '../../components/shell/theme'
 import { formatVersionTimestamp } from '../../buildInfo'
 import { AccountSecurityPanel } from '../auth/AccountSecurityPanel'
+import { CreateOrganizationForm } from '../auth/CreateOrganizationForm'
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
 import { workspaceRoleLabels } from '../auth/permissions'
 import { LanguageDialog } from './LanguageDialog'
@@ -146,25 +148,28 @@ export function SettingsPage({
         <div className="settings-page__content">
           {tab === 'account' && <AccountSettings user={user} />}
           {tab === 'workspace' && (
-            <Suspense
-              fallback={
-                <p className="settings-page__loading" role="status">
-                  正在加载工作区设置……
-                </p>
-              }
-            >
-              <WorkspaceAdminPage
-                key={currentWorkspace.workspace_id}
-                workspaceId={currentWorkspace.workspace_id}
-                workspaceName={currentWorkspace.workspace_name}
-                canManageMembers={canManageMembers}
-                canManageApiKeys={canManageApiKeys}
-                canConfigure={canConfigure}
-                canTransfer={canTransfer}
-                canDelete={canDelete}
-                onWorkspaceChanged={onWorkspaceChanged}
-              />
-            </Suspense>
+            <>
+              <Suspense
+                fallback={
+                  <p className="settings-page__loading" role="status">
+                    正在加载工作区设置……
+                  </p>
+                }
+              >
+                <WorkspaceAdminPage
+                  key={currentWorkspace.workspace_id}
+                  workspaceId={currentWorkspace.workspace_id}
+                  workspaceName={currentWorkspace.workspace_name}
+                  canManageMembers={canManageMembers}
+                  canManageApiKeys={canManageApiKeys}
+                  canConfigure={canConfigure}
+                  canTransfer={canTransfer}
+                  canDelete={canDelete}
+                  onWorkspaceChanged={onWorkspaceChanged}
+                />
+              </Suspense>
+              <OrganizationSettings onCreated={onWorkspaceChanged} />
+            </>
           )}
           {tab === 'about' && (
             <AboutSettings user={user} currentWorkspace={currentWorkspace} />
@@ -192,6 +197,45 @@ function SettingsPanel({
       </header>
       <div className="settings-panel__body">{children}</div>
     </section>
+  )
+}
+
+/**
+ * 建组织此前只在「一个工作区都没有」的空状态页上出现过；已经在用的人想再开
+ * 一条业务线，只能去登出或换账号。接口本身对任何已登录用户都开放，把它摆到
+ * 设置里只是把已有能力说清楚，不是放宽权限。
+ */
+function OrganizationSettings({ onCreated }: { onCreated: () => void }) {
+  const [isFormOpen, setIsFormOpen] = useState(false)
+
+  return (
+    <SettingsPanel
+      title="组织"
+      description="新建组织会连带创建它的第一个工作区，并把你设为所有者。"
+    >
+      {isFormOpen ? (
+        <CreateOrganizationForm
+          onCreated={() => {
+            setIsFormOpen(false)
+            onCreated()
+          }}
+          onCancel={() => setIsFormOpen(false)}
+        />
+      ) : (
+        <button
+          className="settings-panel__action"
+          type="button"
+          onClick={() => setIsFormOpen(true)}
+        >
+          <Building2 aria-hidden="true" size={17} strokeWidth={1.8} />
+          <span>
+            <strong>新建组织</strong>
+            <small>为另一条业务线开一个独立的组织与工作区</small>
+          </span>
+          <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
+        </button>
+      )}
+    </SettingsPanel>
   )
 }
 
