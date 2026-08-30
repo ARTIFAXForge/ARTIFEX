@@ -3,7 +3,7 @@ import {
   INVITATION_PASSWORD_MAX_LENGTH,
   INVITATION_PASSWORD_MIN_LENGTH,
   type InvitationLocation,
-} from './invitationValidation'
+} from './invitationValidation.ts'
 
 export const INVITE_LINK_CODE_MIN_LENGTH = 32
 export const INVITE_LINK_CODE_MAX_LENGTH = 200

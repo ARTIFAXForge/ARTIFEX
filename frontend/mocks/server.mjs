@@ -847,6 +847,7 @@ const invitations = new Map([
   [
     'preview-invitation-token-0000000001',
     {
+      invitation_id: 'inv_preview_seed_1',
       email: 'invited.preview@example.com',
       role: 'reviewer',
       workspace: {
@@ -855,13 +856,41 @@ const invitations = new Map([
         workspace_id: 'ws_preview_primary',
         workspace_name: '岗位研究',
       },
+      invited_by_user_id: 'usr_preview_owner',
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       accepted: false,
+      revoked_at: null,
+      send_count: 1,
+      last_sent_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    },
+  ],
+  [
+    'preview-expired-invitation-token-00000001',
+    {
+      // 看板要能展示「发了两次还是没人接，然后过期了」这条最常见的失败路径。
+      invitation_id: 'inv_preview_seed_2',
+      email: 'stale.preview@example.com',
+      role: 'viewer',
+      workspace: {
+        organization_id: 'org_preview',
+        organization_name: 'ARTIFEX Preview',
+        workspace_id: 'ws_preview_primary',
+        workspace_name: '岗位研究',
+      },
+      invited_by_user_id: 'usr_preview_owner',
+      expires_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      accepted: false,
+      revoked_at: null,
+      send_count: 2,
+      last_sent_at: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+      created_at: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
     },
   ],
   [
     'preview-existing-owner-invitation-token-0001',
     {
+      invitation_id: 'inv_preview_seed_3',
       email: 'owner@example.com',
       role: 'analyst',
       workspace: {
@@ -870,8 +899,13 @@ const invitations = new Map([
         workspace_id: 'ws_preview_invited',
         workspace_name: '邀请验证区',
       },
+      invited_by_user_id: 'usr_preview_owner',
       expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       accepted: false,
+      revoked_at: null,
+      send_count: 1,
+      last_sent_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     },
   ],
 ])
@@ -908,12 +942,109 @@ const workspaceRecords = new Map([
   }],
 ])
 const workspaceApiKeys = new Map()
+// 一码多用的加入链接。真服务端只存哈希，这里存明文是为了 preview 能用同一条码走通
+// 「创建 → 分发 → 加入」；对外仍然只在创建与轮换时回明文。
+const workspaceInviteLinks = new Map()
 const memberRequestFields = new Set(['email', 'role'])
+const batchInviteRequestFields = new Set(['emails', 'role'])
+const inviteLinkRequestFields = new Set(['label', 'role', 'max_uses', 'expires_at'])
+const inviteLinkPreviewRequestFields = new Set(['code'])
+const inviteLinkJoinRequestFields = new Set(['code', 'email', 'password', 'display_name'])
 const apiKeyRequestFields = new Set(['name', 'role', 'expires_at'])
 const workspaceUpdateFields = new Set(['name', 'reviewer_can_run_agent'])
 const assignableRoles = new Set(['admin', 'data_manager', 'reviewer', 'analyst', 'viewer'])
 const apiKeyRoleValues = new Set(['data_manager', 'reviewer', 'analyst', 'viewer'])
+const inviteLinkRoleValues = new Set(['data_manager', 'reviewer', 'analyst', 'viewer'])
+const INVITE_BATCH_MAX_EMAILS = 50
 const memberManageRoles = new Set(['owner', 'admin'])
+
+/** Mirrors invitation_status() in backend/src/artifex/identity/workspaces.py. */
+function invitationStatus(invitation) {
+  if (invitation.accepted) return 'accepted'
+  if (invitation.revoked_at) return 'revoked'
+  if (Date.parse(invitation.expires_at) <= Date.now()) return 'expired'
+  return 'pending'
+}
+
+/** Mirrors invite_link_status() in the same module. */
+function inviteLinkStatus(link) {
+  if (link.revoked_at) return 'revoked'
+  if (link.expires_at && Date.parse(link.expires_at) <= Date.now()) return 'expired'
+  if (link.max_uses !== null && link.used_count >= link.max_uses) return 'exhausted'
+  return 'active'
+}
+
+function invitationSummary(invitation) {
+  return {
+    invitation_id: invitation.invitation_id,
+    email: invitation.email,
+    role: invitation.role,
+    status: invitationStatus(invitation),
+    send_count: invitation.send_count,
+    invited_by_user_id: invitation.invited_by_user_id,
+    expires_at: invitation.expires_at,
+    last_sent_at: invitation.last_sent_at,
+    created_at: invitation.created_at,
+    accepted_at: invitation.accepted ? invitation.last_sent_at : null,
+    revoked_at: invitation.revoked_at,
+  }
+}
+
+function inviteLinkData(link, code) {
+  const data = {
+    invite_link_id: link.invite_link_id,
+    label: link.label,
+    code_prefix: link.code.slice(0, 16),
+    role: link.role,
+    status: inviteLinkStatus(link),
+    max_uses: link.max_uses,
+    used_count: link.used_count,
+    expires_at: link.expires_at,
+    revoked_at: link.revoked_at,
+    last_used_at: link.last_used_at,
+    created_by_user_id: link.created_by_user_id,
+    created_at: link.created_at,
+  }
+  return code === undefined ? data : { ...data, code }
+}
+
+function findInvitation(workspaceId, invitationId) {
+  for (const [token, invitation] of invitations) {
+    if (
+      invitation.workspace.workspace_id === workspaceId &&
+      invitation.invitation_id === invitationId
+    ) {
+      return { token, invitation }
+    }
+  }
+  return null
+}
+
+function issueInvitation({ email, role, workspace, invitedBy }) {
+  const existing = [...invitations].find(
+    ([, item]) =>
+      item.workspace.workspace_id === workspace.workspace_id &&
+      item.email.toLowerCase() === email.toLowerCase(),
+  )
+  // 邮箱在工作区内唯一：重发等于换一把令牌，旧的必须当场作废。
+  if (existing) invitations.delete(existing[0])
+  const token = nextId('invitation-token')
+  const timestamp = now()
+  invitations.set(token, {
+    invitation_id: existing ? existing[1].invitation_id : nextId('inv'),
+    email,
+    role,
+    workspace,
+    invited_by_user_id: invitedBy,
+    expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    accepted: false,
+    revoked_at: null,
+    send_count: existing ? existing[1].send_count + 1 : 1,
+    last_sent_at: timestamp,
+    created_at: existing ? existing[1].created_at : timestamp,
+  })
+  return { token, invitation: invitations.get(token) }
+}
 // Mirrors Permission.AGENT_RUN: reviewer is excluded unless the workspace opts in.
 const agentRunRoles = new Set(['owner', 'admin', 'data_manager', 'analyst'])
 const agentSessions = new Map()
@@ -3054,6 +3185,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     if (
       !invitation ||
       invitation.accepted ||
+      invitation.revoked_at ||
       Date.parse(invitation.expires_at) <= Date.now()
     ) {
       return fail(410, 'HTTP_410', '邀请无效或已过期', 'req_preview_invitation_gone')
@@ -3090,6 +3222,90 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     return {
       status: 200,
       body: ok(sessionData(session, user), 'req_preview_invitation_accepted'),
+      headers: {
+        'Set-Cookie': [
+          sessionCookie(session.token, session.expires_at),
+          csrfCookie(session.csrf_token, session.expires_at),
+        ],
+      },
+    }
+  }
+
+  if (method === 'POST' && parts.join('/') === 'auth/invite-links/preview') {
+    if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((field) => !inviteLinkPreviewRequestFields.has(field)) ||
+      typeof body.code !== 'string' || body.code.length < 32 || body.code.length > 200) {
+      return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_invite_link_validation')
+    }
+    const link = [...workspaceInviteLinks.values()].find((item) => item.code === body.code)
+    if (!link || inviteLinkStatus(link) !== 'active') {
+      return fail(410, 'HTTP_410', '邀请码无效或已失效', 'req_preview_invite_link_gone')
+    }
+    const workspace = workspaceRecords.get(link.workspace_id)
+    return {
+      status: 200,
+      body: ok({
+        workspace_name: workspace?.name ?? '未知工作区',
+        role: link.role,
+        expires_at: link.expires_at,
+      }, 'req_preview_invite_link_preview'),
+    }
+  }
+
+  if (method === 'POST' && parts.join('/') === 'auth/invite-links/join') {
+    if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((field) => !inviteLinkJoinRequestFields.has(field)) ||
+      [...inviteLinkJoinRequestFields].some((field) => typeof body[field] !== 'string') ||
+      body.code.length < 32 || body.code.length > 200 ||
+      !emailPattern.test(body.email.trim()) ||
+      body.password.length < 15 || body.password.length > 128 ||
+      !body.display_name.trim() || body.display_name.trim().length > 200) {
+      return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_invite_link_validation')
+    }
+    const link = [...workspaceInviteLinks.values()].find((item) => item.code === body.code)
+    if (!link || inviteLinkStatus(link) !== 'active') {
+      return fail(410, 'HTTP_410', '邀请码无效或已失效', 'req_preview_invite_link_gone')
+    }
+    const workspace = workspaceRecords.get(link.workspace_id)
+    if (!workspace) {
+      return fail(410, 'HTTP_410', '邀请所属 Workspace 不存在', 'req_preview_invite_link_gone')
+    }
+    const email = body.email.trim()
+    let user = usersByEmail.get(email.toLowerCase())
+    if (user && user.password !== body.password) {
+      return fail(401, 'HTTP_401', '已有账号密码错误', 'req_preview_invite_link_credentials')
+    }
+    if (!user) {
+      user = {
+        user_id: nextId('usr'),
+        email,
+        password: body.password,
+        display_name: body.display_name.trim(),
+        bootstrap: false,
+        bootstrap_consumed: false,
+        workspaces: [],
+      }
+      addPreviewUser(user)
+    }
+    const alreadyMember = user.workspaces.some(
+      (item) => item.workspace_id === link.workspace_id,
+    )
+    if (!alreadyMember) {
+      user.workspaces.push({
+        organization_id: workspace.organization_id,
+        organization_name: workspace.name,
+        workspace_id: workspace.workspace_id,
+        workspace_name: workspace.name,
+        role: link.role,
+      })
+      // 已经是成员的人再点一次只是登录，不消耗名额。
+      link.used_count += 1
+      link.last_used_at = now()
+    }
+    const session = issueSession(user, false)
+    return {
+      status: 200,
+      body: ok(sessionData(session, user), 'req_preview_invite_link_joined'),
       headers: {
         'Set-Cookie': [
           sessionCookie(session.token, session.expires_at),
@@ -4760,41 +4976,198 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       }
     }
 
-    if (method === 'POST' && parts[2] === 'invitations' && parts.length === 3) {
+    if (parts[2] === 'invitations') {
       if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能邀请成员')
-      if (body === null || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).some((field) => !memberRequestFields.has(field)) ||
-        typeof body.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
-        !assignableRoles.has(body.role)) {
-        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      const invitationWorkspace = {
+        organization_id: record.organization_id,
+        organization_name: targetAccess.organization_name,
+        workspace_id: targetId,
+        workspace_name: record.name,
       }
-      const email = body.email.trim()
-      const existing = usersByEmail.get(email.toLowerCase())
-      if (existing?.workspaces?.some((entry) => entry.workspace_id === targetId)) {
-        return fail(409, 'HTTP_409', '该账号已经是工作区成员')
+      const invitedBy = access.user.user_id
+
+      if (method === 'GET' && parts.length === 3) {
+        const rows = [...invitations.values()]
+          .filter((item) => item.workspace.workspace_id === targetId)
+          .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))
+          .map(invitationSummary)
+        return { status: 200, body: ok(rows, 'req_preview_invitations') }
       }
-      const token = nextId('invitation-token')
-      invitations.set(token, {
-        email,
-        role: body.role,
-        workspace: {
-          organization_id: record.organization_id,
-          organization_name: targetAccess.organization_name,
-          workspace_id: targetId,
-          workspace_name: record.name,
-        },
-        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-        accepted: false,
-      })
-      return {
-        status: 201,
-        body: ok({
-          invitation_id: nextId('inv'),
+
+      if (method === 'POST' && parts.length === 3) {
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => !memberRequestFields.has(field)) ||
+          typeof body.email !== 'string' || !emailPattern.test(body.email.trim()) ||
+          !assignableRoles.has(body.role)) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        const email = body.email.trim()
+        const existing = usersByEmail.get(email.toLowerCase())
+        if (existing?.workspaces?.some((entry) => entry.workspace_id === targetId)) {
+          return fail(409, 'HTTP_409', '该账号已经是工作区成员')
+        }
+        const issued = issueInvitation({
           email,
           role: body.role,
-          token,
-          expires_at: invitations.get(token).expires_at,
-        }, 'req_preview_invitation_created'),
+          workspace: invitationWorkspace,
+          invitedBy,
+        })
+        return {
+          status: 201,
+          body: ok({
+            invitation_id: issued.invitation.invitation_id,
+            email,
+            role: body.role,
+            token: issued.token,
+            expires_at: issued.invitation.expires_at,
+          }, 'req_preview_invitation_created'),
+        }
+      }
+
+      if (method === 'POST' && parts.length === 4 && parts[3] === 'batch') {
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => !batchInviteRequestFields.has(field)) ||
+          !Array.isArray(body.emails) || body.emails.length === 0 ||
+          body.emails.length > INVITE_BATCH_MAX_EMAILS ||
+          body.emails.some((email) => typeof email !== 'string' || !emailPattern.test(email.trim())) ||
+          !assignableRoles.has(body.role)) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        const issued = []
+        const skipped = []
+        const seen = new Set()
+        for (const raw of body.emails) {
+          const email = raw.trim()
+          const key = email.toLowerCase()
+          if (seen.has(key)) {
+            skipped.push({ email: key, reason: '本次名单中重复出现' })
+            continue
+          }
+          seen.add(key)
+          const existing = usersByEmail.get(key)
+          if (existing?.workspaces?.some((entry) => entry.workspace_id === targetId)) {
+            skipped.push({ email: key, reason: '该用户已经是 Workspace 成员' })
+            continue
+          }
+          const result = issueInvitation({
+            email,
+            role: body.role,
+            workspace: invitationWorkspace,
+            invitedBy,
+          })
+          issued.push({
+            invitation_id: result.invitation.invitation_id,
+            email,
+            role: body.role,
+            token: result.token,
+            expires_at: result.invitation.expires_at,
+          })
+        }
+        return {
+          status: 201,
+          body: ok({ issued, skipped }, 'req_preview_invitations_batch'),
+        }
+      }
+
+      if (parts.length >= 4) {
+        const found = findInvitation(targetId, decodeURIComponent(parts[3]))
+        if (!found) return fail(404, 'HTTP_404', '邀请不存在')
+
+        if (method === 'POST' && parts.length === 5 && parts[4] === 'resend') {
+          if (found.invitation.accepted) {
+            return fail(409, 'HTTP_409', '邀请已被接受，无法重发')
+          }
+          const reissued = issueInvitation({
+            email: found.invitation.email,
+            role: found.invitation.role,
+            workspace: invitationWorkspace,
+            invitedBy,
+          })
+          return {
+            status: 200,
+            body: ok({
+              invitation_id: reissued.invitation.invitation_id,
+              email: reissued.invitation.email,
+              role: reissued.invitation.role,
+              token: reissued.token,
+              expires_at: reissued.invitation.expires_at,
+            }, 'req_preview_invitation_resent'),
+          }
+        }
+
+        if (method === 'DELETE' && parts.length === 4) {
+          if (found.invitation.accepted) {
+            return fail(409, 'HTTP_409', '邀请已被接受，请改为移除成员')
+          }
+          found.invitation.revoked_at ??= now()
+          return { status: 204 }
+        }
+      }
+    }
+
+    if (parts[2] === 'invite-links') {
+      if (!memberManageRoles.has(role)) return fail(403, 'HTTP_403', '当前角色不能管理邀请码')
+
+      if (method === 'GET' && parts.length === 3) {
+        const rows = [...workspaceInviteLinks.values()]
+          .filter((link) => link.workspace_id === targetId)
+          .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))
+          .map((link) => inviteLinkData(link))
+        return { status: 200, body: ok(rows, 'req_preview_invite_links') }
+      }
+
+      if (method === 'POST' && parts.length === 3) {
+        if (body === null || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((field) => !inviteLinkRequestFields.has(field)) ||
+          typeof body.label !== 'string' || !body.label.trim() || body.label.trim().length > 200 ||
+          !inviteLinkRoleValues.has(body.role) ||
+          (body.max_uses !== undefined && body.max_uses !== null &&
+            (!Number.isInteger(body.max_uses) || body.max_uses < 1 || body.max_uses > 1000)) ||
+          (body.expires_at !== undefined && body.expires_at !== null &&
+            (typeof body.expires_at !== 'string' || Number.isNaN(Date.parse(body.expires_at))))) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+        }
+        const inviteLinkId = nextId('ilk')
+        const link = {
+          invite_link_id: inviteLinkId,
+          workspace_id: targetId,
+          label: body.label.trim(),
+          code: `il_preview_${inviteLinkId}_${'0'.repeat(24)}`,
+          role: body.role,
+          max_uses: body.max_uses ?? null,
+          used_count: 0,
+          expires_at: body.expires_at ?? null,
+          revoked_at: null,
+          last_used_at: null,
+          created_by_user_id: access.user.user_id,
+          created_at: now(),
+        }
+        workspaceInviteLinks.set(inviteLinkId, link)
+        return {
+          status: 201,
+          body: ok(inviteLinkData(link, link.code), 'req_preview_invite_link_created'),
+        }
+      }
+
+      if (parts.length >= 4) {
+        const link = workspaceInviteLinks.get(decodeURIComponent(parts[3]))
+        if (!link || link.workspace_id !== targetId) {
+          return fail(404, 'HTTP_404', '邀请码不存在')
+        }
+
+        if (method === 'POST' && parts.length === 5 && parts[4] === 'rotate') {
+          if (link.revoked_at) return fail(409, 'HTTP_409', '邀请码已吊销，请新建一条')
+          link.code = `il_preview_${link.invite_link_id}_${nextId('rot')}`
+          return {
+            status: 200,
+            body: ok(inviteLinkData(link, link.code), 'req_preview_invite_link_rotated'),
+          }
+        }
+
+        if (method === 'DELETE' && parts.length === 4) {
+          link.revoked_at ??= now()
+          return { status: 204 }
+        }
       }
     }
 
