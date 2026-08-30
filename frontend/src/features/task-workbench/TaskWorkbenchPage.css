@@ -677,28 +677,6 @@
   padding: 0 14px 13px 18px;
 }
 
-.task-workbench__composer-note {
-  margin: 11px 2px 0;
-  color: var(--tw-subtle);
-  font-size: 11px;
-  line-height: 1.6;
-  text-align: center;
-}
-
-.task-workbench__context-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--tw-subtle);
-  font-size: 12px;
-  cursor: not-allowed;
-}
-
 .task-workbench__send-button {
   display: grid;
   place-items: center;
@@ -835,8 +813,7 @@
   .task-workbench__new-task,
   .task-workbench__section-toggle,
   .task-workbench__nav-link,
-  .task-workbench__rail-empty,
-  .task-workbench__context-button {
+  .task-workbench__rail-empty {
     min-height: 44px;
   }
 
@@ -947,16 +924,6 @@
 
   .task-workbench__composer-bottom {
     padding: 0 10px 8px 12px;
-  }
-
-  .task-workbench__context-button {
-    padding-inline: 4px;
-    font-size: 11px;
-  }
-
-  .task-workbench__composer-note {
-    margin-top: 9px;
-    padding-inline: 5px;
   }
 }
 
@@ -1096,12 +1063,6 @@
 
 .task-workbench--desktop-preview .task-workbench__composer-bottom {
   padding: 0 14px 13px 18px;
-}
-
-.task-workbench--desktop-preview .task-workbench__context-button {
-  min-height: 28px;
-  padding-inline: 7px;
-  font-size: 12px;
 }
 
 .task-workbench--desktop-preview .task-workbench__send-button {
@@ -1617,13 +1578,6 @@
 .agent-run__action-buttons button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
-}
-
-.agent-run__footnote {
-  margin: 0;
-  font-size: 12px;
-  line-height: 20px;
-  color: var(--artifex-text-placeholder, var(--n-500));
 }
 
 @media (max-width: 640px) {

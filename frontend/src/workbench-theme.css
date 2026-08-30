@@ -162,15 +162,6 @@ option {
   color: var(--artifex-text-secondary);
 }
 
-.service-indicator {
-  color: var(--artifex-text-secondary);
-}
-
-.service-indicator > span {
-  background: var(--n-400);
-  box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.14);
-}
-
 .app-shell__body {
   background: var(--artifex-bg-page);
 }
@@ -180,146 +171,6 @@ option {
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
   align-items: stretch;
-}
-
-.workspace-resource-rail {
-  position: fixed;
-  top: 52px;
-  left: 0;
-  bottom: 0;
-  z-index: 20;
-  width: 252px;
-  min-width: 0;
-  height: auto;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  padding: 14px 10px 18px;
-  color: var(--artifex-text-secondary);
-  background: var(--artifex-bg-subtle);
-  border-right: 0;
-}
-
-.workspace-resource-rail__identity {
-  min-width: 0;
-  min-height: 40px;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  align-items: center;
-  gap: 9px;
-  padding: 0 6px 10px;
-  border-bottom: 0;
-}
-
-.workspace-resource-rail__identity .task-workbench__workspace-mark {
-  width: 24px;
-  height: 24px;
-}
-
-.workspace-resource-rail__identity > span:last-child {
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-}
-
-.workspace-resource-rail__identity strong,
-.workspace-resource-rail__identity small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-resource-rail__identity strong {
-  color: var(--artifex-text-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.workspace-resource-rail__identity small {
-  color: var(--artifex-text-placeholder);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-}
-
-.workspace-resource-rail nav {
-  display: grid;
-  gap: 13px;
-  padding-top: 18px;
-}
-
-.workspace-resource-rail nav section {
-  min-width: 0;
-}
-
-.workspace-resource-rail nav h2 {
-  margin: 0;
-  padding: 0 8px 6px;
-  color: var(--artifex-text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.workspace-resource-rail nav .workspace-resource-rail__nav-item {
-  position: relative;
-  width: 100%;
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 9px;
-  color: var(--artifex-text-secondary);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  cursor: pointer;
-  text-align: left;
-}
-
-.workspace-resource-rail nav .workspace-resource-rail__nav-item svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  color: currentColor;
-}
-
-.workspace-resource-rail nav .workspace-resource-rail__nav-item:hover:not(:disabled),
-.workspace-resource-rail nav .workspace-resource-rail__nav-item.is-active {
-  color: var(--artifex-text-primary);
-  background: var(--artifex-sidebar-item-bg);
-  border-color: transparent;
-}
-
-.workspace-resource-rail nav .workspace-resource-rail__nav-item.is-active {
-  color: var(--artifex-brand);
-  font-weight: 600;
-}
-
-.workspace-resource-rail nav .workspace-resource-rail__nav-item.is-active::before {
-  position: absolute;
-  top: 9px;
-  bottom: 9px;
-  left: 0;
-  width: 2px;
-  background: var(--artifex-brand);
-  border-radius: 0 2px 2px 0;
-  content: '';
-}
-
-.workspace-resource-rail nav .workspace-resource-rail__nav-item:disabled {
-  color: var(--artifex-text-disabled);
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-
-.workspace-resource-rail > p {
-  margin: auto 6px 0;
-  padding-top: 14px;
-  color: var(--artifex-text-placeholder);
-  border-top: 0;
-  font-size: 10px;
-  line-height: 1.6;
 }
 
 .workspace-content--with-rail {
@@ -718,18 +569,6 @@ option {
   box-shadow: var(--motion-focus);
 }
 
-.batch-import-template summary {
-  color: var(--artifex-brand);
-}
-
-.batch-import-template pre,
-.import-task-detail-dialog__result pre {
-  color: var(--n-700);
-  background: var(--artifex-bg-subtle);
-  border: 1px solid var(--artifex-divider);
-  border-radius: 8px;
-}
-
 /* Feedback uses color only where state is real. */
 .import-job-form__success {
   color: var(--state-success);
@@ -761,8 +600,6 @@ option {
 
 .import-task-status--succeeded,
 .occupation-field-status--published,
-.review-status--approved,
-.review-status--published,
 .import-item-status--succeeded {
   color: var(--state-success);
   background: var(--state-success-soft);
@@ -771,7 +608,6 @@ option {
 
 .import-task-status--running,
 .occupation-field-status--draft,
-.review-status--draft,
 .import-item-status--processing {
   color: var(--accent);
   background: var(--accent-soft);
@@ -779,9 +615,7 @@ option {
 }
 
 .occupation-field-status--needs-review,
-.occupation-field-status--unknown,
-.review-status--needs-review,
-.review-status--unknown {
+.occupation-field-status--unknown {
   color: var(--state-warning);
   background: var(--state-warning-soft);
   border-color: var(--state-warning-line);
@@ -789,7 +623,6 @@ option {
 
 .import-task-status--failed,
 .occupation-field-status--rejected,
-.review-status--rejected,
 .import-item-status--failed,
 .import-item-status--rejected {
   color: var(--state-error);
@@ -800,7 +633,6 @@ option {
 .import-task-status--pending,
 .import-task-status--cancelled,
 .occupation-field-status--archived,
-.review-status--archived,
 .import-item-status {
   color: var(--n-600);
   background: var(--state-info-soft);
@@ -852,7 +684,6 @@ option {
 }
 
 .occupation-field-detail__code,
-.import-task-detail-dialog__task-id,
 .occupation-field-detail__content section,
 .import-task-detail-dialog__metadata > div,
 .import-task-detail-dialog__item-list li {
@@ -863,18 +694,6 @@ option {
 
 /* Review center has a feature stylesheet with higher-specificity decoration. */
 
-/* New contract-backed resources share the same control and panel language. */
-.graphs-query-panel,
-.graphs-result-panel,
-.graphs-snapshot-panel {
-  background: var(--artifex-bg-subtle);
-  border-color: var(--artifex-divider);
-  border-radius: 10px;
-  box-shadow: none;
-}
-
-.graphs-query-form input,
-.graphs-query-form select,
 .graphs-snapshot-form input,
 .jobs-page__dialog input,
 .jobs-page__dialog select,
@@ -889,8 +708,6 @@ option {
   box-shadow: none;
 }
 
-.graphs-query-form input:focus,
-.graphs-query-form select:focus,
 .graphs-snapshot-form input:focus,
 .jobs-page__dialog input:focus,
 .jobs-page__dialog select:focus,
@@ -903,20 +720,14 @@ option {
   box-shadow: var(--motion-focus);
 }
 
-.graphs-query-form button,
 .graphs-snapshot-form > button,
 .graphs-rebuild-confirmation button,
-.graphs-snapshot-result > button,
-.graphs-export-result button,
-.jobs-page__primary,
 .jobs-page__dialog button,
-.jobs-page__error button,
 .skill-button {
   border-radius: 8px;
   box-shadow: none;
 }
 
-.jobs-page__error,
 .skill-form__request-error {
   color: var(--state-error);
   background: var(--state-error-soft);
@@ -925,24 +736,9 @@ option {
 }
 
 .graph-record-summary,
-.graph-result-section,
-.graphs-snapshot-form,
-.graphs-snapshot-result,
-.graphs-export-result,
-.graph-structure-list > li,
-.graphs-export-collections li,
-.graph-evidence-groups > details,
-.graphs-export-collections > details {
+.graphs-snapshot-form {
   background: var(--artifex-bg-container);
   border-color: var(--artifex-divider);
-  border-radius: 8px;
-}
-
-.graph-json-details pre,
-.audit-json-details pre {
-  color: var(--n-700);
-  background: var(--artifex-bg-subtle);
-  border: 1px solid var(--artifex-divider);
   border-radius: 8px;
 }
 
@@ -994,10 +790,6 @@ option {
 @media (max-width: 959px) {
   .app-shell--workbench .app-shell__body {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .workspace-resource-rail {
-    display: none;
   }
 
   .workspace-content--with-rail {
@@ -1062,15 +854,9 @@ option {
   .import-task-detail-dialog__action-buttons button,
   .import-task-detail-dialog__confirm button,
   .import-task-detail-dialog__item-pagination button,
-  .graphs-query-form input,
-  .graphs-query-form select,
-  .graphs-query-form button,
   .graphs-snapshot-form input,
   .graphs-snapshot-form > button,
   .graphs-rebuild-confirmation button,
-  .graphs-snapshot-result > button,
-  .graphs-export-result button,
-  .jobs-page__primary,
   .jobs-page__dialog input,
   .jobs-page__dialog select,
   .jobs-page__dialog textarea,

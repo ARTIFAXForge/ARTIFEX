@@ -882,34 +882,6 @@
   white-space: pre-wrap;
 }
 
-.aw-evidence-chip {
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--aw-border);
-  border-radius: 4px;
-  background: var(--aw-bg-chip);
-  font-family: var(--aw-mono);
-  font-size: 10px;
-  color: var(--aw-text-4);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.aw-evidence-chip:hover {
-  border-color: var(--aw-border-accent-strong);
-  color: var(--aw-text);
-}
-
-.aw-evidence-chip__dot {
-  width: 4px;
-  height: 4px;
-  flex: none;
-  background: var(--aw-text-5c);
-  border-radius: 50%;
-}
-
 /* 进度行 */
 .aw-progressrow {
   display: flex;
@@ -1460,14 +1432,6 @@
 .aw-minicard__title {
   font-size: 12.5px;
   color: var(--aw-text-2c);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.aw-minicard__note {
-  font-size: 11px;
-  color: var(--aw-text-5c);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

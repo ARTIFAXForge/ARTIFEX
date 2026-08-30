@@ -334,8 +334,6 @@
   }
 }
 
-
-
 @media (max-width: 1179px) {
   .insight-board__stage,
   .insight-board__split {
@@ -362,8 +360,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-
-
 
 @media (max-width: 767px) {
   .insight-board__kpis {

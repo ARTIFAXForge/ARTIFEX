@@ -28,8 +28,7 @@
 .jobs-form__section-heading p,
 .jobs-form__version-note,
 .jobs-form__notice,
-.jobs-form__empty,
-.jobs-form__evidence-hint {
+.jobs-form__empty {
   color: var(--n-600);
   font-size: var(--text-sm);
   line-height: 1.6;
@@ -82,16 +81,14 @@
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr);
 }
 
-.jobs-form label,
-.jobs-form__readonly-field {
+.jobs-form label {
   display: grid;
   gap: var(--space-2);
   color: var(--n-700);
   font-size: var(--text-sm);
 }
 
-.jobs-form label > span,
-.jobs-form__readonly-field > span {
+.jobs-form label > span {
   font-weight: 600;
 }
 
@@ -289,26 +286,6 @@
 
 .jobs-form__evidence-empty {
   margin: 0;
-}
-
-.jobs-form__readonly-field {
-  min-height: 38px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--n-50);
-}
-
-.jobs-form__readonly-field strong {
-  color: var(--n-800);
-  font-size: var(--text-base);
-}
-
-.jobs-form__evidence-hint {
-  font-size: var(--text-xs);
-}
-
-.jobs-form__evidence-hint--empty {
-  color: var(--state-warning);
 }
 
 .jobs-form__empty {

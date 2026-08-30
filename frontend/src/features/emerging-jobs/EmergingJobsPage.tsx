@@ -130,12 +130,6 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
         headingId={headingId}
         eyebrow="岗位工作流"
         title="新岗位发现"
-        context={(
-          <p className="emerging-jobs-page__lead">
-            对已发布岗位聚类，按各领域「多数派技能画像」识别新颖主题，产出待人工复核的
-            新兴岗位候选。采纳只改候选状态，不会直接写进岗位库。
-          </p>
-        )}
         actions={(
           <>
             <button className="rw-button rw-button--quiet" type="button" onClick={refresh}>
@@ -155,6 +149,16 @@ export function EmergingJobsPage({ canReview = false }: EmergingJobsPageProps) {
           </>
         )}
       />
+
+      {/*
+        说明文字不放进 ResourcePageHeader 的 context 槽：那个槽是右上角的紧凑元信息位
+        （`.rw-header__side` 是 align-items: flex-end 的窄列），塞一整段话会挤在标题右边
+        折成几行。整段说明按页面正文渲染。
+      */}
+      <p className="emerging-jobs-page__lead">
+        对已发布岗位聚类，按各领域「多数派技能画像」识别新颖主题，产出待人工复核的新兴岗位
+        候选。采纳只改候选状态，不会直接写进岗位库。
+      </p>
 
       {analysisError && (
         <ResourceFeedback tone="error" title="发现分析失败">{analysisError}</ResourceFeedback>

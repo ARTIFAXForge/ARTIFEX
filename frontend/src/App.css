@@ -353,22 +353,6 @@
   }
 }
 
-.service-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 12px;
-}
-
-.service-indicator > span {
-  width: 7px;
-  height: 7px;
-  background: var(--n-400);
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px rgb(var(--ink-rgb) / 0.16);
-}
-
 .app-shell__body {
   min-height: calc(100vh - 52px);
   display: flex;
@@ -1459,41 +1443,6 @@
   gap: 6px;
 }
 
-.import-job-form__label-row {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.import-job-form__regenerate-id {
-  min-height: 0;
-  padding: 0;
-  color: var(--artifex-brand);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.import-job-form__regenerate-id:hover:not(:disabled) {
-  color: var(--artifex-brand-hover);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.import-job-form__regenerate-id:disabled {
-  color: var(--artifex-text-disabled);
-  cursor: not-allowed;
-}
-
-.import-job-form__field-help {
-  color: var(--artifex-text-placeholder);
-  font-size: 11px;
-  line-height: 18px;
-}
-
 .import-job-form input[readonly] {
   color: var(--artifex-text-secondary);
   background: var(--state-info-soft);
@@ -1599,30 +1548,6 @@
   min-height: 220px;
   font-family: var(--artifex-font-mono);
   font-size: 12px;
-}
-
-.batch-import-template {
-  color: var(--artifex-text-secondary);
-  font-size: 12px;
-}
-
-.batch-import-template summary {
-  width: fit-content;
-  color: var(--artifex-brand);
-  cursor: pointer;
-}
-
-.batch-import-template pre {
-  max-height: 260px;
-  margin: 10px 0 0;
-  padding: 12px;
-  overflow: auto;
-  color: var(--state-info-line);
-  background: var(--state-info);
-  border-radius: 3px;
-  font-family: var(--artifex-font-mono);
-  font-size: 12px;
-  line-height: 1.6;
 }
 
 .batch-import-validation {
@@ -1914,8 +1839,7 @@
   }
 
   .app-topbar__meta .app-topbar__location,
-  .app-topbar__meta .task-workbench__inspector-trigger,
-  .app-topbar__meta .service-indicator {
+  .app-topbar__meta .task-workbench__inspector-trigger {
     display: none;
   }
 
@@ -2146,11 +2070,6 @@
   .import-task-detail-dialog__header button {
     min-width: 56px;
     min-height: 40px;
-  }
-
-  .import-task-detail-dialog__task-id {
-    padding-right: 14px;
-    padding-left: 14px;
   }
 
   .import-task-detail-dialog__panel > [role='status'],

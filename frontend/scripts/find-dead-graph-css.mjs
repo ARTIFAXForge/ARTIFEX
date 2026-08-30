@@ -72,7 +72,10 @@ function walk(dir, filter, out = []) {
 // 这两个样式表理论上可能被别处的组件引用。
 const codeFiles = walk('src', (p) => /\.(tsx?|mts|mjs)$/.test(p))
 const testFiles = walk('tests', () => true)
-const codeText = [...codeFiles, ...testFiles]
+// mocks/ 与 scripts/ 也可能出现类名（预览用的 HTML 片段、审计脚本的白名单）。
+// 它们不在 src 下，漏掉就会把那里引用的类名判成死类。
+const auxFiles = [...walk('mocks', () => true), ...walk('scripts', () => true)]
+const codeText = [...codeFiles, ...testFiles, ...auxFiles]
   .map((p) => readFileSync(p, 'utf8'))
   .concat(existsSync('index.html') ? [readFileSync('index.html', 'utf8')] : [])
   .join('\n')
@@ -86,16 +89,26 @@ const graphsText = codeFiles
 /**
  * 动态拼接前缀：`is-axis-${i}` / `graph-canvas__node--${kind}` / `graph-explorer__legend-swatch--${n}`。
  *
- * 前缀必须以 - 或 _ 结尾（排除 `className={` 这类普通标识符），并且在结尾分隔符之前
- * 至少有两个字母数字段。单段前缀（如 CSS 变量 `--graph-${kind}` 抠出来的 `graph-`）
- * 太宽，会把 .graph-record-summary 之类完全无关的类名一并挡住，反而掩盖真正的死规则。
+ * 报告里只列「至少两个字母数字段」的前缀：单段前缀（`graph-`）太宽，列出来会把
+ * .graph-record-summary 之类完全无关的类名一起说成疑似动态，掩盖真正的死规则。
+ *
+ * 但**判定能不能删**必须用宽的那份。全仓扫描时这不是学术问题：
+ * DashboardPanoramaPage 有 `className={`is-${item.severity}`}`，只认双段前缀就会把
+ * `.insight-board__attention li.is-critical` 判成死规则删掉。宁可漏删也不误删。
  */
 const DYNAMIC_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9]*(?:[-_]+[a-zA-Z0-9]+)+[-_]+$/
-const dynamicPrefixes = [
-  ...new Set([...codeText.matchAll(/([a-zA-Z][a-zA-Z0-9_-]*[-_])\$\{/g)].map((m) => m[1])),
+const GUARD_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9]*(?:[-_]+[a-zA-Z0-9]+)*[-_]+$/
+
+/** 模板串 `前缀${...}` 与字符串拼接 `'前缀' + x` 两种写法都要认。 */
+const rawPrefixes = [
+  ...new Set([
+    ...[...codeText.matchAll(/([a-zA-Z][a-zA-Z0-9_-]*[-_])\$\{/g)].map((m) => m[1]),
+    ...[...codeText.matchAll(/['"`]([a-zA-Z][a-zA-Z0-9_-]*[-_])['"`]\s*\+/g)].map((m) => m[1]),
+  ]),
 ]
-  .filter((p) => DYNAMIC_PREFIX_RE.test(p))
-  .sort()
+
+const dynamicPrefixes = rawPrefixes.filter((p) => DYNAMIC_PREFIX_RE.test(p)).sort()
+const guardPrefixes = rawPrefixes.filter((p) => GUARD_PREFIX_RE.test(p)).sort()
 
 function isReferenced(name) {
   return codeText.includes(name)
@@ -103,7 +116,7 @@ function isReferenced(name) {
 
 function dynamicPrefixFor(name) {
   // 前缀必须真的短于类名，否则等价于字面命中
-  return dynamicPrefixes.find((p) => name.length > p.length && name.startsWith(p)) ?? null
+  return guardPrefixes.find((p) => name.length > p.length && name.startsWith(p)) ?? null
 }
 
 // -------------------------------------------------------------------- CSS 扫描

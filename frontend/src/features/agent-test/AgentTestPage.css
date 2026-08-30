@@ -984,12 +984,6 @@
   flex: 0 0 auto;
 }
 
-.agent-chat-inline-notice--warning {
-  color: var(--n-700);
-  background: var(--state-warning-soft);
-  border-color: var(--state-warning-line);
-}
-
 .agent-chat-composer-wrap {
   flex: 0 0 auto;
   padding: 14px 24px 15px;
