@@ -212,6 +212,14 @@
   border: 1px solid var(--state-info-line);
 }
 
+.import-task-detail-dialog__review-notice {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--artifex-success);
+  background: var(--state-success-soft);
+  border: 1px solid var(--state-success-line);
+}
+
 .import-task-detail-dialog__review-actions {
   display: flex;
   flex-wrap: wrap;
@@ -471,4 +479,3 @@
   margin: 0;
   color: var(--artifex-text-secondary);
 }
-

@@ -2619,7 +2619,10 @@ paths:
     post:
       tags: [data-sources]
       summary: 审核数据源岗位发现结果
-      description: 岗位发现结果默认不导入。同一 Workspace、同一数据源尚未决定的多次发现结果合并为一个待确认任务；数据管理员可跨页选择任意数量、由服务端一次导入全部候选，或全部不导入；决定只能提交一次。
+      description: >-
+        岗位发现结果默认不导入。同一 Workspace、同一数据源尚未决定的多次发现结果合并为一个待确认任务；
+        数据管理员可跨页分批导入已选岗位，未选岗位继续保留待确认，也可由服务端一次导入全部待确认岗位，
+        或明确放弃全部剩余岗位。只有全部导入或全部不导入会结束当前待确认任务。
       operationId: reviewDiscoveryImportTask
       parameters:
         - $ref: "#/components/parameters/TaskId"
@@ -9481,7 +9484,7 @@ components:
           type: string
           enum: [selected, all]
           default: selected
-          description: selected 仅导入 selected_item_ids；all 由服务端选择该数据源待确认任务的全部岗位。
+          description: selected 仅导入 selected_item_ids 并保留其余岗位待确认；all 由服务端选择该数据源当前全部待确认岗位。
         selected_item_ids:
           type: array
           uniqueItems: true
@@ -9531,25 +9534,39 @@ components:
     ImportTaskReviewResult:
       type: object
       additionalProperties: false
-      required: [task_id, status, review_status, selected_count, rejected_count, reviewed_at, reviewed_by_actor_id]
+      required: [task_id, import_task_id, status, review_status, selected_count, rejected_count, pending_count, reviewed_at, reviewed_by_actor_id]
       properties:
         task_id:
           type: string
+          description: 本次操作针对的待确认任务。
+        import_task_id:
+          type: [string, "null"]
+          description: 本次导入所使用的任务；全部不导入时为空。部分导入时是新任务，全部导入时与 task_id 相同。
         status:
           $ref: "#/components/schemas/TaskStatus"
+          description: 待确认任务在本次操作后的状态。
         review_status:
           $ref: "#/components/schemas/ImportReviewStatus"
+          description: 待确认任务在本次操作后的人工确认状态。
         selected_count:
           type: integer
           minimum: 0
+          description: 本次提交导入的岗位数量。
         rejected_count:
           type: integer
           minimum: 0
+          description: 本次明确放弃的岗位数量；部分或全部导入时为 0。
+        pending_count:
+          type: integer
+          minimum: 0
+          description: 操作后仍保留在原任务中等待确认的岗位数量。
         reviewed_at:
           type: string
           format: date-time
+          description: 本次人工操作时间。
         reviewed_by_actor_id:
           type: string
+          description: 提交本次人工操作的 Actor。
 
     DataSource:
       type: object

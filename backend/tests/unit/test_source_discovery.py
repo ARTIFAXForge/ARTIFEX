@@ -3312,9 +3312,13 @@ def test_repository_review_approves_only_selected_candidates() -> None:
     now = datetime.now(UTC)
     task = SimpleNamespace(
         task_id="task_discovery_1",
+        workspace_id="ws_1",
+        source_id="source_1",
         origin=ImportTaskOrigin.DISCOVERY.value,
         review_status=ImportReviewStatus.PENDING.value,
         status=TaskStatus.PENDING.value,
+        discovery_run_id=None,
+        discovery_run_count=2,
         accepted_count=0,
         rejected_count=0,
         reviewed_by_actor_id=None,
@@ -3328,9 +3332,20 @@ def test_repository_review_approves_only_selected_candidates() -> None:
     session.scalar = AsyncMock(side_effect=[task, 2])
     counts = MagicMock()
     counts.one.return_value = (3, 3)
+    selected_aggregate = MagicMock()
+    selected_aggregate.one.return_value = (2, 1, "crawl_1")
+    remaining_aggregate = MagicMock()
+    remaining_aggregate.one.return_value = (1, 1, "crawl_2")
     session.execute = AsyncMock(
-        side_effect=[counts, MagicMock(), MagicMock(), MagicMock()]
+        side_effect=[
+            counts,
+            selected_aggregate,
+            MagicMock(),
+            MagicMock(),
+            remaining_aggregate,
+        ]
     )
+    session.flush = AsyncMock()
 
     outcome = asyncio.run(
         SourceDiscoveryRepository(session).review_candidate_import_task(
@@ -3344,17 +3359,31 @@ def test_repository_review_approves_only_selected_candidates() -> None:
 
     assert outcome is not None
     assert outcome.selected_count == 2
-    assert outcome.rejected_count == 1
-    assert task.review_status == ImportReviewStatus.PREPARING.value
+    assert outcome.rejected_count == 0
+    assert outcome.pending_count == 1
+    assert outcome.import_task_id is not None
+    assert outcome.import_task_id != task.task_id
+    assert task.review_status == ImportReviewStatus.PENDING.value
     assert task.status == TaskStatus.PENDING.value
-    assert task.reviewed_by_actor_id == "actor_admin"
+    assert task.reviewed_by_actor_id is None
+    assert task.discovery_run_count == 1
+    assert task.discovery_run_id == "crawl_2"
+    assert "剩余 1 条" in task.message
+    selected_task = session.add.call_args.args[0]
+    assert selected_task.task_id == outcome.import_task_id
+    assert selected_task.review_status == ImportReviewStatus.PREPARING.value
+    assert selected_task.accepted_count == 2
+    assert selected_task.rejected_count == 0
+    assert selected_task.reviewed_by_actor_id == "actor_admin"
     statements = [call.args[0] for call in session.execute.await_args_list]
     sql = [str(statement.compile(dialect=postgresql.dialect())) for statement in statements]
-    assert "UPDATE job_candidates" in sql[1]
     assert "UPDATE job_candidates" in sql[2]
     assert "UPDATE import_task_items" in sql[3]
-    rejected_item_update = statements[3].compile(dialect=postgresql.dialect())
-    assert "MANUAL_NOT_SELECTED" in rejected_item_update.params.values()
+    candidate_update = statements[2].compile(dialect=postgresql.dialect())
+    moved_item_update = statements[3].compile(dialect=postgresql.dialect())
+    assert outcome.import_task_id in candidate_update.params.values()
+    assert outcome.import_task_id in moved_item_update.params.values()
+    assert "MANUAL_REJECTED" not in moved_item_update.params.values()
 
 
 def test_repository_review_all_uses_one_set_based_candidate_update() -> None:
@@ -3393,6 +3422,8 @@ def test_repository_review_all_uses_one_set_based_candidate_update() -> None:
     assert outcome is not None
     assert outcome.selected_count == 20_000
     assert outcome.rejected_count == 0
+    assert outcome.pending_count == 0
+    assert outcome.import_task_id == task.task_id
     assert session.scalar.await_count == 1
     assert session.execute.await_count == 2
     update_sql = str(
@@ -3402,6 +3433,54 @@ def test_repository_review_all_uses_one_set_based_candidate_update() -> None:
     )
     assert "UPDATE job_candidates" in update_sql
     assert "import_task_items.task_id" in update_sql
+
+
+def test_repository_review_rejects_all_only_when_explicitly_requested() -> None:
+    now = datetime.now(UTC)
+    task = SimpleNamespace(
+        task_id="task_discovery_reject",
+        origin=ImportTaskOrigin.DISCOVERY.value,
+        review_status=ImportReviewStatus.PENDING.value,
+        status=TaskStatus.PENDING.value,
+        accepted_count=0,
+        rejected_count=0,
+        reviewed_by_actor_id=None,
+        reviewed_at=None,
+        updated_at=now,
+        progress=0,
+        finished_at=None,
+        message=None,
+    )
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=task)
+    counts = MagicMock()
+    counts.one.return_value = (3, 3)
+    session.execute = AsyncMock(
+        side_effect=[counts, MagicMock(), MagicMock()]
+    )
+
+    outcome = asyncio.run(
+        SourceDiscoveryRepository(session).review_candidate_import_task(
+            task_id=task.task_id,
+            approve=False,
+            selected_item_ids=(),
+            actor_id="actor_admin",
+            now=now,
+        )
+    )
+
+    assert outcome is not None
+    assert outcome.import_task_id is None
+    assert outcome.selected_count == 0
+    assert outcome.rejected_count == 3
+    assert outcome.pending_count == 0
+    assert task.review_status == ImportReviewStatus.REJECTED.value
+    assert task.status == TaskStatus.CANCELLED.value
+    statements = [call.args[0] for call in session.execute.await_args_list]
+    candidate_update = statements[1].compile(dialect=postgresql.dialect())
+    item_update = statements[2].compile(dialect=postgresql.dialect())
+    assert CandidateStatus.DISMISSED.value in candidate_update.params.values()
+    assert "MANUAL_REJECTED" in item_update.params.values()
 
 
 def test_repository_review_recovers_prematurely_completed_discovery_task() -> None:

@@ -1283,10 +1283,12 @@ def test_review_discovery_import_endpoint_forwards_selected_items_and_actor() ->
     service.review_import_task = AsyncMock(
         return_value=DiscoveryImportReviewOutcome(
             task_id="task_discovery_1",
+            import_task_id="task_import_selected_1",
             status=TaskStatus.PENDING.value,
-            review_status=ImportReviewStatus.PREPARING.value,
+            review_status=ImportReviewStatus.PENDING.value,
             selected_count=2,
-            rejected_count=1,
+            rejected_count=0,
+            pending_count=1,
             reviewed_at=now,
             reviewed_by_actor_id="actor_admin",
         )
@@ -1309,6 +1311,9 @@ def test_review_discovery_import_endpoint_forwards_selected_items_and_actor() ->
 
     assert result["success"] is True
     assert result["data"]["selected_count"] == 2
+    assert result["data"]["rejected_count"] == 0
+    assert result["data"]["pending_count"] == 1
+    assert result["data"]["import_task_id"] == "task_import_selected_1"
     command = service.review_import_task.await_args.args[0]
     assert command.task_id == "task_discovery_1"
     assert command.selection_mode == "selected"
@@ -1554,6 +1559,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
         "all",
     ]
     assert "maxItems" not in runtime_review_request["properties"]["selected_item_ids"]
+    assert {"import_task_id", "pending_count"}.issubset(
+        runtime_review_result["required"]
+    )
     assert "maximum" not in runtime_review_result["properties"]["selected_count"]
     assert "maximum" not in runtime_review_result["properties"]["rejected_count"]
 
@@ -1589,6 +1597,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
         )
     )
     assert "maxItems" not in static_review_request["properties"]["selected_item_ids"]
+    assert {"import_task_id", "pending_count"}.issubset(
+        static_review_result["required"]
+    )
     assert "maximum" not in static_review_result["properties"]["selected_count"]
     assert "maximum" not in static_review_result["properties"]["rejected_count"]
     static_clear = static_schema["paths"]["/imports"]["delete"]

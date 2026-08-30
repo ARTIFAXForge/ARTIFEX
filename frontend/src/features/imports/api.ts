@@ -140,10 +140,12 @@ export type ReviewDiscoveryImportTaskInput =
 
 export type ImportTaskReviewResult = {
   task_id: string
+  import_task_id: string | null
   status: TaskStatus
   review_status: ImportReviewStatus
   selected_count: number
   rejected_count: number
+  pending_count: number
   reviewed_at: string
   reviewed_by_actor_id: string
 }

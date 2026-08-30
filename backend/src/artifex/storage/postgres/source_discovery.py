@@ -241,10 +241,12 @@ class CandidateImportOutcome:
 @dataclass(frozen=True, slots=True)
 class DiscoveryImportReviewOutcome:
     task_id: str
+    import_task_id: str | None
     status: str
     review_status: str
     selected_count: int
     rejected_count: int
+    pending_count: int
     reviewed_at: datetime
     reviewed_by_actor_id: str
 
@@ -1318,6 +1320,68 @@ class SourceDiscoveryRepository:
                 else false()
             )
         )
+        pending_count = total_count - selected_count if approve else 0
+        import_task_id: str | None = None
+
+        if approve and pending_count:
+            selected_aggregate = (
+                await self._session.execute(
+                    select(
+                        func.count(ImportTaskItem.item_id),
+                        func.count(func.distinct(JobCandidate.crawl_run_id)),
+                        func.min(JobCandidate.crawl_run_id),
+                    )
+                    .join(
+                        JobCandidate,
+                        JobCandidate.candidate_id == ImportTaskItem.candidate_id,
+                    )
+                    .where(
+                        ImportTaskItem.task_id == task_id,
+                        selected_condition,
+                    )
+                )
+            ).one()
+            selected_run_count = int(selected_aggregate[1] or 0)
+            selected_run_id = (
+                str(selected_aggregate[2])
+                if selected_aggregate[2] is not None
+                else None
+            )
+            if (
+                int(selected_aggregate[0] or 0) != selected_count
+                or selected_run_count == 0
+            ):
+                raise DiscoveryImportReviewConflictError(
+                    "岗位发现任务的条目状态已变化，请刷新后重试"
+                )
+
+            import_task_id = f"task_import_{uuid4().hex}"
+            selected_task = ImportTask(
+                workspace_id=task.workspace_id,
+                task_id=import_task_id,
+                source_id=task.source_id,
+                status=TaskStatus.PENDING.value,
+                origin=ImportTaskOrigin.DISCOVERY.value,
+                review_status=ImportReviewStatus.PREPARING.value,
+                discovery_run_id=(
+                    selected_run_id if selected_run_count == 1 else None
+                ),
+                discovery_run_count=selected_run_count,
+                reviewed_by_actor_id=actor_id,
+                reviewed_at=now,
+                accepted_count=selected_count,
+                rejected_count=0,
+                processed_count=0,
+                failed_count=0,
+                progress=Decimal("0"),
+                message=(
+                    f"人工已选择 {selected_count} 条岗位，正在准备详情与导入数据"
+                ),
+                updated_at=now,
+            )
+            self._session.add(selected_task)
+            await self._session.flush()
+
         selected_candidate_ids = select(ImportTaskItem.candidate_id).where(
             ImportTaskItem.task_id == task_id,
             selected_condition,
@@ -1328,6 +1392,7 @@ class SourceDiscoveryRepository:
                 update(JobCandidate)
                 .where(JobCandidate.candidate_id.in_(selected_candidate_ids))
                 .values(
+                    import_task_id=import_task_id or task_id,
                     candidate_status=CandidateStatus.APPROVED.value,
                     attempt_count=0,
                     next_retry_at=None,
@@ -1337,11 +1402,70 @@ class SourceDiscoveryRepository:
                 .execution_options(synchronize_session=False)
             )
 
-        rejected_count = total_count - selected_count
+        if import_task_id is not None:
+            await self._session.execute(
+                update(ImportTaskItem)
+                .where(
+                    ImportTaskItem.task_id == task_id,
+                    selected_condition,
+                )
+                .values(task_id=import_task_id, updated_at=now)
+                .execution_options(synchronize_session=False)
+            )
+            remaining_aggregate = (
+                await self._session.execute(
+                    select(
+                        func.count(ImportTaskItem.item_id),
+                        func.count(func.distinct(JobCandidate.crawl_run_id)),
+                        func.min(JobCandidate.crawl_run_id),
+                    )
+                    .join(
+                        JobCandidate,
+                        JobCandidate.candidate_id == ImportTaskItem.candidate_id,
+                    )
+                    .where(ImportTaskItem.task_id == task_id)
+                )
+            ).one()
+            remaining_total = int(remaining_aggregate[0] or 0)
+            remaining_run_count = int(remaining_aggregate[1] or 0)
+            remaining_run_id = (
+                str(remaining_aggregate[2])
+                if remaining_aggregate[2] is not None
+                else None
+            )
+            if remaining_total != pending_count or remaining_run_count == 0:
+                raise DiscoveryImportReviewConflictError(
+                    "岗位发现任务的条目状态已变化，请刷新后重试"
+                )
+            task.discovery_run_count = remaining_run_count
+            task.discovery_run_id = (
+                remaining_run_id if remaining_run_count == 1 else None
+            )
+            task.accepted_count = 0
+            task.rejected_count = 0
+            task.reviewed_by_actor_id = None
+            task.reviewed_at = None
+            task.message = (
+                f"已提交 {selected_count} 条岗位导入；剩余 {pending_count} 条"
+                f"（{remaining_run_count} 次发现）继续待人工确认"
+            )
+            task.updated_at = now
+            return DiscoveryImportReviewOutcome(
+                task_id=task.task_id,
+                import_task_id=import_task_id,
+                status=task.status,
+                review_status=task.review_status,
+                selected_count=selected_count,
+                rejected_count=0,
+                pending_count=pending_count,
+                reviewed_at=now,
+                reviewed_by_actor_id=actor_id,
+            )
+
+        rejected_count = total_count if not approve else 0
         if rejected_count:
             rejected_candidate_ids = select(ImportTaskItem.candidate_id).where(
                 ImportTaskItem.task_id == task_id,
-                ~selected_condition,
                 ImportTaskItem.candidate_id.is_not(None),
             )
             await self._session.execute(
@@ -1350,21 +1474,18 @@ class SourceDiscoveryRepository:
                 .values(
                     candidate_status=CandidateStatus.DISMISSED.value,
                     next_retry_at=None,
-                    last_error="人工审核未选择导入该岗位",
+                    last_error="人工明确选择不导入该岗位",
                     updated_at=now,
                 )
                 .execution_options(synchronize_session=False)
             )
             await self._session.execute(
                 update(ImportTaskItem)
-                .where(
-                    ImportTaskItem.task_id == task_id,
-                    ~selected_condition,
-                )
+                .where(ImportTaskItem.task_id == task_id)
                 .values(
                     status=ImportItemStatus.REJECTED.value,
-                    error_code="MANUAL_NOT_SELECTED",
-                    error_message="人工审核未选择导入该岗位",
+                    error_code="MANUAL_REJECTED",
+                    error_message="人工明确选择不导入该岗位",
                     updated_at=now,
                 )
                 .execution_options(synchronize_session=False)
@@ -1389,10 +1510,12 @@ class SourceDiscoveryRepository:
 
         return DiscoveryImportReviewOutcome(
             task_id=task.task_id,
+            import_task_id=task.task_id if approve else None,
             status=task.status,
             review_status=task.review_status,
             selected_count=task.accepted_count,
             rejected_count=task.rejected_count,
+            pending_count=0,
             reviewed_at=now,
             reviewed_by_actor_id=actor_id,
         )
