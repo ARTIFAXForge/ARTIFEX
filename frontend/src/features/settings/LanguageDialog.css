@@ -1,0 +1,182 @@
+.settings-language-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(var(--ink-rgb) / 0.26);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: settings-language-backdrop-in 140ms ease-out both;
+}
+
+.settings-language-dialog {
+  width: min(380px, calc(100vw - 32px));
+  padding: 18px;
+  color: var(--artifex-text-primary);
+  background: var(--artifex-bg-container);
+  border: 1px solid var(--artifex-border);
+  border-radius: 14px;
+  box-shadow: var(--elevation-float);
+  animation: settings-language-dialog-in 150ms var(--ease-out) both;
+}
+
+.settings-language-dialog button:focus-visible {
+  outline: 2px solid var(--artifex-brand);
+  outline-offset: 2px;
+}
+
+.settings-language-dialog__header {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--artifex-divider);
+}
+
+.settings-language-dialog__icon {
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--artifex-brand-active);
+  background: var(--artifex-brand-light);
+  border: 1px solid var(--artifex-border);
+  border-radius: 9px;
+}
+
+.settings-language-dialog__header p,
+.settings-language-dialog__header h2 {
+  margin: 0;
+}
+
+.settings-language-dialog__header p {
+  color: var(--artifex-brand);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.settings-language-dialog__header h2 {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 24px;
+}
+
+.settings-language-dialog__close {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  color: var(--artifex-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.settings-language-dialog__close:hover {
+  color: var(--artifex-text-primary);
+  background: var(--artifex-bg-subtle);
+}
+
+.settings-language-dialog__options {
+  display: grid;
+  gap: 5px;
+  padding-top: 13px;
+}
+
+.settings-language-dialog__option {
+  min-height: 62px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  color: var(--artifex-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.settings-language-dialog__option:hover,
+.settings-language-dialog__option.is-current {
+  color: var(--artifex-text-primary);
+  background: var(--artifex-bg-subtle);
+  border-color: var(--artifex-divider);
+}
+
+.settings-language-dialog__option-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--artifex-brand);
+  background: var(--artifex-bg-container);
+  border: 1px solid var(--artifex-divider);
+  border-radius: 50%;
+}
+
+.settings-language-dialog__option-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.settings-language-dialog__option-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-language-dialog__option-copy small {
+  color: var(--artifex-text-secondary);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.settings-language-dialog__option-check {
+  color: var(--artifex-brand-active);
+}
+
+.settings-language-dialog__note {
+  margin: 13px 2px 0;
+  padding-top: 11px;
+  color: var(--artifex-text-placeholder);
+  border-top: 1px solid var(--artifex-divider);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+@keyframes settings-language-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes settings-language-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-language-dialog__backdrop,
+  .settings-language-dialog {
+    animation: none;
+  }
+}

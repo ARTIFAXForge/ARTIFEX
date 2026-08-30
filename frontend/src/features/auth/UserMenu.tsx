@@ -25,10 +25,7 @@ import {
   type AccountStorage,
   type SSOBindingFeedback,
 } from './accountApi'
-import {
-  LanguageDialog,
-  SettingsDialog,
-} from '../settings/SettingsDialog'
+import { LanguageDialog } from '../settings/LanguageDialog'
 import {
   readLanguagePreference,
   writeLanguagePreference,
@@ -44,6 +41,12 @@ export type UserMenuProps = {
   onSwitchWorkspace: (workspaceId: string) => Promise<void>
   onLogout: () => Promise<void>
   placement?: 'topbar' | 'rail'
+  /**
+   * 打开设置页。设置是工作台里的一个区，没有工作区就没有它——所以这个回调
+   * 缺席时（NoWorkspacePage）菜单里干脆不出现「设置」，而不是给一个点了
+   * 会转回本页的死入口。
+   */
+  onOpenSettings?: () => void
 }
 
 const workspaceRoleLabels: Partial<
@@ -117,10 +120,10 @@ export function UserMenu({
   onSwitchWorkspace,
   onLogout,
   placement = 'topbar',
+  onOpenSettings,
 }: UserMenuProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false)
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
   const [isLanguageDialogOpen, setIsLanguageDialogOpen] = useState(false)
   const [language, setLanguage] = useState<LanguagePreference>(() =>
@@ -244,7 +247,7 @@ export function UserMenu({
     setIsOpen(false)
     setIsWorkspacePickerOpen(false)
     setActionNotice(null)
-    setIsSettingsOpen(true)
+    onOpenSettings?.()
   }
 
   function openLanguageDialog() {
@@ -371,13 +374,15 @@ export function UserMenu({
           </button>
 
           <div className="auth-user-menu__actions">
-            <MenuAction
-              icon={Settings2}
-              label="设置"
-              hint="Ctrl + ,"
-              disabled={isActionPending}
-              onClick={openSettings}
-            />
+            {onOpenSettings && (
+              <MenuAction
+                icon={Settings2}
+                label="设置"
+                hint="Ctrl + ,"
+                disabled={isActionPending}
+                onClick={openSettings}
+              />
+            )}
             <MenuAction
               icon={CircleHelp}
               label="获取帮助"
@@ -491,23 +496,6 @@ export function UserMenu({
             )}
           </div>
         </div>
-      )}
-
-      {isSettingsOpen && (
-        <SettingsDialog
-          user={user}
-          onLanguageChange={setLanguage}
-          onClose={() => {
-            setIsSettingsOpen(false)
-            window.requestAnimationFrame(() => triggerRef.current?.focus())
-          }}
-          onOpenAccountSecurity={() => {
-            setIsSettingsOpen(false)
-            setBindingFeedback(null)
-            setBindingVerificationProvider(null)
-            setIsSecurityPanelOpen(true)
-          }}
-        />
       )}
 
       {isLanguageDialogOpen && (

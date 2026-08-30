@@ -102,6 +102,14 @@ export function WorkspaceRail({
   const mainGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement !== 'utility',
   )
+  /*
+   * utility 组以前被这里过滤掉却没有任何地方渲染它——「设置」只存在于配置里，
+   * 侧栏上根本长不出来。它落在账号卡片正上方：跟对象工作流分开，又不用去
+   * 头像菜单里翻。
+   */
+  const utilityGroups = visibleGroups.filter(
+    (group) => !group.pinned && group.placement === 'utility',
+  )
 
   return (
     <aside
@@ -144,6 +152,19 @@ export function WorkspaceRail({
         ))}
       </nav>
 
+      {utilityGroups.length > 0 && (
+        <nav className="workspace-navigation__utility" aria-label="工作区配置">
+          {utilityGroups.map((group) => (
+            <RailGroup
+              key={group.id}
+              activeSection={activeSection}
+              group={group}
+              onSelectSection={onSelectSection}
+            />
+          ))}
+        </nav>
+      )}
+
       <div className="workspace-navigation__footer">
         <UserMenu
           placement="rail"
@@ -153,6 +174,7 @@ export function WorkspaceRail({
           isLogoutPending={isLogoutPending}
           onSwitchWorkspace={onSwitchWorkspace}
           onLogout={onLogout}
+          onOpenSettings={() => onSelectSection('settings')}
         />
       </div>
     </aside>

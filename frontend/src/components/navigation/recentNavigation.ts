@@ -28,7 +28,7 @@ const workspaceSections = new Set<WorkspaceSection>([
   'graphs',
   'emerging-jobs',
   'audit',
-  'workspace-admin',
+  'settings',
 ])
 
 function isWorkspaceSection(value: unknown): value is WorkspaceSection {

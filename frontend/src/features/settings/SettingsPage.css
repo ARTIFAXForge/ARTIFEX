@@ -1,0 +1,355 @@
+.settings-page {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-height: 0;
+}
+
+.settings-page__header {
+  display: grid;
+  gap: 4px;
+}
+
+.settings-page__eyebrow {
+  margin: 0;
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-page__header h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 650;
+  color: var(--rw-ink);
+}
+
+.settings-page__lede {
+  margin: 0;
+  color: var(--rw-ink-soft);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+/*
+ * 左栏是设置区自己的导航：工作区侧栏只留一个「设置」入口，进来之后在这里分栏，
+ * 而不是把账户、工作区、关于三条都挤进主导航。
+ */
+.settings-page__body {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.settings-page__nav {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+
+.settings-page__nav a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  color: var(--rw-ink-soft);
+  border: 1px solid transparent;
+  border-radius: var(--rw-radius-sm);
+  font-size: 13px;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.settings-page__nav a:hover {
+  color: var(--rw-ink);
+  background: var(--rw-surface-sunken, var(--rw-surface));
+}
+
+.settings-page__nav a.is-current {
+  color: var(--rw-ink);
+  background: var(--rw-accent-soft);
+  border-color: var(--rw-line);
+  font-weight: 600;
+}
+
+.settings-page__nav a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.settings-page__content {
+  min-width: 0;
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+
+.settings-page__loading {
+  margin: 0;
+  color: var(--rw-ink-soft);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.settings-panel {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-md, 10px);
+  background: var(--rw-surface);
+}
+
+.settings-panel__heading {
+  display: grid;
+  gap: 3px;
+}
+
+.settings-panel__heading h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 620;
+  color: var(--rw-ink);
+}
+
+.settings-panel__heading p {
+  margin: 0;
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-panel__body {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-panel__profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-panel__avatar {
+  width: 40px;
+  height: 40px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--rw-accent-soft);
+  color: var(--rw-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-panel__profile div {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-panel__profile strong {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--rw-ink);
+}
+
+.settings-panel__profile span {
+  color: var(--rw-ink-soft);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-panel__copy {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-panel__copy strong {
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--rw-ink);
+}
+
+.settings-panel__copy span {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-panel__segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  background: var(--rw-surface-sunken, var(--rw-surface));
+}
+
+.settings-panel__segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  color: var(--rw-ink-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: calc(var(--rw-radius-sm) - 1px);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.settings-panel__segmented button.is-current {
+  color: var(--rw-ink);
+  background: var(--rw-surface);
+  border-color: var(--rw-line);
+}
+
+.settings-panel__accents {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.settings-panel__accent {
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  background: transparent;
+  border: 1px solid var(--rw-line);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.settings-panel__accent span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+.settings-panel__accent.is-current {
+  border-color: var(--rw-ink);
+}
+
+.settings-panel__accent--graphite span {
+  background: #4a4a4a;
+}
+
+.settings-panel__accent--blue span {
+  background: #2f6fd0;
+}
+
+.settings-panel__accent--forest span {
+  background: #2f7d55;
+}
+
+.settings-panel__accent--violet span {
+  background: #6c4fd0;
+}
+
+.settings-panel__action {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  color: var(--rw-ink);
+  background: var(--rw-surface-sunken, var(--rw-surface));
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-panel__action:hover {
+  border-color: var(--rw-line-strong);
+}
+
+.settings-panel__action span {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-panel__action strong {
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.settings-panel__action small {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.settings-panel :is(button, a):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.settings-panel__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.settings-panel__facts > div {
+  display: grid;
+  gap: 2px;
+}
+
+.settings-panel__facts dt {
+  color: var(--rw-ink-faint);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-panel__facts dd {
+  margin: 0;
+  color: var(--rw-ink);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.settings-panel__notice {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--rw-ink-soft);
+  background: var(--rw-accent-soft);
+  border: 1px solid var(--rw-line);
+  border-radius: var(--rw-radius-sm);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+@media (max-width: 860px) {
+  .settings-page__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-page__nav {
+    position: static;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .settings-page__nav a {
+    justify-content: center;
+  }
+}
