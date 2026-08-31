@@ -567,6 +567,7 @@ async def _paper_candidates(
             api_key=api_key,
             model_name=model_name,
             retries=options.llm_retries,
+            profile=llm_profile,
         )
         _progress("中文技能名翻译完成", f"translated_count={len(translations)}")
     _progress("开始 E5 双向 ESCO 召回", f"pair_count={len(cases)} top_k={options.top_k}")
@@ -605,6 +606,7 @@ async def _paper_candidates(
             concurrency=options.llm_concurrency,
             retries=options.llm_retries,
             batch_size=options.llm_batch_size,
+            profile=llm_profile,
         )
         _progress("LLM 技能对判定完成", f"success={stats['success']} failed={stats['failed']}")
     else:

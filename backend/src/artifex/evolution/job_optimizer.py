@@ -19,7 +19,6 @@ from pydantic import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.core.settings import LLMProfileSettings
-from artifex.core.reasoning import ReasoningEffort
 from artifex.evolution.errors import (
     JobOptimizationLLMUnavailableError,
     JobOptimizationNotFoundError,
@@ -34,7 +33,7 @@ from artifex.evolution.ecosystem_topics import (
 )
 from artifex.extraction.revisions import normalize_payload
 from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings, detect_llm_backend
+from artifex.llm.model import build_llm_model_settings, llm_request_max_output_tokens
 from artifex.llm.prompts.job_optimization import (
     JOB_OPTIMIZATION_INSTRUCTIONS,
     JOB_OPTIMIZATION_PROMPT_VERSION,
@@ -503,6 +502,7 @@ class JobOptimizer:
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
         self._runtime = runtime
+        self._retries = profile.max_retries
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
@@ -510,22 +510,9 @@ class JobOptimizer:
             profile.max_retries + 1,
             1,
         )
-        reasoning_effort = (
-            ReasoningEffort.OFF
-            if detect_llm_backend(profile.base_url) == "alibaba"
-            else profile.reasoning_effort
-        )
-        self._model_settings = build_llm_model_settings(
+        self._model_settings = build_llm_model_settings(profile)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
             profile,
-            temperature=0,
-            # This endpoint needs a bounded, directly consumable job snapshot.
-            # Disabling hidden reasoning keeps the 27B production route within
-            # synchronous API latency while the same LLM still owns every
-            # content and skill decision in the structured response.
-            reasoning_effort=reasoning_effort,
-        )
-        self._model_settings["max_tokens"] = min(
-            profile.max_output_tokens or _MAX_OUTPUT_TOKENS,
             _MAX_OUTPUT_TOKENS,
         )
 
@@ -593,7 +580,7 @@ class JobOptimizer:
                     instructions=JOB_OPTIMIZATION_INSTRUCTIONS,
                     prompt=prompt,
                     output_validator=validate,
-                    retries=1,
+                    retries=self._retries,
                     model_settings=self._model_settings,
                 )
 

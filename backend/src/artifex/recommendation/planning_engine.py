@@ -18,7 +18,6 @@ from pydantic import (
     model_validator,
 )
 
-from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.llm import StructuredLLMRuntime
 from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
@@ -682,22 +681,28 @@ class CareerGrowthPlanningEngine:
     ) -> None:
         self._runtime = runtime
         self._model_settings: dict[str, Any] = {}
-        self._retries = 0
-        self._timeout_seconds = 90.0
+        runtime_retries = getattr(runtime, "max_retries", 0)
+        self._retries = (
+            runtime_retries
+            if isinstance(runtime_retries, int) and not isinstance(runtime_retries, bool)
+            else 0
+        )
+        runtime_timeout_value = getattr(runtime, "timeout_seconds", 90.0)
+        runtime_timeout = (
+            runtime_timeout_value
+            if isinstance(runtime_timeout_value, (int, float))
+            and not isinstance(runtime_timeout_value, bool)
+            else 90.0
+        )
+        self._timeout_seconds = runtime_timeout * max(self._retries + 1, 1)
         if runtime is not None and settings is not None:
             profile = resolve_llm_profile(settings, "skill_pair_review")
-            if (
-                profile.reasoning_effort in {ReasoningEffort.XHIGH, ReasoningEffort.MAX}
-                and profile.supported_reasoning_efforts is not None
-                and ReasoningEffort.LOW in profile.supported_reasoning_efforts
-            ):
-                self._model_settings = build_llm_model_settings(
-                    profile, reasoning_effort=ReasoningEffort.LOW
-                )
-            else:
-                self._model_settings = build_llm_model_settings(profile)
-            self._retries = min(profile.max_retries, 1)
-            self._timeout_seconds = profile.timeout_seconds * max(self._retries + 1, 1)
+            self._model_settings = build_llm_model_settings(profile)
+            self._retries = profile.max_retries
+            self._timeout_seconds = profile.timeout_seconds * max(
+                self._retries + 1,
+                1,
+            )
 
     async def create_development_plan(
         self,

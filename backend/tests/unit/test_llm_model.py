@@ -29,6 +29,8 @@ from artifex.llm import (
     is_alibaba_llm_endpoint,
     is_qwen_model,
     model_reasoning_profile,
+    model_request_capabilities,
+    structured_output_strategy,
 )
 from artifex.llm.runtime import MODEL_OVERRIDE_SETTING
 
@@ -90,6 +92,7 @@ def make_settings(
         ("http://[::1]:11434/v1", "ollama"),
         ("http://ollama:11434/v1", "ollama"),
         ("https://ollama.com/v1", "ollama"),
+        ("https://api.xiaomimimo.com/v1", "openai"),
         ("https://llm.example.com/v1", "openai"),
     ],
 )
@@ -131,6 +134,67 @@ def test_alibaba_endpoint_detection_rejects_unrelated_hosts() -> None:
 )
 def test_backend_detection_rejects_lookalike_hosts(base_url: str) -> None:
     assert detect_llm_backend(base_url) == "openai"
+
+
+def test_mimo_uses_documented_structured_output_contract() -> None:
+    endpoint = "api.xiaomimimo.com"
+
+    assert structured_output_strategy(
+        "openai",
+        "mimo-v2.5",
+        endpoint_hostname=endpoint,
+    ) == "json_object"
+    assert model_request_capabilities(
+        "openai",
+        "mimo-v2.5",
+        endpoint_hostname=endpoint,
+    ).max_tokens_parameter == "max_completion_tokens"
+
+
+def test_mimo_runtime_sends_json_mode_and_completion_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, object] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("mimo-v2.5", {"value": "ok"})
+
+    async def run_scenario():
+        base_url = "https://api.xiaomimimo.com/v1"
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url=base_url,
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request),
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            base_url,
+            "mimo-v2.5",
+            llm_request_max_output_tokens=32768,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return the requested value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert result.output.value == "ok"
+    assert request_payload["max_completion_tokens"] == 32768
+    assert "max_tokens" not in request_payload
+    assert request_payload["response_format"] == {"type": "json_object"}
 
 
 def test_create_llm_runtime_exposes_project_owned_boundary() -> None:
@@ -580,6 +644,62 @@ def test_build_llm_model_settings_includes_frozen_generation_controls() -> None:
         "max_tokens": 16384,
         "extra_body": {"enable_thinking": False},
     }
+
+
+def test_runtime_uses_configured_request_options_and_runtime_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("configured-model", "OK")
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            "https://llm.example.com/v1",
+            "configured-model",
+            llm_timeout_seconds=17,
+            llm_max_retries=3,
+            llm_temperature=0.35,
+            llm_request_max_output_tokens=4096,
+            llm_request_settings={
+                "topP": 0.25,
+                "frequencyPenalty": 0.2,
+                "responseFormat": {"type": "json_object"},
+            },
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            result = await runtime.complete_text("Reply with exactly: OK")
+            return result, runtime
+        except Exception:
+            await runtime.close()
+            raise
+
+    result, runtime = asyncio.run(run_scenario())
+    try:
+        assert result.content == "OK"
+        assert runtime.timeout_seconds == 17
+        assert runtime.max_retries == 3
+        assert request_payload["temperature"] == 0.35
+        assert request_payload["top_p"] == 0.25
+        assert request_payload["frequency_penalty"] == 0.2
+        assert request_payload["response_format"] == {"type": "json_object"}
+        assert request_payload["max_tokens"] == 4096
+    finally:
+        asyncio.run(runtime.close())
 
 
 def test_build_llm_model_settings_handles_always_thinking_kimi() -> None:

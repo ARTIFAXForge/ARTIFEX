@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from artifex.core.settings import LLMProfileSettings
 from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, llm_request_max_output_tokens
 from artifex.llm.prompts.evolution_context import (
     EVOLUTION_CONTEXT_INSTRUCTIONS,
     EVOLUTION_CONTEXT_PROMPT_VERSION,
@@ -114,6 +114,7 @@ class EvolutionContextClassifier:
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
         self._runtime = runtime
+        self._retries = profile.max_retries
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
@@ -121,12 +122,11 @@ class EvolutionContextClassifier:
             profile.max_retries + 1,
             1,
         )
-        self._model_settings = build_llm_model_settings(
+        self._model_settings = build_llm_model_settings(profile)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
             profile,
-            temperature=0,
-            reasoning_effort=profile.reasoning_effort,
+            _MAX_OUTPUT_TOKENS,
         )
-        self._model_settings["max_tokens"] = _MAX_OUTPUT_TOKENS
 
     async def classify(
         self,
@@ -197,7 +197,7 @@ class EvolutionContextClassifier:
                     instructions=EVOLUTION_CONTEXT_INSTRUCTIONS,
                     prompt=prompt,
                     output_validator=validate,
-                    retries=1,
+                    retries=self._retries,
                     model_settings=self._model_settings,
                 )
 

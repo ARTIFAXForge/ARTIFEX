@@ -8,6 +8,8 @@ const MIB = 1024 * 1024
 const MULTIPART_ENVELOPE_BYTES = 64 * 1024
 const MAX_GATEWAY_HEADROOM_RATIO = 1.1
 const DEFAULT_GATEWAY_LIMIT_BYTES = MIB
+const REQUIRED_PROXY_CONNECT_TIMEOUT = '10s'
+const REQUIRED_PROXY_IO_TIMEOUT = '600s'
 
 export function parseNginxSize(value) {
   const match = /^(\d+)([kmg])?$/i.exec(value.trim())
@@ -116,6 +118,16 @@ function readNginxBodySize(contents, description) {
   return parseNginxSize(value)
 }
 
+function assertNginxDirective(contents, name, expected, description) {
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const escapedExpected = expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  requiredMatch(
+    contents,
+    new RegExp(`^\\s*${escapedName}\\s+${escapedExpected}\\s*;`, 'm'),
+    `${description} ${name}`,
+  )
+}
+
 function parseDirectiveMap(value, description, separator) {
   const directives = new Map()
   for (const rawDirective of value.split(separator)) {
@@ -154,6 +166,12 @@ function assertHeader(nginx, name, expected) {
 export function validateDeploymentContracts(frontendRoot = FRONTEND_ROOT, options = {}) {
   const root = resolve(frontendRoot)
   const nginx = readFileSync(join(root, 'nginx.conf'), 'utf8')
+  if (
+    !/map\s+\$http_x_forwarded_proto\s+\$artifex_forwarded_proto\s*\{/.test(nginx)
+    || !/''\s+\$scheme;/.test(nginx)
+  ) {
+    throw new Error('nginx 必须保留外层代理传入的 X-Forwarded-Proto')
+  }
   const indexPath = options.requireDist
     ? join(root, 'dist/index.html')
     : join(root, 'index.html')
@@ -186,6 +204,24 @@ export function validateDeploymentContracts(frontendRoot = FRONTEND_ROOT, option
 
   const serverBlock = extractNginxBlock(nginx, 'server {', 'server 块')
   const serverPrefix = serverBlock.slice(0, serverBlock.indexOf('location '))
+  assertNginxDirective(
+    serverPrefix,
+    'proxy_connect_timeout',
+    REQUIRED_PROXY_CONNECT_TIMEOUT,
+    'server 级 API 网关超时契约',
+  )
+  assertNginxDirective(
+    serverPrefix,
+    'proxy_send_timeout',
+    REQUIRED_PROXY_IO_TIMEOUT,
+    'server 级 API 网关超时契约',
+  )
+  assertNginxDirective(
+    serverPrefix,
+    'proxy_read_timeout',
+    REQUIRED_PROXY_IO_TIMEOUT,
+    'server 级 API 网关超时契约',
+  )
   const defaultGatewayLimit = readNginxBodySize(serverPrefix, '默认网关')
   if (defaultGatewayLimit !== DEFAULT_GATEWAY_LIMIT_BYTES) {
     throw new Error(`普通请求体上限必须保持 1 MiB，实际为 ${defaultGatewayLimit} bytes`)
@@ -271,6 +307,9 @@ export function validateDeploymentContracts(frontendRoot = FRONTEND_ROOT, option
     if (!/proxy_pass\s+http:\/\/backend:8000;/.test(block)) {
       throw new Error(`${description}代理必须保留路径前缀并转发到 backend:8000`)
     }
+    if (!/proxy_set_header\s+X-Forwarded-Proto\s+\$artifex_forwarded_proto;/.test(block)) {
+      throw new Error(`${description}代理必须透传外层 X-Forwarded-Proto`)
+    }
   }
 
   return {
@@ -283,6 +322,9 @@ export function validateDeploymentContracts(frontendRoot = FRONTEND_ROOT, option
     defaultGatewayLimit,
     gatewayLimit,
     reparseGatewayLimit,
+    proxyConnectTimeout: REQUIRED_PROXY_CONNECT_TIMEOUT,
+    proxySendTimeout: REQUIRED_PROXY_IO_TIMEOUT,
+    proxyReadTimeout: REQUIRED_PROXY_IO_TIMEOUT,
   }
 }
 

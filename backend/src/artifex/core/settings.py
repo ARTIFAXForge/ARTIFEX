@@ -106,6 +106,7 @@ class LLMProfileSettings(BaseModel):
     context_window: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
     variant_id: str | None = None
+    request_settings: dict[str, object] = Field(default_factory=dict)
 
 
 class LoggingSettings(BaseSettings):
@@ -856,6 +857,7 @@ def _profile_settings(resolved: LLMResolvedProfile) -> LLMProfileSettings:
         context_window=resolved.context_window,
         max_output_tokens=resolved.max_output_tokens,
         variant_id=resolved.variant_id,
+        request_settings=resolved.request_settings,
     )
 
 

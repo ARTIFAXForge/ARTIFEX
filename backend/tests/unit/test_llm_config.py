@@ -96,6 +96,8 @@ def test_open_code_provider_model_variant_overlays_are_merged(tmp_path: Path) ->
                         "maxRetries": 3,
                         "seed": 42,
                         "requestMaxOutputTokens": 2048,
+                        "topP": 0.25,
+                        "responseFormat": {"type": "json_object"},
                         "routeConfigVersion": "scene-route-v3",
                     },
                     "headers": {"X-Profile": "scene"},
@@ -126,6 +128,8 @@ def test_open_code_provider_model_variant_overlays_are_merged(tmp_path: Path) ->
     assert resolved.route_config_version == "scene-route-v3"
     assert resolved.context_window == 65536
     assert resolved.max_output_tokens == 4096
+    assert resolved.request_settings["topP"] == 0.25
+    assert resolved.request_settings["responseFormat"] == {"type": "json_object"}
 
 
 @pytest.mark.parametrize(
@@ -207,6 +211,33 @@ def test_open_code_options_and_direct_variant_options_are_supported(
     assert resolved.reasoning_effort.value == "low"
     assert resolved.supported_reasoning_efforts == (ReasoningEffort.LOW,)
     assert resolved.body == {"textVerbosity": "low"}
+
+
+def test_model_capability_max_output_is_not_a_request_override(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "llm.json",
+        {
+            "providers": {
+                "gateway": {
+                    **_provider(
+                        models=[
+                            {
+                                "id": "model-a",
+                                "maxOutputTokens": 4096,
+                            }
+                        ]
+                    )
+                }
+            },
+            "profiles": {"scene": "gateway/model-a"},
+        },
+    )
+
+    resolved = load_llm_catalog(path).resolve("scene")
+
+    assert resolved.max_output_tokens == 4096
+    assert resolved.request_max_output_tokens is None
+    assert "maxOutputTokens" not in resolved.request_settings
 
 
 def test_model_variants_declare_exact_reasoning_efforts(tmp_path: Path) -> None:

@@ -124,10 +124,7 @@ class LLMFieldClassifier:
         )
         self._runtime = runtime
         self._retries = llm_config.max_retries
-        self._model_settings = build_llm_model_settings(
-            llm_config,
-            temperature=0.0,
-        )
+        self._model_settings = build_llm_model_settings(llm_config)
 
     async def classify_batch(
         self,

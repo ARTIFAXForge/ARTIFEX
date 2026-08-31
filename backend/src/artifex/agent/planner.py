@@ -181,8 +181,8 @@ class StructuredAgentTurnPlanner:
         runtime: StructuredLLMRuntime,
         capacity_limiter: LLMCapacityLimiter,
         *,
-        timeout_seconds: float = 60.0,
-        retries: int = 1,
+        timeout_seconds: float | None = None,
+        retries: int | None = None,
         model_settings: Mapping[str, Any] | None = None,
         model_settings_factory: (
             Callable[
@@ -196,6 +196,21 @@ class StructuredAgentTurnPlanner:
         ) = None,
         tool_registry: ToolRegistry | None = None,
     ) -> None:
+        runtime_timeout = getattr(runtime, "timeout_seconds", None)
+        if timeout_seconds is None:
+            timeout_seconds = (
+                runtime_timeout
+                if isinstance(runtime_timeout, (int, float))
+                and not isinstance(runtime_timeout, bool)
+                else 60.0
+            )
+        runtime_retries = getattr(runtime, "max_retries", None)
+        if retries is None:
+            retries = (
+                runtime_retries
+                if isinstance(runtime_retries, int) and not isinstance(runtime_retries, bool)
+                else 1
+            )
         if timeout_seconds <= 0:
             raise ValueError("planner timeout must be positive")
         if retries < 0:

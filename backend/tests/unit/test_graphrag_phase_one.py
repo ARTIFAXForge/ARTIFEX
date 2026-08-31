@@ -28,6 +28,7 @@ from artifex.rag.graphrag.artifex_adapter import (
     ArtifexGraphRAGAdapter,
     Neo4jGraphExpander,
 )
+from artifex.core.settings import LLMProfileSettings
 from artifex.storage.postgres.evidence_retrieval import GraphIdValidation
 
 
@@ -163,6 +164,34 @@ def test_workspace_settings_are_idempotent_and_rate_limited(tmp_path: Path) -> N
         settings["community_reports"]["completion_model_id"] == "community_structured"
     )
     assert settings["community_reports"]["max_input_length"] == 4000
+
+
+def test_workspace_completion_models_honor_llm_profile(tmp_path: Path) -> None:
+    profile = LLMProfileSettings(
+        profile_id="agent-planner",
+        provider_id="gateway",
+        base_url="https://llm.example/v1",
+        api_key="test-secret",
+        model="model-a",
+        timeout_seconds=37,
+        max_retries=3,
+        temperature=0.25,
+        request_max_output_tokens=2048,
+        request_settings={"top_p": 0.4},
+    )
+    workspace = GraphRAGWorkspace(tmp_path / "ws_profile", llm_profile=profile)
+
+    workspace.prepare()
+    settings = yaml.safe_load(workspace.settings_path.read_text(encoding="utf-8"))
+    call_args = settings["completion_models"]["default_completion_model"]["call_args"]
+
+    assert call_args["timeout"] == 37
+    assert call_args["max_tokens"] == 2048
+    assert call_args["temperature"] == 0.25
+    assert call_args["top_p"] == 0.4
+    assert settings["completion_models"]["default_completion_model"]["retry"][
+        "max_retries"
+    ] == 3
 
 
 def test_adapter_bridges_dedicated_qwen_profile(monkeypatch) -> None:

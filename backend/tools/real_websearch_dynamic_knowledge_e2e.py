@@ -262,7 +262,7 @@ async def run() -> dict[str, Any]:
         report["gate_profile"] = gate_config.name
         search_settings = SearchSettings.from_env()
         search_client = httpx2.AsyncClient(follow_redirects=True)
-        runtime = create_llm_runtime(settings.llm_profile("job"))
+        runtime = create_llm_runtime(settings.llm_profile("job_extraction"))
         if settings.embedding_enabled:
             embedding_provider = OpenAIEmbeddingProvider(
                 base_url=settings.embedding_base_url,
@@ -273,9 +273,9 @@ async def run() -> dict[str, Any]:
             )
         provider = RecordingProvider(create_search_provider(search_settings, search_client))
         orchestrator = SearchOrchestrator(provider, settings=search_settings)
-        interpreter = BoundedInterpreter(KnowledgeTaskInterpreter(runtime, retries=1))
-        planner = DiscoveryPlanner(runtime, retries=1)
-        extractor = RecordingExtractor(DynamicKnowledgeLLMExtractor(runtime, retries=1, timeout_seconds=settings.llm_profile("job").timeout_seconds))
+        interpreter = BoundedInterpreter(KnowledgeTaskInterpreter(runtime))
+        planner = DiscoveryPlanner(runtime)
+        extractor = RecordingExtractor(DynamicKnowledgeLLMExtractor(runtime))
         fetcher = RecordingFetcher(Fetcher(search_client, timeout=search_settings.timeout, max_response_size=500_000, retry_limit=2))
 
         engine = create_postgres_engine(settings)

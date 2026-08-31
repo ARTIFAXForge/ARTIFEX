@@ -54,6 +54,34 @@ _ROUTE_SETTING_KEYS = frozenset(
         "seed",
         "requestMaxOutputTokens",
         "request_max_output_tokens",
+        "maxTokens",
+        "max_tokens",
+        "maxCompletionTokens",
+        "max_completion_tokens",
+        "maxOutputTokens",
+        "max_output_tokens",
+        "topP",
+        "top_p",
+        "frequencyPenalty",
+        "frequency_penalty",
+        "presencePenalty",
+        "presence_penalty",
+        "logitBias",
+        "logit_bias",
+        "logprobs",
+        "topLogprobs",
+        "top_logprobs",
+        "n",
+        "stop",
+        "user",
+        "parallelToolCalls",
+        "parallel_tool_calls",
+        "responseFormat",
+        "response_format",
+        "toolChoice",
+        "tool_choice",
+        "serviceTier",
+        "service_tier",
         "routeConfigVersion",
         "route_config_version",
         "thinkingEnabled",
@@ -149,6 +177,7 @@ class LLMResolvedProfile:
     context_window: int | None
     max_output_tokens: int | None
     variant_id: str | None = None
+    request_settings: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,6 +402,12 @@ class LLMCatalog:
                 settings,
                 "requestMaxOutputTokens",
                 "request_max_output_tokens",
+                "maxTokens",
+                "max_tokens",
+                "maxCompletionTokens",
+                "max_completion_tokens",
+                "maxOutputTokens",
+                "max_output_tokens",
             ),
             f"profile {profile.identifier!r} requestMaxOutputTokens",
         )
@@ -454,6 +489,7 @@ class LLMCatalog:
             context_window=model.context_window,
             max_output_tokens=model.max_output_tokens,
             variant_id=variant_id,
+            request_settings=deepcopy(settings),
         )
 
 
@@ -651,6 +687,13 @@ def _parse_model(
     limit = _mapping(raw.get("limit", raw.get("limits", {})), f"{location}.limit")
     variants = _parse_variants(raw.get("variants", {}), location)
     settings, headers, body = _request_overlays(raw, location)
+    # ``maxOutputTokens`` on a model is the catalog capability limit.  It must
+    # not become a request override merely because it is also accepted in
+    # OpenCode-style settings.  An explicit value inside ``options`` remains
+    # a request setting and is preserved by ``_request_overlays``.
+    for key in ("maxOutputTokens", "max_output_tokens"):
+        if key in raw:
+            settings.pop(key, None)
     upstream_model_id = _nonempty_text(
         _first_value(
             raw, "modelID", "modelId", "upstreamModelID", "id", default=identifier

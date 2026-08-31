@@ -126,8 +126,8 @@ def test_agent_llm_classifier_accepts_verbatim_closed_evidence_and_records_usage
     assert result.llm_requests == 1
     assert result.llm_input_tokens == 321
     assert result.llm_output_tokens == 19
-    assert runtime.calls[0]["retries"] == 0
-    assert runtime.calls[0]["model_settings"]["temperature"] == 0
+    assert runtime.calls[0]["retries"] == 1
+    assert runtime.calls[0]["model_settings"]["temperature"] == 0.7
     assert runtime.calls[0]["model_settings"]["max_tokens"] == 512
 
 

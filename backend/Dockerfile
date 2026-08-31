@@ -64,4 +64,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
 
 USER artifex
 
-CMD ["uvicorn", "artifex.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "artifex.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "172.16.0.0/12,127.0.0.1"]

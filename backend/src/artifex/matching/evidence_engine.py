@@ -20,7 +20,6 @@ from pydantic import (
     model_validator,
 )
 
-from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings, Settings
 from artifex.extraction.candidate_evidence import (
     CandidateEvidenceProfile,
@@ -1655,8 +1654,20 @@ class EvidenceMatchingEngine:
     ) -> None:
         self._runtime = runtime
         self._model_settings: dict[str, Any] = {}
-        self._retries = 0
-        self._timeout_seconds = 60.0
+        runtime_retries = getattr(runtime, "max_retries", 0)
+        self._retries = (
+            runtime_retries
+            if isinstance(runtime_retries, int) and not isinstance(runtime_retries, bool)
+            else 0
+        )
+        runtime_timeout_value = getattr(runtime, "timeout_seconds", 60.0)
+        runtime_timeout = (
+            runtime_timeout_value
+            if isinstance(runtime_timeout_value, (int, float))
+            and not isinstance(runtime_timeout_value, bool)
+            else 60.0
+        )
+        self._timeout_seconds = runtime_timeout * max(self._retries + 1, 1)
         self._embedding_provider = embedding_provider
         self._semantic_mode = (
             str(getattr(settings, "matching_semantic_retrieval_mode", "off"))
@@ -1668,21 +1679,7 @@ class EvidenceMatchingEngine:
         )
         if runtime is not None and settings is not None:
             profile = resolve_llm_profile(settings, "skill_pair_review")
-            if (
-                profile.reasoning_effort in {ReasoningEffort.XHIGH, ReasoningEffort.MAX}
-                and profile.supported_reasoning_efforts is not None
-                and ReasoningEffort.LOW in profile.supported_reasoning_efforts
-            ):
-                self._model_settings = build_llm_model_settings(
-                    profile, reasoning_effort=ReasoningEffort.LOW
-                )
-                logger.info(
-                    "Evidence matching uses low reasoning instead of {} "
-                    "for interactive review",
-                    profile.reasoning_effort.value,
-                )
-            else:
-                self._model_settings = build_llm_model_settings(profile)
+            self._model_settings = build_llm_model_settings(profile)
             self._retries = profile.max_retries
             self._timeout_seconds = profile.timeout_seconds * max(
                 profile.max_retries + 1, 1

@@ -129,13 +129,21 @@ class DynamicKnowledgeLLMExtractor:
         runtime: StructuredLLMRuntime,
         *,
         model_settings: Mapping[str, Any] | None = None,
-        retries: int = 1,
-        timeout_seconds: float = 60,
+        retries: int | None = None,
+        timeout_seconds: float | None = None,
     ) -> None:
         self._runtime = runtime
         self._model_settings = dict(model_settings or {})
         self._retries = retries
-        self._timeout_seconds = timeout_seconds
+        effective_retries = (
+            retries if retries is not None else getattr(runtime, "max_retries", 1)
+        )
+        runtime_timeout = getattr(runtime, "timeout_seconds", 60.0)
+        self._timeout_seconds = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else runtime_timeout * max(effective_retries + 1, 1)
+        )
 
     async def extract(
         self,

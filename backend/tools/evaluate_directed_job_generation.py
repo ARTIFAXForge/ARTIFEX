@@ -31,7 +31,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import Settings
 from artifex.discovery.job_generator import (
     MAX_REFERENCE_JOBS,
@@ -47,7 +46,11 @@ from artifex.discovery.job_generator import (
     _select_reference_listings,
 )
 from artifex.ingestion.data_source_service import DataSourceService
-from artifex.llm import build_llm_model_settings, create_llm_runtime, detect_llm_backend
+from artifex.llm import (
+    build_llm_model_settings,
+    create_llm_runtime,
+    llm_request_max_output_tokens,
+)
 from artifex.models.enums import JobLevel
 from artifex.models.job import Job, JobSkillEvidence, JobVersionSkill
 from artifex.ontology.extraction_revision import ExtractionRevisionService
@@ -614,22 +617,11 @@ async def judge_results(
     for scenario in ("agent_eval_judge", "evolution_context"):
         runtime = create_llm_runtime(settings, scenario=scenario)
         profile = settings.llm_profile(scenario)
-        reasoning_effort = (
-            ReasoningEffort.OFF
-            if detect_llm_backend(profile.base_url) == "alibaba"
-            else (
-                ReasoningEffort.LOW
-                if profile.supported_reasoning_efforts
-                and ReasoningEffort.LOW in profile.supported_reasoning_efforts
-                else profile.reasoning_effort
-            )
-        )
-        model_settings = build_llm_model_settings(
+        model_settings = build_llm_model_settings(profile)
+        model_settings["max_tokens"] = llm_request_max_output_tokens(
             profile,
-            temperature=0,
-            reasoning_effort=reasoning_effort,
+            2000,
         )
-        model_settings["max_tokens"] = 2000
         try:
             print(
                 f"[judge] {runtime.model_name} 批量评审 {len(package)} 个真实生成样本",
@@ -648,7 +640,7 @@ async def judge_results(
                 prompt=json.dumps(
                     {"cases": package}, ensure_ascii=False, separators=(",", ":")
                 ),
-                retries=1,
+                retries=profile.max_retries,
                 model_settings=model_settings,
             )
             judged = {item.case_id: item.model_dump() for item in response.output.cases}

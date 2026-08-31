@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from artifex.core.settings import LLMProfileSettings
 from artifex.evolution.capability_schema import CapabilityProfileAnalysis
 from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, llm_request_max_output_tokens
 from artifex.llm.prompts.ecosystem_impact import (
     ECOSYSTEM_IMPACT_INSTRUCTIONS,
     ECOSYSTEM_IMPACT_PROMPT_VERSION,
@@ -90,6 +90,7 @@ class EcosystemImpactReviewer:
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
         self._runtime = runtime
+        self._retries = profile.max_retries
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
@@ -97,13 +98,9 @@ class EcosystemImpactReviewer:
             profile.max_retries + 1,
             1,
         )
-        self._model_settings = build_llm_model_settings(
+        self._model_settings = build_llm_model_settings(profile)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
             profile,
-            temperature=0,
-            reasoning_effort=profile.reasoning_effort,
-        )
-        self._model_settings["max_tokens"] = min(
-            profile.max_output_tokens or _MAX_OUTPUT_TOKENS,
             _MAX_OUTPUT_TOKENS,
         )
 
@@ -238,7 +235,7 @@ class EcosystemImpactReviewer:
                     instructions=ECOSYSTEM_IMPACT_INSTRUCTIONS,
                     prompt=prompt,
                     output_validator=validate,
-                    retries=1,
+                    retries=self._retries,
                     model_settings=self._model_settings,
                 )
 
