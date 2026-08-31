@@ -314,6 +314,7 @@ export function ConversationRoot({
               label={detailsOpen ? '收起运行详情' : '展开运行详情'}
               side="bottom"
               delayMs={500}
+              dismissOnClick
             >
               <button
                 type="button"

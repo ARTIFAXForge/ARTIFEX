@@ -28,12 +28,15 @@ export function Tooltip({
   side = 'right',
   delayMs = 0,
   disabled = false,
+  dismissOnClick = false,
   children,
 }: {
   label: string
   side?: TooltipSide
   delayMs?: number
   disabled?: boolean
+  /** Hide an already visible hint after activating its control. */
+  dismissOnClick?: boolean
   children: ReactNode
 }) {
   // 记锚点的上下边而不是最终坐标：垂直翻转要从对侧边重新推导气泡的 top。
@@ -169,6 +172,11 @@ export function Tooltip({
     )
   }
 
+  function dismiss(): void {
+    cancelShow()
+    setState(null)
+  }
+
   return (
     <>
       <span
@@ -177,6 +185,7 @@ export function Tooltip({
         onMouseLeave={onMouseLeave}
         onFocus={onFocus}
         onBlur={onBlur}
+        onClickCapture={dismissOnClick ? dismiss : undefined}
       >
         {children}
       </span>
