@@ -227,31 +227,6 @@
   outline-offset: 1px;
 }
 
-/* 字号滑杆：左右各一个字号样例，中间是原生 range（外观按令牌重绘）。 */
-.dsh-settings__slider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.dsh-settings__slider-sample {
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.dsh-settings__slider input {
-  width: 180px;
-  accent-color: var(--dsw-alias-state-business-primary);
-}
-
-.dsh-settings__value {
-  min-width: 44px;
-  text-align: right;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-  font-variant-numeric: tabular-nums;
-}
-
 .dsh-settings__select {
   min-width: 160px;
   height: 32px;

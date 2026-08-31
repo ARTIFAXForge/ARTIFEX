@@ -7,17 +7,11 @@ import type { AgentReasoningEffort } from '../../agent/types'
  * 在这一页里改主题应该和在顶栏里改是同一件事。
  */
 export type WorkbenchSettings = {
-  /** 正文字号（px），12–17；界面所有字阶按同一增量随动。 */
-  fontSize: number
   /** 运行结束时是否把标题栏的运行胶囊留在原地（关掉更安静）。 */
   keepRunPill: boolean
 }
 
-export const fontSizeMin = 12
-export const fontSizeMax = 17
-
 export const defaultWorkbenchSettings: WorkbenchSettings = {
-  fontSize: 14,
   keepRunPill: true,
 }
 
@@ -37,7 +31,6 @@ export function readWorkbenchSettings(): WorkbenchSettings {
     }
     const record = parsed as Record<string, unknown>
     return {
-      fontSize: clampFontSize(record.fontSize),
       keepRunPill:
         typeof record.keepRunPill === 'boolean'
           ? record.keepRunPill
@@ -55,13 +48,6 @@ export function writeWorkbenchSettings(settings: WorkbenchSettings): void {
   } catch {
     // 存不下只影响下次打开时的记忆，不影响本次生效。
   }
-}
-
-export function clampFontSize(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return defaultWorkbenchSettings.fontSize
-  }
-  return Math.min(fontSizeMax, Math.max(fontSizeMin, Math.round(value)))
 }
 
 /** 档位在界面上的说法。空串是「不指定」。 */

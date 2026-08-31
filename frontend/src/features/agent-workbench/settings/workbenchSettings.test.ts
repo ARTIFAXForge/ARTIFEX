@@ -2,10 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import {
-  clampFontSize,
   defaultWorkbenchSettings,
-  fontSizeMax,
-  fontSizeMin,
   readWorkbenchSettings,
   writeWorkbenchSettings,
 } from './workbenchSettings.ts'
@@ -38,43 +35,39 @@ afterEach(() => {
 })
 
 describe('workbench settings', () => {
-  it('clamps the font size into the supported range', () => {
-    assert.equal(clampFontSize(9), fontSizeMin)
-    assert.equal(clampFontSize(99), fontSizeMax)
-    assert.equal(clampFontSize(14.6), 15)
-    assert.equal(clampFontSize('14'), defaultWorkbenchSettings.fontSize)
-  })
-
   it('round-trips a full settings object', () => {
     withStorage()
     writeWorkbenchSettings({
-      fontSize: 16,
       keepRunPill: false,
     })
 
     assert.deepEqual(readWorkbenchSettings(), {
-      fontSize: 16,
       keepRunPill: false,
     })
   })
 
-  /*
-   * 一个字段坏掉只回退**那一个**字段：用户改过的其他项没有理由跟着一起消失。
-   */
-  it('falls back per field rather than discarding the whole document', () => {
+  it('ignores removed and unknown settings fields', () => {
     withStorage({
       [storageKey]: JSON.stringify({
-        fontSize: 'huge',
+        // 旧版本的字号与推理偏好都不再属于本地工作台设置。
+        fontSize: 16,
         // 旧版把推理档位存在浏览器里；现在必须忽略它，由 Session 配置唯一托管。
         defaultEffort: 'high',
-        keepRunPill: 'yes',
+        keepRunPill: false,
       }),
     })
 
     assert.deepEqual(readWorkbenchSettings(), {
-      fontSize: defaultWorkbenchSettings.fontSize,
-      keepRunPill: defaultWorkbenchSettings.keepRunPill,
+      keepRunPill: false,
     })
+  })
+
+  it('falls back when the remaining field is invalid', () => {
+    withStorage({
+      [storageKey]: JSON.stringify({ keepRunPill: 'yes' }),
+    })
+
+    assert.deepEqual(readWorkbenchSettings(), defaultWorkbenchSettings)
   })
 
   it('survives unparseable storage', () => {

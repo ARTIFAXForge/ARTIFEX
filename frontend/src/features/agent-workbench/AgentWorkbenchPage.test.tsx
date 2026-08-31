@@ -1583,32 +1583,6 @@ describe('设置', () => {
     expect(retry[2]).toBe(2)
   })
 
-  it('侧栏底部打开设置，字号偏好落到页面上并被持久化', async () => {
-    const user = userEvent.setup()
-    renderPage()
-    await screen.findByText('洞察岗位未来')
-
-    await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
-    const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
-
-    const slider = within(dialog).getByLabelText('正文字号')
-    expect(slider).toHaveValue('14')
-
-    // jsdom 的 range 控件不响应方向键，直接给它一个新值——要验的是
-    // 「偏好落到页面上并被写下来」，不是浏览器怎么实现滑杆。
-    fireEvent.change(slider, { target: { value: '16' } })
-
-    await waitFor(() =>
-      expect(
-        window.localStorage.getItem('artifex:agent-workbench:settings'),
-      ).toContain('"fontSize":16'),
-    )
-    // 字号轴挂在页面根上，整页的字阶跟着它走。
-    expect(
-      document.querySelector('.agent-workbench__frame'),
-    ).toHaveStyle({ fontSize: '16px' })
-  })
-
   it('设置面板只盖住工作台，不隐藏对话列表以外的逃生口', async () => {
     const user = userEvent.setup()
     renderPage()

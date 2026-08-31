@@ -30,8 +30,6 @@ import type { MenuSection } from '../ui/Menu'
 import {
   effortDescriptions,
   effortLabels,
-  fontSizeMax,
-  fontSizeMin,
   type WorkbenchSettings,
 } from './workbenchSettings'
 import './settings.css'
@@ -436,48 +434,6 @@ function SettingsPanelContent({
                   )
                 })}
               </div>
-            </div>
-          </div>
-
-          <div className="dsh-settings__row">
-            <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">正文字号</div>
-              <div className="dsh-settings__row-desc">
-                标题、工具行与时间戳按同一像素增量随动，层级不会被拉平。
-              </div>
-            </div>
-            <div className="dsh-settings__control">
-              <div className="dsh-settings__slider">
-                <span
-                  className="dsh-settings__slider-sample"
-                  style={{ fontSize: fontSizeMin }}
-                  aria-hidden="true"
-                >
-                  A
-                </span>
-                <input
-                  type="range"
-                  min={fontSizeMin}
-                  max={fontSizeMax}
-                  step={1}
-                  value={settings.fontSize}
-                  aria-label="正文字号"
-                  onChange={(event) =>
-                    onChange({
-                      ...settings,
-                      fontSize: Number(event.target.value),
-                    })
-                  }
-                />
-                <span
-                  className="dsh-settings__slider-sample"
-                  style={{ fontSize: fontSizeMax }}
-                  aria-hidden="true"
-                >
-                  A
-                </span>
-              </div>
-              <span className="dsh-settings__value">{settings.fontSize}px</span>
             </div>
           </div>
 

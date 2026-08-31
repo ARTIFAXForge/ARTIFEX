@@ -714,10 +714,7 @@ function AgentWorkbenchPageContent({
         跳至输入框
       </a>
 
-      <div
-        className="agent-workbench__frame"
-        style={{ fontSize: `${settings.fontSize}px` }}
-      >
+      <div className="agent-workbench__frame">
         <AppFrame
           panels={panels}
           onPanelsChange={setPanels}
