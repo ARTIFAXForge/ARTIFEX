@@ -142,9 +142,10 @@ async def _run_rule_metrics(
 async def _run_llm_metrics(settings, base_candidates: list[EmergingRoleCandidateResult], golden: GoldenLabelSet, listings, profile: str) -> tuple[float | None, float | None, float | None]:
     from artifex.discovery.llm_refine import LLMEmergingRoleRefiner, apply_candidate_reviews
 
-    runtime = create_llm_runtime(settings, profile=profile)
+    scenario = "evolution_context" if profile == "default" else profile
+    runtime = create_llm_runtime(settings, scenario=scenario)
     try:
-        refiner = LLMEmergingRoleRefiner(runtime, settings, profile=profile)
+        refiner = LLMEmergingRoleRefiner(runtime, settings, profile=scenario)
         reviews = await refiner.review_candidates(tuple(base_candidates))
         final = apply_candidate_reviews(tuple(base_candidates), reviews)
     finally:
@@ -404,7 +405,11 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--draws", type=int, default=DEFAULT_DRAWS, help="bootstrap 轮数")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument("--profile", default="default", help="LLM profile（--with-llm 时生效）")
+    parser.add_argument(
+        "--profile",
+        default="default",
+        help="LLM 场景（默认使用 evolution_context；保留 default 别名）",
+    )
     parser.add_argument("--with-llm", action="store_true", help="追加 LLM 语义线评测")
     parser.add_argument("--web", action="store_true", help="对候选追加 web 外部证据（非门槛）")
     parser.add_argument(

@@ -49,6 +49,7 @@ from artifex.ingestion.data_source_service import DataSourceService
 from artifex.llm import (
     build_llm_model_settings,
     create_llm_runtime,
+    detect_llm_backend,  # noqa: F401 - kept as a compatibility module export
     llm_request_max_output_tokens,
 )
 from artifex.models.enums import JobLevel
@@ -619,8 +620,9 @@ async def judge_results(
         profile = settings.llm_profile(scenario)
         model_settings = build_llm_model_settings(profile)
         model_settings["max_tokens"] = llm_request_max_output_tokens(
-            profile,
+            settings,
             2000,
+            scenario=scenario,
         )
         try:
             print(
@@ -640,7 +642,7 @@ async def judge_results(
                 prompt=json.dumps(
                     {"cases": package}, ensure_ascii=False, separators=(",", ":")
                 ),
-                retries=profile.max_retries,
+                retries=getattr(profile, "max_retries", None),
                 model_settings=model_settings,
             )
             judged = {item.case_id: item.model_dump() for item in response.output.cases}

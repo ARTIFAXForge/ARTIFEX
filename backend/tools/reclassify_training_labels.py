@@ -1485,11 +1485,14 @@ async def run_api(
         max_connections=concurrency + 20,
         max_keepalive_connections=concurrency + 20,
     )
-    timeout = httpx.Timeout(
+    request_timeout_seconds = (
         resolved_profile.timeout_seconds
         if resolved_profile is not None
-        else request_timeout,
-        connect=30.0,
+        else request_timeout
+    )
+    timeout = httpx.Timeout(
+        request_timeout_seconds,
+        connect=request_timeout_seconds,
     )
     async with httpx.AsyncClient(limits=limits, timeout=timeout) as http_client:
         api_client = AsyncOpenAI(
@@ -1981,15 +1984,12 @@ def main() -> int:
     if (
         args.batch_size < 1
         or args.concurrency < 1
-        or args.max_retries < 0
         or args.retry_base_seconds < 0
         or args.max_input_tokens_per_batch < 1
-        or args.max_output_tokens < 256
-        or args.request_timeout <= 0
     ):
         raise ValueError(
-            "batch/concurrency/input budget/timeout must be positive; "
-            "retries non-negative; max output at least 256"
+            "batch/concurrency/input budget must be positive; "
+            "retry base seconds must be non-negative"
         )
     logging.basicConfig(
         level=getattr(logging, args.log_level),

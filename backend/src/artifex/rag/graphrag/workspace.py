@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -194,7 +196,7 @@ basic_search:
                 call_args = model.setdefault("call_args", {})
                 if isinstance(call_args, dict):
                     call_args["timeout"] = completion_request_timeout_seconds
-                    call_args.update(profile_call_args)
+                    _merge_call_args(call_args, profile_call_args)
         for model in embedding_models.values():
             if isinstance(model, dict):
                 model["retry"] = dict(embedding_retry)
@@ -223,6 +225,7 @@ basic_search:
                 extra_body = call_args.setdefault("extra_body", {})
                 if isinstance(extra_body, dict):
                     extra_body.setdefault("enable_thinking", False)
+                _merge_call_args(call_args, profile_call_args)
 
         settings.setdefault("community_reports", {})["completion_model_id"] = "community_structured"
         community_reports = settings["community_reports"]
@@ -303,6 +306,24 @@ def _profile_call_args(profile: LLMProfileSettings | None) -> dict[str, Any]:
     ):
         call_args["max_completion_tokens"] = call_args.pop("max_tokens")
     return call_args
+
+
+def _merge_call_args(
+    call_args: dict[str, Any],
+    profile_call_args: Mapping[str, Any],
+) -> None:
+    """Overlay profile controls without dropping vendor defaults in extra_body."""
+    for key, value in profile_call_args.items():
+        if (
+            key == "extra_body"
+            and isinstance(call_args.get(key), Mapping)
+            and isinstance(value, Mapping)
+        ):
+            merged = dict(call_args[key])
+            merged.update(deepcopy(dict(value)))
+            call_args[key] = merged
+        else:
+            call_args[key] = deepcopy(value)
 
 
 __all__ = ["GraphRAGWorkspace"]

@@ -194,6 +194,31 @@ def test_workspace_completion_models_honor_llm_profile(tmp_path: Path) -> None:
     ] == 3
 
 
+def test_workspace_applies_profile_to_late_created_structured_model(tmp_path: Path) -> None:
+    profile = LLMProfileSettings(
+        profile_id="agent-planner",
+        provider_id="gateway",
+        base_url="https://llm.example/v1",
+        api_key="test-secret",
+        model="model-a",
+        timeout_seconds=41,
+        max_retries=4,
+        temperature=0.15,
+        request_max_output_tokens=3072,
+        request_settings={"top_p": 0.35},
+    )
+    workspace = GraphRAGWorkspace(tmp_path / "ws_structured_profile", llm_profile=profile)
+    workspace.prepare()
+    settings = yaml.safe_load(workspace.settings_path.read_text(encoding="utf-8"))
+    call_args = settings["completion_models"]["community_structured"]["call_args"]
+
+    assert call_args["timeout"] == 41
+    assert call_args["max_tokens"] == 3072
+    assert call_args["temperature"] == 0.15
+    assert call_args["top_p"] == 0.35
+    assert call_args["extra_body"]["enable_thinking"] is False
+
+
 def test_adapter_bridges_dedicated_qwen_profile(monkeypatch) -> None:
     settings = type(
         "SettingsStub",
@@ -231,6 +256,46 @@ def test_adapter_bridges_dedicated_qwen_profile(monkeypatch) -> None:
     assert (
         __import__("os").environ["QWEN_STRUCTURED_BASE_URL"] == "https://llm.example/v1"
     )
+
+
+def test_adapter_profile_overrides_stale_vendor_environment(monkeypatch) -> None:
+    profile = LLMProfileSettings(
+        profile_id="agent-planner",
+        provider_id="catalog-gateway",
+        base_url="https://catalog.example/v1",
+        api_key="catalog-key",
+        model="catalog-model",
+        timeout_seconds=60,
+        max_retries=2,
+        temperature=0,
+    )
+    settings = type(
+        "SettingsStub",
+        (),
+        {
+            "llm_profile": lambda self, scenario: profile,
+            "embedding_api_key": None,
+            "embedding_model": "embedding-model",
+            "embedding_base_url": "https://embed.example/v1",
+        },
+    )()
+    monkeypatch.setenv("ARTIFEX_LLM_MODEL", "stale-model")
+    monkeypatch.setenv("ARTIFEX_LLM_API_KEY", "stale-key")
+    monkeypatch.setenv("ARTIFEX_LLM_BASE_URL", "https://stale.example/v1")
+    monkeypatch.setenv("QWEN_STRUCTURED_MODEL", "stale-structured-model")
+    monkeypatch.setenv("QWEN_STRUCTURED_API_KEY", "stale-structured-key")
+    monkeypatch.setenv("QWEN_STRUCTURED_BASE_URL", "https://stale.example/v1")
+
+    MicrosoftGraphRAGAdapter(settings=settings)._prepare_vendor_environment()
+
+    import os
+
+    assert os.environ["ARTIFEX_LLM_MODEL"] == "catalog-model"
+    assert os.environ["ARTIFEX_LLM_API_KEY"] == "catalog-key"
+    assert os.environ["ARTIFEX_LLM_BASE_URL"] == "https://catalog.example/v1"
+    assert os.environ["QWEN_STRUCTURED_MODEL"] == "catalog-model"
+    assert os.environ["QWEN_STRUCTURED_API_KEY"] == "catalog-key"
+    assert os.environ["QWEN_STRUCTURED_BASE_URL"] == "https://catalog.example/v1"
 
 
 def test_neo4j_properties_use_items_for_node_and_relationship_values() -> None:
