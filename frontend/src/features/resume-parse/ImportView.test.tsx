@@ -124,12 +124,7 @@ describe('ImportView（UI-W1 批量导入）', () => {
         { normalizer: keepRaw },
       ),
     ).toBeVisible()
-    expect(
-      screen.getByText(
-        '真实接口：POST /api/v1/resumes/parse　·　文件与解析设置批量提交',
-        { normalizer: keepRaw },
-      ),
-    ).toBeVisible()
+    expect(screen.queryByText(/真实接口：POST \/api\/v1\/resumes\/parse/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('选择简历文件')).toHaveAttribute(
       'accept',
       '.pdf,.docx,.txt,.md,.jpg,.jpeg,.png,.tif,.tiff,.webp',
