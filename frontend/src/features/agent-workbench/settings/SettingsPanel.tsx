@@ -89,6 +89,7 @@ export type SettingsPanelProps = {
   isConfigurationLoading: boolean
   isConfigurationSaving: boolean
   configurationError: string | null
+  configurationPersisted: boolean
   canEditConfiguration: boolean
   onSaveConfiguration: (
     configuration: AgentSessionConfigurationInput,
@@ -148,6 +149,7 @@ function SettingsPanelContent({
   isConfigurationLoading,
   isConfigurationSaving,
   configurationError,
+  configurationPersisted,
   canEditConfiguration,
   onSaveConfiguration,
   onResetLayout,
@@ -554,7 +556,9 @@ function SettingsPanelContent({
                     ? '运行期间或权限不足时配置只读。'
                     : dirty
                       ? '有尚未保存的修改。'
-                      : '配置已与服务端同步。'}
+                      : configurationPersisted
+                        ? '配置已与服务端同步。'
+                        : '本次新会话配置将在发送第一条消息时保存。'}
             </span>
             <Button
               variant="ghost"

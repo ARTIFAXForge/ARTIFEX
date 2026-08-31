@@ -177,7 +177,7 @@
   justify-content: flex-end;
   gap: 8px;
   height: 60px;
-  padding: 8px 0 8px 4px;
+  padding: 8px 0;
   margin-bottom: 8px;
   box-sizing: border-box;
   overflow: hidden;
@@ -197,7 +197,6 @@
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   overflow: hidden;
   padding: 0;
   border: none;
@@ -205,18 +204,6 @@
   color: inherit;
   cursor: pointer;
   height: 24px;
-}
-
-.dsh-sidebar__mark {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: var(--dsw-alias-brand-primary);
-  color: var(--dsw-alias-label-primary-foreground);
 }
 
 .dsh-sidebar__brand-name {

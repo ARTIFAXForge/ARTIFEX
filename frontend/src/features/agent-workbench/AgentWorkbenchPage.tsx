@@ -224,7 +224,12 @@ function AgentWorkbenchPageContent({
   const runStatus = agent.run?.status ?? null
   const [sessionsToken, setSessionsToken] = useState(0)
   const workspaceStamp = workspaceId ?? 'workspace-context'
-  const sessionsStamp = `${workspaceStamp}::${runStatus ?? ''}::${sessionsToken}`
+  const sessionsStamp = [
+    workspaceStamp,
+    runStatus ?? '',
+    agent.sessionIndexRevision,
+    sessionsToken,
+  ].join('::')
   const [sessionsState, setSessionsState] = useState<{
     workspaceStamp: string | null
     stamp: string | null
@@ -812,6 +817,7 @@ function AgentWorkbenchPageContent({
             isConfigurationLoading={configuration.isLoading}
             isConfigurationSaving={configuration.isSaving}
             configurationError={configuration.error}
+            configurationPersisted={activeSessionId !== null}
             canEditConfiguration={!live && canRunAgent}
             onSaveConfiguration={configuration.save}
             onResetLayout={() => setPanels(defaultPanelState)}

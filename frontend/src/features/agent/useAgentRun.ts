@@ -49,6 +49,7 @@ import type {
   AgentPendingInput,
   AgentRun,
   AgentRunEvent,
+  AgentRunEventType,
   AgentSession,
   AgentSessionConfigurationInput,
   AgentStreamStatus,
@@ -59,6 +60,29 @@ import type {
 /** Guards cursor loops against a server that never clears `has_more`. */
 const maxRecoveryPages = 50
 const pageLimit = 200
+
+/**
+ * Boundaries that can change a sidebar Session's status dot or active-run
+ * count. Tool/progress chatter deliberately stays out: the list is a recovery
+ * read, not a polling substitute for the Workspace stream.
+ */
+const sessionIndexBoundaryEvents: ReadonlySet<AgentRunEventType> = new Set([
+  'run.created',
+  'run.started',
+  'run.input_requested',
+  'run.input_received',
+  'run.action_requested',
+  'run.action_decided',
+  'run.pause_requested',
+  'run.pause_cancelled',
+  'run.paused',
+  'run.resumed',
+  'run.cancel_requested',
+  'run.cancelled',
+  'run.completed',
+  'run.failed',
+  'run.manual_repair',
+])
 
 export type AgentRunControllerState = {
   session: AgentSession | null
@@ -77,6 +101,8 @@ export type AgentRunControllerState = {
   isActionLoading: boolean
   isDecidingAction: boolean
   error: string | null
+  /** Advances when any Session crosses a lifecycle boundary in this Workspace. */
+  sessionIndexRevision: number
 }
 
 function getErrorMessage(error: unknown): string {
@@ -187,6 +213,7 @@ export function useAgentRun({
   const [answerErrors, setAnswerErrors] = useState<Record<string, string>>({})
   const [actionError, setActionError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [sessionIndexRevision, setSessionIndexRevision] = useState(0)
   /** Workspace that owns the state values above. Used to mask the first render after a prop switch. */
   const [stateWorkspaceId, setStateWorkspaceId] = useState(workspaceId)
 
@@ -307,6 +334,9 @@ export function useAgentRun({
   const applyWorkspaceEvent = useCallback((event: AgentWorkspaceEvent) => {
     if (!isMountedRef.current || workspaceIdentityRef.current !== workspaceId) return
     if (workspaceId) writeAgentStreamCursor(workspaceId, event.stream_sequence)
+    if (sessionIndexBoundaryEvents.has(event.event_type)) {
+      setSessionIndexRevision((revision) => revision + 1)
+    }
     if (!sessionIdRef.current || event.session_id !== sessionIdRef.current) return
 
     if (submitInFlightRef.current && event.run_id !== runIdRef.current) {
@@ -1185,6 +1215,7 @@ export function useAgentRun({
         isActionLoading,
         isDecidingAction,
         error,
+        sessionIndexRevision,
       }
     : {
         session: null,
@@ -1203,6 +1234,7 @@ export function useAgentRun({
         isActionLoading: false,
         isDecidingAction: false,
         error: null,
+        sessionIndexRevision: 0,
       }
 
   return {

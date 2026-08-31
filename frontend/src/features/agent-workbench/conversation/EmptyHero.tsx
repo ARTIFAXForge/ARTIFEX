@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronDown, FolderOpen, Sparkles } from 'lucide-react'
+import { ChevronDown, FolderOpen } from 'lucide-react'
 import './conversation.css'
 
 export type EmptyHeroProps = {
@@ -18,7 +18,7 @@ export function EmptyHero({
     <div className="dsh-hero">
       <div className="dsh-hero__headline">
         <span className="dsh-hero__brand" aria-hidden="true">
-          <Sparkles size={20} strokeWidth={1.8} />
+          <img src="/artifex-agent-mark.png" alt="" />
         </span>
         <span className="dsh-hero__title">洞察岗位未来</span>
       </div>

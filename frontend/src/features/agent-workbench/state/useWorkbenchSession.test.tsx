@@ -57,6 +57,7 @@ function controller() {
     isActionLoading: false,
     isDecidingAction: false,
     error: null,
+    sessionIndexRevision: 0,
     submit,
     restoreRun,
     selectSession,

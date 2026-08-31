@@ -224,9 +224,6 @@ export function Sidebar({
             aria-label={`岗位能力大脑，${newSessionLabel}`}
             onClick={onNewSession}
           >
-            <span className="dsh-sidebar__mark" aria-hidden="true">
-              <BrandMark />
-            </span>
             <span className="dsh-sidebar__brand-name">岗位能力大脑</span>
           </button>
         )}

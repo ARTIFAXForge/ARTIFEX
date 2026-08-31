@@ -1355,6 +1355,39 @@ describe('人工追问', () => {
     )
   })
 
+  it('后台会话跨越运行边界时从服务端刷新左侧状态', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ })
+    await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThan(0))
+    const initialReads = mockedFn(listAgentSessions).mock.calls.length
+
+    MockWebSocket.instances[0].emit({
+      type: 'agent.event',
+      event: {
+        event_id: 'evt_background_completed',
+        stream_sequence: 7_001,
+        session_id: 'sess_background',
+        run_id: 'run_background',
+        run_sequence: 12,
+        event_type: 'run.completed',
+        run: {
+          run_id: 'run_background',
+          session_id: 'sess_background',
+          status: 'completed',
+          revision: 12,
+          last_event_sequence: 12,
+        },
+        message: null,
+        payload: {},
+        occurred_at: '2026-08-14T00:01:00Z',
+      },
+    })
+
+    await waitFor(() =>
+      expect(listAgentSessions).toHaveBeenCalledTimes(initialReads + 1),
+    )
+  })
+
   it('waiting_input 深链恢复后追问卡接管输入座位', async () => {
     const user = userEvent.setup()
     const waitingRun = {
@@ -1455,6 +1488,21 @@ describe('人工追问', () => {
 })
 
 describe('设置', () => {
+  it('新会话在服务端 Session 创建前明确提示首条消息时保存配置', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
+    const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
+    await user.click(within(dialog).getByRole('button', { name: '模型' }))
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '本次新会话配置将在发送第一条消息时保存。',
+    )
+    expect(within(dialog).queryByText('配置已与服务端同步。')).toBeNull()
+  })
+
   it('配置 revision 冲突后同步最新服务端值，并用最新 revision 重试', async () => {
     const user = userEvent.setup()
     const latestConfiguration: AgentSessionConfigurationInput = {
