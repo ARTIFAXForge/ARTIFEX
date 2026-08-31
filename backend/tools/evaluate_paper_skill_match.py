@@ -677,7 +677,7 @@ async def translate_terms(
                         # E5 仍然可以搜索原始术语。
                         result[term] = TRANSLATION_FALLBACKS.get(term, term)
                         print(
-                            f"\nWarning: translation failed for {term!r} after {retries + 1} attempts; "
+                            f"\nWarning: translation failed for {term!r} after {effective_retries + 1} attempts; "
                             f"using fallback {result[term]!r} ({type(exc).__name__}: {exc})",
                             file=sys.stderr,
                         )
