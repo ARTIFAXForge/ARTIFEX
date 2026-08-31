@@ -943,8 +943,9 @@ test('preview API keeps write, list, detail and child-item state aligned', async
   const list = await businessRequest<{
     items: Array<{ task_id: string; failed_count: number }>
   }>(baseUrl, `/imports?source_id=${source.payload.data.source_id}`, auth)
-  assert.equal(list.payload.data.items[0]?.task_id, taskId)
-  assert.equal(list.payload.data.items[0]?.failed_count, 0)
+  const listedTask = list.payload.data.items.find((item) => item.task_id === taskId)
+  assert.ok(listedTask)
+  assert.equal(listedTask.failed_count, 0)
 
   const detail = await businessRequest<{
     task_id: string

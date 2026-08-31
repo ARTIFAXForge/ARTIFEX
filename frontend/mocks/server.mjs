@@ -660,6 +660,29 @@ const importTaskSummaryView = (task) => ({
     (item) => item.status === 'pending_review' || item.status === 'accepted',
   ).length,
 })
+const isCancellableImportTask = (task) => (
+  ['pending', 'running'].includes(task.status) && (
+    (task.origin === 'manual' && task.review_status === 'not_required') ||
+    (task.origin === 'discovery' && task.review_status === 'approved')
+  )
+)
+const cancelPreviewImportTask = (task) => {
+  const timestamp = now()
+  task.status = 'cancelled'
+  task.progress = 1
+  task.message = '导入任务已取消，未处理的岗位不会继续导入'
+  task.updated_at = timestamp
+  const items = importItemsByTask.get(task.task_id) ?? []
+  for (const item of items) {
+    if (!['pending_review', 'accepted', 'processing'].includes(item.status)) continue
+    Object.assign(item, {
+      status: 'rejected',
+      error_code: 'IMPORT_TASK_CANCELLED',
+      error_message: '导入任务已取消，岗位未导入',
+      updated_at: timestamp,
+    })
+  }
+}
 const discoveryPreviewTask = {
   task_id: 'task_import_discovery_review_preview',
   source_id: importExample.data.items[0]?.source_id ?? 'src_job_board_001',
@@ -681,7 +704,7 @@ const discoveryPreviewTask = {
   updated_at: '2026-08-24T03:00:00Z',
   deleted_at: null,
 }
-imports.unshift(discoveryPreviewTask)
+imports.push(discoveryPreviewTask)
 const findVisibleImportTask = (taskId) => imports.find(
   (task) => task.task_id === taskId && task.deleted_at === null,
 )
@@ -4970,6 +4993,10 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const sourceId = requestUrl.searchParams.get('source_id')
       if (status) filtered = filtered.filter((item) => item.status === status)
       if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
+      filtered.sort((left, right) => (
+        String(left.created_at).localeCompare(String(right.created_at)) ||
+        String(left.task_id).localeCompare(String(right.task_id))
+      ))
       return {
         status: 200,
         body: ok(
@@ -4985,6 +5012,44 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return {
         status: 200,
         body: ok({ deleted_count: visible.length, deleted_at: timestamp }, 'req_preview_imports_cleared'),
+      }
+    }
+    if (method === 'POST' && parts.length === 2 && parts[1] === 'cancel') {
+      if (
+        !isRequestObject(body) ||
+        !Array.isArray(body.task_ids) ||
+        body.task_ids.length === 0 ||
+        body.task_ids.length > 100 ||
+        body.task_ids.some((taskId) => (
+          typeof taskId !== 'string' || taskId.trim().length === 0 || taskId.trim().length > 200
+        ))
+      ) {
+        return fail(400, 'VALIDATION_ERROR', '请求参数不合法')
+      }
+      const taskIds = body.task_ids.map((taskId) => taskId.trim())
+      if (new Set(taskIds).size !== taskIds.length) {
+        return fail(400, 'VALIDATION_ERROR', 'task_ids 不能重复')
+      }
+      const cancelledTaskIds = []
+      const skippedTaskIds = []
+      for (const taskId of taskIds) {
+        const task = findVisibleImportTask(taskId)
+        if (!task || !isCancellableImportTask(task)) {
+          skippedTaskIds.push(taskId)
+          continue
+        }
+        cancelPreviewImportTask(task)
+        cancelledTaskIds.push(taskId)
+      }
+      return {
+        status: 200,
+        body: ok({
+          requested_count: taskIds.length,
+          cancelled_count: cancelledTaskIds.length,
+          skipped_count: skippedTaskIds.length,
+          cancelled_task_ids: cancelledTaskIds,
+          skipped_task_ids: skippedTaskIds,
+        }, 'req_preview_imports_cancelled'),
       }
     }
     if (method === 'POST' && parts[1] === 'job-postings') {
@@ -5012,7 +5077,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         updated_at: timestamp,
         deleted_at: null,
       }
-      imports.unshift(task)
+      imports.push(task)
       importItemsByTask.set(task.task_id, body.items.map((item) => ({
         item_id: sequence++,
         raw_posting_id: nextId('raw_job'),
@@ -5030,6 +5095,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         quality_scores: null,
       })))
       return { status: 202, body: ok({ task_id: task.task_id, status: task.status, accepted_count: task.accepted_count, rejected_count: 0 }, 'req_preview_import_accepted') }
+    }
+    if (parts[1] && method === 'POST' && parts[2] === 'cancel') {
+      const task = findVisibleImportTask(parts[1])
+      if (!task) return fail(404, 'IMPORT_TASK_NOT_FOUND', '导入任务不存在')
+      if (!isCancellableImportTask(task)) return fail(409, 'IMPORT_TASK_NOT_CANCELLABLE', '只有等待处理或处理中的实际导入任务可以取消')
+      cancelPreviewImportTask(task)
+      return { status: 200, body: ok({ task_id: task.task_id, status: task.status }, 'req_preview_import_cancelled') }
     }
     if (parts[1] && method === 'GET' && parts.length === 2) {
       const task = findVisibleImportTask(parts[1])
@@ -5139,7 +5211,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           updated_at: timestamp,
           deleted_at: null,
         }
-        imports.unshift(selectedTask)
+        imports.push(selectedTask)
         importItemsByTask.set(importTaskId, importedItems)
         importItemsByTask.set(task.task_id, remainingItems)
         pendingCount = remainingItems.length
@@ -5230,7 +5302,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         updated_at: timestamp,
         deleted_at: null,
       }
-      imports.unshift(next)
+      imports.push(next)
       importItemsByTask.set(next.task_id, selectedItems.map((item) => ({
         ...item,
         item_id: sequence++,

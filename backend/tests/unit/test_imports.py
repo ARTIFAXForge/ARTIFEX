@@ -15,6 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.api.routers.imports import (
+    cancel_import_task,
+    cancel_import_tasks,
     clear_import_tasks,
     get_import_task,
     import_job_postings,
@@ -25,6 +27,7 @@ from artifex.api.routers.imports import (
     retry_failed_import_task,
 )
 from artifex.api.schemas.data_source import (
+    CancelImportTasksRequest,
     ImportJobPostingsRequest,
     RawJobPostingInput,
     ReviewDiscoveryImportTaskRequest,
@@ -38,10 +41,13 @@ from artifex.ingestion.import_service import (
     ImportService,
     ImportTaskItemPageResult,
     ImportTaskClearResult,
+    ImportTaskBatchCancelResult,
+    ImportTaskCancelResult,
     ImportTaskItemResult,
     ImportTaskPageResult,
     ImportTaskResult,
     ImportTaskNotFoundError,
+    ImportTaskNotCancellableError,
     ImportTaskNotRerunnableError,
     ImportTaskSummaryResult,
     RawJobPostingCommand,
@@ -176,6 +182,15 @@ def test_import_request_rejects_unbounded_workloads() -> None:
                 "external_id": "x" * 301,
                 "raw_jd": "Engineer\nBuild reliable services.",
             }
+        )
+
+
+def test_cancel_import_tasks_request_rejects_empty_or_duplicate_ids() -> None:
+    with pytest.raises(ValidationError):
+        CancelImportTasksRequest.model_validate({"task_ids": []})
+    with pytest.raises(ValidationError):
+        CancelImportTasksRequest.model_validate(
+            {"task_ids": ["task_import_001", "task_import_001"]}
         )
 
 
@@ -705,6 +720,83 @@ def test_repository_soft_deletes_only_visible_import_tasks() -> None:
     assert "deleted_at='2026-08-24 09:30:00+00:00'" in compiled
 
 
+def test_repository_lists_import_tasks_in_queue_order() -> None:
+    session = MagicMock(spec=AsyncSession)
+    session.scalar = AsyncMock(return_value=0)
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = []
+    session.scalars = AsyncMock(return_value=scalar_result)
+
+    asyncio.run(
+        ImportTaskRepository(session).list(
+            page=1,
+            page_size=20,
+            status=None,
+            source_id=None,
+        )
+    )
+
+    query = str(session.scalars.await_args.args[0])
+    assert "import_tasks.created_at ASC" in query
+    assert "import_tasks.task_id ASC" in query
+
+
+def test_repository_cancels_active_tasks_and_pending_items() -> None:
+    now = datetime(2026, 8, 24, 9, 30, tzinfo=UTC)
+    task = make_import_task(
+        status=TaskStatus.RUNNING.value,
+        origin=ImportTaskOrigin.MANUAL.value,
+        review_status=ImportReviewStatus.NOT_REQUIRED.value,
+        locked_by="worker-1",
+        locked_until=now,
+    )
+    pending_item = ImportTaskItem(
+        item_id=31,
+        task_id=task.task_id,
+        external_id="job_pending",
+        status=ImportItemStatus.ACCEPTED.value,
+        locked_by="worker-1",
+        locked_until=now,
+    )
+    session = MagicMock(spec=AsyncSession)
+    task_rows = MagicMock()
+    task_rows.all.return_value = [task]
+    item_rows = MagicMock()
+    item_rows.all.return_value = [pending_item]
+    session.scalars = AsyncMock(side_effect=[task_rows, item_rows])
+
+    cancelled = asyncio.run(
+        ImportTaskRepository(session).cancel_tasks([task.task_id], now=now)
+    )
+
+    assert cancelled == [task.task_id]
+    assert task.status == TaskStatus.CANCELLED.value
+    assert task.progress == Decimal("1")
+    assert task.message == "导入任务已取消，未处理的岗位不会继续导入"
+    assert task.locked_by is None
+    assert task.locked_until is None
+    assert pending_item.status == ImportItemStatus.REJECTED.value
+    assert pending_item.error_code == "IMPORT_TASK_CANCELLED"
+    assert pending_item.finished_at == now
+
+
+def test_repository_skips_terminal_or_review_pending_tasks_when_cancelling() -> None:
+    session = MagicMock(spec=AsyncSession)
+    task_rows = MagicMock()
+    task_rows.all.return_value = []
+    session.scalars = AsyncMock(return_value=task_rows)
+
+    cancelled = asyncio.run(
+        ImportTaskRepository(session).cancel_tasks(
+            ["task_import_terminal", "task_import_review"],
+            now=datetime.now(UTC),
+        )
+    )
+
+    assert cancelled == []
+    assert session.scalars.await_count == 1
+
+
 def test_repository_lists_rerunnable_items_with_cleaning_data() -> None:
     session = MagicMock(spec=AsyncSession)
     query_result = MagicMock()
@@ -850,6 +942,65 @@ def test_service_soft_deletes_import_task_history() -> None:
     repository.soft_delete_all.assert_awaited_once_with(
         deleted_at=result.deleted_at,
     )
+
+
+def test_service_cancels_one_active_import_task() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(return_value=make_import_task())
+    repository.cancel_tasks = AsyncMock(return_value=["task_import_001"])
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).cancel_task(
+            "task_import_001"
+        )
+    )
+
+    assert result == ImportTaskCancelResult(
+        task_id="task_import_001",
+        status=TaskStatus.CANCELLED.value,
+    )
+    repository.cancel_tasks.assert_awaited_once()
+
+
+def test_service_rejects_cancelling_terminal_import_task() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.get = AsyncMock(
+        return_value=make_import_task(status=TaskStatus.SUCCEEDED.value)
+    )
+    repository.cancel_tasks = AsyncMock(return_value=[])
+
+    with pytest.raises(ImportTaskNotCancellableError):
+        asyncio.run(
+            ImportService(repository, session, JobPostingCleaner()).cancel_task(
+                "task_import_001"
+            )
+        )
+
+
+def test_service_reports_batch_cancellation_and_skips_other_tasks() -> None:
+    session = MagicMock(spec=AsyncSession)
+    repository = MagicMock(spec=ImportTaskRepository)
+    repository.cancel_tasks = AsyncMock(return_value=["task_import_001"])
+
+    result = asyncio.run(
+        ImportService(repository, session, JobPostingCleaner()).cancel_tasks(
+            ["task_import_001", "task_import_002", "task_import_001"]
+        )
+    )
+
+    assert result == ImportTaskBatchCancelResult(
+        requested_count=2,
+        cancelled_count=1,
+        skipped_count=1,
+        cancelled_task_ids=["task_import_001"],
+        skipped_task_ids=["task_import_002"],
+    )
+    repository.cancel_tasks.assert_awaited_once()
+    args, kwargs = repository.cancel_tasks.await_args
+    assert args == (["task_import_001", "task_import_002"],)
+    assert kwargs["now"].tzinfo is UTC
 
 
 def test_service_reruns_terminal_task_without_modifying_source() -> None:
@@ -1196,6 +1347,69 @@ def test_clear_import_tasks_endpoint_returns_soft_delete_summary() -> None:
     service.clear_task_history.assert_awaited_once_with()
 
 
+def test_cancel_import_task_endpoint_returns_cancelled_task() -> None:
+    service = MagicMock(spec=ImportService)
+    service.cancel_task = AsyncMock(
+        return_value=ImportTaskCancelResult(
+            task_id="task_import_001",
+            status=TaskStatus.CANCELLED.value,
+        )
+    )
+
+    result = asyncio.run(cancel_import_task("task_import_001", service))
+
+    assert result["success"] is True
+    assert result["data"] == {
+        "task_id": "task_import_001",
+        "status": "cancelled",
+    }
+    service.cancel_task.assert_awaited_once_with("task_import_001")
+
+
+def test_cancel_import_task_endpoint_returns_409_for_non_cancellable_task() -> None:
+    service = MagicMock(spec=ImportService)
+    service.cancel_task = AsyncMock(
+        side_effect=ImportTaskNotCancellableError(
+            "只有等待处理或处理中的实际导入任务可以取消"
+        )
+    )
+
+    result = asyncio.run(cancel_import_task("task_import_001", service))
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 409
+    assert json.loads(result.body)["error"]["code"] == "IMPORT_TASK_NOT_CANCELLABLE"
+
+
+def test_cancel_import_tasks_endpoint_returns_batch_summary() -> None:
+    service = MagicMock(spec=ImportService)
+    service.cancel_tasks = AsyncMock(
+        return_value=ImportTaskBatchCancelResult(
+            requested_count=2,
+            cancelled_count=1,
+            skipped_count=1,
+            cancelled_task_ids=["task_import_001"],
+            skipped_task_ids=["task_import_002"],
+        )
+    )
+
+    result = asyncio.run(
+        cancel_import_tasks(
+            CancelImportTasksRequest(
+                task_ids=["task_import_001", "task_import_002"]
+            ),
+            service,
+        )
+    )
+
+    assert result["success"] is True
+    assert result["data"]["cancelled_count"] == 1
+    assert result["data"]["skipped_task_ids"] == ["task_import_002"]
+    service.cancel_tasks.assert_awaited_once_with(
+        ["task_import_001", "task_import_002"]
+    )
+
+
 def test_list_import_task_items_endpoint_returns_failure_details() -> None:
     now = datetime.now(UTC)
     service = MagicMock(spec=ImportService)
@@ -1505,8 +1719,10 @@ def test_import_openapi_matches_contract_response_models() -> None:
     schema = create_app().openapi()
     list_operation = schema["paths"]["/api/v1/imports"]["get"]
     clear_operation = schema["paths"]["/api/v1/imports"]["delete"]
+    batch_cancel_operation = schema["paths"]["/api/v1/imports/cancel"]["post"]
     create_operation = schema["paths"]["/api/v1/imports/job-postings"]["post"]
     get_operation = schema["paths"]["/api/v1/imports/{task_id}"]["get"]
+    cancel_operation = schema["paths"]["/api/v1/imports/{task_id}/cancel"]["post"]
     items_operation = schema["paths"]["/api/v1/imports/{task_id}/items"]["get"]
     rerun_operation = schema["paths"]["/api/v1/imports/{task_id}/rerun"]["post"]
     retry_failed_operation = schema["paths"]["/api/v1/imports/{task_id}/retry-failed"][
@@ -1525,6 +1741,12 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert clear_operation["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskClearResponse"}
+    assert batch_cancel_operation["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"] == {"$ref": "#/components/schemas/ImportTaskBatchCancelResponse"}
+    assert cancel_operation["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskCancelResponse"}
     assert rerun_operation["responses"]["202"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
@@ -1536,8 +1758,10 @@ def test_import_openapi_matches_contract_response_models() -> None:
     ] == {"$ref": "#/components/schemas/ImportTaskAcceptedResponse"}
     assert "422" not in list_operation["responses"]
     assert "422" not in clear_operation["responses"]
+    assert "422" not in batch_cancel_operation["responses"]
     assert "422" not in create_operation["responses"]
     assert "422" not in get_operation["responses"]
+    assert "422" not in cancel_operation["responses"]
     assert "422" not in rerun_operation["responses"]
     assert "422" not in items_operation["responses"]
     assert "422" not in retry_failed_operation["responses"]
@@ -1550,7 +1774,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     runtime_task = runtime_schemas["Task"]
     runtime_review_request = runtime_schemas["ReviewDiscoveryImportTaskRequest"]
     runtime_review_result = runtime_schemas["ImportTaskReviewResult"]
+    runtime_cancel_request = runtime_schemas["CancelImportTasksRequest"]
     assert "pending_count" in runtime_summary["required"]
+    assert runtime_cancel_request["properties"]["task_ids"]["maxItems"] == 100
     assert "pending_count" in runtime_summary["properties"]
     assert "discovery_run_count" in runtime_summary["required"]
     assert "discovery_run_count" in runtime_task["required"]
@@ -1573,7 +1799,9 @@ def test_import_openapi_matches_contract_response_models() -> None:
     static_task = static_schemas["Task"]
     static_review_request = static_schemas["ReviewDiscoveryImportTaskRequest"]
     static_review_result = static_schemas["ImportTaskReviewResult"]
+    static_cancel_request = static_schemas["CancelImportTasksRequest"]
     assert "pending_count" in static_summary["required"]
+    assert static_cancel_request["properties"]["task_ids"]["maxItems"] == 100
     assert "pending_count" in static_summary["properties"]
     assert "discovery_run_count" in static_summary["required"]
     assert "discovery_run_count" in static_task["required"]
@@ -1603,8 +1831,19 @@ def test_import_openapi_matches_contract_response_models() -> None:
     assert "maximum" not in static_review_result["properties"]["selected_count"]
     assert "maximum" not in static_review_result["properties"]["rejected_count"]
     static_clear = static_schema["paths"]["/imports"]["delete"]
+    static_batch_cancel = static_schema["paths"]["/imports/cancel"]["post"]
+    static_cancel = static_schema["paths"]["/imports/{task_id}/cancel"]["post"]
     assert static_clear["operationId"] == "clearImportTasks"
     assert set(static_clear["responses"]) == {"200"}
+    assert static_batch_cancel["operationId"] == "cancelImportTasks"
+    assert static_batch_cancel["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskBatchCancelResponse"}
+    assert static_cancel["operationId"] == "cancelImportTask"
+    assert set(static_cancel["responses"]) == {"200", "404", "409"}
+    assert static_cancel["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ] == {"$ref": "#/components/schemas/ImportTaskCancelResponse"}
     assert static_clear["responses"]["200"]["content"]["application/json"][
         "schema"
     ] == {"$ref": "#/components/schemas/ImportTaskClearResponse"}

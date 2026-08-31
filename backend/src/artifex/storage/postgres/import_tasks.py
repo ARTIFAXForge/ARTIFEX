@@ -36,7 +36,29 @@ _TERMINAL_TASK_STATUSES = {
     TaskStatus.FAILED.value,
     TaskStatus.CANCELLED.value,
 }
+_ACTIVE_TASK_STATUSES = {
+    TaskStatus.PENDING.value,
+    TaskStatus.RUNNING.value,
+}
+_CANCELLABLE_ITEM_STATUSES = {
+    ImportItemStatus.PENDING_REVIEW.value,
+    ImportItemStatus.ACCEPTED.value,
+    ImportItemStatus.PROCESSING.value,
+}
 _CONTENT_HASH_LOCK_BATCH_SIZE = 1000
+
+
+def _review_ready_clause():
+    return or_(
+        and_(
+            ImportTask.origin == ImportTaskOrigin.MANUAL.value,
+            ImportTask.review_status == ImportReviewStatus.NOT_REQUIRED.value,
+        ),
+        and_(
+            ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+            ImportTask.review_status == ImportReviewStatus.APPROVED.value,
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +257,78 @@ class ImportTaskRepository:
             .values(deleted_at=deleted_at)
         )
         return int(result.rowcount or 0)
+
+    async def cancel_tasks(
+        self,
+        task_ids: Sequence[str],
+        *,
+        now: datetime,
+    ) -> list[str]:
+        """Cancel queued/active import tasks and release their item work.
+
+        The task row is locked before its items, matching the worker's claim
+        order. This makes cancellation linearizable with task and item claims:
+        either the worker owns the item first, or cancellation marks it before
+        the worker can persist an outcome.
+        """
+        normalized_ids = tuple(dict.fromkeys(task_ids))
+        if not normalized_ids:
+            return []
+
+        tasks = list(
+            (
+                await self._session.scalars(
+                    select(ImportTask)
+                    .where(
+                        ImportTask.task_id.in_(normalized_ids),
+                        ImportTask.deleted_at.is_(None),
+                        ImportTask.status.in_(_ACTIVE_TASK_STATUSES),
+                        _review_ready_clause(),
+                    )
+                    .order_by(ImportTask.task_id.asc())
+                    .with_for_update()
+                )
+            ).all()
+        )
+        if not tasks:
+            return []
+
+        task_by_id = {task.task_id: task for task in tasks}
+        # Keep the response stable and aligned with the caller's selection
+        # order; PostgreSQL does not guarantee the order of a locked query.
+        cancelled_ids = [
+            task_id for task_id in normalized_ids if task_id in task_by_id
+        ]
+        for task in task_by_id.values():
+            task.status = TaskStatus.CANCELLED.value
+            task.progress = Decimal("1")
+            task.message = "导入任务已取消，未处理的岗位不会继续导入"
+            task.finished_at = now
+            task.locked_by = None
+            task.locked_until = None
+            task.updated_at = now
+
+        items = list(
+            (
+                await self._session.scalars(
+                    select(ImportTaskItem)
+                    .where(
+                        ImportTaskItem.task_id.in_(cancelled_ids),
+                        ImportTaskItem.status.in_(_CANCELLABLE_ITEM_STATUSES),
+                    )
+                    .with_for_update()
+                )
+            ).all()
+        )
+        for item in items:
+            item.status = ImportItemStatus.REJECTED.value
+            item.error_code = "IMPORT_TASK_CANCELLED"
+            item.error_message = "导入任务已取消，岗位未导入"
+            item.locked_by = None
+            item.locked_until = None
+            item.finished_at = now
+            item.updated_at = now
+        return cancelled_ids
 
     async def get_discovery_item_for_update(
         self,
@@ -461,16 +555,7 @@ class ImportTaskRepository:
         now: datetime,
         locked_until: datetime,
     ) -> ImportTaskClaim | None:
-        review_ready = or_(
-            and_(
-                ImportTask.origin == ImportTaskOrigin.MANUAL.value,
-                ImportTask.review_status == ImportReviewStatus.NOT_REQUIRED.value,
-            ),
-            and_(
-                ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
-                ImportTask.review_status == ImportReviewStatus.APPROVED.value,
-            ),
-        )
+        review_ready = _review_ready_clause()
         task = await self._session.scalar(
             select(ImportTask)
             .where(
@@ -590,9 +675,18 @@ class ImportTaskRepository:
                 CleanedJobPosting,
                 CleanedJobPosting.raw_posting_id == RawJobPosting.raw_posting_id,
             )
+            .join(
+                ImportTask,
+                and_(
+                    ImportTask.task_id == ImportTaskItem.task_id,
+                    ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                ),
+            )
             .where(
                 ImportTaskItem.task_id == task_id,
                 ImportTaskItem.status == ImportItemStatus.ACCEPTED.value,
+                ImportTask.status.in_(_ACTIVE_TASK_STATUSES),
+                _review_ready_clause(),
             )
             .order_by(ImportTaskItem.item_id.asc())
         )
@@ -697,6 +791,8 @@ class ImportTaskRepository:
                 .where(
                     ImportTaskItem.task_id == task_id,
                     ImportTaskItem.item_id == item_id,
+                    ImportTask.status.in_(_ACTIVE_TASK_STATUSES),
+                    _review_ready_clause(),
                     or_(
                         ImportTaskItem.status == ImportItemStatus.ACCEPTED.value,
                         and_(
@@ -800,14 +896,22 @@ class ImportTaskRepository:
     ) -> bool:
         item = await self._session.scalar(
             select(ImportTaskItem)
+            .join(
+                ImportTask,
+                and_(
+                    ImportTask.task_id == ImportTaskItem.task_id,
+                    ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                ),
+            )
             .where(
                 ImportTaskItem.item_id == item_id,
+                ImportTask.status == TaskStatus.RUNNING.value,
                 ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
                 ImportTaskItem.locked_by == worker_id,
                 ImportTaskItem.attempt_count == attempt_count,
                 ImportTaskItem.locked_until > now,
             )
-            .with_for_update()
+            .with_for_update(of=ImportTaskItem)
         )
         return item is not None
 
@@ -859,7 +963,24 @@ class ImportTaskRepository:
         error_code: str | None = None,
         error_message: str | None = None,
     ) -> bool:
-        item = await self._session.get(ImportTaskItem, item_id)
+        item = await self._session.scalar(
+            select(ImportTaskItem)
+            .join(
+                ImportTask,
+                and_(
+                    ImportTask.task_id == ImportTaskItem.task_id,
+                    ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                ),
+            )
+            .where(
+                ImportTaskItem.item_id == item_id,
+                ImportTask.status == TaskStatus.RUNNING.value,
+                ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
+                ImportTaskItem.locked_by == worker_id,
+                ImportTaskItem.attempt_count == attempt_count,
+            )
+            .with_for_update(of=ImportTaskItem)
+        )
         raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
         if item is None or raw_posting is None:
             raise LookupError("导入任务明细或原始岗位不存在")
@@ -900,14 +1021,22 @@ class ImportTaskRepository:
         """Fail an active item without overwriting an existing terminal outcome."""
         item = await self._session.scalar(
             select(ImportTaskItem)
+            .join(
+                ImportTask,
+                and_(
+                    ImportTask.task_id == ImportTaskItem.task_id,
+                    ImportTask.workspace_id == ImportTaskItem.workspace_id,
+                ),
+            )
             .where(
                 ImportTaskItem.item_id == item_id,
+                ImportTask.status == TaskStatus.RUNNING.value,
                 ImportTaskItem.status == ImportItemStatus.PROCESSING.value,
                 ImportTaskItem.locked_by == worker_id,
                 ImportTaskItem.attempt_count == attempt_count,
                 ImportTaskItem.locked_until > now,
             )
-            .with_for_update()
+            .with_for_update(of=ImportTaskItem)
         )
         raw_posting = await self._session.get(RawJobPosting, raw_posting_id)
         if item is None or raw_posting is None:
@@ -1023,7 +1152,10 @@ class ImportTaskRepository:
         result = await self._session.scalars(
             select(ImportTask)
             .where(*filters)
-            .order_by(ImportTask.created_at.desc(), ImportTask.task_id.desc())
+            # Import history doubles as the work queue. Keep the oldest
+            # visible task first so a newly-created task is appended at the
+            # tail rather than jumping ahead of existing work.
+            .order_by(ImportTask.created_at.asc(), ImportTask.task_id.asc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )

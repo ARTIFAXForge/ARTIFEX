@@ -33,6 +33,8 @@ import {
   getHealth,
 } from '../features/health/api.ts'
 import {
+  cancelImportTask,
+  cancelImportTasks,
   clearImportTasks,
   getImportTask,
   getImportTaskItems,
@@ -429,6 +431,19 @@ describe('feature API mutation routes', () => {
         action: () => clearImportTasks(),
         method: 'DELETE',
         url: '/api/v1/imports',
+      },
+      {
+        name: 'cancel import task',
+        action: () => cancelImportTask('task /1'),
+        method: 'POST',
+        url: '/api/v1/imports/task%20%2F1/cancel',
+      },
+      {
+        name: 'batch cancel import tasks',
+        action: () => cancelImportTasks({ task_ids: ['task /1', 'task /2'] }),
+        method: 'POST',
+        url: '/api/v1/imports/cancel',
+        body: { task_ids: ['task /1', 'task /2'] },
       },
       {
         name: 'import job postings',

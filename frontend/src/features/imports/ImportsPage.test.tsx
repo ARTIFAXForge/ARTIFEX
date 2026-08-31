@@ -16,6 +16,7 @@ import {
 } from '../data-sources/api.ts'
 import { ImportsPage } from './ImportsPage.tsx'
 import {
+  cancelImportTasks,
   clearImportTasks,
   getImportTasks,
   type ImportTaskPage,
@@ -32,6 +33,7 @@ vi.mock('./api.ts', async () => {
   const actual = await vi.importActual<typeof import('./api.ts')>('./api.ts')
   return {
     ...actual,
+    cancelImportTasks: vi.fn(),
     clearImportTasks: vi.fn(),
     getImportTasks: vi.fn(),
   }
@@ -130,6 +132,13 @@ describe('ImportsPage', () => {
       deleted_count: 1,
       deleted_at: '2026-08-24T09:30:00Z',
     })
+    vi.mocked(cancelImportTasks).mockResolvedValue({
+      requested_count: 1,
+      cancelled_count: 1,
+      skipped_count: 0,
+      cancelled_task_ids: ['task_internal_001'],
+      skipped_task_ids: [],
+    })
   })
 
   it('filters by source name and hides internal identifiers and removed copy', async () => {
@@ -145,6 +154,12 @@ describe('ImportsPage', () => {
     expect(screen.queryByText('按状态与来源编号精确定位')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '应用' })).toBeVisible()
     expect(screen.getByText('待处理')).toBeVisible()
+    expect(screen.queryByText('接收')).not.toBeInTheDocument()
+    expect(screen.queryByText('拒绝')).not.toBeInTheDocument()
+    const runCard = screen.getByRole('article')
+    expect(within(runCard).getAllByRole('term')).toHaveLength(3)
+    expect(within(runCard).getByText('处理')).toBeVisible()
+    expect(within(runCard).getByText('失败')).toBeVisible()
 
     const sourceSelect = screen.getByRole('combobox', { name: '数据源名称' })
     await user.click(sourceSelect)
@@ -221,6 +236,64 @@ describe('ImportsPage', () => {
     expect(screen.queryByText('未选')).not.toBeInTheDocument()
     expect(screen.queryByText('接收')).not.toBeInTheDocument()
     expect(screen.queryByText('拒绝')).not.toBeInTheDocument()
-    expect(screen.getByText('待确认')).toBeVisible()
+    expect(screen.getByText('待处理')).toBeVisible()
+  })
+
+  it('supports selecting and batch-cancelling active import tasks', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getImportTasks).mockResolvedValue({
+      ...taskPage,
+      items: [
+        {
+          ...taskPage.items[0],
+          task_id: 'task_import_pending_001',
+          status: 'pending',
+          progress: 0,
+          pending_count: 2,
+          processed_count: 0,
+          message: '等待处理',
+        },
+        {
+          ...taskPage.items[0],
+          task_id: 'task_import_pending_002',
+          status: 'running',
+          progress: 0.4,
+          pending_count: 1,
+          processed_count: 1,
+          message: '处理中',
+        },
+      ],
+      total: 2,
+    })
+    vi.mocked(cancelImportTasks).mockResolvedValue({
+      requested_count: 2,
+      cancelled_count: 2,
+      skipped_count: 0,
+      cancelled_task_ids: [
+        'task_import_pending_001',
+        'task_import_pending_002',
+      ],
+      skipped_task_ids: [],
+    })
+
+    render(<ImportsPage canManage />)
+
+    expect((await screen.findAllByText('等待处理'))[0]).toBeVisible()
+    await user.click(screen.getByRole('checkbox', { name: '全选当前页可取消任务' }))
+    expect(screen.getByText('已选 2 个')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '批量取消' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('取消 2 个导入任务')).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: '确认取消' }))
+
+    await waitFor(() => {
+      expect(cancelImportTasks).toHaveBeenCalledWith({
+        task_ids: [
+          'task_import_pending_001',
+          'task_import_pending_002',
+        ],
+      })
+    })
+    expect(await screen.findByText('已取消 2 个导入任务。')).toBeVisible()
   })
 })

@@ -1,4 +1,8 @@
-import type { TaskStatus } from './api'
+import type {
+  ImportReviewStatus,
+  ImportTaskOrigin,
+  TaskStatus,
+} from './api'
 
 const terminalTaskStatuses = new Set<TaskStatus>([
   'succeeded',
@@ -15,4 +19,18 @@ export function canRetryFailedItems(
   failedItemCount: number,
 ): boolean {
   return canRerunTask(status) && failedItemCount > 0
+}
+
+export function canCancelTask(
+  status: TaskStatus,
+  origin: ImportTaskOrigin,
+  reviewStatus: ImportReviewStatus,
+): boolean {
+  if (status !== 'pending' && status !== 'running') {
+    return false
+  }
+
+  return origin === 'manual'
+    ? reviewStatus === 'not_required'
+    : reviewStatus === 'approved'
 }

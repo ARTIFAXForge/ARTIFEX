@@ -33,12 +33,14 @@ import {
 import { ImportJobPostingsForm } from './ImportJobPostingsForm'
 import { ImportTaskDetail } from './ImportTaskDetail'
 import {
+  cancelImportTasks,
   clearImportTasks,
   getImportTasks,
   type ImportReviewStatus,
   type ImportTaskPage,
   type TaskStatus,
 } from './api'
+import { canCancelTask } from './taskActions'
 import {
   canContinueTaskPolling,
   getTaskPollingDelay,
@@ -201,6 +203,13 @@ export function ImportsPage({
   const [isClearing, setIsClearing] = useState(false)
   const [clearError, setClearError] = useState('')
   const [clearFeedback, setClearFeedback] = useState('')
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState('')
+  const [cancelFeedback, setCancelFeedback] = useState('')
   const [state, setState] = useState<ImportTasksState>({
     status: 'loading',
   })
@@ -298,6 +307,31 @@ export function ImportsPage({
         : 0,
     [state],
   )
+  const cancellableTaskIds = useMemo(
+    () =>
+      state.status === 'success'
+        ? state.data.items
+            .filter((task) =>
+              canCancelTask(task.status, task.origin, task.review_status),
+            )
+            .map((task) => task.task_id)
+        : [],
+    [state],
+  )
+  const allCancellableSelected =
+    cancellableTaskIds.length > 0 &&
+    cancellableTaskIds.every((taskId) => selectedTaskIds.has(taskId))
+
+  const selectedVisibleTaskIds = useMemo(
+    () =>
+      new Set(
+        [...selectedTaskIds].filter((taskId) =>
+          cancellableTaskIds.includes(taskId),
+        ),
+      ),
+    [cancellableTaskIds, selectedTaskIds],
+  )
+  const selectedTaskCount = selectedVisibleTaskIds.size
 
   const dataSourceNames = useMemo(
     () =>
@@ -455,6 +489,61 @@ export function ImportsPage({
     }
   }
 
+  function requestCancelTasks(taskIds: string[]) {
+    const normalizedIds = [...new Set(taskIds)]
+    if (normalizedIds.length === 0) {
+      return
+    }
+    setSelectedTaskIds(new Set(normalizedIds))
+    setCancelError('')
+    setCancelFeedback('')
+    setIsCancelConfirmOpen(true)
+  }
+
+  function toggleAllCancellableTasks() {
+    setSelectedTaskIds(
+      allCancellableSelected ? new Set() : new Set(cancellableTaskIds),
+    )
+  }
+
+  function toggleTaskSelection(taskId: string) {
+    setSelectedTaskIds((current) => {
+      const next = new Set(current)
+      if (next.has(taskId)) {
+        next.delete(taskId)
+      } else {
+        next.add(taskId)
+      }
+      return next
+    })
+  }
+
+  async function confirmCancelTasks() {
+    const taskIds = [...selectedVisibleTaskIds]
+    if (taskIds.length === 0) {
+      return
+    }
+
+    setIsCancelling(true)
+    setCancelError('')
+
+    try {
+      const result = await cancelImportTasks({ task_ids: taskIds })
+      setIsCancelConfirmOpen(false)
+      setSelectedTaskIds(new Set())
+      setCancelFeedback(
+        result.skipped_count > 0
+          ? `已取消 ${result.cancelled_count} 个导入任务，${result.skipped_count} 个任务因已结束或正在确认而跳过。`
+          : `已取消 ${result.cancelled_count} 个导入任务。`,
+      )
+      reloadFirstPage()
+    } catch (error: unknown) {
+      setCancelError(getErrorMessage(error))
+    } finally {
+      setIsCancelling(false)
+    }
+  }
+
   return (
     <section className="resource-page imports-page" aria-labelledby="imports-heading">
       <ResourcePageHeader
@@ -500,6 +589,15 @@ export function ImportsPage({
           action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setClearFeedback('')}>知道了</button>}
         >
           {clearFeedback}
+        </ResourceFeedback>
+      )}
+
+      {cancelFeedback && (
+        <ResourceFeedback
+          tone="success"
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setCancelFeedback('')}>知道了</button>}
+        >
+          {cancelFeedback}
         </ResourceFeedback>
       )}
 
@@ -625,12 +723,46 @@ export function ImportsPage({
               }
             />
           ) : (
-            <div className="rw-run-list" aria-label="导入运行列表">
+            <>
+              {canManage && cancellableTaskIds.length > 0 && (
+                <div className="imports-bulk-toolbar" role="group" aria-label="批量取消导入任务">
+                  <label className="imports-task-select imports-task-select--all">
+                    <input
+                      type="checkbox"
+                      aria-label="全选当前页可取消任务"
+                      checked={allCancellableSelected}
+                      onChange={toggleAllCancellableTasks}
+                    />
+                    <span>
+                      {allCancellableSelected
+                        ? '已全选当前页可取消任务'
+                        : `选择当前页可取消任务（${cancellableTaskIds.length}）`}
+                    </span>
+                  </label>
+                  <span className="imports-bulk-toolbar__count">
+                    已选 {selectedTaskCount} 个
+                  </span>
+                  <button
+                    className="rw-button rw-button--quiet"
+                    type="button"
+                    disabled={selectedTaskCount === 0}
+                    onClick={() => requestCancelTasks([...selectedVisibleTaskIds])}
+                  >
+                    批量取消
+                  </button>
+                </div>
+              )}
+              <div className="rw-run-list" aria-label="导入运行列表">
               {state.data.items.map((task) => {
                 const progressPercent = getProgressPercent(task.progress)
                 const isDiscoveryTask = task.origin === 'discovery'
                 const isAwaitingReview =
                   isDiscoveryTask && task.review_status === 'pending'
+                const isCancellable = canCancelTask(
+                  task.status,
+                  task.origin,
+                  task.review_status,
+                )
                 const sourceName = resolveDataSourceName(dataSourceNames, task.source_id)
                 const resolvedSourceName = sourceName ?? (
                   dataSourceCatalog.status === 'loading'
@@ -643,6 +775,17 @@ export function ImportsPage({
                 return (
                   <article className="rw-run-card" key={task.task_id}>
                     <div className="rw-run-card__identity">
+                      {canManage && isCancellable && (
+                        <label className="imports-task-select">
+                          <input
+                            type="checkbox"
+                            aria-label={`选择${resolvedSourceName}导入任务`}
+                            checked={selectedVisibleTaskIds.has(task.task_id)}
+                            onChange={() => toggleTaskSelection(task.task_id)}
+                          />
+                          <span>选择任务</span>
+                        </label>
+                      )}
                       <strong>{resolvedSourceName}</strong>
                       <small>
                         {isDiscoveryTask
@@ -670,22 +813,29 @@ export function ImportsPage({
                       )}
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
-                      {!isDiscoveryTask && <div><dt>接收</dt><dd>{task.accepted_count}</dd></div>}
-                      <div>
-                        <dt>{isAwaitingReview ? '待确认' : '待处理'}</dt>
-                        <dd>{task.pending_count}</dd>
-                      </div>
+                      <div><dt>待处理</dt><dd>{task.pending_count}</dd></div>
                       <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
-                      {!isDiscoveryTask && <div><dt>拒绝</dt><dd>{task.rejected_count}</dd></div>}
                       <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
                     </dl>
-                    <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
-                      {isAwaitingReview ? '审批岗位' : '查看运行'}
-                    </button>
+                    <div className="imports-task-actions">
+                      <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
+                        {isAwaitingReview ? '审批岗位' : '查看运行'}
+                      </button>
+                      {canManage && isCancellable && (
+                        <button
+                          className="rw-button rw-button--quiet"
+                          type="button"
+                          onClick={() => requestCancelTasks([task.task_id])}
+                        >
+                          取消任务
+                        </button>
+                      )}
+                    </div>
                   </article>
                 )
               })}
-            </div>
+              </div>
+            </>
           )}
 
           {state.data.total > 0 && (
@@ -739,6 +889,28 @@ export function ImportsPage({
               <button className="rw-button" type="button" disabled={isClearing} onClick={() => setIsClearConfirmOpen(false)}>取消</button>
               <button className="rw-button rw-button--primary" type="button" disabled={isClearing} onClick={() => { void confirmClearHistory() }}>
                 {isClearing ? '正在清空……' : '确认清空'}
+              </button>
+            </footer>
+          </div>
+        </ResourceDrawer>
+      )}
+
+      {canManage && isCancelConfirmOpen && (
+        <ResourceDrawer
+          eyebrow="确认操作"
+          title={`取消 ${selectedTaskCount} 个导入任务`}
+          description="取消后，未开始和正在处理的岗位都不会继续导入；已完成的条目保持不变。"
+          onClose={() => {
+            if (!isCancelling) setIsCancelConfirmOpen(false)
+          }}
+          className="rw-drawer--compact"
+        >
+          <div className="imports-cancel-confirm">
+            {cancelError && <p className="imports-cancel-confirm__error" role="alert">取消失败：{cancelError}</p>}
+            <footer>
+              <button className="rw-button" type="button" disabled={isCancelling} onClick={() => setIsCancelConfirmOpen(false)}>返回</button>
+              <button className="rw-button rw-button--primary" type="button" disabled={isCancelling} onClick={() => { void confirmCancelTasks() }}>
+                {isCancelling ? '正在取消……' : '确认取消'}
               </button>
             </footer>
           </div>

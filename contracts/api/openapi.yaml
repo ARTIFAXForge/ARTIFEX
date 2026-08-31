@@ -2678,6 +2678,7 @@ paths:
     get:
       tags: [data-sources]
       summary: 查询导入任务列表
+      description: 按任务创建时间从早到晚返回；新建任务会追加到队列末尾。
       operationId: listImportTasks
       parameters:
         - $ref: "#/components/parameters/Page"
@@ -2714,6 +2715,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportTaskClearResponse"
+
+  /imports/cancel:
+    post:
+      tags: [data-sources]
+      summary: 批量取消导入任务
+      description: 取消当前工作区中仍在等待处理或正在处理的实际导入任务；已结束任务和待人工确认任务会返回 skipped_task_ids。
+      operationId: cancelImportTasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelImportTasksRequest"
+      responses:
+        "200":
+          description: 批量取消结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskBatchCancelResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+
 
   /extraction-runs:
     get:
@@ -2938,6 +2962,30 @@ paths:
                   externalValue: ./examples/task-status.json
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /imports/{task_id}/cancel:
+    post:
+      tags: [data-sources]
+      summary: 取消导入任务
+      description: 取消一个仍在等待处理或正在处理的实际导入任务；人工确认中的发现任务不属于可取消的导入任务。
+      operationId: cancelImportTask
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: 导入任务已取消
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportTaskCancelResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 导入任务当前不能取消
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /imports/{task_id}/items:
     get:
@@ -9864,6 +9912,55 @@ components:
           type: string
           format: date-time
 
+    CancelImportTasksRequest:
+      type: object
+      additionalProperties: false
+      required: [task_ids]
+      properties:
+        task_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+
+    ImportTaskCancelResult:
+      type: object
+      additionalProperties: false
+      required: [task_id, status]
+      properties:
+        task_id:
+          type: string
+        status:
+          type: string
+          const: cancelled
+
+    ImportTaskBatchCancelResult:
+      type: object
+      additionalProperties: false
+      required: [requested_count, cancelled_count, skipped_count, cancelled_task_ids, skipped_task_ids]
+      properties:
+        requested_count:
+          type: integer
+          minimum: 1
+        cancelled_count:
+          type: integer
+          minimum: 0
+        skipped_count:
+          type: integer
+          minimum: 0
+        cancelled_task_ids:
+          type: array
+          items:
+            type: string
+        skipped_task_ids:
+          type: array
+          items:
+            type: string
+
     ImportTaskItemQualityScores:
       type: object
       additionalProperties: false
@@ -16690,6 +16787,22 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/ImportTaskClearResult"
+
+    ImportTaskCancelResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ImportTaskCancelResult"
+
+    ImportTaskBatchCancelResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ImportTaskBatchCancelResult"
 
     ImportTaskItemListResponse:
       allOf:
