@@ -20,7 +20,6 @@ from artifex.evolution.ecosystem_topic_modeler import (
 )
 from artifex.evolution.ecosystem_topics import TopicDefinition
 from artifex.llm import LLMCapacityLimiter
-from artifex.llm.runtime import StructuredOutputRetry
 from tests.fakes import FakeStructuredLLMRuntime
 
 
@@ -246,16 +245,18 @@ def test_unavailable_model_preserves_evidence_and_defers_unreviewed_topic() -> N
 
 
 @pytest.mark.parametrize(
-    ("change", "message"),
+    "change",
     (
-        ("unknown_evidence", "evidence_id"),
-        ("unknown_parent", "parent_topic_id"),
-        ("hallucinated_alias", "别名"),
-        ("merge_domain", "具体技术主题"),
-        ("merge_distinct_child", "KEEP 为子主题"),
+        "unknown_evidence",
+        "unknown_parent",
+        "hallucinated_alias",
+        "merge_domain",
+        "merge_distinct_child",
     ),
 )
-def test_model_output_rejects_ungrounded_claims(change: str, message: str) -> None:
+def test_ungrounded_model_claims_defer_candidate_without_applying_them(
+    change: str,
+) -> None:
     evidence = _evidence("hashbrown", rust=True)
     discovery = discover_topics((evidence,), now=NOW)
     candidate = next(
@@ -291,13 +292,67 @@ def test_model_output_rejects_ungrounded_claims(change: str, message: str) -> No
         decision["decision"] = "MERGE"
     runtime = FakeStructuredLLMRuntime({"decisions": [decision]})
 
-    with pytest.raises(StructuredOutputRetry, match=message):
-        asyncio.run(
-            EcosystemTopicModeler(runtime, _profile()).model(
-                discovery,
-                evidence=(evidence,),
-            )
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=(evidence,),
         )
+    )
+
+    assert modeled.error is None
+    assert not any(
+        item.created_by == "llm_topic_modeler" for item in modeled.discovery.definitions
+    )
+    deferred = modeled.discovery.novelty_candidates[0]
+    assert deferred.status == "pending"
+    assert deferred.proposed_topic_id is None
+    assert "llm_requested_more_evidence" in deferred.reason_codes
+    assert "topic_modeling_unavailable" not in deferred.reason_codes
+
+
+def test_ungrounded_decision_does_not_discard_grounded_sibling() -> None:
+    evidence = (_evidence("amberflux"), _evidence("bronzelight"))
+    by_name = {item.canonical_entity.rsplit("/", 1)[-1]: item for item in evidence}
+    discovery = discover_topics(evidence, now=NOW)
+    candidates = tuple(
+        item
+        for item in discovery.definitions
+        if item.created_by == "evidence_discovery"
+    )
+    invalid = _decision(candidates[1], by_name[candidates[1].topic_name])
+    invalid["aliases"] = ["invented-private-product"]
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "decisions": [
+                _decision(candidates[0], by_name[candidates[0].topic_name]),
+                invalid,
+            ]
+        }
+    )
+
+    modeled = asyncio.run(
+        EcosystemTopicModeler(runtime, _profile()).model(
+            discovery,
+            evidence=evidence,
+        )
+    )
+
+    assert modeled.error is None
+    retained = {
+        item.topic_id
+        for item in modeled.discovery.definitions
+        if item.created_by == "llm_topic_modeler"
+    }
+    assert retained == {candidates[0].topic_id}
+    invalid_evidence = by_name[candidates[1].topic_name]
+    deferred = next(
+        item
+        for item in modeled.discovery.novelty_candidates
+        if item.evidence_id == invalid_evidence.evidence_id
+    )
+    assert deferred.status == "pending"
+    assert deferred.proposed_topic_id is None
+    assert "llm_requested_more_evidence" in deferred.reason_codes
 
 
 def replace_discovery_definition(discovery, changed: TopicDefinition):
