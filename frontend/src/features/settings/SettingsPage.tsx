@@ -1,7 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import {
   BriefcaseBusiness,
-  Building2,
   ChevronRight,
   CircleHelp,
   Languages,
@@ -25,7 +24,6 @@ import {
 } from '../../components/shell/theme'
 import { formatVersionTimestamp } from '../../buildInfo'
 import { AccountSecurityPanel } from '../auth/AccountSecurityPanel'
-import { CreateOrganizationForm } from '../auth/CreateOrganizationForm'
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
 import { workspaceRoleLabels } from '../auth/permissions'
 import { LanguageDialog } from './LanguageDialog'
@@ -48,21 +46,18 @@ const WorkspaceAdminPage = lazy(() =>
 
 const tabMeta: Record<
   SettingsTab,
-  { label: string; description: string; icon: typeof UserRound }
+  { label: string; icon: typeof UserRound }
 > = {
   account: {
     label: '账户',
-    description: '只影响这台设备上的你，不影响工作区里的其他人。',
     icon: UserRound,
   },
   workspace: {
     label: '工作区',
-    description: '成员、邀请与凭据；改动对工作区里的所有人生效。',
     icon: BriefcaseBusiness,
   },
   about: {
     label: '关于',
-    description: '当前构建、运行模式与身份上下文。',
     icon: CircleHelp,
   },
 }
@@ -91,7 +86,6 @@ export type SettingsPageProps = {
   /** Mirrors member.manage / api_key.manage / workspace.* on the server. */
   canManageMembers: boolean
   canManageApiKeys: boolean
-  canConfigure: boolean
   canTransfer: boolean
   canDelete: boolean
   onSelectTab: (tab: SettingsTab) => void
@@ -104,20 +98,16 @@ export function SettingsPage({
   currentWorkspace,
   canManageMembers,
   canManageApiKeys,
-  canConfigure,
   canTransfer,
   canDelete,
   onSelectTab,
   onWorkspaceChanged,
 }: SettingsPageProps) {
-  const meta = tabMeta[tab]
-
   return (
     <section className="settings-page" aria-labelledby="settings-page-title">
       <header className="settings-page__header">
         <p className="settings-page__eyebrow">工作区 / 设置</p>
         <h1 id="settings-page-title">设置</h1>
-        <p className="settings-page__lede">{meta.description}</p>
       </header>
 
       <div className="settings-page__body">
@@ -148,28 +138,24 @@ export function SettingsPage({
         <div className="settings-page__content">
           {tab === 'account' && <AccountSettings user={user} />}
           {tab === 'workspace' && (
-            <>
-              <Suspense
-                fallback={
-                  <p className="settings-page__loading" role="status">
-                    正在加载工作区设置……
-                  </p>
-                }
-              >
-                <WorkspaceAdminPage
-                  key={currentWorkspace.workspace_id}
-                  workspaceId={currentWorkspace.workspace_id}
-                  workspaceName={currentWorkspace.workspace_name}
-                  canManageMembers={canManageMembers}
-                  canManageApiKeys={canManageApiKeys}
-                  canConfigure={canConfigure}
-                  canTransfer={canTransfer}
-                  canDelete={canDelete}
-                  onWorkspaceChanged={onWorkspaceChanged}
-                />
-              </Suspense>
-              <OrganizationSettings onCreated={onWorkspaceChanged} />
-            </>
+            <Suspense
+              fallback={
+                <p className="settings-page__loading" role="status">
+                  正在加载工作区设置……
+                </p>
+              }
+            >
+              <WorkspaceAdminPage
+                key={currentWorkspace.workspace_id}
+                workspaceId={currentWorkspace.workspace_id}
+                workspaceName={currentWorkspace.workspace_name}
+                canManageMembers={canManageMembers}
+                canManageApiKeys={canManageApiKeys}
+                canTransfer={canTransfer}
+                canDelete={canDelete}
+                onWorkspaceChanged={onWorkspaceChanged}
+              />
+            </Suspense>
           )}
           {tab === 'about' && (
             <AboutSettings user={user} currentWorkspace={currentWorkspace} />
@@ -186,56 +172,17 @@ function SettingsPanel({
   children,
 }: {
   title: string
-  description: string
+  description?: string
   children: React.ReactNode
 }) {
   return (
     <section className="settings-panel" aria-label={title}>
       <header className="settings-panel__heading">
         <h2>{title}</h2>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </header>
       <div className="settings-panel__body">{children}</div>
     </section>
-  )
-}
-
-/**
- * 建组织此前只在「一个工作区都没有」的空状态页上出现过；已经在用的人想再开
- * 一条业务线，只能去登出或换账号。接口本身对任何已登录用户都开放，把它摆到
- * 设置里只是把已有能力说清楚，不是放宽权限。
- */
-function OrganizationSettings({ onCreated }: { onCreated: () => void }) {
-  const [isFormOpen, setIsFormOpen] = useState(false)
-
-  return (
-    <SettingsPanel
-      title="组织"
-      description="新建组织会连带创建它的第一个工作区，并把你设为所有者。"
-    >
-      {isFormOpen ? (
-        <CreateOrganizationForm
-          onCreated={() => {
-            setIsFormOpen(false)
-            onCreated()
-          }}
-          onCancel={() => setIsFormOpen(false)}
-        />
-      ) : (
-        <button
-          className="settings-panel__action"
-          type="button"
-          onClick={() => setIsFormOpen(true)}
-        >
-          <Building2 aria-hidden="true" size={17} strokeWidth={1.8} />
-          <span>
-            <strong>新建组织</strong>
-            <small>为另一条业务线开一个独立的组织与工作区</small>
-          </span>
-          <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
-        </button>
-      )}
-    </SettingsPanel>
   )
 }
 
@@ -315,7 +262,6 @@ function AccountSettings({ user }: { user: CurrentUser }) {
         <div className="settings-panel__row">
           <div className="settings-panel__copy">
             <strong>强调色</strong>
-            <span>用于链接、焦点环和少量交互提示。</span>
           </div>
           <div className="settings-panel__accents" role="group" aria-label="强调色">
             {accentOptions.map((option) => {
@@ -422,10 +368,7 @@ function AboutSettings({
 
   return (
     <>
-      <SettingsPanel
-        title="构建"
-        description="定位问题时先对齐这几项，再去比对服务端日志。"
-      >
+      <SettingsPanel title="构建">
         <dl className="settings-panel__facts">
           <div>
             <dt>构建时间</dt>
@@ -447,10 +390,7 @@ function AboutSettings({
         )}
       </SettingsPanel>
 
-      <SettingsPanel
-        title="当前身份"
-        description="出现「没有权限」时，先看这里的角色对不对得上。"
-      >
+      <SettingsPanel title="当前身份">
         <dl className="settings-panel__facts">
           <div>
             <dt>账号</dt>

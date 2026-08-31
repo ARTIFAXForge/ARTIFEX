@@ -2025,6 +2025,34 @@ def test_invite_links_never_mint_owners_or_admins() -> None:
     repository.add.assert_not_called()
 
 
+def test_create_invite_link_issues_a_one_time_code() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+    expires_at = datetime.now(UTC) + timedelta(days=7)
+
+    issued = asyncio.run(
+        service.create_invite_link(
+            "ws_1",
+            label="  秋招宣讲  ",
+            role=WorkspaceRole.VIEWER,
+            max_uses=30,
+            expires_at=expires_at,
+            created_by_user_id="usr_owner",
+        )
+    )
+
+    assert issued.code.startswith("il_")
+    assert issued.invite_link.label == "秋招宣讲"
+    assert issued.invite_link.role == WorkspaceRole.VIEWER.value
+    assert issued.invite_link.max_uses == 30
+    assert issued.invite_link.expires_at == expires_at
+    assert issued.invite_link.code_prefix == issued.code[:16]
+    assert issued.invite_link.code_hash == hash_secret(issued.code)
+    repository.add.assert_called_once_with(issued.invite_link)
+    repository.flush.assert_awaited_once()
+
+
 def test_rotating_a_revoked_invite_link_is_refused() -> None:
     invite_link = _invite_link(revoked_at=datetime.now(UTC))
     repository = MagicMock(spec=IdentityRepository)

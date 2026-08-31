@@ -25,13 +25,6 @@
   color: var(--rw-ink);
 }
 
-.settings-page__lede {
-  margin: 0;
-  color: var(--rw-ink-soft);
-  font-size: 13px;
-  line-height: 22px;
-}
-
 /*
  * 左栏是设置区自己的导航：工作区侧栏只留一个「设置」入口，进来之后在这里分栏，
  * 而不是把账户、工作区、关于三条都挤进主导航。

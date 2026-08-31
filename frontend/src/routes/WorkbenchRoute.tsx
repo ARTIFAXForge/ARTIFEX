@@ -689,7 +689,6 @@ function WorkbenchApp({
             currentWorkspace={currentWorkspace}
             canManageMembers={can('member.manage')}
             canManageApiKeys={can('api_key.manage')}
-            canConfigure={can('workspace.configure')}
             canTransfer={can('workspace.transfer')}
             canDelete={can('workspace.delete')}
             onSelectTab={(settingsTab) =>

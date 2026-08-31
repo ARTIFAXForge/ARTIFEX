@@ -4,23 +4,16 @@ import {
   Link2,
   MailPlus,
   RefreshCw,
-  Settings2,
   TriangleAlert,
   Users,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
-import {
-  ResourceDrawer,
-  ResourceEmpty,
-  ResourceFeedback,
-  ResourcePageHeader,
-} from '../../components/workspace/ResourceWorkspace'
+import { ResourceDrawer, ResourceEmpty, ResourceFeedback } from '../../components/workspace/ResourceWorkspace'
 import {
   changeWorkspaceMemberRole,
   createWorkspaceApiKey,
   createWorkspaceInviteLink,
   deleteWorkspace,
-  getWorkspace,
   getWorkspaceApiKeys,
   getWorkspaceInvitations,
   getWorkspaceInviteLinks,
@@ -34,7 +27,6 @@ import {
   revokeWorkspaceInviteLink,
   rotateWorkspaceInviteLink,
   transferWorkspace,
-  updateWorkspace,
 } from './api'
 import {
   INVITE_BATCH_MAX_EMAILS,
@@ -59,7 +51,6 @@ import {
   validateBatchInviteForm,
   validateInviteForm,
   validateInviteLinkForm,
-  validateWorkspaceName,
 } from './workspaceAdminLogic'
 import type {
   ApiKeyRole,
@@ -68,7 +59,6 @@ import type {
   InviteLinkRole,
   WorkspaceApiKey,
   WorkspaceApiKeyCreated,
-  WorkspaceDetail,
   WorkspaceInvitation,
   WorkspaceInvitationSummary,
   WorkspaceInviteLink,
@@ -136,8 +126,6 @@ export type WorkspaceAdminPageProps = {
   canManageMembers: boolean
   /** Mirrors api_key.manage. */
   canManageApiKeys: boolean
-  /** Mirrors workspace.configure. */
-  canConfigure: boolean
   /** Mirrors workspace.transfer (owner only). */
   canTransfer: boolean
   /** Mirrors workspace.delete (owner only). */
@@ -151,14 +139,10 @@ export function WorkspaceAdminPage({
   workspaceName,
   canManageMembers,
   canManageApiKeys,
-  canConfigure,
   canTransfer,
   canDelete,
   onWorkspaceChanged,
 }: WorkspaceAdminPageProps) {
-  const [workspaceState, setWorkspaceState] = useState<LoadState<WorkspaceDetail>>({
-    status: 'loading',
-  })
   // A role without the permission never fetches, so it starts settled rather
   // than sitting in a loading state that nothing would ever resolve.
   const [membersState, setMembersState] = useState<LoadState<WorkspaceMember[]>>(
@@ -188,25 +172,6 @@ export function WorkspaceAdminPage({
     useState<WorkspaceInviteLinkCreated | null>(null)
   const [issuedApiKey, setIssuedApiKey] =
     useState<WorkspaceApiKeyCreated | null>(null)
-  const [nameDraft, setNameDraft] = useState(workspaceName)
-  const [nameError, setNameError] = useState<string | null>(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    void getWorkspace(workspaceId, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return
-        setWorkspaceState({ status: 'success', data })
-        setNameDraft(data.name)
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        setWorkspaceState({ status: 'error', message: getErrorMessage(error) })
-      })
-
-    return () => controller.abort()
-  }, [workspaceId, version])
 
   useEffect(() => {
     if (!canManageMembers) return
@@ -281,7 +246,6 @@ export function WorkspaceAdminPage({
   }, [workspaceId, version, canManageApiKeys])
 
   const reload = useCallback(() => {
-    setWorkspaceState({ status: 'loading' })
     if (canManageMembers) {
       setMembersState({ status: 'loading' })
       setInvitationsState({ status: 'loading' })
@@ -313,28 +277,6 @@ export function WorkspaceAdminPage({
       reload()
     } catch (error) {
       setActionError(getErrorMessage(error))
-      setPendingAction(false)
-    }
-  }
-
-  async function saveWorkspaceName(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const validated = validateWorkspaceName(nameDraft)
-    if (!validated.ok) {
-      setNameError(validated.errors.name)
-      return
-    }
-    setNameError(null)
-    if (pendingAction) return
-    setPendingAction(true)
-    try {
-      await updateWorkspace(workspaceId, { name: validated.value.name })
-      setFeedback('工作区名称已更新。')
-      onWorkspaceChanged()
-      reload()
-    } catch (error) {
-      setNameError(getErrorMessage(error))
-    } finally {
       setPendingAction(false)
     }
   }
@@ -379,26 +321,6 @@ export function WorkspaceAdminPage({
     }
   }
 
-  async function toggleReviewerAgent(next: boolean) {
-    if (pendingAction) return
-    setPendingAction(true)
-    try {
-      await updateWorkspace(workspaceId, { reviewer_can_run_agent: next })
-      setFeedback(
-        next
-          ? '已允许审核员发起 Agent 运行。'
-          : '已取消审核员的 Agent 运行权限。',
-      )
-      reload()
-    } catch (error) {
-      setFeedback(null)
-      setWorkspaceState({ status: 'error', message: getErrorMessage(error) })
-    } finally {
-      setPendingAction(false)
-    }
-  }
-
-  const workspace = workspaceState.status === 'success' ? workspaceState.data : null
   const members = membersState.status === 'success' ? membersState.data : []
   const apiKeys = keysState.status === 'success' ? keysState.data : []
   const invitations =
@@ -408,19 +330,7 @@ export function WorkspaceAdminPage({
   const funnel = summariseInvitationFunnel(invitations)
 
   return (
-    <section className="rw-page" aria-labelledby="workspace-admin-title">
-      <ResourcePageHeader
-        icon={Settings2}
-        headingId="workspace-admin-title"
-        eyebrow="工作区 / 治理"
-        title="工作区设置"
-        actions={
-          <button className="rw-button" type="button" onClick={reload}>
-            <RefreshCw size={15} aria-hidden="true" />刷新
-          </button>
-        }
-      />
-
+    <section className="rw-page" aria-label="工作区管理">
       {feedback && (
         <ResourceFeedback
           tone="success"
@@ -439,89 +349,26 @@ export function WorkspaceAdminPage({
         </ResourceFeedback>
       )}
 
-      {workspaceState.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取工作区信息……</ResourceFeedback>
-      )}
-
-      {workspaceState.status === 'error' && (
-        <ResourceFeedback
-          tone="error"
-          title="工作区信息不可用"
-          action={
-            <button className="rw-button" type="button" onClick={reload}>
-              <RefreshCw size={15} aria-hidden="true" />重新加载
-            </button>
-          }
-        >
-          {workspaceState.message}
-        </ResourceFeedback>
-      )}
-
-      {workspace && (
-        <section className="workspace-admin__panel" aria-labelledby="workspace-admin-basics">
-          <h2 id="workspace-admin-basics">基本信息</h2>
-          {canConfigure ? (
-            <form className="workspace-admin__form" onSubmit={saveWorkspaceName}>
-              <label>
-                <span>工作区名称</span>
-                <input
-                  value={nameDraft}
-                  maxLength={200}
-                  aria-invalid={Boolean(nameError)}
-                  onChange={(event) => setNameDraft(event.target.value)}
-                />
-                {nameError && <small role="alert">{nameError}</small>}
-              </label>
-              <button
-                className="rw-button rw-button--primary"
-                type="submit"
-                disabled={pendingAction || nameDraft.trim() === workspace.name}
-              >
-                保存名称
-              </button>
-            </form>
-          ) : (
-            <dl className="workspace-admin__facts">
-              <div><dt>名称</dt><dd>{workspace.name}</dd></div>
-            </dl>
-          )}
-
-          <dl className="workspace-admin__facts">
-            <div><dt>我的角色</dt><dd>{workspace.role ? getWorkspaceRoleLabel(workspace.role) : '—'}</dd></div>
-          </dl>
-
-          {canConfigure && (
-            <label className="workspace-admin__toggle">
-              <input
-                type="checkbox"
-                checked={workspace.reviewer_can_run_agent}
-                disabled={pendingAction}
-                onChange={(event) => void toggleReviewerAgent(event.target.checked)}
-              />
-              <span>
-                <strong>允许审核员发起 Agent 运行</strong>
-                <small>默认关闭；开启后审核员与分析师拥有同等的 Agent 运行权限。</small>
-              </span>
-            </label>
-          )}
-        </section>
-      )}
-
       {canManageMembers && (
         <section className="workspace-admin__panel" aria-labelledby="workspace-admin-members">
           <div className="workspace-admin__panel-head">
             <h2 id="workspace-admin-members"><Users size={16} aria-hidden="true" />成员</h2>
-            <button
-              className="rw-button rw-button--primary"
-              type="button"
-              onClick={() => {
-                setFeedback(null)
-                setIssuedInvitation(null)
-                setDialog({ kind: 'invite' })
-              }}
-            >
-              邀请成员
-            </button>
+            <div className="workspace-admin__row-actions">
+              <button className="rw-button" type="button" onClick={reload}>
+                <RefreshCw size={15} aria-hidden="true" />刷新
+              </button>
+              <button
+                className="rw-button rw-button--primary"
+                type="button"
+                onClick={() => {
+                  setFeedback(null)
+                  setIssuedInvitation(null)
+                  setDialog({ kind: 'invite' })
+                }}
+              >
+                邀请成员
+              </button>
+            </div>
           </div>
 
           {membersState.status === 'loading' && (
@@ -651,10 +498,6 @@ export function WorkspaceAdminPage({
               <dd>{formatPercentage(funnel.acceptanceRate)}</dd>
             </div>
           </dl>
-          <p className="workspace-admin__hint">
-            接受率的分母不含已撤销的邀请，撤销是管理动作而不是没转化。平均发送{' '}
-            {funnel.averageSends.toFixed(1)} 次，高于 1 说明有人被反复催过。
-          </p>
 
           {resentInvitation && (
             <ResourceFeedback
@@ -1233,16 +1076,16 @@ export function WorkspaceAdminPage({
         />
       )}
 
-      {dialog?.kind === 'delete' && workspace && (
+      {dialog?.kind === 'delete' && (
         <DeleteWorkspaceDrawer
-          workspaceName={workspace.name}
+          workspaceName={workspaceName}
           pending={pendingAction}
           actionError={actionError}
           onClose={closeDialog}
           onConfirm={() =>
             runAction(
               () => deleteWorkspace(workspaceId),
-              `工作区「${workspace.name}」已删除。`,
+              `工作区「${workspaceName}」已删除。`,
               { refreshShell: true },
             )
           }

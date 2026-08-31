@@ -866,9 +866,31 @@ const invitations = new Map([
     },
   ],
   [
+    'preview-accepted-invitation-token-0000001',
+    {
+      // 和成员列表里的预览审核员对应，方便看板同时验收「已加入」终态。
+      invitation_id: 'inv_preview_seed_accepted',
+      email: 'reviewer@example.com',
+      role: 'reviewer',
+      workspace: {
+        organization_id: 'org_preview',
+        organization_name: 'ARTIFEX Preview',
+        workspace_id: 'ws_preview_primary',
+        workspace_name: '岗位研究',
+      },
+      invited_by_user_id: 'usr_preview_owner',
+      expires_at: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString(),
+      accepted: true,
+      revoked_at: null,
+      send_count: 1,
+      last_sent_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+      created_at: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  ],
+  [
     'preview-expired-invitation-token-00000001',
     {
-      // 看板要能展示「发了两次还是没人接，然后过期了」这条最常见的失败路径。
+      // 看板要能展示「反复催了三次还是没人接，然后过期了」这条失败路径。
       invitation_id: 'inv_preview_seed_2',
       email: 'stale.preview@example.com',
       role: 'viewer',
@@ -882,7 +904,7 @@ const invitations = new Map([
       expires_at: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
       accepted: false,
       revoked_at: null,
-      send_count: 2,
+      send_count: 3,
       last_sent_at: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
       created_at: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
     },
