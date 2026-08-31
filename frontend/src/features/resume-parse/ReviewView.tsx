@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiRequestError } from '../../api/client.ts'
 import {
@@ -1334,7 +1335,7 @@ export function ReviewView({
                         if (event.key === 'Escape') setAddingSkill(false)
                       }}
                     />
-                    <select
+                    <ThemedSelect
                       className="rpx-review__add-input"
                       aria-label="技能熟练度"
                       value={newSkillLevel}
@@ -1344,7 +1345,7 @@ export function ReviewView({
                       <option value="了解">了解</option>
                       <option value="熟练">熟练</option>
                       <option value="精通">精通</option>
-                    </select>
+                    </ThemedSelect>
                     <button
                       type="button"
                       className="rpx-review__mini-btn rpx-review__mini-btn--dark"

@@ -24,6 +24,7 @@ export type WorkspaceSection =
   | 'graphs'
   | 'emerging-jobs'
   | 'audit'
+  | 'preferences'
   | 'settings'
 
 export type NavigationItem = {
@@ -74,7 +75,30 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   graphs: '能力图谱',
   'emerging-jobs': '新岗位发现',
   audit: '审计记录',
-  settings: '设置',
+  preferences: '个人偏好',
+  settings: '工作区管理',
+}
+
+export const workspaceSectionLabelsEn: Record<WorkspaceSection, string> = {
+  dashboard: 'Workspace overview',
+  agent: 'Agent workspace',
+  'data-sources': 'Data sources',
+  imports: 'Import runs',
+  parse: 'Resume parsing',
+  resumes: 'Parse records',
+  matching: 'Job matching',
+  talent: 'Talent pool',
+  jobs: 'Job catalog',
+  fields: 'Domain dictionary',
+  skills: 'Skills catalog',
+  'extraction-runs': 'Extraction runs',
+  'discovery-records': 'Discovery records',
+  evaluation: 'Evaluation',
+  graphs: 'Capability graphs',
+  'emerging-jobs': 'Emerging jobs',
+  audit: 'Audit log',
+  preferences: 'Preferences',
+  settings: 'Workspace admin',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
@@ -95,7 +119,30 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   evaluation: '治理',
   'discovery-records': '治理',
   audit: '治理',
+  preferences: '个人',
   settings: '工作区',
+}
+
+export const workspaceSectionGroupsEn: Record<WorkspaceSection, string> = {
+  dashboard: 'Workspace',
+  agent: 'Collaboration',
+  'data-sources': 'Jobs',
+  imports: 'Jobs',
+  jobs: 'Jobs',
+  graphs: 'Jobs',
+  'emerging-jobs': 'Jobs',
+  parse: 'Candidates',
+  resumes: 'Candidates',
+  matching: 'Candidates',
+  talent: 'Candidates',
+  fields: 'Governance',
+  skills: 'Governance',
+  'extraction-runs': 'Governance',
+  evaluation: 'Governance',
+  'discovery-records': 'Governance',
+  audit: 'Governance',
+  preferences: 'Personal',
+  settings: 'Workspace',
 }
 
 /*
@@ -300,16 +347,12 @@ export const navigationGroups: NavigationGroup[] = [
     items: [
       {
         id: 'settings',
-        label: '设置',
-        description: '账户偏好、工作区成员与邀请、版本与运行信息',
+        label: '工作区管理',
+        description: '管理成员、邀请、邀请码与 API 密钥',
         icon: 'settings',
         status: 'available',
         section: 'settings',
-        /*
-         * 不挂权限：设置区的账户与关于两栏人人可进，工作区那一栏在页内按
-         * member.manage 显隐。挂上 member.manage 会让查看者连自己的外观和
-         * 语言都改不了。
-         */
+        permission: 'member.manage',
       },
     ],
   },

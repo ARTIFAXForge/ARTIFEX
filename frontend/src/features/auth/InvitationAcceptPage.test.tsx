@@ -53,6 +53,7 @@ async function completeValidForm(user: ReturnType<typeof userEvent.setup>) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   vi.stubGlobal(
     'requestAnimationFrame',
     (callback: FrameRequestCallback) =>
@@ -67,6 +68,21 @@ afterEach(() => {
 })
 
 describe('InvitationAcceptPage', () => {
+  it('renders the public acceptance flow in English when selected', () => {
+    window.localStorage.setItem('artifex:language', 'en-US')
+    window.history.replaceState(null, '', '/accept-invitation?token=too-short')
+
+    renderInvitationPage(vi.fn<AuthContextValue['acceptInvitation']>())
+
+    expect(
+      screen.getByRole('heading', { name: 'Accept workspace invitation' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This invitation cannot be used',
+    )
+    expect(screen.getByRole('link', { name: 'Back to sign in' })).toBeInTheDocument()
+  })
+
   it('clears the token from the address bar but retains it for submission', async () => {
     const acceptInvitation = vi
       .fn<AuthContextValue['acceptInvitation']>()

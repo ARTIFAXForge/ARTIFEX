@@ -23,6 +23,7 @@ import {
   UserTurn,
 } from './MessageItem'
 import { ProcessBlock } from './ProcessBlock'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import './conversation.css'
 
 export type ChatViewProps = {
@@ -48,7 +49,8 @@ export function ChatView({
   onDismissError,
   onInspectCall,
 }: ChatViewProps) {
-  const calls = useMemo(() => deriveAgentToolCalls(events), [events])
+  const { language, text } = useAgentWorkbenchLanguage()
+  const calls = useMemo(() => deriveAgentToolCalls(events, language), [events, language])
   const live = run !== null && !isTerminalRunStatus(run.status)
   const items = useMemo(
     () => buildTranscript(messages, run?.run_id ?? null, events.length > 0),
@@ -66,17 +68,21 @@ export function ChatView({
   const latestAssistantId = lastIdOf(messages, 'assistant_message')
 
   const phases = useMemo(
-    () => deriveAgentPhaseRows(events, run?.status ?? null),
-    [events, run?.status],
+    () => deriveAgentPhaseRows(events, run?.status ?? null, language),
+    [events, language, run?.status],
   )
   const elapsedMs = useElapsed(run?.created_at ?? null, live)
-  const activity = describeRunActivity(events, run?.status ?? null)
+  const activity = describeRunActivity(events, run?.status ?? null, language)
 
   const processLabel = live
-    ? `${activity} · 已完成 ${countCompletedPhases(phases)}/${phases.length} 阶段`
+    ? language === 'en-US'
+      ? `${activity} · ${countCompletedPhases(phases)}/${phases.length} phases complete`
+      : `${activity} · 已完成 ${countCompletedPhases(phases)}/${phases.length} 阶段`
     : calls.length > 0
-      ? `执行过程 · ${calls.length} 次工具调用`
-      : '执行过程'
+      ? language === 'en-US'
+        ? `Execution · ${calls.length} tool calls`
+        : `执行过程 · ${calls.length} 次工具调用`
+      : text('执行过程', 'Execution')
 
   return (
     <div className="dsh-chat">
@@ -148,7 +154,7 @@ export function ChatView({
               <div className="dsh-chat__error" role="alert">
                 <span>{error}</span>
                 <button type="button" onClick={onDismissError}>
-                  知道了
+                  {text('知道了', 'Dismiss')}
                 </button>
               </div>
             </div>

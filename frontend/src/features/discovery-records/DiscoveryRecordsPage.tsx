@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useState,
@@ -371,7 +372,7 @@ export function DiscoveryRecordsPage({
 
         <label className="rw-control">
           <span>数据源名称</span>
-          <select
+          <ThemedSelect
             value={sourceInput}
             disabled={sources.status !== 'success'}
             onChange={(event) => setSourceInput(event.target.value)}
@@ -386,12 +387,12 @@ export function DiscoveryRecordsPage({
             {sources.status === 'success' && sources.items.map((source) => (
               <option key={source.source_id} value={source.source_id}>{source.name}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
 
         <label className="rw-control">
           <span>运行状态</span>
-          <select
+          <ThemedSelect
             value={statusInput}
             onChange={(event) => setStatusInput(event.target.value as DiscoveryRunStatus | '')}
           >
@@ -399,7 +400,7 @@ export function DiscoveryRecordsPage({
             {Object.entries(runStatusLabels).map(([status, label]) => (
               <option key={status} value={status}>{label}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
 
         <div className="rw-inline-actions">

@@ -28,6 +28,12 @@ import { Button } from '../ui/atoms'
 import { Menu } from '../ui/Menu'
 import type { MenuSection } from '../ui/Menu'
 import {
+  agentEffortDescription,
+  agentEffortLabel,
+  agentStreamStatusLabel,
+  useAgentWorkbenchLanguage,
+} from '../i18n'
+import {
   effortDescriptions,
   effortLabels,
   type WorkbenchSettings,
@@ -223,6 +229,7 @@ function SettingsPanelContent({
   activeSection: SettingsSection
   setActiveSection: (section: SettingsSection) => void
 }) {
+  const { language, text } = useAgentWorkbenchLanguage()
   const [draft, setDraft] = useState<AgentSessionConfigurationInput | null>(() =>
     normalizeConfiguration(configuration, availableModels),
   )
@@ -258,38 +265,40 @@ function SettingsPanelContent({
       && !availableModels.some((option) => option.id === draft.model)
         ? [{
             id: draft.model,
-            label: `${draft.model}（当前不可用）`,
-            description: '服务端允许列表中已不存在该模型',
+            label: language === 'en-US' ? `${draft.model} (unavailable)` : `${draft.model}（当前不可用）`,
+            description: text('服务端允许列表中已不存在该模型', 'This model is no longer in the service allowlist'),
             disabled: true,
           }]
         : []
     return [{
-      heading: '运行模型',
+      heading: text('运行模型', 'Run model'),
       items: [
         ...currentUnavailable,
         ...availableModels.map((option) => ({
           id: option.id,
           label: option.label,
-          description: `支持 ${option.supported_reasoning_efforts.length} 个推理档位`,
+          description: language === 'en-US'
+            ? `Supports ${option.supported_reasoning_efforts.length} reasoning levels`
+            : `支持 ${option.supported_reasoning_efforts.length} 个推理档位`,
         })),
       ],
     }]
-  }, [availableModels, draft])
+  }, [availableModels, draft, language, text])
   const effortSections = useMemo<MenuSection[]>(() => [{
-    heading: '推理档位',
+    heading: text('推理档位', 'Reasoning effort'),
     items: [
       {
         id: '',
-        label: effortLabels[''],
-        description: effortDescriptions[''],
+        label: agentEffortLabel('', language, effortLabels['']),
+        description: agentEffortDescription('', language, effortDescriptions['']),
       },
       ...supportedEfforts.map((effort) => ({
         id: effort,
-        label: effortLabels[effort],
-        description: effortDescriptions[effort],
+        label: agentEffortLabel(effort, language, effortLabels[effort]),
+        description: agentEffortDescription(effort, language, effortDescriptions[effort]),
       })),
     ],
-  }], [supportedEfforts])
+  }], [language, supportedEfforts, text])
   const dirty =
     draft !== null
     && configuration !== null
@@ -301,8 +310,12 @@ function SettingsPanelContent({
     || draft === null
   const effortDescription =
     draft?.reasoning_effort === null || draft?.reasoning_effort === undefined
-      ? effortDescriptions['']
-      : effortDescriptions[draft.reasoning_effort]
+      ? agentEffortDescription('', language, effortDescriptions[''])
+      : agentEffortDescription(
+          draft.reasoning_effort,
+          language,
+          effortDescriptions[draft.reasoning_effort],
+        )
   const runModel = run?.effective_model ?? run?.requested_model ?? null
 
   function changeModel(modelId: string): void {
@@ -344,18 +357,18 @@ function SettingsPanelContent({
       <button
         type="button"
         className="dsh-settings__mask"
-        aria-label="关闭设置"
+        aria-label={text('关闭设置', 'Close settings')}
         onClick={onClose}
       />
       <div
         className="dsh-settings__panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Agent 工作台设置"
+        aria-label={text('Agent 工作台设置', 'Agent workbench settings')}
       >
         <aside className="dsh-settings__nav">
-          <h1 className="dsh-settings__nav-title">设置</h1>
-          <nav className="dsh-settings__nav-list" aria-label="设置分类">
+          <h1 className="dsh-settings__nav-title">{text('设置', 'Settings')}</h1>
+          <nav className="dsh-settings__nav-list" aria-label={text('设置分类', 'Settings categories')}>
             <button
               type="button"
               className="dsh-settings__nav-item"
@@ -363,7 +376,7 @@ function SettingsPanelContent({
               onClick={() => setActiveSection('general')}
             >
               <Settings2 size={16} strokeWidth={1.8} />
-              通用设置
+              {text('通用设置', 'General')}
             </button>
             <button
               type="button"
@@ -372,7 +385,7 @@ function SettingsPanelContent({
               onClick={() => setActiveSection('model')}
             >
               <Bot size={16} strokeWidth={1.8} />
-              模型
+              {text('模型', 'Model')}
             </button>
             <button
               type="button"
@@ -381,7 +394,7 @@ function SettingsPanelContent({
               onClick={() => setActiveSection('runtime')}
             >
               <Activity size={16} strokeWidth={1.8} />
-              运行时
+              {text('运行时', 'Runtime')}
             </button>
           </nav>
         </aside>
@@ -390,15 +403,15 @@ function SettingsPanelContent({
           <div className="dsh-settings__head">
             <h2 className="dsh-settings__title">
               {activeSection === 'general'
-                ? '通用设置'
+                ? text('通用设置', 'General')
                 : activeSection === 'model'
-                  ? '模型'
-                  : '运行时'}
+                  ? text('模型', 'Model')
+                  : text('运行时', 'Runtime')}
             </h2>
             <button
               type="button"
               className="dsh-conv__icon-btn"
-              aria-label="关闭设置"
+              aria-label={text('关闭设置', 'Close settings')}
               onClick={onClose}
             >
               <X size={16} />
@@ -407,17 +420,17 @@ function SettingsPanelContent({
 
           <div className="dsh-settings__body">
         {activeSection === 'general' && <section className="dsh-settings__section">
-          <div className="dsh-settings__section-title">外观</div>
+          <div className="dsh-settings__section-title">{text('外观', 'Appearance')}</div>
 
           <div className="dsh-settings__row">
             <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">主题</div>
+              <div className="dsh-settings__row-title">{text('主题', 'Theme')}</div>
               <div className="dsh-settings__row-desc">
-                与全站共用一份偏好；「跟随系统」时由操作系统的深色设置决定。
+                {text('与全站共用一份偏好；「跟随系统」时由操作系统的深色设置决定。', 'Shared with the rest of ARTIFEX. System mode follows your operating system appearance.')}
               </div>
             </div>
             <div className="dsh-settings__control">
-              <div className="dsh-settings__segmented" role="group" aria-label="主题">
+              <div className="dsh-settings__segmented" role="group" aria-label={text('主题', 'Theme')}>
                 {themeOptions.map((option) => {
                   const Icon = option.icon
                   return (
@@ -429,7 +442,9 @@ function SettingsPanelContent({
                       onClick={() => pickTheme(option.id)}
                     >
                       <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
-                      {getThemeLabel(option.id)}
+                      {language === 'en-US'
+                        ? ({ system: 'System', light: 'Light', dark: 'Dark' } as const)[option.id]
+                        : getThemeLabel(option.id)}
                     </button>
                   )
                 })}
@@ -439,9 +454,9 @@ function SettingsPanelContent({
 
           <div className="dsh-settings__row">
             <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">运行结束后保留状态胶囊</div>
+              <div className="dsh-settings__row-title">{text('运行结束后保留状态胶囊', 'Keep status pill after a run')}</div>
               <div className="dsh-settings__row-desc">
-                关掉之后，标题栏只在运行进行中显示状态。
+                {text('关掉之后，标题栏只在运行进行中显示状态。', 'When off, the title bar only shows status while a run is active.')}
               </div>
             </div>
             <div className="dsh-settings__control">
@@ -450,7 +465,7 @@ function SettingsPanelContent({
                 className="dsh-settings__switch"
                 role="switch"
                 aria-checked={settings.keepRunPill}
-                aria-label="运行结束后保留状态胶囊"
+                aria-label={text('运行结束后保留状态胶囊', 'Keep status pill after a run')}
                 onClick={() =>
                   onChange({ ...settings, keepRunPill: !settings.keepRunPill })
                 }
@@ -460,21 +475,21 @@ function SettingsPanelContent({
 
           <div className="dsh-settings__row">
             <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">栏宽</div>
+              <div className="dsh-settings__row-title">{text('栏宽', 'Panel widths')}</div>
               <div className="dsh-settings__row-desc">
-                把侧栏与详情栏恢复到默认宽度。
+                {text('把侧栏与详情栏恢复到默认宽度。', 'Restore the sidebar and details panel to their default widths.')}
               </div>
             </div>
             <div className="dsh-settings__control">
               <Button variant="outline" size="sm" onClick={onResetLayout}>
-                恢复默认
+                {text('恢复默认', 'Restore defaults')}
               </Button>
             </div>
           </div>
         </section>}
 
         {activeSection === 'model' && <section className="dsh-settings__section">
-          <div className="dsh-settings__section-title">模型</div>
+          <div className="dsh-settings__section-title">{text('模型', 'Model')}</div>
 
           {configurationError && (
             <div className="dsh-settings__alert" role="alert">
@@ -484,19 +499,23 @@ function SettingsPanelContent({
 
           <div className="dsh-settings__row">
             <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">模型</div>
+              <div className="dsh-settings__row-title">{text('模型', 'Model')}</div>
               <div className="dsh-settings__row-desc">
                 {runModel
-                  ? `当前运行使用 ${runModel}；保存的配置从下一次运行开始生效。`
-                  : '由服务端允许列表提供，保存后成为当前会话的持久配置。'}
+                  ? language === 'en-US'
+                    ? `The current run uses ${runModel}. Saved changes apply to the next run.`
+                    : `当前运行使用 ${runModel}；保存的配置从下一次运行开始生效。`
+                  : text('由服务端允许列表提供，保存后成为当前会话的持久配置。', 'Available models come from the service allowlist. Saved choices persist for this chat.')}
               </div>
             </div>
             <div className="dsh-settings__control">
               <SettingsSelect
-                ariaLabel="Agent 模型"
+                ariaLabel={text('Agent 模型', 'Agent model')}
                 label={
                   selectedModel?.label
-                  ?? (draft?.model ? `${draft.model}（当前不可用）` : '没有可用模型')
+                   ?? (draft?.model
+                     ? language === 'en-US' ? `${draft.model} (unavailable)` : `${draft.model}（当前不可用）`
+                     : text('没有可用模型', 'No models available'))
                 }
                 selectedId={draft?.model ?? ''}
                 sections={modelSections}
@@ -508,18 +527,22 @@ function SettingsPanelContent({
 
           <div className="dsh-settings__row">
             <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">默认推理档位</div>
+              <div className="dsh-settings__row-title">{text('默认推理档位', 'Default reasoning effort')}</div>
               <div className="dsh-settings__row-desc">
                 {/* 整句写在一行：JSX 折行会在两段中文之间插进一个空格
                     （见 src/cjkJsxWhitespace.test.ts）。 */}
-                <span>选项来自当前模型声明的能力。切换到不兼容的模型时会恢复为模型默认。</span>{' '}
-                <span>当前选择：{effortDescription}。</span>
+                <span>{text('选项来自当前模型声明的能力。切换到不兼容的模型时会恢复为模型默认。', 'Options are based on the selected model. Switching to an incompatible model restores its default.')}</span>{' '}
+                <span>{text(`当前选择：${effortDescription}。`, `Current choice: ${effortDescription}.`)}</span>
               </div>
             </div>
             <div className="dsh-settings__control">
               <SettingsSelect
-                ariaLabel="默认推理档位"
-                label={effortLabels[draft?.reasoning_effort ?? '']}
+                ariaLabel={text('默认推理档位', 'Default reasoning effort')}
+                label={agentEffortLabel(
+                  draft?.reasoning_effort ?? '',
+                  language,
+                  effortLabels[draft?.reasoning_effort ?? ''],
+                )}
                 selectedId={draft?.reasoning_effort ?? ''}
                 sections={effortSections}
                 disabled={controlsDisabled || selectedModel === null}
@@ -539,16 +562,16 @@ function SettingsPanelContent({
           <div className="dsh-settings__actions">
             <span className="dsh-settings__save-state" role="status">
               {isConfigurationLoading
-                ? '正在读取服务端配置…'
+                ? text('正在读取服务端配置…', 'Loading configuration…')
                 : isConfigurationSaving
-                  ? '正在保存…'
+                  ? text('正在保存…', 'Saving…')
                   : !canEditConfiguration
-                    ? '运行期间或权限不足时配置只读。'
+                    ? text('运行期间或权限不足时配置只读。', 'Configuration is read-only during a run or without permission.')
                     : dirty
-                      ? '有尚未保存的修改。'
+                      ? text('有尚未保存的修改。', 'You have unsaved changes.')
                       : configurationPersisted
-                        ? '配置已与服务端同步。'
-                        : '本次新会话配置将在发送第一条消息时保存。'}
+                        ? text('配置已与服务端同步。', 'Configuration is synced with the service.')
+                        : text('本次新会话配置将在发送第一条消息时保存。', 'This new chat configuration will be saved with the first message.')}
             </span>
             <Button
               variant="ghost"
@@ -556,7 +579,7 @@ function SettingsPanelContent({
               disabled={!dirty || isConfigurationSaving}
               onClick={resetConfiguration}
             >
-              撤销
+              {text('撤销', 'Undo')}
             </Button>
             <Button
               variant="primary"
@@ -564,27 +587,29 @@ function SettingsPanelContent({
               disabled={!dirty || controlsDisabled || draft === null}
               onClick={() => void saveConfiguration()}
             >
-              {isConfigurationSaving ? '保存中…' : '保存配置'}
+              {isConfigurationSaving ? text('保存中…', 'Saving…') : text('保存配置', 'Save configuration')}
             </Button>
           </div>
         </section>}
 
         {activeSection === 'runtime' && <section className="dsh-settings__section">
-          <div className="dsh-settings__section-title">运行时</div>
+          <div className="dsh-settings__section-title">{text('运行时', 'Runtime')}</div>
           <div className="dsh-settings__facts">
-            <span className="dsh-settings__fact-key">接受新任务</span>
+            <span className="dsh-settings__fact-key">{text('接受新任务', 'Accepting new tasks')}</span>
             <span className="dsh-settings__fact-val" data-tone={readinessTone}>
               {readinessError !== null
-                ? `读取失败：${readinessError}`
+                ? language === 'en-US' ? `Read failed: ${readinessError}` : `读取失败：${readinessError}`
                 : readiness === null
-                  ? '读取中…'
+                  ? text('读取中…', 'Loading…')
                   : readiness.accepts_runs
-                    ? '是'
-                    : `否（缺少 ${readiness.missing_components.join(' / ')}）`}
+                    ? text('是', 'Yes')
+                    : language === 'en-US'
+                      ? `No (missing ${readiness.missing_components.join(' / ')})`
+                      : `否（缺少 ${readiness.missing_components.join(' / ')}）`}
             </span>
-            <span className="dsh-settings__fact-key">事件通道</span>
+            <span className="dsh-settings__fact-key">{text('事件通道', 'Event channel')}</span>
             <span className="dsh-settings__fact-val">
-              {getAgentStreamStatusLabel(streamStatus)}
+              {agentStreamStatusLabel(streamStatus, language, getAgentStreamStatusLabel(streamStatus))}
             </span>
           </div>
         </section>}

@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="referrer" content="no-referrer" />
     <script>
+      /* Keep the saved interface language on the document from the first frame. */
+      (() => {
+        try {
+          const language = window.localStorage.getItem('artifex:language') === 'en-US'
+            ? 'en-US'
+            : 'zh-CN'
+          document.documentElement.lang = language
+          document.documentElement.dataset.artifexLanguage = language
+        } catch {
+          document.documentElement.dataset.artifexLanguage = 'zh-CN'
+        }
+      })()
+    </script>
+    <script>
       (() => {
         if (window.location.pathname !== '/accept-invitation') return
 

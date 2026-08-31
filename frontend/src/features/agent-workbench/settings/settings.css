@@ -81,8 +81,8 @@
 }
 
 .dsh-settings__nav-item[aria-current='page'] {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
   font-weight: 500;
 }
 

@@ -671,23 +671,25 @@ describe('workspace location helpers', () => {
     })
   })
 
-  it('round-trips every settings tab and defaults the bare path to account', () => {
+  it('keeps old settings URLs while splitting personal and workspace scopes', () => {
     assert.deepEqual(getWorkspaceRoute('/app/settings'), {
-      section: 'settings',
+      section: 'preferences',
       settingsTab: 'account',
     })
     for (const tab of settingsTabs) {
       const path = getSettingsHref(tab)
+      const section = tab === 'workspace' ? 'settings' : 'preferences'
       assert.deepEqual(getWorkspaceRoute(path), {
-        section: 'settings',
+        section,
         settingsTab: tab,
       })
       assert.equal(
-        getWorkspaceRouteHref({ section: 'settings', settingsTab: tab }),
+        getWorkspaceRouteHref({ section, settingsTab: tab }),
         path,
       )
     }
-    assert.equal(getWorkspaceHref('settings'), '/app/settings/account')
+    assert.equal(getWorkspaceHref('preferences'), '/app/settings/account')
+    assert.equal(getWorkspaceHref('settings'), '/app/settings/workspace')
   })
 
   it('rejects unknown or deeper settings paths', () => {

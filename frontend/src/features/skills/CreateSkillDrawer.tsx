@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createSkill } from './api'
 import { getSkillRequestErrorMessage } from './skillErrors'
@@ -161,7 +162,7 @@ export function CreateSkillDrawer({
             <span>
               技能分类 <em>必填</em>
             </span>
-            <select
+            <ThemedSelect
               value={values.category}
               aria-invalid={Boolean(errors.category)}
               onChange={(event) => {
@@ -176,7 +177,7 @@ export function CreateSkillDrawer({
                   {getSkillCategoryLabel(category)}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
 
           <label className="skill-form__field">

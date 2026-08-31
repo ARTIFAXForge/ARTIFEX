@@ -73,32 +73,36 @@ function renderSettings(
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
+  document.documentElement.lang = 'zh-CN'
+  document.documentElement.removeAttribute('data-artifex-language')
+  document.documentElement.removeAttribute('data-artifex-accent')
   vi.mocked(getWorkspaceMembers).mockResolvedValue([])
   vi.mocked(getWorkspaceApiKeys).mockResolvedValue([])
   vi.mocked(getWorkspaceInvitations).mockResolvedValue([])
   vi.mocked(getWorkspaceInviteLinks).mockResolvedValue([])
 })
 
-describe('设置区的分栏', () => {
-  it('三栏都在，当前栏被标成 aria-current', () => {
+describe('个人偏好的分栏', () => {
+  it('只保留个人作用域，不混入工作区管理', () => {
     renderSettings('account')
 
-    const nav = screen.getByRole('navigation', { name: '设置分区' })
-    expect(within(nav).getByRole('link', { name: '账户' })).toHaveAttribute(
+    const nav = screen.getByRole('navigation', { name: '个人偏好分区' })
+    expect(within(nav).getByRole('link', { name: '通用' })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    expect(within(nav).getByRole('link', { name: '工作区' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: '关于' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: '工作区' })).toBeNull()
   })
 
   it('分栏是真链接：可以中键新开，也能被复制走', () => {
     renderSettings('account')
 
-    const nav = screen.getByRole('navigation', { name: '设置分区' })
-    expect(within(nav).getByRole('link', { name: '工作区' })).toHaveAttribute(
+    const nav = screen.getByRole('navigation', { name: '个人偏好分区' })
+    expect(within(nav).getByRole('link', { name: '关于' })).toHaveAttribute(
       'href',
-      '/app/settings/workspace',
+      '/app/settings/about',
     )
   })
 
@@ -106,7 +110,7 @@ describe('设置区的分栏', () => {
     const onSelectTab = renderSettings('account')
 
     await userEvent.click(
-      within(screen.getByRole('navigation', { name: '设置分区' })).getByRole(
+      within(screen.getByRole('navigation', { name: '个人偏好分区' })).getByRole(
         'link',
         { name: '关于' },
       ),
@@ -141,11 +145,42 @@ describe('账户栏', () => {
     expect(dark).toHaveAttribute('aria-pressed', 'true')
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
+
+  it('切换强调色会立即更新全局令牌并持久化', async () => {
+    renderSettings('account')
+
+    await userEvent.click(
+      within(screen.getByRole('group', { name: '强调色' })).getByRole(
+        'button',
+        { name: '强调色：森林' },
+      ),
+    )
+
+    expect(document.documentElement.dataset.artifexAccent).toBe('forest')
+    expect(window.localStorage.getItem('artifex:accent')).toBe('forest')
+    expect(screen.getByText('当前：森林')).toBeInTheDocument()
+  })
+
+  it('语言选择会实时切换设置区并更新文档语言', async () => {
+    renderSettings('account')
+
+    await userEvent.click(screen.getByText('界面语言'))
+    await userEvent.click(screen.getByRole('button', { name: /English/ }))
+
+    expect(screen.getByRole('heading', { name: 'Preferences' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Preference sections' })).toBeInTheDocument()
+    expect(screen.getByText('Accent color')).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('en-US')
+    expect(window.localStorage.getItem('artifex:language')).toBe('en-US')
+  })
 })
 
 describe('工作区栏', () => {
   it('装的就是工作区管理页本身，不是另一份复制品', async () => {
     renderSettings('workspace')
+
+    expect(screen.queryByRole('navigation', { name: '个人偏好分区' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '个人偏好' })).toBeNull()
 
     expect(
       await screen.findByRole('region', { name: '邀请' }),

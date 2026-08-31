@@ -7,7 +7,9 @@ import {
   canRoleReachSection,
   navigationItemBySection,
   workspaceSectionGroups,
+  workspaceSectionGroupsEn,
   workspaceSectionLabels,
+  workspaceSectionLabelsEn,
   type WorkspaceSection,
 } from '../components/navigation/navigationConfig'
 import {
@@ -36,6 +38,7 @@ import { useAuth } from '../features/auth/authContext'
 import { UserMenu } from '../features/auth/UserMenu'
 import type { DataSource } from '../features/data-sources/api'
 import { describeMissingPermission, roleHasPermission } from '../features/auth/permissions'
+import { useLanguagePreference } from '../features/settings/useLanguagePreference'
 
 const AuthLoadingPage = lazy(() => import('../features/auth/LoginPage').then((module) => ({ default: module.AuthLoadingPage })))
 const AuditLogsPage = lazy(() => import('../features/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })))
@@ -107,6 +110,7 @@ function WorkbenchApp({
   onLogout,
   onWorkspaceChanged,
 }: WorkbenchAppProps) {
+  const english = useLanguagePreference() === 'en-US'
   /**
    * 旧形状的图谱链接（/app/graphs/fields/:code 等）已经分享出去了，不能 404。
    * 有最近快照就补成快照层级，否则落到实时切片；补齐后的 route 序列化回去就是
@@ -278,7 +282,7 @@ function WorkbenchApp({
         return
       }
       event.preventDefault()
-      commitRouteRef.current({ section: 'settings', settingsTab: 'account' })
+      commitRouteRef.current({ section: 'preferences', settingsTab: 'account' })
     }
 
     document.addEventListener('keydown', handleSettingsShortcut)
@@ -681,22 +685,28 @@ function WorkbenchApp({
             onNavigate={commitGraphRoute}
           />
         )
-      case 'settings':
+      case 'preferences':
+      case 'settings': {
+        const settingsTab = route.section === 'settings'
+          ? 'workspace'
+          : route.settingsTab === 'about' ? 'about' : 'account'
         return (
           <SettingsPage
-            tab={route.settingsTab ?? 'account'}
+            tab={settingsTab}
             user={user}
             currentWorkspace={currentWorkspace}
             canManageMembers={can('member.manage')}
             canManageApiKeys={can('api_key.manage')}
             canTransfer={can('workspace.transfer')}
             canDelete={can('workspace.delete')}
-            onSelectTab={(settingsTab) =>
-              commitRoute({ section: 'settings', settingsTab })
-            }
+            onSelectTab={(nextSettingsTab) => commitRoute({
+              section: nextSettingsTab === 'workspace' ? 'settings' : 'preferences',
+              settingsTab: nextSettingsTab,
+            })}
             onWorkspaceChanged={() => void onWorkspaceChanged()}
           />
         )
+      }
       case 'audit':
         return <AuditLogsPage />
       default:
@@ -707,7 +717,7 @@ function WorkbenchApp({
   return (
     <div className={`app-shell app-shell--workbench${activeSection === 'agent' ? ' app-shell--agent' : ''}`}>
       <a className="skip-link" href="#workspace-content" aria-hidden={isNavigationOpen || undefined} tabIndex={isNavigationOpen ? -1 : undefined}>
-        跳至主要内容
+        {english ? 'Skip to main content' : '跳至主要内容'}
       </a>
 
       <header className="app-topbar">
@@ -716,7 +726,9 @@ function WorkbenchApp({
             ref={navigationToggleRef}
             className="app-navigation-toggle"
             type="button"
-            aria-label={isNavigationOpen ? '关闭功能导航' : '打开功能导航'}
+            aria-label={isNavigationOpen
+              ? (english ? 'Close navigation' : '关闭功能导航')
+              : (english ? 'Open navigation' : '打开功能导航')}
             aria-haspopup="dialog"
             aria-expanded={isNavigationOpen}
             aria-controls={isRecentNavigationOpen ? 'recent-navigation-panel' : 'global-navigation-panel'}
@@ -734,7 +746,7 @@ function WorkbenchApp({
           <a
             className="app-brand app-brand__home"
             href="/app"
-            aria-label="返回工作区概览"
+            aria-label={english ? 'Back to workspace overview' : '返回工作区概览'}
             onClick={(event) => {
               event.preventDefault()
               selectSection('dashboard')
@@ -743,13 +755,20 @@ function WorkbenchApp({
             <span className="app-brand__mark" aria-hidden="true"><img src="/artifex-hammer-mark-transparent.png" alt="" /></span>
             <span className="app-brand__name">ARTIFEX</span>
             <span className="app-brand__divider" aria-hidden="true" />
-            <span className="app-brand__product">岗位与人才工作区</span>
+            <span className="app-brand__product">
+              {english ? 'Jobs and talent workspace' : '岗位与人才工作区'}
+            </span>
           </a>
         </div>
         <div className="app-topbar__meta">
-          <span className="app-topbar__location" aria-label={`当前区域：${workspaceSectionGroups[activeSection]}，${workspaceSectionLabels[activeSection]}`}>
-            <small>{workspaceSectionGroups[activeSection]}</small>
-            <strong>{workspaceSectionLabels[activeSection]}</strong>
+          <span
+            className="app-topbar__location"
+            aria-label={english
+              ? `Current area: ${workspaceSectionGroupsEn[activeSection]}, ${workspaceSectionLabelsEn[activeSection]}`
+              : `当前区域：${workspaceSectionGroups[activeSection]}，${workspaceSectionLabels[activeSection]}`}
+          >
+            <small>{english ? workspaceSectionGroupsEn[activeSection] : workspaceSectionGroups[activeSection]}</small>
+            <strong>{english ? workspaceSectionLabelsEn[activeSection] : workspaceSectionLabels[activeSection]}</strong>
           </span>
           <ThemeToggle />
           <div className="app-topbar__workbench-user">
@@ -761,7 +780,7 @@ function WorkbenchApp({
               onSwitchWorkspace={handleWorkspaceSwitch}
               onLogout={handleLogout}
               onOpenSettings={() => {
-                commitRoute({ section: 'settings', settingsTab: 'account' })
+                commitRoute({ section: 'preferences', settingsTab: 'account' })
               }}
             />
           </div>

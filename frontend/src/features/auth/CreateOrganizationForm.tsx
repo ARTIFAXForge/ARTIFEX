@@ -9,6 +9,7 @@ import {
   type CreateOrganizationErrors,
   type CreateOrganizationValues,
 } from './accountApi'
+import { useLanguagePreference } from '../settings/useLanguagePreference'
 import './CreateOrganizationForm.css'
 
 export type CreateOrganizationFormProps = {
@@ -21,18 +22,21 @@ const initialValues: CreateOrganizationValues = {
   workspaceName: '',
 }
 
-function getCreateOrganizationError(error: unknown): string {
+function getCreateOrganizationError(error: unknown, english: boolean): string {
   if (error instanceof ApiRequestError) {
     const message = error.message.trim()
-    return message || '暂时无法创建组织，请稍后重试。'
+    return message || (english ? 'Could not create the organization. Try again.' : '暂时无法创建组织，请稍后重试。')
   }
-  return '暂时无法创建组织，请稍后重试。'
+  return english ? 'Could not create the organization. Try again.' : '暂时无法创建组织，请稍后重试。'
 }
 
 export function CreateOrganizationForm({
   onCreated,
   onCancel,
 }: CreateOrganizationFormProps) {
+  const language = useLanguagePreference()
+  const english = language === 'en-US'
+  const text = (zh: string, en: string) => english ? en : zh
   const requestRef = useRef<AbortController | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const organizationNameId = useId()
@@ -85,10 +89,10 @@ export function CreateOrganizationForm({
 
       onCreated(result.organization)
       setValues(initialValues)
-      setSuccessMessage(`组织“${result.organization.name}”已创建。`)
+      setSuccessMessage(english ? `Organization “${result.organization.name}” created.` : `组织“${result.organization.name}”已创建。`)
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
-        setRequestError(getCreateOrganizationError(error))
+        setRequestError(getCreateOrganizationError(error, english))
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -108,9 +112,9 @@ export function CreateOrganizationForm({
           <Building2 size={19} strokeWidth={1.8} />
         </span>
         <div>
-          <p>工作区权限</p>
-          <h2 id={`${organizationNameId}-heading`}>创建新组织</h2>
-          <span>你将成为首个工作区的所有者，创建后可继续邀请成员。</span>
+          <p>{text('工作区权限', 'Workspace access')}</p>
+          <h2 id={`${organizationNameId}-heading`}>{text('创建新组织', 'Create organization')}</h2>
+          <span>{text('你将成为首个工作区的所有者，创建后可继续邀请成员。', 'You will own the first workspace and can invite members after creation.')}</span>
         </div>
       </header>
 
@@ -134,7 +138,7 @@ export function CreateOrganizationForm({
 
         <label className="create-organization-form__field" htmlFor={organizationNameId}>
           <span>
-            组织名称 <em>必填</em>
+            {text('组织名称', 'Organization name')} <em>{text('必填', 'Required')}</em>
           </span>
           <input
             id={organizationNameId}
@@ -153,21 +157,21 @@ export function CreateOrganizationForm({
             onChange={(event) => {
               updateValue('organizationName', event.target.value)
             }}
-            placeholder="例如：智造人才研究院"
+            placeholder={text('例如：智造人才研究院', 'For example: Talent Research Lab')}
           />
           <small id={`${organizationNameId}-help`}>
-            1–200 个字符，保存前会自动移除首尾空格。
+            {text('1–200 个字符，保存前会自动移除首尾空格。', '1–200 characters. Leading and trailing spaces are removed.')}
           </small>
           {errors.organizationName && (
             <small id={`${organizationNameId}-error`} className="create-organization-form__field-error" role="alert">
-              {errors.organizationName}
+              {english ? 'Enter an organization name.' : errors.organizationName}
             </small>
           )}
         </label>
 
         <label className="create-organization-form__field" htmlFor={workspaceNameId}>
           <span>
-            首个工作区名称 <em>必填</em>
+            {text('首个工作区名称', 'First workspace name')} <em>{text('必填', 'Required')}</em>
           </span>
           <input
             id={workspaceNameId}
@@ -184,14 +188,14 @@ export function CreateOrganizationForm({
             onChange={(event) => {
               updateValue('workspaceName', event.target.value)
             }}
-            placeholder="例如：岗位研究"
+            placeholder={text('例如：岗位研究', 'For example: Role Research')}
           />
           <small id={`${workspaceNameId}-help`}>
-            创建后可在该工作区内管理岗位、技能与审核流程。
+            {text('创建后可在该工作区内管理岗位、技能与审核流程。', 'Manage roles, skills, and review workflows in this workspace.')}
           </small>
           {errors.workspaceName && (
             <small id={`${workspaceNameId}-error`} className="create-organization-form__field-error" role="alert">
-              {errors.workspaceName}
+              {english ? 'Enter a workspace name.' : errors.workspaceName}
             </small>
           )}
         </label>
@@ -204,7 +208,7 @@ export function CreateOrganizationForm({
               disabled={submitting}
               onClick={onCancel}
             >
-              取消
+              {text('取消', 'Cancel')}
             </button>
           )}
           <button
@@ -217,7 +221,7 @@ export function CreateOrganizationForm({
             ) : (
               <Plus aria-hidden="true" size={16} strokeWidth={1.9} />
             )}
-            {submitting ? '正在创建…' : '创建组织与工作区'}
+            {submitting ? text('正在创建…', 'Creating…') : text('创建组织与工作区', 'Create organization and workspace')}
           </button>
         </footer>
       </form>

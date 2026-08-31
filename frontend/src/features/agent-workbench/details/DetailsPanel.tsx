@@ -8,12 +8,24 @@ import {
 import { effortLabels } from '../settings/workbenchSettings'
 import { formatElapsed, isTerminalRunStatus } from '../workbenchLogic'
 import { useElapsed } from '../ui/useElapsed'
+import {
+  agentEffortLabel,
+  agentRunStatusLabel,
+  agentStreamStatusLabel,
+  useAgentWorkbenchLanguage,
+} from '../i18n'
 import './details.css'
 
 const modeLabels: Record<string, string> = {
   ask_me: '逐步确认',
   review_for_me: '代我复核',
   full_access: '完全放行',
+}
+
+const modeLabelsEnglish: Record<string, string> = {
+  ask_me: 'Ask me',
+  review_for_me: 'Review for me',
+  full_access: 'Full access',
 }
 
 export type DetailsPanelProps = {
@@ -36,15 +48,16 @@ export function DetailsPanel({
   streamStatus,
   toolCallCount,
 }: DetailsPanelProps) {
+  const { language, locale, text } = useAgentWorkbenchLanguage()
   const live = run !== null && !isTerminalRunStatus(run.status)
   const elapsedMs = useElapsed(run?.created_at ?? null, live)
 
   if (run === null) {
     return (
       <div className="dsh-details">
-        <div className="dsh-details__head">运行详情</div>
+        <div className="dsh-details__head">{text('运行详情', 'Run details')}</div>
         <div className="dsh-details__empty">
-          还没有可查看的运行。发起一次任务后，这里会显示它的身份、预算与连接状态。
+          {text('还没有可查看的运行。发起一次任务后，这里会显示它的身份、预算与连接状态。', 'No run to inspect yet. Start a task to see its identity, budget, and connection status here.')}
         </div>
       </div>
     )
@@ -54,30 +67,30 @@ export function DetailsPanel({
     run.effective_reasoning_effort ?? run.requested_reasoning_effort ?? ''
   const requestedModel = run.requested_model ?? null
   const effectiveModel = run.effective_model ?? null
-  const visibleModel = effectiveModel ?? requestedModel ?? '服务端未提供'
+  const visibleModel = effectiveModel ?? requestedModel ?? text('服务端未提供', 'Not provided by service')
 
   return (
     <div className="dsh-details">
-      <div className="dsh-details__head">运行详情</div>
+      <div className="dsh-details__head">{text('运行详情', 'Run details')}</div>
       <div className="dsh-details__body">
         <section className="dsh-details__section">
-          <div className="dsh-details__section-title">状态</div>
+          <div className="dsh-details__section-title">{text('状态', 'Status')}</div>
           <dl className="dsh-details__facts">
-            <dt>当前状态</dt>
-            <dd>{getAgentRunStatusLabel(run.status)}</dd>
-            <dt>已运行</dt>
+            <dt>{text('当前状态', 'Current status')}</dt>
+            <dd>{agentRunStatusLabel(run.status, language, getAgentRunStatusLabel(run.status))}</dd>
+            <dt>{text('已运行', 'Elapsed')}</dt>
             <dd>{elapsedMs === null ? '—' : formatElapsed(elapsedMs)}</dd>
-            <dt>工具调用</dt>
+            <dt>{text('工具调用', 'Tool calls')}</dt>
             <dd>{toolCallCount}</dd>
             {run.terminal_reason !== null && (
               <>
-                <dt>结束原因</dt>
+                <dt>{text('结束原因', 'Terminal reason')}</dt>
                 <dd>{run.terminal_reason}</dd>
               </>
             )}
             {run.error_code !== null && (
               <>
-                <dt>错误码</dt>
+                <dt>{text('错误码', 'Error code')}</dt>
                 <dd data-tone="bad">{run.error_code}</dd>
               </>
             )}
@@ -85,40 +98,43 @@ export function DetailsPanel({
         </section>
 
         <section className="dsh-details__section">
-          <div className="dsh-details__section-title">配置</div>
+          <div className="dsh-details__section-title">{text('配置', 'Configuration')}</div>
           <dl className="dsh-details__facts">
-            <dt>监管模式</dt>
+            <dt>{text('监管模式', 'Supervision')}</dt>
             <dd>
-              {modeLabels[run.effective_mode] ?? run.effective_mode}
+              {(language === 'en-US' ? modeLabelsEnglish : modeLabels)[run.effective_mode] ?? run.effective_mode}
               {run.effective_mode !== run.requested_mode && (
                 <span className="dsh-details__note">
-                  （请求的是 {modeLabels[run.requested_mode] ?? run.requested_mode}）
+                  {text(
+                    `（请求的是 ${modeLabels[run.requested_mode] ?? run.requested_mode}）`,
+                    `(requested ${modeLabelsEnglish[run.requested_mode] ?? run.requested_mode})`,
+                  )}
                 </span>
               )}
             </dd>
-            <dt>模型</dt>
+            <dt>{text('模型', 'Model')}</dt>
             <dd>
               {visibleModel}
               {requestedModel !== null
                 && effectiveModel !== null
                 && effectiveModel !== requestedModel && (
                   <span className="dsh-details__note">
-                    （请求的是 {requestedModel}）
+                    {text(`（请求的是 ${requestedModel}）`, `(requested ${requestedModel})`)}
                   </span>
                 )}
             </dd>
-            <dt>推理档位</dt>
+            <dt>{text('推理档位', 'Reasoning effort')}</dt>
             <dd>
-              {effortLabels[effort as keyof typeof effortLabels] ?? effort}
+              {agentEffortLabel(effort, language, effortLabels[effort as keyof typeof effortLabels] ?? effort)}
               {run.requested_reasoning_effort !== null &&
                 run.effective_reasoning_effort !==
                   run.requested_reasoning_effort && (
                   <span className="dsh-details__note">
-                    （请求的是 {run.requested_reasoning_effort}）
+                    {text(`（请求的是 ${run.requested_reasoning_effort}）`, `(requested ${run.requested_reasoning_effort})`)}
                   </span>
                 )}
             </dd>
-            <dt>工作流</dt>
+            <dt>{text('工作流', 'Workflow')}</dt>
             <dd>
               {run.workflow_name}@{run.workflow_version}
             </dd>
@@ -126,39 +142,43 @@ export function DetailsPanel({
         </section>
 
         <section className="dsh-details__section">
-          <div className="dsh-details__section-title">预算</div>
-          <div className="dsh-details__budget">{formatBudgetUsage(run)}</div>
+          <div className="dsh-details__section-title">{text('预算', 'Budget')}</div>
+          <div className="dsh-details__budget">
+            {language === 'en-US'
+              ? `Turns ${run.budget_usage.turns}/${run.budget_limits.max_turns} · Model calls ${run.budget_usage.llm_requests}/${run.budget_limits.max_llm_requests} · Tool calls ${run.budget_usage.tool_calls}/${run.budget_limits.max_tool_calls}`
+              : formatBudgetUsage(run)}
+          </div>
           <dl className="dsh-details__facts">
-            <dt>回合</dt>
+            <dt>{text('回合', 'Turns')}</dt>
             <dd>
               {run.budget_usage.turns} / {run.budget_limits.max_turns}
             </dd>
-            <dt>模型请求</dt>
+            <dt>{text('模型请求', 'Model requests')}</dt>
             <dd>
               {run.budget_usage.llm_requests} /{' '}
               {run.budget_limits.max_llm_requests}
             </dd>
-            <dt>工具调用</dt>
+            <dt>{text('工具调用', 'Tool calls')}</dt>
             <dd>
               {run.budget_usage.tool_calls} / {run.budget_limits.max_tool_calls}
             </dd>
-            <dt>输入 tokens</dt>
-            <dd>{run.budget_usage.input_tokens.toLocaleString('zh-CN')}</dd>
-            <dt>输出 tokens</dt>
-            <dd>{run.budget_usage.output_tokens.toLocaleString('zh-CN')}</dd>
+            <dt>{text('输入 tokens', 'Input tokens')}</dt>
+            <dd>{run.budget_usage.input_tokens.toLocaleString(locale)}</dd>
+            <dt>{text('输出 tokens', 'Output tokens')}</dt>
+            <dd>{run.budget_usage.output_tokens.toLocaleString(locale)}</dd>
           </dl>
         </section>
 
         <section className="dsh-details__section">
-          <div className="dsh-details__section-title">标识</div>
+          <div className="dsh-details__section-title">{text('标识', 'Identifiers')}</div>
           <dl className="dsh-details__facts dsh-details__facts--mono">
             <dt>Run</dt>
             <dd>{run.run_id}</dd>
             <dt>Session</dt>
             <dd>{run.session_id}</dd>
-            <dt>事件通道</dt>
+            <dt>{text('事件通道', 'Event channel')}</dt>
             <dd data-tone={isAgentStreamDegraded(streamStatus) ? 'bad' : undefined}>
-              {getAgentStreamStatusLabel(streamStatus)}
+              {agentStreamStatusLabel(streamStatus, language, getAgentStreamStatusLabel(streamStatus))}
             </dd>
           </dl>
         </section>

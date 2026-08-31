@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
 import {
-  BriefcaseBusiness,
   ChevronRight,
   CircleHelp,
   Languages,
@@ -13,7 +12,6 @@ import {
 
 import {
   getSettingsHref,
-  settingsTabs,
   type SettingsTab,
 } from '../../components/navigation/workspaceLocation'
 import {
@@ -30,12 +28,12 @@ import { LanguageDialog } from './LanguageDialog'
 import {
   applyAccentPreference,
   readAccentPreference,
-  readLanguagePreference,
   writeAccentPreference,
   writeLanguagePreference,
   type AccentPreference,
   type LanguagePreference,
 } from './settingsPreferences'
+import { useLanguagePreference } from './useLanguagePreference'
 import './SettingsPage.css'
 
 const WorkspaceAdminPage = lazy(() =>
@@ -44,20 +42,20 @@ const WorkspaceAdminPage = lazy(() =>
   })),
 )
 
+const preferenceTabs = ['account', 'about'] as const
+
 const tabMeta: Record<
-  SettingsTab,
-  { label: string; icon: typeof UserRound }
+  (typeof preferenceTabs)[number],
+  { label: string; labelEn: string; icon: typeof UserRound }
 > = {
   account: {
-    label: '账户',
+    label: '通用',
+    labelEn: 'General',
     icon: UserRound,
-  },
-  workspace: {
-    label: '工作区',
-    icon: BriefcaseBusiness,
   },
   about: {
     label: '关于',
+    labelEn: 'About',
     icon: CircleHelp,
   },
 }
@@ -65,18 +63,23 @@ const tabMeta: Record<
 const themeOptions: Array<{
   value: ThemePreference
   label: string
+  labelEn: string
   icon: typeof Monitor
 }> = [
-  { value: 'system', label: '跟随系统', icon: Monitor },
-  { value: 'light', label: '浅色', icon: Sun },
-  { value: 'dark', label: '深色', icon: Moon },
+  { value: 'system', label: '跟随系统', labelEn: 'System', icon: Monitor },
+  { value: 'light', label: '浅色', labelEn: 'Light', icon: Sun },
+  { value: 'dark', label: '深色', labelEn: 'Dark', icon: Moon },
 ]
 
-const accentOptions: Array<{ value: AccentPreference; label: string }> = [
-  { value: 'graphite', label: '石墨' },
-  { value: 'blue', label: '蓝色' },
-  { value: 'forest', label: '森林' },
-  { value: 'violet', label: '紫罗兰' },
+const accentOptions: Array<{
+  value: AccentPreference
+  label: string
+  labelEn: string
+}> = [
+  { value: 'graphite', label: '石墨', labelEn: 'Graphite' },
+  { value: 'blue', label: '蓝色', labelEn: 'Blue' },
+  { value: 'forest', label: '森林', labelEn: 'Forest' },
+  { value: 'violet', label: '紫罗兰', labelEn: 'Violet' },
 ]
 
 export type SettingsPageProps = {
@@ -103,16 +106,49 @@ export function SettingsPage({
   onSelectTab,
   onWorkspaceChanged,
 }: SettingsPageProps) {
+  const language = useLanguagePreference()
+  const english = language === 'en-US'
+
+  if (tab === 'workspace') {
+    return (
+      <Suspense
+        fallback={
+          <p className="settings-page__loading" role="status">
+            {english ? 'Loading workspace administration…' : '正在加载工作区管理……'}
+          </p>
+        }
+      >
+        <WorkspaceAdminPage
+          key={currentWorkspace.workspace_id}
+          workspaceId={currentWorkspace.workspace_id}
+          workspaceName={currentWorkspace.workspace_name}
+          canManageMembers={canManageMembers}
+          canManageApiKeys={canManageApiKeys}
+          canTransfer={canTransfer}
+          canDelete={canDelete}
+          onWorkspaceChanged={onWorkspaceChanged}
+        />
+      </Suspense>
+    )
+  }
+
   return (
-    <section className="settings-page" aria-labelledby="settings-page-title">
+    <section
+      className="settings-page settings-page--preferences"
+      aria-labelledby="settings-page-title"
+    >
       <header className="settings-page__header">
-        <p className="settings-page__eyebrow">工作区 / 设置</p>
-        <h1 id="settings-page-title">设置</h1>
+        <h1 id="settings-page-title">
+          {english ? 'Preferences' : '个人偏好'}
+        </h1>
       </header>
 
       <div className="settings-page__body">
-        <nav className="settings-page__nav" aria-label="设置分区">
-          {settingsTabs.map((candidate) => {
+        <nav
+          className="settings-page__nav"
+          aria-label={english ? 'Preference sections' : '个人偏好分区'}
+        >
+          {preferenceTabs.map((candidate) => {
             const Icon = tabMeta[candidate].icon
             const isCurrent = candidate === tab
             return (
@@ -129,36 +165,26 @@ export function SettingsPage({
                 }}
               >
                 <Icon aria-hidden="true" size={16} strokeWidth={1.8} />
-                <span>{tabMeta[candidate].label}</span>
+                <span>
+                  {english
+                    ? tabMeta[candidate].labelEn
+                    : tabMeta[candidate].label}
+                </span>
               </a>
             )
           })}
         </nav>
 
         <div className="settings-page__content">
-          {tab === 'account' && <AccountSettings user={user} />}
-          {tab === 'workspace' && (
-            <Suspense
-              fallback={
-                <p className="settings-page__loading" role="status">
-                  正在加载工作区设置……
-                </p>
-              }
-            >
-              <WorkspaceAdminPage
-                key={currentWorkspace.workspace_id}
-                workspaceId={currentWorkspace.workspace_id}
-                workspaceName={currentWorkspace.workspace_name}
-                canManageMembers={canManageMembers}
-                canManageApiKeys={canManageApiKeys}
-                canTransfer={canTransfer}
-                canDelete={canDelete}
-                onWorkspaceChanged={onWorkspaceChanged}
-              />
-            </Suspense>
+          {tab === 'account' && (
+            <AccountSettings user={user} language={language} />
           )}
           {tab === 'about' && (
-            <AboutSettings user={user} currentWorkspace={currentWorkspace} />
+            <AboutSettings
+              user={user}
+              currentWorkspace={currentWorkspace}
+              language={language}
+            />
           )}
         </div>
       </div>
@@ -186,19 +212,24 @@ function SettingsPanel({
   )
 }
 
-function AccountSettings({ user }: { user: CurrentUser }) {
+function AccountSettings({
+  user,
+  language,
+}: {
+  user: CurrentUser
+  language: LanguagePreference
+}) {
+  const english = language === 'en-US'
   const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme())
   const [accent, setAccent] = useState<AccentPreference>(() =>
     readAccentPreference(),
   )
-  const [language, setLanguage] = useState<LanguagePreference>(() =>
-    readLanguagePreference(),
-  )
   const [isLanguageDialogOpen, setIsLanguageDialogOpen] = useState(false)
   const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
 
-  const displayName =
-    user.display_name.trim() || user.email?.trim() || 'ARTIFEX 用户'
+  const displayName = user.display_name.trim()
+    || user.email?.trim()
+    || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')
   const [initial] = Array.from(displayName)
 
   function selectTheme(next: ThemePreference) {
@@ -216,12 +247,14 @@ function AccountSettings({ user }: { user: CurrentUser }) {
   return (
     <>
       <SettingsPanel
-        title="个人资料"
-        description="显示名称与邮箱来自登录身份，改名请联系工作区所有者。"
+        title={english ? 'Profile' : '个人资料'}
+        description={english
+          ? 'Your display name and email come from your sign-in identity.'
+          : '显示名称与邮箱来自登录身份，改名请联系工作区所有者。'}
       >
         <div className="settings-panel__profile">
           <span className="settings-panel__avatar" aria-hidden="true">
-            {initial?.toLocaleUpperCase('zh-CN') ?? '用'}
+            {initial?.toLocaleUpperCase(language) ?? (english ? 'U' : '用')}
           </span>
           <div>
             <strong>{displayName}</strong>
@@ -231,15 +264,25 @@ function AccountSettings({ user }: { user: CurrentUser }) {
       </SettingsPanel>
 
       <SettingsPanel
-        title="外观"
-        description="只存在这台设备的浏览器里，不会同步给其他成员。"
+        title={english ? 'Appearance' : '外观'}
+        description={english
+          ? 'These choices are saved only in this browser.'
+          : '只存在这台设备的浏览器里，不会同步给其他成员。'}
       >
         <div className="settings-panel__row">
           <div className="settings-panel__copy">
-            <strong>主题</strong>
-            <span>选择浅色、深色或跟随系统。</span>
+            <strong>{english ? 'Theme' : '主题'}</strong>
+            <span>
+              {english
+                ? 'Use light, dark, or your system setting.'
+                : '选择浅色、深色或跟随系统。'}
+            </span>
           </div>
-          <div className="settings-panel__segmented" role="group" aria-label="主题">
+          <div
+            className="settings-panel__segmented"
+            role="group"
+            aria-label={english ? 'Theme' : '主题'}
+          >
             {themeOptions.map((option) => {
               const Icon = option.icon
               const isCurrent = option.value === theme
@@ -252,7 +295,7 @@ function AccountSettings({ user }: { user: CurrentUser }) {
                   onClick={() => selectTheme(option.value)}
                 >
                   <Icon aria-hidden="true" size={15} strokeWidth={1.8} />
-                  <span>{option.label}</span>
+                  <span>{english ? option.labelEn : option.label}</span>
                 </button>
               )
             })}
@@ -261,9 +304,20 @@ function AccountSettings({ user }: { user: CurrentUser }) {
 
         <div className="settings-panel__row">
           <div className="settings-panel__copy">
-            <strong>强调色</strong>
+            <strong>{english ? 'Accent color' : '强调色'}</strong>
+            <span className="settings-panel__accent-current">
+              <i aria-hidden="true" />
+              {english ? 'Current: ' : '当前：'}
+              {english
+                ? accentOptions.find((option) => option.value === accent)?.labelEn
+                : accentOptions.find((option) => option.value === accent)?.label}
+            </span>
           </div>
-          <div className="settings-panel__accents" role="group" aria-label="强调色">
+          <div
+            className="settings-panel__accents"
+            role="group"
+            aria-label={english ? 'Accent color' : '强调色'}
+          >
             {accentOptions.map((option) => {
               const isCurrent = option.value === accent
               return (
@@ -277,9 +331,11 @@ function AccountSettings({ user }: { user: CurrentUser }) {
                     .filter(Boolean)
                     .join(' ')}
                   type="button"
-                  aria-label={'强调色：' + option.label}
+                  aria-label={english
+                    ? `Accent: ${option.labelEn}`
+                    : `强调色：${option.label}`}
                   aria-pressed={isCurrent}
-                  title={option.label}
+                  title={english ? option.labelEn : option.label}
                   onClick={() => selectAccent(option.value)}
                 >
                   <span aria-hidden="true" />
@@ -296,16 +352,18 @@ function AccountSettings({ user }: { user: CurrentUser }) {
         >
           <Languages aria-hidden="true" size={17} strokeWidth={1.8} />
           <span>
-            <strong>界面语言</strong>
-            <small>当前：{language === 'en-US' ? 'English' : '简体中文'}</small>
+            <strong>{english ? 'Interface language' : '界面语言'}</strong>
+            <small>{english ? 'Current: English' : '当前：简体中文'}</small>
           </span>
           <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
         </button>
       </SettingsPanel>
 
       <SettingsPanel
-        title="账号与登录"
-        description="密码由登录方式本身管理；这里只处理第三方身份的绑定关系。"
+        title={english ? 'Account and sign-in' : '账号与登录'}
+        description={english
+          ? 'Manage the third-party identities linked to this account.'
+          : '密码由登录方式本身管理；这里只处理第三方身份的绑定关系。'}
       >
         <button
           className="settings-panel__action"
@@ -314,8 +372,12 @@ function AccountSettings({ user }: { user: CurrentUser }) {
         >
           <ShieldCheck aria-hidden="true" size={17} strokeWidth={1.8} />
           <span>
-            <strong>账号与登录方式</strong>
-            <small>绑定或解绑飞书、钉钉、微信等第三方身份</small>
+            <strong>{english ? 'Sign-in methods' : '账号与登录方式'}</strong>
+            <small>
+              {english
+                ? 'Link or unlink third-party identities'
+                : '绑定或解绑飞书、钉钉、微信等第三方身份'}
+            </small>
           </span>
           <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
         </button>
@@ -325,7 +387,6 @@ function AccountSettings({ user }: { user: CurrentUser }) {
         <LanguageDialog
           value={language}
           onChange={(next) => {
-            setLanguage(next)
             writeLanguagePreference(next)
           }}
           onClose={() => setIsLanguageDialogOpen(false)}
@@ -358,61 +419,86 @@ function readEnvironment(): ViteEnvironment {
 function AboutSettings({
   user,
   currentWorkspace,
+  language,
 }: {
   user: CurrentUser
   currentWorkspace: WorkspaceAccessItem
+  language: LanguagePreference
 }) {
+  const english = language === 'en-US'
   const environment = readEnvironment()
   const versionTime = environment.VITE_ARTIFEX_VERSION_TIME
   const isPreview = environment.VITE_ARTIFEX_PREVIEW_MODE === 'mock'
 
   return (
     <>
-      <SettingsPanel title="构建">
+      <SettingsPanel title={english ? 'Build' : '构建'}>
         <dl className="settings-panel__facts">
           <div>
-            <dt>构建时间</dt>
-            <dd>{versionTime ? formatVersionTimestamp(versionTime) : '时间未知'}</dd>
+            <dt>{english ? 'Build time' : '构建时间'}</dt>
+            <dd>
+              {versionTime
+                ? formatVersionTimestamp(versionTime)
+                : (english ? 'Unknown' : '时间未知')}
+            </dd>
           </div>
           <div>
-            <dt>运行模式</dt>
-            <dd>{environment.MODE ?? '未知'}</dd>
+            <dt>{english ? 'Runtime mode' : '运行模式'}</dt>
+            <dd>{environment.MODE ?? (english ? 'Unknown' : '未知')}</dd>
           </div>
           <div>
-            <dt>数据来源</dt>
-            <dd>{isPreview ? '本地预览（mock 数据）' : '后端服务'}</dd>
+            <dt>{english ? 'Data source' : '数据来源'}</dt>
+            <dd>
+              {isPreview
+                ? (english ? 'Local preview (mock data)' : '本地预览（mock 数据）')
+                : (english ? 'Backend service' : '后端服务')}
+            </dd>
           </div>
         </dl>
         {isPreview && (
           <p className="settings-panel__notice" role="note">
-            当前界面读的是本地 mock 数据，任何写操作都不会进入真实工作区。
+            {english
+              ? 'This preview uses local mock data. Changes will not reach a real workspace.'
+              : '当前界面读的是本地 mock 数据，任何写操作都不会进入真实工作区。'}
           </p>
         )}
       </SettingsPanel>
 
-      <SettingsPanel title="当前身份">
+      <SettingsPanel title={english ? 'Current identity' : '当前身份'}>
         <dl className="settings-panel__facts">
           <div>
-            <dt>账号</dt>
+            <dt>{english ? 'Account' : '账号'}</dt>
             <dd>{user.email?.trim() || user.display_name}</dd>
           </div>
           <div>
-            <dt>工作区</dt>
+            <dt>{english ? 'Workspace' : '工作区'}</dt>
             <dd>{currentWorkspace.workspace_name}</dd>
           </div>
           <div>
-            <dt>组织</dt>
+            <dt>{english ? 'Organization' : '组织'}</dt>
             <dd>{currentWorkspace.organization_name}</dd>
           </div>
           <div>
-            <dt>角色</dt>
+            <dt>{english ? 'Role' : '角色'}</dt>
             <dd>
-              {workspaceRoleLabels[currentWorkspace.role] ?? currentWorkspace.role}
+              {english
+                ? ({
+                    owner: 'Owner',
+                    admin: 'Administrator',
+                    data_manager: 'Data manager',
+                    reviewer: 'Reviewer',
+                    analyst: 'Analyst',
+                    viewer: 'Viewer',
+                  }[currentWorkspace.role] ?? currentWorkspace.role)
+                : (workspaceRoleLabels[currentWorkspace.role]
+                    ?? currentWorkspace.role)}
             </dd>
           </div>
           <div>
-            <dt>可访问工作区</dt>
-            <dd>{user.workspaces.length} 个</dd>
+            <dt>{english ? 'Accessible workspaces' : '可访问工作区'}</dt>
+            <dd>
+              {english ? user.workspaces.length : `${user.workspaces.length} 个`}
+            </dd>
           </div>
         </dl>
       </SettingsPanel>

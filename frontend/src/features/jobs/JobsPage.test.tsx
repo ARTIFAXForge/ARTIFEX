@@ -573,14 +573,10 @@ describe('JobsPage detail actions', () => {
       within(dialog).getByRole('textbox', { name: '岗位方向' }),
       '生成企业知识库检索与智能体编排岗位',
     )
-    await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: '所属领域' }),
-      'artificial_intelligence',
-    )
-    await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: '岗位层级' }),
-      'senior',
-    )
+    await user.click(within(dialog).getByRole('combobox', { name: '所属领域' }))
+    await user.click(screen.getByRole('option', { name: '人工智能' }))
+    await user.click(within(dialog).getByRole('combobox', { name: '岗位层级' }))
+    await user.click(screen.getByRole('option', { name: '高级' }))
     await user.click(within(dialog).getByRole('button', { name: '生成并直接发布' }))
 
     await waitFor(() => expect(mockedGenerateEmergingJob).toHaveBeenCalledTimes(1))
@@ -635,10 +631,12 @@ describe('JobsPage detail actions', () => {
   })
 
   it('limits the status filter to all, published, and archived', async () => {
+    const user = userEvent.setup()
     render(<JobsPage onJobSelected={vi.fn()} onJobClosed={vi.fn()} />)
 
     const statusFilter = await screen.findByRole('combobox', { name: '状态' })
-    expect(within(statusFilter).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    await user.click(statusFilter)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       '全部状态',
       '已发布',
       '已归档',
@@ -1423,7 +1421,10 @@ describe('JobsPage detail actions', () => {
     await user.click(screen.getByRole('button', { name: '归档' }))
     await user.click(screen.getByRole('button', { name: '确认归档' }))
 
-    expect(await screen.findByRole('combobox', { name: '状态' })).toHaveValue('archived')
+    expect(await screen.findByRole('combobox', { name: '状态' })).toHaveAttribute(
+      'data-value',
+      'archived',
+    )
   })
 
   it('renders required and preferred skills as separate groups with server weights', async () => {

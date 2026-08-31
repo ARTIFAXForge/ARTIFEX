@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useMemo,
@@ -505,7 +506,7 @@ export function ImportsPage({
       <form className="rw-commandbar" onSubmit={handleFilterSubmit}>
         <label className="rw-control" htmlFor="import-task-status-filter">
           <span>运行状态</span>
-          <select
+          <ThemedSelect
             id="import-task-status-filter"
             value={statusFilter}
             onChange={(event) => {
@@ -518,12 +519,12 @@ export function ImportsPage({
             {taskStatusOrder.map((taskStatus) => (
               <option key={taskStatus} value={taskStatus}>{taskStatusLabels[taskStatus]}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         {!source && (
           <label className="rw-control rw-control--wide" htmlFor="import-task-source-filter">
             <span>数据源名称</span>
-            <select
+            <ThemedSelect
               id="import-task-source-filter"
               value={sourceIdInput}
               onChange={(event) => setSourceIdInput(event.target.value)}
@@ -539,7 +540,7 @@ export function ImportsPage({
               {dataSourceCatalog.status === 'success' && dataSourceCatalog.data.map((item) => (
                 <option key={item.source_id} value={item.source_id}>{item.name}</option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
         )}
         {!source && sourceIdFilter && (

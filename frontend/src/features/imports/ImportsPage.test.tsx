@@ -147,8 +147,9 @@ describe('ImportsPage', () => {
     expect(screen.getByText('待处理')).toBeVisible()
 
     const sourceSelect = screen.getByRole('combobox', { name: '数据源名称' })
-    expect(within(sourceSelect).getByRole('option', { name: '示例招聘官网' })).toBeVisible()
-    await user.selectOptions(sourceSelect, 'source_internal_002')
+    await user.click(sourceSelect)
+    expect(screen.getByRole('option', { name: '示例招聘官网' })).toBeVisible()
+    await user.click(screen.getByRole('option', { name: '行业岗位样本' }))
     await user.click(screen.getByRole('button', { name: '应用' }))
 
     await waitFor(() => {

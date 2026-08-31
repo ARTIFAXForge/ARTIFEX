@@ -607,9 +607,13 @@
   }
 }
 
-.dsh-session-row:hover,
-.dsh-session-row.is-selected {
+.dsh-session-row:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-session-row.is-selected {
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary);
 }
 
 .dsh-session-row:focus-visible {

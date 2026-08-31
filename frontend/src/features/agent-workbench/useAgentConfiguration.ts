@@ -11,6 +11,7 @@ import type {
   AgentPermissionMode,
   AgentSessionConfigurationInput,
 } from '../agent/types'
+import { agentErrorText, pickAgentText, useAgentWorkbenchLanguage, type AgentWorkbenchLanguage } from './i18n'
 
 type ConfigurationSnapshot = {
   stamp: string | null
@@ -22,16 +23,19 @@ type ConfigurationSnapshot = {
   error: string | null
 }
 
-function getConfigurationError(error: unknown): string {
+function getConfigurationError(
+  error: unknown,
+  language: AgentWorkbenchLanguage,
+): string {
   if (error instanceof ApiRequestError) {
     if (error.code === 'AGENT_CONFIGURATION_REVISION_CONFLICT') {
-      return '配置已在其他页面更新，请重新打开设置后再保存。'
+      return pickAgentText(language, '配置已在其他页面更新，请重新打开设置后再保存。', 'Configuration changed in another page. Reopen settings before saving again.')
     }
-    if (error.status === 409) return '配置与服务端状态冲突，请刷新后重试。'
-    if (error.status === 403) return '当前角色没有修改 Agent 配置的权限。'
-    return error.message
+    if (error.status === 409) return pickAgentText(language, '配置与服务端状态冲突，请刷新后重试。', 'Configuration conflicts with the service. Refresh and try again.')
+    if (error.status === 403) return pickAgentText(language, '当前角色没有修改 Agent 配置的权限。', 'Your role cannot change Agent configuration.')
+    return agentErrorText(error.message, language, `Configuration request failed (${error.status}).`) ?? `Configuration request failed (${error.status}).`
   }
-  return error instanceof Error ? error.message : 'Agent 配置读取失败'
+  return error instanceof Error ? error.message : pickAgentText(language, 'Agent 配置读取失败', 'Could not load Agent configuration')
 }
 
 /**
@@ -43,6 +47,7 @@ export function useAgentConfiguration(
   sessionId: string | null,
   workspaceId?: string,
 ) {
+  const { language } = useAgentWorkbenchLanguage()
   const stamp = sessionId ?? `workspace-default:${workspaceId ?? 'api-context'}`
   const activeStampRef = useRef(stamp)
   activeStampRef.current = stamp
@@ -91,11 +96,11 @@ export function useAgentConfiguration(
           availableModels: [],
           permissionModes: [],
           approvalPolicies: [],
-          error: getConfigurationError(error),
+          error: getConfigurationError(error, language),
         })
       })
     return () => controller.abort()
-  }, [reloadToken, sessionId, stamp])
+  }, [language, reloadToken, sessionId, stamp])
 
   const current = snapshot.stamp === stamp ? snapshot : null
   const isLoading = current === null
@@ -155,7 +160,7 @@ export function useAgentConfiguration(
               availableModels: latest.available_models,
               permissionModes: latest.permission_modes,
               approvalPolicies: latest.approval_policies,
-              error: getConfigurationError(error),
+              error: getConfigurationError(error, language),
             })
           }
           return false
@@ -167,7 +172,7 @@ export function useAgentConfiguration(
         setSnapshot((state) => ({
           ...state,
           stamp: requestStamp,
-          error: getConfigurationError(error),
+          error: getConfigurationError(error, language),
         }))
       }
       return false
@@ -177,7 +182,7 @@ export function useAgentConfiguration(
         setSavingStamp((current) => (current === requestStamp ? null : current))
       }
     }
-  }, [current?.revision, sessionId, stamp])
+  }, [current?.revision, language, sessionId, stamp])
 
   const selectModel = useCallback(async (model: string): Promise<boolean> => {
     const base = current?.value

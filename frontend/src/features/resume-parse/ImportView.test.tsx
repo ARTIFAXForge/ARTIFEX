@@ -145,7 +145,8 @@ describe('ImportView（UI-W1 批量导入）', () => {
       ),
     ).toBeVisible()
     // 关联岗位是可选的：默认「暂不关联岗位」，绝不替用户选中第一条。
-    expect(screen.getByLabelText('预关联目标岗位')).toHaveValue('')
+    expect(screen.getByLabelText('预关联目标岗位')).toHaveAttribute('data-value', '')
+    fireEvent.click(screen.getByLabelText('预关联目标岗位'))
     expect(
       screen.getByRole('option', { name: '暂不关联岗位' }),
     ).toBeInTheDocument()
@@ -232,9 +233,8 @@ describe('ImportView（UI-W1 批量导入）', () => {
     const { unmount } = renderView()
     await screen.findByText('96.8%')
 
-    fireEvent.change(screen.getByLabelText('预关联目标岗位'), {
-      target: { value: 'job_1' },
-    })
+    fireEvent.click(screen.getByLabelText('预关联目标岗位'))
+    fireEvent.click(screen.getByRole('option', { name: '大模型算法工程师' }))
     const pdf = new File(['%PDF-1.7'], '张明_简历.pdf', {
       type: 'application/pdf',
     })
@@ -256,7 +256,10 @@ describe('ImportView（UI-W1 批量导入）', () => {
     unmount()
     renderView()
     await waitFor(() => {
-      expect(screen.getByLabelText('预关联目标岗位')).toHaveValue('job_1')
+      expect(screen.getByLabelText('预关联目标岗位')).toHaveAttribute(
+        'data-value',
+        'job_1',
+      )
     })
   })
 

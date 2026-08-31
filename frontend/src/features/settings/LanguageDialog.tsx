@@ -37,6 +37,7 @@ export function LanguageDialog({
   onClose,
 }: LanguageDialogProps) {
   const titleId = useId()
+  const english = value === 'en-US'
 
   return (
     <div
@@ -64,13 +65,13 @@ export function LanguageDialog({
             <Languages size={17} strokeWidth={1.8} />
           </span>
           <div>
-            <p>界面语言</p>
-            <h2 id={titleId}>选择语言</h2>
+            <p>{english ? 'Interface language' : '界面语言'}</p>
+            <h2 id={titleId}>{english ? 'Choose a language' : '选择语言'}</h2>
           </div>
           <button
             className="settings-language-dialog__close"
             type="button"
-            aria-label="关闭语言选择"
+            aria-label={english ? 'Close language picker' : '关闭语言选择'}
             onClick={onClose}
           >
             <X aria-hidden="true" size={17} strokeWidth={1.8} />
@@ -117,7 +118,9 @@ export function LanguageDialog({
         </div>
 
         <p className="settings-language-dialog__note">
-          语言偏好会保存在当前浏览器中；完整词条适配将在后续版本继续补齐。
+          {english
+            ? 'Your language choice is saved in this browser.'
+            : '语言偏好会保存在当前浏览器中。'}
         </p>
       </article>
     </div>

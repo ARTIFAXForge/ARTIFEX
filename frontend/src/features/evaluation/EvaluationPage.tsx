@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { CircleCheck, CircleX, FlaskConical, RefreshCw } from 'lucide-react'
 import { ApiRequestError } from '../../api/client.ts'
@@ -194,7 +195,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
           <div className="evaluation-filter">
             <label>
               <span>评测类型</span>
-              <select
+              <ThemedSelect
                 value={datasetType}
                 onChange={(event) => {
                   setDatasetType(event.target.value as EvaluationType | '')
@@ -205,7 +206,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                 {evaluationTypeChoices.map((type) => (
                   <option key={type} value={type}>{evaluationTypeLabels[type]}</option>
                 ))}
-              </select>
+              </ThemedSelect>
             </label>
           </div>
 

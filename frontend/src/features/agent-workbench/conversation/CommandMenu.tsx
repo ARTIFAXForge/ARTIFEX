@@ -1,10 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
+import { useAgentWorkbenchLanguage } from '../i18n'
 
-import {
-  builtInAgentCommands,
-  type AgentCommandTemplate,
-} from './commandTemplates'
+import { getBuiltInAgentCommands, type AgentCommandTemplate } from './commandTemplates'
 
 export type CommandMenuProps = {
   open: boolean
@@ -19,6 +17,7 @@ export type CommandMenuProps = {
  * 变成维护表单，也没有服务端同步语义，因此不放进当前交付范围。
  */
 export function CommandMenu({ open, onClose, onSelect }: CommandMenuProps) {
+  const { language, text } = useAgentWorkbenchLanguage()
   const panel = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -53,15 +52,15 @@ export function CommandMenu({ open, onClose, onSelect }: CommandMenuProps) {
       ref={panel}
       className="dsh-command-menu"
       role="dialog"
-      aria-label="常用指令"
+      aria-label={text('常用指令', 'Prompt shortcuts')}
       tabIndex={-1}
     >
       <header className="dsh-command-menu__header">
         <div>
-          <strong>常用指令</strong>
-          <span>选择后写入输入框</span>
+          <strong>{text('常用指令', 'Prompt shortcuts')}</strong>
+          <span>{text('选择后写入输入框', 'Choose one to insert it')}</span>
         </div>
-        <button type="button" aria-label="关闭常用指令" onClick={onClose}>
+        <button type="button" aria-label={text('关闭常用指令', 'Close prompt shortcuts')} onClick={onClose}>
           <X size={14} />
         </button>
       </header>
@@ -69,9 +68,9 @@ export function CommandMenu({ open, onClose, onSelect }: CommandMenuProps) {
       <div
         className="dsh-command-menu__list"
         role="region"
-        aria-label="岗位能力模板"
+        aria-label={text('岗位能力模板', 'Role intelligence templates')}
       >
-        {builtInAgentCommands.map((command) => (
+        {getBuiltInAgentCommands(language).map((command) => (
           <button
             key={command.id}
             type="button"

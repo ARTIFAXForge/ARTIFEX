@@ -3,6 +3,7 @@ import type {
   WorkspaceAccessItem,
 } from '../../features/auth/api'
 import { UserMenu } from '../../features/auth/UserMenu'
+import { useLanguagePreference } from '../../features/settings/useLanguagePreference'
 import { NavigationIcon } from './NavigationIcon'
 import {
   getNavigationGroupsForRole,
@@ -24,12 +25,43 @@ type WorkspaceRailProps = {
   onLogout: () => Promise<void>
 }
 
+const groupLabelsEn: Record<string, string> = {
+  'job-workflow': 'Job workflow',
+  'candidate-workflow': 'Candidate workflow',
+  governance: 'Standards and governance',
+  'agent-capability': 'Collaboration',
+  'workspace-utility': 'Workspace',
+}
+
+const itemLabelsEn: Record<string, string> = {
+  dashboard: 'Workspace overview',
+  agent: 'Agent workspace',
+  'data-sources': 'Data sources',
+  imports: 'Import runs',
+  jobs: 'Job catalog',
+  graphs: 'Capability graphs',
+  'emerging-jobs': 'Emerging jobs',
+  parse: 'Resume parsing',
+  matching: 'Job matching',
+  talent: 'Talent pool',
+  resumes: 'Parse records',
+  fields: 'Domain dictionary',
+  skills: 'Skills catalog',
+  'discovery-records': 'Discovery records',
+  'extraction-runs': 'Extraction runs',
+  evaluation: 'Evaluation',
+  audit: 'Audit log',
+  settings: 'Workspace admin',
+}
+
 function RailItem({
   activeSection,
+  english,
   item,
   onSelectSection,
 }: {
   activeSection: WorkspaceSection
+  english: boolean
   item: NavigationItem
   onSelectSection: (section: WorkspaceSection) => void
 }) {
@@ -46,7 +78,9 @@ function RailItem({
       <span className="workspace-navigation__item-icon" aria-hidden="true">
         <NavigationIcon name={item.icon} />
       </span>
-      <span className="workspace-navigation__item-label">{item.label}</span>
+      <span className="workspace-navigation__item-label">
+        {english ? (itemLabelsEn[item.id] ?? item.label) : item.label}
+      </span>
       {item.badge && (
         <span className="workspace-navigation__item-badge">{item.badge}</span>
       )}
@@ -56,10 +90,12 @@ function RailItem({
 
 function RailGroup({
   activeSection,
+  english,
   group,
   onSelectSection,
 }: {
   activeSection: WorkspaceSection
+  english: boolean
   group: NavigationGroup
   onSelectSection: (section: WorkspaceSection) => void
 }) {
@@ -71,12 +107,15 @@ function RailGroup({
     <section
       className={`workspace-navigation__group${containsActiveSection ? ' is-current-group' : ''}${group.pinned ? ' is-pinned' : ''}`}
     >
-      {group.label && !group.pinned && <h2>{group.label}</h2>}
+      {group.label && !group.pinned && (
+        <h2>{english ? (groupLabelsEn[group.id] ?? group.label) : group.label}</h2>
+      )}
       <div className="workspace-navigation__items">
         {group.items.map((item) => (
           <RailItem
             key={item.id}
             activeSection={activeSection}
+            english={english}
             item={item}
             onSelectSection={onSelectSection}
           />
@@ -97,16 +136,13 @@ export function WorkspaceRail({
   onSwitchWorkspace,
   onLogout,
 }: WorkspaceRailProps) {
+  const english = useLanguagePreference() === 'en-US'
   const visibleGroups = getNavigationGroupsForRole(currentWorkspace.role)
   const pinnedGroups = visibleGroups.filter((group) => group.pinned)
   const mainGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement !== 'utility',
   )
-  /*
-   * utility 组以前被这里过滤掉却没有任何地方渲染它——「设置」只存在于配置里，
-   * 侧栏上根本长不出来。它落在账号卡片正上方：跟对象工作流分开，又不用去
-   * 头像菜单里翻。
-   */
+  /* 工作区管理是团队作用域，放在主导航底部；个人偏好只留在账号菜单。 */
   const utilityGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement === 'utility',
   )
@@ -114,7 +150,7 @@ export function WorkspaceRail({
   return (
     <aside
       className="workspace-navigation"
-      aria-label="工作区主导航"
+      aria-label={english ? 'Workspace navigation' : '工作区主导航'}
       aria-hidden={isNavigationOpen || undefined}
       inert={isNavigationOpen || undefined}
     >
@@ -129,11 +165,15 @@ export function WorkspaceRail({
       </div>
 
       {pinnedGroups.length > 0 && (
-        <nav className="workspace-navigation__pinned" aria-label="常驻入口">
+        <nav
+          className="workspace-navigation__pinned"
+          aria-label={english ? 'Pinned destinations' : '常驻入口'}
+        >
           {pinnedGroups.map((group) => (
             <RailGroup
               key={group.id}
               activeSection={activeSection}
+              english={english}
               group={group}
               onSelectSection={onSelectSection}
             />
@@ -141,11 +181,15 @@ export function WorkspaceRail({
         </nav>
       )}
 
-      <nav className="workspace-navigation__primary" aria-label="对象工作流">
+      <nav
+        className="workspace-navigation__primary"
+        aria-label={english ? 'Object workflows' : '对象工作流'}
+      >
         {mainGroups.map((group) => (
           <RailGroup
             key={group.id}
             activeSection={activeSection}
+            english={english}
             group={group}
             onSelectSection={onSelectSection}
           />
@@ -153,11 +197,15 @@ export function WorkspaceRail({
       </nav>
 
       {utilityGroups.length > 0 && (
-        <nav className="workspace-navigation__utility" aria-label="工作区配置">
+        <nav
+          className="workspace-navigation__utility"
+          aria-label={english ? 'Workspace configuration' : '工作区配置'}
+        >
           {utilityGroups.map((group) => (
             <RailGroup
               key={group.id}
               activeSection={activeSection}
+              english={english}
               group={group}
               onSelectSection={onSelectSection}
             />
@@ -174,7 +222,7 @@ export function WorkspaceRail({
           isLogoutPending={isLogoutPending}
           onSwitchWorkspace={onSwitchWorkspace}
           onLogout={onLogout}
-          onOpenSettings={() => onSelectSection('settings')}
+          onOpenSettings={() => onSelectSection('preferences')}
         />
       </div>
     </aside>

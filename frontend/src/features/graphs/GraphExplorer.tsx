@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useMemo,
@@ -304,7 +305,7 @@ export function GraphExplorer({
    * 所以外壳接管面包屑之后它要能单独活下来。
    */
   const fieldSelect = resolvedFieldCode ? (
-    <select
+    <ThemedSelect
       className="graphs-breadcrumb__field-select"
       aria-label={`选择图谱领域，当前为${resolvedFieldName}`}
       title={resolvedFieldCode}
@@ -323,7 +324,7 @@ export function GraphExplorer({
           {field.display_name}
         </option>
       ))}
-    </select>
+    </ThemedSelect>
   ) : null
 
   return (

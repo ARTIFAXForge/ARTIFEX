@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useCallback,
   useEffect,
@@ -431,7 +432,7 @@ export function ImportView({
               onChange={(event) => setJobQuery(event.target.value)}
             />
             <span className="rpx-import-select">
-              <select
+              <ThemedSelect
                 id="rpx-import-job"
                 className="rpx-import-select__control"
                 value={settings.target_job_id ?? noTargetJobValue}
@@ -447,8 +448,7 @@ export function ImportView({
                 {jobs.map((job) => (
                   <option key={job.id} value={job.id}>{job.name}</option>
                 ))}
-              </select>
-              <span className="rpx-import-select__arrow" aria-hidden="true">▾</span>
+              </ThemedSelect>
             </span>
           </div>
           {jobsTruncated && (

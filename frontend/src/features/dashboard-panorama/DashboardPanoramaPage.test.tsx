@@ -659,10 +659,8 @@ describe('筛选、刷新与入口', () => {
     await screen.findByText('数据平台工程师')
     expect(signals).toHaveLength(1)
 
-    await user.selectOptions(
-      screen.getByLabelText('领域'),
-      'artificial_intelligence',
-    )
+    await user.click(screen.getByLabelText('领域'))
+    await user.click(screen.getByRole('option', { name: '人工智能' }))
 
     await waitFor(() => {
       expect(signals).toHaveLength(2)

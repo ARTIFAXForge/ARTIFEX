@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
@@ -334,7 +335,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
 
         <div className="data-source-form__field">
           <label htmlFor="data-source-type">数据源类型</label>
-          <select
+          <ThemedSelect
             id="data-source-type"
             value={sourceType}
             onChange={(event) => setSourceType(event.target.value as SourceType)}
@@ -343,12 +344,12 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             {sourceTypeOptions.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </div>
 
         <div className="data-source-form__field">
           <label htmlFor="data-source-trust-level">可信度</label>
-          <select
+          <ThemedSelect
             id="data-source-trust-level"
             value={trustLevel}
             onChange={(event) => setTrustLevel(event.target.value as TrustLevel)}
@@ -357,7 +358,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             {trustLevelOptions.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </div>
 
         <div className="data-source-form__field">
@@ -413,7 +414,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
           <div className="data-source-form__crawl-grid">
             <div className="data-source-form__field">
               <label htmlFor="data-source-crawl-interval">发现频率</label>
-              <select
+              <ThemedSelect
                 id="data-source-crawl-interval"
                 value={crawlIntervalSeconds}
                 onChange={(event) => setCrawlIntervalSeconds(Number(event.target.value))}
@@ -422,7 +423,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                 {crawlIntervalOptions.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
-              </select>
+              </ThemedSelect>
             </div>
             <div className="data-source-form__field">
               <label htmlFor="data-source-allowed-domains">允许域名</label>
@@ -494,7 +495,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                     </div>
                     <div className="data-source-form__field">
                       <label htmlFor={`${prefix}-type`}>入口类型</label>
-                      <select
+                      <ThemedSelect
                         id={`${prefix}-type`}
                         value={endpoint.endpointType}
                         onChange={(event) => updateEndpoint(endpoint.key, {
@@ -505,11 +506,11 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                         {endpointTypeOptions.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
-                      </select>
+                      </ThemedSelect>
                     </div>
                     <div className="data-source-form__field">
                       <label htmlFor={`${prefix}-fetch`}>抓取模式</label>
-                      <select
+                      <ThemedSelect
                         id={`${prefix}-fetch`}
                         value={endpoint.fetchMode}
                         onChange={(event) => updateEndpoint(endpoint.key, {
@@ -520,7 +521,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                         {fetchModeOptions.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
-                      </select>
+                      </ThemedSelect>
                     </div>
                     <div className="data-source-form__field">
                       <label htmlFor={`${prefix}-priority`}>优先级</label>

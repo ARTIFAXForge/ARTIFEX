@@ -515,6 +515,10 @@
   color: var(--rpx-placeholder);
 }
 
+.rpx-review__evidence-actions .ui-select {
+  width: 120px;
+}
+
 /* 「查证据」展开的证据小卡 */
 .rpx-review__evidence {
   margin: 0 0 10px;

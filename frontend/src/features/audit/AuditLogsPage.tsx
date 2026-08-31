@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useState,
@@ -293,7 +294,6 @@ export function AuditLogsPage() {
             <RefreshCw size={15} aria-hidden="true" />刷新
           </button>
         )}
-        context="按资源类型追踪工作区内的审核、认证与数据变更事件。"
       />
 
       <form className="rw-commandbar" role="search" onSubmit={applyFilters}>
@@ -303,7 +303,7 @@ export function AuditLogsPage() {
 
         <label className="rw-control rw-control--wide">
           <span>资源类型</span>
-          <select
+          <ThemedSelect
             value={resourceTypeInput}
             onChange={(event) => setResourceTypeInput(event.target.value)}
           >
@@ -311,7 +311,7 @@ export function AuditLogsPage() {
             {Object.entries(resourceTypeLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
 
         <div className="rw-inline-actions">

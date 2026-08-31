@@ -582,6 +582,12 @@
   cursor: pointer;
 }
 
+.graphs-breadcrumb > .ui-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-inline-size: min(240px, 32vw);
+}
+
 .graphs-breadcrumb__field-select:hover,
 .graphs-breadcrumb__field-select:focus-visible,
 .graphs-breadcrumb__field-select[aria-current='page'] {

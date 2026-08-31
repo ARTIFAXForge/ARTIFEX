@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useRef,
@@ -1386,7 +1387,7 @@ export function JobsPage({
         </label>
         <label className="rw-control">
           <span>领域</span>
-          <select
+          <ThemedSelect
             value={fieldFilter}
             onChange={(event) => {
               setPage(1)
@@ -1399,11 +1400,11 @@ export function JobsPage({
                 {field.display_name}
               </option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         <label className="rw-control">
           <span>层级</span>
-          <select
+          <ThemedSelect
             value={levelFilter}
             onChange={(event) => {
               setPage(1)
@@ -1416,11 +1417,11 @@ export function JobsPage({
                 {levelLabels[level]}
               </option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         <label className="rw-control">
           <span>状态</span>
-          <select
+          <ThemedSelect
             value={statusFilter}
             onChange={(event) => {
               setPage(1)
@@ -1432,7 +1433,7 @@ export function JobsPage({
                 {option.label}
               </option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         <button className="rw-button" type="submit"><Search size={15} aria-hidden="true" />应用筛选</button>
       </form>
@@ -1562,7 +1563,7 @@ export function JobsPage({
             <div className="jobs-page__generation-options">
               <label>
                 <span>所属领域</span>
-                <select
+                <ThemedSelect
                   value={generationField}
                   onChange={(event) => setGenerationField(event.target.value)}
                   disabled={isGenerating}
@@ -1571,11 +1572,11 @@ export function JobsPage({
                   {publishedFields.map((field) => (
                     <option key={field.code} value={field.code}>{field.display_name}</option>
                   ))}
-                </select>
+                </ThemedSelect>
               </label>
               <label>
                 <span>岗位层级</span>
-                <select
+                <ThemedSelect
                   value={generationLevel}
                   onChange={(event) => setGenerationLevel(event.target.value as JobLevel | '')}
                   disabled={isGenerating}
@@ -1584,7 +1585,7 @@ export function JobsPage({
                   {levels.map((level) => (
                     <option key={level} value={level}>{levelLabels[level]}</option>
                   ))}
-                </select>
+                </ThemedSelect>
               </label>
             </div>
             <section className="jobs-page__generation-hotspots" aria-label="已缓存技术热点">

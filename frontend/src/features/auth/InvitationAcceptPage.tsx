@@ -14,6 +14,7 @@ import {
   type FormEvent,
 } from 'react'
 import { ApiRequestError } from '../../api/client'
+import { useLanguagePreference } from '../settings/useLanguagePreference'
 import { useAuth } from './authContext'
 import {
   INVITATION_DISPLAY_NAME_MAX_LENGTH,
@@ -76,32 +77,32 @@ function clearInvitationTokenFromAddressBar(): void {
   }
 }
 
-function getInvitationRequestErrorMessage(error: unknown): string {
+function getInvitationRequestErrorMessage(error: unknown, english: boolean): string {
   if (!(error instanceof ApiRequestError)) {
-    return '接受邀请失败，请稍后重试。'
+    return english ? 'Unable to accept the invitation. Please try again.' : '接受邀请失败，请稍后重试。'
   }
 
   if (error.status === 0) {
-    return '无法连接身份服务，请检查网络后重试。'
+    return english ? 'Unable to reach the identity service. Check your connection and try again.' : '无法连接身份服务，请检查网络后重试。'
   }
 
   if (error.status >= 500) {
-    return '身份服务暂时不可用，请稍后重试。'
+    return english ? 'The identity service is unavailable. Please try again later.' : '身份服务暂时不可用，请稍后重试。'
   }
 
   switch (error.status) {
     case 400:
-      return '邀请信息不符合要求，请检查显示名称和密码后重试。'
+      return english ? 'Check your display name and password, then try again.' : '邀请信息不符合要求，请检查显示名称和密码后重试。'
     case 401:
-      return '该邮箱已有关联账号，但密码验证失败。请输入现有账号密码后重试。'
+      return english ? 'This email already has an account, but the password was incorrect. Enter the existing account password.' : '该邮箱已有关联账号，但密码验证失败。请输入现有账号密码后重试。'
     case 403:
-      return '当前组织不允许通过密码接受邀请，请联系管理员确认登录方式。'
+      return english ? 'This organization does not allow password acceptance. Ask an administrator which sign-in method to use.' : '当前组织不允许通过密码接受邀请，请联系管理员确认登录方式。'
     case 409:
-      return '该邀请已被接受或账号状态发生变化，请重新登录确认。'
+      return english ? 'This invitation was already accepted or the account changed. Sign in again to confirm.' : '该邀请已被接受或账号状态发生变化，请重新登录确认。'
     case 410:
-      return '邀请链接无效或已过期，请向管理员获取新的邀请。'
+      return english ? 'This invitation link is invalid or expired. Ask an administrator for a new one.' : '邀请链接无效或已过期，请向管理员获取新的邀请。'
     default:
-      return '接受邀请失败，请稍后重试。'
+      return english ? 'Unable to accept the invitation. Please try again.' : '接受邀请失败，请稍后重试。'
   }
 }
 
@@ -110,10 +111,10 @@ function focusOnNextFrame(resolveElement: () => HTMLElement | null): void {
   window.requestAnimationFrame(() => resolveElement()?.focus())
 }
 
-function InvitationBrand() {
+function InvitationBrand({ english }: { english: boolean }) {
   return (
     <header className="login-header">
-      <a className="login-brand" href="/login" aria-label="ARTIFEX 登录">
+      <a className="login-brand" href="/login" aria-label={english ? 'ARTIFEX sign in' : 'ARTIFEX 登录'}>
         <span className="login-brand__mark" aria-hidden="true">
           <img src="/artifex-hammer-mark-transparent.png" alt="" />
         </span>
@@ -123,16 +124,16 @@ function InvitationBrand() {
   )
 }
 
-function InvitationMedia() {
+function InvitationMedia({ english }: { english: boolean }) {
   return (
-    <aside className="login-media" aria-label="ARTIFEX 品牌短片预留区域">
+    <aside className="login-media" aria-label={english ? 'ARTIFEX brand video area' : 'ARTIFEX 品牌短片预留区域'}>
       <div className="login-media__frame" data-video-slot>
         <div className="login-media__placeholder" role="note">
           <span className="login-media__play" aria-hidden="true">
             <CirclePlay size={34} strokeWidth={1.45} />
           </span>
-          <strong>品牌短片位置已预留</strong>
-          <p>建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。</p>
+          <strong>{english ? 'Brand video space reserved' : '品牌短片位置已预留'}</strong>
+          <p>{english ? 'Recommended: 4:5 portrait video, muted loop, 8–12 seconds.' : '建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。'}</p>
         </div>
       </div>
     </aside>
@@ -142,6 +143,8 @@ function InvitationMedia() {
 export function InvitationAcceptPage({
   onAccepted,
 }: InvitationAcceptPageProps = {}) {
+  const language = useLanguagePreference()
+  const english = language === 'en-US'
   const { acceptInvitation } = useAuth()
   const [token] = useState(readInvitationToken)
   const [displayName, setDisplayName] = useState('')
@@ -170,7 +173,7 @@ export function InvitationAcceptPage({
     password,
     passwordConfirmation,
   }
-  const validationErrors = validateInvitationAcceptInput(input)
+  const validationErrors = validateInvitationAcceptInput(input, language)
   const tokenError = validationErrors.token
 
   function visibleFieldError(field: InvitationAcceptField): string | undefined {
@@ -214,7 +217,7 @@ export function InvitationAcceptPage({
       })
       onAccepted?.()
     } catch (error) {
-      setRequestError(getInvitationRequestErrorMessage(error))
+      setRequestError(getInvitationRequestErrorMessage(error, english))
       submissionPendingRef.current = false
       setIsSubmitting(false)
       focusOnNextFrame(() => requestErrorRef.current)
@@ -228,11 +231,15 @@ export function InvitationAcceptPage({
         aria-labelledby="invitation-heading"
       >
         <div className="login-panel">
-          <InvitationBrand />
+          <InvitationBrand english={english} />
           <div className="login-content login-content--invitation">
             <div className="login-content__heading">
-              <h1 id="invitation-heading">接受工作区邀请</h1>
-              <p>设置你的成员资料并加入受邀工作区。</p>
+              <h1 id="invitation-heading">
+                {english ? 'Accept workspace invitation' : '接受工作区邀请'}
+              </h1>
+              <p>{english
+                ? 'Set up your member profile and join the workspace.'
+                : '设置你的成员资料并加入受邀工作区。'}</p>
             </div>
 
             {tokenError ? (
@@ -241,9 +248,11 @@ export function InvitationAcceptPage({
                 role="alert"
                 aria-labelledby="invitation-invalid-heading"
               >
-                <strong id="invitation-invalid-heading">无法使用此邀请</strong>
+                <strong id="invitation-invalid-heading">
+                  {english ? 'This invitation cannot be used' : '无法使用此邀请'}
+                </strong>
                 <p>{tokenError}</p>
-                <a href="/login">返回登录</a>
+                <a href="/login">{english ? 'Back to sign in' : '返回登录'}</a>
               </div>
             ) : (
               <form
@@ -256,7 +265,7 @@ export function InvitationAcceptPage({
               >
                 <div className="login-field-group">
                   <label htmlFor="invitation-display-name">
-                    显示名称 <span aria-hidden="true">*</span>
+                    {english ? 'Display name' : '显示名称'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell${visibleFieldError('display_name') ? ' is-invalid' : ''}`}
@@ -298,7 +307,7 @@ export function InvitationAcceptPage({
 
                 <div className="login-field-group">
                   <label htmlFor="invitation-password">
-                    密码 <span aria-hidden="true">*</span>
+                    {english ? 'Password' : '密码'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell login-input-shell--password${visibleFieldError('password') ? ' is-invalid' : ''}`}
@@ -331,7 +340,9 @@ export function InvitationAcceptPage({
                       className="login-password-visibility"
                       type="button"
                       onClick={() => setShowPassword((visible) => !visible)}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                      aria-label={showPassword
+                        ? (english ? 'Hide password' : '隐藏密码')
+                        : (english ? 'Show password' : '显示密码')}
                       aria-pressed={showPassword}
                     >
                       {showPassword ? (
@@ -343,7 +354,9 @@ export function InvitationAcceptPage({
                   </div>
                   <small id={passwordHintId}>
                     {INVITATION_PASSWORD_MIN_LENGTH}–{INVITATION_PASSWORD_MAX_LENGTH}{' '}
-                    个字符；已有账号时请输入现有密码。
+                    {english
+                      ? ' characters; if you already have an account, enter its current password.'
+                      : ' 个字符；已有账号时请输入现有密码。'}
                   </small>
                   {visibleFieldError('password') && (
                     <small id={passwordErrorId} className="login-field-error">
@@ -354,7 +367,7 @@ export function InvitationAcceptPage({
 
                 <div className="login-field-group">
                   <label htmlFor="invitation-password-confirmation">
-                    确认密码 <span aria-hidden="true">*</span>
+                    {english ? 'Confirm password' : '确认密码'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell login-input-shell--plain${visibleFieldError('passwordConfirmation') ? ' is-invalid' : ''}`}
@@ -418,13 +431,15 @@ export function InvitationAcceptPage({
                       aria-hidden="true"
                     />
                   )}
-                  {isSubmitting ? '正在加入工作区…' : '接受邀请并进入工作台'}
+                  {isSubmitting
+                    ? (english ? 'Joining workspace…' : '正在加入工作区…')
+                    : (english ? 'Accept invitation and continue' : '接受邀请并进入工作台')}
                 </button>
               </form>
             )}
           </div>
         </div>
-        <InvitationMedia />
+        <InvitationMedia english={english} />
       </section>
     </main>
   )

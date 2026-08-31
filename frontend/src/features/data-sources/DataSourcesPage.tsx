@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useEffect, useState } from 'react'
 import {
   Activity,
@@ -660,7 +661,7 @@ export function DataSourcesPage({
                 <div className="rw-directory__tools">
                   <label className="rw-control rw-control--inline" htmlFor="data-source-type-filter">
                     <span>来源类型</span>
-                    <select
+                    <ThemedSelect
                       id="data-source-type-filter"
                       value={sourceTypeFilter}
                       onChange={(event) => {
@@ -677,7 +678,7 @@ export function DataSourcesPage({
                           {sourceTypeLabels[sourceType]}
                         </option>
                       ))}
-                    </select>
+                    </ThemedSelect>
                   </label>
                   <span className="rw-count">{state.data.total} 个来源</span>
                 </div>

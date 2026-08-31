@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useState,
@@ -182,7 +183,6 @@ export function ExtractionRunsPage({
             </button>
           </>
         )}
-        context="查看岗位文本结构化抽取的状态、耗时与模型信息。"
       />
 
       <form className="rw-commandbar" role="search" onSubmit={applyFilters}>
@@ -201,7 +201,7 @@ export function ExtractionRunsPage({
 
         <label className="rw-control">
           <span>抽取状态</span>
-          <select
+          <ThemedSelect
             value={statusInput}
             onChange={(event) => setStatusInput(event.target.value as ExtractionStatus | '')}
           >
@@ -209,7 +209,7 @@ export function ExtractionRunsPage({
             {Object.entries(extractionStatusLabels).map(([status, label]) => (
               <option key={status} value={status}>{label}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
 
         <div className="rw-inline-actions">

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Minus, Maximize2 } from 'lucide-react'
 import type { AgentPendingInput } from '../../agent/types'
 import { Button } from '../ui/atoms'
 import { cx } from '../ui/cx'
+import { agentErrorText, useAgentWorkbenchLanguage } from '../i18n'
 import './composer.css'
 
 export type QuestionCardProps = {
@@ -40,6 +41,7 @@ export function QuestionCard({
   isSubmitting,
   onSubmit,
 }: QuestionCardProps) {
+  const { language, text } = useAgentWorkbenchLanguage()
   const questions = pending.questions
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [index, setIndex] = useState(0)
@@ -66,7 +68,7 @@ export function QuestionCard({
         (q) => (answers[q.question_id] ?? '').trim() === '',
       )
       if (missing >= 0) setIndex(missing)
-      setLocalError('请先回答所有问题再提交。')
+      setLocalError(text('请先回答所有问题再提交。', 'Answer every question before submitting.'))
       return
     }
     onSubmit(answers)
@@ -109,15 +111,17 @@ export function QuestionCard({
       <div
         className={cx('dsh-takeover__card', minimized && 'is-minimized')}
         role="group"
-        aria-label="Agent 追问"
+        aria-label={text('Agent 追问', 'Agent follow-up')}
         onKeyDown={onCardKeyDown}
       >
         <div className="dsh-takeover__header">
           <div>
-            <div className="dsh-takeover__eyebrow">Agent 追问</div>
+            <div className="dsh-takeover__eyebrow">{text('Agent 追问', 'Agent follow-up')}</div>
             <h2 className="dsh-takeover__title">
               {minimized
-                ? `还有 ${questions.length - answered} 个问题待回答`
+                ? language === 'en-US'
+                  ? `${questions.length - answered} questions remaining`
+                  : `还有 ${questions.length - answered} 个问题待回答`
                 : current.prompt}
             </h2>
           </div>
@@ -125,7 +129,7 @@ export function QuestionCard({
             <button
               type="button"
               className="dsh-takeover__icon-btn"
-              aria-label={minimized ? '展开追问' : '收起追问'}
+              aria-label={minimized ? text('展开追问', 'Expand follow-up') : text('收起追问', 'Minimize follow-up')}
               onClick={() => setMinimized((state) => !state)}
             >
               {minimized ? <Maximize2 size={14} /> : <Minus size={14} />}
@@ -175,7 +179,7 @@ export function QuestionCard({
                     value={
                       current.options.includes(value) ? '' : value
                     }
-                    placeholder="或者直接写下你的回答"
+                    placeholder={text('或者直接写下你的回答', 'Or write your own answer')}
                     disabled={isSubmitting}
                     onChange={(next) => setAnswer(current.question_id, next)}
                   />
@@ -186,7 +190,7 @@ export function QuestionCard({
                 <div className="dsh-question__block">
                   <AnswerField
                     value={value}
-                    placeholder="写下你的回答"
+                    placeholder={text('写下你的回答', 'Write your answer')}
                     disabled={isSubmitting}
                     autoFocus
                     onChange={(next) => setAnswer(current.question_id, next)}
@@ -199,7 +203,7 @@ export function QuestionCard({
 
         <div className="dsh-takeover__footer">
           <div className="dsh-takeover__feedback" role="alert">
-            {serverError ?? localError ?? ''}
+            {agentErrorText(serverError, language, 'This answer could not be accepted.') ?? localError ?? ''}
           </div>
           <div className="dsh-takeover__footer-actions">
             {questions.length > 1 && (
@@ -207,7 +211,7 @@ export function QuestionCard({
                 <button
                   type="button"
                   className="dsh-takeover__icon-btn"
-                  aria-label="上一题"
+                  aria-label={text('上一题', 'Previous question')}
                   disabled={index === 0}
                   onClick={() => setIndex(index - 1)}
                 >
@@ -219,7 +223,7 @@ export function QuestionCard({
                 <button
                   type="button"
                   className="dsh-takeover__icon-btn"
-                  aria-label="下一题"
+                  aria-label={text('下一题', 'Next question')}
                   disabled={index === questions.length - 1}
                   onClick={() => setIndex(index + 1)}
                 >
@@ -233,7 +237,7 @@ export function QuestionCard({
               disabled={isSubmitting}
               onClick={submit}
             >
-              {isSubmitting ? '提交中…' : '提交回答'}
+              {isSubmitting ? text('提交中…', 'Submitting…') : text('提交回答', 'Submit answers')}
             </Button>
           </div>
         </div>

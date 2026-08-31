@@ -13,6 +13,8 @@ import type {
   AgentTimelineEvent,
 } from '../agent/types.ts'
 
+export type WorkbenchLanguage = 'zh-CN' | 'en-US'
+
 /**
  * Chinese labels for the tools the runtime actually registers. Mirrors
  * `_TOOL_ACTIONS` in backend/src/artifex/agent/progress.py; a tool missing
@@ -46,8 +48,39 @@ const toolLabels: Record<string, string> = {
   'web.search': '公开网页搜索',
 }
 
-export function getAgentToolLabel(toolName: string): string {
-  return toolLabels[toolName] ?? toolName
+const toolLabelsEnglish: Record<string, string> = {
+  'data_sources.create': 'Create data source',
+  'data_sources.search': 'Search data sources',
+  'ecosystem.trends': 'Query technology trends',
+  'emerging_jobs.analyze': 'Analyze emerging roles',
+  'emerging_jobs.candidates': 'Query emerging role candidates',
+  'evaluations.get': 'Query evaluation results',
+  'fields.search': 'Search career fields',
+  'graphs.generate_job': 'Generate role knowledge graph',
+  'graphs.get_field': 'Query career field graph',
+  'graphs.get_job': 'Query role skill graph',
+  'imports.status': 'Query role import progress',
+  'job_postings.import': 'Import job description',
+  'jobs.evolution.get': 'Query role capability evolution',
+  'jobs.quality': 'Query role quality score',
+  'jobs.search': 'Search roles',
+  'jobs.status': 'Query hiring status',
+  'learning_paths.get': 'Query learning path progress',
+  'matching.create_match': 'Analyze candidate-role match',
+  'matching.search': 'Search existing matches',
+  'recommendations.get': 'Query growth recommendations',
+  'resumes.profile': 'Query resume skill profile',
+  'resumes.search': 'Search parsed resumes',
+  'skills.search': 'Search skill dictionary',
+  'source_discovery.runs': 'Query source discovery runs',
+  'web.search': 'Search the public web',
+}
+
+export function getAgentToolLabel(
+  toolName: string,
+  language: WorkbenchLanguage = 'zh-CN',
+): string {
+  return (language === 'en-US' ? toolLabelsEnglish : toolLabels)[toolName] ?? toolName
 }
 
 /**
@@ -72,8 +105,20 @@ const phaseLabels: Record<AgentRunPhase | 'error', string> = {
   error: '执行失败',
 }
 
-export function getAgentPhaseLabel(phase: string): string {
-  return phaseLabels[phase as AgentRunPhase | 'error'] ?? phase
+const phaseLabelsEnglish: Record<AgentRunPhase | 'error', string> = {
+  planning: 'Planning',
+  tool: 'Gathering evidence with tools',
+  waiting: 'Waiting for confirmation',
+  finalizing: 'Preparing the response',
+  error: 'Execution failed',
+}
+
+export function getAgentPhaseLabel(
+  phase: string,
+  language: WorkbenchLanguage = 'zh-CN',
+): string {
+  const labels = language === 'en-US' ? phaseLabelsEnglish : phaseLabels
+  return labels[phase as AgentRunPhase | 'error'] ?? phase
 }
 
 function readString(payload: Record<string, unknown>, key: string): string | null {
@@ -119,6 +164,7 @@ export type AgentPhaseRow = {
 export function deriveAgentPhaseRows(
   events: AgentTimelineEvent[],
   runStatus: AgentRunStatus | null,
+  language: WorkbenchLanguage = 'zh-CN',
 ): AgentPhaseRow[] {
   const summaries = new Map<string, string>()
   let latestPhase: string | null = null
@@ -147,7 +193,7 @@ export function deriveAgentPhaseRows(
 
     return {
       phase,
-      label: phaseLabels[phase],
+      label: getAgentPhaseLabel(phase, language),
       state,
       summary: summaries.get(phase) ?? null,
     }
@@ -197,6 +243,7 @@ export type AgentToolCall = {
  */
 export function deriveAgentToolCalls(
   events: AgentTimelineEvent[],
+  language: WorkbenchLanguage = 'zh-CN',
 ): AgentToolCall[] {
   const byCallId = new Map<string, AgentToolCall>()
   const order: string[] = []
@@ -213,7 +260,7 @@ export function deriveAgentToolCalls(
       if (!byCallId.has(callId)) order.push(callId)
       byCallId.set(callId, {
         callId,
-        toolName: readString(event.payload, 'tool_name') ?? '未知工具',
+        toolName: readString(event.payload, 'tool_name') ?? (language === 'en-US' ? 'Unknown tool' : '未知工具'),
         toolVersion: readString(event.payload, 'tool_version'),
         status: null,
         riskLevel: readNumber(event.payload, 'risk_level'),
@@ -237,7 +284,7 @@ export function deriveAgentToolCalls(
     // anyway rather than hiding a tool the Agent really ran.
     const base: AgentToolCall = existing ?? {
       callId,
-      toolName: readString(event.payload, 'tool_name') ?? '未知工具',
+      toolName: readString(event.payload, 'tool_name') ?? (language === 'en-US' ? 'Unknown tool' : '未知工具'),
       toolVersion: readString(event.payload, 'tool_version'),
       status: null,
       riskLevel: readNumber(event.payload, 'risk_level'),
@@ -296,10 +343,24 @@ const toolCallStatusLabels: Record<AgentToolCallStatus, string> = {
   waiting_ai: '等待自动复核',
 }
 
+const toolCallStatusLabelsEnglish: Record<AgentToolCallStatus, string> = {
+  started: 'Running',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  denied: 'Denied',
+  invalid: 'Invalidated',
+  waiting_human: 'Waiting for approval',
+  waiting_ai: 'Waiting for automated review',
+}
+
 export function getAgentToolCallStatusLabel(
   status: AgentToolCallStatus | null,
+  language: WorkbenchLanguage = 'zh-CN',
 ): string {
-  return status ? toolCallStatusLabels[status] ?? status : '执行中'
+  const labels = language === 'en-US'
+    ? toolCallStatusLabelsEnglish
+    : toolCallStatusLabels
+  return status ? labels[status] ?? status : language === 'en-US' ? 'Running' : '执行中'
 }
 
 export function formatToolDuration(durationMs: number | null): string | null {
@@ -395,12 +456,15 @@ export function groupAgentSessions(
     .filter((group) => group.sessions.length > 0)
 }
 
-export function getAgentSessionTitle(session: AgentSessionSummary): string {
+export function getAgentSessionTitle(
+  session: AgentSessionSummary,
+  language: WorkbenchLanguage = 'zh-CN',
+): string {
   const title = session.title?.trim()
   if (title) return title
   const purpose = session.latest_run?.purpose.trim()
   if (purpose) return purpose
-  return '未命名任务'
+  return language === 'en-US' ? 'Untitled task' : '未命名任务'
 }
 
 /** `mm:ss`, or `h:mm:ss` past an hour. Never negative. */
@@ -415,10 +479,13 @@ export function formatElapsed(milliseconds: number): string {
     : `${pad(minutes)}:${pad(seconds)}`
 }
 
-export function formatClockTime(value: string): string {
+export function formatClockTime(
+  value: string,
+  language: WorkbenchLanguage = 'zh-CN',
+): string {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleTimeString('zh-CN', {
+  return parsed.toLocaleTimeString(language, {
     hour: '2-digit',
     minute: '2-digit',
   })
@@ -431,9 +498,10 @@ export function formatClockTime(value: string): string {
 export function describeSessionMeta(
   session: AgentSessionSummary,
   now: Date = new Date(),
+  language: WorkbenchLanguage = 'zh-CN',
 ): string {
   const run = session.latest_run
-  if (!run) return '尚无运行'
+  if (!run) return language === 'en-US' ? 'No runs yet' : '尚无运行'
 
   if (!isTerminalRunStatus(run.status)) {
     const startedAt = run.started_at ?? run.created_at
@@ -442,7 +510,7 @@ export function describeSessionMeta(
       ? formatElapsed(now.getTime() - started)
       : null
     const calls = run.budget_usage.tool_calls
-    const parts = [`工具 ${calls}`]
+    const parts = [language === 'en-US' ? `${calls} tools` : `工具 ${calls}`]
     if (elapsed) parts.push(elapsed)
     return parts.join(' · ')
   }
@@ -450,13 +518,13 @@ export function describeSessionMeta(
   const finishedAt = run.finished_at ?? run.updated_at
   const label =
     run.status === 'completed'
-      ? '完成'
+      ? language === 'en-US' ? 'Completed' : '完成'
       : run.status === 'cancelled'
-        ? '已取消'
+        ? language === 'en-US' ? 'Cancelled' : '已取消'
         : run.status === 'failed'
-          ? '失败'
-          : '待修复'
-  return `${label} · ${formatClockTime(finishedAt)}`
+          ? language === 'en-US' ? 'Failed' : '失败'
+          : language === 'en-US' ? 'Needs repair' : '待修复'
+  return `${label} · ${formatClockTime(finishedAt, language)}`
 }
 
 /* ────────────────────────────────────────────────────────────────────
@@ -592,6 +660,36 @@ const trajectoryTags: Record<TrajectoryRowKind, string> = {
   context: '上下文',
 }
 
+const trajectoryTagsEnglish: Record<TrajectoryRowKind, string> = {
+  system: 'System',
+  user: 'Human',
+  message: 'Result',
+  tool: 'Tool',
+  context: 'Context',
+}
+
+const eventLabelsEnglish: Record<string, string> = {
+  'run.created': 'Run created',
+  'run.started': 'Run started',
+  'run.progress': 'Progress updated',
+  'run.message': 'Message',
+  'run.input_requested': 'Input requested',
+  'run.input_received': 'Input received',
+  'run.decision_requested': 'Approval requested',
+  'run.decision_received': 'Decision received',
+  'run.tool_called': 'Tool called',
+  'run.tool_result': 'Tool result',
+  'run.tool_failed': 'Tool failed',
+  'run.pause_requested': 'Pause requested',
+  'run.paused': 'Run paused',
+  'run.resumed': 'Run resumed',
+  'run.cancel_requested': 'Cancellation requested',
+  'run.cancelled': 'Run cancelled',
+  'run.completed': 'Run completed',
+  'run.failed': 'Run failed',
+  'run.manual_repair': 'Manual repair required',
+}
+
 /**
  * 把事件流投影成账本行。
  *
@@ -601,6 +699,7 @@ const trajectoryTags: Record<TrajectoryRowKind, string> = {
  */
 export function buildTrajectoryRows(
   events: AgentTimelineEvent[],
+  language: WorkbenchLanguage = 'zh-CN',
 ): TrajectoryRow[] {
   const ordered = [...events].sort((left, right) => left.sequence - right.sequence)
   const first = ordered.length > 0 ? Date.parse(ordered[0]!.occurred_at) : Number.NaN
@@ -617,10 +716,12 @@ export function buildTrajectoryRows(
 
     const head =
       kind === 'tool' && toolName
-        ? `${getAgentToolLabel(toolName)}${status ? ` · ${getAgentToolCallStatusLabel(status as AgentToolCallStatus)}` : ''}`
+        ? `${getAgentToolLabel(toolName, language)}${status ? ` · ${getAgentToolCallStatusLabel(status as AgentToolCallStatus, language)}` : ''}`
         : phase
-          ? getAgentPhaseLabel(phase)
-          : getAgentEventLabel(event.event_type, event.payload)
+          ? getAgentPhaseLabel(phase, language)
+          : language === 'en-US'
+            ? eventLabelsEnglish[event.event_type] ?? event.event_type
+            : getAgentEventLabel(event.event_type, event.payload)
 
     const detail = summary ?? reason ?? errorCode ?? null
     const resultKeys = readStringArray(event.payload, 'result_keys')
@@ -629,10 +730,12 @@ export function buildTrajectoryRows(
       key: event.event_id,
       index: index + 1,
       kind,
-      tag: trajectoryTags[kind],
+      tag: (language === 'en-US' ? trajectoryTagsEnglish : trajectoryTags)[kind],
       text: detail ? `${head} · ${detail}` : head,
-      metric: resultKeys.length > 0 ? `${resultKeys.length} 字段` : null,
-      time: formatClockTime(event.occurred_at),
+      metric: resultKeys.length > 0
+        ? language === 'en-US' ? `${resultKeys.length} fields` : `${resultKeys.length} 字段`
+        : null,
+      time: formatClockTime(event.occurred_at, language),
       offsetMs:
         Number.isFinite(first) && Number.isFinite(occurred)
           ? Math.max(0, occurred - first)
@@ -662,6 +765,7 @@ export function formatOffset(offsetMs: number | null): string {
 export function describeRunActivity(
   events: AgentTimelineEvent[],
   status: AgentRunStatus | null,
+  language: WorkbenchLanguage = 'zh-CN',
 ): string {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]!
@@ -669,8 +773,16 @@ export function describeRunActivity(
     const summary = readString(event.payload, 'summary')
     const phase = readString(event.payload, 'phase')
     if (summary) return summary
-    if (phase) return getAgentPhaseLabel(phase)
+    if (phase) return getAgentPhaseLabel(phase, language)
     break
+  }
+  if (language === 'en-US') {
+    if (status === 'queued') return 'Queued'
+    if (status === 'waiting_input') return 'Waiting for your input'
+    if (status === 'waiting_decision') return 'Waiting for your approval'
+    if (status === 'paused') return 'Paused'
+    if (status === 'cancelling') return 'Cancelling'
+    return 'Thinking'
   }
   if (status === 'queued') return '正在排队'
   if (status === 'waiting_input') return '等待你的补充信息'

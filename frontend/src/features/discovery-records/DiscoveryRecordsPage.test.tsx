@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -81,8 +81,8 @@ describe('DiscoveryRecordsPage', () => {
     render(<DiscoveryRecordsPage />)
 
     expect(await screen.findByText('智能体应用工程师')).toBeVisible()
-    expect(screen.getAllByText('示例招聘官网')).toHaveLength(2)
-    expect(screen.getAllByText('已完成')[1]).toBeVisible()
+    expect(screen.getAllByText('示例招聘官网')).toHaveLength(1)
+    expect(screen.getByText('已完成')).toBeVisible()
     expect(screen.getByText(/增量发现/)).toBeVisible()
     expect(screen.getByText('1.5 秒')).toBeVisible()
     expect(screen.getByText('200 tokens')).toBeVisible()
@@ -121,12 +121,10 @@ describe('DiscoveryRecordsPage', () => {
     await screen.findByText('智能体应用工程师')
 
     const sourceSelect = screen.getByRole('combobox', { name: '数据源名称' })
-    expect(within(sourceSelect).getByRole('option', { name: '示例招聘官网' })).toBeVisible()
-    await user.selectOptions(sourceSelect, 'source_internal_001')
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: '运行状态' }),
-      'succeeded',
-    )
+    await user.click(sourceSelect)
+    await user.click(screen.getByRole('option', { name: '示例招聘官网' }))
+    await user.click(screen.getByRole('combobox', { name: '运行状态' }))
+    await user.click(screen.getByRole('option', { name: '已完成' }))
     await user.click(screen.getByRole('button', { name: '应用' }))
 
     await waitFor(() => {

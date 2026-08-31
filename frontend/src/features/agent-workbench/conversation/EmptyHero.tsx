@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, FolderOpen } from 'lucide-react'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import './conversation.css'
 
 export type EmptyHeroProps = {
@@ -14,13 +15,14 @@ export function EmptyHero({
   modelControl,
   onOpenWorkspacePicker,
 }: EmptyHeroProps) {
+  const { text } = useAgentWorkbenchLanguage()
   return (
     <div className="dsh-hero">
       <div className="dsh-hero__headline">
         <span className="dsh-hero__brand" aria-hidden="true">
           <img src="/artifex-agent-mark.png" alt="" />
         </span>
-        <span className="dsh-hero__title">洞察岗位未来</span>
+        <span className="dsh-hero__title">{text('洞察岗位未来', 'See the future of work')}</span>
       </div>
       <div className="dsh-hero__workspace-row">
         {onOpenWorkspacePicker !== undefined ? (
@@ -28,7 +30,7 @@ export function EmptyHero({
             type="button"
             className="dsh-hero__workspace"
             title={workspaceName}
-            aria-label={`切换工作区，当前：${workspaceName}`}
+            aria-label={text(`切换工作区，当前：${workspaceName}`, `Switch workspace. Current: ${workspaceName}`)}
             onClick={onOpenWorkspacePicker}
           >
             <FolderOpen size={15} strokeWidth={1.7} aria-hidden="true" />

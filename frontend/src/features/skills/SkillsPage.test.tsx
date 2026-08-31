@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -51,11 +51,13 @@ describe('SkillsPage', () => {
   })
 
   it('shows only the requested status filters and puts archived skills last', async () => {
+    const user = userEvent.setup()
     render(<SkillsPage />)
 
     const statusFilter = screen.getByLabelText('状态')
+    await user.click(statusFilter)
     expect(
-      within(statusFilter).getAllByRole('option').map((option) => option.textContent),
+      screen.getAllByRole('option').map((option) => option.textContent),
     ).toEqual(['全部', '已归档', '已发布'])
 
     await screen.findByText('Python')
@@ -71,7 +73,8 @@ describe('SkillsPage', () => {
     render(<SkillsPage />)
 
     await screen.findByText('Python')
-    await user.selectOptions(screen.getByLabelText('状态'), 'archived')
+    await user.click(screen.getByLabelText('状态'))
+    await user.click(screen.getByRole('option', { name: '已归档' }))
     await user.click(screen.getByRole('button', { name: '应用筛选' }))
 
     await waitFor(() => {

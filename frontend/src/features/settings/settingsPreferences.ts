@@ -3,6 +3,7 @@ export type AccentPreference = 'blue' | 'graphite' | 'forest' | 'violet'
 
 const languageStorageKey = 'artifex:language'
 const accentStorageKey = 'artifex:accent'
+const languageChangeEvent = 'artifex:language-change'
 
 export function readLanguagePreference(): LanguagePreference {
   try {
@@ -20,6 +21,33 @@ export function writeLanguagePreference(value: LanguagePreference): void {
   } catch {
     // A private browsing context can reject storage; the in-memory selection
     // still remains useful for the current dialog.
+  }
+
+  applyLanguagePreference(value)
+  window.dispatchEvent(new CustomEvent<LanguagePreference>(languageChangeEvent, {
+    detail: value,
+  }))
+}
+
+export function applyLanguagePreference(value: LanguagePreference): void {
+  document.documentElement.lang = value
+  document.documentElement.dataset.artifexLanguage = value
+}
+
+export function subscribeLanguagePreference(
+  listener: () => void,
+): () => void {
+  function handleStorage(event: StorageEvent) {
+    if (event.key !== languageStorageKey) return
+    applyLanguagePreference(readLanguagePreference())
+    listener()
+  }
+
+  window.addEventListener(languageChangeEvent, listener)
+  window.addEventListener('storage', handleStorage)
+  return () => {
+    window.removeEventListener(languageChangeEvent, listener)
+    window.removeEventListener('storage', handleStorage)
   }
 }
 

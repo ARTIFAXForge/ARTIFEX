@@ -5,6 +5,7 @@ import {
   getAgentActionToolLabel,
 } from '../../agent/agentLogic'
 import { Button } from '../ui/atoms'
+import { agentErrorText, useAgentWorkbenchLanguage } from '../i18n'
 import './composer.css'
 
 export type ApprovalPanelProps = {
@@ -12,6 +13,31 @@ export type ApprovalPanelProps = {
   error: string | null
   isPending: boolean
   onDecide: (outcome: 'approve' | 'deny', reason?: string) => void
+}
+
+const actionFieldLabelsEnglish: Record<string, string> = {
+  name: 'Name',
+  source_type: 'Source type',
+  base_url: 'Address',
+  license: 'License',
+  trust_level: 'Trust level',
+  description: 'Description',
+  source_id: 'Source ID',
+  source: 'Source',
+  submitted_count: 'Submitted',
+  total_character_count: 'Total characters',
+  items: 'Items',
+  job_id: 'Role ID',
+  job_version_id: 'Role version ID',
+  job_name: 'Role name',
+  version: 'Version',
+  review_status: 'Review status',
+  skill_count: 'Skills',
+  resume_id: 'Resume ID',
+  match_id: 'Match ID',
+  field: 'Field',
+  region: 'Region',
+  time_window: 'Time range',
 }
 
 /**
@@ -34,27 +60,36 @@ export function ApprovalPanel({
   isPending,
   onDecide,
 }: ApprovalPanelProps) {
+  const { isEnglish, text } = useAgentWorkbenchLanguage()
   const [reason, setReason] = useState('')
-  const rows = getAgentActionSummaryRows(action)
+  const rows = getAgentActionSummaryRows(action).map((row) => ({
+    ...row,
+    label: isEnglish ? actionFieldLabelsEnglish[row.key] ?? row.key : row.label,
+    value: isEnglish
+      ? row.value === '是' ? 'Yes' : row.value === '否' ? 'No' : row.value === '未提供' ? 'Not provided' : row.value
+      : row.value,
+  }))
 
   return (
     <div className="dsh-takeover">
       <div
         className="dsh-takeover__card dsh-approval__card"
         role="group"
-        aria-label="等待人工审批"
+        aria-label={text('等待人工审批', 'Waiting for approval')}
       >
         <div className="dsh-approval__strip">
           <span className="dsh-approval__dot" aria-hidden="true" />
-          <span>等待你的裁决 · 风险层级 R{action.risk_level}</span>
+          <span>{text('等待你的裁决', 'Your decision is required')} · {text('风险层级', 'Risk level')} R{action.risk_level}</span>
         </div>
 
         <div className="dsh-approval__body">
           <div className="dsh-approval__headline">
-            Agent 请求执行「{getAgentActionToolLabel(action.tool_name)}」
+            {isEnglish
+              ? `Agent requests permission to run “${action.tool_name}”`
+              : `Agent 请求执行「${getAgentActionToolLabel(action.tool_name)}」`}
           </div>
           <div className="dsh-approval__meta">
-            {action.tool_name}@{action.tool_version} · 动作摘要{' '}
+            {action.tool_name}@{action.tool_version} · {text('动作摘要', 'Action digest')}{' '}
             {action.action_digest.slice(0, 16)}…
           </div>
 
@@ -72,13 +107,13 @@ export function ApprovalPanel({
           <div className="dsh-question__block" style={{ margin: '8px 0 0' }}>
             <div className="dsh-question__field">
               <div className="dsh-question__field-mirror" aria-hidden="true">
-                {reason === '' ? '可选：说明裁决理由' : `${reason}\n`}
+                {reason === '' ? text('可选：说明裁决理由', 'Optional: explain your decision') : `${reason}\n`}
               </div>
               <textarea
                 className="dsh-question__field-input"
                 value={reason}
-                placeholder="可选：说明裁决理由"
-                aria-label="裁决理由"
+                placeholder={text('可选：说明裁决理由', 'Optional: explain your decision')}
+                aria-label={text('裁决理由', 'Decision reason')}
                 rows={1}
                 disabled={isPending}
                 onChange={(event) => setReason(event.target.value)}
@@ -92,7 +127,7 @@ export function ApprovalPanel({
               role="alert"
               style={{ textAlign: 'left' }}
             >
-              {error}
+              {agentErrorText(error, isEnglish ? 'en-US' : 'zh-CN', 'Could not submit the approval decision.')}
             </div>
           )}
         </div>
@@ -104,7 +139,7 @@ export function ApprovalPanel({
             disabled={isPending}
             onClick={() => onDecide('deny', reason)}
           >
-            驳回
+            {text('驳回', 'Deny')}
           </Button>
           <Button
             variant="primary"
@@ -112,7 +147,7 @@ export function ApprovalPanel({
             disabled={isPending}
             onClick={() => onDecide('approve', reason)}
           >
-            {isPending ? '提交中…' : '批准执行'}
+            {isPending ? text('提交中…', 'Submitting…') : text('批准执行', 'Approve')}
           </Button>
         </div>
       </div>

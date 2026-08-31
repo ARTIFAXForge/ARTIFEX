@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useRef,
@@ -346,7 +347,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
 
         <label className="rw-control">
           <span>分类</span>
-          <select
+          <ThemedSelect
             value={filterForm.category}
             onChange={(event) => {
               setFilterForm((current) => ({
@@ -361,12 +362,12 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 {getSkillCategoryLabel(category)}
               </option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
 
         <label className="rw-control">
           <span>状态</span>
-          <select
+          <ThemedSelect
             value={filterForm.status}
             onChange={(event) => {
               setFilterForm((current) => ({
@@ -381,7 +382,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 {getSkillStatusLabel(status)}
               </option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
 
         <div className="rw-inline-actions">

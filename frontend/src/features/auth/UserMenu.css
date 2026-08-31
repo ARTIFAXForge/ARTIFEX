@@ -161,7 +161,9 @@
   bottom: calc(100% + 8px);
   left: 0;
   right: auto;
+  width: 100%;
   max-height: min(500px, calc(100dvh - 120px));
+  box-sizing: border-box;
 }
 
 .auth-user-menu--rail .auth-user-menu__workspace-popover {
@@ -173,17 +175,8 @@
 
 .auth-user-menu__account {
   min-width: 0;
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
-  align-items: center;
-  gap: 7px;
+  display: block;
   padding: 0 1px 3px;
-}
-
-.auth-user-menu__avatar--large {
-  width: 30px;
-  height: 30px;
-  font-size: 12px;
 }
 
 .auth-user-menu__account strong {
@@ -405,10 +398,6 @@
 .auth-user-menu__action:disabled {
   cursor: wait;
   opacity: 0.58;
-}
-
-.auth-user-menu__divider {
-  display: none;
 }
 
 .auth-user-menu__feedback {

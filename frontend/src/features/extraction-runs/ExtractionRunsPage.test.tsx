@@ -110,6 +110,9 @@ describe('ExtractionRunsPage', () => {
     expect(screen.getByText('qwen-example')).toBeVisible()
     expect(screen.queryByText('extract_internal_001')).not.toBeInTheDocument()
     expect(screen.queryByText('job_internal_001')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('查看岗位文本结构化抽取的状态、耗时与模型信息。'),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '打开岗位' }))
     expect(onOpenJob).toHaveBeenCalledWith('job_internal_001')
@@ -124,10 +127,8 @@ describe('ExtractionRunsPage', () => {
       screen.getByRole('textbox', { name: '岗位或数据源名称' }),
       '招聘官网',
     )
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: '抽取状态' }),
-      'failed',
-    )
+    await user.click(screen.getByRole('combobox', { name: '抽取状态' }))
+    await user.click(screen.getByRole('option', { name: '失败' }))
     await user.click(screen.getByRole('button', { name: '应用' }))
 
     await waitFor(() => {

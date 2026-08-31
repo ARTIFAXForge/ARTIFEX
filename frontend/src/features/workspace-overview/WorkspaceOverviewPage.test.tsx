@@ -117,10 +117,8 @@ describe('WorkspaceOverviewPage', () => {
     )
 
     await screen.findByText('1,248')
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: '技术栈' }),
-      'ai',
-    )
+    await user.click(screen.getByRole('combobox', { name: '技术栈' }))
+    await user.click(screen.getByRole('option', { name: '人工智能' }))
 
     await waitFor(() => {
       expect(getPanoramaOverview).toHaveBeenLastCalledWith(expect.objectContaining({

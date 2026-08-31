@@ -8,6 +8,7 @@ import {
   writeWorkspacePreference,
   type SessionMetadataStorage,
 } from '../../auth/authState'
+import { agentWorkspaceRoleLabel, useAgentWorkbenchLanguage } from '../i18n'
 import './workspaceDialog.css'
 
 export type WorkspaceDialogMode = 'pick' | 'create'
@@ -39,6 +40,7 @@ export function WorkspaceDialog({
   onWorkspacesChanged,
   onClose,
 }: WorkspaceDialogProps) {
+  const { language, text } = useAgentWorkbenchLanguage()
   const dialog = useRef<HTMLDivElement | null>(null)
   const [mode, setMode] = useState<WorkspaceDialogMode>(initialMode)
   const [error, setError] = useState<string | null>(null)
@@ -71,7 +73,7 @@ export function WorkspaceDialog({
       await onSwitchWorkspace(workspaceId)
       onClose()
     } catch {
-      setError('无法切换工作区，请稍后重试。')
+      setError(text('无法切换工作区，请稍后重试。', 'Could not switch workspaces. Try again.'))
     }
   }
 
@@ -80,7 +82,7 @@ export function WorkspaceDialog({
   ): Promise<void> {
     const workspaceId = organization.workspaces[0]?.workspace_id
     if (!workspaceId) {
-      setError('组织已创建，但服务端没有返回可切换的工作区。')
+      setError(text('组织已创建，但服务端没有返回可切换的工作区。', 'The organization was created, but the service did not return a workspace to switch to.'))
       return
     }
 
@@ -97,7 +99,7 @@ export function WorkspaceDialog({
       onClose()
     } catch {
       setRefreshing(false)
-      setError('工作区已创建，但账号权限列表刷新失败，请稍后重新打开。')
+      setError(text('工作区已创建，但账号权限列表刷新失败，请稍后重新打开。', 'The workspace was created, but access could not be refreshed. Reopen this window later.'))
     }
   }
 
@@ -113,16 +115,16 @@ export function WorkspaceDialog({
         className="dsh-workspace-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="工作区"
+        aria-label={text('工作区', 'Workspace')}
         aria-busy={refreshing || switchingWorkspaceId !== null || undefined}
         tabIndex={-1}
       >
         <header className="dsh-workspace-dialog__header">
           <div>
-            <span>ARTIFEX 工作区</span>
-            <h2>{mode === 'pick' ? '切换工作区' : '创建工作区'}</h2>
+            <span>{text('ARTIFEX 工作区', 'ARTIFEX workspace')}</span>
+            <h2>{mode === 'pick' ? text('切换工作区', 'Switch workspace') : text('创建工作区', 'Create workspace')}</h2>
           </div>
-          <button type="button" aria-label="关闭工作区窗口" onClick={onClose}>
+          <button type="button" aria-label={text('关闭工作区窗口', 'Close workspace window')} onClick={onClose}>
             <X size={17} />
           </button>
         </header>
@@ -137,7 +139,7 @@ export function WorkspaceDialog({
           <div className="dsh-workspace-dialog__content">
             <div
               className="dsh-workspace-dialog__list"
-              aria-label="可访问工作区"
+              aria-label={text('可访问工作区', 'Available workspaces')}
             >
               {workspaces.map((workspace) => {
                 const current = workspace.workspace_id === currentWorkspaceId
@@ -166,7 +168,11 @@ export function WorkspaceDialog({
                       <small>{workspace.organization_name}</small>
                     </span>
                     <small className="dsh-workspace-dialog__role">
-                      {switching ? '正在切换' : current ? '当前' : workspace.role}
+                      {switching
+                        ? text('正在切换', 'Switching')
+                        : current
+                          ? text('当前', 'Current')
+                          : agentWorkspaceRoleLabel(workspace.role, language)}
                     </small>
                   </button>
                 )
@@ -181,7 +187,7 @@ export function WorkspaceDialog({
               }}
             >
               <Plus size={15} />
-              创建新组织与工作区
+              {text('创建新组织与工作区', 'Create organization and workspace')}
             </button>
           </div>
         ) : (
@@ -189,7 +195,7 @@ export function WorkspaceDialog({
             {refreshing ? (
               <div className="dsh-workspace-dialog__refreshing" role="status">
                 <LoaderCircle className="is-spinning" size={20} />
-                正在刷新工作区权限…
+                {text('正在刷新工作区权限…', 'Refreshing workspace access…')}
               </div>
             ) : (
               <CreateOrganizationForm

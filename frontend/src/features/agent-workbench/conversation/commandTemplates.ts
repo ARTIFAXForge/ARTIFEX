@@ -4,6 +4,8 @@ export type AgentCommandTemplate = {
   prompt: string
 }
 
+import type { AgentWorkbenchLanguage } from '../i18n'
+
 export const builtInAgentCommands: readonly AgentCommandTemplate[] = [
   {
     id: 'analyze-role',
@@ -30,3 +32,32 @@ export const builtInAgentCommands: readonly AgentCommandTemplate[] = [
       '研究以下岗位方向的近期变化，整理新兴要求、技能趋势和招聘信号，并说明证据来源：',
   },
 ]
+
+const builtInAgentCommandsEnglish: readonly AgentCommandTemplate[] = [
+  {
+    id: 'analyze-role',
+    label: 'Analyze role requirements',
+    prompt: 'Analyze the core responsibilities, required skills, experience, and proficiency levels for this role, and explain the evidence behind each conclusion:',
+  },
+  {
+    id: 'build-capability-map',
+    label: 'Build a capability map',
+    prompt: 'Build a capability map for this role, organized by core capabilities, professional skills, tool stack, and growth directions, and mark the required items:',
+  },
+  {
+    id: 'compare-candidate',
+    label: 'Compare candidate to role',
+    prompt: 'Compare this candidate with the target role and summarize matches, gaps, risks, and recommended next steps:',
+  },
+  {
+    id: 'research-trends',
+    label: 'Research role trends',
+    prompt: 'Research recent changes in this role family, summarize emerging requirements, skill trends, and hiring signals, and cite the supporting evidence:',
+  },
+]
+
+export function getBuiltInAgentCommands(
+  language: AgentWorkbenchLanguage,
+): readonly AgentCommandTemplate[] {
+  return language === 'en-US' ? builtInAgentCommandsEnglish : builtInAgentCommands
+}

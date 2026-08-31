@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 import { AgentWorkbenchPage } from './AgentWorkbenchPage'
 import { ApiRequestError } from '../../api/client'
@@ -650,6 +651,41 @@ describe('对话外壳', () => {
     expect(await screen.findByText('洞察岗位未来')).toBeInTheDocument()
     expect(screen.queryByText('预览版')).toBeNull()
     expect(document.querySelector('.dsh-hero__workspace')).toHaveTextContent('当前工作区')
+  })
+
+  it('英语偏好覆盖 Agent 空态、会话操作、输入区和独立设置', async () => {
+    window.localStorage.setItem('artifex:language', 'en-US')
+    const user = userEvent.setup()
+
+    renderPage({ workspaceName: 'Role Research' })
+
+    expect(await screen.findByText('See the future of work')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New chat', hidden: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Search chats' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Prompt input')).toHaveAttribute(
+      'placeholder',
+      'Describe what you want to build…',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByRole('dialog', { name: 'Agent workbench settings' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Appearance')).toBeInTheDocument()
+  })
+
+  it('Agent 的重点交互统一消费账户强调色令牌', () => {
+    const root = 'src/features/agent-workbench'
+    const agentTokens = readFileSync(`${root}/styles/tokens.css`, 'utf8')
+    const shellStyles = readFileSync(`${root}/shell/shell.css`, 'utf8')
+    const settingsStyles = readFileSync(`${root}/settings/settings.css`, 'utf8')
+    const composerStyles = readFileSync(`${root}/conversation/composer.css`, 'utf8')
+
+    expect(agentTokens).toContain('--dsw-static-accent-500: var(--accent)')
+    expect(shellStyles).toContain('var(--dsw-specific-sidebar-nav-item-active-accent)')
+    expect(shellStyles).toContain('var(--dsw-alias-state-business-primary)')
+    expect(settingsStyles).toContain('background: var(--dsw-specific-sidebar-nav-item-active-accent)')
+    expect(composerStyles).toContain('background: var(--dsw-alias-button-info-fill)')
+    expect(composerStyles).toContain('border-color: var(--dsw-alias-state-business-primary)')
   })
 
   it('会话搜索点击外部后自动收起并清除隐藏筛选条件', async () => {

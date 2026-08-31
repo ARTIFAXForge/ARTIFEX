@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useCallback,
   useEffect,
@@ -1669,7 +1670,7 @@ export function AgentTestPage({
                                         <label key={question.questionId} className="agent-chat-field">
                                           <span>{question.prompt}</span>
                                           {question.options.length > 0 ? (
-                                            <select
+                                            <ThemedSelect
                                               value={answers[question.questionId] ?? ''}
                                               onChange={(event) => setAnswers((current) => ({ ...current, [question.questionId]: event.target.value }))}
                                             >
@@ -1677,7 +1678,7 @@ export function AgentTestPage({
                                               {question.options.map((option) => (
                                                 <option key={option.label} value={option.label}>{option.label}{option.description ? ` · ${option.description}` : ''}</option>
                                               ))}
-                                            </select>
+                                            </ThemedSelect>
                                           ) : (
                                             <input
                                               value={answers[question.questionId] ?? ''}
@@ -1972,7 +1973,7 @@ export function AgentTestPage({
                       <label className="agent-chat-field"><span>workflow_version</span><input value={workflowVersion} onChange={(event) => setWorkflowVersion(event.target.value)} /></label>
                       <label className="agent-chat-field agent-chat-field--full"><span>purpose</span><input value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label>
                       <label className="agent-chat-field agent-chat-field--full"><span>user_message</span><textarea rows={4} value={userMessage} onChange={(event) => setUserMessage(event.target.value)} /></label>
-                      <label className="agent-chat-field agent-chat-field--full"><span>reasoning_effort</span><select value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value as ReasoningEffort | '')}><option value="">profile default</option>{REASONING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}</select><small>显式档位必须由模型原生支持，不会自动降档。</small></label>
+                      <label className="agent-chat-field agent-chat-field--full"><span>reasoning_effort</span><ThemedSelect value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value as ReasoningEffort | '')}><option value="">profile default</option>{REASONING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}</ThemedSelect><small>显式档位必须由模型原生支持，不会自动降档。</small></label>
                     </div>
                     <div className="agent-chat-budget-grid">
                       <label className="agent-chat-field"><span>max_turns</span><input type="number" min={1} value={maxTurns} onChange={(event) => setMaxTurns(toIntegerAtLeast(event.target.value, 1, 1))} /></label>

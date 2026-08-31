@@ -112,6 +112,7 @@ function funnelValue(board: HTMLElement, label: string): string {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   vi.mocked(getWorkspaceMembers).mockResolvedValue([])
   vi.mocked(getWorkspaceApiKeys).mockResolvedValue([])
   vi.mocked(getWorkspaceInvitations).mockResolvedValue([
@@ -130,6 +131,30 @@ beforeEach(() => {
     }),
   ])
   vi.mocked(getWorkspaceInviteLinks).mockResolvedValue([makeInviteLink()])
+})
+
+describe('WorkspaceAdminPage language', () => {
+  it('renders the invitation system in English when selected', async () => {
+    window.localStorage.setItem('artifex:language', 'en-US')
+    renderPage()
+
+    const invitations = await screen.findByRole('region', {
+      name: 'Invitations',
+    })
+    expect(funnelValue(invitations, 'Sent')).toBe('3')
+    expect(funnelValue(invitations, 'Acceptance')).toBe('33%')
+    expect(
+      within(rowFor('pending@example.com')).getByRole('button', {
+        name: 'Resend',
+      }),
+    ).toBeInTheDocument()
+
+    const inviteLinks = screen.getByRole('region', { name: 'Invite links' })
+    expect(within(inviteLinks).getByText('7 / 30')).toBeInTheDocument()
+    expect(
+      within(inviteLinks).getByRole('button', { name: 'New invite link' }),
+    ).toBeInTheDocument()
+  })
 })
 
 describe('WorkspaceAdminPage 拉新面板', () => {

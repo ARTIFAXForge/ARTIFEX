@@ -49,37 +49,43 @@ function renderRail(
   return onSelectSection
 }
 
-describe('侧栏的配置入口', () => {
-  it('把设置渲染成一个真正可见的条目', async () => {
-    // 这条入口此前只存在于 navigationConfig 里：侧栏把 utility 组过滤掉，
-    // 又没有任何地方渲染它，于是配置里有、界面上没有。
+describe('侧栏的工作区管理入口', () => {
+  it('与个人偏好分开，仍走工作区管理区块', async () => {
     const onSelectSection = renderRail(makeWorkspace())
     const utility = screen.getByRole('navigation', { name: '工作区配置' })
-    const entry = within(utility).getByRole('button', { name: /设置/ })
+    const entry = within(utility).getByRole('button', { name: '工作区管理' })
 
     await userEvent.click(entry)
 
     expect(onSelectSection).toHaveBeenCalledWith('settings')
   })
 
-  it('查看者也能进设置——账户偏好不该被成员管理权限挡住', () => {
+  it('查看者不看到团队管理入口', () => {
     renderRail(makeWorkspace({ role: 'viewer' }))
 
-    const utility = screen.getByRole('navigation', { name: '工作区配置' })
-    expect(within(utility).getByRole('button', { name: /设置/ })).toBeEnabled()
+    expect(screen.queryByRole('navigation', { name: '工作区配置' })).toBeNull()
   })
 })
 
 describe('侧栏账号菜单', () => {
-  it('展开后能看到设置入口，而不是只翻了个箭头', async () => {
-    renderRail(makeWorkspace())
+  it('展开后是个人偏好，不再与工作区管理同名', async () => {
+    const onSelectSection = renderRail(makeWorkspace())
 
     await userEvent.click(
       screen.getByRole('button', { name: /账号菜单/ }),
     )
 
     const menu = await screen.findByRole('dialog', { name: '预览管理员' })
-    expect(within(menu).getByText('设置')).toBeInTheDocument()
+    expect(within(menu).queryByText('预')).toBeNull()
+    const preferences = within(menu).getByText('个人偏好')
+    expect(preferences).toBeInTheDocument()
     expect(within(menu).getByText('Ctrl + ,')).toBeInTheDocument()
+    expect(within(menu).queryByText('获取帮助')).toBeNull()
+    expect(within(menu).queryByText('查看更新日志')).toBeNull()
+    expect(within(menu).queryByText('了解更多')).toBeNull()
+    expect(within(menu).getByText('退出登录')).toBeInTheDocument()
+
+    await userEvent.click(preferences)
+    expect(onSelectSection).toHaveBeenCalledWith('preferences')
   })
 })

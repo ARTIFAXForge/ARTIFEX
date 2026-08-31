@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { mergeSkills } from './api'
 import { getSkillRequestErrorMessage } from './skillErrors'
@@ -217,7 +218,7 @@ export function MergeSkillsDrawer({
             <span>
               保留技能 <em>必填</em>
             </span>
-            <select
+            <ThemedSelect
               autoFocus
               value={values.targetSkillId}
               aria-invalid={Boolean(errors.targetSkillId)}
@@ -231,7 +232,7 @@ export function MergeSkillsDrawer({
                   {getVisibleSkillLabel(skill)}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
             {errors.targetSkillId && (
               <small className="skill-form__field-error" role="alert">
                 {errors.targetSkillId}

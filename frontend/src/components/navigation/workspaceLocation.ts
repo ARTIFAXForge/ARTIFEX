@@ -134,6 +134,7 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'graphs',
   'emerging-jobs',
   'audit',
+  'preferences',
   'settings',
 ])
 
@@ -438,11 +439,14 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   }
   if (segments[1] === 'settings') {
     if (segments.length === 2) {
-      return { section: 'settings', settingsTab: 'account' }
+      return { section: 'preferences', settingsTab: 'account' }
     }
     if (segments.length === 3) {
       const settingsTab = parseSettingsTab(decodePathSegment(segments[2]))
-      return settingsTab ? { section: 'settings', settingsTab } : notFound()
+      if (!settingsTab) return notFound()
+      return settingsTab === 'workspace'
+        ? { section: 'settings', settingsTab }
+        : { section: 'preferences', settingsTab }
     }
     return notFound()
   }
@@ -471,7 +475,8 @@ export function getWorkspaceHref(
     graphs: '/app/graphs',
     'emerging-jobs': '/app/insights/emerging-jobs',
     audit: '/app/audit',
-    settings: '/app/settings/account',
+    preferences: '/app/settings/account',
+    settings: '/app/settings/workspace',
   }
 
   return hrefs[section]
@@ -496,7 +501,10 @@ export function getWorkspaceRouteHref(
     } else if (route.parseView === 'mobile') {
       pathname = getParseMobileHref()
     }
-  } else if (route.section === 'settings' && route.settingsTab) {
+  } else if (
+    (route.section === 'settings' || route.section === 'preferences')
+    && route.settingsTab
+  ) {
     pathname = getSettingsHref(route.settingsTab)
   } else if (route.section === 'talent' && route.matchReportId) {
     pathname = getMatchReportHref(route.matchReportId)

@@ -32,6 +32,7 @@ import {
   type InviteLinkJoinField,
 } from './inviteLinkValidation'
 import { workspaceRoleLabels } from './permissions'
+import { useLanguagePreference } from '../settings/useLanguagePreference'
 import './LoginPage.css'
 import './InvitationAcceptPage.css'
 
@@ -85,30 +86,36 @@ function clearInviteLinkCodeFromAddressBar(): void {
   }
 }
 
-function getJoinRequestErrorMessage(error: unknown): string {
+function getJoinRequestErrorMessage(error: unknown, english: boolean): string {
   if (!(error instanceof ApiRequestError)) {
-    return '加入工作区失败，请稍后重试。'
+    return english
+      ? 'Unable to join the workspace. Please try again.'
+      : '加入工作区失败，请稍后重试。'
   }
 
   if (error.status === 0) {
-    return '无法连接身份服务，请检查网络后重试。'
+    return english
+      ? 'Unable to reach the identity service. Check your connection and try again.'
+      : '无法连接身份服务，请检查网络后重试。'
   }
 
   if (error.status >= 500) {
-    return '身份服务暂时不可用，请稍后重试。'
+    return english
+      ? 'The identity service is unavailable. Please try again later.'
+      : '身份服务暂时不可用，请稍后重试。'
   }
 
   switch (error.status) {
     case 400:
-      return '填写的信息不符合要求，请检查后重试。'
+      return english ? 'Check the information you entered and try again.' : '填写的信息不符合要求，请检查后重试。'
     case 401:
-      return '该邮箱已有关联账号，但密码验证失败。请输入现有账号密码后重试。'
+      return english ? 'This email already has an account, but the password was incorrect. Enter the existing account password.' : '该邮箱已有关联账号，但密码验证失败。请输入现有账号密码后重试。'
     case 403:
-      return '当前组织不允许通过密码加入，请联系管理员确认登录方式。'
+      return english ? 'This organization does not allow password sign-up. Ask an administrator which sign-in method to use.' : '当前组织不允许通过密码加入，请联系管理员确认登录方式。'
     case 410:
-      return '邀请链接已失效：可能已被吊销、过期，或名额已满。'
+      return english ? 'This invitation link has expired, was revoked, or has reached its limit.' : '邀请链接已失效：可能已被吊销、过期，或名额已满。'
     default:
-      return '加入工作区失败，请稍后重试。'
+      return english ? 'Unable to join the workspace. Please try again.' : '加入工作区失败，请稍后重试。'
   }
 }
 
@@ -117,10 +124,10 @@ function focusOnNextFrame(resolveElement: () => HTMLElement | null): void {
   window.requestAnimationFrame(() => resolveElement()?.focus())
 }
 
-function JoinBrand() {
+function JoinBrand({ english }: { english: boolean }) {
   return (
     <header className="login-header">
-      <a className="login-brand" href="/login" aria-label="ARTIFEX 登录">
+      <a className="login-brand" href="/login" aria-label={english ? 'ARTIFEX sign in' : 'ARTIFEX 登录'}>
         <span className="login-brand__mark" aria-hidden="true">
           <img src="/artifex-hammer-mark-transparent.png" alt="" />
         </span>
@@ -130,16 +137,16 @@ function JoinBrand() {
   )
 }
 
-function JoinMedia() {
+function JoinMedia({ english }: { english: boolean }) {
   return (
-    <aside className="login-media" aria-label="ARTIFEX 品牌短片预留区域">
+    <aside className="login-media" aria-label={english ? 'ARTIFEX brand video area' : 'ARTIFEX 品牌短片预留区域'}>
       <div className="login-media__frame" data-video-slot>
         <div className="login-media__placeholder" role="note">
           <span className="login-media__play" aria-hidden="true">
             <CirclePlay size={34} strokeWidth={1.45} />
           </span>
-          <strong>品牌短片位置已预留</strong>
-          <p>建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。</p>
+          <strong>{english ? 'Brand video space reserved' : '品牌短片位置已预留'}</strong>
+          <p>{english ? 'Recommended: 4:5 portrait video, muted loop, 8–12 seconds.' : '建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。'}</p>
         </div>
       </div>
     </aside>
@@ -164,6 +171,8 @@ function initialPreviewState(code: string): PreviewState {
 }
 
 export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
+  const language = useLanguagePreference()
+  const english = language === 'en-US'
   const { joinViaInviteLink } = useAuth()
   const [code] = useState(readInviteLinkCode)
   const [email, setEmail] = useState('')
@@ -198,7 +207,7 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
     password,
     passwordConfirmation,
   }
-  const validationErrors = validateInviteLinkJoinInput(input)
+  const validationErrors = validateInviteLinkJoinInput(input, language)
   const codeError = validationErrors.code
 
   /*
@@ -221,13 +230,17 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
           status: 'invalid',
           message:
             error instanceof ApiRequestError && error.status === 410
-              ? '邀请链接已失效：可能已被吊销、过期，或名额已满。'
-              : '暂时无法校验邀请链接，你仍然可以尝试提交。',
+              ? (english
+                  ? 'This invitation link has expired, was revoked, or has reached its limit.'
+                  : '邀请链接已失效：可能已被吊销、过期，或名额已满。')
+              : (english
+                  ? 'We could not verify this invitation link. You can still try to continue.'
+                  : '暂时无法校验邀请链接，你仍然可以尝试提交。'),
         })
       })
 
     return () => controller.abort()
-  }, [code, codeError])
+  }, [code, codeError, english])
 
   function visibleFieldError(field: InviteLinkJoinField): string | undefined {
     return touchedFields[field] ? validationErrors[field] : undefined
@@ -271,7 +284,7 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
       })
       onJoined?.()
     } catch (error) {
-      setRequestError(getJoinRequestErrorMessage(error))
+      setRequestError(getJoinRequestErrorMessage(error, english))
       submissionPendingRef.current = false
       setIsSubmitting(false)
       focusOnNextFrame(() => requestErrorRef.current)
@@ -279,7 +292,10 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
   }
 
   const unusable = codeError ?? (
-    previewState.status === 'invalid' && previewState.message.startsWith('邀请链接已失效')
+    previewState.status === 'invalid' && (
+      previewState.message.startsWith('邀请链接已失效')
+      || previewState.message.startsWith('This invitation link has expired')
+    )
       ? previewState.message
       : undefined
   )
@@ -291,23 +307,34 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
         aria-labelledby="join-heading"
       >
         <div className="login-panel">
-          <JoinBrand />
+          <JoinBrand english={english} />
           <div className="login-content login-content--invitation">
             <div className="login-content__heading">
-              <h1 id="join-heading">加入工作区</h1>
+              <h1 id="join-heading">{english ? 'Join workspace' : '加入工作区'}</h1>
               <p>
                 {previewState.status === 'ready'
-                  ? `通过邀请链接加入「${previewState.preview.workspace_name}」，你的角色是${
-                      workspaceRoleLabels[previewState.preview.role] ??
-                      previewState.preview.role
-                    }。`
-                  : '通过管理员分发的邀请链接创建成员账号。'}
+                  ? (english
+                      ? `Join “${previewState.preview.workspace_name}” through this invitation link as ${({
+                          owner: 'Owner',
+                          admin: 'Administrator',
+                          data_manager: 'Data manager',
+                          reviewer: 'Reviewer',
+                          analyst: 'Analyst',
+                          viewer: 'Viewer',
+                        }[previewState.preview.role] ?? previewState.preview.role)}.`
+                      : `通过邀请链接加入「${previewState.preview.workspace_name}」，你的角色是${
+                          workspaceRoleLabels[previewState.preview.role] ??
+                          previewState.preview.role
+                        }。`)
+                  : (english
+                      ? 'Create a member account with an invitation link from an administrator.'
+                      : '通过管理员分发的邀请链接创建成员账号。')}
               </p>
             </div>
 
             {previewState.status === 'loading' && (
               <p className="invitation-form__status" role="status">
-                正在校验邀请链接……
+                {english ? 'Checking invitation link…' : '正在校验邀请链接……'}
               </p>
             )}
 
@@ -317,9 +344,11 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
                 role="alert"
                 aria-labelledby="join-invalid-heading"
               >
-                <strong id="join-invalid-heading">无法使用此邀请链接</strong>
+                <strong id="join-invalid-heading">
+                  {english ? 'This invitation link cannot be used' : '无法使用此邀请链接'}
+                </strong>
                 <p>{unusable}</p>
-                <a href="/login">返回登录</a>
+                <a href="/login">{english ? 'Back to sign in' : '返回登录'}</a>
               </div>
             ) : (
               <form
@@ -332,7 +361,7 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
               >
                 <div className="login-field-group">
                   <label htmlFor="join-email">
-                    邮箱 <span aria-hidden="true">*</span>
+                    {english ? 'Email' : '邮箱'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell${visibleFieldError('email') ? ' is-invalid' : ''}`}
@@ -366,7 +395,7 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
 
                 <div className="login-field-group">
                   <label htmlFor="join-display-name">
-                    显示名称 <span aria-hidden="true">*</span>
+                    {english ? 'Display name' : '显示名称'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell${visibleFieldError('display_name') ? ' is-invalid' : ''}`}
@@ -404,7 +433,7 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
 
                 <div className="login-field-group">
                   <label htmlFor="join-password">
-                    密码 <span aria-hidden="true">*</span>
+                    {english ? 'Password' : '密码'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell login-input-shell--password${visibleFieldError('password') ? ' is-invalid' : ''}`}
@@ -437,7 +466,9 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
                       className="login-password-visibility"
                       type="button"
                       onClick={() => setShowPassword((visible) => !visible)}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                      aria-label={showPassword
+                        ? (english ? 'Hide password' : '隐藏密码')
+                        : (english ? 'Show password' : '显示密码')}
                       aria-pressed={showPassword}
                     >
                       {showPassword ? (
@@ -449,7 +480,9 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
                   </div>
                   <small id={passwordHintId}>
                     {INVITATION_PASSWORD_MIN_LENGTH}–{INVITATION_PASSWORD_MAX_LENGTH}{' '}
-                    个字符；已有账号时请输入现有密码。
+                    {english
+                      ? ' characters; if you already have an account, enter its current password.'
+                      : ' 个字符；已有账号时请输入现有密码。'}
                   </small>
                   {visibleFieldError('password') && (
                     <small id={passwordErrorId} className="login-field-error">
@@ -460,7 +493,7 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
 
                 <div className="login-field-group">
                   <label htmlFor="join-password-confirmation">
-                    确认密码 <span aria-hidden="true">*</span>
+                    {english ? 'Confirm password' : '确认密码'} <span aria-hidden="true">*</span>
                   </label>
                   <div
                     className={`login-input-shell login-input-shell--plain${visibleFieldError('passwordConfirmation') ? ' is-invalid' : ''}`}
@@ -521,13 +554,15 @@ export function JoinWorkspacePage({ onJoined }: JoinWorkspacePageProps = {}) {
                   {isSubmitting && (
                     <LoaderCircle className="login-spinner" aria-hidden="true" />
                   )}
-                  {isSubmitting ? '正在加入工作区…' : '加入工作区'}
+                  {isSubmitting
+                    ? (english ? 'Joining workspace…' : '正在加入工作区…')
+                    : (english ? 'Join workspace' : '加入工作区')}
                 </button>
               </form>
             )}
           </div>
         </div>
-        <JoinMedia />
+        <JoinMedia english={english} />
       </section>
     </main>
   )

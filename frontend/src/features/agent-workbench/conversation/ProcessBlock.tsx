@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, Wrench } from 'lucide-react'
 import { StateDot } from '../ui/atoms'
 import { cx } from '../ui/cx'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import {
   formatToolDuration,
   getAgentToolCallStatusLabel,
@@ -26,6 +27,7 @@ function ToolRow({
   call: AgentToolCall
   onInspect?: (call: AgentToolCall) => void
 }) {
+  const { language, text } = useAgentWorkbenchLanguage()
   const [open, setOpen] = useState(false)
   const running = call.status === null || call.status === 'started'
   const failed =
@@ -58,7 +60,7 @@ function ToolRow({
           </span>
         </span>
         <span className="dsh-tool__title">
-          {getAgentToolLabel(call.toolName)}
+          {getAgentToolLabel(call.toolName, language)}
         </span>
         <span className="dsh-tool__sep" aria-hidden="true" />
         {running ? (
@@ -74,13 +76,13 @@ function ToolRow({
           style={{ marginLeft: 8 }}
           title={call.summary ?? undefined}
         >
-          {call.summary ?? getAgentToolCallStatusLabel(call.status)}
+          {call.summary ?? getAgentToolCallStatusLabel(call.status, language)}
         </span>
         {duration !== null && (
           <span className="dsh-tool__trailing">{duration}</span>
         )}
         <span className="dsh-sr-only">
-          {getAgentToolCallStatusLabel(call.status)}
+          {getAgentToolCallStatusLabel(call.status, language)}
         </span>
       </button>
 
@@ -88,31 +90,31 @@ function ToolRow({
         <div>
           <div className="dsh-tool__card">
             <div className="dsh-tool__section">
-              <span className="dsh-tool__label">工具</span>
+              <span className="dsh-tool__label">{text('工具', 'Tool')}</span>
               <span className="dsh-tool__value">
                 {call.toolName}
                 {call.toolVersion ? `@${call.toolVersion}` : ''}
               </span>
-              <span className="dsh-tool__label">状态</span>
+              <span className="dsh-tool__label">{text('状态', 'Status')}</span>
               <span className="dsh-tool__value" data-error={failed || undefined}>
-                {getAgentToolCallStatusLabel(call.status)}
+                {getAgentToolCallStatusLabel(call.status, language)}
                 {call.errorCode ? ` · ${call.errorCode}` : ''}
               </span>
               {call.riskLevel !== null && (
                 <>
-                  <span className="dsh-tool__label">风险层级</span>
+                  <span className="dsh-tool__label">{text('风险层级', 'Risk level')}</span>
                   <span className="dsh-tool__value">R{call.riskLevel}</span>
                 </>
               )}
               {duration !== null && (
                 <>
-                  <span className="dsh-tool__label">耗时</span>
+                  <span className="dsh-tool__label">{text('耗时', 'Duration')}</span>
                   <span className="dsh-tool__value">{duration}</span>
                 </>
               )}
               {call.resultKeys.length > 0 && (
                 <>
-                  <span className="dsh-tool__label">结果字段</span>
+                  <span className="dsh-tool__label">{text('结果字段', 'Result fields')}</span>
                   <span className="dsh-tool__value">
                     {call.resultKeys.join(' · ')}
                   </span>
@@ -121,24 +123,26 @@ function ToolRow({
             </div>
             <div className="dsh-tool__divider" aria-hidden="true" />
             <div className="dsh-tool__section">
-              <span className="dsh-tool__label">调用 ID</span>
+              <span className="dsh-tool__label">{text('调用 ID', 'Call ID')}</span>
               <span className="dsh-tool__value">{call.callId}</span>
               {call.inputDigest !== null && (
                 <>
-                  <span className="dsh-tool__label">入参摘要</span>
+                  <span className="dsh-tool__label">{text('入参摘要', 'Input digest')}</span>
                   <span className="dsh-tool__value">{call.inputDigest}</span>
                 </>
               )}
               {call.outputDigest !== null && (
                 <>
-                  <span className="dsh-tool__label">结果摘要</span>
+                  <span className="dsh-tool__label">{text('结果摘要', 'Output digest')}</span>
                   <span className="dsh-tool__value">{call.outputDigest}</span>
                 </>
               )}
             </div>
             <p className="dsh-tool__note">
-              事件流按安全投影下发：原始入参与结果正文不出库，这里给出的是可校验的
-              SHA-256 摘要与结果字段名。
+              {text(
+                '事件流按安全投影下发：原始入参与结果正文不出库，这里给出的是可校验的 SHA-256 摘要与结果字段名。',
+                'The event stream contains a safe projection. Raw inputs and result bodies never leave the service; this view shows verifiable SHA-256 digests and result field names.',
+              )}
             </p>
           </div>
           {onInspect !== undefined && (
@@ -147,7 +151,7 @@ function ToolRow({
               className="dsh-tool__inspect"
               onClick={() => onInspect(call)}
             >
-              在运行轨迹中查看
+              {text('在运行轨迹中查看', 'View in run timeline')}
             </button>
           )}
         </div>
@@ -181,6 +185,7 @@ export function ProcessBlock({
   defaultOpen,
   onInspect,
 }: ProcessBlockProps) {
+  const { text } = useAgentWorkbenchLanguage()
   const [override, setOverride] = useState<boolean | null>(null)
   const open = override ?? defaultOpen
   if (calls.length === 0 && !defaultOpen) return null
@@ -202,7 +207,7 @@ export function ProcessBlock({
       {open && (
         <div className="dsh-process-body">
           {calls.length === 0 ? (
-            <div className="dsh-chat__hint">还没有工具调用。</div>
+            <div className="dsh-chat__hint">{text('还没有工具调用。', 'No tool calls yet.')}</div>
           ) : (
             calls.map((call) => (
               <ToolRow key={call.callId} call={call} onInspect={onInspect} />

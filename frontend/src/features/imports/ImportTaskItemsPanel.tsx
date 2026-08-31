@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useEffect, useState } from 'react'
 import { ApiRequestError } from '../../api/client'
 import {
@@ -214,7 +215,7 @@ export function ImportTaskItemsPanel({
         ) : (
           <label>
             状态
-            <select
+            <ThemedSelect
               value={statusFilter}
               onChange={(event) => {
                 setState({ status: 'loading' })
@@ -228,7 +229,7 @@ export function ImportTaskItemsPanel({
                   {itemStatusLabels[status]}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
         )}
       </div>

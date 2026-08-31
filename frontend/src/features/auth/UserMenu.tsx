@@ -10,9 +10,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CircleHelp,
-  History,
-  Info,
   LoaderCircle,
   LogOut,
   Settings2,
@@ -26,11 +23,8 @@ import {
   type SSOBindingFeedback,
 } from './accountApi'
 import { LanguageDialog } from '../settings/LanguageDialog'
-import {
-  readLanguagePreference,
-  writeLanguagePreference,
-  type LanguagePreference,
-} from '../settings/settingsPreferences'
+import { writeLanguagePreference } from '../settings/settingsPreferences'
+import { useLanguagePreference } from '../settings/useLanguagePreference'
 import './UserMenu.css'
 
 export type UserMenuProps = {
@@ -41,11 +35,7 @@ export type UserMenuProps = {
   onSwitchWorkspace: (workspaceId: string) => Promise<void>
   onLogout: () => Promise<void>
   placement?: 'topbar' | 'rail'
-  /**
-   * 打开设置页。设置是工作台里的一个区，没有工作区就没有它——所以这个回调
-   * 缺席时（NoWorkspacePage）菜单里干脆不出现「设置」，而不是给一个点了
-   * 会转回本页的死入口。
-   */
+  /** 打开当前用户的个人偏好，不承载工作区管理。 */
   onOpenSettings?: () => void
 }
 
@@ -60,17 +50,31 @@ const workspaceRoleLabels: Partial<
   viewer: '查看者',
 }
 
-function getRoleLabel(role: WorkspaceAccessItem['role']) {
-  return workspaceRoleLabels[role] ?? role
+const workspaceRoleLabelsEn: Partial<
+  Record<WorkspaceAccessItem['role'], string>
+> = {
+  owner: 'Owner',
+  admin: 'Administrator',
+  data_manager: 'Data manager',
+  reviewer: 'Reviewer',
+  analyst: 'Analyst',
+  viewer: 'Viewer',
 }
 
-function getDisplayName(user: CurrentUser) {
-  return user.display_name.trim() || user.email?.trim() || 'ARTIFEX 用户'
+function getRoleLabel(role: WorkspaceAccessItem['role'], english: boolean) {
+  return (english ? workspaceRoleLabelsEn : workspaceRoleLabels)[role] ?? role
 }
 
-function getUserInitial(user: CurrentUser) {
-  const [initial] = Array.from(getDisplayName(user))
-  return initial?.toLocaleUpperCase('zh-CN') ?? '用'
+function getDisplayName(user: CurrentUser, english: boolean) {
+  return user.display_name.trim()
+    || user.email?.trim()
+    || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')
+}
+
+function getUserInitial(user: CurrentUser, english: boolean) {
+  const [initial] = Array.from(getDisplayName(user, english))
+  return initial?.toLocaleUpperCase(english ? 'en-US' : 'zh-CN')
+    ?? (english ? 'U' : '用')
 }
 
 function getSessionStorage(): AccountStorage | null {
@@ -122,26 +126,24 @@ export function UserMenu({
   placement = 'topbar',
   onOpenSettings,
 }: UserMenuProps) {
+  const language = useLanguagePreference()
+  const english = language === 'en-US'
   const [isOpen, setIsOpen] = useState(false)
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false)
   const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
   const [isLanguageDialogOpen, setIsLanguageDialogOpen] = useState(false)
-  const [language, setLanguage] = useState<LanguagePreference>(() =>
-    readLanguagePreference(),
-  )
   const [bindingFeedback, setBindingFeedback] =
     useState<SSOBindingFeedback | null>(null)
   const [bindingVerificationProvider, setBindingVerificationProvider] =
     useState<SSOProvider | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [actionNotice, setActionNotice] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const popoverId = useId()
   const titleId = useId()
   const workspacePickerId = useId()
-  const displayName = getDisplayName(user)
+  const displayName = getDisplayName(user, english)
   const isActionPending = switchingWorkspaceId !== null || isLogoutPending
 
   useEffect(() => {
@@ -227,7 +229,9 @@ export function UserMenu({
       await onSwitchWorkspace(workspaceId)
       closeAndRestoreFocus()
     } catch {
-      setActionError('无法切换工作区，请稍后重试。')
+      setActionError(english
+        ? 'Unable to switch workspaces. Please try again.'
+        : '无法切换工作区，请稍后重试。')
     }
   }
 
@@ -239,26 +243,22 @@ export function UserMenu({
       await onLogout()
       setIsOpen(false)
     } catch {
-      setActionError('暂时无法退出登录，请稍后重试。')
+      setActionError(english
+        ? 'Unable to sign out right now. Please try again.'
+        : '暂时无法退出登录，请稍后重试。')
     }
   }
 
   function openSettings() {
     setIsOpen(false)
     setIsWorkspacePickerOpen(false)
-    setActionNotice(null)
     onOpenSettings?.()
   }
 
   function openLanguageDialog() {
     setIsOpen(false)
     setIsWorkspacePickerOpen(false)
-    setActionNotice(null)
     setIsLanguageDialogOpen(true)
-  }
-
-  function showPlaceholderNotice(label: string) {
-    setActionNotice(label + '将在后续版本接入。')
   }
 
   function toggleMenu() {
@@ -267,7 +267,6 @@ export function UserMenu({
       return
     }
     setActionError(null)
-    setActionNotice(null)
     setIsOpen(true)
   }
 
@@ -292,10 +291,9 @@ export function UserMenu({
           className="auth-user-menu__trigger"
           type="button"
           aria-label={
-            '账号菜单：' +
-            displayName +
-            '，当前工作区：' +
-            (currentWorkspace?.workspace_name ?? '未选择')
+            english
+              ? `Account menu: ${displayName}; current workspace: ${currentWorkspace?.workspace_name ?? 'none selected'}`
+              : `账号菜单：${displayName}，当前工作区：${currentWorkspace?.workspace_name ?? '未选择'}`
           }
           aria-haspopup="dialog"
           aria-expanded={isOpen}
@@ -303,11 +301,14 @@ export function UserMenu({
           onClick={toggleMenu}
         >
           <span className="auth-user-menu__avatar" aria-hidden="true">
-            {getUserInitial(user)}
+            {getUserInitial(user, english)}
           </span>
           <span className="auth-user-menu__trigger-copy">
             <strong>{displayName}</strong>
-            <small>{currentWorkspace?.workspace_name ?? '未选择工作区'}</small>
+            <small>
+              {currentWorkspace?.workspace_name
+                ?? (english ? 'No workspace selected' : '未选择工作区')}
+            </small>
           </span>
           <ChevronDown
             className="auth-user-menu__chevron"
@@ -322,8 +323,8 @@ export function UserMenu({
             <button
               className="auth-user-menu__quick-action auth-user-menu__quick-action--language"
               type="button"
-              aria-label="切换界面语言"
-              title="切换界面语言"
+              aria-label={english ? 'Switch interface language' : '切换界面语言'}
+              title={english ? 'Switch interface language' : '切换界面语言'}
               onClick={openLanguageDialog}
             >
               {language === 'en-US' ? '中' : 'EN'}
@@ -343,9 +344,6 @@ export function UserMenu({
           tabIndex={-1}
         >
           <header className="auth-user-menu__account">
-            <span className="auth-user-menu__avatar auth-user-menu__avatar--large" aria-hidden="true">
-              {getUserInitial(user)}
-            </span>
             <span>
               <strong id={titleId}>{displayName}</strong>
               {user.email?.trim() && <small>{user.email}</small>}
@@ -362,8 +360,11 @@ export function UserMenu({
           >
             <Building2 aria-hidden="true" size={15} strokeWidth={1.8} />
             <span>
-              <small>当前工作区</small>
-              <strong>{currentWorkspace?.workspace_name ?? '未选择工作区'}</strong>
+              <small>{english ? 'Current workspace' : '当前工作区'}</small>
+              <strong>
+                {currentWorkspace?.workspace_name
+                  ?? (english ? 'No workspace selected' : '未选择工作区')}
+              </strong>
             </span>
             <ChevronRight
               aria-hidden="true"
@@ -377,40 +378,17 @@ export function UserMenu({
             {onOpenSettings && (
               <MenuAction
                 icon={Settings2}
-                label="设置"
+                label={english ? 'Preferences' : '个人偏好'}
                 hint="Ctrl + ,"
                 disabled={isActionPending}
                 onClick={openSettings}
               />
             )}
             <MenuAction
-              icon={CircleHelp}
-              label="获取帮助"
-              disabled={isActionPending}
-              onClick={() => showPlaceholderNotice('帮助中心')}
-            />
-
-            <div className="auth-user-menu__divider" />
-
-            <MenuAction
-              icon={History}
-              label="查看更新日志"
-              disabled={isActionPending}
-              onClick={() => showPlaceholderNotice('更新日志')}
-            />
-            <MenuAction
-              icon={Info}
-              label="了解更多"
-              hint="›"
-              disabled={isActionPending}
-              onClick={() => showPlaceholderNotice('产品说明')}
-            />
-
-            <div className="auth-user-menu__divider" />
-
-            <MenuAction
               icon={LogOut}
-              label={isLogoutPending ? '正在退出…' : '退出登录'}
+              label={isLogoutPending
+                ? (english ? 'Signing out…' : '正在退出…')
+                : (english ? 'Sign out' : '退出登录')}
               danger
               disabled={isActionPending}
               onClick={() => {
@@ -419,14 +397,9 @@ export function UserMenu({
             />
           </div>
 
-          {(actionError || actionNotice) && (
-            <p
-              className={
-                'auth-user-menu__feedback' + (actionError ? ' is-error' : '')
-              }
-              role={actionError ? 'alert' : 'status'}
-            >
-              {actionError || actionNotice}
+          {actionError && (
+            <p className="auth-user-menu__feedback is-error" role="alert">
+              {actionError}
             </p>
           )}
         </div>
@@ -437,11 +410,16 @@ export function UserMenu({
           id={workspacePickerId}
           className="auth-user-menu__workspace-popover"
           role="dialog"
-          aria-label="切换工作区"
+          aria-label={english ? 'Switch workspace' : '切换工作区'}
           tabIndex={-1}
         >
-          <p className="auth-user-menu__workspace-heading">切换工作区</p>
-          <div className="auth-user-menu__workspace-list" aria-label="可访问工作区">
+          <p className="auth-user-menu__workspace-heading">
+            {english ? 'Switch workspace' : '切换工作区'}
+          </p>
+          <div
+            className="auth-user-menu__workspace-list"
+            aria-label={english ? 'Accessible workspaces' : '可访问工作区'}
+          >
             {user.workspaces.length > 0 ? (
               user.workspaces.map((workspace) => {
                 const isCurrent =
@@ -457,12 +435,9 @@ export function UserMenu({
                     }
                     type="button"
                     aria-label={
-                      workspace.workspace_name +
-                      '，' +
-                      workspace.organization_name +
-                      '，角色：' +
-                      getRoleLabel(workspace.role) +
-                      (isCurrent ? '，当前工作区' : '')
+                      english
+                        ? `${workspace.workspace_name}, ${workspace.organization_name}, role: ${getRoleLabel(workspace.role, true)}${isCurrent ? ', current workspace' : ''}`
+                        : `${workspace.workspace_name}，${workspace.organization_name}，角色：${getRoleLabel(workspace.role, false)}${isCurrent ? '，当前工作区' : ''}`
                     }
                     aria-pressed={isCurrent}
                     disabled={isCurrent || isActionPending}
@@ -484,14 +459,18 @@ export function UserMenu({
                       <small>{workspace.organization_name}</small>
                     </span>
                     <small className="auth-user-menu__role">
-                      {isSwitching ? '正在切换' : getRoleLabel(workspace.role)}
+                      {isSwitching
+                        ? (english ? 'Switching' : '正在切换')
+                        : getRoleLabel(workspace.role, english)}
                     </small>
                   </button>
                 )
               })
             ) : (
               <p className="auth-user-menu__workspace-empty">
-                当前账号暂无可访问的工作区。
+                {english
+                  ? 'This account has no accessible workspaces.'
+                  : '当前账号暂无可访问的工作区。'}
               </p>
             )}
           </div>
@@ -502,7 +481,6 @@ export function UserMenu({
         <LanguageDialog
           value={language}
           onChange={(nextLanguage) => {
-            setLanguage(nextLanguage)
             writeLanguagePreference(nextLanguage)
           }}
           onClose={() => {

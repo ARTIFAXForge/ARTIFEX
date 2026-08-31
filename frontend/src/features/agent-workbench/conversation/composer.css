@@ -620,7 +620,8 @@
 }
 
 .dsh-question__option.is-selected {
-  border-color: var(--dsw-alias-border-l2);
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
 }
 
 .dsh-question__option:disabled {
@@ -650,7 +651,7 @@
 }
 
 .dsh-question__option.is-selected .dsh-question__number {
-  background: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-label-primary-foreground);
 }
 

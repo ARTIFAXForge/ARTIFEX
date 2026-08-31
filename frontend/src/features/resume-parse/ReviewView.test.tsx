@@ -370,9 +370,8 @@ describe('ReviewView（真实后端视图模型）', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '添加技能' }), {
       target: { value: 'RAG' },
     })
-    fireEvent.change(screen.getByRole('combobox', { name: '技能熟练度' }), {
-      target: { value: '熟练' },
-    })
+    fireEvent.click(screen.getByRole('combobox', { name: '技能熟练度' }))
+    fireEvent.click(screen.getByRole('option', { name: '熟练' }))
     fireEvent.click(screen.getByRole('button', { name: '添加' }))
 
     await waitFor(() => {

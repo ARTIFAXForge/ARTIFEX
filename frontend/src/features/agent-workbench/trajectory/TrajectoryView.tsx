@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import type { AgentTimelineEvent } from '../../agent/types'
 import { cx } from '../ui/cx'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import {
   buildTrajectoryRows,
   formatOffset,
@@ -37,12 +38,19 @@ export function TrajectoryView({
   events,
   highlightCallId = null,
 }: TrajectoryViewProps) {
+  const { language, text } = useAgentWorkbenchLanguage()
   const [active, setActive] = useState<Set<TrajectoryRowKind>>(new Set())
   const [query, setQuery] = useState('')
   const [relative, setRelative] = useState(false)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
 
-  const rows = useMemo(() => buildTrajectoryRows(events), [events])
+  const rows = useMemo(() => buildTrajectoryRows(events, language), [events, language])
+  const localizedFilters = filters.map((filter) => ({
+    ...filter,
+    label: language === 'en-US'
+      ? ({ system: 'System', user: 'Human', tool: 'Tools', context: 'Context', message: 'Results' } as const)[filter.id]
+      : filter.label,
+  }))
   const needle = query.trim().toLowerCase()
   const visible = useMemo(
     () =>
@@ -73,7 +81,7 @@ export function TrajectoryView({
       <div className="dsh-traj__toolbar">
         <div className="dsh-traj__toolbar-inner">
           <div className="dsh-traj__filters">
-            {filters.map((filter) => (
+            {localizedFilters.map((filter) => (
               <button
                 key={filter.id}
                 type="button"
@@ -99,7 +107,7 @@ export function TrajectoryView({
             >
               <span className="dsh-traj__switch-thumb" />
             </span>
-            相对时间
+            {text('相对时间', 'Relative time')}
           </button>
 
           <label className="dsh-traj__search">
@@ -107,8 +115,8 @@ export function TrajectoryView({
             <input
               type="search"
               value={query}
-              placeholder="搜索事件"
-              aria-label="搜索运行轨迹"
+              placeholder={text('搜索事件', 'Search events')}
+              aria-label={text('搜索运行轨迹', 'Search run timeline')}
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
@@ -116,8 +124,8 @@ export function TrajectoryView({
       </div>
 
       {visible.length > 0 && (
-        <div className="dsh-traj__timeline" aria-label="运行轨迹时间线">
-          {(['消息', '工具', '上下文'] as const).map((label, lane) => (
+        <div className="dsh-traj__timeline" aria-label={text('运行轨迹时间线', 'Run timeline')}>
+          {(language === 'en-US' ? ['Messages', 'Tools', 'Context'] : ['消息', '工具', '上下文']).map((label, lane) => (
             <div key={label} className="dsh-traj__timeline-lane">
               <span className="dsh-traj__timeline-label">{label}</span>
               <div className="dsh-traj__timeline-track">
@@ -130,7 +138,7 @@ export function TrajectoryView({
                       type="button"
                       className="dsh-traj__timeline-span"
                       data-kind={row.kind}
-                      aria-label={`定位到第 ${row.index} 条事件：${row.text}`}
+                      aria-label={language === 'en-US' ? `Go to event ${row.index}: ${row.text}` : `定位到第 ${row.index} 条事件：${row.text}`}
                       title={row.text}
                       style={{
                         left: `${(index / visible.length) * 100}%`,
@@ -149,14 +157,16 @@ export function TrajectoryView({
       <div className="dsh-traj__ledger">
         {rows.length === 0 ? (
           <div className="dsh-traj__empty">
-            这次运行还没有事件。开始一次任务后，每一步都会记在这里。
+            {text('这次运行还没有事件。开始一次任务后，每一步都会记在这里。', 'This run has no events yet. Each step will appear here after the task starts.')}
           </div>
         ) : (
           <>
             <div className="dsh-traj__group-title">
               <span>
-                共 {rows.length} 条事件
-                {hidden > 0 ? ` · 已按筛选隐藏 ${hidden} 条` : ''}
+                {language === 'en-US' ? `${rows.length} events` : `共 ${rows.length} 条事件`}
+                {hidden > 0
+                  ? language === 'en-US' ? ` · ${hidden} hidden by filters` : ` · 已按筛选隐藏 ${hidden} 条`
+                  : ''}
               </span>
             </div>
             {visible.map((row) => (
@@ -188,7 +198,7 @@ export function TrajectoryView({
               </div>
             ))}
             {visible.length === 0 && (
-              <div className="dsh-traj__empty">没有匹配的事件。</div>
+              <div className="dsh-traj__empty">{text('没有匹配的事件。', 'No matching events.')}</div>
             )}
           </>
         )}

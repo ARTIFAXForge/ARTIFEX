@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   ArrowUpRight,
   RefreshCw,
@@ -1514,7 +1515,7 @@ export function DashboardPanoramaPage({
         <div className="insight-board__controls">
           <label className="insight-board__control">
             <span>领域</span>
-            <select
+            <ThemedSelect
               value={scope.field ?? ''}
               onChange={(event) => updateScope('field', event.target.value)}
             >
@@ -1524,12 +1525,12 @@ export function DashboardPanoramaPage({
                   {entry.name}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
 
           <label className="insight-board__control">
             <span>级别</span>
-            <select
+            <ThemedSelect
               value={scope.level ?? ''}
               onChange={(event) => updateScope('level', event.target.value)}
             >
@@ -1539,12 +1540,12 @@ export function DashboardPanoramaPage({
                   {levelLabel(entry.level)}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
 
           <label className="insight-board__control">
             <span>技术方向</span>
-            <select
+            <ThemedSelect
               value={scope.category ?? ''}
               onChange={(event) => updateScope('category', event.target.value)}
             >
@@ -1554,7 +1555,7 @@ export function DashboardPanoramaPage({
                   {entry.name}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
 
           <div

@@ -4,6 +4,7 @@ import { ArrowUp, Plus, Square, TriangleAlert } from 'lucide-react'
 import { Toast } from '../ui/atoms'
 import { Tooltip } from '../ui/Tooltip'
 import { cx } from '../ui/cx'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import { CommandMenu } from './CommandMenu'
 import type { AgentCommandTemplate } from './commandTemplates'
 import { composerInputId } from './composerFocus'
@@ -72,6 +73,7 @@ export function InputBar({
   rightItems,
   notice,
 }: InputBarProps) {
+  const { text } = useAgentWorkbenchLanguage()
   const field = useRef<HTMLTextAreaElement | null>(null)
   const scroll = useRef<HTMLDivElement | null>(null)
   const composing = useRef(false)
@@ -205,7 +207,9 @@ export function InputBar({
     })
   }
 
-  const primaryLabel = primaryStops ? '停止运行' : '发送'
+  const primaryLabel = primaryStops
+    ? text('停止运行', 'Stop run')
+    : text('发送', 'Send')
 
   return (
     <div className={cx('dsh-input', variant === 'hero' && 'dsh-input--hero')}>
@@ -234,7 +238,7 @@ export function InputBar({
                 placeholder={placeholder}
                 /* 稳定的可访问名。占位符跟着状态换措辞（未就绪、运行中、常态），
                    拿它当名字会让读屏软件每次状态变化都重新播报一个「新控件」。 */
-                aria-label="指令输入"
+                aria-label={text('指令输入', 'Prompt input')}
                 disabled={disabled}
                 readOnly={busy}
                 rows={1}
@@ -250,11 +254,11 @@ export function InputBar({
         <div className="dsh-input__row">
           <div className="dsh-input__tools">
             <div className="dsh-command-anchor">
-              <Tooltip label="常用指令" side="top" delayMs={500}>
+              <Tooltip label={text('常用指令', 'Prompt shortcuts')} side="top" delayMs={500}>
                 <button
                   type="button"
                   className="dsh-input__add"
-                  aria-label="常用指令"
+                  aria-label={text('常用指令', 'Prompt shortcuts')}
                   aria-haspopup="dialog"
                   aria-expanded={commandsOpen}
                   disabled={!editable}

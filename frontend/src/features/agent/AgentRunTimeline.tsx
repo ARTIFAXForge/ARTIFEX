@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useState } from 'react'
 import { CirclePause, CirclePlay, CircleX, SendHorizontal } from 'lucide-react'
 import { AgentActionDecisionCard } from './AgentActionDecisionCard'
@@ -105,7 +106,7 @@ function AgentInputRequestForm({
           <label key={question.question_id} className="agent-run__question">
             <span>{question.prompt}</span>
             {question.options.length > 0 ? (
-              <select
+              <ThemedSelect
                 value={answers[question.question_id] ?? ''}
                 disabled={isAnswering}
                 aria-invalid={error ? true : undefined}
@@ -122,7 +123,7 @@ function AgentInputRequestForm({
                 {question.options.map((option) => (
                   <option key={option} value={option}>{option}</option>
                 ))}
-              </select>
+              </ThemedSelect>
             ) : (
               <textarea
                 rows={2}

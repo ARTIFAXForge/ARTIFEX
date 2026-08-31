@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { ArrowDown, PanelRight, Pause, Play } from 'lucide-react'
 import { cx } from '../ui/cx'
 import { Tooltip } from '../ui/Tooltip'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import './conversation.css'
 
 export type ConversationTab = 'chat' | 'trajectory'
@@ -165,6 +166,7 @@ export function ConversationRoot({
   seat,
   stickToken,
 }: ConversationRootProps) {
+  const { text } = useAgentWorkbenchLanguage()
   const root = useRef<HTMLDivElement | null>(null)
   const scroll = useRef<HTMLDivElement | null>(null)
   const seatRef = useRef<HTMLDivElement | null>(null)
@@ -295,7 +297,7 @@ export function ConversationRoot({
             <button
               type="button"
               className="dsh-conv__icon-btn"
-              aria-label="暂停运行"
+              aria-label={text('暂停运行', 'Pause run')}
               disabled={!canPause || isControlPending}
               onClick={onPause}
             >
@@ -304,14 +306,14 @@ export function ConversationRoot({
             <button
               type="button"
               className="dsh-conv__icon-btn"
-              aria-label="恢复运行"
+              aria-label={text('恢复运行', 'Resume run')}
               disabled={!canResume || isControlPending}
               onClick={onResume}
             >
               <Play size={15} strokeWidth={1.8} />
             </button>
             <Tooltip
-              label={detailsOpen ? '收起运行详情' : '展开运行详情'}
+              label={detailsOpen ? text('收起运行详情', 'Hide run details') : text('展开运行详情', 'Show run details')}
               side="bottom"
               delayMs={500}
               dismissOnClick
@@ -319,7 +321,7 @@ export function ConversationRoot({
               <button
                 type="button"
                 className="dsh-conv__icon-btn"
-                aria-label={detailsOpen ? '收起运行详情' : '展开运行详情'}
+                aria-label={detailsOpen ? text('收起运行详情', 'Hide run details') : text('展开运行详情', 'Show run details')}
                 aria-pressed={detailsOpen}
                 onClick={onToggleDetails}
               >
@@ -337,7 +339,7 @@ export function ConversationRoot({
             className={cx('dsh-conv__tab', activeTab === 'chat' && 'is-active')}
             onClick={() => onTabChange('chat')}
           >
-            对话
+            {text('对话', 'Chat')}
           </button>
           <button
             type="button"
@@ -349,7 +351,7 @@ export function ConversationRoot({
             )}
             onClick={() => onTabChange('trajectory')}
           >
-            运行轨迹
+            {text('运行轨迹', 'Run timeline')}
           </button>
         </div>
       </div>}
@@ -376,7 +378,7 @@ export function ConversationRoot({
               <button
                 type="button"
                 className="dsh-conv__to-bottom"
-                aria-label="回到底部"
+                aria-label={text('回到底部', 'Jump to latest')}
                 onClick={scrollToBottom}
               >
                 <ArrowDown size={16} />

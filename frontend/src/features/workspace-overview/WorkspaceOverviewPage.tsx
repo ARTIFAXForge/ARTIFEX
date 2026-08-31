@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useMemo,
@@ -422,7 +423,7 @@ export function WorkspaceOverviewPage({
       <div className="workspace-overview__filters" aria-label="岗位全景筛选">
         <label>
           <span>领域</span>
-          <select
+          <ThemedSelect
             value={filters.field}
             disabled={!filterOptions}
             onChange={(event) => updateFilter('field', event)}
@@ -431,11 +432,11 @@ export function WorkspaceOverviewPage({
             {filterOptions?.by_field.map((item) => (
               <option key={item.field} value={item.field}>{item.name}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         <label>
           <span>岗位级别</span>
-          <select
+          <ThemedSelect
             value={filters.level}
             disabled={!filterOptions}
             onChange={(event) => updateFilter('level', event)}
@@ -444,11 +445,11 @@ export function WorkspaceOverviewPage({
             {filterOptions?.by_level.map((item) => (
               <option key={item.level} value={item.level}>{formatLevel(item.level)}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         <label>
           <span>技术栈</span>
-          <select
+          <ThemedSelect
             value={filters.category}
             disabled={!filterOptions}
             onChange={(event) => updateFilter('category', event)}
@@ -457,7 +458,7 @@ export function WorkspaceOverviewPage({
             {filterOptions?.by_category.map((item) => (
               <option key={item.category} value={item.category}>{item.name}</option>
             ))}
-          </select>
+          </ThemedSelect>
         </label>
         <button
           className="workspace-overview__reset"

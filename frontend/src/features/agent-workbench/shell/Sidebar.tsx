@@ -15,6 +15,7 @@ import type { AgentSessionSummary } from '../../agent/types'
 import { StateDot } from '../ui/atoms'
 import { Tooltip } from '../ui/Tooltip'
 import { cx } from '../ui/cx'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import {
   describeSessionMeta,
   formatClockTime,
@@ -94,6 +95,7 @@ export function Sidebar({
   onOpenSettings,
   onExit,
 }: SidebarProps) {
+  const { language, locale, text } = useAgentWorkbenchLanguage()
   /*
    * 导轨态的三档：
    *   null       展开，或收起动画的淡出阶段（内容还挂着）
@@ -159,7 +161,7 @@ export function Sidebar({
     }
   }, [pointerInside])
 
-  const newSessionLabel = '新建对话'
+  const newSessionLabel = text('新建对话', 'New chat')
   const [workspaceExpanded, setWorkspaceExpanded] = useState(true)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -187,11 +189,14 @@ export function Sidebar({
   const matchingSessions = needle === ''
     ? sessions
     : sessions.filter((session) =>
-        getAgentSessionTitle(session).toLocaleLowerCase().includes(needle),
+        getAgentSessionTitle(session, language).toLocaleLowerCase().includes(needle),
       )
   const visibleSessions = sortByTitle
     ? [...matchingSessions].sort((left, right) =>
-        getAgentSessionTitle(left).localeCompare(getAgentSessionTitle(right), 'zh-CN'),
+        getAgentSessionTitle(left, language).localeCompare(
+          getAgentSessionTitle(right, language),
+          locale,
+        ),
       )
     : matchingSessions
 
@@ -221,17 +226,17 @@ export function Sidebar({
             className={cx('dsh-sidebar__brand', 'dsh-sidebar__wide')}
             /* 和下面那颗「新建对话」是同一个动作，但可访问名必须不同：
                同名的两颗按钮在读屏里是分不开的。 */
-            aria-label={`岗位能力大脑，${newSessionLabel}`}
+            aria-label={`${text('岗位能力大脑', 'Role Intelligence')}, ${newSessionLabel}`}
             onClick={onNewSession}
           >
-            <span className="dsh-sidebar__brand-name">岗位能力大脑</span>
+            <span className="dsh-sidebar__brand-name">{text('岗位能力大脑', 'Role Intelligence')}</span>
           </button>
         )}
-        <Tooltip label={collapsed ? '展开侧栏' : '收起侧栏'} delayMs={500}>
+        <Tooltip label={collapsed ? text('展开侧栏', 'Expand sidebar') : text('收起侧栏', 'Collapse sidebar')} delayMs={500}>
           <button
             type="button"
             className="dsh-sidebar__icon-btn dsh-sidebar__toggle"
-            aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+            aria-label={collapsed ? text('展开侧栏', 'Expand sidebar') : text('收起侧栏', 'Collapse sidebar')}
             aria-expanded={!collapsed}
             onClick={onToggle}
           >
@@ -274,7 +279,7 @@ export function Sidebar({
                 'dsh-workspaces__label',
                 searchOpen && 'is-hidden',
               )}>
-                工作区
+                {text('工作区', 'Workspace')}
               </span>
               <div
                 ref={search}
@@ -297,7 +302,7 @@ export function Sidebar({
                 <button
                   type="button"
                   className="dsh-workspaces__icon-button"
-                  aria-label={searchOpen ? '关闭会话搜索' : '搜索会话'}
+                  aria-label={searchOpen ? text('关闭会话搜索', 'Close chat search') : text('搜索会话', 'Search chats')}
                   onClick={() => {
                     if (searchOpen) closeSearch()
                     else setSearchOpen(true)
@@ -307,8 +312,8 @@ export function Sidebar({
                 </button>
                 <input
                   value={searchQuery}
-                  aria-label="搜索会话"
-                  placeholder="搜索"
+                  aria-label={text('搜索会话', 'Search chats')}
+                  placeholder={text('搜索', 'Search')}
                   onChange={(event) => setSearchQuery(event.target.value)}
                 />
               </div>
@@ -317,9 +322,9 @@ export function Sidebar({
                   <button
                     type="button"
                     className="dsh-workspaces__icon-button"
-                    aria-label="视图选项"
+                    aria-label={text('视图选项', 'View options')}
                     aria-pressed={sortByTitle}
-                    title={sortByTitle ? '按最近更新排列' : '按标题排列'}
+                    title={sortByTitle ? text('按最近更新排列', 'Sort by recent activity') : text('按标题排列', 'Sort by title')}
                     onClick={() => setSortByTitle((current) => !current)}
                   >
                     <SlidersHorizontal size={16} strokeWidth={1.7} />
@@ -328,8 +333,8 @@ export function Sidebar({
                     <button
                       type="button"
                       className="dsh-workspaces__icon-button"
-                      aria-label="添加工作区"
-                      title="创建或切换 ARTIFEX 工作区"
+                      aria-label={text('添加工作区', 'Add workspace')}
+                      title={text('创建或切换 ARTIFEX 工作区', 'Create or switch ARTIFEX workspace')}
                       onClick={onManageWorkspaces}
                     >
                       <FolderPlus size={16} strokeWidth={1.7} />
@@ -340,7 +345,7 @@ export function Sidebar({
             </div>
 
             {isLoading && (
-              <div aria-label="对话列表加载中">
+              <div aria-label={text('对话列表加载中', 'Loading chats')}>
                 {[0, 1, 2, 3, 4].map((row) => (
                   <div key={row} className="dsh-sidebar__skeleton" />
                 ))}
@@ -349,14 +354,14 @@ export function Sidebar({
 
             {!isLoading && error !== null && (
               <div className="dsh-sidebar__status dsh-sidebar__status--error">
-                <div>对话列表读取失败</div>
+                <div>{text('对话列表读取失败', 'Could not load chats')}</div>
                 <div>{error}</div>
                 <button
                   type="button"
                   className="dsh-sidebar__more"
                   onClick={onRetry}
                 >
-                  重试
+                  {text('重试', 'Retry')}
                 </button>
               </div>
             )}
@@ -387,7 +392,7 @@ export function Sidebar({
                     <button
                       type="button"
                       className="dsh-workspaces__row-action"
-                      aria-label={`在 ${workspaceName} 中新建会话`}
+                      aria-label={text(`在 ${workspaceName} 中新建会话`, `Start a new chat in ${workspaceName}`)}
                       disabled={!canStartSession}
                       onClick={(event) => {
                         event.stopPropagation()
@@ -405,14 +410,15 @@ export function Sidebar({
                     session={session}
                     selected={session.session_id === activeSessionId}
                     onSelect={onSelectSession}
+                    language={language}
                   />
                 ))}
 
                 {workspaceExpanded && sessions.length === 0 && (
-                  <div className="dsh-workspaces__empty">暂无会话</div>
+                  <div className="dsh-workspaces__empty">{text('暂无会话', 'No chats yet')}</div>
                 )}
                 {workspaceExpanded && sessions.length > 0 && visibleSessions.length === 0 && (
-                  <div className="dsh-workspaces__empty">没有匹配的会话</div>
+                  <div className="dsh-workspaces__empty">{text('没有匹配的会话', 'No matching chats')}</div>
                 )}
               </div>
             )}
@@ -424,7 +430,7 @@ export function Sidebar({
                 disabled={isLoadingMore}
                 onClick={onLoadMore}
               >
-                {isLoadingMore ? '加载中…' : '加载更多'}
+                {isLoadingMore ? text('加载中…', 'Loading…') : text('加载更多', 'Load more')}
               </button>
             )}
           </div>
@@ -433,31 +439,31 @@ export function Sidebar({
 
       <div className="dsh-sidebar__foot">
         {onExit !== undefined && (
-          <Tooltip label="返回 ARTIFEX 工作区" delayMs={500} disabled={wide}>
+          <Tooltip label={text('返回 ARTIFEX 工作区', 'Back to ARTIFEX workspace')} delayMs={500} disabled={wide}>
             <button
               type="button"
               className="dsh-sidebar__foot-item"
-              aria-label="返回 ARTIFEX 工作区"
+              aria-label={text('返回 ARTIFEX 工作区', 'Back to ARTIFEX workspace')}
               onClick={onExit}
             >
               <span className="dsh-sidebar__foot-icon" aria-hidden="true">
                 <LayoutGrid size={16} strokeWidth={1.7} />
               </span>
-              {wide && <span className="dsh-sidebar__foot-label">ARTIFEX 工作区</span>}
+              {wide && <span className="dsh-sidebar__foot-label">{text('ARTIFEX 工作区', 'ARTIFEX workspace')}</span>}
             </button>
           </Tooltip>
         )}
-        <Tooltip label="设置" delayMs={500} disabled={wide}>
+        <Tooltip label={text('设置', 'Settings')} delayMs={500} disabled={wide}>
           <button
             type="button"
             className="dsh-sidebar__foot-item"
-            aria-label="设置"
+            aria-label={text('设置', 'Settings')}
             onClick={onOpenSettings}
           >
             <span className="dsh-sidebar__foot-icon" aria-hidden="true">
               <Settings size={16} strokeWidth={1.7} />
             </span>
-            {wide && <span className="dsh-sidebar__foot-label">设置</span>}
+            {wide && <span className="dsh-sidebar__foot-label">{text('设置', 'Settings')}</span>}
           </button>
         </Tooltip>
       </div>
@@ -473,13 +479,15 @@ function SessionRow({
   session,
   selected,
   onSelect,
+  language,
 }: {
   session: AgentSessionSummary
   selected: boolean
   onSelect: (session: AgentSessionSummary) => void
+  language: 'zh-CN' | 'en-US'
 }) {
   const kind = getAgentTaskDotKind(session.latest_run?.status ?? null)
-  const title = getAgentSessionTitle(session)
+  const title = getAgentSessionTitle(session, language)
   return (
     <button
       type="button"
@@ -494,10 +502,10 @@ function SessionRow({
         {title}
       </span>
       <span className="dsh-session-row__time">
-        {formatClockTime(session.updated_at)}
+        {formatClockTime(session.updated_at, language)}
       </span>
       <span className="dsh-session-row__meta">
-        {describeSessionMeta(session)}
+        {describeSessionMeta(session, new Date(), language)}
       </span>
     </button>
   )

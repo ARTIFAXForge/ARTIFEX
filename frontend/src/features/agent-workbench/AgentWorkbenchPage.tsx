@@ -60,6 +60,16 @@ import {
   getAgentSessionTitle,
 } from './workbenchLogic'
 import { useAgentConfiguration } from './useAgentConfiguration'
+import {
+  agentEffortDescription,
+  agentErrorText,
+  agentEffortLabel,
+  agentRunStatusLabel,
+  agentStreamStatusLabel,
+  pickAgentText,
+  useAgentWorkbenchLanguage,
+  type AgentWorkbenchLanguage,
+} from './i18n'
 import './styles/tokens.css'
 import './AgentWorkbenchPage.css'
 
@@ -99,17 +109,19 @@ const runtimeComponentLabels: Record<AgentRuntimeComponent, string> = {
   run_lease: 'Run 租约',
 }
 
-function messageOf(error: unknown): string {
+function messageOf(error: unknown, language: AgentWorkbenchLanguage): string {
   if (error instanceof ApiRequestError) {
-    if (error.status === 403) return '当前角色没有 Agent 运行权限。'
+    if (error.status === 403) return pickAgentText(language, '当前角色没有 Agent 运行权限。', 'Your role does not have permission to run Agent tasks.')
     if (error.status === 429) {
       const wait = error.retryAfterSeconds
-      return wait ? `请求过于频繁，请 ${wait} 秒后重试。` : '请求过于频繁，请稍后重试。'
+      return wait
+        ? pickAgentText(language, `请求过于频繁，请 ${wait} 秒后重试。`, `Too many requests. Try again in ${wait} seconds.`)
+        : pickAgentText(language, '请求过于频繁，请稍后重试。', 'Too many requests. Try again later.')
     }
-    if (error.status >= 500) return `后端暂时不可用（${error.status}）。`
-    return error.message
+    if (error.status >= 500) return pickAgentText(language, `后端暂时不可用（${error.status}）。`, `The service is temporarily unavailable (${error.status}).`)
+    return agentErrorText(error.message, language, `Request failed (${error.status}).`) ?? `Request failed (${error.status}).`
   }
-  return error instanceof Error ? error.message : '请求失败'
+  return error instanceof Error ? error.message : pickAgentText(language, '请求失败', 'Request failed')
 }
 
 function TakeoverRecovery({
@@ -123,6 +135,7 @@ function TakeoverRecovery({
   busy: boolean
   onRetry: () => void
 }) {
+  const { text } = useAgentWorkbenchLanguage()
   return (
     <div className="dsh-takeover">
       <div
@@ -132,7 +145,7 @@ function TakeoverRecovery({
       >
         <div className="dsh-takeover__header">
           <div>
-            <div className="dsh-takeover__eyebrow">需要人工处理</div>
+            <div className="dsh-takeover__eyebrow">{text('需要人工处理', 'Human action required')}</div>
             <h2 className="dsh-takeover__title">{title}</h2>
           </div>
         </div>
@@ -148,7 +161,7 @@ function TakeoverRecovery({
               disabled={busy}
               onClick={onRetry}
             >
-              {busy ? '读取中…' : '重新读取'}
+              {busy ? text('读取中…', 'Loading…') : text('重新读取', 'Reload')}
             </button>
           </div>
         </div>
@@ -184,7 +197,7 @@ export function AgentWorkbenchPage(props: AgentWorkbenchPageProps) {
 function AgentWorkbenchPageContent({
   canRunAgent = false,
   workspaceId,
-  workspaceName = '当前工作区',
+  workspaceName: workspaceNameProp,
   workspaces = [],
   switchingWorkspaceId = null,
   onSwitchWorkspace,
@@ -193,6 +206,8 @@ function AgentWorkbenchPageContent({
   onRunChange,
   onExit,
 }: AgentWorkbenchPageProps) {
+  const { language, text } = useAgentWorkbenchLanguage()
+  const workspaceName = workspaceNameProp ?? text('当前工作区', 'Current workspace')
   const [draft, setDraft] = useState('')
   const [tab, setTab] = useState<ConversationTab>('chat')
   const [panels, setPanels] = useState<PanelState>(defaultPanelState)
@@ -269,11 +284,11 @@ function AgentWorkbenchPageContent({
           stamp: sessionsStamp,
           items: [],
           nextCursor: null,
-          error: messageOf(error),
+          error: messageOf(error, language),
         })
       })
     return () => controller.abort()
-  }, [sessionsStamp, workspaceStamp])
+  }, [language, sessionsStamp, workspaceStamp])
 
   const hasCurrentWorkspaceSessions =
     sessionsState.workspaceStamp === workspaceStamp
@@ -321,7 +336,7 @@ function AgentWorkbenchPageContent({
         if (controller.signal.aborted) return
         setSessionsState((current) =>
           current.workspaceStamp === requestWorkspaceStamp
-            ? { ...current, error: messageOf(error) }
+            ? { ...current, error: messageOf(error, language) }
             : current,
         )
       })
@@ -333,7 +348,7 @@ function AgentWorkbenchPageContent({
           loadMoreControllerRef.current = null
         }
       })
-  }, [isLoadingMore, nextCursor, sessionsStamp, workspaceStamp])
+  }, [isLoadingMore, language, nextCursor, sessionsStamp, workspaceStamp])
 
   useEffect(() => () => loadMoreControllerRef.current?.abort(), [])
 
@@ -373,11 +388,11 @@ function AgentWorkbenchPageContent({
           workspaceStamp,
           stamp: readinessStamp,
           value: null,
-          error: messageOf(error),
+          error: messageOf(error, language),
         })
       })
     return () => controller.abort()
-  }, [readinessStamp, workspaceStamp])
+  }, [language, readinessStamp, workspaceStamp])
 
   const hasCurrentWorkspaceReadiness =
     readinessState.workspaceStamp === workspaceStamp
@@ -389,9 +404,12 @@ function AgentWorkbenchPageContent({
     : null
   const runtimeBlockedReason =
     readiness !== null && !readiness.accepts_runs
-      ? `Agent 运行时未就绪，暂不接受新任务（缺少 ${readiness.missing_components
+      ? text(
+          `Agent 运行时未就绪，暂不接受新任务（缺少 ${readiness.missing_components
           .map((component) => runtimeComponentLabels[component] ?? component)
-          .join(' / ')}）。`
+          .join(' / ')}）。`,
+          `Agent runtime is not ready and cannot accept new tasks (missing ${readiness.missing_components.join(' / ')}).`,
+        )
       : null
 
   // ── Run 深链同步 ──────────────────────────────────────────
@@ -410,7 +428,10 @@ function AgentWorkbenchPageContent({
   const run = agent.run
   const live = workbench.live
   const elapsedMs = useElapsed(run?.created_at ?? null, live)
-  const calls = useMemo(() => deriveAgentToolCalls(agent.events), [agent.events])
+  const calls = useMemo(
+    () => deriveAgentToolCalls(agent.events, language),
+    [agent.events, language],
+  )
 
   const activeSessionId = workbench.sessionId
   const configuration = useAgentConfiguration(activeSessionId, workspaceId)
@@ -419,20 +440,20 @@ function AgentWorkbenchPageContent({
   )
   // 标题优先用会话列表里的（和侧栏一致）；列表还没到就先用本次运行的目标。
   const title = activeSession
-    ? getAgentSessionTitle(activeSession)
-    : (run?.purpose ?? '新对话')
+    ? getAgentSessionTitle(activeSession, language)
+    : (run?.purpose ?? text('新对话', 'New chat'))
 
   const configurationBlockedReason = configuration.isLoading
-    ? '正在读取 Agent 模型配置。'
+    ? text('正在读取 Agent 模型配置。', 'Loading Agent model configuration.')
     : configuration.value === null
-      ? configuration.error ?? 'Agent 模型配置暂不可用。'
+      ? configuration.error ?? text('Agent 模型配置暂不可用。', 'Agent model configuration is unavailable.')
       : null
   const canStart =
     canRunAgent &&
     runtimeBlockedReason === null &&
     configurationBlockedReason === null
   const blockedReason = !canRunAgent
-    ? '当前角色没有 Agent 运行权限。'
+    ? text('当前角色没有 Agent 运行权限。', 'Your role does not have permission to run Agent tasks.')
     : runtimeBlockedReason ?? configurationBlockedReason
   const configuredEffort = configuration.value?.reasoning_effort ?? ''
   const configuredModel = configuration.availableModels.find(
@@ -501,9 +522,13 @@ function AgentWorkbenchPageContent({
     notices.push(
       <div className="dsh-notice dsh-notice--error" role="alert" key="stream">
         <span className="dsh-notice__title">
-          {getAgentStreamStatusLabel(agent.streamStatus)}
+          {agentStreamStatusLabel(
+            agent.streamStatus,
+            language,
+            getAgentStreamStatusLabel(agent.streamStatus),
+          )}
         </span>
-        <span>恢复连接前，页面上的状态可能不是最新的。</span>
+        <span>{text('恢复连接前，页面上的状态可能不是最新的。', 'Page status may be stale until the connection recovers.')}</span>
       </div>,
     )
   }
@@ -520,14 +545,14 @@ function AgentWorkbenchPageContent({
       >
         <span className="dsh-notice__title">
           {readinessError !== null
-            ? '运行时状态读取失败'
-            : 'Agent 运行时未就绪'}
+            ? text('运行时状态读取失败', 'Could not read runtime status')
+            : text('Agent 运行时未就绪', 'Agent runtime is not ready')}
         </span>
         <span>{readinessError ?? runtimeBlockedReason}</span>
         <span>
           {readinessError !== null
-            ? '无法确认 Agent 是否接受新任务；提交仍会由服务端裁决。'
-            : '请确认后端已启用 Agent worker 后重试。'}
+            ? text('无法确认 Agent 是否接受新任务；提交仍会由服务端裁决。', 'Could not confirm whether Agent accepts new tasks. The service still makes the final decision.')
+            : text('请确认后端已启用 Agent worker 后重试。', 'Make sure the Agent worker is enabled, then try again.')}
         </span>
         <div className="dsh-notice__row">
           <button
@@ -535,7 +560,7 @@ function AgentWorkbenchPageContent({
             className="dsh-btn dsh-btn--outline dsh-btn--sm"
             onClick={() => setReadinessToken((value) => value + 1)}
           >
-            重新检查
+            {text('重新检查', 'Check again')}
           </button>
         </div>
       </div>,
@@ -544,16 +569,16 @@ function AgentWorkbenchPageContent({
   if (!configuration.isLoading && configuration.error !== null) {
     notices.push(
       <div className="dsh-notice dsh-notice--error" role="alert" key="configuration">
-        <span className="dsh-notice__title">Agent 配置读取失败</span>
+        <span className="dsh-notice__title">{text('Agent 配置读取失败', 'Could not load Agent configuration')}</span>
         <span>{configuration.error}</span>
-        <span>为避免使用错误模型，配置恢复前不会创建新运行。</span>
+        <span>{text('为避免使用错误模型，配置恢复前不会创建新运行。', 'New runs are disabled until configuration is restored, preventing use of the wrong model.')}</span>
         <div className="dsh-notice__row">
           <button
             type="button"
             className="dsh-btn dsh-btn--outline dsh-btn--sm"
             onClick={configuration.reload}
           >
-            重新读取
+            {text('重新读取', 'Reload')}
           </button>
         </div>
       </div>,
@@ -563,8 +588,10 @@ function AgentWorkbenchPageContent({
 
   const effortPicker = (
     <ChipSelect
-      label="推理档位"
-      value={configuration.isLoading ? '读取中' : effortLabels[configuredEffort]}
+      label={text('推理档位', 'Reasoning effort')}
+      value={configuration.isLoading
+        ? text('读取中', 'Loading')
+        : agentEffortLabel(configuredEffort, language, effortLabels[configuredEffort])}
       selectedId={configuredEffort}
       disabled={
         live ||
@@ -574,17 +601,19 @@ function AgentWorkbenchPageContent({
       }
       tooltip={
         live
-          ? '运行中不能改档位；下一条消息会用新的档位。'
-          : `下一轮使用 ${configuredModel?.label ?? configuration.value?.model ?? '服务端模型'} 的推理档位`
+          ? text('运行中不能改档位；下一条消息会用新的档位。', 'Reasoning effort cannot change during a run. The next message will use the new setting.')
+          : language === 'en-US'
+            ? `Reasoning effort for the next run with ${configuredModel?.label ?? configuration.value?.model ?? 'the service model'}`
+            : `下一轮使用 ${configuredModel?.label ?? configuration.value?.model ?? '服务端模型'} 的推理档位`
       }
       menuWidth={260}
       sections={[
         {
-          heading: '推理档位',
+          heading: text('推理档位', 'Reasoning effort'),
           items: availableEfforts.map((effort) => ({
             id: effort,
-            label: effortLabels[effort],
-            description: effortDescriptions[effort],
+            label: agentEffortLabel(effort, language, effortLabels[effort]),
+            description: agentEffortDescription(effort, language, effortDescriptions[effort]),
           })),
         },
       ]}
@@ -610,10 +639,10 @@ function AgentWorkbenchPageContent({
       />
     ) : waitingForInput ? (
       <TakeoverRecovery
-        title="正在恢复 Agent 追问"
+        title={text('正在恢复 Agent 追问', 'Restoring Agent follow-up')}
         description={
-          agent.error ??
-          '运行已经停在人工输入点，但题面尚未恢复。可以重新读取当前运行。'
+          agentErrorText(agent.error, language, 'Could not restore the follow-up questions.') ??
+          text('运行已经停在人工输入点，但题面尚未恢复。可以重新读取当前运行。', 'The run is waiting for human input, but the questions have not been restored. Reload the current run.')
         }
         busy={agent.isRestoring}
         onRetry={() => void agent.refreshCurrentRun()}
@@ -621,7 +650,7 @@ function AgentWorkbenchPageContent({
     ) : pendingAction !== null ? (
       <ApprovalPanel
         action={pendingAction}
-        error={agent.actionError}
+        error={agentErrorText(agent.actionError, language, 'Could not submit the approval decision.')}
         isPending={agent.isDecidingAction}
         onDecide={(outcome, reason) =>
           void agent.decideAction(outcome, reason)
@@ -629,10 +658,12 @@ function AgentWorkbenchPageContent({
       />
     ) : waitingForDecision ? (
       <TakeoverRecovery
-        title={agent.isActionLoading ? '正在加载待审批操作' : '待审批操作尚未恢复'}
+        title={agent.isActionLoading
+          ? text('正在加载待审批操作', 'Loading pending approval')
+          : text('待审批操作尚未恢复', 'Pending approval not restored')}
         description={
-          agent.actionError ??
-          '运行正在等待人工裁决；重新读取后会恢复经过安全投影的操作摘要。'
+          agentErrorText(agent.actionError, language, 'Could not restore the pending approval.') ??
+          text('运行正在等待人工裁决；重新读取后会恢复经过安全投影的操作摘要。', 'The run is waiting for a human decision. Reload to restore the safely projected action summary.')
         }
         busy={agent.isActionLoading || agent.isRestoring}
         onRetry={() => void agent.refreshCurrentRun()}
@@ -655,15 +686,15 @@ function AgentWorkbenchPageContent({
           onDraftChange={setDraft}
           onSubmit={handleSend}
           onStop={live ? () => void agent.control('cancel') : undefined}
-          errorText={workbench.sendError}
+          errorText={agentErrorText(workbench.sendError, language, 'Could not send the message.')}
           onErrorShown={workbench.dismissSendError}
           placeholder={
             blockedReason ??
             (live
-              ? '任务运行中。可以先停止，或等它结束再发下一条。'
+              ? text('任务运行中。可以先停止，或等它结束再发下一条。', 'A task is running. Stop it or wait for it to finish before sending another message.')
               : phase === 'hero'
-                ? '描述你想要构建的内容…'
-                : '描述你要交给 Agent 的任务，Enter 发送，Shift+Enter 换行')
+                ? text('描述你想要构建的内容…', 'Describe what you want to build…')
+                : text('描述你要交给 Agent 的任务，Enter 发送，Shift+Enter 换行', 'Describe the task for Agent. Enter to send, Shift+Enter for a new line'))
           }
           running={live}
           busy={workbench.isSending || agent.isRestoring}
@@ -700,7 +731,7 @@ function AgentWorkbenchPageContent({
           }
           size={live ? 10 : 8}
         />
-        {getAgentRunStatusLabel(run.status)}
+        {agentRunStatusLabel(run.status, language, getAgentRunStatusLabel(run.status))}
         {live && elapsedMs !== null ? ` ${formatElapsed(elapsedMs)}` : ''}
       </span>
     ) : null
@@ -711,7 +742,7 @@ function AgentWorkbenchPageContent({
   return (
     <div className="agent-workbench dsh-root">
       <a className="agent-workbench__skip" href="#dsh-composer-input">
-        跳至输入框
+        {text('跳至输入框', 'Skip to prompt input')}
       </a>
 
       <div className="agent-workbench__frame">
@@ -781,7 +812,7 @@ function AgentWorkbenchPageContent({
                   run={run}
                   messages={workbench.transcript}
                   events={agent.events}
-                  error={agent.error}
+                  error={agentErrorText(agent.error, language, 'The Agent request failed.')}
                   onDismissError={agent.dismissError}
                   onInspectCall={() => setTab('trajectory')}
                 />

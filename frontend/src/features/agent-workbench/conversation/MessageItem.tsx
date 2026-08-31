@@ -8,6 +8,7 @@ import {
 } from '../../agent/agentLogic'
 import { formatClockTime } from '../workbenchLogic'
 import { renderMarkdown } from './markdown'
+import { useAgentWorkbenchLanguage } from '../i18n'
 import './conversation.css'
 
 /**
@@ -41,9 +42,10 @@ export function UserTurn({
   message: AgentMessage
   latest: boolean
 }) {
-  const text = getAgentMessageText(message)
+  const { language, text } = useAgentWorkbenchLanguage()
+  const messageText = getAgentMessageText(message)
   const [copied, copy] = useCopyFeedback()
-  if (!text) return null
+  if (!messageText) return null
 
   return (
     <div
@@ -51,17 +53,17 @@ export function UserTurn({
       data-actions-reveal={latest ? 'always' : 'hover'}
     >
       <div className="dsh-msg-user__stack">
-        <div className="dsh-bubble">{text}</div>
+        <div className="dsh-bubble">{messageText}</div>
       </div>
       <div className="dsh-msg-actions">
         <span className="dsh-msg-actions__time">
-          {formatClockTime(message.created_at)}
+          {formatClockTime(message.created_at, language)}
         </span>
         <button
           type="button"
           className="dsh-msg-actions__btn"
-          aria-label={copied ? '已复制' : '复制这条消息'}
-          onClick={() => copy(text)}
+          aria-label={copied ? text('已复制', 'Copied') : text('复制这条消息', 'Copy message')}
+          onClick={() => copy(messageText)}
         >
           {copied ? <Check size={15} /> : <Copy size={15} />}
         </button>
@@ -78,24 +80,25 @@ export function AssistantTurn({
   message: AgentMessage
   latest: boolean
 }) {
-  const text = getAgentMessageText(message)
+  const { language, text } = useAgentWorkbenchLanguage()
+  const messageText = getAgentMessageText(message)
   const [copied, copy] = useCopyFeedback()
-  if (!text) return null
+  if (!messageText) return null
 
   return (
     <div data-actions-reveal={latest ? 'always' : 'hover'}>
-      <div className="dsh-answer">{renderMarkdown(text)}</div>
+      <div className="dsh-answer">{renderMarkdown(messageText)}</div>
       <div className="dsh-msg-actions">
         <button
           type="button"
           className="dsh-msg-actions__btn"
-          aria-label={copied ? '已复制' : '复制这条回答'}
-          onClick={() => copy(text)}
+          aria-label={copied ? text('已复制', 'Copied') : text('复制这条回答', 'Copy response')}
+          onClick={() => copy(messageText)}
         >
           {copied ? <Check size={15} /> : <Copy size={15} />}
         </button>
         <span className="dsh-msg-actions__time">
-          {formatClockTime(message.created_at)}
+          {formatClockTime(message.created_at, language)}
         </span>
       </div>
     </div>
@@ -114,12 +117,13 @@ export function SystemTurn({ message }: { message: AgentMessage }) {
  * 待回答的那一次由输入座位上的接管卡承担，所以这里只读、不带控件。
  */
 export function QuestionTurn({ message }: { message: AgentMessage }) {
+  const { text } = useAgentWorkbenchLanguage()
   const questions = getAgentInputQuestions(message)
   if (questions.length === 0) return null
   return (
     <div className="dsh-tool__card" style={{ marginLeft: 0 }}>
       <div className="dsh-tool__section">
-        <span className="dsh-tool__label">追问</span>
+        <span className="dsh-tool__label">{text('追问', 'Follow-up')}</span>
         <span className="dsh-tool__value">
           {questions.map((question) => question.prompt).join('\n')}
         </span>
@@ -137,6 +141,7 @@ export function AnswerTurn({
   /** 同一会话里的追问消息，用来把答案配回它的问题文本。 */
   questionMessages: AgentMessage[]
 }) {
+  const { language } = useAgentWorkbenchLanguage()
   const answers = getAgentAnswers(message)
   const entries = Object.entries(answers)
   if (entries.length === 0) return null
@@ -178,7 +183,7 @@ export function AnswerTurn({
       </div>
       <div className="dsh-msg-actions">
         <span className="dsh-msg-actions__time">
-          {formatClockTime(message.created_at)}
+          {formatClockTime(message.created_at, language)}
         </span>
       </div>
     </div>

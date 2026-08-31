@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { OccupationField } from '../fields/api.ts'
@@ -248,7 +249,7 @@ function SkillListEditor({
               </div>
               <label>
                 <span>技能名称</span>
-                <select
+                <ThemedSelect
                   value={item.skill_id}
                   onChange={(event) => {
                     const nextId = event.target.value
@@ -273,7 +274,7 @@ function SkillListEditor({
                       {skill.skill_name}
                     </option>
                   ))}
-                </select>
+                </ThemedSelect>
               </label>
               <div className="jobs-form__skill-controls">
                 <label>
@@ -509,7 +510,7 @@ export function JobInformationForm({
           </label>
           <label>
             <span>{mode === 'create' ? '岗位领域（已发布）' : '岗位领域'}</span>
-            <select
+            <ThemedSelect
               required
               value={draft.field}
               onChange={(event) => setDraft((current) => ({ ...current, field: event.target.value }))}
@@ -518,11 +519,11 @@ export function JobInformationForm({
               {fields.map((field) => (
                 <option key={field.code} value={field.code}>{field.display_name}</option>
               ))}
-            </select>
+            </ThemedSelect>
           </label>
           <label>
             <span>岗位层级</span>
-            <select
+            <ThemedSelect
               value={draft.level}
               onChange={(event) => setDraft((current) => ({ ...current, level: event.target.value as JobLevel }))}
             >
@@ -531,7 +532,7 @@ export function JobInformationForm({
               <option value="intermediate">中级</option>
               <option value="senior">高级</option>
               <option value="expert">专家</option>
-            </select>
+            </ThemedSelect>
           </label>
         </div>
         <div className="jobs-form__claim-controls jobs-form__claim-controls--identity">

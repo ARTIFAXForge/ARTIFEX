@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import {
   useEffect,
   useMemo,
@@ -284,7 +285,7 @@ function ImportDateTimePicker({
 
           <div className="import-date-picker__time">
             <span>时间</span>
-            <select
+            <ThemedSelect
               aria-label="小时"
               value={padDatePart(activeDate.getHours())}
               onChange={(event) => {
@@ -296,9 +297,9 @@ function ImportDateTimePicker({
                   {padDatePart(hour)}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
             <span>:</span>
-            <select
+            <ThemedSelect
               aria-label="分钟"
               value={padDatePart(activeDate.getMinutes())}
               onChange={(event) => {
@@ -310,7 +311,7 @@ function ImportDateTimePicker({
                   {padDatePart(minute)}
                 </option>
               ))}
-            </select>
+            </ThemedSelect>
           </div>
 
           <div className="import-date-picker__footer">
