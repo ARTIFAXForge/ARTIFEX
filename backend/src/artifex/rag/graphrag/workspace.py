@@ -131,14 +131,14 @@ basic_search:
         vendor_request_timeout_seconds = float(
             os.getenv("ARTIFEX_GRAPHRAG_REQUEST_TIMEOUT_SECONDS", "120")
         )
-        request_timeout_seconds = (
+        completion_request_timeout_seconds = (
             self.llm_profile.timeout_seconds
             if self.llm_profile is not None
             else vendor_request_timeout_seconds
         )
         if min(concurrent_requests, requests_per_period, tokens_per_period) < 1:
             raise ValueError("GraphRAG concurrency and rate limits must be positive")
-        if request_timeout_seconds <= 0:
+        if vendor_request_timeout_seconds <= 0 or completion_request_timeout_seconds <= 0:
             raise ValueError("GraphRAG request timeout must be positive")
         settings["concurrent_requests"] = concurrent_requests
         settings["file_pattern"] = r".*\.txt"
@@ -193,7 +193,7 @@ basic_search:
                 model["rate_limit"] = dict(rate_limit)
                 call_args = model.setdefault("call_args", {})
                 if isinstance(call_args, dict):
-                    call_args["timeout"] = request_timeout_seconds
+                    call_args["timeout"] = completion_request_timeout_seconds
                     call_args.update(profile_call_args)
         for model in embedding_models.values():
             if isinstance(model, dict):
@@ -201,7 +201,7 @@ basic_search:
                 model["rate_limit"] = dict(rate_limit)
                 call_args = model.setdefault("call_args", {})
                 if isinstance(call_args, dict):
-                    call_args["timeout"] = request_timeout_seconds
+                    call_args["timeout"] = vendor_request_timeout_seconds
 
         structured = completion_models.setdefault(
             "community_structured",

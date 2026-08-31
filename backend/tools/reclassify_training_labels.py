@@ -1415,10 +1415,6 @@ async def run_api(
 ) -> RunResult:
     if concurrency < 1:
         raise ValueError("concurrency must be positive")
-    if max_retries < 0:
-        raise ValueError("max_retries must be non-negative")
-    if max_output_tokens < 256:
-        raise ValueError("max_output_tokens must be at least 256")
     if max_input_tokens_per_batch < 1:
         raise ValueError("max_input_tokens_per_batch must be positive")
     estimator = estimator or TokenEstimator()
@@ -1439,6 +1435,10 @@ async def run_api(
         resolved_profile is not None
         and resolved_profile.request_max_output_tokens is not None
     )
+    if effective_max_retries < 0:
+        raise ValueError("max_retries must be non-negative")
+    if effective_max_output_tokens <= 0:
+        raise ValueError("max_output_tokens must be positive")
     request_options = _profile_request_options(resolved_profile)
 
     if client is not None:
@@ -1812,6 +1812,10 @@ async def async_main(args: argparse.Namespace) -> int:
         local_files_only=args.tokenizer_local_files_only,
     )
     llm_profile = Settings().llm_profile("offline_training_relabel")
+    effective_max_output_tokens = llm_request_max_output_tokens(
+        llm_profile,
+        args.max_output_tokens,
+    )
     records, input_errors = load_records(source)
     report: dict[str, Any] = {
         "source_file": source.name,
@@ -1822,7 +1826,9 @@ async def async_main(args: argparse.Namespace) -> int:
         "concurrency": args.concurrency,
         "retry_base_seconds": args.retry_base_seconds,
         "max_input_tokens_per_batch": args.max_input_tokens_per_batch,
-        "max_output_tokens": args.max_output_tokens,
+        "max_output_tokens": effective_max_output_tokens,
+        "max_retries": llm_profile.max_retries,
+        "timeout_seconds": llm_profile.timeout_seconds,
         "model": llm_profile.model,
         "provider": llm_profile.provider_id,
         "base_url": llm_profile.base_url,
