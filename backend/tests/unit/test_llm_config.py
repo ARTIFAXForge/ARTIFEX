@@ -149,9 +149,7 @@ def test_rejects_invalid_frozen_generation_settings(
         tmp_path / "llm.json",
         {
             "providers": {
-                "acme": _provider(
-                    models=[{"id": "model-a", "limit": {"output": 4096}}]
-                )
+                "acme": _provider(models=[{"id": "model-a", "limit": {"output": 4096}}])
             },
             "profiles": {
                 "scene": {
@@ -246,6 +244,140 @@ def test_model_variants_declare_exact_reasoning_efforts(tmp_path: Path) -> None:
     assert resolved.supported_reasoning_efforts == (
         ReasoningEffort.LOW,
         ReasoningEffort.MAX,
+    )
+
+
+def test_available_models_are_enabled_deduplicated_and_provider_scoped(
+    tmp_path: Path,
+) -> None:
+    path = _write(
+        tmp_path / "llm.json",
+        {
+            "providers": {
+                "planner-provider": {
+                    **_provider(
+                        models={
+                            # This alias intentionally precedes the selected
+                            # catalogue model and points at the same upstream ID.
+                            "default-alias": {
+                                "modelID": "upstream/default",
+                                "name": "Alias label",
+                            },
+                            "default": {
+                                "modelID": "upstream/default",
+                                "name": "Planner Default",
+                                "variants": {
+                                    "high": {"reasoningEffort": "high"},
+                                    "max": {"reasoningEffort": "max"},
+                                },
+                            },
+                            "fast": {
+                                "modelID": "upstream/fast",
+                                "name": "Planner Fast",
+                                "variants": {
+                                    "low": {"reasoningEffort": "low"},
+                                },
+                            },
+                            "other-endpoint": {
+                                "modelID": "upstream/other-endpoint",
+                                "name": "Different Client Endpoint",
+                                "settings": {
+                                    "baseURL": "https://isolated.example.test/v1"
+                                },
+                            },
+                            "other-headers": {
+                                "modelID": "upstream/other-headers",
+                                "name": "Different Client Headers",
+                                "headers": {"x-model-route": "isolated"},
+                            },
+                            "disabled": {
+                                "modelID": "upstream/disabled",
+                                "disabled": True,
+                            },
+                        }
+                    )
+                },
+                "foreign-provider": {
+                    **_provider(
+                        models={
+                            "foreign": {
+                                "modelID": "foreign/model",
+                                "name": "Must Not Leak",
+                            }
+                        }
+                    ),
+                    "baseUrl": "https://foreign.example.test/v1",
+                    "apiKey": "foreign-key",
+                },
+            },
+            "profiles": {"agent-planner": "planner-provider/default"},
+        },
+    )
+
+    catalog = load_llm_catalog(path)
+    available = catalog.available_models_for_profile("agent-planner")
+
+    assert [(item.model, item.name) for item in available] == [
+        ("upstream/default", "Planner Default"),
+        ("upstream/fast", "Planner Fast"),
+    ]
+    assert all(item.provider_id == "planner-provider" for item in available)
+    assert available[0].supported_reasoning_efforts == (
+        ReasoningEffort.HIGH,
+        ReasoningEffort.MAX,
+    )
+    assert available[1].supported_reasoning_efforts == (ReasoningEffort.LOW,)
+
+    # Settings is the public bridge consumed by dependency injection; it must
+    # preserve the catalogue order and public metadata without exposing the
+    # catalogue's private provider/model descriptor types.
+    settings = Settings.model_construct(llm_agent_planner_profile="agent-planner")
+    settings._llm_catalog = catalog
+    projected = settings.llm_available_models("agent_planner")
+    assert [(item.model, item.name) for item in projected] == [
+        ("upstream/default", "Planner Default"),
+        ("upstream/fast", "Planner Fast"),
+    ]
+
+
+def test_available_models_inherit_scenario_client_overlays(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "llm.json",
+        {
+            "providers": {
+                "planner-provider": {
+                    **_provider(
+                        models={
+                            "default": {"modelID": "upstream/default"},
+                            "fast": {"modelID": "upstream/fast"},
+                        }
+                    )
+                }
+            },
+            "profiles": {
+                "agent-planner": {
+                    "model": "planner-provider/default",
+                    "settings": {
+                        "baseURL": "https://agent-gateway.example.test/v1",
+                        "temperature": 0.2,
+                    },
+                    "headers": {"x-scenario": "agent"},
+                }
+            },
+        },
+    )
+
+    available = load_llm_catalog(path).available_models_for_profile("agent-planner")
+
+    assert [item.model for item in available] == [
+        "upstream/default",
+        "upstream/fast",
+    ]
+    assert all(
+        item.base_url == "https://agent-gateway.example.test/v1"
+        and item.headers == {"x-scenario": "agent"}
+        and item.temperature == 0.2
+        for item in available
     )
 
 

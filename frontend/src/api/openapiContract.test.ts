@@ -77,11 +77,6 @@ const unwiredEndpoints = new Map<string, string>([
       + '不存在「先搜证据再找岗位」的用户路径；开这个入口等于再造一个搜索产品。',
   ),
   ...decided(
-    ['/agent/operations/observation', '/agent/operations/rollout'],
-    '面向运维的观测与放量开关，不是工作区用户的功能。'
-      + '正式页只接 /agent/operations/readiness，因为「Worker 起没起来」会直接影响用户能否发起 Run。',
-  ),
-  ...decided(
     [
       '/jobs/{job_id}/evolution/analyze',
       '/jobs/{job_id}/evolution/latest',

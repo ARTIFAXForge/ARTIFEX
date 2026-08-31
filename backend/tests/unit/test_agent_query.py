@@ -853,17 +853,21 @@ def test_query_stops_repeated_exact_action_before_second_execution() -> None:
 
 def test_r2_tool_ends_at_human_decision_boundary_without_side_effect() -> None:
     handler = ReadHandler()
+    action_port = DurableActionPort()
     planner = SequencePlanner([_tool_turn("call-1")])
     result = asyncio.run(
         AgentRunEngine(
             planner,
             ToolRegistry([_write_tool(handler)]),
+            action_port=action_port,
         ).run(_request(), _authorization())
     )
 
     assert result.terminal_reason is TerminalReason.WAITING_HUMAN
     assert result.pending_call_id == "call-1"
     assert result.observations[-1].status is ObservationStatus.WAITING_HUMAN
+    assert result.observations[-1].pending_action is not None
+    assert action_port.proposals == 1
     assert handler.calls == 0
 
 

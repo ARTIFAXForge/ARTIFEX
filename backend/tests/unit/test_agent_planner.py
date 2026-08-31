@@ -762,6 +762,42 @@ def test_structured_planner_accepts_bounded_input_request_as_non_approval() -> N
     assert "不得把回答解释为权限、审批结果" in instructions
 
 
+def test_structured_planner_normalizes_provider_form_options() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "input_request",
+            "input_request": {
+                "questions": [
+                    {
+                        "question_id": "match_entities",
+                        "prompt": "请提供岗位 ID 和简历 ID。",
+                        "options": [
+                            {
+                                "label": "提供岗位 ID 和简历 ID",
+                                "value": "provide_ids",
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("match this")))
+
+    assert result.turn.kind is PlannerTurnKind.INPUT_REQUEST
+    assert result.turn.input_request == ProposedInputRequest(
+        questions=(
+            AgentInputQuestion(
+                question_id="match_entities",
+                prompt="请提供岗位 ID 和简历 ID。",
+            ),
+        )
+    )
+    assert result.usage.requests == 1
+
+
 def test_structured_planner_rejects_unregistered_exact_tool_version() -> None:
     runtime = FakeStructuredLLMRuntime(
         {
@@ -781,6 +817,34 @@ def test_structured_planner_rejects_unregistered_exact_tool_version() -> None:
     with pytest.raises(PlannerExecutionError) as raised:
         asyncio.run(planner.plan(_request("find job-1")))
     assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+
+
+def test_structured_planner_normalizes_equivalent_numeric_tool_version() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-1",
+                    "name": "analysis.read",
+                    "tool_version": "1.0",
+                    "arguments": {"key": "job-1"},
+                }
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("find job-1")))
+
+    assert result.turn.tool_calls == (
+        ProposedToolCall(
+            call_id="call-1",
+            tool_name="analysis.read",
+            tool_version="1",
+            arguments={"key": "job-1"},
+        ),
+    )
 
 
 def test_structured_planner_maps_provider_response_validation_error() -> None:
@@ -854,6 +918,86 @@ def test_structured_planner_applies_run_reasoning_override() -> None:
 
     assert runtime.calls[0]["model_settings"] == {"reasoning_effort": "high"}
     assert "reasoning_effort" not in runtime.calls[0]["prompt"]
+
+
+def test_structured_planner_applies_persisted_run_model_override() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    asyncio.run(
+        planner.plan(
+            _request(
+                "find job-1",
+                model="deepseek-reasoner",
+            )
+        )
+    )
+
+    assert runtime.calls[0]["model_settings"] == {
+        "__artifex_model_name": "deepseek-reasoner"
+    }
+
+
+def test_structured_planner_uses_selected_model_effort_settings_and_override() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+    factory_calls: list[tuple[str | None, ReasoningEffort | None]] = []
+
+    def selected_model_settings(
+        model: str | None,
+        effort: ReasoningEffort | None,
+    ) -> dict[str, object]:
+        factory_calls.append((model, effort))
+        return {
+            "reasoning_effort": effort.value if effort is not None else "off",
+            "temperature": 0.2,
+        }
+
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        model_settings={"reasoning_effort": "low", "temperature": 0.0},
+        model_settings_factory=selected_model_settings,
+    )
+
+    asyncio.run(
+        planner.plan(
+            _request(
+                "find job-1",
+                model="deepseek-reasoner",
+                reasoning_effort=ReasoningEffort.MAX,
+            )
+        )
+    )
+
+    assert factory_calls == [("deepseek-reasoner", ReasoningEffort.MAX)]
+    assert runtime.calls[0]["model_settings"] == {
+        "reasoning_effort": "max",
+        "temperature": 0.2,
+        "__artifex_model_name": "deepseek-reasoner",
+    }
+
+
+def test_structured_planner_rejects_model_missing_from_runtime_catalog() -> None:
+    runtime = FakeStructuredLLMRuntime({"kind": "final", "final_response": "done"})
+
+    def missing_model(
+        model: str | None,
+        effort: ReasoningEffort | None,
+    ) -> dict[str, object]:
+        raise KeyError((model, effort))
+
+    planner = StructuredAgentTurnPlanner(
+        runtime,
+        LLMCapacityLimiter(1),
+        model_settings_factory=missing_model,
+    )
+
+    with pytest.raises(PlannerExecutionError) as raised:
+        asyncio.run(planner.plan(_request("find job-1", model="removed-model")))
+
+    assert raised.value.error_code == "PLANNER_MODEL_UNSUPPORTED"
+    assert raised.value.usage.requests == 0
+    assert runtime.calls == []
 
 
 def test_structured_planner_rejects_unsupported_effort_before_provider_io() -> None:
@@ -1308,6 +1452,7 @@ def _request(
     user_message: str,
     *,
     remaining_llm_requests: int = 3,
+    model: str | None = None,
     reasoning_effort: ReasoningEffort | None = None,
     request_id: str | None = None,
 ) -> PlannerRequest:
@@ -1319,6 +1464,7 @@ def _request(
         workflow_version="1",
         purpose="Answer a bounded analysis question",
         mode=SupervisionMode.ASK_ME,
+        model=model,
         reasoning_effort=reasoning_effort,
         user_message=user_message,
         observations=(),

@@ -1,19 +1,36 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AgentWorkbenchPage } from './AgentWorkbenchPage'
 import { ApiRequestError } from '../../api/client'
+import type {
+  AgentConfigurationCapabilities,
+  AgentModelOption,
+  AgentSessionConfiguration,
+  AgentSessionConfigurationInput,
+} from '../agent/types'
 import {
   cancelAgentRun,
   createAgentRun,
   createAgentSession,
   getAgentAction,
+  getAgentConfiguration,
   getAgentRun,
   getAgentRuntimeReadiness,
+  getAgentSessionConfiguration,
   listAgentRunEvents,
   listAgentSessionMessages,
   listAgentSessions,
+  submitAgentAnswers,
+  updateAgentSessionConfiguration,
 } from '../agent/api'
 
 vi.mock('../agent/api', async () => {
@@ -24,8 +41,10 @@ vi.mock('../agent/api', async () => {
     createAgentRun: vi.fn(),
     decideAgentAction: vi.fn(),
     getAgentAction: vi.fn(),
+    getAgentConfiguration: vi.fn(),
     getAgentRun: vi.fn(),
     getAgentRuntimeReadiness: vi.fn(),
+    getAgentSessionConfiguration: vi.fn(),
     listAgentRunEvents: vi.fn(),
     listAgentSessionMessages: vi.fn(),
     listAgentSessions: vi.fn(),
@@ -34,6 +53,7 @@ vi.mock('../agent/api', async () => {
     pauseAgentRun: vi.fn(),
     resumeAgentRun: vi.fn(),
     cancelAgentRun: vi.fn(),
+    updateAgentSessionConfiguration: vi.fn(),
   }
 })
 
@@ -139,6 +159,59 @@ const completedRun = {
   terminal_reason: null,
 }
 
+const newSession = {
+  session_id: 'sess_new',
+  workspace_id: 'ws_1',
+  created_by_actor_id: 'usr_1',
+  title: null,
+  created_at: '2026-08-14T00:00:00Z',
+  updated_at: '2026-08-14T00:00:00Z',
+}
+
+const defaultConfiguration: AgentSessionConfigurationInput = {
+  model: 'model_alpha',
+  reasoning_effort: null,
+  permission_mode: 'ask_me',
+  approval_policy: 'always_ask',
+}
+
+const availableModels: AgentModelOption[] = [
+  {
+    id: 'model_alpha',
+    label: 'Alpha 模型',
+    supported_reasoning_efforts: ['minimal', 'low', 'medium', 'high'],
+  },
+  {
+    id: 'model_beta',
+    label: 'Beta 模型',
+    supported_reasoning_efforts: ['low'],
+  },
+]
+
+function workspaceConfiguration(
+  configuration: AgentSessionConfigurationInput = defaultConfiguration,
+): AgentConfigurationCapabilities {
+  return {
+    default_configuration: configuration,
+    available_models: availableModels,
+    permission_modes: ['ask_me'],
+    approval_policies: ['always_ask'],
+  }
+}
+
+function sessionConfiguration(
+  revision = 1,
+  configuration: AgentSessionConfigurationInput = defaultConfiguration,
+): AgentSessionConfiguration {
+  return {
+    ...workspaceConfiguration(configuration),
+    session_id: 'sess_1',
+    revision,
+    configuration,
+    updated_at: '2026-08-14T00:00:00Z',
+  }
+}
+
 const toolCalledEvent = {
   event_id: 'evt_1',
   run_id: 'run_1',
@@ -173,7 +246,7 @@ const toolResultEvent = {
   created_at: '2026-08-14T00:00:01.500Z',
 }
 
-function userMessage(text: string) {
+function userMessage(text: string, overrides: Record<string, unknown> = {}) {
   return {
     message_id: 'msg_1',
     session_id: 'sess_1',
@@ -185,10 +258,11 @@ function userMessage(text: string) {
     content: { text },
     pending_input_id: null,
     created_at: '2026-08-14T00:00:00Z',
+    ...overrides,
   }
 }
 
-function assistantMessage(text: string) {
+function assistantMessage(text: string, overrides: Record<string, unknown> = {}) {
   return {
     message_id: 'msg_2',
     session_id: 'sess_1',
@@ -200,6 +274,35 @@ function assistantMessage(text: string) {
     content: { text },
     pending_input_id: null,
     created_at: '2026-08-14T00:00:03Z',
+    ...overrides,
+  }
+}
+
+function inputRequestMessage(
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    message_id: 'msg_q',
+    session_id: 'sess_1',
+    run_id: 'run_1',
+    sequence: 3,
+    role: 'assistant' as const,
+    message_type: 'input_request' as const,
+    content_schema_version: '1',
+    content: {
+      pending_input_version: 1,
+      checkpoint_version: 3,
+      questions: [
+        {
+          question_id: 'q1',
+          prompt: '要按哪个城市统计？',
+          options: ['北京', '上海'],
+        },
+      ],
+    },
+    pending_input_id: 'agin_1',
+    created_at: '2026-08-14T00:00:04Z',
+    ...overrides,
   }
 }
 
@@ -232,6 +335,7 @@ function streamFrame(
   streamSequence: number,
   payload: Record<string, unknown>,
   runStatus: string,
+  message: Record<string, unknown> | null = null,
 ): Record<string, unknown> {
   return {
     type: 'agent.event',
@@ -249,7 +353,7 @@ function streamFrame(
         revision: streamSequence,
         last_event_sequence: streamSequence,
       },
-      message: null,
+      message,
       payload,
       occurred_at: '2026-08-14T00:00:05Z',
     },
@@ -260,9 +364,19 @@ function mockedFn<T extends (...args: never[]) => unknown>(fn: T) {
   return vi.mocked(fn)
 }
 
+function emptyMessagePage() {
+  return {
+    items: [],
+    after_sequence: 0,
+    next_after_sequence: 0,
+    has_more: false,
+  }
+}
+
 beforeEach(() => {
   vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket)
   MockWebSocket.instances = []
+  window.localStorage.clear()
   mockedFn(listAgentSessions).mockResolvedValue({
     items: [sessionSummary],
     next_cursor: null,
@@ -272,18 +386,20 @@ beforeEach(() => {
     accepts_runs: true,
     missing_components: [],
   })
+  mockedFn(getAgentConfiguration).mockResolvedValue(workspaceConfiguration())
+  mockedFn(getAgentSessionConfiguration).mockResolvedValue(
+    sessionConfiguration(),
+  )
+  mockedFn(updateAgentSessionConfiguration).mockResolvedValue(
+    sessionConfiguration(2),
+  )
   mockedFn(listAgentRunEvents).mockResolvedValue({
     items: [],
     after_sequence: 0,
     next_after_sequence: 0,
     has_more: false,
   })
-  mockedFn(listAgentSessionMessages).mockResolvedValue({
-    items: [],
-    after_sequence: 0,
-    next_after_sequence: 0,
-    has_more: false,
-  })
+  mockedFn(listAgentSessionMessages).mockResolvedValue(emptyMessagePage())
 })
 
 afterEach(() => {
@@ -295,13 +411,13 @@ function renderPage(overrides: Record<string, unknown> = {}) {
 }
 
 describe('对话列表', () => {
-  it('渲染真实会话列表并按运行中分组', async () => {
+  it('在工作区树中渲染真实会话列表', async () => {
     renderPage()
 
     expect(
       await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ }),
     ).toBeInTheDocument()
-    expect(screen.getByText('运行中 · 1')).toBeInTheDocument()
+    expect(screen.getByRole('treeitem', { expanded: true })).toBeInTheDocument()
     expect(listAgentSessions).toHaveBeenCalledWith(
       expect.objectContaining({ limit: 30 }),
     )
@@ -315,16 +431,199 @@ describe('对话列表', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
   })
 
-  it('没有 agent.run 权限时禁用新对话与输入框', async () => {
+  it('没有 agent.run 权限时禁用新建对话与输入框', async () => {
     renderPage({ canRunAgent: false })
 
     await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ })
-    expect(screen.getByRole('button', { name: /新对话/ })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: '新建对话', hidden: true }),
+    ).toBeDisabled()
     expect(screen.getByLabelText('指令输入')).toBeDisabled()
   })
 })
 
-describe('对话式外壳', () => {
+describe('工作区隔离', () => {
+  it('切换 Workspace 后不会保留或误发上一工作区的 Composer 草稿', async () => {
+    const user = userEvent.setup()
+    const view = renderPage()
+    const composer = await screen.findByLabelText('指令输入')
+    await waitFor(() => expect(composer).toBeEnabled())
+    await user.type(composer, '工作区一的未发送敏感草稿')
+    expect(composer).toHaveValue('工作区一的未发送敏感草稿')
+
+    view.rerender(
+      <AgentWorkbenchPage
+        canRunAgent
+        workspaceId="ws_2"
+        initialRunId={null}
+      />,
+    )
+
+    expect(screen.getByLabelText('指令输入')).toHaveValue('')
+    expect(createAgentSession).not.toHaveBeenCalled()
+    expect(createAgentRun).not.toHaveBeenCalled()
+  })
+
+  it('切换 Workspace 当帧清空旧会话、消息与 HITL，迟到响应和旧 socket 均不污染', async () => {
+    const waitingRun = {
+      ...run,
+      status: 'waiting_input' as const,
+      pending_input_id: 'agin_1',
+      pending_input_version: 1,
+      checkpoint_version: 3,
+    }
+    mockedFn(getAgentRun).mockResolvedValue(waitingRun)
+
+    type MessagePage = Awaited<ReturnType<typeof listAgentSessionMessages>>
+    let resolveOldMessages: (value: MessagePage) => void = () => {}
+    const oldMessages = new Promise<MessagePage>((resolve) => {
+      resolveOldMessages = resolve
+    })
+    mockedFn(listAgentSessionMessages).mockImplementationOnce(() => oldMessages)
+
+    const view = renderPage({ initialRunId: 'run_1' })
+    await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ })
+    await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThan(0))
+    const oldSocket = MockWebSocket.instances[0]
+
+    oldSocket.emit(
+      streamFrame(
+        'run.progress',
+        5100,
+        { phase: 'planning' },
+        'running',
+        userMessage('旧工作区消息'),
+      ),
+    )
+    oldSocket.emit(
+      streamFrame(
+        'run.input_requested',
+        5101,
+        { pending_input_id: 'agin_1', pending_input_version: 1 },
+        'waiting_input',
+        inputRequestMessage(),
+      ),
+    )
+    expect(await screen.findByText('旧工作区消息')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Agent 追问')).toBeInTheDocument()
+
+    mockedFn(listAgentSessions).mockResolvedValueOnce({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    })
+    view.rerender(
+      <AgentWorkbenchPage
+        canRunAgent
+        workspaceId="ws_2"
+        initialRunId={null}
+      />,
+    )
+
+    // Workspace identity changes during render; stale state is masked before
+    // cleanup effects and replacement requests have a chance to finish.
+    expect(screen.queryByText('旧工作区消息')).toBeNull()
+    expect(screen.queryByLabelText('Agent 追问')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /发现新兴岗位 · AI 方向/ }),
+    ).toBeNull()
+
+    await act(async () => {
+      resolveOldMessages({
+        items: [
+          userMessage('迟到的旧消息'),
+          inputRequestMessage({ message_id: 'msg_q_late' }),
+        ],
+        after_sequence: 0,
+        next_after_sequence: 3,
+        has_more: false,
+      })
+      await oldMessages
+    })
+    oldSocket.emit(
+      streamFrame(
+        'run.input_requested',
+        5102,
+        { pending_input_id: 'agin_late', pending_input_version: 2 },
+        'waiting_input',
+        inputRequestMessage({
+          message_id: 'msg_q_socket_late',
+          pending_input_id: 'agin_late',
+        }),
+      ),
+    )
+
+    await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThan(1))
+    expect(screen.queryByText('迟到的旧消息')).toBeNull()
+    expect(screen.queryByLabelText('Agent 追问')).toBeNull()
+    expect(screen.queryByText('要按哪个城市统计？')).toBeNull()
+  })
+})
+
+describe('工作区入口', () => {
+  const workspaces = [
+    {
+      organization_id: 'org_1',
+      organization_name: '人才研究院',
+      workspace_id: 'ws_1',
+      workspace_name: '岗位研究',
+      role: 'owner' as const,
+    },
+    {
+      organization_id: 'org_1',
+      organization_name: '人才研究院',
+      workspace_id: 'ws_2',
+      workspace_name: '产品团队',
+      role: 'analyst' as const,
+    },
+  ]
+
+  it('空白页工作区胶囊打开真实列表并调用现有切换动作', async () => {
+    const user = userEvent.setup()
+    const onSwitchWorkspace = vi.fn(async () => {})
+    renderPage({
+      workspaceName: '岗位研究',
+      workspaces,
+      onSwitchWorkspace,
+      onWorkspacesChanged: vi.fn(async () => {}),
+    })
+
+    await screen.findByText('洞察岗位未来')
+    await user.click(
+      screen.getByRole('button', { name: '切换工作区，当前：岗位研究' }),
+    )
+    expect(screen.getByRole('dialog', { name: '工作区' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /产品团队/ }))
+    expect(onSwitchWorkspace).toHaveBeenCalledWith('ws_2')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '工作区' })).toBeNull()
+    })
+  })
+
+  it('侧栏添加工作区直接进入现有组织创建表单', async () => {
+    const user = userEvent.setup()
+    renderPage({
+      workspaceName: '岗位研究',
+      workspaces,
+      onSwitchWorkspace: vi.fn(async () => {}),
+      onWorkspacesChanged: vi.fn(async () => {}),
+    })
+
+    const addWorkspace = await screen.findByRole('button', {
+      name: '添加工作区',
+    })
+    expect(addWorkspace).toBeEnabled()
+    await user.click(addWorkspace)
+
+    expect(screen.getByRole('heading', { name: '创建新组织' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '创建组织与工作区' }),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('对话外壳', () => {
   /*
    * 这一页曾经是「三栏工作台」：右侧常驻工件面板、输入框上面一排意图标签、
    * 左栏底部挂着数据源健康度、对话上方还有一条「自动执行 / 逐步确认」开关。
@@ -343,30 +642,41 @@ describe('对话式外壳', () => {
     expect(screen.queryByRole('button', { name: '匹配诊断' })).toBeNull()
     expect(screen.queryByRole('button', { name: '自动执行' })).toBeNull()
     expect(screen.queryByText(/^数据源 \d+ \/ \d+$/)).toBeNull()
-    expect(screen.queryByRole('button', { name: '收起执行流' })).toBeNull()
   })
 
-  it('空态给出对话式引导，并说明高风险操作要人工确认', async () => {
+  it('空态展示 ARTIFEX 的产品标题与工作区选择，不再显示预览标识', async () => {
     renderPage()
 
-    expect(await screen.findByText('今天想让 Agent 做什么？')).toBeInTheDocument()
-    expect(screen.getByText(/高风险操作会停下来等你确认/)).toBeInTheDocument()
+    expect(await screen.findByText('洞察岗位未来')).toBeInTheDocument()
+    expect(screen.queryByText('预览版')).toBeNull()
+    expect(document.querySelector('.dsh-hero__workspace')).toHaveTextContent('当前工作区')
+  })
+
+  it('会话搜索点击外部后自动收起并清除隐藏筛选条件', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: '搜索会话' }))
+    const search = screen.getByLabelText('搜索会话')
+    await user.type(search, '发现')
+    expect(screen.getByRole('button', { name: '关闭会话搜索' })).toBeInTheDocument()
+    expect(search).toHaveValue('发现')
+
+    await user.click(screen.getByText('洞察岗位未来'))
+
+    expect(screen.getByRole('button', { name: '搜索会话' })).toBeInTheDocument()
+    expect(search).toHaveValue('')
   })
 
   it('意图没有了，任务目标就是用户自己那句话', async () => {
     const user = userEvent.setup()
-    mockedFn(createAgentSession).mockResolvedValue({
-      session_id: 'sess_new',
-      workspace_id: 'ws_1',
-      created_by_actor_id: 'usr_1',
-      title: null,
-      created_at: '2026-08-14T00:00:00Z',
-      updated_at: '2026-08-14T00:00:00Z',
-    })
+    mockedFn(createAgentSession).mockResolvedValue(newSession)
     mockedFn(createAgentRun).mockResolvedValue(run)
+    mockedFn(getAgentRun).mockResolvedValue(run)
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('洞察岗位未来')
 
     await user.type(screen.getByLabelText('指令输入'), '比对候选人与算法工程师')
     await user.click(screen.getByRole('button', { name: '发送' }))
@@ -380,10 +690,117 @@ describe('对话式外壳', () => {
     })
   })
 
+  /*
+   * 同 Session 续聊：上一次运行结束后再发一句，必须落在**同一个** session 下面
+   * （后端的创建接口本来就是 session 作用域的），而不是每句话开一个新会话——
+   * 那样侧栏会被一次对话拆成好几条，历史也接不起来。
+   */
+  it('运行结束后再发一句，在同一个 Session 下开新 Run', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(createAgentRun).mockResolvedValue({
+      ...completedRun,
+      run_id: 'run_2',
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+    await waitFor(() => expect(getAgentRun).toHaveBeenCalled())
+
+    const composer = screen.getByLabelText('指令输入')
+    await waitFor(() => expect(composer).not.toHaveAttribute('readonly'))
+    await waitFor(() => expect(composer).toBeEnabled())
+    await user.type(composer, '再看看数据工程师')
+    const sendButton = screen.getByRole('button', { name: '发送' })
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    await user.click(sendButton)
+
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalled())
+    // 会话已经存在，就不该再建一个。
+    expect(createAgentSession).not.toHaveBeenCalled()
+    expect(mockedFn(createAgentRun).mock.calls[0][0]).toBe('sess_1')
+  })
+
+  it('相同文本在同一个 Session 连续发送会创建不同 Run 与幂等键', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(createAgentRun)
+      .mockResolvedValueOnce({ ...completedRun, run_id: 'run_2', revision: 2 })
+      .mockResolvedValueOnce({ ...completedRun, run_id: 'run_3', revision: 3 })
+
+    renderPage({ initialRunId: 'run_1' })
+    await waitFor(() => expect(getAgentRun).toHaveBeenCalled())
+    const field = screen.getByLabelText('指令输入')
+    await waitFor(() => expect(field).not.toHaveAttribute('readonly'))
+
+    await user.type(field, '重复检查这个岗位')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(field).toHaveValue(''))
+
+    await user.type(field, '重复检查这个岗位')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalledTimes(2))
+
+    const calls = mockedFn(createAgentRun).mock.calls
+    expect(calls[0][0]).toBe('sess_1')
+    expect(calls[1][0]).toBe('sess_1')
+    expect(calls[0][1].user_message).toBe(calls[1][1].user_message)
+    expect(calls[0][2]).not.toBe(calls[1][2])
+    expect(createAgentSession).not.toHaveBeenCalled()
+  })
+
+  /*
+   * 模型档位是这一页真实的后端参数（CreateAgentRunRequest.reasoning_effort），
+   * 不是装饰：选了就要出现在创建载荷里，没选就不带这个字段（交给服务端的
+   * 模型 profile 决定，而不是前端替它挑一个默认值）。
+   */
+  it('输入卡上选的推理档位会进入创建载荷', async () => {
+    const user = userEvent.setup()
+    mockedFn(createAgentSession).mockResolvedValue(newSession)
+    mockedFn(createAgentRun).mockResolvedValue(run)
+    mockedFn(getAgentRun).mockResolvedValue(run)
+
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: /推理档位/ }))
+    await user.click(await screen.findByRole('menuitemradio', { name: /^高/ }))
+
+    await user.type(screen.getByLabelText('指令输入'), '分析岗位能力变化')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalled())
+    expect(mockedFn(createAgentRun).mock.calls[0][1]).toMatchObject({
+      reasoning_effort: 'high',
+    })
+  })
+
+  it('模型默认档位以 null 明确交给服务端解析', async () => {
+    const user = userEvent.setup()
+    mockedFn(createAgentSession).mockResolvedValue(newSession)
+    mockedFn(createAgentRun).mockResolvedValue(run)
+    mockedFn(getAgentRun).mockResolvedValue(run)
+
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.type(screen.getByLabelText('指令输入'), '分析岗位能力变化')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalled())
+    expect(mockedFn(createAgentRun).mock.calls[0][1]).toMatchObject({
+      model: 'model_alpha',
+      reasoning_effort: null,
+    })
+  })
+
   it('用户与 Agent 的消息渲染成两侧对话，而不是两摞卡片', async () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
     mockedFn(listAgentSessionMessages).mockResolvedValue({
-      items: [userMessage('梳理近 30 天的新兴岗位'), assistantMessage('已整理出 3 个候选岗位。')],
+      items: [
+        userMessage('梳理近 30 天的新兴岗位'),
+        assistantMessage('已整理出 3 个候选岗位。'),
+      ],
       after_sequence: 0,
       next_after_sequence: 2,
       has_more: false,
@@ -406,29 +823,159 @@ describe('对话式外壳', () => {
 
     renderPage({ initialRunId: 'run_1' })
 
-    const stop = await screen.findByRole('button', { name: '停止本次运行' })
+    const stop = await screen.findByRole('button', { name: '停止运行' })
     expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
 
     await user.click(stop)
     await waitFor(() => expect(cancelAgentRun).toHaveBeenCalled())
   })
 
-  it('运行结束后主按钮变成开始新对话', async () => {
+  it('暂停与恢复只保留头部图标，不再弹出重复的文字胶囊', async () => {
     const user = userEvent.setup()
-    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(getAgentRun).mockResolvedValue({
+      ...run,
+      status: 'paused',
+      terminal_reason: null,
+    })
 
     renderPage({ initialRunId: 'run_1' })
 
-    const newChat = await screen.findByRole('button', { name: '开始新对话' })
-    await user.click(newChat)
+    const resume = await screen.findByRole('button', { name: '恢复运行' })
+    await user.hover(resume)
 
-    expect(await screen.findByText('今天想让 Agent 做什么？')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '发送' })).toBeInTheDocument()
+    expect(screen.queryByRole('tooltip', { name: '恢复运行' })).toBeNull()
+    expect(screen.getByRole('button', { name: '暂停运行' })).toBeDisabled()
+  })
+
+  it('新建对话回到空态', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(listAgentSessionMessages).mockResolvedValue({
+      items: [userMessage('梳理近 30 天的新兴岗位')],
+      after_sequence: 0,
+      next_after_sequence: 1,
+      has_more: false,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+    await screen.findByText('梳理近 30 天的新兴岗位')
+
+    await user.click(
+      screen.getByRole('button', { name: '新建对话', hidden: true }),
+    )
+
+    expect(await screen.findByText('洞察岗位未来')).toBeInTheDocument()
+    expect(screen.queryByText('梳理近 30 天的新兴岗位')).toBeNull()
+  })
+})
+
+describe('输入卡键盘', () => {
+  it('常用指令会写入 Composer，但不会自动发送', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: '常用指令' }))
+    expect(screen.getByRole('dialog', { name: '常用指令' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /分析岗位要求/ }))
+
+    expect(screen.getByLabelText('指令输入')).toHaveValue(
+      '分析以下岗位的核心职责、必备技能、经验要求和能力层级，并说明判断依据：',
+    )
+    expect(createAgentSession).not.toHaveBeenCalled()
+    expect(createAgentRun).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: '常用指令' })).toBeNull()
+  })
+
+  /*
+   * Enter 发送、Shift+Enter 换行。这两条是这套界面里最高频的手势，
+   * 任何一条错了都会天天被踩到。
+   */
+  it('Enter 发送，Shift+Enter 换行', async () => {
+    const user = userEvent.setup()
+    mockedFn(createAgentSession).mockResolvedValue(newSession)
+    mockedFn(createAgentRun).mockResolvedValue(run)
+    mockedFn(getAgentRun).mockResolvedValue(run)
+
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+    const field = screen.getByLabelText('指令输入')
+
+    await user.type(field, '第一行{Shift>}{Enter}{/Shift}第二行')
+    expect(createAgentRun).not.toHaveBeenCalled()
+    expect(field).toHaveValue('第一行\n第二行')
+
+    await user.type(field, '{Enter}')
+    await waitFor(() => expect(createAgentRun).toHaveBeenCalled())
+    expect(mockedFn(createAgentRun).mock.calls[0][1]).toMatchObject({
+      user_message: '第一行\n第二行',
+    })
+  })
+
+  /*
+   * 中文输入法：回车用来选词。组词态下的 Enter 既不能发送也不能换行，
+   * 否则中文用户每打一个词就把半句话发出去一次。
+   */
+  it('输入法组词中的 Enter 不发送', async () => {
+    const user = userEvent.setup()
+    mockedFn(createAgentSession).mockResolvedValue(newSession)
+    mockedFn(createAgentRun).mockResolvedValue(run)
+
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+    const field = screen.getByLabelText('指令输入')
+
+    await user.type(field, '岗位')
+    // user-event 造不出 isComposing 的按键，直接给事件初值：keyCode 229 正是
+    // 老引擎在组词时发出的那个信号，也是守卫真正读的三个信号之一。
+    fireEvent.compositionStart(field)
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 })
+
+    expect(createAgentRun).not.toHaveBeenCalled()
+
+    // 组词结束后同一颗键就该发送了。
+    fireEvent.compositionEnd(field)
+    await waitFor(() => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+      expect(createAgentRun).toHaveBeenCalled()
+    })
+  })
+
+  /*
+   * 运行中键盘也让位：这套后端没有队列语义，一个会话同时只接受一个 Run。
+   * 让 Enter 亮着、按下去再收一句「当前任务还在运行」是更差的交互——
+   * 草稿留在框里，停下之后原样可发。
+   */
+  it('运行中 Enter 不发送，草稿留在框里', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(run)
+
+    renderPage({ initialRunId: 'run_1' })
+    await screen.findByRole('button', { name: '停止运行' })
+
+    const field = screen.getByLabelText('指令输入')
+    await waitFor(() => expect(field).not.toHaveAttribute('readonly'))
+    await user.type(field, '再顺便看看数据工程师{Enter}')
+
+    expect(createAgentRun).not.toHaveBeenCalled()
+    expect(field).toHaveValue('再顺便看看数据工程师')
+    // 有草稿也不该冒出一个发不出去的「发送」。
+    expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
+  })
+
+  it('空草稿的 Enter 什么都不做', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.type(screen.getByLabelText('指令输入'), '{Enter}')
+    expect(createAgentSession).not.toHaveBeenCalled()
+    expect(createAgentRun).not.toHaveBeenCalled()
   })
 })
 
 describe('执行过程', () => {
-  it('把 tool_called / tool_result 合成一张可展开的工具卡', async () => {
+  it('把 tool_called / tool_result 合成一行可展开的工具调用', async () => {
     const user = userEvent.setup()
     mockedFn(getAgentRun).mockResolvedValue(run)
     mockedFn(listAgentRunEvents).mockResolvedValue({
@@ -440,21 +987,19 @@ describe('执行过程', () => {
 
     renderPage({ initialRunId: 'run_1' })
 
-    expect(await screen.findByText('jobs.search@1')).toBeInTheDocument()
-    // 折叠态只用服务端摘要与耗时
-    expect(screen.getByText('检索到 12 条岗位')).toBeInTheDocument()
+    // 折叠态只用服务端摘要与耗时。
+    expect(await screen.findByText('检索到 12 条岗位')).toBeInTheDocument()
+    expect(screen.getByText('岗位检索')).toBeInTheDocument()
     expect(screen.getByText('1.5s')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /jobs\.search@1/ }))
+    await user.click(screen.getByRole('button', { name: /岗位检索/ }))
 
-    expect(screen.getByText('岗位检索')).toBeInTheDocument()
+    expect(screen.getByText('jobs.search@1')).toBeInTheDocument()
     expect(screen.getByText('items · total')).toBeInTheDocument()
-    expect(
-      screen.getByText(/原始入参与结果正文不出库/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/原始入参与结果正文不出库/)).toBeInTheDocument()
   })
 
-  it('执行阶段来自真实 phase 事件，不显示伪造的步数', async () => {
+  it('执行过程的一句话来自真实 progress 事件，不显示伪造的步数', async () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
     mockedFn(listAgentRunEvents).mockResolvedValue({
       items: [
@@ -475,14 +1020,11 @@ describe('执行过程', () => {
 
     renderPage({ initialRunId: 'run_1' })
 
-    const activity = await screen.findByLabelText('Agent 执行过程')
+    // 后端没有 step N/M 的概念；只报服务端自己写的那一句和四个固定阶段的进度。
     expect(
-      within(activity).getByText('规划中 · 正在分析你的请求'),
+      await screen.findByRole('button', { name: /正在分析你的请求 · 已完成 \d\/4 阶段/ }),
     ).toBeInTheDocument()
-    // 后端没有 step N/M 的概念；四个阶段是固定词表，未走到的显示为待执行。
-    expect(within(activity).getByText('调用工具取证')).toBeInTheDocument()
-    expect(within(activity).getByText('整理结论')).toBeInTheDocument()
-    expect(within(activity).getByText('工具 2 / 16')).toBeInTheDocument()
+    expect(screen.queryByText(/第 \d+ 步/)).toBeNull()
   })
 
   /*
@@ -501,12 +1043,12 @@ describe('执行过程', () => {
 
     renderPage({ initialRunId: 'run_1' })
 
-    const head = await screen.findByRole('button', { name: /已完成/ })
+    const head = await screen.findByRole('button', { name: /执行过程/ })
     expect(head).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('jobs.search@1')).toBeNull()
+    expect(screen.queryByText('检索到 12 条岗位')).toBeNull()
 
     await user.click(head)
-    expect(screen.getByText('jobs.search@1')).toBeInTheDocument()
+    expect(screen.getByText('检索到 12 条岗位')).toBeInTheDocument()
   })
 
   it('WebSocket 断开后给出明确降级提示，不静默停止更新', async () => {
@@ -525,13 +1067,55 @@ describe('执行过程', () => {
   })
 })
 
+describe('运行轨迹', () => {
+  it('按事件顺序逐条列出，并能按类型筛选', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(run)
+    mockedFn(listAgentRunEvents).mockResolvedValue({
+      items: [toolCalledEvent, toolResultEvent],
+      after_sequence: 0,
+      next_after_sequence: 2,
+      has_more: false,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+    await screen.findByText('检索到 12 条岗位')
+
+    await user.click(screen.getByRole('tab', { name: '运行轨迹' }))
+
+    expect(await screen.findByText('共 2 条事件')).toBeInTheDocument()
+    expect(screen.getAllByText('工具')).not.toHaveLength(0)
+
+    // 只留「人工」这一类，两条工具事件都该被筛掉，并且明说筛掉了多少。
+    await user.click(screen.getByRole('button', { name: '人工' }))
+    expect(await screen.findByText('共 2 条事件 · 已按筛选隐藏 2 条')).toBeInTheDocument()
+  })
+
+  it('没有事件时说明轨迹为空，而不是渲染一张空表', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(listAgentSessionMessages).mockResolvedValue({
+      items: [userMessage('检查这次运行')],
+      after_sequence: 0,
+      next_after_sequence: 1,
+      has_more: false,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+    await waitFor(() => expect(getAgentRun).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('tab', { name: '运行轨迹' }))
+    expect(await screen.findByText(/这次运行还没有事件/)).toBeInTheDocument()
+  })
+})
+
 describe('运行时就绪', () => {
   /*
    * `_fail_agent_readiness_on_worker_exit` 会在 worker 中途退出时静默把就绪位
    * 翻回 false。此前工作台照常渲染可用的输入框与「新建任务」，用户敲完指令点
    * 发送才拿到 503。现在读取服务端的就绪证明并直接说明缺哪一项。
    */
-  it('运行时未就绪时禁用输入区与新对话，并说明缺失组件', async () => {
+  it('运行时未就绪时禁用输入区与新建对话，并说明缺失组件', async () => {
     mockedFn(getAgentRuntimeReadiness).mockResolvedValue({
       accepts_runs: false,
       missing_components: ['agent_worker', 'run_lease'],
@@ -540,19 +1124,26 @@ describe('运行时就绪', () => {
     renderPage()
 
     expect(await screen.findByText('Agent 运行时未就绪')).toBeInTheDocument()
-    // 提示同时出现在拦截横幅与输入区脚注上。
+    // 提示同时出现在拦截横幅与输入框占位符上。
     expect(
       screen.getAllByText(/缺少 Agent worker \/ Run 租约/).length,
-    ).toBeGreaterThanOrEqual(2)
-    expect(screen.getByLabelText('指令输入')).toBeDisabled()
-    expect(screen.getByRole('button', { name: /新对话/ })).toBeDisabled()
+    ).toBeGreaterThanOrEqual(1)
+    const field = screen.getByLabelText('指令输入')
+    expect(field).toBeDisabled()
+    expect(field).toHaveAttribute(
+      'placeholder',
+      expect.stringContaining('缺少 Agent worker / Run 租约'),
+    )
+    expect(
+      screen.getByRole('button', { name: '新建对话', hidden: true }),
+    ).toBeDisabled()
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
   })
 
   it('就绪时不渲染任何拦截提示', async () => {
     renderPage()
 
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('洞察岗位未来')
     expect(screen.queryByText('Agent 运行时未就绪')).not.toBeInTheDocument()
     expect(screen.getByLabelText('指令输入')).toBeEnabled()
   })
@@ -569,7 +1160,7 @@ describe('运行时就绪', () => {
     // 网络失败不是「运行时已停」的证据；服务端仍会用 503 明确拒绝。
     expect(screen.getByLabelText('指令输入')).toBeEnabled()
 
-    await user.click(screen.getByRole('button', { name: '重试' }))
+    await user.click(screen.getByRole('button', { name: '重新检查' }))
 
     await waitFor(() =>
       expect(screen.queryByText('运行时状态读取失败')).not.toBeInTheDocument(),
@@ -577,14 +1168,14 @@ describe('运行时就绪', () => {
     expect(getAgentRuntimeReadiness).toHaveBeenCalledTimes(2)
   })
 
-  it('任务启动被拒后立即重读就绪证明', async () => {
+  it('任务启动被拒后立即重读就绪证明，并把草稿还给用户', async () => {
     const user = userEvent.setup()
     mockedFn(createAgentSession).mockRejectedValue(
       new ApiRequestError(503, 'AGENT_RUNS_UNAVAILABLE', 'Agent 暂停接收请求'),
     )
 
     renderPage()
-    await screen.findByText('今天想让 Agent 做什么？')
+    await screen.findByText('洞察岗位未来')
     expect(getAgentRuntimeReadiness).toHaveBeenCalledTimes(1)
 
     await user.type(screen.getByLabelText('指令输入'), '发现新兴岗位')
@@ -593,6 +1184,8 @@ describe('运行时就绪', () => {
     await waitFor(() =>
       expect(getAgentRuntimeReadiness).toHaveBeenCalledTimes(2),
     )
+    // 发送失败不该顺手把用户刚打的那段话吞掉。
+    expect(await screen.findByLabelText('指令输入')).toHaveValue('发现新兴岗位')
   })
 })
 
@@ -662,41 +1255,14 @@ describe('审批竞态', () => {
 
     // 审批卡仍然是 A2，按钮可用；不得翻成 A1 的「已批准」终态。
     expect(screen.getByText(/matching\.create_match@1/)).toBeInTheDocument()
-    expect(
-      screen.queryByText('该操作已批准，运行已交回后端继续执行。'),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '批准并继续' })).toBeEnabled()
-  })
-
-  it('没有待审批操作时，边界事件的重读仍可刷新已决策的 Action', async () => {
-    mockedFn(getAgentRun).mockResolvedValue(run)
-    mockedFn(getAgentAction).mockResolvedValue(
-      actionProjection({
-        status: 'approved',
-        current_decision_id: 'agdec_1',
-        current_decision_source: 'human',
-        current_decision_outcome: 'approve',
-        action_version: 2,
-      }) as never,
-    )
-
-    renderPage({ initialRunId: 'run_1' })
-    await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThan(0))
-
-    MockWebSocket.instances[0].emit(
-      streamFrame('run.action_decided', 3001, { action_id: 'agact_1' }, 'running'),
-    )
-
-    expect(
-      await screen.findByText('该操作已批准，运行已交回后端继续执行。'),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批准执行' })).toBeEnabled()
   })
 
   /*
-   * ask_me 监督模式下，运行只能靠对话里的审批卡或追问表单继续。它们必须
-   * 一直留在这条对话里，不能被任何折叠态藏起来。
+   * ask_me 监督模式下，运行只能靠审批卡或追问卡继续。它们接管输入座位，
+   * 必须一直在屏幕上，不能被任何折叠态藏起来。
    */
-  it('等待人工确认时审批卡直接出现在对话里', async () => {
+  it('等待人工确认时审批卡接管输入座位', async () => {
     mockedFn(getAgentRun).mockResolvedValue(run)
     mockedFn(getAgentAction).mockResolvedValue(
       actionProjection({ action_id: 'agact_9' }) as never,
@@ -713,8 +1279,343 @@ describe('审批竞态', () => {
       ),
     )
 
-    expect(await screen.findByLabelText('Agent 操作审批')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '批准并继续' })).toBeEnabled()
+    expect(await screen.findByLabelText('等待人工审批')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批准执行' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '驳回' })).toBeEnabled()
+    // 接管意味着输入卡让位，不是叠在它上面。
+    expect(screen.queryByLabelText('指令输入')).toBeNull()
+  })
+
+  it('waiting_decision 深链恢复后直接取回并显示审批卡', async () => {
+    const waitingDecisionRun = {
+      ...run,
+      status: 'waiting_decision' as const,
+      pending_action_id: 'agact_deep',
+      pending_action_version: 4,
+    }
+    mockedFn(getAgentRun).mockResolvedValue(waitingDecisionRun)
+    mockedFn(getAgentAction).mockResolvedValue(
+      actionProjection({
+        action_id: 'agact_deep',
+        action_version: 4,
+      }) as never,
+    )
+
+    renderPage({ initialRunId: 'run_1' })
+
+    expect(await screen.findByLabelText('等待人工审批')).toBeInTheDocument()
+    expect(getAgentAction).toHaveBeenCalledWith('agact_deep', expect.anything())
+    expect(screen.queryByLabelText('指令输入')).toBeNull()
+  })
+})
+
+describe('人工追问', () => {
+  it('实时 waiting_input 无需刷新就显示追问卡并提交服务端版本', async () => {
+    const user = userEvent.setup()
+    mockedFn(getAgentRun).mockResolvedValue(run)
+    mockedFn(submitAgentAnswers).mockResolvedValue({
+      ...run,
+      status: 'running',
+      revision: 5,
+      pending_input_id: null,
+      pending_input_version: null,
+      checkpoint_version: null,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+    await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThan(0))
+    MockWebSocket.instances[0].emit(
+      streamFrame(
+        'run.input_requested',
+        5001,
+        {
+          pending_input_id: 'agin_1',
+          pending_input_version: 1,
+          checkpoint_version: 3,
+        },
+        'waiting_input',
+        inputRequestMessage(),
+      ),
+    )
+
+    const card = await screen.findByLabelText('Agent 追问')
+    await user.click(within(card).getByRole('radio', { name: /北京/ }))
+    await user.click(within(card).getByRole('button', { name: '提交回答' }))
+
+    await waitFor(() => expect(submitAgentAnswers).toHaveBeenCalledTimes(1))
+    expect(mockedFn(submitAgentAnswers).mock.calls[0][0]).toBe('run_1')
+    expect(mockedFn(submitAgentAnswers).mock.calls[0][1]).toEqual({
+      answers: { q1: '北京' },
+      pending_input_id: 'agin_1',
+      pending_input_version: 1,
+      expected_checkpoint_version: 3,
+    })
+    expect(mockedFn(submitAgentAnswers).mock.calls[0][2]).toEqual(
+      expect.any(String),
+    )
+  })
+
+  it('后台会话跨越运行边界时从服务端刷新左侧状态', async () => {
+    renderPage()
+    await screen.findByRole('button', { name: /发现新兴岗位 · AI 方向/ })
+    await waitFor(() => expect(MockWebSocket.instances.length).toBeGreaterThan(0))
+    const initialReads = mockedFn(listAgentSessions).mock.calls.length
+
+    MockWebSocket.instances[0].emit({
+      type: 'agent.event',
+      event: {
+        event_id: 'evt_background_completed',
+        stream_sequence: 7_001,
+        session_id: 'sess_background',
+        run_id: 'run_background',
+        run_sequence: 12,
+        event_type: 'run.completed',
+        run: {
+          run_id: 'run_background',
+          session_id: 'sess_background',
+          status: 'completed',
+          revision: 12,
+          last_event_sequence: 12,
+        },
+        message: null,
+        payload: {},
+        occurred_at: '2026-08-14T00:01:00Z',
+      },
+    })
+
+    await waitFor(() =>
+      expect(listAgentSessions).toHaveBeenCalledTimes(initialReads + 1),
+    )
+  })
+
+  it('waiting_input 深链恢复后追问卡接管输入座位', async () => {
+    const user = userEvent.setup()
+    const waitingRun = {
+      ...run,
+      status: 'waiting_input' as const,
+      pending_input_id: 'agin_1',
+      pending_input_version: 1,
+      checkpoint_version: 3,
+    }
+    mockedFn(getAgentRun).mockResolvedValue(waitingRun)
+    mockedFn(listAgentSessionMessages).mockResolvedValue({
+      items: [
+        {
+          message_id: 'msg_q',
+          session_id: 'sess_1',
+          run_id: 'run_1',
+          sequence: 3,
+          role: 'assistant' as const,
+          message_type: 'input_request' as const,
+          content_schema_version: '1',
+          content: {
+            pending_input_version: 1,
+            checkpoint_version: 3,
+            questions: [
+              {
+                question_id: 'q1',
+                prompt: '要按哪个城市统计？',
+                options: ['北京', '上海'],
+              },
+            ],
+          },
+          pending_input_id: 'agin_1',
+          created_at: '2026-08-14T00:00:04Z',
+        },
+      ],
+      after_sequence: 0,
+      next_after_sequence: 3,
+      has_more: false,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+
+    const card = await screen.findByLabelText('Agent 追问')
+    expect(within(card).getByText('要按哪个城市统计？')).toBeInTheDocument()
+    expect(screen.queryByLabelText('指令输入')).toBeNull()
+
+    await user.click(within(card).getByRole('radio', { name: /北京/ }))
+    expect(within(card).getByRole('radio', { name: /北京/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+  })
+
+  it('没答完就提交时指出还差什么，而不是把请求打到服务端', async () => {
+    const user = userEvent.setup()
+    const waitingRun = {
+      ...run,
+      status: 'waiting_input' as const,
+      pending_input_id: 'agin_1',
+      pending_input_version: 1,
+      checkpoint_version: 3,
+    }
+    mockedFn(getAgentRun).mockResolvedValue(waitingRun)
+    mockedFn(listAgentSessionMessages).mockResolvedValue({
+      items: [
+        {
+          message_id: 'msg_q',
+          session_id: 'sess_1',
+          run_id: 'run_1',
+          sequence: 3,
+          role: 'assistant' as const,
+          message_type: 'input_request' as const,
+          content_schema_version: '1',
+          content: {
+            pending_input_version: 1,
+            checkpoint_version: 3,
+            questions: [
+              { question_id: 'q1', prompt: '要按哪个城市统计？', options: [] },
+            ],
+          },
+          pending_input_id: 'agin_1',
+          created_at: '2026-08-14T00:00:04Z',
+        },
+      ],
+      after_sequence: 0,
+      next_after_sequence: 3,
+      has_more: false,
+    })
+
+    renderPage({ initialRunId: 'run_1' })
+    const card = await screen.findByLabelText('Agent 追问')
+
+    await user.click(within(card).getByRole('button', { name: '提交回答' }))
+    expect(
+      within(card).getByText('请先回答所有问题再提交。'),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('设置', () => {
+  it('新会话在服务端 Session 创建前明确提示首条消息时保存配置', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
+    const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
+    await user.click(within(dialog).getByRole('button', { name: '模型' }))
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '本次新会话配置将在发送第一条消息时保存。',
+    )
+    expect(within(dialog).queryByText('配置已与服务端同步。')).toBeNull()
+  })
+
+  it('配置 revision 冲突后同步最新服务端值，并用最新 revision 重试', async () => {
+    const user = userEvent.setup()
+    const latestConfiguration: AgentSessionConfigurationInput = {
+      ...defaultConfiguration,
+      reasoning_effort: 'medium',
+    }
+    const retriedConfiguration: AgentSessionConfigurationInput = {
+      ...latestConfiguration,
+      model: 'model_beta',
+      reasoning_effort: null,
+    }
+    mockedFn(getAgentRun).mockResolvedValue(completedRun)
+    mockedFn(getAgentSessionConfiguration)
+      .mockResolvedValueOnce(sessionConfiguration(1))
+      .mockResolvedValueOnce(sessionConfiguration(2, latestConfiguration))
+    mockedFn(updateAgentSessionConfiguration)
+      .mockRejectedValueOnce(
+        new ApiRequestError(
+          409,
+          'AGENT_CONFIGURATION_REVISION_CONFLICT',
+          '配置版本冲突',
+        ),
+      )
+      .mockResolvedValueOnce(sessionConfiguration(3, retriedConfiguration))
+
+    renderPage({ initialRunId: 'run_1' })
+    await waitFor(() => expect(getAgentSessionConfiguration).toHaveBeenCalled())
+    await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
+    const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
+    await user.click(within(dialog).getByRole('button', { name: '模型' }))
+    const model = within(dialog).getByLabelText('Agent 模型')
+
+    await user.selectOptions(model, 'model_beta')
+    await user.click(within(dialog).getByRole('button', { name: '保存配置' }))
+
+    await waitFor(() =>
+      expect(updateAgentSessionConfiguration).toHaveBeenCalledTimes(1),
+    )
+    expect(mockedFn(updateAgentSessionConfiguration).mock.calls[0][2]).toBe(1)
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(
+          '配置已在其他页面更新，请重新打开设置后再保存。',
+        ).length,
+      ).toBeGreaterThan(0),
+    )
+    const refreshedDialog = screen.getByRole('dialog', {
+      name: 'Agent 工作台设置',
+    })
+    await user.click(within(refreshedDialog).getByRole('button', { name: '模型' }))
+    expect(within(refreshedDialog).getByRole('alert')).toHaveTextContent(
+      '配置已在其他页面更新，请重新打开设置后再保存。',
+    )
+    const refreshedModel = within(refreshedDialog).getByLabelText('Agent 模型')
+    await waitFor(() => expect(refreshedModel).toHaveValue('model_alpha'))
+    expect(within(refreshedDialog).getByLabelText('默认推理档位')).toHaveValue(
+      'medium',
+    )
+
+    await user.selectOptions(refreshedModel, 'model_beta')
+    await user.click(
+      within(refreshedDialog).getByRole('button', { name: '保存配置' }),
+    )
+
+    await waitFor(() =>
+      expect(updateAgentSessionConfiguration).toHaveBeenCalledTimes(2),
+    )
+    const retry = mockedFn(updateAgentSessionConfiguration).mock.calls[1]
+    expect(retry[0]).toBe('sess_1')
+    expect(retry[1]).toEqual(retriedConfiguration)
+    expect(retry[2]).toBe(2)
+  })
+
+  it('侧栏底部打开设置，字号偏好落到页面上并被持久化', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
+    const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
+
+    const slider = within(dialog).getByLabelText('正文字号')
+    expect(slider).toHaveValue('14')
+
+    // jsdom 的 range 控件不响应方向键，直接给它一个新值——要验的是
+    // 「偏好落到页面上并被写下来」，不是浏览器怎么实现滑杆。
+    fireEvent.change(slider, { target: { value: '16' } })
+
+    await waitFor(() =>
+      expect(
+        window.localStorage.getItem('artifex:agent-workbench:settings'),
+      ).toContain('"fontSize":16'),
+    )
+    // 字号轴挂在页面根上，整页的字阶跟着它走。
+    expect(
+      document.querySelector('.agent-workbench__frame'),
+    ).toHaveStyle({ fontSize: '16px' })
+  })
+
+  it('设置面板只盖住工作台，不隐藏对话列表以外的逃生口', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('洞察岗位未来')
+
+    await user.click(screen.getByRole('button', { name: '设置', hidden: true }))
+    const dialog = await screen.findByRole('dialog', { name: 'Agent 工作台设置' })
+
+    await user.click(within(dialog).getByRole('button', { name: '关闭设置' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Agent 工作台设置' }),
+      ).toBeNull(),
+    )
   })
 })
 
@@ -726,10 +1627,10 @@ describe('刷新恢复', () => {
     await waitFor(() =>
       expect(getAgentRun).toHaveBeenCalledWith('run_1', expect.anything()),
     )
-    // 顶栏标题跟着恢复出来的会话走，和左栏那一条对得上。
+    // 头部标题跟着恢复出来的会话走，和侧栏那一条对得上。
     expect(
       await screen.findByText('发现新兴岗位 · AI 方向', {
-        selector: '.aw-topbar__title',
+        selector: '.dsh-conv__crumb',
       }),
     ).toBeInTheDocument()
   })

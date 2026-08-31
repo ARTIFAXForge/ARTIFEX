@@ -1,0 +1,108 @@
+/*
+ * Agent 工作台 · 运行详情栏
+ *
+ * 右栏。它的排版比对话密，比轨迹松：读的是「这次运行是什么」，不是逐条查证。
+ */
+
+.dsh-details {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.dsh-details__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.dsh-details__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 24px;
+}
+
+.dsh-details__empty {
+  padding: 20px 16px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.dsh-details__section {
+  padding: 12px 0;
+}
+
+.dsh-details__section + .dsh-details__section {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-details__section-title {
+  padding-bottom: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+/* 事实表：左键右值。用 dl 而不是两列 div——读屏软件能把它读成成对的项。 */
+.dsh-details__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 4px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-details__facts dt {
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-details__facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+
+.dsh-details__facts dd[data-tone='bad'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* 标识段落是给复制粘贴用的，走等宽字体并允许在任意位置断行。 */
+.dsh-details__facts--mono dd {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-details__note {
+  margin-left: 4px;
+  color: var(--dsw-alias-label-caption);
+  font-size: 12px;
+}
+
+.dsh-details__budget {
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}

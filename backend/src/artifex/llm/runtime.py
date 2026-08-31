@@ -17,6 +17,9 @@ from pydantic import BaseModel, ValidationError
 RUNTIME_VERSION = "structured-llm-langgraph/1.2.0"
 GRAPH_VERSION = "structured-output-graph/1.1.0"
 RAW_RESPONSE_SCHEMA_VERSION = "artifex-llm-response/1.2.0"
+# Internal, server-owned routing key. It is removed before request settings are
+# forwarded to an OpenAI-compatible endpoint.
+MODEL_OVERRIDE_SETTING = "__artifex_model_name"
 
 _REPETITION_TOKEN = re.compile(
     r"[\u3400-\u4dbf\u4e00-\u9fff]|[A-Za-z0-9_]+|[^\w\s]",
@@ -207,6 +210,9 @@ class _StructuredRequest(Generic[TModel]):
     regeneration_instructions: str | None
     retries: int
     model_settings: Mapping[str, Any]
+    requested_model: str
+    output_strategy: OutputStrategy
+    request_capabilities: ModelRequestCapabilities
     usage: LLMUsageAccumulator
     tools: tuple[LLMToolDefinition, ...]
     tool_choice: Literal["auto", "required"] | None
@@ -256,6 +262,10 @@ class OpenAICompatibleRuntime:
         route_config_version: str | None = None,
         output_strategy: OutputStrategy,
         request_capabilities: ModelRequestCapabilities | None = None,
+        output_strategy_resolver: Callable[[str], OutputStrategy] | None = None,
+        request_capabilities_resolver: (
+            Callable[[str], ModelRequestCapabilities] | None
+        ) = None,
     ) -> None:
         self._client = client
         self.model_name = model_name
@@ -271,6 +281,8 @@ class OpenAICompatibleRuntime:
         self.route_config_version = route_config_version
         self.output_strategy = output_strategy
         self.request_capabilities = request_capabilities or ModelRequestCapabilities()
+        self._output_strategy_resolver = output_strategy_resolver
+        self._request_capabilities_resolver = request_capabilities_resolver
         self._structured_graph = self._build_structured_graph()
 
     def _build_structured_graph(self):
@@ -317,6 +329,10 @@ class OpenAICompatibleRuntime:
         if tool_choice is not None and not configured_tools:
             raise ValueError("tool_choice 需要非空 Tool 目录")
         accumulator = usage or LLMUsageAccumulator()
+        resolved_model_settings = dict(model_settings or {})
+        requested_model = self._request_model_name(resolved_model_settings)
+        output_strategy = self._output_strategy_for(requested_model)
+        request_capabilities = self._request_capabilities_for(requested_model)
         request = _StructuredRequest(
             output_type=output_type,
             instructions=instructions,
@@ -329,7 +345,10 @@ class OpenAICompatibleRuntime:
                 else None
             ),
             retries=retries,
-            model_settings=dict(model_settings or {}),
+            model_settings=resolved_model_settings,
+            requested_model=requested_model,
+            output_strategy=output_strategy,
+            request_capabilities=request_capabilities,
             usage=accumulator,
             tools=configured_tools,
             tool_choice=tool_choice,
@@ -344,7 +363,7 @@ class OpenAICompatibleRuntime:
         ).strip()
         base_messages = [
             {
-                "role": self.request_capabilities.system_prompt_role,
+                "role": request_capabilities.system_prompt_role,
                 "content": system_prompt,
             },
             {"role": "user", "content": prompt},
@@ -381,7 +400,7 @@ class OpenAICompatibleRuntime:
             raw_response=state["raw_response"],
             usage=accumulator.snapshot(),
             model_name=state["actual_model_name"],
-            output_strategy=self.output_strategy,
+            output_strategy=output_strategy,
         )
 
     async def complete_text(
@@ -393,12 +412,15 @@ class OpenAICompatibleRuntime:
     ) -> TextLLMResult:
         accumulator = usage or LLMUsageAccumulator()
         accumulator.record_request()
+        requested_model = self._request_model_name(model_settings or {})
+        request_capabilities = self._request_capabilities_for(requested_model)
         request_options = self._request_options(
             model_settings or {},
             structured=False,
+            request_capabilities=request_capabilities,
         )
         completion = await self._client.chat.completions.create(
-            model=self.model_name,
+            model=requested_model,
             messages=[{"role": "user", "content": prompt}],
             **request_options,
         )
@@ -412,6 +434,7 @@ class OpenAICompatibleRuntime:
             attempt=1,
             output_strategy=None,
             request_options=request_options,
+            configured_model=requested_model,
             finish_reason=str(completion.choices[0].finish_reason or "") or None,
         )
         return TextLLMResult(
@@ -434,6 +457,8 @@ class OpenAICompatibleRuntime:
             request.model_settings,
             structured=True,
             native_tools=bool(request.tools),
+            output_strategy=request.output_strategy,
+            request_capabilities=request.request_capabilities,
         )
         if request.tools:
             request_options["tools"] = [
@@ -449,7 +474,7 @@ class OpenAICompatibleRuntime:
             ]
             request_options["tool_choice"] = request.tool_choice or "auto"
         completion = await self._client.chat.completions.create(
-            model=self.model_name,
+            model=request.requested_model,
             messages=cast(Any, state["messages"]),
             **request_options,
         )
@@ -498,8 +523,9 @@ class OpenAICompatibleRuntime:
             "raw_response": self._response_envelope(
                 raw_completion,
                 attempt=attempt,
-                output_strategy=self.output_strategy,
+                output_strategy=request.output_strategy,
                 request_options=request_options,
+                configured_model=request.requested_model,
                 finish_reason=finish_reason,
                 retry_mode=retry_mode,
                 retry_reason=retry_reason,
@@ -601,9 +627,13 @@ class OpenAICompatibleRuntime:
         *,
         structured: bool,
         native_tools: bool = False,
+        output_strategy: OutputStrategy | None = None,
+        request_capabilities: ModelRequestCapabilities | None = None,
     ) -> dict[str, Any]:
         settings = deepcopy(dict(model_settings))
-        self._apply_request_capabilities(settings)
+        settings.pop(MODEL_OVERRIDE_SETTING, None)
+        capabilities = request_capabilities or self.request_capabilities
+        self._apply_request_capabilities(settings, capabilities)
         options: dict[str, Any] = {}
         for key in (
             "frequency_penalty",
@@ -635,39 +665,62 @@ class OpenAICompatibleRuntime:
             extra_body.update(settings)
         if extra_body:
             options["extra_body"] = extra_body
-        if structured and not native_tools and self.output_strategy == "json_object":
+        strategy = output_strategy or self.output_strategy
+        if structured and not native_tools and strategy == "json_object":
             options["response_format"] = {"type": "json_object"}
         return options
 
-    def _apply_request_capabilities(self, settings: dict[str, Any]) -> None:
+    def _request_model_name(self, model_settings: Mapping[str, Any]) -> str:
+        value = model_settings.get(MODEL_OVERRIDE_SETTING)
+        if value is None:
+            return self.model_name
+        if not isinstance(value, str) or not value.strip():
+            raise TypeError(f"model_settings.{MODEL_OVERRIDE_SETTING} 必须是非空字符串")
+        return value.strip()
+
+    def _output_strategy_for(self, model_name: str) -> OutputStrategy:
+        if model_name == self.model_name or self._output_strategy_resolver is None:
+            return self.output_strategy
+        return self._output_strategy_resolver(model_name)
+
+    def _request_capabilities_for(
+        self,
+        model_name: str,
+    ) -> ModelRequestCapabilities:
+        if model_name == self.model_name or self._request_capabilities_resolver is None:
+            return self.request_capabilities
+        return self._request_capabilities_resolver(model_name)
+
+    @staticmethod
+    def _apply_request_capabilities(
+        settings: dict[str, Any],
+        request_capabilities: ModelRequestCapabilities,
+    ) -> None:
         if (
-            self.request_capabilities.max_tokens_parameter == "max_completion_tokens"
+            request_capabilities.max_tokens_parameter == "max_completion_tokens"
             and "max_tokens" in settings
             and "max_completion_tokens" not in settings
         ):
             settings["max_completion_tokens"] = settings.pop("max_tokens")
 
-        if not self.request_capabilities.reasoning_effort_parameter:
+        if not request_capabilities.reasoning_effort_parameter:
             return
         thinking = settings.pop("thinking", None)
         reasoning_supported = (
-            self.request_capabilities.reasoning_enabled_by_default
-            or self.request_capabilities.reasoning_can_be_disabled
+            request_capabilities.reasoning_enabled_by_default
+            or request_capabilities.reasoning_can_be_disabled
         )
         if "reasoning_effort" not in settings and reasoning_supported:
             if thinking is True:
                 settings["reasoning_effort"] = "medium"
-            elif (
-                thinking is False
-                and self.request_capabilities.reasoning_can_be_disabled
-            ):
+            elif thinking is False and request_capabilities.reasoning_can_be_disabled:
                 settings["reasoning_effort"] = "none"
 
         reasoning_effort = settings.get("reasoning_effort")
         reasoning_active = (
             reasoning_effort != "none"
             if reasoning_effort is not None
-            else self.request_capabilities.reasoning_enabled_by_default
+            else request_capabilities.reasoning_enabled_by_default
         )
         if not reasoning_active:
             return
@@ -687,6 +740,7 @@ class OpenAICompatibleRuntime:
         attempt: int,
         output_strategy: OutputStrategy | None,
         request_options: Mapping[str, Any],
+        configured_model: str | None = None,
         finish_reason: str | None = None,
         retry_mode: Literal["repair", "regenerate"] | None = None,
         retry_reason: str | None = None,
@@ -698,8 +752,10 @@ class OpenAICompatibleRuntime:
             "graph_version": GRAPH_VERSION,
             "provider": self.provider,
             "endpoint_hostname": self.endpoint_hostname,
-            "configured_model": self.model_name,
-            "actual_model": raw_completion.get("model", self.model_name),
+            "configured_model": configured_model or self.model_name,
+            "actual_model": raw_completion.get(
+                "model", configured_model or self.model_name
+            ),
             "request_id": raw_completion.get("id"),
             "route_config_version": self.route_config_version,
             "request_settings": _request_settings_trace(request_options),
@@ -958,6 +1014,7 @@ __all__ = [
     "GRAPH_VERSION",
     "LLMUsage",
     "LLMUsageAccumulator",
+    "MODEL_OVERRIDE_SETTING",
     "ModelRequestCapabilities",
     "OpenAICompatibleRuntime",
     "OutputStrategy",

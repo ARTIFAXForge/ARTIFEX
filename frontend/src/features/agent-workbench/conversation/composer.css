@@ -1,0 +1,872 @@
+/*
+ * Agent 工作台 · 输入卡与两张接管卡
+ *
+ * 输入卡是这一页的重心，几何全部照抄上游 InputBar：r22 胶囊、10px 顶部内衬、
+ * 文本区与控件行之间 12px、控件行 2/8/6 的内衬（把整行往下压 2px，发送圆钮再
+ * 用 translateY(-2px) 单独退出这次下移，保住它原来的座位）。
+ *
+ * 「接管」指人工追问卡与审批卡：它们替换掉输入卡坐在同一个座位上，而不是叠在
+ * 它上面——同一时刻只该有一个东西等着你回应。
+ */
+
+/* ── 输入卡 ─────────────────────────────────────────────────────────*/
+
+.dsh-input {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--dsh-composer-side-clearance) 8px;
+}
+
+/* hero 态没有底部内衬，但两侧的 clearance 必须留着：窄视口下 hero 外壳是
+   满宽的，这条内衬是卡片不贴边的唯一保障。 */
+.dsh-input--hero {
+  padding: 0 var(--dsh-composer-side-clearance);
+}
+
+.dsh-input__card {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: var(--dsh-composer-card-max-width);
+  padding-top: 10px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 22px;
+  background: var(--dsw-specific-input-major);
+  box-shadow: var(--dsw-shadow-lv2);
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.dsh-input__card:focus-within {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+/* 草稿的滚动口，也是输入卡里**唯一**会滚的盒子。14 行的上限写在这里，
+   因为这正是那个上限所描述的盒子。 */
+.dsh-input__scroll {
+  max-height: var(--dsh-composer-text-max-height);
+  overflow-y: auto;
+  /* 让滚动条离开卡片右边框；.dsh-input__field 的右内衬把这 4px 补回去，
+     所以文字列的位置没变。 */
+  margin-right: 4px;
+}
+
+/* 卡片 22px 的圆角弧线仍然压在滚动口顶部（10px 顶部内衬只到 y=10），
+   把滑块的行程起点压到弧线以下，它就不会探出胶囊。 */
+.dsh-input__scroll::-webkit-scrollbar-track {
+  margin-top: 8px;
+}
+
+.dsh-input__grow {
+  position: relative;
+}
+
+/* 自增高：镜像层与 textarea 共用同一个网格格子，镜像撑出高度，textarea 拉满。
+   两层的字号、行高、内衬、换行规则必须完全一致——差一点，框的高度就配不上
+   正在输入的文字。 */
+.dsh-input__stack {
+  display: grid;
+  min-width: 0;
+}
+
+.dsh-input__stack > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 4px 8px 0 16px;
+  font-family: var(--dsw-font-family);
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.dsh-input__mirror {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.dsh-input__field {
+  resize: none;
+  overflow: hidden;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-input__field::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-input__field:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: not-allowed;
+}
+
+/* hero 态保留两行的地板（≈ 2 × 24 行高 + 4pt）；停靠态收到内容高度。 */
+.dsh-input--hero .dsh-input__stack > * {
+  min-height: 52px;
+}
+
+/* 控件行：左边是命令与监管模式，右边是模型与发送。
+   2px 从底部内衬挪到顶部：整行下沉 2px（贴着文本区读起来太高），
+   而卡片高度与控件自身的居中计算都没被动。 */
+.dsh-input__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 8px 6px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.dsh-input__tools,
+.dsh-input__modes,
+.dsh-input__trailing {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dsh-input__tools {
+  gap: 16px;
+}
+
+.dsh-input__modes {
+  gap: 12px;
+}
+
+/* 折行时右侧整组换到自己一行，而不是让左侧的胶囊一直压缩到互相重叠。
+   auto 外边距在折行后把它重新钉到右侧；单行时 space-between 已经做到了。 */
+.dsh-input__trailing {
+  flex: none;
+  margin-left: auto;
+  gap: 12px;
+}
+
+/* 命令圆钮：28px，选择器填充，主色字。 */
+.dsh-input__add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--dsw-specific-selector);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.dsh-input__add:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.dsh-input__add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dsh-input__add:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.dsh-command-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.dsh-command-menu {
+  position: absolute;
+  z-index: 40;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(340px, calc(100vh - 120px));
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-menu);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 13px;
+  box-shadow: var(--dsw-shadow-lv3, var(--dsw-shadow-lv2));
+  outline: none;
+}
+
+.dsh-command-menu__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 10px 9px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-command-menu__header div {
+  display: grid;
+  gap: 2px;
+}
+
+.dsh-command-menu__header strong {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.dsh-command-menu__header span {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.dsh-command-menu__header button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.dsh-command-menu__header button:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-command-menu__list {
+  display: grid;
+  max-height: min(286px, calc(100vh - 174px));
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.dsh-command-menu__command {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 1px;
+  padding: 7px 8px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dsh-command-menu__command:hover,
+.dsh-command-menu__command:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  outline: none;
+}
+
+.dsh-command-menu__command strong {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-command-menu__command span {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 主发送键：34px 圆钮。前景必须跟随语义令牌：暗色中性主题的强调面是近白色，
+   如果箭头仍写死白色就会完全消失。 */
+.dsh-input__primary {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 999px;
+  background: var(--dsw-alias-button-info-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  cursor: pointer;
+  transition: background-color 100ms ease;
+  /* 退出控件行整体下移的那 2px：小胶囊坐低一点没问题，发送圆钮要守住原位。
+     用 transform 而不是 margin，flex 的居中计算不受影响。 */
+  transform: translateY(-2px);
+}
+
+.dsh-input__primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-info-hover);
+}
+
+.dsh-input__primary:disabled {
+  opacity: 1;
+  color: var(--dsw-alias-label-primary-foreground);
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-button-info-fill) 65%,
+    var(--dsw-specific-input-major)
+  );
+  cursor: default;
+}
+
+.dsh-input__primary:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+/* 停止键与发送键同形，但走中性填充：它不是「提交」。 */
+.dsh-input__primary--stop {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.dsh-input__primary--stop:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+/* 机器忙碌指示点（提交中）。 */
+.dsh-input__pending {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  animation: dsh-input-pending 1s ease-in-out infinite alternate;
+}
+
+@keyframes dsh-input-pending {
+  from {
+    opacity: 0.35;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── 选择器胶囊（模型 / 监管模式）─────────────────────────────────── */
+
+.dsh-select {
+  position: relative;
+  min-width: 0;
+}
+
+.dsh-select__trigger {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(360px, 45cqw);
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border: none;
+  border-radius: 24px;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dsh-select__trigger:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-select__trigger:focus-visible {
+  box-shadow: 0 0 0 2px var(--dsw-alias-border-l3);
+}
+
+.dsh-select__trigger:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.dsh-select__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 档位值跟在模型名后面，用 caption 色退到后面一层。 */
+.dsh-select__value {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-select__chevron {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 120ms ease;
+}
+
+.dsh-select__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* ── 接管卡：共用外框 ──────────────────────────────────────────────
+ * 与输入卡同轴居中，宽度取正文列宽（输入卡宽度 − 32）。 */
+
+.dsh-takeover {
+  display: flex;
+  justify-content: center;
+  padding: 6px calc(var(--dsh-composer-side-clearance) + 16px) 10px;
+}
+
+.dsh-takeover__card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--dsh-chat-content-width);
+  /* 座位处在固定高度的对话列里（overflow hidden）：卡片顶到视口上限后
+     让选项列表内部滚动，标题与底部动作因此始终够得着。 */
+  max-height: min(60vh, 520px);
+  padding: 0 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 20px;
+  background: var(--dsw-specific-input-major);
+  box-shadow: var(--dsw-shadow-lv2);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.dsh-takeover__card,
+.dsh-takeover__card * {
+  box-sizing: border-box;
+}
+
+/* 收起成一条标题行：撤掉高度上限与内部滚动座位，把视口还给上面的对话，
+   而问题仍然挂着。 */
+.dsh-takeover__card.is-minimized {
+  max-height: none;
+}
+
+.dsh-takeover__card.is-minimized .dsh-takeover__header {
+  padding-bottom: 14px;
+}
+
+.dsh-takeover__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  padding: 20px 16px 0 24px;
+}
+
+.dsh-takeover__eyebrow {
+  margin-bottom: 5px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-takeover__title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.dsh-takeover__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dsh-takeover__icon-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.dsh-takeover__icon-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-takeover__icon-btn:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.dsh-takeover__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-takeover__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  margin-top: 12px;
+  padding: 0 10px 0 18px;
+}
+
+.dsh-takeover__feedback {
+  flex: 1;
+  min-height: 16px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-takeover__footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.dsh-takeover__pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dsh-takeover__progress {
+  padding: 0 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 500;
+  white-space: nowrap;
+  word-spacing: -2px;
+}
+
+/* ── 人工追问：选项行 ───────────────────────────────────────────────*/
+
+.dsh-question__prompt {
+  margin: 8px 24px 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+}
+
+.dsh-question__options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 8px 0 0;
+  padding: 4px 12px;
+}
+
+/* flex-start 而不是 center：说明文字折行时指示器必须留在**第一行**，
+   居中会让它随着变高的文案往下漂。8px 内衬让单行行高正好 40px，
+   所以看起来也不头重。 */
+.dsh-question__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  /* 行是滚动内容，不是弹性余量的吸收者：可压缩的行会缩到 min-height，
+     而折行后的文案仍按固有高度绘制，于是内容画到行盒之外——盖住标题和下一行。 */
+  flex-shrink: 0;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.dsh-question__option:hover:not(:disabled),
+.dsh-question__option.is-selected {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-question__option.is-selected {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.dsh-question__option:disabled {
+  cursor: default;
+}
+
+.dsh-question__option:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -1px;
+}
+
+/* 前导指示器：20×20、6px 圆角的序号方块。
+   (24px 首行盒 − 20px 指示器) / 2 = 2px，把它对回第一行的视觉中线。 */
+.dsh-question__number {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.dsh-question__option.is-selected .dsh-question__number {
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.dsh-question__copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.dsh-question__label {
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+/* 自定义答案行：形状与选项一致，但正文位是个内联输入框；
+   聚焦或已输入内容时升到选中态。 */
+.dsh-question__custom {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  flex-shrink: 0;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.dsh-question__custom:hover,
+.dsh-question__custom:focus-within,
+.dsh-question__custom.is-active {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-question__custom:focus-within,
+.dsh-question__custom.is-active {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* 无选项的问题：自由文本就是整个正文，所以它自带边框。
+   两侧 12px 外边距叠上 .dsh-question__options 的 12px 内衬，
+   正好和标题的 24px 内衬对齐。 */
+.dsh-question__block {
+  min-height: 64px;
+  flex-shrink: 0;
+  margin: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-module-platform);
+  --dsh-answer-field-padding: 8px 12px;
+}
+
+.dsh-question__block:focus-within {
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+/* 自增高的答案框：与输入卡同一套镜像 + textarea 的两层结构。
+   增高在 6 行处停下——卡片正文本就只有 520px 的预算，还要留给标题、
+   选项行和底部动作，所以长答案在框内滚动，而不是把它所属的选项挤出视野。 */
+.dsh-question__field {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  --dsh-answer-field-padding: 0;
+}
+
+.dsh-question__field > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: var(--dsh-answer-field-padding);
+  font-family: var(--dsw-font-family);
+  font-size: 14px;
+  line-height: 24px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.dsh-question__field-mirror {
+  box-sizing: content-box;
+  max-height: 144px;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.dsh-question__field-input {
+  resize: none;
+  overflow-y: auto;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-question__field-input::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+/* ── 审批卡 ─────────────────────────────────────────────────────────*/
+
+.dsh-approval__card {
+  border-color: var(--dsw-alias-state-warn-secondary);
+}
+
+.dsh-approval__strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.dsh-approval__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.dsh-approval__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  max-height: var(--dsh-composer-text-max-height);
+  overflow-y: auto;
+  padding: 12px 16px 0;
+}
+
+.dsh-approval__headline {
+  color: var(--dsw-alias-label-primary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.dsh-approval__meta {
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 20px;
+  word-break: break-all;
+}
+
+.dsh-approval__rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 14px;
+  row-gap: 2px;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-approval__key {
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-approval__val {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+
+.dsh-approval__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 16px 4px;
+}
+
+@media (max-width: 720px) {
+  .dsh-takeover__card {
+    border-radius: 16px;
+  }
+
+  .dsh-takeover__header {
+    padding: 10px 12px 0 18px;
+  }
+
+  .dsh-question__options {
+    padding: 4px 8px;
+  }
+
+  .dsh-takeover__title {
+    font-size: 15px;
+    line-height: 21px;
+  }
+
+  .dsh-question__option,
+  .dsh-question__custom {
+    padding: 8px 6px;
+  }
+
+  .dsh-takeover__footer {
+    align-items: flex-end;
+    padding: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-question__option,
+  .dsh-question__custom,
+  .dsh-input__primary,
+  .dsh-select__chevron {
+    transition: none;
+  }
+
+  .dsh-input__pending {
+    animation: none;
+  }
+}

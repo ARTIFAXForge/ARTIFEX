@@ -30,6 +30,7 @@ from artifex.llm import (
     is_qwen_model,
     model_reasoning_profile,
 )
+from artifex.llm.runtime import MODEL_OVERRIDE_SETTING
 
 
 class SampleOutput(BaseModel):
@@ -446,6 +447,107 @@ def test_openai_o1_mini_uses_user_prompt_role(
 
     asyncio.run(run_scenario())
     assert request_payload["messages"][0]["role"] == "user"
+
+
+def test_model_override_rebinds_official_openai_request_protocol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("o1-mini", {"value": "ok"})
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://api.openai.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://api.openai.com/v1", "gpt-4o")
+        )
+        try:
+            assert runtime.request_capabilities.system_prompt_role == "system"
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings={
+                    MODEL_OVERRIDE_SETTING: "o1-mini",
+                    "max_tokens": 16,
+                    "temperature": 0.0,
+                },
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert request_payload["model"] == "o1-mini"
+    assert request_payload["messages"][0]["role"] == "user"
+    assert request_payload["max_completion_tokens"] == 16
+    assert "max_tokens" not in request_payload
+    assert "temperature" not in request_payload
+    assert result.output_strategy == "prompted_json"
+    assert result.raw_response["configured_model"] == "o1-mini"
+    assert result.raw_response["output_strategy"] == "prompted_json"
+
+
+def test_model_override_rebinds_alibaba_structured_output_strategy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("qwen-plus", {"value": "ok"})
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings(
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "qwen3.5-plus",
+            )
+        )
+        try:
+            assert runtime.output_strategy == "json_object"
+            return await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return a value.",
+                prompt="value=ok",
+                model_settings={
+                    MODEL_OVERRIDE_SETTING: "qwen-plus",
+                    "temperature": 0.0,
+                },
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert request_payload["model"] == "qwen-plus"
+    assert "response_format" not in request_payload
+    assert result.output_strategy == "prompted_json"
+    assert result.raw_response["configured_model"] == "qwen-plus"
+    assert result.raw_response["output_strategy"] == "prompted_json"
 
 
 def test_build_llm_model_settings_handles_kimi_constraints() -> None:
@@ -1728,6 +1830,45 @@ def test_runtime_text_completion_supports_health_check(
     assert result.model_name == "actual-model"
     assert request_payload["max_tokens"] == 16
     assert "response_format" not in request_payload
+
+
+def test_runtime_model_override_is_routed_but_never_forwarded_as_provider_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, Any] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("deepseek-reasoner", "OK")
+
+    async def run_scenario():
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url="https://llm.example.com/v1",
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request)
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        runtime = create_llm_runtime(
+            make_settings("https://llm.example.com/v1", "deepseek-chat")
+        )
+        try:
+            return await runtime.complete_text(
+                "Reply with exactly: OK",
+                model_settings={MODEL_OVERRIDE_SETTING: "deepseek-reasoner"},
+            )
+        finally:
+            await runtime.close()
+
+    result = asyncio.run(run_scenario())
+
+    assert request_payload["model"] == "deepseek-reasoner"
+    assert MODEL_OVERRIDE_SETTING not in json.dumps(request_payload)
+    assert result.raw_response["configured_model"] == "deepseek-reasoner"
 
 
 def test_runtime_sends_and_audits_frozen_generation_controls(

@@ -1,0 +1,445 @@
+/*
+ * Agent 工作台 · 基础控件
+ *
+ * 几何与交互态照抄 DeepSeek Harness 的 ui-primitives（Button / Tooltip /
+ * Menu / Toast / StateDot / Pill）。颜色全部走 styles/tokens.css 的 alias 层，
+ * 这里不出现任何字面色值。
+ *
+ * 类名前缀统一 `dsh-`：本仓库不用 CSS Modules，靠前缀隔离。
+ */
+
+/* ── Button ─────────────────────────────────────────────────────────
+ * 胶囊：h36 / pad 14 / gap 4 / r18；密集行用 sm（h28 / r14 / 12px）。 */
+
+.dsh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: none;
+  border-radius: 18px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.dsh-btn:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.dsh-btn--md {
+  height: 36px;
+}
+
+.dsh-btn--sm {
+  height: 28px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 10px;
+  border-radius: 14px;
+}
+
+.dsh-btn--primary {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.dsh-btn--primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+/* 中性主题在暗色模式里把 primary 解析成近白色。禁用态不能再靠整颗按钮降
+   opacity，否则文字与填充一起褪色，最后只剩一块看不清标签的灰白胶囊。 */
+.dsh-btn--primary:disabled {
+  color: var(--dsw-alias-label-primary-foreground);
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-button-primary-fill) 65%,
+    var(--dsw-alias-bg-layer-2)
+  );
+}
+
+.dsh-btn--ghost:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-btn--ghost:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+/* 对话框 Cancel：透明填充 + 一条发丝描边。 */
+.dsh-btn--outline {
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+}
+
+.dsh-btn--outline:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 危险动作：红字 + 红色浅底 hover，描边让位给填充。 */
+.dsh-btn--danger:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+  border-color: transparent;
+}
+
+.dsh-btn__icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── Tooltip ────────────────────────────────────────────────────────
+ * fixed 定位（不用 portal 也能逃出祖先的 overflow 裁剪）；
+ * 宽度按 max-content 收缩，否则靠近右边缘的锚点会提前折行。 */
+
+.dsh-tip {
+  position: fixed;
+  z-index: 100;
+  width: max-content;
+  max-width: 50vw;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: var(--dsw-alias-tooltip-bg);
+  color: var(--dsw-static-neutral-bluish-00);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  animation: dsh-tip-in 150ms var(--ds-ease-in-out);
+}
+
+.dsh-tip[data-side='right'] {
+  transform: translateY(-50%);
+}
+
+.dsh-tip[data-side='bottom'] {
+  transform: translateX(-50%);
+}
+
+.dsh-tip[data-side='top'] {
+  transform: translate(-50%, -100%);
+}
+
+@keyframes dsh-tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── Menu ───────────────────────────────────────────────────────────
+ * 下拉卡：r12 / 4px 内衬 / shadow-lv3 / 反相发丝描边；
+ * 单元格 min-h 40 / r10 / pad 8-10，选中态只给尾部对勾，不做填充。 */
+
+.dsh-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.dsh-menu__list {
+  box-sizing: border-box;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 100;
+  min-width: 218px;
+  max-width: 360px;
+  max-height: min(420px, calc(100vh - 24px));
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border: 1px solid var(--dsw-alias-border-inverted);
+  border-radius: 12px;
+  background: var(--dsw-specific-menu);
+  box-shadow: var(--dsw-shadow-lv3);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* 锚点在底部时向上开（输入卡上的模型/权限选择器都走这条）。 */
+.dsh-menu__list--top {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.dsh-menu__list--end {
+  left: auto;
+  right: 0;
+}
+
+.dsh-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+}
+
+.dsh-menu__item:hover:not(:disabled),
+.dsh-menu__item[data-active='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-menu__item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dsh-menu__item--danger {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-menu__item--danger:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+
+.dsh-menu__copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-menu__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-menu__desc {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-menu__check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 分组标题：非交互的小号灰字，左右内衬对齐单元格。 */
+.dsh-menu__heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px 4px;
+  background: var(--dsw-specific-menu);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.dsh-menu__sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--dsw-alias-border-l1);
+}
+
+/* ── Toast ──────────────────────────────────────────────────────────
+ * 顶部居中的一次性播报：160ms 进场，停留 hold 后 1s 淡出。 */
+
+.dsh-toast {
+  position: fixed;
+  top: 120px;
+  left: 50%;
+  z-index: 1100;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 48px));
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--dsw-alias-button-contrast-fill);
+  color: var(--dsw-alias-label-primary-inverted);
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow: var(--dsw-shadow-lv3);
+  transform: translateX(-50%);
+  animation:
+    dsh-toast-in 160ms ease-out,
+    dsh-toast-fade 1000ms ease var(--dsh-toast-hold, 3000ms) forwards;
+}
+
+.dsh-toast__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+@keyframes dsh-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes dsh-toast-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ── StateDot ───────────────────────────────────────────────────────
+ * 实心态：同色 0.1 透明度光晕 + 6/10 尺度的实心核。
+ * 进行中：3×3 像素点阵按 125ms 相位差做「追逐」，是这套 UI 唯一的等待动画。 */
+
+.dsh-dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.dsh-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.1;
+}
+
+.dsh-dot::after {
+  content: '';
+  position: absolute;
+  inset: 20%;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dsh-dot[data-state='done'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.dsh-dot[data-state='warning'] {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.dsh-dot[data-state='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-dot-matrix {
+  flex: none;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-dot-matrix__cell {
+  fill: currentColor;
+  opacity: 0.15;
+  animation: dsh-dot-chase 1s infinite;
+}
+
+@keyframes dsh-dot-chase {
+  0%,
+  12.4% {
+    opacity: 1;
+  }
+
+  12.5%,
+  24.9% {
+    opacity: 0.6;
+  }
+
+  25%,
+  37.4% {
+    opacity: 0.35;
+  }
+
+  37.5%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+/* ── Pill ───────────────────────────────────────────────────────────*/
+
+.dsh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  white-space: nowrap;
+}
+
+.dsh-pill--interactive {
+  cursor: pointer;
+}
+
+.dsh-pill--interactive:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-pill--active {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-ghost-active-fill);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-button-ghost-active-border);
+}
+
+/* 屏幕阅读器专用文本：状态点与扫光都是 aria-hidden 的纯视觉信号，
+   运行/失败/中断这些状态得由文本带给读屏软件。 */
+.dsh-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-tip,
+  .dsh-dot-matrix__cell {
+    animation: none;
+  }
+
+  .dsh-toast {
+    animation: dsh-toast-fade 1000ms ease var(--dsh-toast-hold, 3000ms) forwards;
+  }
+}

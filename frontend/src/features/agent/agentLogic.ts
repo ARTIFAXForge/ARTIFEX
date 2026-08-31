@@ -188,7 +188,7 @@ export function getNextMessageCursor(messages: AgentMessage[]): number {
   ), 0)
 }
 
-/** Messages are session-scoped; the console shows one run at a time. */
+/** Selects suspension-point messages for the latest Run from Session history. */
 export function selectRunMessages(
   messages: AgentMessage[],
   runId: string | null,

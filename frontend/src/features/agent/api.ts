@@ -1,17 +1,26 @@
 import { apiRequest } from '../../api/client.ts'
 import type {
   AgentAction,
+  AgentConfigurationCapabilities,
   AgentMessagePage,
+  AgentObservationSummary,
   AgentRun,
+  AgentRunArtifactList,
   AgentRunEventPage,
+  AgentRunPage,
+  AgentRolloutState,
   AgentRuntimeReadiness,
+  AgentSessionConfiguration,
+  AgentSessionConfigurationInput,
   AgentSession,
   AgentSessionPage,
   AgentWorkspaceEventPage,
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
+  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
+  ListAgentSessionRunsOptions,
   ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,
@@ -19,10 +28,13 @@ import type {
 } from './types.ts'
 
 const sessionsPath = '/agent/sessions'
+const observationPath = '/agent/operations/observation'
 const readinessPath = '/agent/operations/readiness'
+const rolloutPath = '/agent/operations/rollout'
 const runsPath = '/agent/runs'
 const workspaceEventsPath = '/agent/events'
 const actionsPath = '/agent/actions'
+const configurationPath = '/agent/configuration'
 
 function buildCursorQuery(
   afterSequence: number | undefined,
@@ -48,6 +60,26 @@ export function buildSessionMessagesPath(
 ): string {
   const query = buildCursorQuery(options.afterSequence, options.limit)
   return `${sessionsPath}/${encodeURIComponent(sessionId)}/messages?${query}`
+}
+
+export function buildSessionRunsPath(
+  sessionId: string,
+  options: ListAgentSessionRunsOptions = {},
+): string {
+  const query = buildCursorQuery(options.afterSequence, options.limit)
+  return `${sessionsPath}/${encodeURIComponent(sessionId)}/runs?${query}`
+}
+
+export function buildRunArtifactsPath(
+  runId: string,
+  options: ListAgentRunArtifactsOptions = {},
+): string {
+  const query = new URLSearchParams({ limit: String(options.limit ?? 50) })
+  return `${runsPath}/${encodeURIComponent(runId)}/artifacts?${query.toString()}`
+}
+
+export function buildSessionConfigurationPath(sessionId: string): string {
+  return `${sessionsPath}/${encodeURIComponent(sessionId)}/configuration`
 }
 
 export function buildWorkspaceEventsPath(
@@ -92,6 +124,42 @@ export function createAgentSession(
   })
 }
 
+/** Workspace defaults and the model allowlist used before a Session exists. */
+export function getAgentConfiguration(
+  signal?: AbortSignal,
+): Promise<AgentConfigurationCapabilities> {
+  return apiRequest<AgentConfigurationCapabilities>(configurationPath, { signal })
+}
+
+export function getAgentSessionConfiguration(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<AgentSessionConfiguration> {
+  return apiRequest<AgentSessionConfiguration>(
+    buildSessionConfigurationPath(sessionId),
+    { signal },
+  )
+}
+
+export function updateAgentSessionConfiguration(
+  sessionId: string,
+  input: Partial<AgentSessionConfigurationInput>,
+  expectedRevision: number,
+  signal?: AbortSignal,
+): Promise<AgentSessionConfiguration> {
+  return apiRequest<AgentSessionConfiguration>(
+    buildSessionConfigurationPath(sessionId),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        expected_revision: expectedRevision,
+        configuration: input,
+      }),
+      signal,
+    },
+  )
+}
+
 /**
  * The server requires an Idempotency-Key so a retried submit re-reads the
  * original run instead of starting a second one. The caller owns the key so it
@@ -121,6 +189,16 @@ export function getAgentRun(
   return apiRequest<AgentRun>(`${runsPath}/${encodeURIComponent(runId)}`, {
     signal,
   })
+}
+
+export function listAgentRunArtifacts(
+  runId: string,
+  options: ListAgentRunArtifactsOptions = {},
+): Promise<AgentRunArtifactList> {
+  return apiRequest<AgentRunArtifactList>(
+    buildRunArtifactsPath(runId, options),
+    { signal: options.signal },
+  )
 }
 
 export function getAgentAction(
@@ -165,10 +243,31 @@ export function getAgentRuntimeReadiness(
   return apiRequest<AgentRuntimeReadiness>(readinessPath, { signal })
 }
 
+export function getAgentObservationSummary(
+  signal?: AbortSignal,
+): Promise<AgentObservationSummary> {
+  return apiRequest<AgentObservationSummary>(observationPath, { signal })
+}
+
+export function getAgentRolloutState(
+  signal?: AbortSignal,
+): Promise<AgentRolloutState> {
+  return apiRequest<AgentRolloutState>(rolloutPath, { signal })
+}
+
 export function listAgentSessions(
   options: ListAgentSessionsOptions = {},
 ): Promise<AgentSessionPage> {
   return apiRequest<AgentSessionPage>(buildSessionsPath(options), {
+    signal: options.signal,
+  })
+}
+
+export function listAgentSessionRuns(
+  sessionId: string,
+  options: ListAgentSessionRunsOptions = {},
+): Promise<AgentRunPage> {
+  return apiRequest<AgentRunPage>(buildSessionRunsPath(sessionId, options), {
     signal: options.signal,
   })
 }
@@ -271,16 +370,29 @@ export function cancelAgentRun(
 
 export type {
   AgentAction,
+  AgentConfigurationCapabilities,
   AgentBudget,
   AgentBudgetUsage,
+  AgentLatency,
   AgentMessage,
   AgentMessagePage,
+  AgentObservationSummary,
   AgentRun,
+  AgentRunArtifact,
+  AgentRunArtifactKind,
+  AgentRunArtifactLink,
+  AgentRunArtifactList,
+  AgentRunArtifactRelation,
   AgentRunEvent,
   AgentRunEventPage,
+  AgentRunPage,
+  AgentRolloutStage,
+  AgentRolloutState,
   AgentRunStatus,
   AgentRunSummary,
   AgentSession,
+  AgentSessionConfiguration,
+  AgentSessionConfigurationInput,
   AgentSessionPage,
   AgentSessionSummary,
   AgentWorkspaceEvent,
@@ -288,7 +400,9 @@ export type {
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
+  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
+  ListAgentSessionRunsOptions,
   ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,

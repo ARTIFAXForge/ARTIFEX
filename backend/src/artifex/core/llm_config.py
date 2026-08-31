@@ -219,6 +219,95 @@ class LLMCatalog:
             profile = _Profile(identifier=normalized, model_ref=normalized)
         return self._resolve_profile(profile)
 
+    def available_models_for_profile(
+        self,
+        profile_or_model_ref: str,
+    ) -> tuple[LLMResolvedProfile, ...]:
+        """Enumerate enabled model routes compatible with one profile's provider.
+
+        The current runtime can override the upstream model name on an existing
+        provider client, but it cannot switch provider credentials, endpoints,
+        API dialects, or default headers.  Consequently this catalogue API
+        deliberately stays inside the exact client boundary selected by
+        ``profile_or_model_ref``.  The selected model is returned first,
+        incompatible or disabled models are omitted, and aliases which resolve
+        to the same upstream model ID are collapsed deterministically.
+
+        Returning resolved public routes keeps callers independent from the
+        catalogue's private provider/model descriptor classes and makes every
+        exposed option pass the same validation as a directly selected model.
+        """
+
+        normalized = _nonempty_text(profile_or_model_ref, "profile")
+        route_profile = self.profiles.get(normalized)
+        if route_profile is None:
+            if "/" not in normalized:
+                raise LLMConfigurationError(
+                    f"LLM profile {normalized!r} 未定义于 {self.source}，"
+                    "且不是 provider/model 引用"
+                )
+            route_profile = _Profile(identifier=normalized, model_ref=normalized)
+        selected = self._resolve_profile(route_profile)
+        provider = self.providers[selected.provider_id]
+        ordered_model_ids = (
+            selected.catalog_model_id,
+            *(
+                model_id
+                for model_id in provider.models
+                if model_id != selected.catalog_model_id
+            ),
+        )
+        available: list[LLMResolvedProfile] = []
+        seen_upstream_ids: set[str] = set()
+        for model_id in ordered_model_ids:
+            model = provider.models[model_id]
+            if model.disabled:
+                continue
+            if model_id == selected.catalog_model_id:
+                resolved = selected
+            else:
+                try:
+                    # Scenario-level overlays (for example a gateway endpoint,
+                    # headers, temperature or output limit) belong to the
+                    # existing runtime route and therefore follow every model
+                    # candidate. Model/variant overlays are still resolved for
+                    # the candidate before these profile overlays are applied.
+                    resolved = self._resolve_profile(
+                        _Profile(
+                            identifier=(
+                                f"{route_profile.identifier}@"
+                                f"{provider.identifier}/{model_id}"
+                            ),
+                            model_ref=f"{provider.identifier}/{model_id}",
+                            settings=route_profile.settings,
+                            headers=route_profile.headers,
+                            body=route_profile.body,
+                        )
+                    )
+                except LLMConfigurationError:
+                    # A scenario default such as a reasoning effort can be
+                    # valid for the selected model but invalid for a sibling.
+                    # Such a sibling is not a selectable route.
+                    continue
+            if model_id != selected.catalog_model_id and not _shares_llm_client(
+                selected,
+                resolved,
+            ):
+                continue
+            if resolved.model in seen_upstream_ids:
+                continue
+            seen_upstream_ids.add(resolved.model)
+            available.append(resolved)
+
+        if selected.model not in seen_upstream_ids:
+            # ``resolve`` already rejects a disabled selected model.  Keep this
+            # explicit invariant so a future catalogue change cannot silently
+            # publish capabilities without the configured default.
+            raise LLMConfigurationError(
+                f"LLM profile {selected.profile_id!r} 的默认模型未出现在可用模型目录"
+            )
+        return tuple(available)
+
     def price_entries(self) -> Iterable[tuple[str, str, LLMTokenCost]]:
         """Yield exactly the priced provider/upstream-model pairs in the file."""
         for provider in self.providers.values():
@@ -366,6 +455,21 @@ class LLMCatalog:
             max_output_tokens=model.max_output_tokens,
             variant_id=variant_id,
         )
+
+
+def _shares_llm_client(
+    selected: LLMResolvedProfile,
+    candidate: LLMResolvedProfile,
+) -> bool:
+    """Return whether one application-scoped runtime can serve both routes."""
+
+    return (
+        candidate.provider_id == selected.provider_id
+        and candidate.api == selected.api
+        and candidate.base_url == selected.base_url
+        and candidate.api_key.get_secret_value() == selected.api_key.get_secret_value()
+        and candidate.headers == selected.headers
+    )
 
 
 def load_llm_catalog(config_file: Path | str) -> LLMCatalog:

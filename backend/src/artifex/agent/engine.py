@@ -15,7 +15,7 @@ from artifex.agent.contracts import (
 from artifex.agent.permissions import ToolAdmissionService
 from artifex.agent.planner import AgentTurnPlanner
 from artifex.agent.query import AgentQueryGraph
-from artifex.agent.tools import ToolCallPipeline, ToolRegistry
+from artifex.agent.tools import ToolActionPort, ToolCallPipeline, ToolRegistry
 from artifex.identity.permissions import Permission
 
 
@@ -29,6 +29,7 @@ class AgentRunEngine:
         *,
         capabilities: AgentRuntimeCapabilities | None = None,
         admission: ToolAdmissionService | None = None,
+        action_port: ToolActionPort | None = None,
     ) -> None:
         self.registry = registry if registry is not None else ToolRegistry()
         self.capabilities = (
@@ -37,6 +38,7 @@ class AgentRunEngine:
         pipeline = ToolCallPipeline(
             self.registry,
             admission if admission is not None else ToolAdmissionService(),
+            action_port,
         )
         self.query_graph = AgentQueryGraph(
             planner,
@@ -59,6 +61,8 @@ class AgentRunEngine:
         terminal_reason = state.get("terminal_reason")
         if terminal_reason is None and state.get("pending_input") is not None:
             terminal_reason = TerminalReason.WAITING_INPUT.value
+        if terminal_reason is None and state.get("pending_action") is not None:
+            terminal_reason = TerminalReason.WAITING_HUMAN.value
         return AgentRunResult(
             run_id=request.run_id,
             terminal_reason=TerminalReason(

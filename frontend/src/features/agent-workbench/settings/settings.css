@@ -1,0 +1,420 @@
+/* DeepSeek Harness 当前设置外壳：全视口遮罩内的 800px 双栏面板。 */
+
+.dsh-settings {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-settings__mask {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-100) 38%, transparent);
+  backdrop-filter: blur(5px);
+  cursor: default;
+}
+
+.dsh-settings__panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  width: min(800px, calc(100vw - 48px));
+  height: min(800px, calc(100vh - 48px));
+  max-height: 800px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 24px;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv4);
+}
+
+.dsh-settings__nav {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 24px 12px;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.dsh-settings__nav-title {
+  margin: 0 12px 18px;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.dsh-settings__nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dsh-settings__nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-settings__nav-item:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-settings__nav-item[aria-current='page'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-module-platform);
+  font-weight: 500;
+}
+
+.dsh-settings__nav-item:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.dsh-settings__content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-base);
+}
+
+.dsh-settings__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 72px;
+  padding: 0 20px 0 32px;
+}
+
+.dsh-settings__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.dsh-settings__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 32px 32px;
+}
+
+.dsh-settings__section {
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.dsh-settings__section + .dsh-settings__section {
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-settings__section-title {
+  padding: 8px 0 4px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+/* 一行设置：左边说明，右边控件。控件宽度不固定——下拉与滑杆需要的空间不同。 */
+.dsh-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 52px;
+  padding: 8px 0;
+}
+
+.dsh-settings__row-text {
+  min-width: 0;
+}
+
+.dsh-settings__row-title {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.dsh-settings__row-desc {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-settings__control {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 分段控件（外观三态）：一条浅槽里的三个按钮，选中项用抬起的卡面。 */
+.dsh-settings__segmented {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  background: transparent;
+}
+
+.dsh-settings__segment {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.dsh-settings__segment:hover {
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-settings__segment[aria-pressed='true'] {
+  border-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-settings__row:has(.dsh-settings__segmented) {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-settings__row:has(.dsh-settings__segmented) .dsh-settings__control {
+  width: 100%;
+}
+
+.dsh-settings__segment:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+/* 字号滑杆：左右各一个字号样例，中间是原生 range（外观按令牌重绘）。 */
+.dsh-settings__slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dsh-settings__slider-sample {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.dsh-settings__slider input {
+  width: 180px;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-settings__value {
+  min-width: 44px;
+  text-align: right;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-settings__select {
+  min-width: 160px;
+  height: 32px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  outline: none;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-settings__select:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.dsh-settings__select:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: 2px solid color-mix(
+    in srgb,
+    var(--dsw-alias-state-business-primary) 22%,
+    transparent
+  );
+  outline-offset: 1px;
+}
+
+.dsh-settings__select:disabled {
+  color: var(--dsw-alias-label-caption);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.dsh-settings__alert {
+  margin: 8px 0 4px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(
+    in srgb,
+    var(--dsw-alias-state-error-primary) 32%,
+    transparent
+  );
+  border-radius: 8px;
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-error-primary) 8%,
+    transparent
+  );
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-settings__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 48px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-settings__save-state {
+  flex: 1;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 开关：与轨迹工具条同一颗，尺寸放大到设置行的量级。 */
+.dsh-settings__switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 11px;
+  background: var(--dsw-alias-border-l2);
+  cursor: pointer;
+  transition: background-color 120ms var(--ds-ease-in-out);
+}
+
+.dsh-settings__switch[aria-checked='true'] {
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-settings__switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dsw-static-neutral-bluish-00);
+  transition: transform 120ms var(--ds-ease-in-out);
+}
+
+.dsh-settings__switch[aria-checked='true']::after {
+  transform: translateX(18px);
+}
+
+.dsh-settings__switch:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+/* 只读事实（运行时就绪、连接状态）：等宽小字，和可改的设置项区分开。 */
+.dsh-settings__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 16px;
+  row-gap: 4px;
+  padding: 4px 0 8px;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.dsh-settings__fact-key {
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-settings__fact-val {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+
+.dsh-settings__fact-val[data-tone='bad'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dsh-settings__fact-val[data-tone='good'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-settings__switch,
+  .dsh-settings__switch::after {
+    transition: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .dsh-settings__row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .dsh-settings__control,
+  .dsh-settings__select {
+    width: 100%;
+  }
+
+  .dsh-settings__actions {
+    flex-wrap: wrap;
+  }
+
+  .dsh-settings__save-state {
+    flex-basis: 100%;
+  }
+}

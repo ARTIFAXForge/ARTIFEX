@@ -713,6 +713,21 @@ def create_llm_runtime(
     )
     backend = detect_llm_backend(config.base_url)
     endpoint_hostname = _endpoint_hostname(config.base_url) or "openai-compatible"
+
+    def output_strategy_for(model_name: str) -> OutputStrategy:
+        return structured_output_strategy(
+            backend,
+            model_name,
+            endpoint_hostname=endpoint_hostname,
+        )
+
+    def request_capabilities_for(model_name: str) -> ModelRequestCapabilities:
+        return model_request_capabilities(
+            backend,
+            model_name,
+            endpoint_hostname=endpoint_hostname,
+        )
+
     return OpenAICompatibleRuntime(
         client,
         model_name=config.model,
@@ -725,16 +740,10 @@ def create_llm_runtime(
         base_url=config.base_url,
         timeout_seconds=config.timeout_seconds,
         route_config_version=config.route_config_version,
-        output_strategy=structured_output_strategy(
-            backend,
-            config.model,
-            endpoint_hostname=endpoint_hostname,
-        ),
-        request_capabilities=model_request_capabilities(
-            backend,
-            config.model,
-            endpoint_hostname=endpoint_hostname,
-        ),
+        output_strategy=output_strategy_for(config.model),
+        request_capabilities=request_capabilities_for(config.model),
+        output_strategy_resolver=output_strategy_for,
+        request_capabilities_resolver=request_capabilities_for,
     )
 
 

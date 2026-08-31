@@ -36,6 +36,8 @@ _RUNNABLE_RUN_STATUSES = (
     AgentRunStatus.RUNNING.value,
     AgentRunStatus.CANCELLING.value,
 )
+
+
 @dataclass(frozen=True, slots=True)
 class AgentSessionRunRollup:
     """Per-Session Run counters plus the newest Run, without hydrating the rest."""
@@ -335,6 +337,69 @@ class AgentControlRepository:
             )
         )
 
+    async def get_nonterminal_run_for_session(
+        self,
+        *,
+        workspace_id: str,
+        session_id: str,
+        terminal_statuses: tuple[str, ...],
+    ) -> AgentRun | None:
+        """Return the one Run that blocks an interleaved Session continuation.
+
+        Callers hold the parent Session row lock while using this query, so a
+        concurrent create cannot pass the same guard before either insert is
+        visible in the transaction ordering.
+        """
+
+        return await self._session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.session_id == session_id,
+                AgentRun.status.not_in(terminal_statuses),
+            )
+            .order_by(AgentRun.created_at.desc(), AgentRun.run_id.desc())
+            .limit(1)
+        )
+
+    async def get_latest_session_configuration(
+        self,
+        *,
+        workspace_id: str,
+        session_id: str,
+        schema_version: str,
+    ) -> AgentMessage | None:
+        return await self._session.scalar(
+            select(AgentMessage)
+            .where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.session_id == session_id,
+                AgentMessage.run_id.is_(None),
+                AgentMessage.content_schema_version == schema_version,
+                AgentMessage.message_type == AgentMessageType.SYSTEM_MESSAGE.value,
+            )
+            .order_by(AgentMessage.sequence.desc())
+            .limit(1)
+        )
+
+    async def get_initial_run_message(
+        self,
+        *,
+        workspace_id: str,
+        run_id: str,
+    ) -> AgentMessage | None:
+        return await self._session.scalar(
+            select(AgentMessage)
+            .where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.run_id == run_id,
+                AgentMessage.role == AgentMessageRole.USER.value,
+                AgentMessage.message_type == AgentMessageType.USER_MESSAGE.value,
+            )
+            .order_by(AgentMessage.sequence.asc())
+            .limit(1)
+        )
+
     async def get_supervision_for_run(
         self,
         *,
@@ -484,8 +549,7 @@ class AgentControlRepository:
             .group_by(AgentRun.session_id)
         )
         tallies = {
-            row.session_id: (row.run_count, row.active_run_count)
-            for row in counts
+            row.session_id: (row.run_count, row.active_run_count) for row in counts
         }
         if not tallies:
             return ()
@@ -524,6 +588,40 @@ class AgentControlRepository:
             )
         return tuple(rollups)
 
+    async def list_runs_for_session(
+        self,
+        *,
+        workspace_id: str,
+        session_id: str,
+        offset: int,
+        limit: int,
+    ) -> tuple[AgentRun, ...]:
+        initial_messages = (
+            select(
+                AgentMessage.run_id.label("run_id"),
+                func.min(AgentMessage.sequence).label("sequence"),
+            )
+            .where(
+                AgentMessage.workspace_id == workspace_id,
+                AgentMessage.session_id == session_id,
+                AgentMessage.run_id.is_not(None),
+            )
+            .group_by(AgentMessage.run_id)
+            .subquery()
+        )
+        result = await self._session.scalars(
+            select(AgentRun)
+            .join(initial_messages, initial_messages.c.run_id == AgentRun.run_id)
+            .where(
+                AgentRun.workspace_id == workspace_id,
+                AgentRun.session_id == session_id,
+            )
+            .order_by(initial_messages.c.sequence.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return tuple(result.all())
+
     async def list_messages(
         self,
         *,
@@ -538,6 +636,7 @@ class AgentControlRepository:
                 AgentMessage.workspace_id == workspace_id,
                 AgentMessage.session_id == session_id,
                 AgentMessage.sequence > after_sequence,
+                AgentMessage.content_schema_version == _MESSAGE_SCHEMA_VERSION,
             )
             .order_by(AgentMessage.sequence)
             .limit(limit)

@@ -57,6 +57,7 @@ from artifex.llm.prompts.agent import (
     AGENT_PLANNER_PROMPT_VERSION,
     render_agent_planner_prompt,
 )
+from artifex.llm.runtime import MODEL_OVERRIDE_SETTING
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +79,78 @@ class PlannerExecutionError(RuntimeError):
         super().__init__(error_code)
         self.error_code = error_code
         self.usage = usage
+
+
+def _normalize_provider_input_request(value: Any) -> Any:
+    """Repair harmless provider variations before strict contract validation.
+
+    ``AgentInputOption`` deliberately has no machine-owned ``value`` field and
+    allows either no convenience choices or 2-4 choices.  JSON-oriented
+    providers commonly add a form-style ``value`` beside ``label`` or return a
+    single suggested answer.  Neither changes the question's meaning: discard
+    the extra field and treat a lone choice as a free-text question.  Required
+    question fields remain strict and are still rejected by ``PlannerTurn``.
+    """
+
+    if not isinstance(value, Mapping):
+        return value
+    raw_questions = value.get("questions")
+    if not isinstance(raw_questions, (list, tuple)):
+        return value
+
+    questions: list[Any] = []
+    for raw_question in raw_questions:
+        if not isinstance(raw_question, Mapping):
+            questions.append(raw_question)
+            continue
+        question = {
+            key: raw_question[key]
+            for key in ("question_id", "prompt")
+            if key in raw_question
+        }
+        raw_options = raw_question.get("options")
+        if isinstance(raw_options, (list, tuple)):
+            options: list[dict[str, str]] = []
+            labels: set[str] = set()
+            for raw_option in raw_options:
+                description: Any = None
+                if isinstance(raw_option, str):
+                    label: Any = raw_option
+                elif isinstance(raw_option, Mapping):
+                    label = raw_option.get("label")
+                    description = raw_option.get("description")
+                else:
+                    continue
+                if not isinstance(label, str) or not label.strip():
+                    continue
+                normalized_label = label.strip()
+                if normalized_label in labels:
+                    continue
+                labels.add(normalized_label)
+                option = {"label": normalized_label}
+                if isinstance(description, str) and description.strip():
+                    option["description"] = description.strip()
+                options.append(option)
+            if len(options) >= 2:
+                question["options"] = options[:4]
+        questions.append(question)
+    return {"questions": questions}
+
+
+def _equivalent_numeric_tool_version(left: Any, right: str) -> bool:
+    """Accept only harmless numeric spellings such as ``v1`` and ``1.0``."""
+
+    if not isinstance(left, (str, int, float)) or isinstance(left, bool):
+        return False
+
+    def normalize(value: str) -> str | None:
+        candidate = value.strip().lower().removeprefix("v")
+        if not re.fullmatch(r"\d+(?:\.0+)*", candidate):
+            return None
+        return candidate.split(".", maxsplit=1)[0]
+
+    normalized_left = normalize(str(left))
+    return normalized_left is not None and normalized_left == normalize(right)
 
 
 class _ProviderPlannerTurn(StrictContract):
@@ -111,6 +184,13 @@ class StructuredAgentTurnPlanner:
         timeout_seconds: float = 60.0,
         retries: int = 1,
         model_settings: Mapping[str, Any] | None = None,
+        model_settings_factory: (
+            Callable[
+                [str | None, ReasoningEffort | None],
+                Mapping[str, Any],
+            ]
+            | None
+        ) = None,
         reasoning_settings_factory: (
             Callable[[ReasoningEffort], Mapping[str, Any]] | None
         ) = None,
@@ -125,6 +205,7 @@ class StructuredAgentTurnPlanner:
         self._timeout_seconds = timeout_seconds
         self._retries = retries
         self._model_settings = dict(model_settings or {})
+        self._model_settings_factory = model_settings_factory
         self._reasoning_settings_factory = reasoning_settings_factory
         self._tool_registry = tool_registry
 
@@ -191,7 +272,25 @@ class StructuredAgentTurnPlanner:
         retries = min(self._retries, request.remaining_llm_requests - 1)
         usage = LLMUsageAccumulator()
         model_settings = dict(self._model_settings)
-        if request.reasoning_effort is not None:
+        if self._model_settings_factory is not None:
+            try:
+                model_settings = dict(
+                    self._model_settings_factory(
+                        request.model,
+                        request.reasoning_effort,
+                    )
+                )
+            except UnsupportedReasoningEffortError as error:
+                raise PlannerExecutionError(
+                    "PLANNER_REASONING_EFFORT_UNSUPPORTED",
+                    LLMUsage(),
+                ) from error
+            except KeyError as error:
+                raise PlannerExecutionError(
+                    "PLANNER_MODEL_UNSUPPORTED",
+                    LLMUsage(),
+                ) from error
+        elif request.reasoning_effort is not None:
             if self._reasoning_settings_factory is None:
                 raise PlannerExecutionError(
                     "PLANNER_REASONING_EFFORT_UNSUPPORTED",
@@ -206,6 +305,8 @@ class StructuredAgentTurnPlanner:
                     "PLANNER_REASONING_EFFORT_UNSUPPORTED",
                     LLMUsage(),
                 ) from error
+        if request.model is not None:
+            model_settings[MODEL_OVERRIDE_SETTING] = request.model
 
         def validate_tools(turn: _ProviderPlannerTurn) -> PlannerTurn:
             logger.info(
@@ -264,7 +365,13 @@ class StructuredAgentTurnPlanner:
                 )
             elif turn.kind is PlannerTurnKind.INPUT_REQUEST:
                 turn = turn.model_copy(
-                    update={"final_response": None, "tool_calls": ()}
+                    update={
+                        "final_response": None,
+                        "tool_calls": (),
+                        "input_request": _normalize_provider_input_request(
+                            turn.input_request
+                        ),
+                    }
                 )
             elif turn.kind is PlannerTurnKind.FINAL:
                 turn = turn.model_copy(update={"tool_calls": (), "input_request": None})
@@ -289,6 +396,22 @@ class StructuredAgentTurnPlanner:
                                 **raw_call,
                                 "tool_version": next(iter(routed_versions)),
                             }
+                    else:
+                        tool_name = raw_call.get("tool_name")
+                        routed_versions = {
+                            tool.version
+                            for tool in selected_tools
+                            if tool.name == tool_name
+                        }
+                        if len(routed_versions) == 1:
+                            canonical_version = next(iter(routed_versions))
+                            if _equivalent_numeric_tool_version(
+                                raw_call["tool_version"], canonical_version
+                            ):
+                                raw_call = {
+                                    **raw_call,
+                                    "tool_version": canonical_version,
+                                }
                     if "arguments" not in raw_call:
                         for alias in ("args", "parameters", "input"):
                             if isinstance(raw_call.get(alias), dict):

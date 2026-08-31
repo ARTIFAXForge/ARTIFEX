@@ -43,6 +43,7 @@ from artifex.agent.contracts import (
     AgentPendingAction,
     AgentRunRequest,
     AgentRuntimeCapabilities,
+    ApprovalPolicy,
     BudgetState,
     DecisionSource,
     RiskLevel,
@@ -574,6 +575,8 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                             AgentMessage.workspace_id == claim.workspace_id,
                             AgentMessage.session_id == claim.session_id,
                             AgentMessage.sequence < message.sequence,
+                            AgentMessage.content_schema_version
+                            == _AGENT_MESSAGE_SCHEMA_VERSION,
                         )
                         .order_by(AgentMessage.sequence.asc())
                     )
@@ -907,6 +910,17 @@ def _run_request(
     if not isinstance(text, str) or not text.strip():
         raise AgentRuntimeContextError("Agent first user message is invalid")
 
+    requested_model = content.get("requested_model")
+    effective_model = content.get("effective_model")
+    requested_approval_policy = content.get("requested_approval_policy")
+    effective_approval_policy = content.get(
+        "approval_policy", ApprovalPolicy.ALWAYS_ASK.value
+    )
+    if requested_model is not None and not isinstance(requested_model, str):
+        raise AgentRuntimeContextError("Agent requested model snapshot is invalid")
+    if effective_model is not None and not isinstance(effective_model, str):
+        raise AgentRuntimeContextError("Agent effective model snapshot is invalid")
+
     try:
         budget = AgentBudget.model_validate(run.budget_limits)
         requested_mode = SupervisionMode(run.requested_mode)
@@ -926,6 +940,12 @@ def _run_request(
             request_payload["reasoning_effort"] = ReasoningEffort(
                 run.requested_reasoning_effort
             )
+        if requested_model is not None:
+            request_payload["model"] = requested_model
+        if requested_approval_policy is not None:
+            request_payload["approval_policy"] = ApprovalPolicy(
+                requested_approval_policy
+            )
         request_digest = agent_run_request_digest(request_payload)
         if run.request_digest != request_digest:
             raise AgentRuntimeContextError(
@@ -938,11 +958,13 @@ def _run_request(
             workflow_version=run.workflow_version,
             purpose=run.purpose,
             mode=SupervisionMode(run.effective_mode),
+            model=effective_model,
             reasoning_effort=(
                 ReasoningEffort(run.effective_reasoning_effort)
                 if run.effective_reasoning_effort is not None
                 else None
             ),
+            approval_policy=ApprovalPolicy(effective_approval_policy),
             user_message=text,
             budget=budget,
             request_id=message.request_id,

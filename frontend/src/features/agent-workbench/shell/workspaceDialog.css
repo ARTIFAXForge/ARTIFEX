@@ -1,0 +1,260 @@
+.dsh-workspace-dialog__backdrop {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 48%);
+  backdrop-filter: blur(4px);
+}
+
+.dsh-workspace-dialog {
+  width: min(560px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow: auto;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 18px;
+  box-shadow: var(--dsw-shadow-lv3, var(--dsw-shadow-lv2));
+  outline: none;
+}
+
+.dsh-workspace-dialog__header {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px 15px;
+  background: var(--dsw-alias-bg-layer-2);
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-workspace-dialog__header span {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.dsh-workspace-dialog__header h2 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  line-height: 25px;
+  font-weight: 600;
+}
+
+.dsh-workspace-dialog__header button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.dsh-workspace-dialog__header button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-workspace-dialog__error {
+  margin: 14px 20px 0;
+  padding: 9px 11px;
+  color: var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-state-error-tertiary);
+  border: 1px solid var(--dsw-alias-state-error-primary);
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.dsh-workspace-dialog__content {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+
+.dsh-workspace-dialog__list {
+  display: grid;
+  gap: 4px;
+}
+
+.dsh-workspace-dialog__list > button {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 10px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+.dsh-workspace-dialog__list > button:hover:not(:disabled),
+.dsh-workspace-dialog__list > button.is-current {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.dsh-workspace-dialog__list > button:disabled {
+  cursor: default;
+}
+
+.dsh-workspace-dialog__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-specific-selector);
+  border-radius: 9px;
+}
+
+.dsh-workspace-dialog__copy {
+  display: grid;
+  min-width: 0;
+}
+
+.dsh-workspace-dialog__copy strong,
+.dsh-workspace-dialog__copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-workspace-dialog__copy strong {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 550;
+}
+
+.dsh-workspace-dialog__copy small,
+.dsh-workspace-dialog__role {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.dsh-workspace-dialog__create {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 1px dashed var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.dsh-workspace-dialog__create:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-workspace-dialog__form {
+  padding: 18px 20px 20px;
+}
+
+.dsh-workspace-dialog__form .create-organization-form {
+  width: 100%;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  border-color: var(--dsw-alias-border-l2);
+  box-shadow: none;
+}
+
+.dsh-workspace-dialog__form .create-organization-form__header {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l1);
+}
+
+.dsh-workspace-dialog__form .create-organization-form__field input {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-input-major);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* 复用的账号表单原本使用全站按钮令牌；中性暗色主题下它的前景和近白填充会
+   撞色。工作区弹窗统一回 Harness 的语义按钮对，包含可辨认的禁用态。 */
+.dsh-workspace-dialog__form .create-organization-form__button--secondary {
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.dsh-workspace-dialog__form .create-organization-form__button--primary {
+  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-button-primary-fill);
+  border-color: transparent;
+}
+
+.dsh-workspace-dialog__form
+  .create-organization-form__button--primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.dsh-workspace-dialog__form .create-organization-form__button:disabled {
+  opacity: 1;
+}
+
+.dsh-workspace-dialog__form .create-organization-form__button--primary:disabled {
+  color: var(--dsw-alias-label-primary-foreground);
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-button-primary-fill) 65%,
+    var(--dsw-alias-bg-layer-2)
+  );
+}
+
+.dsh-workspace-dialog__refreshing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 180px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+}
+
+.dsh-workspace-dialog .is-spinning {
+  animation: dsh-workspace-dialog-spin 850ms linear infinite;
+}
+
+@keyframes dsh-workspace-dialog-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 600px) {
+  .dsh-workspace-dialog__backdrop {
+    align-items: end;
+    padding: 0;
+  }
+
+  .dsh-workspace-dialog {
+    width: 100%;
+    max-height: 90vh;
+    border-radius: 18px 18px 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-workspace-dialog .is-spinning {
+    animation: none;
+  }
+}

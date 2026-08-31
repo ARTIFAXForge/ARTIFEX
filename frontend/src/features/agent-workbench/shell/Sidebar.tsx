@@ -1,0 +1,527 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ChevronRight,
+  Folder,
+  FolderPlus,
+  LayoutGrid,
+  PanelLeft,
+  Plus,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  SquarePen,
+} from 'lucide-react'
+import type { AgentSessionSummary } from '../../agent/types'
+import { StateDot } from '../ui/atoms'
+import { Tooltip } from '../ui/Tooltip'
+import { cx } from '../ui/cx'
+import {
+  describeSessionMeta,
+  formatClockTime,
+  getAgentSessionTitle,
+  getAgentTaskDotKind,
+} from '../workbenchLogic'
+import './shell.css'
+
+/** 展开内容卸载的延迟，和 150ms 的淡出时长对齐。 */
+const collapseSettleMs = 150
+
+/**
+ * 指针离开列之后滚动条继续画多久。
+ *
+ * 这里的滚动条是指针可供性，在 leave 事件当场收掉会让它在「指针只是擦过列
+ * 边缘」（去对话区的路上、绕过一个浮层）时闪一下。
+ */
+const scrollbarLingerMs = 2000
+
+const dotState = {
+  running: 'ongoing',
+  waiting: 'warning',
+  done: 'done',
+  failed: 'error',
+} as const
+
+export type SidebarProps = {
+  collapsed: boolean
+  width: number
+  /** 展开态下这一栏会有多宽；收起动画期间内容冻结在这个宽度上淡出。 */
+  expandedWidth: number
+  workspaceName: string
+  sessions: AgentSessionSummary[]
+  activeSessionId: string | null
+  isLoading: boolean
+  error: string | null
+  hasMore: boolean
+  isLoadingMore: boolean
+  canStartSession: boolean
+  startBlockedReason: string | null
+  onToggle: () => void
+  onNewSession: () => void
+  onSelectSession: (session: AgentSessionSummary) => void
+  onLoadMore: () => void
+  onRetry: () => void
+  onManageWorkspaces?: () => void
+  onOpenSettings: () => void
+  onExit?: () => void
+}
+
+/**
+ * 侧栏外壳。
+ *
+ * 收起是「滑动 + 交叉淡出」：内容先在冻结的展开宽度上原地淡出，滑动的列把它
+ * 裁掉；落定后展开内容卸载，四个上部控件从原来的导轨位置滑入。整个过程没有
+ * 中途重排——这正是它看起来是一个动作而不是两个的原因。
+ */
+export function Sidebar({
+  collapsed,
+  width,
+  expandedWidth,
+  workspaceName,
+  sessions,
+  activeSessionId,
+  isLoading,
+  error,
+  hasMore,
+  isLoadingMore,
+  canStartSession,
+  startBlockedReason,
+  onToggle,
+  onNewSession,
+  onSelectSession,
+  onLoadMore,
+  onRetry,
+  onManageWorkspaces,
+  onOpenSettings,
+  onExit,
+}: SidebarProps) {
+  /*
+   * 导轨态的三档：
+   *   null       展开，或收起动画的淡出阶段（内容还挂着）
+   *   'cold'     一进来就是收起的（刷新后），静态渲染，不播动画
+   *   'animated' 由一次真实的收起动作落定，播放导轨滑入
+   *
+   * 两次状态变化都从回调里发出（定时器 / rAF），而不是同步写在 effect 体里：
+   * 同步 setState 会引出一次级联渲染。rAF 那一帧在视觉上看不出来——`wide` 在
+   * 展开时本来就已经为真。
+   */
+  const [rail, setRail] = useState<'cold' | 'animated' | null>(
+    collapsed ? 'cold' : null,
+  )
+  useEffect(() => {
+    if (!collapsed) {
+      const frame = requestAnimationFrame(() => setRail(null))
+      return () => cancelAnimationFrame(frame)
+    }
+    if (rail !== null) return
+    const timer = window.setTimeout(() => setRail('animated'), collapseSettleMs)
+    return () => window.clearTimeout(timer)
+  }, [collapsed, rail])
+
+  const wide = !collapsed || rail === null
+
+  const column = useRef<HTMLDivElement | null>(null)
+  const [pointerInside, setPointerInside] = useState(false)
+  const lingerTimer = useRef<number | undefined>(undefined)
+
+  function armLinger(): void {
+    if (lingerTimer.current !== undefined) return
+    lingerTimer.current = window.setTimeout(() => {
+      lingerTimer.current = undefined
+      setPointerInside(false)
+    }, scrollbarLingerMs)
+  }
+
+  function cancelLinger(): void {
+    window.clearTimeout(lingerTimer.current)
+    lingerTimer.current = undefined
+  }
+
+  // 「离开」由列的**盒子**判定，而不是 DOM 包含关系：设置面板是这一列的后代
+  // 但铺满视口，指针移上去不会触发 pointerleave，滚动条就会一直画在一列没人
+  // 指着的列上。元素自身的 leave 仍然保留——指针离开窗口时不再有 move 事件。
+  useEffect(() => {
+    if (!pointerInside) return
+    const onMove = (event: PointerEvent): void => {
+      const rect = column.current?.getBoundingClientRect()
+      if (rect === undefined) return
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX < rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY < rect.bottom
+      if (inside) cancelLinger()
+      else armLinger()
+    }
+    document.addEventListener('pointermove', onMove)
+    return () => {
+      document.removeEventListener('pointermove', onMove)
+      cancelLinger()
+    }
+  }, [pointerInside])
+
+  const newSessionLabel = '新建对话'
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(true)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const search = useRef<HTMLDivElement | null>(null)
+  const [sortByTitle, setSortByTitle] = useState(false)
+
+  function closeSearch(): void {
+    setSearchOpen(false)
+    // 收起后不能继续用一个看不见的条件过滤会话列表。
+    setSearchQuery('')
+  }
+
+  useEffect(() => {
+    if (!searchOpen) return
+    const closeOnOutsidePointer = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Node && search.current?.contains(target)) return
+      closeSearch()
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
+  }, [searchOpen])
+
+  const needle = searchQuery.trim().toLocaleLowerCase()
+  const matchingSessions = needle === ''
+    ? sessions
+    : sessions.filter((session) =>
+        getAgentSessionTitle(session).toLocaleLowerCase().includes(needle),
+      )
+  const visibleSessions = sortByTitle
+    ? [...matchingSessions].sort((left, right) =>
+        getAgentSessionTitle(left).localeCompare(getAgentSessionTitle(right), 'zh-CN'),
+      )
+    : matchingSessions
+
+  return (
+    <div
+      ref={column}
+      className={cx(
+        'dsh-sidebar',
+        !wide && 'is-collapsed',
+        !wide && rail === 'animated' && 'is-rail-in',
+        collapsed && wide && 'is-fading',
+        !pointerInside && 'is-quiet-bars',
+      )}
+      style={wide ? { width: collapsed ? expandedWidth : width } : undefined}
+      onPointerEnter={() => {
+        cancelLinger()
+        setPointerInside(true)
+      }}
+      onPointerLeave={armLinger}
+    >
+      <div className="dsh-sidebar__logo-row">
+        {/* 展开态下品牌位兼作「新建对话」的快捷入口；收起后这个角色交给下面的
+            切换控件（它在导轨上静息为品牌方块）。 */}
+        {wide && (
+          <button
+            type="button"
+            className={cx('dsh-sidebar__brand', 'dsh-sidebar__wide')}
+            /* 和下面那颗「新建对话」是同一个动作，但可访问名必须不同：
+               同名的两颗按钮在读屏里是分不开的。 */
+            aria-label={`岗位能力大脑，${newSessionLabel}`}
+            onClick={onNewSession}
+          >
+            <span className="dsh-sidebar__brand-name">岗位能力大脑</span>
+          </button>
+        )}
+        <Tooltip label={collapsed ? '展开侧栏' : '收起侧栏'} delayMs={500}>
+          <button
+            type="button"
+            className="dsh-sidebar__icon-btn dsh-sidebar__toggle"
+            aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+            aria-expanded={!collapsed}
+            onClick={onToggle}
+          >
+            {!wide && (
+              <span className="dsh-sidebar__rail-mark" aria-hidden="true">
+                <BrandMark />
+              </span>
+            )}
+            <span className="dsh-sidebar__panel-icon" aria-hidden="true">
+              <PanelLeft size={wide ? 16 : 18} strokeWidth={1.7} />
+            </span>
+          </button>
+        </Tooltip>
+      </div>
+
+      {/* 展开态按钮自带文字，只有导轨形态需要提示气泡。 */}
+      <Tooltip label={newSessionLabel} delayMs={500} disabled={wide}>
+        <button
+          type="button"
+          className="dsh-sidebar__new"
+          aria-label={newSessionLabel}
+          disabled={!canStartSession}
+          title={startBlockedReason ?? undefined}
+          onClick={onNewSession}
+        >
+          <SquarePen size={wide ? 14 : 18} strokeWidth={1.7} />
+          {wide && (
+            <span className="dsh-sidebar__new-label dsh-sidebar__wide">
+              {newSessionLabel}
+            </span>
+          )}
+        </button>
+      </Tooltip>
+
+      <div className="dsh-sidebar__region">
+        {wide ? (
+          <div className="dsh-sidebar__scroll dsh-sidebar__wide">
+            <div className="dsh-workspaces__header">
+              <span className={cx(
+                'dsh-workspaces__label',
+                searchOpen && 'is-hidden',
+              )}>
+                工作区
+              </span>
+              <div
+                ref={search}
+                className={cx(
+                  'dsh-workspaces__search',
+                  searchOpen && 'is-expanded',
+                )}
+                onBlur={(event) => {
+                  const next = event.relatedTarget
+                  if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+                    closeSearch()
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return
+                  event.preventDefault()
+                  closeSearch()
+                }}
+              >
+                <button
+                  type="button"
+                  className="dsh-workspaces__icon-button"
+                  aria-label={searchOpen ? '关闭会话搜索' : '搜索会话'}
+                  onClick={() => {
+                    if (searchOpen) closeSearch()
+                    else setSearchOpen(true)
+                  }}
+                >
+                  <Search size={16} strokeWidth={1.7} />
+                </button>
+                <input
+                  value={searchQuery}
+                  aria-label="搜索会话"
+                  placeholder="搜索"
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+              </div>
+              {!searchOpen && (
+                <>
+                  <button
+                    type="button"
+                    className="dsh-workspaces__icon-button"
+                    aria-label="视图选项"
+                    aria-pressed={sortByTitle}
+                    title={sortByTitle ? '按最近更新排列' : '按标题排列'}
+                    onClick={() => setSortByTitle((current) => !current)}
+                  >
+                    <SlidersHorizontal size={16} strokeWidth={1.7} />
+                  </button>
+                  {onManageWorkspaces !== undefined && (
+                    <button
+                      type="button"
+                      className="dsh-workspaces__icon-button"
+                      aria-label="添加工作区"
+                      title="创建或切换 ARTIFEX 工作区"
+                      onClick={onManageWorkspaces}
+                    >
+                      <FolderPlus size={16} strokeWidth={1.7} />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {isLoading && (
+              <div aria-label="对话列表加载中">
+                {[0, 1, 2, 3, 4].map((row) => (
+                  <div key={row} className="dsh-sidebar__skeleton" />
+                ))}
+              </div>
+            )}
+
+            {!isLoading && error !== null && (
+              <div className="dsh-sidebar__status dsh-sidebar__status--error">
+                <div>对话列表读取失败</div>
+                <div>{error}</div>
+                <button
+                  type="button"
+                  className="dsh-sidebar__more"
+                  onClick={onRetry}
+                >
+                  重试
+                </button>
+              </div>
+            )}
+
+            {!isLoading && error === null && (
+              <div className="dsh-workspaces__group" role="tree">
+                <div
+                  className="dsh-workspaces__project-row"
+                  role="treeitem"
+                  aria-expanded={workspaceExpanded}
+                  onClick={() => setWorkspaceExpanded((current) => !current)}
+                >
+                  <span className="dsh-workspaces__project-leading">
+                    <Folder className="dsh-workspaces__folder" size={16} strokeWidth={1.6} />
+                    <ChevronRight
+                      className={cx(
+                        'dsh-workspaces__chevron',
+                        workspaceExpanded && 'is-open',
+                      )}
+                      size={14}
+                      strokeWidth={2}
+                    />
+                  </span>
+                  <span className="dsh-workspaces__project-title" title={workspaceName}>
+                    {workspaceName}
+                  </span>
+                  <span className="dsh-workspaces__project-actions">
+                    <button
+                      type="button"
+                      className="dsh-workspaces__row-action"
+                      aria-label={`在 ${workspaceName} 中新建会话`}
+                      disabled={!canStartSession}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onNewSession()
+                      }}
+                    >
+                      <Plus size={16} strokeWidth={1.8} />
+                    </button>
+                  </span>
+                </div>
+
+                {workspaceExpanded && visibleSessions.map((session) => (
+                  <SessionRow
+                    key={session.session_id}
+                    session={session}
+                    selected={session.session_id === activeSessionId}
+                    onSelect={onSelectSession}
+                  />
+                ))}
+
+                {workspaceExpanded && sessions.length === 0 && (
+                  <div className="dsh-workspaces__empty">暂无会话</div>
+                )}
+                {workspaceExpanded && sessions.length > 0 && visibleSessions.length === 0 && (
+                  <div className="dsh-workspaces__empty">没有匹配的会话</div>
+                )}
+              </div>
+            )}
+
+            {hasMore && (
+              <button
+                type="button"
+                className="dsh-sidebar__more"
+                disabled={isLoadingMore}
+                onClick={onLoadMore}
+              >
+                {isLoadingMore ? '加载中…' : '加载更多'}
+              </button>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="dsh-sidebar__foot">
+        {onExit !== undefined && (
+          <Tooltip label="返回 ARTIFEX 工作区" delayMs={500} disabled={wide}>
+            <button
+              type="button"
+              className="dsh-sidebar__foot-item"
+              aria-label="返回 ARTIFEX 工作区"
+              onClick={onExit}
+            >
+              <span className="dsh-sidebar__foot-icon" aria-hidden="true">
+                <LayoutGrid size={16} strokeWidth={1.7} />
+              </span>
+              {wide && <span className="dsh-sidebar__foot-label">ARTIFEX 工作区</span>}
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip label="设置" delayMs={500} disabled={wide}>
+          <button
+            type="button"
+            className="dsh-sidebar__foot-item"
+            aria-label="设置"
+            onClick={onOpenSettings}
+          >
+            <span className="dsh-sidebar__foot-icon" aria-hidden="true">
+              <Settings size={16} strokeWidth={1.7} />
+            </span>
+            {wide && <span className="dsh-sidebar__foot-label">设置</span>}
+          </button>
+        </Tooltip>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 一条会话。左侧状态点 → 标题 → 尾部时间；悬停时尾部换成 meta
+ * （运行中给工具数与计时，已结束给收尾状态）。
+ */
+function SessionRow({
+  session,
+  selected,
+  onSelect,
+}: {
+  session: AgentSessionSummary
+  selected: boolean
+  onSelect: (session: AgentSessionSummary) => void
+}) {
+  const kind = getAgentTaskDotKind(session.latest_run?.status ?? null)
+  const title = getAgentSessionTitle(session)
+  return (
+    <button
+      type="button"
+      className={cx('dsh-session-row', selected && 'is-selected')}
+      aria-current={selected ? 'true' : undefined}
+      onClick={() => onSelect(session)}
+    >
+      <span className="dsh-session-row__slot">
+        <StateDot state={dotState[kind]} size={kind === 'running' ? 10 : 8} />
+      </span>
+      <span className="dsh-session-row__title" title={title}>
+        {title}
+      </span>
+      <span className="dsh-session-row__time">
+        {formatClockTime(session.updated_at)}
+      </span>
+      <span className="dsh-session-row__meta">
+        {describeSessionMeta(session)}
+      </span>
+    </button>
+  )
+}
+
+/**
+ * 品牌标记。
+ *
+ * 上游那条鲸鱼是 DeepSeek 的品牌资产，其品牌规范明确要求第三方不要在自己的
+ * 产品里使用，所以这里换成本产品自己的标记：一个几何图元，形状语义是「把
+ * 岗位与能力连起来」。几何尺寸（24px 方块 / 7px 圆角）保持一致，这样导轨的
+ * 网格不用重算。
+ */
+function BrandMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M4.4 11.6V8.2c0-1.2.9-2.1 2.1-2.1h3c1.2 0 2.1-.9 2.1-2.1"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <circle cx="4.4" cy="12.2" r="1.7" fill="currentColor" />
+      <circle cx="11.6" cy="3.8" r="1.7" fill="currentColor" />
+    </svg>
+  )
+}

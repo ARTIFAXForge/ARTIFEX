@@ -7,18 +7,27 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from artifex.agent.contracts import AgentBudget, BudgetState, SupervisionMode
+from artifex.agent.contracts import (
+    AgentBudget,
+    ApprovalPolicy,
+    BudgetState,
+    SupervisionMode,
+)
 from artifex.agent.control import (
     F1A_RUNTIME_NOT_READY,
+    AgentControlIntegrityError,
     AgentRunConflictError,
     AgentRunIdempotencyConflictError,
     AgentRuntimeReadiness,
+    AgentModelOption,
     AgentRunsUnavailableError,
+    AgentSessionConfigurationRevisionConflictError,
     CreateAgentRunCommand,
     CreateAgentSessionCommand,
     RunControlCommand,
     RunControlService,
     SubmitAgentMessageCommand,
+    UpdateAgentSessionConfigurationCommand,
 )
 from artifex.agent.events import agent_message_content_hash, agent_run_event_hash
 from artifex.core.reasoning import ReasoningEffort
@@ -51,6 +60,10 @@ def _repository() -> MagicMock:
     repository.get_session_for_owner = AsyncMock()
     repository.get_run_for_owner = AsyncMock()
     repository.get_idempotent_run = AsyncMock(return_value=None)
+    repository.get_nonterminal_run_for_session = AsyncMock(return_value=None)
+    repository.get_latest_session_configuration = AsyncMock(return_value=None)
+    repository.get_initial_run_message = AsyncMock(return_value=None)
+    repository.list_runs_for_session = AsyncMock(return_value=())
     repository.get_supervision_for_run = AsyncMock()
     repository.list_events = AsyncMock(return_value=())
     repository.list_messages = AsyncMock(return_value=())
@@ -72,6 +85,8 @@ def _service(
     outbox: MagicMock,
     *,
     readiness: AgentRuntimeReadiness = READY,
+    default_model: str = "agent-planner",
+    available_models: tuple[AgentModelOption, ...] | None = None,
     default_reasoning_effort: ReasoningEffort | None = None,
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None,
 ) -> RunControlService:
@@ -79,6 +94,8 @@ def _service(
         repository,
         outbox,
         readiness,
+        default_model=default_model,
+        available_models=available_models,
         default_reasoning_effort=default_reasoning_effort,
         supported_reasoning_efforts=supported_reasoning_efforts,
     )
@@ -325,6 +342,335 @@ def test_create_session_uses_server_owned_actor_and_never_commits() -> None:
     repository.flush.assert_awaited_once()
 
 
+def test_session_configuration_is_persisted_and_applies_to_the_next_run() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    session = _session()
+    repository.get_session_for_owner.return_value = session
+    models = (
+        AgentModelOption(
+            id="deepseek-chat",
+            label="DeepSeek Chat",
+            supported_reasoning_efforts=(ReasoningEffort.LOW,),
+        ),
+        AgentModelOption(
+            id="deepseek-reasoner",
+            label="DeepSeek Reasoner",
+            supported_reasoning_efforts=(
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+        ),
+    )
+    service = _service(
+        repository,
+        outbox,
+        default_model="deepseek-chat",
+        available_models=models,
+        default_reasoning_effort=ReasoningEffort.LOW,
+    )
+
+    updated = asyncio.run(
+        service.update_session_configuration(
+            UpdateAgentSessionConfigurationCommand(
+                workspace_id="ws_001",
+                actor_type="user",
+                actor_id="user_001",
+                session_id="agsess_001",
+                expected_revision=0,
+                updates={
+                    "model": "deepseek-reasoner",
+                    "reasoning_effort": "high",
+                    "permission_mode": "ask_me",
+                    "approval_policy": "always_ask",
+                },
+                request_id="request_config_001",
+            )
+        )
+    )
+
+    configuration_message = repository.add_message.call_args.args[0]
+    assert configuration_message.run_id is None
+    assert configuration_message.sequence == 1
+    assert configuration_message.content_schema_version == (
+        "artifex-agent-session-configuration/1.0"
+    )
+    assert updated.revision == 1
+    assert updated.configuration.model == "deepseek-reasoner"
+    assert updated.configuration.reasoning_effort is ReasoningEffort.HIGH
+
+    repository.get_latest_session_configuration.return_value = configuration_message
+    created = asyncio.run(
+        service.create_run(
+            _run_command(
+                idempotency_key="create-after-config",
+                reasoning_effort=None,
+            )
+        )
+    )
+
+    run, _, initial_message, event = _capture_bundle(repository)
+    assert initial_message.sequence == 2
+    assert initial_message.content["effective_model"] == "deepseek-reasoner"
+    assert initial_message.content["approval_policy"] == "always_ask"
+    assert run.requested_reasoning_effort is None
+    assert run.effective_reasoning_effort == "high"
+    assert created.effective_model == "deepseek-reasoner"
+    assert created.approval_policy is ApprovalPolicy.ALWAYS_ASK
+    assert event.payload["effective_model"] == "deepseek-reasoner"
+
+
+def test_session_configuration_revision_conflict_and_same_target_retry() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    repository.get_session_for_owner.return_value = _session()
+    models = (
+        AgentModelOption(
+            id="deepseek-chat",
+            label="DeepSeek Chat",
+            supported_reasoning_efforts=(ReasoningEffort.LOW,),
+        ),
+        AgentModelOption(
+            id="deepseek-reasoner",
+            label="DeepSeek Reasoner",
+            supported_reasoning_efforts=(ReasoningEffort.HIGH,),
+        ),
+    )
+    service = _service(
+        repository,
+        outbox,
+        default_model="deepseek-chat",
+        available_models=models,
+        default_reasoning_effort=ReasoningEffort.LOW,
+    )
+
+    first = asyncio.run(
+        service.update_session_configuration(
+            UpdateAgentSessionConfigurationCommand(
+                workspace_id="ws_001",
+                actor_type="user",
+                actor_id="user_001",
+                session_id="agsess_001",
+                expected_revision=0,
+                updates={
+                    "model": "deepseek-reasoner",
+                    "reasoning_effort": "high",
+                },
+            )
+        )
+    )
+    repository.get_latest_session_configuration.return_value = (
+        repository.add_message.call_args.args[0]
+    )
+
+    retried = asyncio.run(
+        service.update_session_configuration(
+            UpdateAgentSessionConfigurationCommand(
+                workspace_id="ws_001",
+                actor_type="user",
+                actor_id="user_001",
+                session_id="agsess_001",
+                expected_revision=0,
+                updates={
+                    "model": "deepseek-reasoner",
+                    "reasoning_effort": "high",
+                },
+            )
+        )
+    )
+    with pytest.raises(
+        AgentSessionConfigurationRevisionConflictError,
+        match="expected_revision=0, current_revision=1",
+    ):
+        asyncio.run(
+            service.update_session_configuration(
+                UpdateAgentSessionConfigurationCommand(
+                    workspace_id="ws_001",
+                    actor_type="user",
+                    actor_id="user_001",
+                    session_id="agsess_001",
+                    expected_revision=0,
+                    updates={
+                        "model": "deepseek-chat",
+                        "reasoning_effort": "low",
+                    },
+                )
+            )
+        )
+
+    assert first.revision == retried.revision == 1
+    assert repository.add_message.call_count == 1
+
+
+def test_empty_model_effort_catalog_is_authoritative() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    repository.get_session_for_owner.return_value = _session()
+    service = _service(
+        repository,
+        outbox,
+        default_model="deepseek-chat",
+        available_models=(
+            AgentModelOption(
+                id="deepseek-chat",
+                label="DeepSeek Chat",
+                supported_reasoning_efforts=(),
+            ),
+        ),
+        supported_reasoning_efforts=(ReasoningEffort.HIGH,),
+    )
+
+    with pytest.raises(AgentRunConflictError, match="支持: none"):
+        asyncio.run(
+            service.create_run(_run_command(reasoning_effort=ReasoningEffort.HIGH))
+        )
+
+    repository.add_run_bundle.assert_not_awaited()
+
+
+def test_persisted_configuration_and_run_snapshot_reject_wrong_model_types() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    session = _session()
+    repository.get_session_for_owner.return_value = session
+    invalid_configuration = {
+        "revision": 1,
+        "configuration": {
+            "model": 42,
+            "reasoning_effort": None,
+            "permission_mode": "ask_me",
+            "approval_policy": "always_ask",
+        },
+    }
+    repository.get_latest_session_configuration.return_value = AgentMessage(
+        message_id="agmsg_config_invalid",
+        workspace_id="ws_001",
+        session_id="agsess_001",
+        run_id=None,
+        sequence=1,
+        role=AgentMessageRole.SYSTEM.value,
+        message_type=AgentMessageType.SYSTEM_MESSAGE.value,
+        content_schema_version="artifex-agent-session-configuration/1.0",
+        content=invalid_configuration,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-session-configuration/1.0",
+            content=invalid_configuration,
+        ),
+        actor_type="user",
+        actor_id="user_001",
+        idempotency_key="config-invalid",
+        created_at=NOW,
+    )
+    service = _service(repository, outbox)
+
+    with pytest.raises(AgentControlIntegrityError, match="配置载荷无效"):
+        asyncio.run(
+            service.get_session_configuration(
+                workspace_id="ws_001",
+                actor_type="user",
+                actor_id="user_001",
+                session_id="agsess_001",
+            )
+        )
+
+    run_content = {
+        "text": "请分析候选人与岗位",
+        "effective_model": 42,
+        "approval_policy": "always_ask",
+    }
+    repository.get_run_for_owner.return_value = _run()
+    repository.get_supervision_for_run.return_value = _supervision()
+    repository.get_initial_run_message.return_value = AgentMessage(
+        message_id="agmsg_run_invalid",
+        workspace_id="ws_001",
+        session_id="agsess_001",
+        run_id="agrun_001",
+        sequence=2,
+        role=AgentMessageRole.USER.value,
+        message_type=AgentMessageType.USER_MESSAGE.value,
+        content_schema_version="artifex-agent-message/1.0",
+        content=run_content,
+        content_hash=agent_message_content_hash(
+            schema_version="artifex-agent-message/1.0",
+            content=run_content,
+        ),
+        actor_type="user",
+        actor_id="user_001",
+        idempotency_key="run:agrun_001:initial",
+        created_at=NOW,
+    )
+    with pytest.raises(AgentControlIntegrityError, match="固化配置载荷无效"):
+        asyncio.run(
+            service.get_run(
+                workspace_id="ws_001",
+                actor_type="user",
+                actor_id="user_001",
+                run_id="agrun_001",
+            )
+        )
+
+
+def test_same_session_rejects_interleaved_run_then_allows_terminal_continuation() -> (
+    None
+):
+    repository = _repository()
+    outbox = _outbox()
+    session = _session()
+    repository.get_session_for_owner.return_value = session
+    created_runs: list[AgentRun] = []
+
+    async def capture_bundle(**kwargs: object) -> None:
+        created_runs.append(kwargs["run"])  # type: ignore[arg-type]
+
+    async def current_nonterminal(**_: object) -> AgentRun | None:
+        return next(
+            (
+                run
+                for run in created_runs
+                if run.status
+                not in {
+                    AgentRunStatus.COMPLETED.value,
+                    AgentRunStatus.FAILED.value,
+                    AgentRunStatus.MANUAL_REPAIR.value,
+                    AgentRunStatus.CANCELLED.value,
+                }
+            ),
+            None,
+        )
+
+    repository.add_run_bundle.side_effect = capture_bundle
+    repository.get_nonterminal_run_for_session.side_effect = current_nonterminal
+    service = _service(repository, outbox)
+
+    first = asyncio.run(service.create_run(_run_command()))
+    with pytest.raises(AgentRunConflictError, match="已有进行中的 Run"):
+        asyncio.run(
+            service.create_run(
+                _run_command(
+                    idempotency_key="create-002",
+                    user_message="继续分析下一项",
+                )
+            )
+        )
+
+    created_runs[0].status = AgentRunStatus.COMPLETED.value
+    second = asyncio.run(
+        service.create_run(
+            _run_command(
+                idempotency_key="create-002",
+                user_message="继续分析下一项",
+            )
+        )
+    )
+
+    first_message = repository.add_run_bundle.call_args_list[0].kwargs["message"]
+    second_message = repository.add_run_bundle.call_args_list[1].kwargs["message"]
+    assert first.run_id != second.run_id
+    assert first.session_id == second.session_id == "agsess_001"
+    assert (first_message.sequence, second_message.sequence) == (1, 2)
+    assert second_message.content["text"] == "继续分析下一项"
+
+
 def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
     repository = _repository()
     outbox = _outbox()
@@ -340,7 +686,11 @@ def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
     assert run.workspace_id == message.workspace_id == event.workspace_id == "ws_001"
     assert run.session_id == message.session_id == event.session_id
     assert supervision.run_id == run.run_id == event.run_id
-    assert message.content == {"text": "请分析候选人与岗位"}
+    assert message.content == {
+        "text": "请分析候选人与岗位",
+        "effective_model": "agent-planner",
+        "approval_policy": "always_ask",
+    }
     assert message.content_hash != ""
     assert event.sequence == run.event_sequence == 1
     assert event.previous_event_hash is None
@@ -387,7 +737,9 @@ def test_create_run_persists_requested_and_effective_reasoning_effort() -> None:
     assert event.payload["effective_reasoning_effort"] == "max"
 
 
-def test_create_run_uses_profile_reasoning_default_without_changing_request_digest() -> None:
+def test_create_run_uses_profile_reasoning_default_without_changing_request_digest() -> (
+    None
+):
     repository = _repository()
     outbox = _outbox()
     repository.get_session_for_owner.return_value = _session()
@@ -536,9 +888,7 @@ def test_control_idempotency_replays_before_runtime_readiness_check() -> None:
     repository.get_control_receipt.return_value = receipt
     unavailable = AgentRuntimeReadiness()
     replay = asyncio.run(
-        _service(repository, outbox, readiness=unavailable).resume(
-            _control_command()
-        )
+        _service(repository, outbox, readiness=unavailable).resume(_control_command())
     )
 
     assert replay == first
