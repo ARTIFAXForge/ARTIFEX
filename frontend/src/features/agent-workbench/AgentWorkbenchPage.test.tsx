@@ -1535,7 +1535,11 @@ describe('设置', () => {
     await user.click(within(dialog).getByRole('button', { name: '模型' }))
     const model = within(dialog).getByLabelText('Agent 模型')
 
-    await user.selectOptions(model, 'model_beta')
+    expect(model.tagName).toBe('BUTTON')
+    await user.click(model)
+    await user.click(
+      within(dialog).getByRole('menuitemradio', { name: /Beta 模型/ }),
+    )
     await user.click(within(dialog).getByRole('button', { name: '保存配置' }))
 
     await waitFor(() =>
@@ -1557,12 +1561,15 @@ describe('设置', () => {
       '配置已在其他页面更新，请重新打开设置后再保存。',
     )
     const refreshedModel = within(refreshedDialog).getByLabelText('Agent 模型')
-    await waitFor(() => expect(refreshedModel).toHaveValue('model_alpha'))
-    expect(within(refreshedDialog).getByLabelText('默认推理档位')).toHaveValue(
-      'medium',
-    )
+    await waitFor(() => expect(refreshedModel).toHaveTextContent('Alpha 模型'))
+    expect(
+      within(refreshedDialog).getByLabelText('默认推理档位'),
+    ).toHaveTextContent('中')
 
-    await user.selectOptions(refreshedModel, 'model_beta')
+    await user.click(refreshedModel)
+    await user.click(
+      within(refreshedDialog).getByRole('menuitemradio', { name: /Beta 模型/ }),
+    )
     await user.click(
       within(refreshedDialog).getByRole('button', { name: '保存配置' }),
     )

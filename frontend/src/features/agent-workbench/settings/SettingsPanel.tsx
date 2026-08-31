@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Activity, Bot, Monitor, Moon, Settings2, Sun, X } from 'lucide-react'
+import {
+  Activity,
+  Bot,
+  ChevronDown,
+  Monitor,
+  Moon,
+  Settings2,
+  Sun,
+  X,
+} from 'lucide-react'
 import {
   applyThemePreference,
   getThemeLabel,
@@ -18,6 +27,8 @@ import type {
 } from '../../agent/types'
 import { getAgentStreamStatusLabel } from '../../agent/agentLogic'
 import { Button } from '../ui/atoms'
+import { Menu } from '../ui/Menu'
+import type { MenuSection } from '../ui/Menu'
 import {
   effortDescriptions,
   effortLabels,
@@ -99,6 +110,74 @@ export type SettingsPanelProps = {
 }
 
 type SettingsSection = 'general' | 'model' | 'runtime'
+
+type SettingsSelectProps = {
+  ariaLabel: string
+  label: string
+  sections: MenuSection[]
+  selectedId: string
+  disabled: boolean
+  onSelect: (id: string) => void
+}
+
+/**
+ * 设置页选择器不能用原生 select：Windows 会把展开层画成蓝白系统菜单，
+ * 绕过工作台的亮/暗色令牌。这里复用 Composer 同一套 Menu，交互和主题保持一致。
+ */
+function SettingsSelect({
+  ariaLabel,
+  label,
+  sections,
+  selectedId,
+  disabled,
+  onSelect,
+}: SettingsSelectProps) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+
+  function changeOpen(next: boolean): void {
+    setOpen(next)
+    if (!next) trigger.current?.focus()
+  }
+
+  return (
+    <Menu
+      className="dsh-settings-select"
+      open={open}
+      onOpenChange={changeOpen}
+      sections={sections}
+      selectedId={selectedId}
+      onSelect={(id) => {
+        setOpen(false)
+        onSelect(id)
+        trigger.current?.focus()
+      }}
+      align="end"
+      side="bottom"
+      width={264}
+      anchor={(
+        <button
+          ref={trigger}
+          type="button"
+          className="dsh-settings__select-trigger"
+          aria-label={ariaLabel}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span className="dsh-settings__select-label">{label}</span>
+          <ChevronDown
+            className="dsh-settings__select-chevron"
+            size={14}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+        </button>
+      )}
+    />
+  )
+}
 
 /**
  * 设置面板。
@@ -185,7 +264,48 @@ function SettingsPanelContent({
     () => availableModels.find((option) => option.id === draft?.model) ?? null,
     [availableModels, draft?.model],
   )
-  const supportedEfforts = selectedModel?.supported_reasoning_efforts ?? []
+  const supportedEfforts = useMemo(
+    () => selectedModel?.supported_reasoning_efforts ?? [],
+    [selectedModel],
+  )
+  const modelSections = useMemo<MenuSection[]>(() => {
+    const currentUnavailable =
+      draft !== null
+      && !availableModels.some((option) => option.id === draft.model)
+        ? [{
+            id: draft.model,
+            label: `${draft.model}（当前不可用）`,
+            description: '服务端允许列表中已不存在该模型',
+            disabled: true,
+          }]
+        : []
+    return [{
+      heading: '运行模型',
+      items: [
+        ...currentUnavailable,
+        ...availableModels.map((option) => ({
+          id: option.id,
+          label: option.label,
+          description: `支持 ${option.supported_reasoning_efforts.length} 个推理档位`,
+        })),
+      ],
+    }]
+  }, [availableModels, draft])
+  const effortSections = useMemo<MenuSection[]>(() => [{
+    heading: '推理档位',
+    items: [
+      {
+        id: '',
+        label: effortLabels[''],
+        description: effortDescriptions[''],
+      },
+      ...supportedEfforts.map((effort) => ({
+        id: effort,
+        label: effortLabels[effort],
+        description: effortDescriptions[effort],
+      })),
+    ],
+  }], [supportedEfforts])
   const dirty =
     draft !== null
     && configuration !== null
@@ -430,23 +550,17 @@ function SettingsPanelContent({
               </div>
             </div>
             <div className="dsh-settings__control">
-              <select
-                className="dsh-settings__value dsh-settings__select"
-                value={draft?.model ?? ''}
-                aria-label="Agent 模型"
+              <SettingsSelect
+                ariaLabel="Agent 模型"
+                label={
+                  selectedModel?.label
+                  ?? (draft?.model ? `${draft.model}（当前不可用）` : '没有可用模型')
+                }
+                selectedId={draft?.model ?? ''}
+                sections={modelSections}
                 disabled={controlsDisabled || availableModels.length === 0}
-                onChange={(event) => changeModel(event.target.value)}
-              >
-                {draft && !availableModels.some((option) => option.id === draft.model) && (
-                  <option value={draft.model}>{draft.model}（当前不可用）</option>
-                )}
-                {availableModels.length === 0 && <option value="">没有可用模型</option>}
-                {availableModels.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                onSelect={changeModel}
+              />
             </div>
           </div>
 
@@ -461,28 +575,22 @@ function SettingsPanelContent({
               </div>
             </div>
             <div className="dsh-settings__control">
-              <select
-                className="dsh-settings__value dsh-settings__select"
-                value={draft?.reasoning_effort ?? ''}
-                aria-label="默认推理档位"
+              <SettingsSelect
+                ariaLabel="默认推理档位"
+                label={effortLabels[draft?.reasoning_effort ?? '']}
+                selectedId={draft?.reasoning_effort ?? ''}
+                sections={effortSections}
                 disabled={controlsDisabled || selectedModel === null}
-                onChange={(event) => {
+                onSelect={(id) => {
                   if (!draft) return
                   setDraft({
                     ...draft,
-                    reasoning_effort: event.target.value
-                      ? event.target.value as AgentSessionConfigurationInput['reasoning_effort']
+                    reasoning_effort: id
+                      ? id as AgentSessionConfigurationInput['reasoning_effort']
                       : null,
                   })
                 }}
-              >
-                <option value="">{effortLabels['']}</option>
-                {supportedEfforts.map((effort) => (
-                  <option key={effort} value={effort}>
-                    {effortLabels[effort]}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
 
