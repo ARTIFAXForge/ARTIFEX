@@ -441,7 +441,7 @@ class WorkspaceService:
             code_prefix=raw_code[:16],
             role=self._required_invite_link_role(role),
             max_uses=self._required_max_uses(max_uses),
-            expires_at=self._required_future_expiry(expires_at),
+            expires_at=self._required_future_expiry(expires_at, subject="邀请码"),
             created_by_user_id=created_by_user_id,
         )
         self._repository.add(invite_link)

@@ -1549,6 +1549,12 @@ type InvitationIssuedData = {
   expires_at: string
 }
 
+type InvitationSummaryData = {
+  email: string
+  status: 'pending' | 'accepted' | 'expired' | 'revoked'
+  send_count: number
+}
+
 type ApiKeyCreatedData = {
   api_key_id: string
   name: string
@@ -1631,6 +1637,24 @@ test('preview workspace governance gates on role, issues one-time secrets and se
     { method: 'PATCH', body: JSON.stringify({ role: 'owner' }) },
   )
   assert.equal(promoteToOwner.response.status, 409)
+
+  const seededInvitations = await businessRequest<InvitationSummaryData[]>(
+    baseUrl,
+    `/workspaces/${workspaceId}/invitations`,
+    owner.auth,
+  )
+  assert.deepEqual(
+    seededInvitations.payload.data.map(({ email, status, send_count }) => ({
+      email,
+      status,
+      send_count,
+    })),
+    [
+      { email: 'invited.preview@example.com', status: 'pending', send_count: 1 },
+      { email: 'reviewer@example.com', status: 'accepted', send_count: 1 },
+      { email: 'stale.preview@example.com', status: 'expired', send_count: 3 },
+    ],
+  )
 
   const invalidInvite = await businessRequest<unknown>(
     baseUrl,

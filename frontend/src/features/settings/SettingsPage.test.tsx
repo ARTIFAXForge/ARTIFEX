@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
 import {
-  getWorkspace,
   getWorkspaceApiKeys,
   getWorkspaceInvitations,
   getWorkspaceInviteLinks,
@@ -63,7 +62,6 @@ function renderSettings(
       currentWorkspace={currentWorkspace}
       canManageMembers
       canManageApiKeys
-      canConfigure
       canTransfer
       canDelete
       onSelectTab={onSelectTab}
@@ -75,14 +73,6 @@ function renderSettings(
 }
 
 beforeEach(() => {
-  vi.mocked(getWorkspace).mockResolvedValue({
-    workspace_id: 'ws_1',
-    organization_id: 'org_1',
-    name: '岗位研究',
-    slug: 'job-research',
-    reviewer_can_run_agent: false,
-    role: 'owner',
-  })
   vi.mocked(getWorkspaceMembers).mockResolvedValue([])
   vi.mocked(getWorkspaceApiKeys).mockResolvedValue([])
   vi.mocked(getWorkspaceInvitations).mockResolvedValue([])
@@ -134,6 +124,9 @@ describe('账户栏', () => {
     expect(screen.getByRole('group', { name: '强调色' })).toBeInTheDocument()
     expect(screen.getByText('界面语言')).toBeInTheDocument()
     expect(screen.getByText('账号与登录方式')).toBeInTheDocument()
+    expect(
+      screen.queryByText('用于链接、焦点环和少量交互提示。'),
+    ).toBeNull()
   })
 
   it('切换主题会写进偏好，而不是只改一个高亮', async () => {
@@ -160,28 +153,22 @@ describe('工作区栏', () => {
     await waitFor(() => {
       expect(getWorkspaceMembers).toHaveBeenCalledWith('ws_1', expect.anything())
     })
-  })
-
-  it('把建组织从空状态页搬进设置，任何成员都能再开一条业务线', async () => {
-    renderSettings('workspace')
-
-    await userEvent.click(await screen.findByText('新建组织'))
-
+    expect(screen.queryByText('基本信息')).toBeNull()
+    expect(screen.queryByText('新建组织')).toBeNull()
     expect(
-      screen.getByRole('textbox', { name: /组织名称/ }),
-    ).toBeInTheDocument()
+      screen.queryByText('成员、邀请与凭据；改动对工作区里的所有人生效。'),
+    ).toBeNull()
   })
 
   it('没有权限时不去打管理接口', async () => {
     renderSettings('workspace', {
       canManageMembers: false,
       canManageApiKeys: false,
-      canConfigure: false,
       canTransfer: false,
       canDelete: false,
     })
 
-    await screen.findByText('基本信息')
+    await screen.findByRole('region', { name: '工作区管理' })
     expect(getWorkspaceInvitations).not.toHaveBeenCalled()
     expect(getWorkspaceMembers).not.toHaveBeenCalled()
   })
@@ -197,5 +184,11 @@ describe('关于栏', () => {
     expect(screen.getByText('角色')).toBeInTheDocument()
     expect(screen.getByText('所有者')).toBeInTheDocument()
     expect(screen.getByText('岗位研究')).toBeInTheDocument()
+    expect(
+      screen.queryByText('定位问题时先对齐这几项，再去比对服务端日志。'),
+    ).toBeNull()
+    expect(
+      screen.queryByText('出现「没有权限」时，先看这里的角色对不对得上。'),
+    ).toBeNull()
   })
 })

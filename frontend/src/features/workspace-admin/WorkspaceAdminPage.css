@@ -168,32 +168,6 @@
   color: var(--rw-ink-soft);
 }
 
-.workspace-admin__toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 22px;
-}
-
-.workspace-admin__toggle input {
-  margin-top: 4px;
-}
-
-.workspace-admin__toggle span {
-  display: flex;
-  flex-direction: column;
-}
-
-.workspace-admin__toggle strong {
-  color: var(--rw-ink);
-  font-weight: 600;
-}
-
-.workspace-admin__toggle small {
-  color: var(--rw-ink-soft);
-}
-
 .workspace-admin__table-scroll {
   overflow-x: auto;
 }

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  getWorkspace,
   getWorkspaceApiKeys,
   getWorkspaceInvitations,
   getWorkspaceInviteLinks,
@@ -13,7 +12,6 @@ import {
 } from './api'
 import { WorkspaceAdminPage } from './WorkspaceAdminPage'
 import type {
-  WorkspaceDetail,
   WorkspaceInvitationSummary,
   WorkspaceInviteLink,
 } from './types'
@@ -39,15 +37,6 @@ vi.mock('./api', () => ({
   transferWorkspace: vi.fn(),
   updateWorkspace: vi.fn(),
 }))
-
-const workspace: WorkspaceDetail = {
-  workspace_id: 'ws_1',
-  organization_id: 'org_1',
-  name: '岗位研究',
-  slug: 'job-research',
-  reviewer_can_run_agent: false,
-  role: 'owner',
-}
 
 function makeInvitation(
   overrides: Partial<WorkspaceInvitationSummary> = {},
@@ -95,7 +84,6 @@ function renderPage() {
       workspaceName="岗位研究"
       canManageMembers
       canManageApiKeys
-      canConfigure
       canTransfer
       canDelete
       onWorkspaceChanged={() => {}}
@@ -124,7 +112,6 @@ function funnelValue(board: HTMLElement, label: string): string {
 }
 
 beforeEach(() => {
-  vi.mocked(getWorkspace).mockResolvedValue(workspace)
   vi.mocked(getWorkspaceMembers).mockResolvedValue([])
   vi.mocked(getWorkspaceApiKeys).mockResolvedValue([])
   vi.mocked(getWorkspaceInvitations).mockResolvedValue([
@@ -166,6 +153,17 @@ describe('WorkspaceAdminPage 拉新面板', () => {
     ).toBeInTheDocument()
     // 重复催过的那条要能被看出来，否则「发了几次」这一列没有意义。
     expect(rowFor('stale@example.com')).toHaveTextContent('3')
+    expect(screen.queryByText('基本信息')).toBeNull()
+    expect(screen.queryByRole('heading', { name: '工作区设置' })).toBeNull()
+    expect(
+      screen.queryByText(/接受率的分母不含已撤销的邀请/),
+    ).toBeNull()
+
+    const members = screen.getByRole('region', { name: '成员' })
+    expect(within(members).getByRole('button', { name: '刷新' })).toBeInTheDocument()
+    expect(
+      within(members).getByRole('button', { name: '邀请成员' }),
+    ).toBeInTheDocument()
   })
 
   it('只对还能追的邀请给出重发与撤销', async () => {
@@ -264,13 +262,12 @@ describe('WorkspaceAdminPage 权限边界', () => {
         workspaceName="岗位研究"
         canManageMembers={false}
         canManageApiKeys={false}
-        canConfigure={false}
         canTransfer={false}
         canDelete={false}
         onWorkspaceChanged={() => {}}
       />,
     )
-    await screen.findByText('基本信息')
+    expect(screen.getByRole('region', { name: '工作区管理' })).toBeInTheDocument()
 
     expect(screen.queryByRole('region', { name: '邀请' })).toBeNull()
     expect(screen.queryByRole('region', { name: '邀请码' })).toBeNull()
