@@ -1,3 +1,4 @@
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
@@ -179,6 +180,63 @@ def test_discovery_review_migration_matches_worker_parent_lock_order() -> None:
     source_lock = upgrade.index("LOCK TABLE data_sources IN EXCLUSIVE MODE")
     task_ddl = upgrade.index("op.add_column(")
     assert crawl_lock < source_lock < task_ddl
+
+
+def test_occupation_field_migration_seeds_current_31_field_catalog() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260720_0008_create_occupation_fields.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "occupation_fields_migration",
+        path,
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = migration
+    spec.loader.exec_module(migration)
+
+    expected_codes = (
+        "software_development",
+        "software_testing",
+        "data_analytics",
+        "artificial_intelligence",
+        "it_operations_support",
+        "hardware_electronics",
+        "product_management",
+        "project_management",
+        "ecommerce_operations",
+        "content_operations",
+        "marketing",
+        "sales_business_development",
+        "customer_service",
+        "finance_accounting",
+        "financial_services",
+        "human_resources",
+        "administration",
+        "procurement_supply_chain",
+        "logistics_warehousing",
+        "manufacturing_production",
+        "quality_management",
+        "mechanical_electrical_engineering",
+        "healthcare_pharma",
+        "education_training",
+        "design_creative",
+        "construction_real_estate",
+        "retail_hospitality",
+        "legal_compliance",
+        "research_consulting",
+        "general_management",
+        "other_uncertain",
+    )
+    fields = migration._INITIAL_FIELDS
+    assert len(fields) == 31
+    assert tuple(code for code, _, _ in fields) == expected_codes
+    assert all(description for _, _, description in fields)
 
 
 def test_migration_graph_has_one_ordered_head() -> None:
