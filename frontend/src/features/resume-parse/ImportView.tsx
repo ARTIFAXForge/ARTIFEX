@@ -406,9 +406,6 @@ export function ImportView({
           )}
         </div>
 
-        <p className="rpx-import-api rpx-mono">
-          {'真实接口：POST /api/v1/resumes/parse　·　文件与解析设置批量提交'}
-        </p>
         <p className="rpx-import-mobile rpx-mono">
           <button type="button" className="rpx-link" onClick={onOpenMobile}>
             移动端快速上传与确认 ›

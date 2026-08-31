@@ -192,16 +192,6 @@
   color: var(--rpx-red);
 }
 
-.rpx-import-api {
-  margin: 18px 0 0;
-  font-size: 11px;
-  color: var(--rpx-faint);
-  background: var(--rpx-panel);
-  border: 1px solid var(--rpx-sep);
-  border-radius: 6px;
-  padding: 9px 12px;
-}
-
 .rpx-import-mobile {
   margin: 8px 0 0;
   font-size: 11px;
