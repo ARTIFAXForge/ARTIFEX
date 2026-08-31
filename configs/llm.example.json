@@ -58,11 +58,11 @@
     "job-extraction": {
       "model": "kimi/kimi-k2.7-code#thinking",
       "settings": {
-        "timeoutSeconds": 60,
+        "timeoutSeconds": 600,
         "maxRetries": 2,
         "temperature": 0,
-        "requestMaxOutputTokens": 16384,
-        "routeConfigVersion": "job-extraction-kimi-k2.7-v1"
+        "requestMaxOutputTokens": 32768,
+        "routeConfigVersion": "job-extraction-kimi-k2.7-v2"
       }
     },
     "job-field-relabel": {
@@ -74,8 +74,9 @@
     "resume-extraction": {
       "model": "kimi/kimi-k2.7-code#thinking",
       "settings": {
-        "timeoutSeconds": 180,
-        "maxRetries": 2
+        "timeoutSeconds": 600,
+        "maxRetries": 2,
+        "requestMaxOutputTokens": 32768
       }
     },
     "skill-pair-review": {
@@ -91,7 +92,12 @@
       "model": "kimi/kimi-k3"
     },
     "evolution-context": {
-      "model": "kimi/kimi-k2.7-code#thinking"
+      "model": "kimi/kimi-k2.7-code#thinking",
+      "settings": {
+        "timeoutSeconds": 600,
+        "maxRetries": 2,
+        "temperature": 0
+      }
     },
     "agent-eval-judge": {
       "model": "kimi/kimi-k3"

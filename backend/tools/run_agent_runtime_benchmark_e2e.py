@@ -149,6 +149,27 @@ def _profile(env_file: Path) -> LLMProfileSettings:
     missing = [key for key in required if not values.get(key)]
     if missing:
         raise RuntimeError(f"missing required LLM settings: {', '.join(missing)}")
+
+    def optional_bool(name: str, default: bool | None) -> bool | None:
+        value = values.get(name)
+        if value is None or not str(value).strip():
+            return default
+        normalized = str(value).strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"0", "false", "no", "off"}:
+            return False
+        raise RuntimeError(f"{name} must be a boolean")
+
+    request_settings = {
+        request_key: float(values[env_key])
+        for env_key, request_key in (
+            ("ARTIFEX_LLM_TOP_P", "top_p"),
+            ("ARTIFEX_LLM_FREQUENCY_PENALTY", "frequency_penalty"),
+            ("ARTIFEX_LLM_PRESENCE_PENALTY", "presence_penalty"),
+        )
+        if values.get(env_key) is not None
+    }
     return LLMProfileSettings(
         profile_id="e2e-agent-planner",
         provider_id="env-direct",
@@ -156,9 +177,16 @@ def _profile(env_file: Path) -> LLMProfileSettings:
         api_key=SecretStr(str(values["ARTIFEX_LLM_API_KEY"])),
         model=str(values.get("QWEN_STRUCTURED_MODEL") or values["ARTIFEX_LLM_MODEL"]),
         timeout_seconds=float(values.get("ARTIFEX_LLM_TIMEOUT_SECONDS", "60")),
-        max_retries=1,
-        temperature=0.0,
-        thinking_enabled=False,
+        max_retries=int(values.get("ARTIFEX_LLM_MAX_RETRIES", "1")),
+        temperature=float(values.get("ARTIFEX_LLM_TEMPERATURE", "0.0")),
+        request_max_output_tokens=(
+            int(values["ARTIFEX_LLM_REQUEST_MAX_OUTPUT_TOKENS"])
+            if values.get("ARTIFEX_LLM_REQUEST_MAX_OUTPUT_TOKENS") is not None
+            else None
+        ),
+        thinking_enabled=optional_bool("ARTIFEX_LLM_THINKING_ENABLED", False),
+        reasoning_effort=values.get("ARTIFEX_LLM_REASONING_EFFORT") or None,
+        request_settings=request_settings,
     )
 
 

@@ -28,7 +28,11 @@ from artifex.llm import (
     StructuredLLMRuntime,
     StructuredOutputRetry,
 )
-from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
+from artifex.llm.model import (
+    build_llm_model_settings,
+    llm_request_max_output_tokens,
+    resolve_llm_profile,
+)
 from artifex.llm.prompts import (
     JOB_POSTING_EXTRACTION_INSTRUCTIONS,
     JOB_POSTING_EXTRACTION_PROMPT_VERSION as PROMPT_VERSION,
@@ -593,15 +597,8 @@ class JobPostingExtractor:
             prompt_instructions or JOB_POSTING_EXTRACTION_INSTRUCTIONS
         )
         self._model_settings = build_llm_model_settings(llm_config)
-        configured_max_tokens = self._model_settings.get("max_tokens")
-        request_max_tokens = (
-            configured_max_tokens
-            if isinstance(configured_max_tokens, int)
-            and not isinstance(configured_max_tokens, bool)
-            else llm_config.max_output_tokens or _MAX_OUTPUT_TOKENS
-        )
-        self._model_settings["max_tokens"] = min(
-            request_max_tokens,
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
+            llm_config,
             _MAX_OUTPUT_TOKENS,
         )
         self._retries = llm_config.max_retries

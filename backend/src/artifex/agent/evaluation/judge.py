@@ -59,7 +59,7 @@ class AgentJudge:
         runtime: StructuredLLMRuntime,
         *,
         threshold: int = 4,
-        retries: int = 1,
+        retries: int | None = None,
         model_settings: Mapping[str, Any] | None = None,
     ) -> None:
         if not 1 <= threshold <= 5:

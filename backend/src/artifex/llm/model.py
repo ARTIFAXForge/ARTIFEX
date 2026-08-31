@@ -47,6 +47,57 @@ LLM_SOURCE_PROFILE_COMPONENT = "llm.source_profile"
 LLM_JOB_STATUS_COMPONENT = "llm.job_status"
 LLM_EVOLUTION_CONTEXT_COMPONENT = "llm.evolution_context"
 
+_CONFIG_REQUEST_OPTION_ALIASES: dict[str, str] = {
+    "topP": "top_p",
+    "top_p": "top_p",
+    "frequencyPenalty": "frequency_penalty",
+    "frequency_penalty": "frequency_penalty",
+    "presencePenalty": "presence_penalty",
+    "presence_penalty": "presence_penalty",
+    "logitBias": "logit_bias",
+    "logit_bias": "logit_bias",
+    "logprobs": "logprobs",
+    "topLogprobs": "top_logprobs",
+    "top_logprobs": "top_logprobs",
+    "n": "n",
+    "stop": "stop",
+    "user": "user",
+    "parallelToolCalls": "parallel_tool_calls",
+    "parallel_tool_calls": "parallel_tool_calls",
+    "responseFormat": "response_format",
+    "response_format": "response_format",
+    "toolChoice": "tool_choice",
+    "tool_choice": "tool_choice",
+    "serviceTier": "service_tier",
+    "service_tier": "service_tier",
+}
+_CONFIG_CONTROL_KEYS = frozenset(
+    {
+        "baseURL",
+        "baseUrl",
+        "timeoutSeconds",
+        "timeout",
+        "maxRetries",
+        "max_retries",
+        "temperature",
+        "seed",
+        "requestMaxOutputTokens",
+        "request_max_output_tokens",
+        "maxTokens",
+        "max_tokens",
+        "maxCompletionTokens",
+        "max_completion_tokens",
+        "maxOutputTokens",
+        "max_output_tokens",
+        "routeConfigVersion",
+        "route_config_version",
+        "thinkingEnabled",
+        "thinking_enabled",
+        "reasoningEffort",
+        "reasoning_effort",
+    }
+)
+
 _JSON_OBJECT_BACKENDS: frozenset[LLMBackend] = frozenset(
     {
         "deepseek",
@@ -159,6 +210,14 @@ def _endpoint_hostname(base_url: str) -> str:
     return (urlparse(base_url).hostname or "").lower().rstrip(".")
 
 
+def _is_mimo_hostname(hostname: str) -> bool:
+    """Match Xiaomi MiMo API hosts on a DNS boundary."""
+    normalized_hostname = hostname.lower().rstrip(".")
+    return normalized_hostname == "api.xiaomimimo.com" or normalized_hostname.endswith(
+        ".api.xiaomimimo.com"
+    )
+
+
 def _is_official_openai_hostname(hostname: str) -> bool:
     """Match OpenAI's global and regional API hosts on a DNS boundary."""
     normalized_hostname = hostname.lower().rstrip(".")
@@ -248,6 +307,11 @@ def structured_output_strategy(
     endpoint_hostname: str | None = None,
 ) -> OutputStrategy:
     """Select only output modes known to work on the configured backend."""
+    normalized_model_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
+    if _is_mimo_hostname(endpoint_hostname or "") and normalized_model_name.startswith(
+        "mimo-v2.5"
+    ):
+        return "json_object"
     if backend == "ollama":
         if endpoint_hostname and _is_ollama_cloud_hostname(endpoint_hostname):
             return "prompted_json"
@@ -266,7 +330,12 @@ def model_request_capabilities(
     endpoint_hostname: str | None = None,
 ) -> ModelRequestCapabilities:
     """Resolve the explicit request contract for a provider/model pair."""
-    if backend != "openai" or not _is_official_openai_hostname(endpoint_hostname or ""):
+    normalized_endpoint_hostname = endpoint_hostname or ""
+    if backend != "openai":
+        return ModelRequestCapabilities()
+    if _is_mimo_hostname(normalized_endpoint_hostname):
+        return ModelRequestCapabilities(max_tokens_parameter="max_completion_tokens")
+    if not _is_official_openai_hostname(normalized_endpoint_hostname):
         return ModelRequestCapabilities()
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
     reasoning_enabled_by_default, reasoning_can_be_disabled = _openai_reasoning_support(
@@ -643,9 +712,17 @@ def build_llm_model_settings(
         backend=backend,
         endpoint_hostname=endpoint_hostname,
     )
-    resolved_temperature = config.temperature if temperature is None else temperature
+    resolved_temperature = (
+        config.temperature
+        if temperature is None or _has_configured_setting(config, "temperature")
+        else temperature
+    )
     model_settings: dict[str, Any] = (
         {"extra_body": deepcopy(config.body)} if config.body else {}
+    )
+    model_settings = _merge_model_settings(
+        model_settings,
+        _configured_request_model_settings(config),
     )
 
     if not _uses_fixed_kimi_temperature(backend, config.model) and not (
@@ -691,6 +768,23 @@ def build_llm_model_settings(
             )
 
     return model_settings
+
+
+def llm_request_max_output_tokens(
+    settings: Settings | LLMProfileSettings,
+    default: int,
+    *,
+    scenario: LLMScenarioName | None = None,
+) -> int:
+    """Resolve a request output limit without letting a business cap hide config."""
+    if default <= 0:
+        raise ValueError("default max output tokens must be positive")
+    config = resolve_llm_profile(settings, scenario)
+    if config.request_max_output_tokens is not None:
+        return config.request_max_output_tokens
+    if config.max_output_tokens is not None:
+        return min(config.max_output_tokens, default)
+    return default
 
 
 def create_llm_runtime(
@@ -739,6 +833,8 @@ def create_llm_runtime(
         endpoint_hostname=endpoint_hostname,
         base_url=config.base_url,
         timeout_seconds=config.timeout_seconds,
+        default_retries=config.max_retries,
+        default_model_settings=build_llm_model_settings(config),
         route_config_version=config.route_config_version,
         output_strategy=output_strategy_for(config.model),
         request_capabilities=request_capabilities_for(config.model),
@@ -773,6 +869,34 @@ def _merge_model_settings(
     return result
 
 
+def _has_configured_setting(
+    config: LLMProfileSettings,
+    *keys: str,
+) -> bool:
+    return any(
+        key in config.request_settings and config.request_settings[key] is not None
+        for key in keys
+    )
+
+
+def _configured_request_model_settings(
+    config: LLMProfileSettings,
+) -> dict[str, Any]:
+    """Project standard OpenAI controls from all catalogue overlay layers."""
+    result: dict[str, Any] = {}
+    for key, value in config.request_settings.items():
+        if key in _CONFIG_CONTROL_KEYS:
+            continue
+        normalized = _CONFIG_REQUEST_OPTION_ALIASES.get(key)
+        if normalized is None:
+            # Explicit ``settings`` values are provider-specific request
+            # controls and are sent through ``extra_body`` by the runtime.
+            result[key] = deepcopy(value)
+        else:
+            result[normalized] = deepcopy(value)
+    return result
+
+
 __all__ = [
     "LLMBackend",
     "LLM_AGENT_PLANNER_COMPONENT",
@@ -790,6 +914,7 @@ __all__ = [
     "detect_llm_backend",
     "is_alibaba_llm_endpoint",
     "is_qwen_model",
+    "llm_request_max_output_tokens",
     "model_request_capabilities",
     "model_reasoning_profile",
     "resolve_llm_profile",

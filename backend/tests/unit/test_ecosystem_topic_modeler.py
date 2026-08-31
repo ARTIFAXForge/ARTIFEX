@@ -119,7 +119,7 @@ def test_keep_preserves_authoritative_singleton_observation_boundary() -> None:
     assert len(runtime.calls) == 1
 
 
-def test_induction_disables_alibaba_thinking_and_uses_300_second_budget() -> None:
+def test_induction_honors_configured_alibaba_thinking_and_timeout() -> None:
     evidence = _evidence("hashbrown", rust=True)
     discovery = discover_topics((evidence,), now=NOW)
     candidate = next(
@@ -143,9 +143,9 @@ def test_induction_disables_alibaba_thinking_and_uses_300_second_budget() -> Non
         )
     )
 
-    assert modeler._timeout_seconds == 300
+    assert modeler._timeout_seconds == 60
     assert runtime.calls[0]["model_settings"]["extra_body"] == {
-        "enable_thinking": False
+        "enable_thinking": True
     }
 
 

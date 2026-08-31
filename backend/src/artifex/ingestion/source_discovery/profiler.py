@@ -27,7 +27,11 @@ from artifex.ingestion.source_discovery.profiles import (
     LLMEndpointProfile,
 )
 from artifex.llm import StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings, resolve_llm_profile
+from artifex.llm.model import (
+    build_llm_model_settings,
+    llm_request_max_output_tokens,
+    resolve_llm_profile,
+)
 from artifex.llm.prompts.source_crawl_profile import (
     SOURCE_CRAWL_PROFILE_INSTRUCTIONS,
     SOURCE_CRAWL_PROFILE_PROMPT_VERSION,
@@ -362,9 +366,15 @@ class SourceProfiler:
         self._executor = executor
         profile_settings = resolve_llm_profile(settings, "source_profile")
         self._retries = profile_settings.max_retries
-        self._generation_timeout_seconds = profile_settings.timeout_seconds
+        self._generation_timeout_seconds = profile_settings.timeout_seconds * max(
+            profile_settings.max_retries + 1,
+            1,
+        )
         self._model_settings = build_llm_model_settings(profile_settings)
-        self._model_settings.setdefault("max_tokens", _MAX_PROFILE_OUTPUT_TOKENS)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
+            profile_settings,
+            _MAX_PROFILE_OUTPUT_TOKENS,
+        )
 
     async def generate(self, context: DiscoveryRunContext) -> GeneratedSourceProfile:
         if not context.endpoints:

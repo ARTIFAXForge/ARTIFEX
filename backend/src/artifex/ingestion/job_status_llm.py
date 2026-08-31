@@ -19,7 +19,7 @@ from artifex.ingestion.job_status import (
     ObservedJobStatus,
 )
 from artifex.llm import LLMCapacityLimiter, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings
+from artifex.llm.model import build_llm_model_settings, llm_request_max_output_tokens
 from artifex.llm.prompts.job_status_classification import (
     JOB_STATUS_CLASSIFICATION_INSTRUCTIONS,
     JOB_STATUS_CLASSIFICATION_PROMPT_VERSION,
@@ -110,12 +110,16 @@ class AgentLLMPageStatusClassifier:
         explicit_classifier: ExplicitPageStatusClassifier | None = None,
     ) -> None:
         self._runtime = runtime
+        self._retries = profile.max_retries
         self._explicit = explicit_classifier or ExplicitPageStatusClassifier()
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
-        self._model_settings = build_llm_model_settings(profile, temperature=0)
-        self._model_settings["max_tokens"] = _MAX_OUTPUT_TOKENS
+        self._model_settings = build_llm_model_settings(profile)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
+            profile,
+            _MAX_OUTPUT_TOKENS,
+        )
         self._timeout_seconds = profile.timeout_seconds * max(
             profile.max_retries + 1,
             1,
@@ -239,7 +243,7 @@ class AgentLLMPageStatusClassifier:
                     output_type=JobStatusLLMAssessment,
                     instructions=JOB_STATUS_CLASSIFICATION_INSTRUCTIONS,
                     prompt=prompt,
-                    retries=0,
+                    retries=self._retries,
                     model_settings=self._model_settings,
                 )
 

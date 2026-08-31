@@ -20,8 +20,15 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
+from urllib.parse import urlsplit
 
-from artifex.core.settings import Settings
+from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.llm.model import (
+    build_llm_model_settings,
+    detect_llm_backend,
+    llm_request_max_output_tokens,
+    model_request_capabilities,
+)
 
 
 ROOT = Path(__file__).parents[1]
@@ -414,6 +421,72 @@ def _apply_llm_result(row: dict[str, Any], relation: str, reason: str) -> None:
     row["llm_status"] = "ok"
 
 
+def _llm_request_options(
+    profile: LLMProfileSettings | None,
+    *,
+    fallback_max_tokens: int,
+) -> dict[str, Any]:
+    """Build direct-SDK options with the same config precedence as the runtime."""
+    if profile is None:
+        return {
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "max_tokens": fallback_max_tokens,
+        }
+
+    settings = build_llm_model_settings(profile)
+    settings["max_tokens"] = llm_request_max_output_tokens(
+        profile,
+        fallback_max_tokens,
+    )
+    options: dict[str, Any] = {}
+    for key in (
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_completion_tokens",
+        "max_tokens",
+        "n",
+        "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "service_tier",
+        "stop",
+        "temperature",
+        "top_logprobs",
+        "top_p",
+        "user",
+    ):
+        if key in settings:
+            options[key] = settings.pop(key)
+    extra_body = settings.pop("extra_body", {})
+    if not isinstance(extra_body, dict):
+        raise TypeError("LLM profile extra_body must be an object")
+    thinking = settings.pop("thinking", None)
+    if thinking is not None:
+        extra_body["thinking"] = thinking
+    if settings:
+        extra_body.update(settings)
+    if extra_body:
+        options["extra_body"] = extra_body
+    options.setdefault("response_format", {"type": "json_object"})
+
+    capabilities = model_request_capabilities(
+        detect_llm_backend(profile.base_url),
+        profile.model,
+        endpoint_hostname=urlsplit(profile.base_url).hostname,
+    )
+    if (
+        capabilities.max_tokens_parameter == "max_completion_tokens"
+        and "max_tokens" in options
+        and "max_completion_tokens" not in options
+    ):
+        options["max_completion_tokens"] = options.pop("max_tokens")
+    return options
+
+
 async def classify_skill_pairs(
     rows: list[dict[str, Any]],
     *,
@@ -423,6 +496,7 @@ async def classify_skill_pairs(
     concurrency: int,
     retries: int,
     batch_size: int | None = None,
+    profile: LLMProfileSettings | None = None,
 ) -> dict[str, int]:
     if not api_key:
         raise RuntimeError("offline_skill_evaluation profile has no API key")
@@ -437,7 +511,19 @@ async def classify_skill_pairs(
         from openai import AsyncOpenAI
     except Exception as exc:
         raise RuntimeError(f"openai package is required for --llm-rerank: {exc}") from exc
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url.rstrip("/"), max_retries=0, timeout=90)
+    if profile is not None:
+        base_url = profile.base_url
+        api_key = profile.api_key.get_secret_value()
+        model_name = profile.model
+    effective_retries = profile.max_retries if profile is not None else retries
+    request_timeout = profile.timeout_seconds if profile is not None else 90.0
+    client = AsyncOpenAI(
+        api_key=api_key,
+        base_url=base_url.rstrip("/"),
+        max_retries=0,
+        timeout=request_timeout,
+        default_headers=profile.headers or None if profile is not None else None,
+    )
     semaphore = asyncio.Semaphore(max(1, concurrency))
     batches = [rows[start : start + batch_size] for start in range(0, len(rows), batch_size)]
     stats = {
@@ -456,18 +542,20 @@ async def classify_skill_pairs(
         prompt = _build_llm_batch_prompt(batch)
         last_error = ""
         async with semaphore:
-            for attempt in range(retries + 1):
+            for attempt in range(effective_retries + 1):
                 stats["requests"] += 1
                 try:
+                    request_options = _llm_request_options(
+                        profile,
+                        fallback_max_tokens=max(512, min(4096, 128 * len(batch))),
+                    )
                     completion = await client.chat.completions.create(
                         model=model_name,
                         messages=[
                             {"role": "system", "content": "Return only valid JSON. Never add Markdown."},
                             {"role": "user", "content": prompt},
                         ],
-                        temperature=0,
-                        response_format={"type": "json_object"},
-                        max_tokens=max(512, min(4096, 128 * len(batch))),
+                        **request_options,
                     )
                     content = completion.choices[0].message.content or "{}"
                     parsed = _parse_llm_batch_response(content, batch)
@@ -513,19 +601,41 @@ llm_rerank_rows = classify_skill_pairs
 
 
 async def translate_terms(
-    terms: list[str], *, base_url: str, api_key: str, model_name: str, retries: int = 2
+    terms: list[str],
+    *,
+    base_url: str,
+    api_key: str,
+    model_name: str,
+    retries: int = 2,
+    profile: LLMProfileSettings | None = None,
 ) -> dict[str, str]:
     if not api_key:
         raise RuntimeError("offline_skill_evaluation profile has no API key")
     from openai import AsyncOpenAI
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url.rstrip("/"), max_retries=0, timeout=90)
+    if profile is not None:
+        base_url = profile.base_url
+        api_key = profile.api_key.get_secret_value()
+        model_name = profile.model
+    effective_retries = profile.max_retries if profile is not None else retries
+    request_timeout = profile.timeout_seconds if profile is not None else 90.0
+    client = AsyncOpenAI(
+        api_key=api_key,
+        base_url=base_url.rstrip("/"),
+        max_retries=0,
+        timeout=request_timeout,
+        default_headers=profile.headers or None if profile is not None else None,
+    )
     result: dict[str, str] = {}
     try:
         unique_terms = list(dict.fromkeys(terms))
         for term_index, term in enumerate(unique_terms, 1):
             last_error: Exception | None = None
-            for attempt in range(retries + 1):
+            for attempt in range(effective_retries + 1):
                 try:
+                    request_options = _llm_request_options(
+                        profile,
+                        fallback_max_tokens=128,
+                    )
                     completion = await client.chat.completions.create(
                         model=model_name,
                         messages=[
@@ -544,15 +654,13 @@ async def translate_terms(
                                 ),
                             },
                         ],
-                        temperature=0,
-                        response_format={"type": "json_object"},
-                        max_tokens=128,
+                        **request_options,
                     )
                     content = completion.choices[0].message.content or "{}"
                     if not content.strip() or content.strip() == "{}":
                         print(
                             f"\nWarning: empty translation response for {term!r}; "
-                            f"attempt {attempt + 1}/{retries + 1}",
+                            f"attempt {attempt + 1}/{effective_retries + 1}",
                             file=sys.stderr,
                         )
                     payload = json.loads(content)
@@ -564,7 +672,7 @@ async def translate_terms(
                     break
                 except Exception as exc:
                     last_error = exc
-                    if attempt == retries:
+                    if attempt == effective_retries:
                         # 当某次翻译请求格式错误或被拒绝时，仍保证评估可用。
                         # E5 仍然可以搜索原始术语。
                         result[term] = TRANSLATION_FALLBACKS.get(term, term)
@@ -779,6 +887,7 @@ def main() -> int:
                 api_key=llm_api_key,
                 model_name=llm_model,
                 retries=args.llm_retries,
+                profile=llm_profile,
             ))
         result_body = run_esco(cases, skills, encode, args.top_k, Progress(len(cases)), translations=translations, cache_path=args.esco_cache)
     else:
@@ -801,6 +910,7 @@ def main() -> int:
             concurrency=args.llm_concurrency,
             retries=args.llm_retries,
             batch_size=args.llm_batch_size,
+            profile=llm_profile,
         ))
         result["llm_classifier"] = {
             "provider": llm_profile.provider_id, "model": llm_model,

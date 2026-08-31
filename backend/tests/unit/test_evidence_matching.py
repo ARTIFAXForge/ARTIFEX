@@ -826,12 +826,12 @@ def test_evidence_free_requirements_do_not_trigger_model_requests() -> None:
         (
             ReasoningEffort.MAX,
             (ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX),
-            ReasoningEffort.LOW,
+            ReasoningEffort.MAX,
         ),
         (
             ReasoningEffort.XHIGH,
             (ReasoningEffort.LOW, ReasoningEffort.XHIGH),
-            ReasoningEffort.LOW,
+            ReasoningEffort.XHIGH,
         ),
         (
             ReasoningEffort.HIGH,
@@ -841,7 +841,7 @@ def test_evidence_free_requirements_do_not_trigger_model_requests() -> None:
         (ReasoningEffort.MAX, (ReasoningEffort.MAX,), ReasoningEffort.MAX),
     ],
 )
-def test_matching_avoids_extreme_reasoning_when_low_is_supported(
+def test_matching_honors_configured_reasoning_when_supported(
     configured_effort: ReasoningEffort,
     supported_efforts: tuple[ReasoningEffort, ...],
     expected_effort: ReasoningEffort,

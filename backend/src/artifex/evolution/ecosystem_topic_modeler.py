@@ -15,7 +15,7 @@ from artifex.evolution.ecosystem_discovery import TopicDiscoveryReport
 from artifex.evolution.ecosystem_schema import EcosystemEvidence
 from artifex.evolution.ecosystem_topics import TopicDefinition
 from artifex.llm import LLMCapacityLimiter, StructuredLLMResult, StructuredLLMRuntime
-from artifex.llm.model import build_llm_model_settings, detect_llm_backend
+from artifex.llm.model import build_llm_model_settings, llm_request_max_output_tokens
 from artifex.llm.prompts.ecosystem_topic_induction import (
     ECOSYSTEM_TOPIC_INDUCTION_INSTRUCTIONS,
     render_ecosystem_topic_induction_prompt,
@@ -29,7 +29,6 @@ _MAX_EVIDENCE_PER_BATCH = 5
 _MAX_PARALLEL_BATCHES = 4
 _MAX_TEXT = 420
 _MAX_OUTPUT_TOKENS = 4096
-_MIN_TOPIC_MODELING_TIMEOUT_SECONDS = 300
 
 
 class EcosystemTopicInductionDecision(BaseModel):
@@ -92,29 +91,17 @@ class EcosystemTopicModeler:
         capacity_limiter: LLMCapacityLimiter | None = None,
     ) -> None:
         self._runtime = runtime
+        self._retries = profile.max_retries
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
-        self._timeout_seconds = max(
-            _MIN_TOPIC_MODELING_TIMEOUT_SECONDS,
-            profile.timeout_seconds * max(profile.max_retries + 1, 1),
+        self._timeout_seconds = profile.timeout_seconds * max(
+            profile.max_retries + 1,
+            1,
         )
-        model_profile = (
-            profile.model_copy(
-                update={"reasoning_effort": None, "thinking_enabled": False}
-            )
-            if detect_llm_backend(profile.base_url) == "alibaba"
-            else profile
-        )
-        self._model_settings = build_llm_model_settings(
-            model_profile,
-            temperature=0,
-            # Topic induction is a bounded classification task.  Hidden
-            # reasoning on the production Alibaba route repeatedly exhausted
-            # the full retry timeout and collapsed the visible topic set.
-        )
-        self._model_settings["max_tokens"] = min(
-            profile.max_output_tokens or _MAX_OUTPUT_TOKENS,
+        self._model_settings = build_llm_model_settings(profile)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
+            profile,
             _MAX_OUTPUT_TOKENS,
         )
 
@@ -184,7 +171,7 @@ class EcosystemTopicModeler:
                         instructions=ECOSYSTEM_TOPIC_INDUCTION_INSTRUCTIONS,
                         prompt=render_ecosystem_topic_induction_prompt(package),
                         output_validator=validate,
-                        retries=1,
+                        retries=self._retries,
                         model_settings=self._model_settings,
                     )
 

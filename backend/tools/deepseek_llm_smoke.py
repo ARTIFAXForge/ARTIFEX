@@ -54,7 +54,7 @@ def safe_error(exc: Exception) -> str:
 
 async def run() -> dict[str, Any]:
     settings = Settings()
-    profile = settings.llm_profile("job")
+    profile = settings.llm_profile("job_extraction")
     report: dict[str, Any] = {
         "timestamp": datetime.now().astimezone().isoformat(),
         "base_url": profile.base_url,
@@ -75,7 +75,7 @@ async def run() -> dict[str, Any]:
     except Exception as exc:
         report["stages"]["DEEPSEEK_ENDPOINT_REACHABLE"] = {"status": "FAIL", "latency_ms": 0, "error": safe_error(exc)}
     try:
-        runtime = create_llm_runtime(settings.llm_profile("job"))
+        runtime = create_llm_runtime(settings.llm_profile("job_extraction"))
         started = perf_counter()
         basic = await runtime.complete_text("Reply with exactly OK.")
         report["stages"]["BASIC_COMPLETION"] = {
@@ -94,7 +94,6 @@ async def run() -> dict[str, Any]:
             output_type=SmokeJSON,
             instructions="Return a JSON object only. Do not use Markdown or explanatory text.",
             prompt="Return ok=true and answer=JSON.",
-            retries=1,
         )
         report["stages"]["STRUCTURED_LLM_RUNTIME"] = {
             "status": "PASS",
@@ -117,7 +116,7 @@ async def run() -> dict[str, Any]:
         if runtime is None:
             raise RuntimeError("runtime 未创建")
         started = perf_counter()
-        task, usage = await KnowledgeTaskInterpreter(runtime, retries=1).interpret(TASK)
+        task, usage = await KnowledgeTaskInterpreter(runtime).interpret(TASK)
         report["stages"]["KNOWLEDGE_TASK_INTERPRETER"] = {
             "status": "PASS",
             "latency_ms": round((perf_counter() - started) * 1000),

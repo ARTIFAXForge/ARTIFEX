@@ -110,7 +110,7 @@ class LLMEmergingRoleRefiner:
         self.refine_version = f"{LLM_REFINE_PROMPT_VERSION}/{runtime.output_strategy}"
         self._runtime = runtime
         self._retries = llm_config.max_retries
-        self._model_settings = build_llm_model_settings(llm_config, temperature=0.0)
+        self._model_settings = build_llm_model_settings(llm_config)
 
     async def identify_extra_soft_skills(
         self,

@@ -287,12 +287,12 @@ def test_fallback_recommendations_cover_multiple_evidence_dimensions() -> None:
         (
             ReasoningEffort.MAX,
             (ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX),
-            ReasoningEffort.LOW,
+            ReasoningEffort.MAX,
         ),
         (
             ReasoningEffort.XHIGH,
             (ReasoningEffort.LOW, ReasoningEffort.XHIGH),
-            ReasoningEffort.LOW,
+            ReasoningEffort.XHIGH,
         ),
         (
             ReasoningEffort.HIGH,
@@ -302,7 +302,7 @@ def test_fallback_recommendations_cover_multiple_evidence_dimensions() -> None:
         (ReasoningEffort.MAX, (ReasoningEffort.MAX,), ReasoningEffort.MAX),
     ],
 )
-def test_growth_planning_limits_interactive_reasoning_when_supported(
+def test_growth_planning_honors_configured_reasoning_when_supported(
     configured_effort: ReasoningEffort,
     supported_efforts: tuple[ReasoningEffort, ...],
     expected_effort: ReasoningEffort,
@@ -323,8 +323,8 @@ def test_growth_planning_limits_interactive_reasoning_when_supported(
     assert engine._model_settings["extra_body"]["reasoning"]["effort"] == (
         expected_effort.value
     )
-    assert engine._retries == 1
-    assert engine._timeout_seconds == 120
+    assert engine._retries == 4
+    assert engine._timeout_seconds == 300
 
 
 def test_structured_recommendation_uses_only_bound_match_context() -> None:

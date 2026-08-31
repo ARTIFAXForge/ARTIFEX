@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import copy
 from dataclasses import dataclass, field as dataclass_field
 from datetime import UTC, datetime
@@ -25,9 +25,16 @@ import sqlite3
 import threading
 from itertools import zip_longest
 from typing import Any
+from urllib.parse import urlsplit
 
 from artifex.core.files import atomic_write_text
 from artifex.core.settings import LLMProfileSettings, Settings
+from artifex.llm.model import (
+    build_llm_model_settings,
+    detect_llm_backend,
+    llm_request_max_output_tokens,
+    model_request_capabilities,
+)
 from artifex.models.enums import SkillCategory
 
 
@@ -754,6 +761,7 @@ async def call_batch_once(
     system_content: str,
     max_output_tokens: int,
     model_name: str,
+    request_options: Mapping[str, Any] | None = None,
 ) -> tuple[ResponseValidation, BatchCallStats]:
     prompt = json.dumps(
         request_payload(batch),
@@ -762,16 +770,19 @@ async def call_batch_once(
     )
     try:
         async with semaphore:
+            options = dict(request_options or {})
+            max_tokens_parameter = options.pop(
+                "__artifex_max_tokens_parameter",
+                "max_tokens",
+            )
+            options[max_tokens_parameter] = max_output_tokens
             response = await client.chat.completions.create(
                 model=model_name,
                 messages=[
                     {"role": "system", "content": system_content},
                     {"role": "user", "content": prompt},
                 ],
-                temperature=0,
-                max_tokens=max_output_tokens,
-                response_format={"type": "json_object"},
-                extra_body={"thinking": {"type": "disabled"}},
+                **options,
             )
     except Exception:
         raise
@@ -1046,6 +1057,8 @@ async def process_batch(
     cache_keys: dict[str, str],
     group_sizes: dict[str, int],
     model_name: str,
+    request_options: Mapping[str, Any] | None = None,
+    configured_max_output_tokens: bool = False,
 ) -> BatchOutcome:
     outcome = BatchOutcome()
     attempts: dict[str, int] = defaultdict(int)
@@ -1084,9 +1097,10 @@ async def process_batch(
             if delay > 0:
                 await asyncio.sleep(delay)
 
-        requested_output_tokens = min(
-            max_output_tokens,
-            max(256, batch.estimated_output_tokens),
+        requested_output_tokens = (
+            max_output_tokens
+            if configured_max_output_tokens
+            else min(max_output_tokens, max(256, batch.estimated_output_tokens))
         )
         try:
             validation, usage = await call_batch_once(
@@ -1096,6 +1110,7 @@ async def process_batch(
                 system_content=batch.system_prompt,
                 max_output_tokens=requested_output_tokens,
                 model_name=model_name,
+                request_options=request_options,
             )
         except Exception as error:
             outcome.metrics.api_calls += 1
@@ -1186,6 +1201,8 @@ async def _run_api_with_client(
     cache: ClassificationCache | None,
     model_name: str,
     base_url: str,
+    request_options: Mapping[str, Any] | None = None,
+    configured_max_output_tokens: bool = False,
 ) -> "RunResult":
     grouped: dict[str, list[RecordInput]] = defaultdict(list)
     cache_keys: dict[str, str] = {}
@@ -1280,6 +1297,8 @@ async def _run_api_with_client(
                             cache_keys=cache_keys,
                             group_sizes=group_sizes,
                             model_name=model_name,
+                            request_options=request_options,
+                            configured_max_output_tokens=configured_max_output_tokens,
                         )
                     )
                 finally:
@@ -1325,6 +1344,58 @@ class RunResult:
     metrics: ApiMetrics
 
 
+def _profile_request_options(
+    profile: LLMProfileSettings | None,
+) -> dict[str, Any]:
+    """Project configured generation controls for the direct SDK call path."""
+    if profile is None:
+        return {
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "extra_body": {"thinking": {"type": "disabled"}},
+        }
+    settings = build_llm_model_settings(profile)
+    settings.pop("max_tokens", None)
+    settings.pop("max_completion_tokens", None)
+    options: dict[str, Any] = {}
+    for key in (
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "n",
+        "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "service_tier",
+        "stop",
+        "temperature",
+        "top_logprobs",
+        "top_p",
+        "user",
+    ):
+        if key in settings:
+            options[key] = settings.pop(key)
+    extra_body = settings.pop("extra_body", {})
+    if not isinstance(extra_body, dict):
+        raise TypeError("LLM profile extra_body must be an object")
+    thinking = settings.pop("thinking", None)
+    if thinking is not None:
+        extra_body["thinking"] = thinking
+    if settings:
+        extra_body.update(settings)
+    if extra_body:
+        options["extra_body"] = extra_body
+    options.setdefault("response_format", {"type": "json_object"})
+    options["__artifex_max_tokens_parameter"] = model_request_capabilities(
+        detect_llm_backend(profile.base_url),
+        profile.model,
+        endpoint_hostname=urlsplit(profile.base_url).hostname,
+    ).max_tokens_parameter
+    return options
+
+
 async def run_api(
     records: Sequence[RecordInput],
     *,
@@ -1352,22 +1423,50 @@ async def run_api(
         raise ValueError("max_input_tokens_per_batch must be positive")
     estimator = estimator or TokenEstimator()
 
+    resolved_profile = profile
+    if client is None:
+        resolved_profile = profile or Settings().llm_profile("offline_training_relabel")
+
+    effective_max_retries = (
+        resolved_profile.max_retries if resolved_profile is not None else max_retries
+    )
+    effective_max_output_tokens = (
+        llm_request_max_output_tokens(resolved_profile, max_output_tokens)
+        if resolved_profile is not None
+        else max_output_tokens
+    )
+    configured_max_output_tokens = (
+        resolved_profile is not None
+        and resolved_profile.request_max_output_tokens is not None
+    )
+    request_options = _profile_request_options(resolved_profile)
+
     if client is not None:
-        effective_model = model_name or "test-model"
-        effective_base_url = (base_url or "https://llm.test/v1").rstrip("/")
+        effective_model = (
+            resolved_profile.model
+            if resolved_profile is not None
+            else model_name or "test-model"
+        )
+        effective_base_url = (
+            resolved_profile.base_url
+            if resolved_profile is not None
+            else (base_url or "https://llm.test/v1").rstrip("/")
+        )
         return await _run_api_with_client(
             client,
             records,
             concurrency=concurrency,
             batch_size=batch_size,
-            max_retries=max_retries,
+            max_retries=effective_max_retries,
             retry_base_seconds=retry_base_seconds,
-            max_output_tokens=max_output_tokens,
+            max_output_tokens=effective_max_output_tokens,
             max_input_tokens_per_batch=max_input_tokens_per_batch,
             estimator=estimator,
             cache=cache,
             model_name=effective_model,
             base_url=effective_base_url,
+            request_options=request_options,
+            configured_max_output_tokens=configured_max_output_tokens,
         )
 
     try:
@@ -1378,15 +1477,20 @@ async def run_api(
             "LLM execution requires openai and httpx; run with `uv run --with openai`."
         ) from error
 
-    resolved_profile = profile or Settings().llm_profile("offline_training_relabel")
-    effective_model = model_name or resolved_profile.model
-    effective_base_url = (base_url or resolved_profile.base_url).rstrip("/")
+    assert resolved_profile is not None
+    effective_model = resolved_profile.model
+    effective_base_url = resolved_profile.base_url
     api_key = resolved_profile.api_key.get_secret_value()
     limits = httpx.Limits(
         max_connections=concurrency + 20,
         max_keepalive_connections=concurrency + 20,
     )
-    timeout = httpx.Timeout(request_timeout, connect=30.0)
+    timeout = httpx.Timeout(
+        resolved_profile.timeout_seconds
+        if resolved_profile is not None
+        else request_timeout,
+        connect=30.0,
+    )
     async with httpx.AsyncClient(limits=limits, timeout=timeout) as http_client:
         api_client = AsyncOpenAI(
             api_key=api_key,
@@ -1407,14 +1511,16 @@ async def run_api(
             records,
             concurrency=concurrency,
             batch_size=batch_size,
-            max_retries=max_retries,
+            max_retries=effective_max_retries,
             retry_base_seconds=retry_base_seconds,
-            max_output_tokens=max_output_tokens,
+            max_output_tokens=effective_max_output_tokens,
             max_input_tokens_per_batch=max_input_tokens_per_batch,
             estimator=estimator,
             cache=cache,
             model_name=effective_model,
             base_url=effective_base_url,
+            request_options=request_options,
+            configured_max_output_tokens=configured_max_output_tokens,
         )
 
 

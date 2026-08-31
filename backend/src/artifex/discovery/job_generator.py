@@ -21,7 +21,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from artifex.core.reasoning import ReasoningEffort
 from artifex.core.settings import LLMProfileSettings
 from artifex.discovery.pipeline import run_discovery
 from artifex.discovery.schema import DiscoveryAnalysisResult, JobListing
@@ -62,7 +61,7 @@ from artifex.llm import (
     StructuredOutputError,
     StructuredOutputRetry,
     build_llm_model_settings,
-    detect_llm_backend,
+    llm_request_max_output_tokens,
 )
 from artifex.llm.prompts.job_generation import (
     JOB_GENERATION_INSTRUCTIONS,
@@ -371,6 +370,7 @@ class DirectedJobGenerator:
     ) -> None:
         self._runtime = runtime
         self._profile = profile
+        self._retries = profile.max_retries
         self._semaphore = (
             capacity_limiter.semaphore if capacity_limiter is not None else None
         )
@@ -378,18 +378,9 @@ class DirectedJobGenerator:
             profile.max_retries + 1,
             1,
         )
-        reasoning_effort = (
-            ReasoningEffort.OFF
-            if detect_llm_backend(profile.base_url) == "alibaba"
-            else profile.reasoning_effort
-        )
-        self._model_settings = build_llm_model_settings(
+        self._model_settings = build_llm_model_settings(profile)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
             profile,
-            temperature=0,
-            reasoning_effort=reasoning_effort,
-        )
-        self._model_settings["max_tokens"] = min(
-            profile.max_output_tokens or MAX_OUTPUT_TOKENS,
             MAX_OUTPUT_TOKENS,
         )
 
@@ -414,7 +405,7 @@ class DirectedJobGenerator:
                     instructions=JOB_GENERATION_INSTRUCTIONS,
                     prompt=render_job_generation_prompt(package),
                     output_validator=validate,
-                    retries=1,
+                    retries=self._retries,
                     model_settings=self._model_settings,
                 )
 

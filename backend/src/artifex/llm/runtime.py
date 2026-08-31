@@ -167,6 +167,7 @@ class StructuredLLMRuntime(Protocol):
     endpoint_hostname: str
     base_url: str
     timeout_seconds: float
+    max_retries: int
     route_config_version: str | None
     output_strategy: OutputStrategy
 
@@ -179,7 +180,7 @@ class StructuredLLMRuntime(Protocol):
         validation_context: dict[str, Any] | None = None,
         output_validator: Callable[[TModel], TModel] | None = None,
         regeneration_instructions: str | None = None,
-        retries: int = 0,
+        retries: int | None = None,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
         tools: Sequence[LLMToolDefinition] = (),
@@ -259,6 +260,8 @@ class OpenAICompatibleRuntime:
         endpoint_hostname: str,
         base_url: str | None = None,
         timeout_seconds: float | None = None,
+        default_retries: int = 0,
+        default_model_settings: Mapping[str, Any] | None = None,
         route_config_version: str | None = None,
         output_strategy: OutputStrategy,
         request_capabilities: ModelRequestCapabilities | None = None,
@@ -277,7 +280,11 @@ class OpenAICompatibleRuntime:
         self._request_provider = request_provider or provider
         self.endpoint_hostname = endpoint_hostname
         self.base_url = base_url or f"https://{endpoint_hostname}"
-        self.timeout_seconds = timeout_seconds or 0.0
+        self.timeout_seconds = timeout_seconds if timeout_seconds is not None else 0.0
+        if default_retries < 0:
+            raise ValueError("default_retries 不能小于 0")
+        self.max_retries = default_retries
+        self._default_model_settings = deepcopy(dict(default_model_settings or {}))
         self.route_config_version = route_config_version
         self.output_strategy = output_strategy
         self.request_capabilities = request_capabilities or ModelRequestCapabilities()
@@ -312,7 +319,7 @@ class OpenAICompatibleRuntime:
         validation_context: dict[str, Any] | None = None,
         output_validator: Callable[[TModel], TModel] | None = None,
         regeneration_instructions: str | None = None,
-        retries: int = 0,
+        retries: int | None = None,
         model_settings: Mapping[str, Any] | None = None,
         usage: LLMUsageAccumulator | None = None,
         tools: Sequence[LLMToolDefinition] = (),
@@ -321,7 +328,8 @@ class OpenAICompatibleRuntime:
             Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
         ) = None,
     ) -> StructuredLLMResult[TModel]:
-        if retries < 0:
+        effective_retries = self.max_retries if retries is None else retries
+        if effective_retries < 0:
             raise ValueError("retries 不能小于 0")
         configured_tools = tuple(tools)
         if bool(configured_tools) != (tool_call_adapter is not None):
@@ -329,7 +337,10 @@ class OpenAICompatibleRuntime:
         if tool_choice is not None and not configured_tools:
             raise ValueError("tool_choice 需要非空 Tool 目录")
         accumulator = usage or LLMUsageAccumulator()
-        resolved_model_settings = dict(model_settings or {})
+        resolved_model_settings = _merge_model_settings(
+            self._default_model_settings,
+            model_settings or {},
+        )
         requested_model = self._request_model_name(resolved_model_settings)
         output_strategy = self._output_strategy_for(requested_model)
         request_capabilities = self._request_capabilities_for(requested_model)
@@ -344,7 +355,7 @@ class OpenAICompatibleRuntime:
                 if regeneration_instructions and regeneration_instructions.strip()
                 else None
             ),
-            retries=retries,
+            retries=effective_retries,
             model_settings=resolved_model_settings,
             requested_model=requested_model,
             output_strategy=output_strategy,
@@ -388,7 +399,7 @@ class OpenAICompatibleRuntime:
             # The graph has no checkpointer and therefore cannot persist this
             # transient coordinate or touch the outer Run's namespace.
             config={
-                "recursion_limit": max(10, (retries + 1) * 4),
+                "recursion_limit": max(10, (effective_retries + 1) * 4),
                 "configurable": {
                     "thread_id": "artifex-structured-output",
                 },
@@ -412,10 +423,14 @@ class OpenAICompatibleRuntime:
     ) -> TextLLMResult:
         accumulator = usage or LLMUsageAccumulator()
         accumulator.record_request()
-        requested_model = self._request_model_name(model_settings or {})
+        resolved_model_settings = _merge_model_settings(
+            self._default_model_settings,
+            model_settings or {},
+        )
+        requested_model = self._request_model_name(resolved_model_settings)
         request_capabilities = self._request_capabilities_for(requested_model)
         request_options = self._request_options(
-            model_settings or {},
+            resolved_model_settings,
             structured=False,
             request_capabilities=request_capabilities,
         )
@@ -637,15 +652,24 @@ class OpenAICompatibleRuntime:
         options: dict[str, Any] = {}
         for key in (
             "frequency_penalty",
+            "logit_bias",
+            "logprobs",
             "max_completion_tokens",
             "max_tokens",
+            "n",
+            "parallel_tool_calls",
             "presence_penalty",
             "reasoning_effort",
+            "response_format",
             "seed",
+            "service_tier",
             "stop",
             "temperature",
             "timeout",
+            "tool_choice",
             "top_p",
+            "top_logprobs",
+            "user",
         ):
             if key in settings:
                 options[key] = settings.pop(key)
@@ -667,7 +691,7 @@ class OpenAICompatibleRuntime:
             options["extra_body"] = extra_body
         strategy = output_strategy or self.output_strategy
         if structured and not native_tools and strategy == "json_object":
-            options["response_format"] = {"type": "json_object"}
+            options.setdefault("response_format", {"type": "json_object"})
         return options
 
     def _request_model_name(self, model_settings: Mapping[str, Any]) -> str:
@@ -841,6 +865,21 @@ def _concise_regeneration_error(
         location = ".".join(str(part) for part in item.get("loc", ())) or "$"
         details.append(f"{location}: {item.get('msg', 'validation failed')}")
     return ("ValidationError: " + "; ".join(details))[:8000]
+
+
+def _merge_model_settings(
+    base: Mapping[str, Any],
+    overlay: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Merge per-call settings over the route defaults without losing body data."""
+    result = deepcopy(dict(base))
+    for key, value in overlay.items():
+        previous = result.get(key)
+        if isinstance(previous, Mapping) and isinstance(value, Mapping):
+            result[key] = _merge_model_settings(previous, value)
+        else:
+            result[key] = deepcopy(value)
+    return result
 
 
 def _request_settings_trace(request_options: Mapping[str, Any]) -> dict[str, Any]:

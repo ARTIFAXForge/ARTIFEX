@@ -25,6 +25,7 @@ from artifex.llm import (
     StructuredLLMRuntime,
     StructuredOutputRetry,
     build_llm_model_settings,
+    llm_request_max_output_tokens,
 )
 from artifex.llm.prompts import (
     SKILL_PAIR_REVIEW_INSTRUCTIONS,
@@ -164,12 +165,10 @@ class SkillAbstainReviewer:
         )
         self._runtime = runtime
         self._retries = llm_config.max_retries
-        self._model_settings = build_llm_model_settings(
+        self._model_settings = build_llm_model_settings(llm_config)
+        self._model_settings["max_tokens"] = llm_request_max_output_tokens(
             llm_config,
-            temperature=0.0,
-        )
-        self._model_settings["max_tokens"] = (
-            settings.skill_resolution_llm_max_output_tokens
+            settings.skill_resolution_llm_max_output_tokens,
         )
 
     async def review(

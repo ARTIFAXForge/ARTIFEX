@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 _SAFE_WORKSPACE = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 
-def _workspace_factory(root: Path):
+def _workspace_factory(root: Path, llm_profile=None):
     base = root.resolve()
 
     def factory(workspace_id: str) -> GraphRAGWorkspace:
@@ -42,7 +42,7 @@ def _workspace_factory(root: Path):
         workspace_root = (base / workspace_id).resolve()
         if workspace_root.parent != base:
             raise ValueError("workspace path escaped configured root")
-        return GraphRAGWorkspace(workspace_root)
+        return GraphRAGWorkspace(workspace_root, llm_profile=llm_profile)
 
     return factory
 
@@ -81,7 +81,10 @@ async def run(
                 engine,
                 workspace_id=workspace_id,
             )
-            factory = _workspace_factory(settings.graphrag_storage_path)
+            factory = _workspace_factory(
+                settings.graphrag_storage_path,
+                settings.llm_profile("agent_planner"),
+            )
             source_provider = DatabaseKnowledgeProjectionProvider(session_factory)
             readiness = WorkspaceRetrievalReadinessService(
                 session_factory,

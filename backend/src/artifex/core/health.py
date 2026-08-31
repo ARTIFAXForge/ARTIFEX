@@ -116,7 +116,7 @@ class HealthCheckService:
         made mandatory-reasoning models fail their health check even though
         the application would otherwise send a valid request.
         """
-        return build_llm_model_settings(llm_config, temperature=0.0)
+        return build_llm_model_settings(llm_config)
 
     @staticmethod
     def _calculate_latency_ms(
@@ -336,16 +336,19 @@ class HealthCheckService:
     ) -> DependencyStatus:
         """执行一次指定 profile 的真实 LLM 健康检查。"""
         started_at = perf_counter()
+        llm_config = self._llm_health_configs[profile]
+        timeout_seconds = llm_config.timeout_seconds * max(
+            llm_config.max_retries + 1,
+            1,
+        )
+        model_settings = dict(self._llm_health_model_settings[profile])
+        model_settings.setdefault("max_tokens", _LLM_HEALTH_MAX_TOKENS)
 
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(timeout_seconds):
                 result = await self._llm_runtimes[profile].complete_text(
                     "Reply with exactly: OK",
-                    model_settings={
-                        **self._llm_health_model_settings[profile],
-                        "max_tokens": _LLM_HEALTH_MAX_TOKENS,
-                        "timeout": 10.0,
-                    },
+                    model_settings=model_settings,
                 )
 
             return {

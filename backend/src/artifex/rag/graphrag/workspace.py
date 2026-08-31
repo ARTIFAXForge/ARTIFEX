@@ -5,13 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
+
+from artifex.core.settings import LLMProfileSettings
+from artifex.llm.model import (
+    build_llm_model_settings,
+    detect_llm_backend,
+    model_request_capabilities,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class GraphRAGWorkspace:
     root: Path
+    llm_profile: LLMProfileSettings | None = None
 
     @property
     def input_dir(self) -> Path: return self.root / "input"
@@ -118,8 +128,13 @@ basic_search:
         concurrent_requests = int(os.getenv("ARTIFEX_GRAPHRAG_CONCURRENT_REQUESTS", "8"))
         requests_per_period = int(os.getenv("ARTIFEX_GRAPHRAG_REQUESTS_PER_PERIOD", "8"))
         tokens_per_period = int(os.getenv("ARTIFEX_GRAPHRAG_TOKENS_PER_PERIOD", "12000"))
-        request_timeout_seconds = float(
+        vendor_request_timeout_seconds = float(
             os.getenv("ARTIFEX_GRAPHRAG_REQUEST_TIMEOUT_SECONDS", "120")
+        )
+        request_timeout_seconds = (
+            self.llm_profile.timeout_seconds
+            if self.llm_profile is not None
+            else vendor_request_timeout_seconds
         )
         if min(concurrent_requests, requests_per_period, tokens_per_period) < 1:
             raise ValueError("GraphRAG concurrency and rate limits must be positive")
@@ -141,10 +156,18 @@ basic_search:
                         schema.setdefault("vector_size", 1024)
         retry = {
             "type": "exponential_backoff",
-            "max_retries": 6,
+            "max_retries": (
+                self.llm_profile.max_retries
+                if self.llm_profile is not None
+                else 6
+            ),
             "base_delay": 2.0,
             "jitter": True,
             "max_delay": 60.0,
+        }
+        embedding_retry = {
+            **retry,
+            "max_retries": 6,
         }
         rate_limit = {
             "type": "sliding_window",
@@ -163,9 +186,18 @@ basic_search:
         embedding_models = settings.setdefault("embedding_models", {})
         if not isinstance(embedding_models, dict):
             raise ValueError("GraphRAG embedding_models must be a YAML mapping")
-        for model in (*completion_models.values(), *embedding_models.values()):
+        profile_call_args = _profile_call_args(self.llm_profile)
+        for model in completion_models.values():
             if isinstance(model, dict):
                 model["retry"] = dict(retry)
+                model["rate_limit"] = dict(rate_limit)
+                call_args = model.setdefault("call_args", {})
+                if isinstance(call_args, dict):
+                    call_args["timeout"] = request_timeout_seconds
+                    call_args.update(profile_call_args)
+        for model in embedding_models.values():
+            if isinstance(model, dict):
+                model["retry"] = dict(embedding_retry)
                 model["rate_limit"] = dict(rate_limit)
                 call_args = model.setdefault("call_args", {})
                 if isinstance(call_args, dict):
@@ -190,7 +222,7 @@ basic_search:
             if isinstance(call_args, dict):
                 extra_body = call_args.setdefault("extra_body", {})
                 if isinstance(extra_body, dict):
-                    extra_body["enable_thinking"] = False
+                    extra_body.setdefault("enable_thinking", False)
 
         settings.setdefault("community_reports", {})["completion_model_id"] = "community_structured"
         community_reports = settings["community_reports"]
@@ -216,6 +248,61 @@ basic_search:
             yaml.safe_dump(settings, sort_keys=False, allow_unicode=True),
             encoding="utf-8",
         )
+
+
+def _profile_call_args(profile: LLMProfileSettings | None) -> dict[str, Any]:
+    """Project configured chat request controls into GraphRAG ``call_args``."""
+    if profile is None:
+        return {}
+
+    settings = build_llm_model_settings(profile)
+    call_args: dict[str, Any] = {"timeout": profile.timeout_seconds}
+    for key in (
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_completion_tokens",
+        "max_tokens",
+        "n",
+        "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "service_tier",
+        "stop",
+        "temperature",
+        "top_logprobs",
+        "top_p",
+        "user",
+    ):
+        if key in settings:
+            call_args[key] = settings.pop(key)
+
+    extra_body = settings.pop("extra_body", {})
+    if not isinstance(extra_body, dict):
+        raise TypeError("LLM profile extra_body must be an object")
+    extra_body = dict(extra_body)
+    thinking = settings.pop("thinking", None)
+    if thinking is not None:
+        extra_body["thinking"] = thinking
+    if settings:
+        extra_body.update(settings)
+    if extra_body:
+        call_args["extra_body"] = extra_body
+
+    capabilities = model_request_capabilities(
+        detect_llm_backend(profile.base_url),
+        profile.model,
+        endpoint_hostname=urlsplit(profile.base_url).hostname,
+    )
+    if (
+        capabilities.max_tokens_parameter == "max_completion_tokens"
+        and "max_tokens" in call_args
+        and "max_completion_tokens" not in call_args
+    ):
+        call_args["max_completion_tokens"] = call_args.pop("max_tokens")
+    return call_args
 
 
 __all__ = ["GraphRAGWorkspace"]

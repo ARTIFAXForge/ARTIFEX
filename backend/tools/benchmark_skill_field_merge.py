@@ -118,6 +118,7 @@ def main() -> int:
             api_key=api_key,
             model_name=model_name,
             retries=args.llm_retries,
+            profile=llm_profile,
         ))
         llm_timing["translation"] = time.perf_counter() - translation_started
     else:
@@ -144,6 +145,7 @@ def main() -> int:
             model_name=model_name,
             concurrency=args.llm_concurrency,
             retries=args.llm_retries,
+            profile=llm_profile,
         ))
         llm_timing["classification"] = time.perf_counter() - classification_started
     _, python_peak = tracemalloc.get_traced_memory()

@@ -194,7 +194,12 @@ class KnowledgeDiscoveryResult:
 
 
 class KnowledgeTaskInterpreter:
-    def __init__(self, runtime: StructuredLLMRuntime, *, retries: int = 1) -> None:
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        *,
+        retries: int | None = None,
+    ) -> None:
         self._runtime = runtime
         self._retries = retries
 
@@ -224,7 +229,12 @@ class KnowledgeTaskInterpreter:
 
 
 class DiscoveryPlanner:
-    def __init__(self, runtime: StructuredLLMRuntime, *, retries: int = 1) -> None:
+    def __init__(
+        self,
+        runtime: StructuredLLMRuntime,
+        *,
+        retries: int | None = None,
+    ) -> None:
         self._runtime = runtime
         self._retries = retries
 

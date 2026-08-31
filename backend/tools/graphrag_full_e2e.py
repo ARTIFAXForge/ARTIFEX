@@ -182,7 +182,10 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             print(
                 "[3/4] 执行 Microsoft GraphRAG Index（可能需要较长时间）...", flush=True
             )
-            workspace = GraphRAGWorkspace(root / workspace_id)
+            workspace = GraphRAGWorkspace(
+                root / workspace_id,
+                llm_profile=settings.llm_profile("agent_planner"),
+            )
             microsoft = MicrosoftGraphRAGAdapter(settings=settings)
             indexer = GraphRAGIndexer(
                 provider,

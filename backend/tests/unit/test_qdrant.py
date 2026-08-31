@@ -367,7 +367,6 @@ def test_llm_health_check_is_cached_between_dependency_probes() -> None:
                 "model_settings": {
                     "temperature": 0.0,
                     "max_tokens": 128,
-                    "timeout": 10.0,
                 },
             }
         ]
@@ -559,7 +558,6 @@ def test_llm_health_check_disables_siliconflow_thinking() -> None:
                     "temperature": 0.0,
                     "extra_body": {"enable_thinking": False},
                     "max_tokens": 128,
-                    "timeout": 10.0,
                 },
             }
         ]
@@ -600,7 +598,6 @@ def test_llm_health_check_preserves_configured_mandatory_reasoning() -> None:
                     "temperature": 0.0,
                     "extra_body": {"reasoning": {"effort": "max"}},
                     "max_tokens": 128,
-                    "timeout": 10.0,
                 },
             }
         ]
@@ -642,7 +639,6 @@ def test_llm_health_check_preserves_configured_reasoning_strength() -> None:
                     "reasoning_effort": "max",
                     "extra_body": {"thinking": {"type": "enabled"}},
                     "max_tokens": 128,
-                    "timeout": 10.0,
                 },
             }
         ]

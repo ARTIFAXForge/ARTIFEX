@@ -406,7 +406,7 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
         "extraction_evidence",
     )
     assert runtime.calls[0]["model_settings"]["max_tokens"] == MAX_OUTPUT_TOKENS
-    assert runtime.calls[0]["retries"] == 1
+    assert runtime.calls[0]["retries"] == 0
     request = json.loads(runtime.calls[0]["prompt"].split("\n", 2)[2])[
         "generation_request"
     ]

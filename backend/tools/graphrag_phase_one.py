@@ -10,8 +10,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
 
+from artifex.core.settings import Settings
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
 from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 
@@ -28,10 +30,21 @@ def main() -> int:
     query.add_argument("--root", type=Path, default=Path("runtime/graphrag"))
     args = parser.parse_args()
 
-    def factory(workspace_id: str) -> GraphRAGWorkspace:
-        return GraphRAGWorkspace(args.root / workspace_id)
+    configured_settings = (
+        Settings()
+        if os.getenv("ARTIFEX_LLM_CONFIG_FILE") or Path(".env").is_file()
+        else None
+    )
+    llm_profile = (
+        configured_settings.llm_profile("agent_planner")
+        if configured_settings is not None
+        else None
+    )
 
-    adapter = MicrosoftGraphRAGAdapter()
+    def factory(workspace_id: str) -> GraphRAGWorkspace:
+        return GraphRAGWorkspace(args.root / workspace_id, llm_profile=llm_profile)
+
+    adapter = MicrosoftGraphRAGAdapter(settings=configured_settings)
     if args.command == "build":
         workspace = factory(args.workspace)
         workspace.prepare()
