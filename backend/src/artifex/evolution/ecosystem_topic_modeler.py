@@ -379,76 +379,99 @@ def _validate_output(
                 allowed_evidence[candidate_id],
             )
         )
-    completed = output.model_copy(update={"decisions": completed_decisions})
-    for decision in completed.decisions:
-        if set(decision.evidence_ids) - allowed_evidence[decision.candidate_id]:
-            raise StructuredOutputRetry("主题归纳引用了不属于候选的 evidence_id")
-        if decision.parent_topic_id is not None and (
-            decision.parent_topic_id not in allowed_parents[decision.candidate_id]
-        ):
-            raise StructuredOutputRetry("parent_topic_id 必须来自 allowed_parent_ids")
-        if decision.decision == "MERGE" and decision.parent_topic_id is None:
-            raise StructuredOutputRetry("MERGE 必须指定已存在的 parent_topic_id")
-        if decision.decision == "MERGE" and (
-            (parent := known_topics.get(decision.parent_topic_id or "")) is None
-            or parent.topic_type == "domain"
-        ):
-            raise StructuredOutputRetry("MERGE 只能指向已存在的具体技术主题")
-        if decision.decision == "MERGE" and parent is not None:
-            candidate = candidate_topics[decision.candidate_id]
-            if candidate.topic_type in {
-                "entity",
-                "package",
-                "library",
-                "framework",
-                "protocol",
-                "model",
-                "project",
-            }:
-                candidate_names = {
-                    _normalized_topic_name(value)
-                    for value in (
-                        candidate.topic_name,
-                        candidate.canonical_name,
-                        *candidate.aliases,
-                    )
-                    if value
-                }
-                parent_names = {
-                    _normalized_topic_name(value)
-                    for value in (
-                        parent.topic_name,
-                        parent.canonical_name,
-                        *parent.aliases,
-                    )
-                    if value
-                }
-                if not candidate_names.intersection(parent_names):
-                    raise StructuredOutputRetry(
-                        "具体技术实体不能 MERGE 到宽泛父主题；应 KEEP 为子主题"
-                    )
-        for alias in decision.aliases:
-            normalized = " ".join(alias.casefold().split())
-            acronym = "".join(
-                value[0]
-                for value in re.findall(
-                    r"[a-z0-9]+", decision.canonical_name.casefold()
+    safe_decisions: list[EcosystemTopicInductionDecision] = []
+    for decision in completed_decisions:
+        candidate_id = decision.candidate_id
+        try:
+            _validate_grounded_decision(
+                decision,
+                allowed_evidence=allowed_evidence[candidate_id],
+                allowed_parents=allowed_parents[candidate_id],
+                grounded_alias_text=grounded_alias_text[candidate_id],
+                known_topics=known_topics,
+                candidate=candidate_topics[candidate_id],
+            )
+        except StructuredOutputRetry:
+            safe_decisions.append(
+                _defer_unmodeled_candidate(
+                    candidate_topics[candidate_id],
+                    allowed_evidence[candidate_id],
                 )
             )
-            if normalized and (
-                normalized in grounded_alias_text[decision.candidate_id]
-                or normalized == acronym
-            ):
-                continue
-            raise StructuredOutputRetry("主题别名必须来自候选证据或名称缩写")
-    return completed
+        else:
+            safe_decisions.append(decision)
+    return output.model_copy(update={"decisions": safe_decisions})
+
+
+def _validate_grounded_decision(
+    decision: EcosystemTopicInductionDecision,
+    *,
+    allowed_evidence: frozenset[str],
+    allowed_parents: frozenset[str],
+    grounded_alias_text: str,
+    known_topics: dict[str, TopicDefinition],
+    candidate: TopicDefinition,
+) -> None:
+    if set(decision.evidence_ids) - allowed_evidence:
+        raise StructuredOutputRetry("主题归纳引用了不属于候选的 evidence_id")
+    if (
+        decision.parent_topic_id is not None
+        and decision.parent_topic_id not in allowed_parents
+    ):
+        raise StructuredOutputRetry("parent_topic_id 必须来自 allowed_parent_ids")
+    if decision.decision == "MERGE" and decision.parent_topic_id is None:
+        raise StructuredOutputRetry("MERGE 必须指定已存在的 parent_topic_id")
+    if decision.decision == "MERGE":
+        parent = known_topics.get(decision.parent_topic_id or "")
+        if parent is None or parent.topic_type == "domain":
+            raise StructuredOutputRetry("MERGE 只能指向已存在的具体技术主题")
+        if candidate.topic_type in {
+            "entity",
+            "package",
+            "library",
+            "framework",
+            "protocol",
+            "model",
+            "project",
+        }:
+            candidate_names = {
+                _normalized_topic_name(value)
+                for value in (
+                    candidate.topic_name,
+                    candidate.canonical_name,
+                    *candidate.aliases,
+                )
+                if value
+            }
+            parent_names = {
+                _normalized_topic_name(value)
+                for value in (
+                    parent.topic_name,
+                    parent.canonical_name,
+                    *parent.aliases,
+                )
+                if value
+            }
+            if not candidate_names.intersection(parent_names):
+                raise StructuredOutputRetry(
+                    "具体技术实体不能 MERGE 到宽泛父主题；应 KEEP 为子主题"
+                )
+    acronym = "".join(
+        value[0]
+        for value in re.findall(r"[a-z0-9]+", decision.canonical_name.casefold())
+    )
+    for alias in decision.aliases:
+        normalized = " ".join(alias.casefold().split())
+        if normalized and (normalized in grounded_alias_text or normalized == acronym):
+            continue
+        raise StructuredOutputRetry("主题别名必须来自候选证据或名称缩写")
 
 
 def _defer_unmodeled_candidate(
     candidate: TopicDefinition,
     evidence_ids: frozenset[str],
 ) -> EcosystemTopicInductionDecision:
-    """Conservatively retain a candidate omitted from an otherwise valid batch."""
+    """Conservatively retain a candidate that cannot be modeled safely."""
 
     return EcosystemTopicInductionDecision(
         candidate_id=candidate.topic_id,
