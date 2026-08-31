@@ -271,6 +271,25 @@ class ImportJobPostingsRequest(StrictRequestModel):
     )
 
 
+class CancelImportTasksRequest(StrictRequestModel):
+    task_ids: list[
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=200,
+            ),
+        ]
+    ] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def reject_duplicate_task_ids(self) -> "CancelImportTasksRequest":
+        if len(set(self.task_ids)) != len(self.task_ids):
+            raise ValueError("task_ids 不能重复")
+        return self
+
+
 class ImportTaskAccepted(BaseModel):
     task_id: str
     status: TaskStatus
@@ -355,6 +374,33 @@ class ImportTaskClearResult(BaseModel):
 class ImportTaskClearResponse(BaseModel):
     success: Literal[True]
     data: ImportTaskClearResult
+    error: None
+    meta: ApiMeta
+
+
+class ImportTaskCancelResult(BaseModel):
+    task_id: str
+    status: Literal["cancelled"]
+
+
+class ImportTaskCancelResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskCancelResult
+    error: None
+    meta: ApiMeta
+
+
+class ImportTaskBatchCancelResult(BaseModel):
+    requested_count: int = Field(ge=1)
+    cancelled_count: int = Field(ge=0)
+    skipped_count: int = Field(ge=0)
+    cancelled_task_ids: list[str]
+    skipped_task_ids: list[str]
+
+
+class ImportTaskBatchCancelResponse(BaseModel):
+    success: Literal[True]
+    data: ImportTaskBatchCancelResult
     error: None
     meta: ApiMeta
 

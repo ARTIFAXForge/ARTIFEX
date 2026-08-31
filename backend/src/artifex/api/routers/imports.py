@@ -7,10 +7,15 @@ from fastapi.responses import JSONResponse
 from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import (
+    CancelImportTasksRequest,
     ErrorResponse,
     ImportJobPostingsRequest,
     ImportTaskAccepted,
     ImportTaskAcceptedResponse,
+    ImportTaskBatchCancelResponse,
+    ImportTaskBatchCancelResult,
+    ImportTaskCancelResponse,
+    ImportTaskCancelResult,
     ImportTaskClearResponse,
     ImportTaskClearResult,
     ImportTaskItemDetail,
@@ -30,6 +35,7 @@ from artifex.ingestion.import_service import (
     ImportJobPostingsCommand,
     ImportService,
     ImportTaskNotFoundError,
+    ImportTaskNotCancellableError,
     ImportTaskNotRerunnableError,
     RawJobPostingCommand,
     SourceNotFoundError,
@@ -113,6 +119,28 @@ async def clear_import_tasks(
 
 
 @router.post(
+    "/cancel",
+    operation_id="cancelImportTasks",
+    response_model=ImportTaskBatchCancelResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "model": ErrorResponse,
+            "description": "请求参数不合法",
+        },
+    },
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def cancel_import_tasks(
+    payload: CancelImportTasksRequest,
+    service: FromDishka[ImportService],
+) -> dict[str, object]:
+    """Cancel all cancellable tasks in one workspace-scoped operation."""
+    result = await service.cancel_tasks(payload.task_ids)
+    data = ImportTaskBatchCancelResult.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
     "/job-postings",
     operation_id="importJobPostings",
     status_code=status.HTTP_202_ACCEPTED,
@@ -166,6 +194,44 @@ async def import_job_postings(
         accepted_count=task.accepted_count,
         rejected_count=task.rejected_count,
     )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/{task_id}/cancel",
+    operation_id="cancelImportTask",
+    response_model=ImportTaskCancelResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "导入任务不存在",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "导入任务当前不能取消",
+        },
+    },
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def cancel_import_task(
+    task_id: str,
+    service: FromDishka[ImportService],
+) -> Any:
+    """Cancel one queued or active import task."""
+    try:
+        result = await service.cancel_task(task_id)
+    except ImportTaskNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("IMPORT_TASK_NOT_FOUND", "导入任务不存在"),
+        )
+    except ImportTaskNotCancellableError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("IMPORT_TASK_NOT_CANCELLABLE", str(error)),
+        )
+
+    data = ImportTaskCancelResult.model_validate(result, from_attributes=True)
     return api_success(data.model_dump(mode="json"))
 
 

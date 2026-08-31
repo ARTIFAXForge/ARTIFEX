@@ -780,7 +780,7 @@ export function ImportJobPostingsForm({
           <p>
             本次提交 {acceptedResult.submittedCount} 条，服务已接收{' '}
             {acceptedResult.task.accepted_count} 条，已拒绝{' '}
-            {acceptedResult.task.rejected_count} 条；任务列表已自动刷新。
+            {acceptedResult.task.rejected_count} 条；新任务已排在导入队列末尾，任务列表已自动刷新。
           </p>
         </div>
       )}

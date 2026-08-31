@@ -39,6 +39,10 @@ class ImportTaskNotRerunnableError(Exception):
     pass
 
 
+class ImportTaskNotCancellableError(Exception):
+    pass
+
+
 class DiscoveryImportPreparationError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -131,6 +135,21 @@ class ImportTaskPageResult:
 class ImportTaskClearResult:
     deleted_count: int
     deleted_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskCancelResult:
+    task_id: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class ImportTaskBatchCancelResult:
+    requested_count: int
+    cancelled_count: int
+    skipped_count: int
+    cancelled_task_ids: list[str]
+    skipped_task_ids: list[str]
 
 
 ImportTaskItemQualityScoresResult = JobQualityScoreSummary
@@ -718,4 +737,44 @@ class ImportService:
         return ImportTaskClearResult(
             deleted_count=deleted_count,
             deleted_at=deleted_at,
+        )
+
+    async def cancel_task(self, task_id: str) -> ImportTaskCancelResult:
+        """Cancel one queued or active import task."""
+        if await self._repository.get(task_id) is None:
+            raise ImportTaskNotFoundError(task_id)
+
+        cancelled_ids = await self._repository.cancel_tasks(
+            [task_id],
+            now=datetime.now(UTC),
+        )
+        if not cancelled_ids:
+            raise ImportTaskNotCancellableError(
+                "只有等待处理或处理中的实际导入任务可以取消"
+            )
+        return ImportTaskCancelResult(
+            task_id=task_id,
+            status=TaskStatus.CANCELLED.value,
+        )
+
+    async def cancel_tasks(
+        self,
+        task_ids: list[str],
+    ) -> ImportTaskBatchCancelResult:
+        """Cancel the requested tasks atomically and report skipped IDs."""
+        normalized_ids = list(dict.fromkeys(task_ids))
+        cancelled_ids = await self._repository.cancel_tasks(
+            normalized_ids,
+            now=datetime.now(UTC),
+        )
+        cancelled_set = set(cancelled_ids)
+        skipped_ids = [
+            task_id for task_id in normalized_ids if task_id not in cancelled_set
+        ]
+        return ImportTaskBatchCancelResult(
+            requested_count=len(normalized_ids),
+            cancelled_count=len(cancelled_ids),
+            skipped_count=len(skipped_ids),
+            cancelled_task_ids=cancelled_ids,
+            skipped_task_ids=skipped_ids,
         )

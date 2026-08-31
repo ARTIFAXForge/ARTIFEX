@@ -12,6 +12,7 @@ import {
 
 import { ImportTaskDetail } from './ImportTaskDetail'
 import {
+  cancelImportTask,
   getImportTask,
   getImportTaskItems,
   reviewDiscoveryImportTask,
@@ -22,6 +23,7 @@ vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api')
   return {
     ...actual,
+    cancelImportTask: vi.fn(),
     getImportTask: vi.fn(),
     getImportTaskItems: vi.fn(),
     rerunImportTask: vi.fn(),
@@ -161,6 +163,10 @@ beforeEach(() => {
     pending_count: 1,
     reviewed_at: '2026-08-24T03:05:00Z',
     reviewed_by_actor_id: 'actor_admin',
+  })
+  vi.mocked(cancelImportTask).mockResolvedValue({
+    task_id: 'task_import_manual_1',
+    status: 'cancelled',
   })
 })
 
@@ -394,5 +400,40 @@ describe('ImportTaskDetail discovery review', () => {
         expect.any(AbortSignal),
       )
     })
+  })
+
+  it('cancels a pending manual import after confirmation', async () => {
+    const user = userEvent.setup()
+    const onTaskUpdated = vi.fn()
+    vi.mocked(getImportTask).mockResolvedValue({
+      ...task,
+      task_id: 'task_import_manual_1',
+      origin: 'manual',
+      review_status: 'not_required',
+      discovery_run_id: null,
+      discovery_run_count: 0,
+      message: '岗位数据已完成清洗，已进入结构化抽取队列',
+    })
+
+    render(
+      <ImportTaskDetail
+        taskId="task_import_manual_1"
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+        onTaskUpdated={onTaskUpdated}
+      />,
+    )
+
+    await user.click(await screen.findByRole('button', { name: '取消任务' }))
+    expect(screen.getByText('确认取消导入任务？')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '确认取消任务' }))
+
+    await waitFor(() => {
+      expect(cancelImportTask).toHaveBeenCalledWith(
+        'task_import_manual_1',
+        expect.any(AbortSignal),
+      )
+    })
+    expect(onTaskUpdated).toHaveBeenCalledTimes(1)
   })
 })

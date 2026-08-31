@@ -71,6 +71,23 @@ export type ImportTaskClearResult = {
   deleted_at: string
 }
 
+export type ImportTaskCancelResult = {
+  task_id: string
+  status: 'cancelled'
+}
+
+export type ImportTaskBatchCancelInput = {
+  task_ids: string[]
+}
+
+export type ImportTaskBatchCancelResult = {
+  requested_count: number
+  cancelled_count: number
+  skipped_count: number
+  cancelled_task_ids: string[]
+  skipped_task_ids: string[]
+}
+
 export type ImportTaskDetail = {
   task_id: string
   task_type: 'import_job_postings'
@@ -187,6 +204,27 @@ export function clearImportTasks(
 ): Promise<ImportTaskClearResult> {
   return apiRequest<ImportTaskClearResult>('/imports', {
     method: 'DELETE',
+    signal,
+  })
+}
+
+export function cancelImportTask(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<ImportTaskCancelResult> {
+  return apiRequest<ImportTaskCancelResult>(
+    `/imports/${encodeURIComponent(taskId)}/cancel`,
+    { method: 'POST', signal },
+  )
+}
+
+export function cancelImportTasks(
+  input: ImportTaskBatchCancelInput,
+  signal?: AbortSignal,
+): Promise<ImportTaskBatchCancelResult> {
+  return apiRequest<ImportTaskBatchCancelResult>('/imports/cancel', {
+    method: 'POST',
+    body: JSON.stringify(input),
     signal,
   })
 }

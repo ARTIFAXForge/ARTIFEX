@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiRequestError } from '../../api/client'
 import {
+  cancelImportTask,
   getImportTask,
   rerunImportTask,
   reviewDiscoveryImportTask,
@@ -14,6 +15,7 @@ import {
   type FailedCountState,
 } from './ImportTaskItemsPanel'
 import {
+  canCancelTask,
   canRerunTask,
   canRetryFailedItems,
 } from './taskActions'
@@ -55,6 +57,7 @@ type DetailState =
   | { status: 'error'; message: string }
 
 type TaskAction =
+  | 'cancel'
   | 'rerun'
   | 'retry-failed'
   | 'approve-selection'
@@ -256,6 +259,17 @@ export function ImportTaskDetail({
     setActionState({ status: 'submitting', action })
 
     try {
+      if (action === 'cancel') {
+        await cancelImportTask(taskId, controller.signal)
+        setPendingAction(null)
+        setActionState({ status: 'idle' })
+        setState({ status: 'loading' })
+        setDetailRequestVersion((version) => version + 1)
+        setItemsRefreshVersion((version) => version + 1)
+        onTaskUpdated?.()
+        return
+      }
+
       if (
         action === 'approve-selection' ||
         action === 'approve-all' ||
@@ -401,6 +415,11 @@ export function ImportTaskDetail({
             canRerunTask(task.status) &&
             !(isDiscoveryTask && task.review_status === 'rejected')
           const canRetry = canRetryFailedItems(task.status, failedItemCount)
+          const canCancel = canCancelTask(
+            task.status,
+            task.origin,
+            task.review_status,
+          )
           const statusLabel = isDiscoveryTask
             ? task.review_status === 'approved'
               ? taskStatusLabels[task.status]
@@ -441,12 +460,19 @@ export function ImportTaskDetail({
                         '系统将复制原任务中可处理的岗位数据并创建新任务。',
                       submitLabel: '确认创建新任务',
                     }
-                  : pendingAction === 'retry-failed'
+                : pendingAction === 'retry-failed'
                     ? {
-                        title: '确认重试失败条目？',
-                        description: `系统将复制 ${failedItemCount} 条可重试失败数据并创建新任务。`,
-                        submitLabel: '确认创建新任务',
-                      }
+                      title: '确认重试失败条目？',
+                      description: `系统将复制 ${failedItemCount} 条可重试失败数据并创建新任务。`,
+                      submitLabel: '确认创建新任务',
+                    }
+                    : pendingAction === 'cancel'
+                      ? {
+                          title: '确认取消导入任务？',
+                          description:
+                            '任务取消后，未开始和正在处理的岗位都不会继续导入；已完成的条目保持不变。',
+                          submitLabel: '确认取消任务',
+                        }
                     : null
 
           return (
@@ -561,12 +587,24 @@ export function ImportTaskDetail({
                     <h3>任务操作</h3>
                     <p>
                       {canManage
-                        ? '操作会创建新的待处理任务，原任务和历史结果保持不变。'
+                        ? '可取消尚未完成的任务，也可对已结束任务重新运行或重试失败条目。'
                         : '当前角色为只读，仅数据管理员及以上可以重新运行或重试失败条目。'}
                     </p>
                   </div>
                   {canManage && (
                     <div className="import-task-detail-dialog__action-buttons">
+                      <button
+                        type="button"
+                        disabled={
+                          !canCancel || actionState.status === 'submitting'
+                        }
+                        onClick={() => {
+                          setActionState({ status: 'idle' })
+                          setPendingAction('cancel')
+                        }}
+                      >
+                        取消任务
+                      </button>
                       <button
                         type="button"
                         disabled={
@@ -603,7 +641,7 @@ export function ImportTaskDetail({
                       </button>
                     </div>
                   )}
-                  {canManage && !canRerun && (
+                  {canManage && !canRerun && !canCancel && (
                     <small>任务结束后才能重新运行或重试失败条目。</small>
                   )}
                   {actionState.status === 'error' && (
