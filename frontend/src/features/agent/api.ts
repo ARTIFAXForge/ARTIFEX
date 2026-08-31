@@ -3,8 +3,12 @@ import type {
   AgentAction,
   AgentConfigurationCapabilities,
   AgentMessagePage,
+  AgentObservationSummary,
   AgentRun,
+  AgentRunArtifactList,
   AgentRunEventPage,
+  AgentRunPage,
+  AgentRolloutState,
   AgentRuntimeReadiness,
   AgentSessionConfiguration,
   AgentSessionConfigurationInput,
@@ -14,7 +18,9 @@ import type {
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
+  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
+  ListAgentSessionRunsOptions,
   ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,
@@ -22,7 +28,9 @@ import type {
 } from './types.ts'
 
 const sessionsPath = '/agent/sessions'
+const observationPath = '/agent/operations/observation'
 const readinessPath = '/agent/operations/readiness'
+const rolloutPath = '/agent/operations/rollout'
 const runsPath = '/agent/runs'
 const workspaceEventsPath = '/agent/events'
 const actionsPath = '/agent/actions'
@@ -52,6 +60,22 @@ export function buildSessionMessagesPath(
 ): string {
   const query = buildCursorQuery(options.afterSequence, options.limit)
   return `${sessionsPath}/${encodeURIComponent(sessionId)}/messages?${query}`
+}
+
+export function buildSessionRunsPath(
+  sessionId: string,
+  options: ListAgentSessionRunsOptions = {},
+): string {
+  const query = buildCursorQuery(options.afterSequence, options.limit)
+  return `${sessionsPath}/${encodeURIComponent(sessionId)}/runs?${query}`
+}
+
+export function buildRunArtifactsPath(
+  runId: string,
+  options: ListAgentRunArtifactsOptions = {},
+): string {
+  const query = new URLSearchParams({ limit: String(options.limit ?? 50) })
+  return `${runsPath}/${encodeURIComponent(runId)}/artifacts?${query.toString()}`
 }
 
 export function buildSessionConfigurationPath(sessionId: string): string {
@@ -167,6 +191,16 @@ export function getAgentRun(
   })
 }
 
+export function listAgentRunArtifacts(
+  runId: string,
+  options: ListAgentRunArtifactsOptions = {},
+): Promise<AgentRunArtifactList> {
+  return apiRequest<AgentRunArtifactList>(
+    buildRunArtifactsPath(runId, options),
+    { signal: options.signal },
+  )
+}
+
 export function getAgentAction(
   actionId: string,
   signal?: AbortSignal,
@@ -209,10 +243,31 @@ export function getAgentRuntimeReadiness(
   return apiRequest<AgentRuntimeReadiness>(readinessPath, { signal })
 }
 
+export function getAgentObservationSummary(
+  signal?: AbortSignal,
+): Promise<AgentObservationSummary> {
+  return apiRequest<AgentObservationSummary>(observationPath, { signal })
+}
+
+export function getAgentRolloutState(
+  signal?: AbortSignal,
+): Promise<AgentRolloutState> {
+  return apiRequest<AgentRolloutState>(rolloutPath, { signal })
+}
+
 export function listAgentSessions(
   options: ListAgentSessionsOptions = {},
 ): Promise<AgentSessionPage> {
   return apiRequest<AgentSessionPage>(buildSessionsPath(options), {
+    signal: options.signal,
+  })
+}
+
+export function listAgentSessionRuns(
+  sessionId: string,
+  options: ListAgentSessionRunsOptions = {},
+): Promise<AgentRunPage> {
+  return apiRequest<AgentRunPage>(buildSessionRunsPath(sessionId, options), {
     signal: options.signal,
   })
 }
@@ -318,11 +373,21 @@ export type {
   AgentConfigurationCapabilities,
   AgentBudget,
   AgentBudgetUsage,
+  AgentLatency,
   AgentMessage,
   AgentMessagePage,
+  AgentObservationSummary,
   AgentRun,
+  AgentRunArtifact,
+  AgentRunArtifactKind,
+  AgentRunArtifactLink,
+  AgentRunArtifactList,
+  AgentRunArtifactRelation,
   AgentRunEvent,
   AgentRunEventPage,
+  AgentRunPage,
+  AgentRolloutStage,
+  AgentRolloutState,
   AgentRunStatus,
   AgentRunSummary,
   AgentSession,
@@ -335,7 +400,9 @@ export type {
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
+  ListAgentRunArtifactsOptions,
   ListAgentRunEventsOptions,
+  ListAgentSessionRunsOptions,
   ListAgentSessionsOptions,
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,

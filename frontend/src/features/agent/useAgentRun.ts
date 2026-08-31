@@ -1072,10 +1072,6 @@ export function useAgentRun({
       setError('该 Agent 会话不属于当前工作区。')
       return false
     }
-    if (run && !isAgentRunTerminal(run.status)) {
-      setError('当前任务尚未结束，请先取消或等待运行完成。')
-      return false
-    }
     const operationGeneration = ++sessionOperationGenerationRef.current
 
     restoreControllerRef.current?.abort()
@@ -1124,7 +1120,7 @@ export function useAgentRun({
         && sessionOperationGenerationRef.current === operationGeneration
       ) setIsRestoring(false)
     }
-  }, [abortActionRefreshes, isCurrentWorkspace, run])
+  }, [abortActionRefreshes, isCurrentWorkspace])
 
   /** Re-reads the authoritative Run plus any event/message tail. */
   const refreshCurrentRun = useCallback(async () => {
@@ -1138,14 +1134,10 @@ export function useAgentRun({
     }
   }, [isCurrentWorkspace, reconcileFromHttp])
 
-  /** Never hides a non-terminal Run; cancel or finish it first. */
+  /** Opens an empty conversation view without cancelling a background Run. */
   const startNewSession = useCallback(() => {
     if (submitInFlightRef.current) {
       setError('任务正在提交，请等待提交完成后再新建会话。')
-      return false
-    }
-    if (run && !isAgentRunTerminal(run.status)) {
-      setError('当前任务尚未结束，请先取消或等待运行完成。')
       return false
     }
     sessionOperationGenerationRef.current += 1
@@ -1172,7 +1164,7 @@ export function useAgentRun({
     setError(null)
     setIsRestoring(false)
     return true
-  }, [abortActionRefreshes, run])
+  }, [abortActionRefreshes])
 
   const stateMatchesWorkspace = stateWorkspaceId === workspaceId
   const state: AgentRunControllerState = stateMatchesWorkspace
@@ -1223,7 +1215,7 @@ export function useAgentRun({
     answer,
     decideAction,
     startNewSession,
-    /** Kept for callers while preserving the new non-terminal safety rule. */
+    /** Kept for callers; navigation never cancels the Run left in the background. */
     reset: startNewSession,
     dismissError: () => setError(null),
     dismissActionError: () => setActionError(null),

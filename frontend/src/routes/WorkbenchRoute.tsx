@@ -392,6 +392,10 @@ function WorkbenchApp({
             canRunAgent={can('agent.run')}
             workspaceId={currentWorkspace.workspace_id}
             workspaceName={currentWorkspace.workspace_name}
+            workspaces={user.workspaces}
+            switchingWorkspaceId={switchingWorkspaceId}
+            onSwitchWorkspace={handleWorkspaceSwitch}
+            onWorkspacesChanged={onWorkspaceChanged}
             initialRunId={route.agentRunId}
             onExit={() => selectSection('dashboard')}
             onRunChange={(runId, options) => {

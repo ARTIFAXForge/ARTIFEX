@@ -4,6 +4,8 @@ import { ArrowUp, Plus, Square, TriangleAlert } from 'lucide-react'
 import { Toast } from '../ui/atoms'
 import { Tooltip } from '../ui/Tooltip'
 import { cx } from '../ui/cx'
+import { CommandMenu } from './CommandMenu'
+import type { AgentCommandTemplate } from './commandTemplates'
 import { composerInputId } from './composerFocus'
 import './composer.css'
 
@@ -28,9 +30,6 @@ export type InputBarProps = {
   leftItems?: ReactNode
   /** 控件行右侧、发送键之前的额外控件。 */
   rightItems?: ReactNode
-  /** 命令菜单的触发；缺省时仍保留 Harness 的 `+` 圆钮，但不可点击。 */
-  onToggleCommands?: () => void
-  commandsOpen?: boolean
   /** 卡片上方的通知条。 */
   notice?: ReactNode
 }
@@ -71,8 +70,6 @@ export function InputBar({
   variant = 'docked',
   leftItems,
   rightItems,
-  onToggleCommands,
-  commandsOpen = false,
   notice,
 }: InputBarProps) {
   const field = useRef<HTMLTextAreaElement | null>(null)
@@ -81,6 +78,7 @@ export function InputBar({
   const composingUntil = useRef(0)
 
   const [toast, setToast] = useState<{ seq: number; text: string } | null>(null)
+  const [commandsOpen, setCommandsOpen] = useState(false)
   const toastSeq = useRef(0)
 
   // seq 给 Toast 当 key：同一句错误再次发生时换 key 才会重新走
@@ -192,6 +190,21 @@ export function InputBar({
     field.current?.focus({ preventScroll: true })
   }
 
+  function applyCommand(command: AgentCommandTemplate): void {
+    const nextDraft = draft.trim() === ''
+      ? command.prompt
+      : `${command.prompt}\n\n${draft}`
+    onDraftChange(nextDraft)
+    setCommandsOpen(false)
+    window.requestAnimationFrame(() => {
+      const element = field.current
+      if (element === null) return
+      element.focus({ preventScroll: true })
+      element.setSelectionRange(nextDraft.length, nextDraft.length)
+      revealCaret()
+    })
+  }
+
   const primaryLabel = primaryStops ? '停止运行' : '发送'
 
   return (
@@ -236,20 +249,27 @@ export function InputBar({
 
         <div className="dsh-input__row">
           <div className="dsh-input__tools">
-            <Tooltip label="常用指令" side="top" delayMs={500}>
-              <button
-                type="button"
-                className="dsh-input__add"
-                aria-label="常用指令"
-                aria-haspopup="listbox"
-                aria-expanded={commandsOpen}
-                disabled={!editable || onToggleCommands === undefined}
-                onMouseDown={keepFocus}
-                onClick={onToggleCommands}
-              >
-                <Plus size={14} strokeWidth={2} />
-              </button>
-            </Tooltip>
+            <div className="dsh-command-anchor">
+              <Tooltip label="常用指令" side="top" delayMs={500}>
+                <button
+                  type="button"
+                  className="dsh-input__add"
+                  aria-label="常用指令"
+                  aria-haspopup="dialog"
+                  aria-expanded={commandsOpen}
+                  disabled={!editable}
+                  onMouseDown={keepFocus}
+                  onClick={() => setCommandsOpen((current) => !current)}
+                >
+                  <Plus size={14} strokeWidth={2} />
+                </button>
+              </Tooltip>
+              <CommandMenu
+                open={commandsOpen}
+                onClose={() => setCommandsOpen(false)}
+                onSelect={applyCommand}
+              />
+            </div>
             <div className="dsh-input__modes">{leftItems}</div>
           </div>
 

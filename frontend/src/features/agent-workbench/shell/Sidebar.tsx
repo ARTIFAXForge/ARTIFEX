@@ -60,6 +60,7 @@ export type SidebarProps = {
   onSelectSession: (session: AgentSessionSummary) => void
   onLoadMore: () => void
   onRetry: () => void
+  onManageWorkspaces?: () => void
   onOpenSettings: () => void
   onExit?: () => void
 }
@@ -89,6 +90,7 @@ export function Sidebar({
   onSelectSession,
   onLoadMore,
   onRetry,
+  onManageWorkspaces,
   onOpenSettings,
   onExit,
 }: SidebarProps) {
@@ -161,7 +163,26 @@ export function Sidebar({
   const [workspaceExpanded, setWorkspaceExpanded] = useState(true)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const search = useRef<HTMLDivElement | null>(null)
   const [sortByTitle, setSortByTitle] = useState(false)
+
+  function closeSearch(): void {
+    setSearchOpen(false)
+    // 收起后不能继续用一个看不见的条件过滤会话列表。
+    setSearchQuery('')
+  }
+
+  useEffect(() => {
+    if (!searchOpen) return
+    const closeOnOutsidePointer = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Node && search.current?.contains(target)) return
+      closeSearch()
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
+  }, [searchOpen])
+
   const needle = searchQuery.trim().toLocaleLowerCase()
   const matchingSessions = needle === ''
     ? sessions
@@ -258,17 +279,31 @@ export function Sidebar({
               )}>
                 工作区
               </span>
-              <div className={cx(
-                'dsh-workspaces__search',
-                searchOpen && 'is-expanded',
-              )}>
+              <div
+                ref={search}
+                className={cx(
+                  'dsh-workspaces__search',
+                  searchOpen && 'is-expanded',
+                )}
+                onBlur={(event) => {
+                  const next = event.relatedTarget
+                  if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+                    closeSearch()
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return
+                  event.preventDefault()
+                  closeSearch()
+                }}
+              >
                 <button
                   type="button"
                   className="dsh-workspaces__icon-button"
                   aria-label={searchOpen ? '关闭会话搜索' : '搜索会话'}
                   onClick={() => {
-                    setSearchOpen((current) => !current)
-                    if (searchOpen) setSearchQuery('')
+                    if (searchOpen) closeSearch()
+                    else setSearchOpen(true)
                   }}
                 >
                   <Search size={16} strokeWidth={1.7} />
@@ -292,15 +327,17 @@ export function Sidebar({
                   >
                     <SlidersHorizontal size={16} strokeWidth={1.7} />
                   </button>
-                  <button
-                    type="button"
-                    className="dsh-workspaces__icon-button"
-                    aria-label="添加工作区"
-                    title="当前由 ARTIFEX 工作区管理"
-                    disabled
-                  >
-                    <FolderPlus size={16} strokeWidth={1.7} />
-                  </button>
+                  {onManageWorkspaces !== undefined && (
+                    <button
+                      type="button"
+                      className="dsh-workspaces__icon-button"
+                      aria-label="添加工作区"
+                      title="创建或切换 ARTIFEX 工作区"
+                      onClick={onManageWorkspaces}
+                    >
+                      <FolderPlus size={16} strokeWidth={1.7} />
+                    </button>
+                  )}
                 </>
               )}
             </div>

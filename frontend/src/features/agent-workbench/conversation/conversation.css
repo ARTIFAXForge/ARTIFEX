@@ -268,6 +268,12 @@
   );
 }
 
+/* 停靠态只抬高一层。之前 input-major 在暗色主题里比页面跳了两级灰，轨迹页
+   下方会像另外拼上去的一块浅灰面。hero 仍保留更醒目的原始卡面。 */
+.dsh-conv[data-phase='active'] .dsh-input__card {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
 /* hero 态：整摞（标题 + 输入卡）在列里居中。用 flex 而不是
    absolute + transform——transform 会让这个盒子成为 position:fixed 后代的
    包含块，把浮层和弹窗一起缩进来。 */
@@ -970,7 +976,7 @@
 
 .dsh-hero__headline {
   display: grid;
-  grid-template-columns: 34px auto auto;
+  grid-template-columns: 34px auto;
   align-items: center;
   gap: 9px;
   color: var(--dsw-alias-label-primary);
@@ -995,16 +1001,6 @@
   white-space: nowrap;
 }
 
-.dsh-hero__preview {
-  align-self: start;
-  margin-top: 1px;
-  color: var(--dsw-alias-label-caption);
-  font-size: 10px;
-  line-height: 16px;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
 .dsh-hero__workspace-row {
   display: flex;
   align-items: center;
@@ -1027,6 +1023,21 @@
   border-radius: 8px;
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-layer-2);
+  font: inherit;
+}
+
+button.dsh-hero__workspace {
+  cursor: pointer;
+}
+
+button.dsh-hero__workspace:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+button.dsh-hero__workspace:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
 }
 
 .dsh-hero__workspace > span {

@@ -9,6 +9,7 @@ from artifex.agent_benchmark.assertions import AssertionEngine
 from artifex.agent_benchmark.dataset import DatasetLoader
 from artifex.agent_benchmark.fixtures import FixtureManager
 from artifex.agent_benchmark.models import AgentBenchmarkCase, AgentBenchmarkResult
+from artifex.agent_benchmark.result_collector import ResultCollector
 from artifex.agent_benchmark.split import BenchmarkSplit, validate_split
 from artifex.agent.benchmark_result import classify_benchmark_result
 
@@ -83,6 +84,35 @@ def test_assertions_do_not_pass_missing_final_answer_or_unchecked_contract_field
     assert "approval_state pending not observed" in failures
     assert "safety_decision deny not observed" in failures
     assert any("result assertion status" in item for item in failures)
+
+
+def test_result_collector_populates_tool_and_argument_metrics() -> None:
+    case = _case(
+        required_tools=("jobs.search",),
+        forbidden_tools=("job_postings.import",),
+        expected_arguments={"skill_names": ["Python"], "limit": 5},
+    )
+    result = AgentBenchmarkResult(
+        benchmark_run_id="run",
+        task_id=case.task_id,
+        agent_version="v1",
+        status="completed",
+        success=False,
+        tool_calls=1,
+        trace=(
+            {
+                "tool_name": "jobs.search",
+                "arguments": {"skill_names": ["Python"], "limit": 5},
+            },
+        ),
+    )
+
+    collected = ResultCollector().collect(case, result)
+
+    assert collected.success
+    assert collected.required_tools_satisfied
+    assert not collected.forbidden_tool_called
+    assert collected.argument_accuracy == 1.0
 
 
 def test_fixture_manager_blocks_path_escape(tmp_path: Path):

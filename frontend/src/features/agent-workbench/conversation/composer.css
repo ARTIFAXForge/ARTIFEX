@@ -183,8 +183,119 @@
   outline-offset: 2px;
 }
 
-/* 主发送键：34px 圆钮，蓝底白箭头（白色是写死的——两套主题下它都压在蓝底上）。
-   空草稿时 0.4 透明度。 */
+.dsh-command-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.dsh-command-menu {
+  position: absolute;
+  z-index: 40;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(340px, calc(100vh - 120px));
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-menu);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 13px;
+  box-shadow: var(--dsw-shadow-lv3, var(--dsw-shadow-lv2));
+  outline: none;
+}
+
+.dsh-command-menu__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 10px 9px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-command-menu__header div {
+  display: grid;
+  gap: 2px;
+}
+
+.dsh-command-menu__header strong {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.dsh-command-menu__header span {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.dsh-command-menu__header button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.dsh-command-menu__header button:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-command-menu__list {
+  display: grid;
+  max-height: min(286px, calc(100vh - 174px));
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.dsh-command-menu__command {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 1px;
+  padding: 7px 8px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dsh-command-menu__command:hover,
+.dsh-command-menu__command:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  outline: none;
+}
+
+.dsh-command-menu__command strong {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-command-menu__command span {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 主发送键：34px 圆钮。前景必须跟随语义令牌：暗色中性主题的强调面是近白色，
+   如果箭头仍写死白色就会完全消失。 */
 .dsh-input__primary {
   display: grid;
   place-items: center;
@@ -194,7 +305,7 @@
   border: none;
   border-radius: 999px;
   background: var(--dsw-alias-button-info-fill);
-  color: #fff;
+  color: var(--dsw-alias-label-primary-foreground);
   cursor: pointer;
   transition: background-color 100ms ease;
   /* 退出控件行整体下移的那 2px：小胶囊坐低一点没问题，发送圆钮要守住原位。
@@ -207,7 +318,13 @@
 }
 
 .dsh-input__primary:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  color: var(--dsw-alias-label-primary-foreground);
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-button-info-fill) 65%,
+    var(--dsw-specific-input-major)
+  );
   cursor: default;
 }
 

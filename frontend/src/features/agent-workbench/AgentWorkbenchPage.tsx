@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiRequestError } from '../../api/client'
 import { readStoredTheme, type ThemePreference } from '../../components/shell/theme'
+import type { WorkspaceAccessItem } from '../auth/api'
 import {
   canPauseAgentRun,
   canResumeAgentRun,
@@ -37,6 +38,10 @@ import {
   type PanelState,
 } from './shell/panels'
 import { Sidebar } from './shell/Sidebar'
+import {
+  WorkspaceDialog,
+  type WorkspaceDialogMode,
+} from './shell/WorkspaceDialog'
 import { SettingsPanel } from './settings/SettingsPanel'
 import {
   effortDescriptions,
@@ -65,6 +70,12 @@ export type AgentWorkbenchPageProps = {
   workspaceId?: string
   /** Harness 的 Workspace 层级标签；只影响会话树展示。 */
   workspaceName?: string
+  /** 复用账号上下文已经授权的工作区清单，不另造 Agent 工作区。 */
+  workspaces?: WorkspaceAccessItem[]
+  switchingWorkspaceId?: string | null
+  onSwitchWorkspace?: (workspaceId: string) => Promise<void>
+  /** 创建组织后重读 /auth/me，让新工作区进入现有账号上下文。 */
+  onWorkspacesChanged?: () => Promise<void>
   initialRunId?: string | null
   onRunChange?: (runId: string | null, options?: { replace?: boolean }) => void
   /** 沉浸式 Harness 壳里的返回入口。 */
@@ -174,6 +185,10 @@ function AgentWorkbenchPageContent({
   canRunAgent = false,
   workspaceId,
   workspaceName = '当前工作区',
+  workspaces = [],
+  switchingWorkspaceId = null,
+  onSwitchWorkspace,
+  onWorkspacesChanged,
   initialRunId = null,
   onRunChange,
   onExit,
@@ -182,6 +197,8 @@ function AgentWorkbenchPageContent({
   const [tab, setTab] = useState<ConversationTab>('chat')
   const [panels, setPanels] = useState<PanelState>(defaultPanelState)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [workspaceDialogMode, setWorkspaceDialogMode] =
+    useState<WorkspaceDialogMode | null>(null)
   const [settings, setSettings] = useState<WorkbenchSettings>(() =>
     readWorkbenchSettings(),
   )
@@ -420,6 +437,8 @@ function AgentWorkbenchPageContent({
     '',
     ...(configuredModel?.supported_reasoning_efforts ?? []),
   ]
+  const workspaceManagementAvailable =
+    onSwitchWorkspace !== undefined && onWorkspacesChanged !== undefined
 
   function handleSend(): void {
     const text = draft.trim()
@@ -616,7 +635,15 @@ function AgentWorkbenchPageContent({
     ) : (
       <>
         {phase === 'hero' && (
-          <EmptyHero workspaceName={workspaceName} modelControl={effortPicker} />
+          <EmptyHero
+            workspaceName={workspaceName}
+            modelControl={effortPicker}
+            onOpenWorkspacePicker={
+              workspaceManagementAvailable
+                ? () => setWorkspaceDialogMode('pick')
+                : undefined
+            }
+          />
         )}
         <InputBar
           draft={draft}
@@ -716,6 +743,11 @@ function AgentWorkbenchPageContent({
               onSelectSession={handleSelectSession}
               onLoadMore={loadMoreSessions}
               onRetry={() => setSessionsToken((value) => value + 1)}
+              onManageWorkspaces={
+                workspaceManagementAvailable
+                  ? () => setWorkspaceDialogMode('create')
+                  : undefined
+              }
               onOpenSettings={() => setSettingsOpen(true)}
               onExit={onExit}
             />
@@ -786,6 +818,20 @@ function AgentWorkbenchPageContent({
             onClose={() => setSettingsOpen(false)}
           />
         )}
+
+        {workspaceDialogMode !== null &&
+          onSwitchWorkspace !== undefined &&
+          onWorkspacesChanged !== undefined && (
+            <WorkspaceDialog
+              initialMode={workspaceDialogMode}
+              workspaces={workspaces}
+              currentWorkspaceId={workspaceId ?? null}
+              switchingWorkspaceId={switchingWorkspaceId}
+              onSwitchWorkspace={onSwitchWorkspace}
+              onWorkspacesChanged={onWorkspacesChanged}
+              onClose={() => setWorkspaceDialogMode(null)}
+            />
+          )}
       </div>
     </div>
   )

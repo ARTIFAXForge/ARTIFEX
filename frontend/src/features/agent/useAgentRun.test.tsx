@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiRequestError } from '../../api/client'
 import { writeAgentStreamCursor } from './agentStream'
 import {
+  cancelAgentRun,
   createAgentRun,
   createAgentSession,
   decideAgentAction,
@@ -466,6 +467,44 @@ describe('useAgentRun Session ownership', () => {
       expect.objectContaining({ user_message: '第一轮' }),
       expect.any(String),
     )
+  })
+
+  it('leaves a non-terminal Run in background when selecting another Session', async () => {
+    const running = run({ status: 'running', terminal_reason: null })
+    const selected = session('ws_1', 'sess_other')
+    mocked(getAgentRun).mockResolvedValueOnce(running)
+    mocked(listAgentSessionMessages)
+      .mockResolvedValueOnce({
+        items: [],
+        after_sequence: 0,
+        next_after_sequence: 0,
+        has_more: false,
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        after_sequence: 0,
+        next_after_sequence: 0,
+        has_more: false,
+      })
+
+    const { result } = renderHook(() => useAgentRun({
+      workflowName: 'agent_chat',
+      workflowVersion: '1',
+      workspaceId: 'ws_1',
+    }))
+    await act(async () => {
+      expect(await result.current.restoreRun(running.run_id)).toBe(true)
+    })
+    expect(result.current.run?.status).toBe('running')
+
+    await act(async () => {
+      expect(await result.current.selectSession(selected)).toBe(true)
+    })
+
+    expect(result.current.session?.session_id).toBe('sess_other')
+    expect(result.current.run).toBeNull()
+    expect(cancelAgentRun).not.toHaveBeenCalled()
+    expect(result.current.error).toBeNull()
   })
 
   it('refreshes the current Run and its Session message tail', async () => {

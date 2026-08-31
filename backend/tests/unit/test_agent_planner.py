@@ -762,6 +762,42 @@ def test_structured_planner_accepts_bounded_input_request_as_non_approval() -> N
     assert "不得把回答解释为权限、审批结果" in instructions
 
 
+def test_structured_planner_normalizes_provider_form_options() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "input_request",
+            "input_request": {
+                "questions": [
+                    {
+                        "question_id": "match_entities",
+                        "prompt": "请提供岗位 ID 和简历 ID。",
+                        "options": [
+                            {
+                                "label": "提供岗位 ID 和简历 ID",
+                                "value": "provide_ids",
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("match this")))
+
+    assert result.turn.kind is PlannerTurnKind.INPUT_REQUEST
+    assert result.turn.input_request == ProposedInputRequest(
+        questions=(
+            AgentInputQuestion(
+                question_id="match_entities",
+                prompt="请提供岗位 ID 和简历 ID。",
+            ),
+        )
+    )
+    assert result.usage.requests == 1
+
+
 def test_structured_planner_rejects_unregistered_exact_tool_version() -> None:
     runtime = FakeStructuredLLMRuntime(
         {
@@ -781,6 +817,34 @@ def test_structured_planner_rejects_unregistered_exact_tool_version() -> None:
     with pytest.raises(PlannerExecutionError) as raised:
         asyncio.run(planner.plan(_request("find job-1")))
     assert raised.value.error_code == "PLANNER_OUTPUT_INVALID"
+
+
+def test_structured_planner_normalizes_equivalent_numeric_tool_version() -> None:
+    runtime = FakeStructuredLLMRuntime(
+        {
+            "kind": "tool_calls",
+            "tool_calls": [
+                {
+                    "call_id": "call-1",
+                    "name": "analysis.read",
+                    "tool_version": "1.0",
+                    "arguments": {"key": "job-1"},
+                }
+            ],
+        }
+    )
+    planner = StructuredAgentTurnPlanner(runtime, LLMCapacityLimiter(1))
+
+    result = asyncio.run(planner.plan(_request("find job-1")))
+
+    assert result.turn.tool_calls == (
+        ProposedToolCall(
+            call_id="call-1",
+            tool_name="analysis.read",
+            tool_version="1",
+            arguments={"key": "job-1"},
+        ),
+    )
 
 
 def test_structured_planner_maps_provider_response_validation_error() -> None:

@@ -289,28 +289,27 @@ export function ConversationRoot({
           </div>
           {runPill}
           <div className="dsh-conv__header-actions">
-            <Tooltip label="暂停运行" side="bottom" delayMs={500}>
-              <button
-                type="button"
-                className="dsh-conv__icon-btn"
-                aria-label="暂停运行"
-                disabled={!canPause || isControlPending}
-                onClick={onPause}
-              >
-                <Pause size={15} strokeWidth={1.8} />
-              </button>
-            </Tooltip>
-            <Tooltip label="恢复运行" side="bottom" delayMs={500}>
-              <button
-                type="button"
-                className="dsh-conv__icon-btn"
-                aria-label="恢复运行"
-                disabled={!canResume || isControlPending}
-                onClick={onResume}
-              >
-                <Play size={15} strokeWidth={1.8} />
-              </button>
-            </Tooltip>
+            {/* 暂停 / 恢复已经有 aria-label。这里不再套 Tooltip：连续切换 Run
+                状态时，旧的 focus 与新的 hover 可能同时保留两只气泡，视觉上就会
+                变成头部中央那条多余的“暂停 恢复运行”胶囊。 */}
+            <button
+              type="button"
+              className="dsh-conv__icon-btn"
+              aria-label="暂停运行"
+              disabled={!canPause || isControlPending}
+              onClick={onPause}
+            >
+              <Pause size={15} strokeWidth={1.8} />
+            </button>
+            <button
+              type="button"
+              className="dsh-conv__icon-btn"
+              aria-label="恢复运行"
+              disabled={!canResume || isControlPending}
+              onClick={onResume}
+            >
+              <Play size={15} strokeWidth={1.8} />
+            </button>
             <Tooltip
               label={detailsOpen ? '收起运行详情' : '展开运行详情'}
               side="bottom"

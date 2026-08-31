@@ -29,7 +29,8 @@
 
 .dsh-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.4;
+  opacity: 1;
+  color: var(--dsw-alias-label-caption);
 }
 
 .dsh-btn:focus-visible {
@@ -56,6 +57,17 @@
 
 .dsh-btn--primary:hover:not(:disabled) {
   background: var(--dsw-alias-button-primary-hover);
+}
+
+/* 中性主题在暗色模式里把 primary 解析成近白色。禁用态不能再靠整颗按钮降
+   opacity，否则文字与填充一起褪色，最后只剩一块看不清标签的灰白胶囊。 */
+.dsh-btn--primary:disabled {
+  color: var(--dsw-alias-label-primary-foreground);
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-button-primary-fill) 65%,
+    var(--dsw-alias-bg-layer-2)
+  );
 }
 
 .dsh-btn--ghost:hover:not(:disabled) {

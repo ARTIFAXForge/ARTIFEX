@@ -125,4 +125,58 @@ describe('useWorkbenchSession adapter', () => {
     })
     expect(restoreRun).not.toHaveBeenCalled()
   })
+
+  it('switches to another Session while the visible Run continues in background', async () => {
+    const summary: AgentSessionSummary = {
+      session_id: 'sess_other',
+      workspace_id: 'ws_1',
+      created_by_actor_id: 'usr_1',
+      title: '另一个会话',
+      run_count: 1,
+      active_run_count: 0,
+      latest_run: {
+        run_id: 'run_other',
+        session_id: 'sess_other',
+        workflow_name: 'agent_chat',
+        workflow_version: '1',
+        purpose: '另一个会话',
+        status: 'completed',
+        last_event_sequence: 2,
+        budget_usage: {
+          turns: 1,
+          llm_requests: 1,
+          input_tokens: 10,
+          output_tokens: 5,
+          tool_calls: 0,
+        },
+        terminal_reason: null,
+        error_code: null,
+        started_at: '2026-08-31T00:00:00Z',
+        finished_at: '2026-08-31T00:00:10Z',
+        created_at: '2026-08-31T00:00:00Z',
+        updated_at: '2026-08-31T00:00:10Z',
+      },
+      created_at: '2026-08-31T00:00:00Z',
+      updated_at: '2026-08-31T00:00:10Z',
+    }
+    vi.mocked(useAgentRun).mockReturnValue({
+      ...controller(),
+      run: {
+        status: 'running',
+        session_id: 'sess_live',
+      } as never,
+    })
+    const { result } = renderHook(() => useWorkbenchSession({
+      workflowName: 'agent_chat',
+      workflowVersion: '1',
+      workspaceId: 'ws_1',
+    }))
+
+    await act(async () => {
+      expect(await result.current.openSession(summary)).toBe(true)
+    })
+
+    expect(restoreRun).toHaveBeenCalledWith('run_other')
+    expect(startNewSession).not.toHaveBeenCalled()
+  })
 })

@@ -423,6 +423,18 @@ export type AgentSessionPage = {
   has_more: boolean
 }
 
+/**
+ * Offset-paginated Run history for one Session. The backend retains the
+ * `after_sequence` field name for compatibility, but its value is a zero-based
+ * row offset rather than a durable Run or event sequence.
+ */
+export type AgentRunPage = {
+  items: AgentRunSummary[]
+  after_sequence: number
+  next_after_sequence: number
+  has_more: boolean
+}
+
 /** Components the server proves live before it will accept a durable Run. */
 export type AgentRuntimeComponent =
   | 'agent_worker'
@@ -437,6 +449,41 @@ export type AgentRuntimeComponent =
 export type AgentRuntimeReadiness = {
   accepts_runs: boolean
   missing_components: AgentRuntimeComponent[]
+}
+
+export type AgentLatency = {
+  p50: number | null
+  p95: number | null
+  p99: number | null
+}
+
+/** Aggregated operational metrics for the local Agent runtime. */
+export type AgentObservationSummary = {
+  total_records: number
+  total_requests: number
+  total_input_tokens: number
+  total_output_tokens: number
+  total_cache_read_tokens: number
+  total_cache_write_tokens: number
+  latency_ms: AgentLatency
+  cache_hit_rate: number | null
+  empty_result_rate: number | null
+  success_rate: number | null
+  expert_intervention_rate: number | null
+  accepted_count: number
+  total_cost_rmb: number
+  cost_per_accepted_rmb: number | null
+}
+
+export type AgentRolloutStage = 'shadow' | SupervisionMode
+
+/** Workspace-specific release stage read from the offline rollout plane. */
+export type AgentRolloutState = {
+  workspace_id: string
+  stage: AgentRolloutStage
+  updated_at: string
+  updated_by: string | null
+  reason: string | null
 }
 
 /** Entities an approved tool produced, projected from its durable receipt. */
@@ -473,6 +520,13 @@ export type AgentRunArtifactList = {
 
 export type ListAgentSessionsOptions = {
   cursor?: string | null
+  limit?: number
+  signal?: AbortSignal
+}
+
+export type ListAgentSessionRunsOptions = {
+  /** Zero-based row offset despite the backend query parameter name. */
+  afterSequence?: number
   limit?: number
   signal?: AbortSignal
 }

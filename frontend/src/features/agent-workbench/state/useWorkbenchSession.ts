@@ -63,15 +63,11 @@ export function useWorkbenchSession({
   ) => submit(text, undefined, configuration), [submit])
 
   const openSession = useCallback(async (summary: AgentSessionSummary) => {
-    if (live) {
-      startNewSession()
-      return false
-    }
     if (summary.latest_run !== null) {
       return restoreRun(summary.latest_run.run_id)
     }
     return selectSession(toSession(summary))
-  }, [live, restoreRun, selectSession, startNewSession])
+  }, [restoreRun, selectSession])
 
   return {
     agent,
