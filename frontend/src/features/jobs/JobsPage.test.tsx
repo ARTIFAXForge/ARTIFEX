@@ -1081,6 +1081,11 @@ describe('JobsPage detail actions', () => {
       ...ecosystemSnapshot,
       topic_count: 7,
       topics: [],
+      job_match: {
+        status: 'no_relevant_topics',
+        role_family: 'backend',
+        matched_topic_count: 0,
+      },
     })
 
     render(
@@ -1094,9 +1099,41 @@ describe('JobsPage detail actions', () => {
     const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
     await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
 
-    expect(await within(detailDialog).findByText('暂无与当前岗位相关的热点。')).toBeVisible()
-    expect(within(detailDialog).getByRole('button', { name: '确认更新' })).toBeDisabled()
+    expect(await within(detailDialog).findByText(
+      '已识别为后端研发岗位，但本批热点没有同时通过相关性与证据门槛的更新项。',
+    )).toBeVisible()
+    expect(within(detailDialog).getByRole('button', { name: '暂无可更新项' })).toBeDisabled()
     expect(within(detailDialog).queryByRole('textbox', { name: '更新方向' })).toBeNull()
+    expect(mockedOptimizeJob).not.toHaveBeenCalled()
+  })
+
+  it('explains when a job is outside technical hotspot updates', async () => {
+    const user = userEvent.setup()
+    mockedGetLatestEcosystemTrends.mockResolvedValueOnce({
+      ...ecosystemSnapshot,
+      topics: [],
+      job_match: {
+        status: 'unsupported_role',
+        role_family: null,
+        matched_topic_count: 0,
+      },
+    })
+
+    render(
+      <JobsPage
+        initialJobId={jobDetail.job_id}
+        onJobSelected={vi.fn()}
+        onJobClosed={vi.fn()}
+      />,
+    )
+
+    const detailDialog = await screen.findByRole('dialog', { name: jobDetail.job_name })
+    await user.click(within(detailDialog).getByRole('button', { name: '更新岗位能力' }))
+
+    expect(await within(detailDialog).findByText(
+      '当前岗位不属于技术热点自动更新范围，岗位本身可正常使用。',
+    )).toBeVisible()
+    expect(within(detailDialog).getByRole('button', { name: '当前岗位不适用' })).toBeDisabled()
     expect(mockedOptimizeJob).not.toHaveBeenCalled()
   })
 

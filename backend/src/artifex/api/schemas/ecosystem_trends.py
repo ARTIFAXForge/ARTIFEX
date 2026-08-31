@@ -37,6 +37,12 @@ class EcosystemJobRelevanceData(BaseModel):
     evidence: list[EcosystemJobEvidenceExcerpt]
 
 
+class EcosystemJobMatchData(BaseModel):
+    status: Literal["matched", "no_relevant_topics", "unsupported_role"]
+    role_family: str | None
+    matched_topic_count: int = Field(ge=0)
+
+
 class EcosystemTrendScoreBreakdownData(BaseModel):
     volume_score: float = Field(ge=0, le=1)
     velocity_score: float = Field(ge=0, le=1)
@@ -147,6 +153,7 @@ class EcosystemTrendLatestData(BaseModel):
     started_at: datetime
     finished_at: datetime
     topics: list[EcosystemTopicData]
+    job_match: EcosystemJobMatchData | None = None
 
 
 class EcosystemTrendEvidenceData(BaseModel):
@@ -190,6 +197,7 @@ __all__ = [
     "EcosystemEvidenceEntityData",
     "EcosystemEvidenceSemanticData",
     "EcosystemJobEvidenceExcerpt",
+    "EcosystemJobMatchData",
     "EcosystemJobRelevanceData",
     "EcosystemTopicData",
     "EcosystemTrendEvidenceData",

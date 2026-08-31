@@ -404,6 +404,11 @@ export type EcosystemTrendSnapshot = {
   started_at: string
   finished_at: string
   topics: EcosystemTrendTopic[]
+  job_match?: {
+    status: 'matched' | 'no_relevant_topics' | 'unsupported_role'
+    role_family: string | null
+    matched_topic_count: number
+  } | null
 }
 
 export type JobPage = {

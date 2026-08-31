@@ -200,6 +200,22 @@ const ecosystemRelationLabels: Record<
   DOMAIN_DEPENDENCY: '领域',
 }
 
+const ecosystemRoleFamilyLabels: Record<string, string> = {
+  ai_engineer: '人工智能研发',
+  backend: '后端研发',
+  cloud_architect: '云架构',
+  cybersecurity: '网络与信息安全',
+  data_analyst: '数据分析',
+  data_engineer: '数据工程',
+  devops: '运维与平台工程',
+  embedded: '嵌入式研发',
+  frontend: '前端研发',
+  mlops: '模型平台工程',
+  quality_assurance: '测试与质量工程',
+  search_recommendation: '搜索与推荐算法',
+  software_engineer: '软件研发',
+}
+
 const levels = Object.keys(levelLabels) as JobLevel[]
 
 const percent = (value: number): string => `${Math.round(value * 100)}%`
@@ -472,6 +488,26 @@ function formatEcosystemTrendDetails(
   }
 
   return details.join(' · ')
+}
+
+function formatEmptyJobTrendMessage(snapshot: EcosystemTrendSnapshot): string {
+  if (snapshot.job_match?.status === 'unsupported_role') {
+    return '当前岗位不属于技术热点自动更新范围，岗位本身可正常使用。'
+  }
+  if (snapshot.job_match?.status === 'no_relevant_topics') {
+    const family = snapshot.job_match.role_family
+      ? ecosystemRoleFamilyLabels[snapshot.job_match.role_family] ?? '技术'
+      : '技术'
+    return `已识别为${family}岗位，但本批热点没有同时通过相关性与证据门槛的更新项。`
+  }
+  return '当前没有通过岗位相关性与证据校验的可更新热点。'
+}
+
+function formatJobTrendSubmitLabel(snapshot: EcosystemTrendSnapshot): string {
+  if (snapshot.topics.length > 0) return '确认更新'
+  return snapshot.job_match?.status === 'unsupported_role'
+    ? '当前岗位不适用'
+    : '暂无可更新项'
 }
 
 function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult }) {
@@ -1845,7 +1881,9 @@ export function JobsPage({
                                 </div>
                               </>
                             ) : (
-                              <p className="jobs-page__trend-note">暂无与当前岗位相关的热点。</p>
+                              <p className="jobs-page__trend-note">
+                                {formatEmptyJobTrendMessage(ecosystemTrendState.data)}
+                              </p>
                             )}
                           </>
                         )}
@@ -1895,8 +1933,18 @@ export function JobsPage({
                               ecosystemTrendState.status !== 'success' ||
                               ecosystemTrendState.data.topics.length === 0
                             }
+                            title={
+                              ecosystemTrendState.status === 'success' &&
+                              ecosystemTrendState.data.topics.length === 0
+                                ? formatEmptyJobTrendMessage(ecosystemTrendState.data)
+                                : undefined
+                            }
                           >
-                            {isOptimizing ? '更新中……' : '确认更新'}
+                            {isOptimizing
+                              ? '更新中……'
+                              : ecosystemTrendState.status === 'success'
+                                ? formatJobTrendSubmitLabel(ecosystemTrendState.data)
+                                : '确认更新'}
                           </button>
                         </footer>
                       </form>
