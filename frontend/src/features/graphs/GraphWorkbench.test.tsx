@@ -41,10 +41,8 @@ vi.mock('./api', async (importOriginal) => {
   }
 })
 
-const mockedCreate = vi.mocked(createGraphSnapshot)
-const mockedList = vi.mocked(listGraphSnapshots)
-const mockedDelete = vi.mocked(deleteGraphSnapshot)
-const mockedFreshness = vi.mocked(getGraphFreshness)
+const mockedCreate = vi.mocked(createGraphSnapshot), mockedList = vi.mocked(listGraphSnapshots)
+const mockedDelete = vi.mocked(deleteGraphSnapshot), mockedFreshness = vi.mocked(getGraphFreshness)
 
 function buildSnapshot(
   overrides: Partial<GraphSnapshotSummary> = {},
@@ -71,23 +69,15 @@ function buildSnapshot(
   }
 }
 
-function buildSnapshotPage(
-  items: GraphSnapshotSummary[],
-): GraphSnapshotListPage {
+function buildSnapshotPage(items: GraphSnapshotSummary[]): GraphSnapshotListPage {
   return { items, page: 1, page_size: 20, total: items.length, has_more: false }
 }
 
 const freshness: GraphFreshness = {
-  as_of: '2026-08-29T12:00:00Z',
-  overall: 'lagging',
-  synced_count: 40,
-  pending_count: 3,
-  failed_count: 0,
-  max_revision_lag: 2,
-  oldest_pending_since: '2026-08-29T11:00:00Z',
-  last_synced_at: '2026-08-29T11:58:00Z',
-  failures: [],
-  latest_snapshot: null,
+  as_of: '2026-08-29T12:00:00Z', overall: 'lagging',
+  synced_count: 40, pending_count: 3, failed_count: 0, max_revision_lag: 2,
+  oldest_pending_since: '2026-08-29T11:00:00Z', last_synced_at: '2026-08-29T11:58:00Z',
+  failures: [], latest_snapshot: null,
 }
 
 vi.mock('../jobs/api', async (importOriginal) => {
@@ -204,7 +194,7 @@ function renderWorkbench(route: WorkspaceRoute, workspaceId = 'workspace-a') {
   return { ...view, onNavigate, rerender }
 }
 
-describe('GraphWorkbench routing shell', () => {
+function registerGraphWorkbenchLifecycle() {
   beforeEach(() => {
     explorerMounts.count = 0
     window.localStorage.clear()
@@ -220,6 +210,10 @@ describe('GraphWorkbench routing shell', () => {
     cleanup()
     vi.clearAllMocks()
   })
+}
+
+describe('GraphWorkbench routing shell', () => {
+  registerGraphWorkbenchLifecycle()
 
   it('keeps the stage mounted while drilling from one field to another', async () => {
     const view = renderWorkbench({
@@ -322,6 +316,10 @@ describe('GraphWorkbench routing shell', () => {
       { replace: true },
     )
   })
+})
+
+describe('GraphWorkbench route persistence', () => {
+  registerGraphWorkbenchLifecycle()
 
   it('drops the previous slice pivot and selection when the lens changes', async () => {
     const user = userEvent.setup()
@@ -392,6 +390,10 @@ describe('GraphWorkbench routing shell', () => {
       { section: 'graphs', snapshotId: 'snap_remembered' },
     )
   })
+})
+
+describe('GraphWorkbench snapshot lifecycle', () => {
+  registerGraphWorkbenchLifecycle()
 
   it('目录里的「新建快照」走的就是快照层那一套流程，建完落到新快照的地址', async () => {
     const user = userEvent.setup()

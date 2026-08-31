@@ -4,6 +4,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import tomllib
@@ -17,6 +18,7 @@ SCRIPT = ROOT / ".github" / "scripts" / "ocr_review_gate.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "ai_pr_review.yml"
 BACKEND_PYPROJECT = ROOT / "backend" / "pyproject.toml"
 FRONTEND_PACKAGE = ROOT / "frontend" / "package.json"
+FRONTEND_COVERAGE_CONFIG = ROOT / "frontend" / "vitest.coverage.config.ts"
 
 
 def load_module():
@@ -272,6 +274,8 @@ class OcrReviewGateTests(unittest.TestCase):
         backend_coverage = backend_pyproject["tool"]["coverage"]
         frontend_package = json.loads(FRONTEND_PACKAGE.read_text(encoding="utf-8"))
         frontend_coverage = frontend_package["scripts"]["test:coverage"]
+        frontend_scripts = frontend_package["scripts"]
+        frontend_coverage_config = FRONTEND_COVERAGE_CONFIG.read_text(encoding="utf-8")
 
         self.assertIn("uv run coverage run -m pytest", workflow)
         self.assertIn("uv run coverage report", workflow)
@@ -279,9 +283,58 @@ class OcrReviewGateTests(unittest.TestCase):
         self.assertTrue(backend_coverage["run"]["branch"])
         self.assertEqual(backend_coverage["run"]["source"], ["artifex"])
         self.assertEqual(backend_coverage["report"]["fail_under"], 70)
-        for threshold in ("--lines=60", "--branches=60", "--functions=60", "--statements=60"):
-            self.assertIn(threshold, frontend_coverage)
-        self.assertIn("--all", frontend_coverage)
+        self.assertEqual(
+            frontend_coverage,
+            "npm run test:coverage:node && npm run test:coverage:instrumented && npm run test:config",
+        )
+        self.assertIn("--coverage", frontend_scripts["test:coverage:instrumented"])
+        for metric in ("lines", "branches", "functions", "statements"):
+            self.assertRegex(
+                frontend_coverage_config,
+                rf"{re.escape(metric)}\s*:\s*60",
+            )
+        self.assertIn("include: ['src/**/*.ts', 'src/**/*.tsx']", frontend_coverage_config)
+        self.assertIn("src/**/*.test.ts", frontend_coverage_config)
+        self.assertIn("src/**/*.test.tsx", frontend_coverage_config)
+        self.assertNotIn("src/features/**", frontend_coverage_config)
+        self.assertNotIn("src/components/**", frontend_coverage_config)
+        self.assertEqual(
+            frontend_scripts["audit:production"],
+            "npm audit --omit=dev --audit-level=high",
+        )
+        self.assertEqual(
+            frontend_scripts["audit:all"],
+            "npm audit --audit-level=high",
+        )
+        self.assertEqual(frontend_scripts["lint"], "eslint . --max-warnings=0")
+        self.assertIn("npm sbom --omit=dev", frontend_scripts["sbom:production"])
+        self.assertIn("--package-lock-only", frontend_scripts["sbom:production"])
+        self.assertIn("--sbom-format=cyclonedx", frontend_scripts["sbom:production"])
+        for command in (
+            "npm run audit:all",
+            "npm run sbom:production",
+            "npm run check:deployment",
+            "npm run check:artifacts",
+            "npm run check:perf",
+        ):
+            self.assertIn(command, workflow)
+        self.assertLess(
+            workflow.index("npm run sbom:production"),
+            workflow.index("npm run audit:all"),
+        )
+        self.assertLess(
+            workflow.index("Upload production dependency SBOM"),
+            workflow.index("npm run audit:all"),
+        )
+        self.assertEqual(
+            workflow.count(
+                "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+            ),
+            3,
+        )
+        self.assertIn("path: frontend/coverage", workflow)
+        self.assertIn("path: frontend/test-results", workflow)
+        self.assertIn("path: frontend/frontend-sbom.cdx.json", workflow)
 
 
 if __name__ == "__main__":

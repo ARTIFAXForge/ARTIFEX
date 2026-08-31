@@ -12,7 +12,7 @@ import {
   presentEvidenceDimensions,
   presentEvidenceQualityError,
 } from './presentation.ts'
-import { evidenceQualityReportFixture } from './testFixtures.ts'
+import { evidenceQualityReportFixture } from '../../test/evidenceQualityReportFixture.ts'
 
 describe('evidence quality presentation', () => {
   it('presents the backend JD v3 score without converting its 0-100 scale', () => {

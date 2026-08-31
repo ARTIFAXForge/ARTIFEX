@@ -4,7 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { setApiRequestContext, type ApiResponse } from '../../api/client.ts'
 import type { JobDetail } from '../jobs/api.ts'
 import { getJobEvidenceQuality, getJobQualityReasons } from './api.ts'
-import { evidenceQualityReportFixture } from './testFixtures.ts'
+import { evidenceQualityReportFixture } from '../../test/evidenceQualityReportFixture.ts'
 import type { JobQualityReasons } from './types.ts'
 
 const originalFetch = globalThis.fetch

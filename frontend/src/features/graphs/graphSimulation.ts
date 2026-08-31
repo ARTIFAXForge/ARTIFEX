@@ -50,6 +50,8 @@ const initialRadii: Record<GraphNodeKind, number> = {
 
 const forceCellSize = 135
 
+type SimulationBuckets = ReadonlyMap<string, readonly SimulationNode[]>
+
 function finiteOr(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback
 }
@@ -133,6 +135,107 @@ export function initializeSimulationNodes(
   })
 }
 
+function applyEdgeForces(
+  nodes: SimulationNode[],
+  edges: readonly GraphViewEdge[],
+  alpha: number,
+): void {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]))
+  for (const edge of edges) {
+    const source = nodeById.get(edge.source)
+    const target = nodeById.get(edge.target)
+    if (!source || !target) continue
+    const dx = target.x - source.x
+    const dy = target.y - source.y
+    const distance = Math.max(1, Math.hypot(dx, dy))
+    const force = (distance - graphRelationRestLength(edge.relType)) * 0.005 * alpha
+    const fx = (dx / distance) * force
+    const fy = (dy / distance) * force
+    source.vx += fx
+    source.vy += fy
+    target.vx -= fx
+    target.vy -= fy
+  }
+}
+
+function simulationCellKey(node: Pick<SimulationNode, 'x' | 'y'>): string {
+  return `${Math.floor(node.x / forceCellSize)}:${Math.floor(node.y / forceCellSize)}`
+}
+
+function buildSimulationBuckets(nodes: readonly SimulationNode[]): SimulationBuckets {
+  const buckets = new Map<string, SimulationNode[]>()
+  for (const node of nodes) {
+    const key = simulationCellKey(node)
+    const bucket = buckets.get(key) ?? []
+    bucket.push(node)
+    buckets.set(key, bucket)
+  }
+  return buckets
+}
+
+function separateSimulationPair(
+  node: SimulationNode,
+  other: SimulationNode,
+  alpha: number,
+): void {
+  if (other.id <= node.id) return
+  let dx = other.x - node.x
+  let dy = other.y - node.y
+  let distance = Math.hypot(dx, dy)
+  if (distance < 0.01) {
+    const angle = (stableHash(`${node.id}:${other.id}`) % 628) / 100
+    dx = Math.cos(angle)
+    dy = Math.sin(angle)
+    distance = 1
+  }
+  const minimum = node.radius + other.radius + 24
+  if (distance >= minimum) return
+  const force = ((minimum - distance) / distance) * 0.045 * alpha
+  const fx = dx * force
+  const fy = dy * force
+  node.vx -= fx
+  node.vy -= fy
+  other.vx += fx
+  other.vy += fy
+}
+
+function applyNearbyCollisionForces(
+  node: SimulationNode,
+  buckets: SimulationBuckets,
+  alpha: number,
+): void {
+  const cellX = Math.floor(node.x / forceCellSize)
+  const cellY = Math.floor(node.y / forceCellSize)
+  for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+    for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+      const candidates = buckets.get(`${cellX + offsetX}:${cellY + offsetY}`)
+      if (candidates === undefined) continue
+      for (const other of candidates) separateSimulationPair(node, other, alpha)
+    }
+  }
+}
+
+function applyCollisionForces(nodes: SimulationNode[], alpha: number): void {
+  const buckets = buildSimulationBuckets(nodes)
+  for (const node of nodes) applyNearbyCollisionForces(node, buckets, alpha)
+}
+
+function integrateSimulationNodes(
+  nodes: SimulationNode[],
+  alpha: number,
+  pinnedNodeId: string | null,
+): void {
+  for (const node of nodes) {
+    node.vx += -node.x * 0.000018 * alpha
+    node.vy += -node.y * 0.000018 * alpha
+    node.vx = clamp(node.vx * 0.88, -18, 18)
+    node.vy = clamp(node.vy * 0.88, -18, 18)
+    if (node.id === pinnedNodeId) continue
+    node.x += node.vx
+    node.y += node.vy
+  }
+}
+
 /** Advance one force-directed simulation tick using a 3×3 spatial hash. */
 export function stepGraphSimulation(
   nodes: SimulationNode[],
@@ -142,78 +245,9 @@ export function stepGraphSimulation(
 ): void {
   const safeAlpha = Math.max(0, finiteOr(alpha, 0))
   if (safeAlpha === 0 || nodes.length === 0) return
-
-  const nodeById = new Map(nodes.map((node) => [node.id, node]))
-  for (const edge of edges) {
-    const source = nodeById.get(edge.source)
-    const target = nodeById.get(edge.target)
-    if (!source || !target) continue
-    const dx = target.x - source.x
-    const dy = target.y - source.y
-    const distance = Math.max(1, Math.hypot(dx, dy))
-    const force = (distance - graphRelationRestLength(edge.relType)) * 0.005 * safeAlpha
-    const fx = (dx / distance) * force
-    const fy = (dy / distance) * force
-    source.vx += fx
-    source.vy += fy
-    target.vx -= fx
-    target.vy -= fy
-  }
-
-  const buckets = new Map<string, SimulationNode[]>()
-  for (const node of nodes) {
-    const cellX = Math.floor(node.x / forceCellSize)
-    const cellY = Math.floor(node.y / forceCellSize)
-    const key = `${cellX}:${cellY}`
-    const bucket = buckets.get(key) ?? []
-    bucket.push(node)
-    buckets.set(key, bucket)
-  }
-
-  for (const node of nodes) {
-    const cellX = Math.floor(node.x / forceCellSize)
-    const cellY = Math.floor(node.y / forceCellSize)
-    for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
-      for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
-        const candidates = buckets.get(`${cellX + offsetX}:${cellY + offsetY}`)
-        if (!candidates) continue
-        for (const other of candidates) {
-          if (other.id <= node.id) continue
-          let dx = other.x - node.x
-          let dy = other.y - node.y
-          let distance = Math.hypot(dx, dy)
-          if (distance < 0.01) {
-            const angle = (stableHash(`${node.id}:${other.id}`) % 628) / 100
-            dx = Math.cos(angle)
-            dy = Math.sin(angle)
-            distance = 1
-          }
-          const minimum = node.radius + other.radius + 24
-          if (distance >= minimum) continue
-          const force = ((minimum - distance) / distance) * 0.045 * safeAlpha
-          const fx = dx * force
-          const fy = dy * force
-          node.vx -= fx
-          node.vy -= fy
-          other.vx += fx
-          other.vy += fy
-        }
-      }
-    }
-  }
-
-  for (const node of nodes) {
-    node.vx += -node.x * 0.000018 * safeAlpha
-    node.vy += -node.y * 0.000018 * safeAlpha
-    node.vx *= 0.88
-    node.vy *= 0.88
-    node.vx = clamp(node.vx, -18, 18)
-    node.vy = clamp(node.vy, -18, 18)
-    if (node.id !== pinnedNodeId) {
-      node.x += node.vx
-      node.y += node.vy
-    }
-  }
+  applyEdgeForces(nodes, edges, safeAlpha)
+  applyCollisionForces(nodes, safeAlpha)
+  integrateSimulationNodes(nodes, safeAlpha, pinnedNodeId)
 }
 
 export function coolGraphSimulation(alpha: number): number {

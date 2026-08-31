@@ -6,7 +6,7 @@ import {
   denseNebulaModel,
   evenlyConnectedNebulaModel,
   graphSnapshotFixture,
-} from './graphFixtures.ts'
+} from '../../../test/graphModelFixtures.ts'
 import {
   getNebulaBounds,
   layoutGraph,

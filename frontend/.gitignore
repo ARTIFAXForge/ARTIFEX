@@ -12,6 +12,7 @@ dist
 dist-ssr
 playwright-report
 test-results
+frontend-sbom.cdx.json
 *.local
 
 # Editor directories and files

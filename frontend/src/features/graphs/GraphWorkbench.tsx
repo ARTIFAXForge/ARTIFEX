@@ -33,6 +33,91 @@ const levelLabels = {
   skill: '技能透镜',
 } as const
 
+type GraphRouteState = ReturnType<typeof useGraphRoute>
+
+type GraphTrailStep = {
+  key: keyof typeof levelLabels
+  label: string
+  onSelect: () => void
+}
+
+function buildGraphTrail(graphRoute: GraphRouteState): GraphTrailStep[] {
+  return [
+    {
+      key: 'directory',
+      label: levelLabels.directory,
+      onSelect: graphRoute.openDirectory,
+    },
+    ...(graphRoute.snapshotId
+      ? [{
+        key: 'snapshot' as const,
+        label: `快照 ${graphRoute.snapshotId}`,
+        onSelect: () => graphRoute.openSnapshot(graphRoute.snapshotId),
+      }]
+      : []),
+    ...(graphRoute.field
+      ? [{
+        key: 'field' as const,
+        label: `领域 ${graphRoute.field}`,
+        onSelect: () => graphRoute.openField(graphRoute.field),
+      }]
+      : []),
+    ...(graphRoute.jobId
+      ? [{
+        key: 'job' as const,
+        label: `岗位 ${graphRoute.jobId}`,
+        onSelect: () => graphRoute.openJob(graphRoute.jobId),
+      }]
+      : []),
+    ...(graphRoute.skillId
+      ? [{
+        key: 'skill' as const,
+        label: `技能 ${graphRoute.skillId}`,
+        onSelect: () => graphRoute.openSkill(graphRoute.skillId),
+      }]
+      : []),
+  ]
+}
+
+function GraphWorkbenchTopBar({ graphRoute }: { graphRoute: GraphRouteState }) {
+  const trail = buildGraphTrail(graphRoute)
+  return (
+    <header className="graph-workbench__topbar">
+      <nav aria-label="图谱层级路径" className="graph-workbench__breadcrumb">
+        <ol>
+          {trail.map((step, index) => (
+            <li key={step.key}>
+              <button
+                type="button"
+                onClick={step.onSelect}
+                aria-current={index === trail.length - 1 ? 'page' : undefined}
+              >
+                {step.label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <p
+        className={`graph-workbench__source${graphRoute.isLive ? ' is-live' : ''}`}
+        data-testid="graph-workbench-source"
+      >
+        <Layers size={13} aria-hidden="true" />
+        {graphRoute.isLive
+          ? '实时数据，非快照'
+          : graphRoute.snapshotId
+            ? `快照数据 ${graphRoute.snapshotId}`
+            : '尚未选择快照'}
+      </p>
+
+      <div className="graph-workbench__freshness">
+        <GraphFreshnessBadge />
+      </div>
+    </header>
+  )
+}
+
 /**
  * 图谱工作台的三区常驻外壳。
  *
@@ -109,42 +194,6 @@ export function GraphWorkbench({
     if (snapshotId === graphRoute.snapshotId) graphRoute.openDirectory()
   }, [forgetSnapshot, graphRoute])
 
-  const trail = [
-    {
-      key: 'directory',
-      label: levelLabels.directory,
-      onSelect: graphRoute.openDirectory,
-    },
-    ...(graphRoute.snapshotId
-      ? [{
-        key: 'snapshot',
-        label: `快照 ${graphRoute.snapshotId}`,
-        onSelect: () => graphRoute.openSnapshot(graphRoute.snapshotId),
-      }]
-      : []),
-    ...(graphRoute.field
-      ? [{
-        key: 'field',
-        label: `领域 ${graphRoute.field}`,
-        onSelect: () => graphRoute.openField(graphRoute.field),
-      }]
-      : []),
-    ...(graphRoute.jobId
-      ? [{
-        key: 'job',
-        label: `岗位 ${graphRoute.jobId}`,
-        onSelect: () => graphRoute.openJob(graphRoute.jobId),
-      }]
-      : []),
-    ...(graphRoute.skillId
-      ? [{
-        key: 'skill',
-        label: `技能 ${graphRoute.skillId}`,
-        onSelect: () => graphRoute.openSkill(graphRoute.skillId),
-      }]
-      : []),
-  ]
-
   return (
     <div
       className={`graph-workbench is-level-${graphRoute.level}`}
@@ -152,49 +201,7 @@ export function GraphWorkbench({
         '--graphs-rail-width': `${preferences.railWidth}px`,
       } as CSSProperties}
     >
-      <header className="graph-workbench__topbar">
-        <nav aria-label="图谱层级路径" className="graph-workbench__breadcrumb">
-          <ol>
-            {trail.map((step, index) => {
-              const isCurrent = index === trail.length - 1
-              return (
-                <li key={step.key}>
-                  <button
-                    type="button"
-                    onClick={step.onSelect}
-                    aria-current={isCurrent ? 'page' : undefined}
-                  >
-                    {step.label}
-                  </button>
-                </li>
-              )
-            })}
-          </ol>
-        </nav>
-
-        {/* 实时切片与快照切片长得一模一样，不标注就没人知道自己在看哪一份数据。 */}
-        <p
-          className={`graph-workbench__source${graphRoute.isLive ? ' is-live' : ''}`}
-          data-testid="graph-workbench-source"
-        >
-          <Layers size={13} aria-hidden="true" />
-          {graphRoute.isLive
-            ? '实时数据，非快照'
-            : graphRoute.snapshotId
-              ? `快照数据 ${graphRoute.snapshotId}`
-              : '尚未选择快照'}
-        </p>
-
-        {/*
-          「你看的这张图落后事实源多少」此前在界面上完全没有信号：
-          `graph_projection_states` 在 API 层零暴露，用户会把「岗位改了但图上没改」
-          读成「图上是对的」。它属于 TopBar，因为它讲的是整个工作台在看什么。
-        */}
-        <div className="graph-workbench__freshness">
-          <GraphFreshnessBadge />
-        </div>
-
-      </header>
+      <GraphWorkbenchTopBar graphRoute={graphRoute} />
 
       <GraphWorkbenchRail
         graphRoute={graphRoute}

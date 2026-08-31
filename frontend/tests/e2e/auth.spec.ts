@@ -30,7 +30,9 @@ test('密码登录后可以查看工作区与第三方账号绑定状态', async
 
   await expect(page).toHaveURL(/\/app(?:[/?#]|$)/)
   await page.getByRole('button', { name: /账号菜单：预览管理员/ }).click()
-  await page.getByRole('button', { name: '账号与登录方式' }).click()
+  await page.getByRole('button', { name: /个人偏好/ }).click()
+  await expect(page).toHaveURL('/app/settings/account')
+  await page.getByRole('button', { name: /账号与登录方式/ }).click()
 
   const dialog = page.getByRole('dialog', { name: '账号与登录方式' })
   await expect(dialog).toBeVisible()
@@ -135,6 +137,7 @@ test('已登录账号仍可验证现有密码并接受新工作区邀请', async
 
   await expect(page).toHaveURL(/\/app(?:[/?#]|$)/)
   await page.getByRole('button', { name: /账号菜单：预览管理员/ }).click()
+  await page.getByRole('button', { name: '当前工作区 岗位研究' }).click()
   await expect(
     page.getByRole('button', { name: /邀请验证区，邀请验收组织，角色：分析员/ }),
   ).toBeVisible()

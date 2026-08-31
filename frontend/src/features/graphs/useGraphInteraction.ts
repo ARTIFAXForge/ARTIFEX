@@ -22,6 +22,7 @@ import {
   type GraphViewNode,
 } from './graphModel'
 import type { GraphFilterMenuKey, GraphStageEngine } from '../../components/graph/ui'
+import { useGraphSelection } from './useGraphSelection'
 
 export type GraphInteractionOptions = {
   model: GraphModel
@@ -70,50 +71,22 @@ export function useGraphInteraction(
 ): GraphInteraction {
   const { model, nodeById, engine, isProgressive, onActiveNodeChange } = options
   const [filters, setFilters] = useState<GraphFilters>(() => emptyGraphFilters(model))
-  const [pivotId, setPivotId] = useState<string | null>(null)
-  const [expandedNodeIds, setExpandedNodeIds] = useState<Set<string>>(() => new Set())
-  const [maxHops, setMaxHops] = useState(2)
-  const [detailId, setDetailId] = useState<string | null>(null)
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
-  const [keyboardNodeId, setKeyboardNodeId] = useState<string | null>(null)
   const [activeFilterMenu, setActiveMenu] = useState<GraphFilterMenuKey | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const filterTriggerRef = useRef<HTMLButtonElement | null>(null)
 
   const announce = useCallback((message: string) => setAnnouncement(message), [])
-
-  const labelOf = useCallback(
-    (nodeId: string) => nodeById.get(nodeId)?.label ?? nodeId,
-    [nodeById],
-  )
-
-  const emitActiveNode = useCallback((nodeId: string | null) => {
-    onActiveNodeChange?.(nodeId === null ? null : nodeById.get(nodeId) ?? null)
-  }, [nodeById, onActiveNodeChange])
-
-  const clearSelection = useCallback(() => {
-    setSelectedNodeId(null)
-    setSelectedEdgeId(null)
-    setDetailId(null)
-    setPivotId(null)
-    setExpandedNodeIds(new Set())
-    setMaxHops(2)
-    emitActiveNode(null)
-  }, [emitActiveNode])
-
-  const openDetail = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId)
-    setSelectedEdgeId(null)
-    setDetailId(nodeId)
-    emitActiveNode(nodeId)
-  }, [emitActiveNode])
-
-  const closeDetail = useCallback(() => {
-    setDetailId(null)
-    setSelectedEdgeId(null)
-    engine.focusSurface()
-  }, [engine])
+  const clearSearch = useCallback(() => {
+    setFilters((current) => (current.search ? { ...current, search: '' } : current))
+  }, [])
+  const selection = useGraphSelection({
+    nodeById,
+    engine,
+    isProgressive,
+    onActiveNodeChange,
+    announce,
+    clearSearch,
+  })
 
   const changeFilters = useCallback((next: GraphFilters) => {
     setFilters(next)
@@ -121,60 +94,14 @@ export function useGraphInteraction(
     announce(`筛选后显示 ${result.nodes.length} 个节点、${result.edges.length} 条关系。`)
   }, [announce, model])
 
-  const togglePivot = useCallback((nodeId: string, canToggleExpansion: boolean) => {
-    if (isProgressive) {
-      if (!canToggleExpansion) {
-        openDetail(nodeId)
-        return
-      }
-      const isExpanded = expandedNodeIds.has(nodeId)
-      setSelectedNodeId(nodeId)
-      setSelectedEdgeId(null)
-      setDetailId(null)
-      emitActiveNode(nodeId)
-      setExpandedNodeIds((current) => {
-        const next = new Set(current)
-        if (isExpanded) next.delete(nodeId)
-        else next.add(nodeId)
-        return next
-      })
-      setPivotId(isExpanded ? null : nodeId)
-      setFilters((current) => (current.search ? { ...current, search: '' } : current))
-      announce(`${labelOf(nodeId)} 已${isExpanded ? '折叠' : '展开'}下一层。`)
-      return
-    }
-    if (pivotId === nodeId) {
-      clearSelection()
-      announce('已取消支点，回到总览。')
-      return
-    }
-    setSelectedNodeId(nodeId)
-    setDetailId(null)
-    setPivotId(nodeId)
-    setMaxHops(2)
-    emitActiveNode(nodeId)
-    // 搜索负责定位节点；设为支点后必须恢复完整数据，才能展开它的真实邻居。
-    setFilters((current) => (current.search ? { ...current, search: '' } : current))
-    announce(`已以 ${labelOf(nodeId)} 为支点展开。`)
-  }, [announce, clearSelection, emitActiveNode, expandedNodeIds, isProgressive, labelOf, openDetail, pivotId])
-
   const handleEscape = useCallback((): boolean => {
     if (activeFilterMenu !== null) {
       setActiveMenu(null)
       filterTriggerRef.current?.focus()
       return true
     }
-    if (detailId !== null || selectedEdgeId !== null) {
-      closeDetail()
-      return true
-    }
-    if (selectedNodeId !== null || pivotId !== null) {
-      clearSelection()
-      announce('已清除选中。')
-      return true
-    }
-    return false
-  }, [activeFilterMenu, announce, clearSelection, closeDetail, detailId, pivotId, selectedEdgeId, selectedNodeId])
+    return selection.consumeEscape()
+  }, [activeFilterMenu, selection])
 
   const setActiveFilterMenu = useCallback((
     menu: GraphFilterMenuKey | null,
@@ -189,77 +116,37 @@ export function useGraphInteraction(
     setActiveMenu(null)
   }, [changeFilters, model])
 
-  const selectNode = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId)
-    setSelectedEdgeId(null)
-    // 这里刻意**不**设键盘焦点。焦点环是 :focus-visible 语义的东西，
-    // 指针点一下就在节点外面套一圈大光环，既没必要也很吵；
-    // 选中本身已经由节点自己的描边表达。键盘导航才设焦点。
-    emitActiveNode(nodeId)
-    announce(`已选中 ${labelOf(nodeId)}。`)
-  }, [announce, emitActiveNode, labelOf])
-
-  const selectEdge = useCallback((edgeId: string) => {
-    setSelectedNodeId(null)
-    setSelectedEdgeId(edgeId)
-    setDetailId(null)
-    emitActiveNode(null)
-    announce('已选中一条关系。')
-  }, [announce, emitActiveNode])
-
-  const showOnlyNeighbors = useCallback((nodeId: string, isNeighborView: boolean) => {
-    if (isNeighborView) {
-      clearSelection()
-      return
-    }
-    setSelectedNodeId(nodeId)
-    setSelectedEdgeId(null)
-    setDetailId(null)
-    setPivotId(nodeId)
-    setMaxHops(1)
-    emitActiveNode(nodeId)
-    announce(`只看 ${labelOf(nodeId)} 的相邻节点。`)
-  }, [announce, clearSelection, emitActiveNode, labelOf])
-
   const resetDisclosure = useCallback(() => {
-    clearSelection()
+    selection.resetDisclosure()
     setActiveMenu(null)
-    setKeyboardNodeId(null)
-    engine.reset()
-  }, [clearSelection, engine])
-
-  const focusExternal = useCallback((nodeId: string) => {
-    setSelectedNodeId(nodeId)
-    setSelectedEdgeId(null)
-    setKeyboardNodeId(nodeId)
-  }, [])
+  }, [selection])
 
   return {
     filters,
-    pivotId,
-    expandedNodeIds,
-    maxHops,
-    detailId,
-    selectedEdgeId,
-    selectedNodeId,
-    keyboardNodeId,
+    pivotId: selection.pivotId,
+    expandedNodeIds: selection.expandedNodeIds,
+    maxHops: selection.maxHops,
+    detailId: selection.detailId,
+    selectedEdgeId: selection.selectedEdgeId,
+    selectedNodeId: selection.selectedNodeId,
+    keyboardNodeId: selection.keyboardNodeId,
     activeFilterMenu,
     announcement,
-    setMaxHops,
-    setKeyboardNodeId,
+    setMaxHops: selection.setMaxHops,
+    setKeyboardNodeId: selection.setKeyboardNodeId,
     setActiveFilterMenu,
     announce,
     changeFilters,
     resetFilters,
-    clearSelection,
-    openDetail,
-    closeDetail,
-    selectNode,
-    selectEdge,
-    togglePivot,
-    showOnlyNeighbors,
+    clearSelection: selection.clearSelection,
+    openDetail: selection.openDetail,
+    closeDetail: selection.closeDetail,
+    selectNode: selection.selectNode,
+    selectEdge: selection.selectEdge,
+    togglePivot: selection.togglePivot,
+    showOnlyNeighbors: selection.showOnlyNeighbors,
     handleEscape,
     resetDisclosure,
-    focusExternal,
+    focusExternal: selection.focusExternal,
   }
 }

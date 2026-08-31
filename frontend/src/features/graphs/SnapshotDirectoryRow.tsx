@@ -89,6 +89,103 @@ export type SnapshotDirectoryRowProps = {
   now?: Date | undefined
 }
 
+type SnapshotDirectoryActionsProps = Pick<
+  SnapshotDirectoryRowProps,
+  | 'canRebuild'
+  | 'onOpen'
+  | 'isDownloading'
+  | 'isDeleting'
+  | 'confirmingDelete'
+  | 'onDownload'
+  | 'onRequestDelete'
+  | 'onCancelDelete'
+  | 'onConfirmDelete'
+> & {
+  snapshotId: string
+  title: string
+  isReady: boolean
+  isBuilding: boolean
+}
+
+function SnapshotDirectoryActions({
+  snapshotId,
+  title,
+  isReady,
+  isBuilding,
+  canRebuild,
+  onOpen,
+  isDownloading,
+  isDeleting,
+  confirmingDelete,
+  onDownload,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: SnapshotDirectoryActionsProps) {
+  if (confirmingDelete) {
+    return (
+      <DeleteConfirmation
+        title={title}
+        isDeleting={isDeleting}
+        onCancel={onCancelDelete}
+        onConfirm={() => onConfirmDelete(snapshotId)}
+      />
+    )
+  }
+
+  return (
+    <>
+      {isReady ? (
+        <a
+          className="rw-button"
+          href={getGraphSnapshotHref(snapshotId)}
+          aria-label={`打开快照「${title}」`}
+          onClick={(event) => {
+            if (onOpen === undefined || !shouldHandOffToHost(event)) return
+            event.preventDefault()
+            onOpen(snapshotId)
+          }}
+        >
+          打开
+        </a>
+      ) : (
+        <button
+          className="rw-button"
+          type="button"
+          disabled
+          title={isBuilding ? '快照还在构建中' : '快照构建失败，没有可看的图'}
+        >
+          打开
+        </button>
+      )}
+      <button
+        className="rw-button rw-button--quiet"
+        type="button"
+        disabled={!isReady || isDownloading}
+        aria-label={`下载快照「${title}」`}
+        title={isReady ? undefined : '只有构建完成的快照才有可导出的图数据'}
+        onClick={() => onDownload(snapshotId)}
+      >
+        <Download size={15} aria-hidden="true" />
+        {isDownloading ? '下载中…' : '下载'}
+      </button>
+      {canRebuild && (
+        <button
+          className="rw-button rw-button--quiet"
+          type="button"
+          disabled={isBuilding}
+          aria-label={`删除快照「${title}」`}
+          title={isBuilding ? '构建中的快照不能删除' : undefined}
+          onClick={() => onRequestDelete(snapshotId)}
+        >
+          <Trash2 size={15} aria-hidden="true" />
+          删除
+        </button>
+      )}
+    </>
+  )
+}
+
 export function SnapshotDirectoryRow({
   snapshot,
   canRebuild,
@@ -165,65 +262,21 @@ export function SnapshotDirectoryRow({
       </dl>
 
       <div className="rw-inline-actions snapshot-directory__actions">
-        {confirmingDelete ? (
-          <DeleteConfirmation
-            title={title}
-            isDeleting={isDeleting}
-            onCancel={onCancelDelete}
-            onConfirm={() => onConfirmDelete(snapshotId)}
-          />
-        ) : (
-          <>
-            {isReady ? (
-              <a
-                className="rw-button"
-                href={getGraphSnapshotHref(snapshotId)}
-                aria-label={`打开快照「${title}」`}
-                onClick={(event) => {
-                  if (onOpen === undefined) return
-                  if (!shouldHandOffToHost(event)) return
-                  event.preventDefault()
-                  onOpen(snapshotId)
-                }}
-              >
-                打开
-              </a>
-            ) : (
-              <button
-                className="rw-button"
-                type="button"
-                disabled
-                title={isBuilding ? '快照还在构建中' : '快照构建失败，没有可看的图'}
-              >
-                打开
-              </button>
-            )}
-            <button
-              className="rw-button rw-button--quiet"
-              type="button"
-              disabled={!isReady || isDownloading}
-              aria-label={`下载快照「${title}」`}
-              title={isReady ? undefined : '只有构建完成的快照才有可导出的图数据'}
-              onClick={() => onDownload(snapshotId)}
-            >
-              <Download size={15} aria-hidden="true" />
-              {isDownloading ? '下载中…' : '下载'}
-            </button>
-            {canRebuild && (
-              <button
-                className="rw-button rw-button--quiet"
-                type="button"
-                disabled={isBuilding}
-                aria-label={`删除快照「${title}」`}
-                title={isBuilding ? '构建中的快照不能删除' : undefined}
-                onClick={() => onRequestDelete(snapshotId)}
-              >
-                <Trash2 size={15} aria-hidden="true" />
-                删除
-              </button>
-            )}
-          </>
-        )}
+        <SnapshotDirectoryActions
+          snapshotId={snapshotId}
+          title={title}
+          isReady={isReady}
+          isBuilding={isBuilding}
+          canRebuild={canRebuild}
+          onOpen={onOpen}
+          isDownloading={isDownloading}
+          isDeleting={isDeleting}
+          confirmingDelete={confirmingDelete}
+          onDownload={onDownload}
+          onRequestDelete={onRequestDelete}
+          onCancelDelete={onCancelDelete}
+          onConfirmDelete={onConfirmDelete}
+        />
       </div>
     </article>
   )

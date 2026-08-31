@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { buildGraphModel } from './buildGraphModel.ts'
 import { layoutEgoGraph } from './egoLayout.ts'
-import { graphSnapshotFixture } from './graphFixtures.ts'
+import { graphSnapshotFixture } from '../../../test/graphModelFixtures.ts'
 
 test('layoutEgoGraph 支点居中，邻居按跳数分环', () => {
   const model = buildGraphModel(graphSnapshotFixture())

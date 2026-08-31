@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { buildGraphModel, summariseGraph } from './buildGraphModel.ts'
-import { graphSnapshotFixture } from './graphFixtures.ts'
+import { graphSnapshotFixture } from '../../../test/graphModelFixtures.ts'
 
 test('buildGraphModel 按标签分类并取每类节点的展示名', () => {
   const model = buildGraphModel(graphSnapshotFixture())

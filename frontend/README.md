@@ -138,10 +138,24 @@ npm.cmd test
 ```powershell
 npm.cmd run test:unit
 npm.cmd run test:components
+npm.cmd run test:config
 npm.cmd run test:e2e
 ```
 
-当前覆盖率命令只统计 Node 原生测试范围：
+测试分层如下，几层证据不能互相替代：
+
+| 层级 | 命令 | 证明范围 |
+| --- | --- | --- |
+| 纯逻辑与契约 | `test:unit` | API 查询、表单/状态逻辑、Mock 契约，不启动浏览器 |
+| React 组件 | `test:components` | jsdom 中的组件渲染和交互 |
+| 部署配置 | `test:config` | Nginx 上传信封、安全头和生产产物扫描器自身 |
+| Mock 浏览器闭环 | `test:e2e` | Playwright + 本地 Mock API；保留失败 trace 和截图 |
+| 真实服务闭环 | 尚无单命令 | FastAPI、PostgreSQL、Neo4j、Qdrant、Worker、Cookie/CSRF，必须在部署环境另验 |
+
+覆盖率命令使用专用的 Vitest projects，让 Node 风格的 `.test.ts` 与 jsdom 下的
+`.test.tsx` 共享同一套 V8 插桩，并按全部 `src/**/*.ts(x)` 计算；不会把两份不兼容的
+覆盖图硬合并。Mock 服务契约和生产模式路由守卫仍先由 Node 原生运行，部署配置测试
+随后运行；行、语句、函数和分支四项都必须达到 60%：
 
 ```powershell
 npm.cmd run test:coverage
@@ -153,7 +167,34 @@ npm.cmd run test:coverage
 npm.cmd run build
 ```
 
-提交前至少运行 ESLint、TypeScript 类型检查和测试；需要覆盖率快照时运行 `npm.cmd run test:coverage`。PR 的 `AI PR Review` 工作流会执行 `npm ci`、测试、ESLint 和生产构建。当前测试覆盖统一 API Client、各 feature 的请求路径、参数和写入负载、核心纯逻辑、本地预览 API 的跨资源状态一致性，以及认证关键组件；Playwright 用于本地预览浏览器闭环。组件覆盖仍需继续扩展，真实部署 E2E 必须连接真实 FastAPI、PostgreSQL 与第三方身份提供方后单独执行，不能以本地预览结果代替。
+生产构建与部署门禁：
+
+```powershell
+npm.cmd run check:deployment  # 50×10 MiB 批量契约、Nginx 信封、代理与安全头
+npm.cmd run check:artifacts   # 禁止 source map、测试入口、开发运行时和高置信度密钥
+npm.cmd run check:perf        # 构建后检查图谱路由 gzip 体积
+npm.cmd run audit:all         # high/critical 生产依赖与构建工具链漏洞
+npm.cmd run audit:production  # 仅核对会进入生产包的依赖
+npm.cmd run sbom:production   # 从 lockfile 生成 CycloneDX 生产依赖清单
+npm.cmd run verify:production # 构建并执行前三项静态部署门禁
+```
+
+`check:deployment` 同时核对前后端的 50 份批量上限与 10 MiB 单文件上限；Nginx 请求体
+只在批量解析入口放宽到 512 MiB、单份重解析入口放宽到 11 MiB，普通请求保持 1 MiB；
+后端仍逐份校验文件大小。CSP 的 `script-src` 用 SHA-256 精确
+放行四段首帧脚本，修改 `index.html` 后必须同步哈希，`check:deployment` 会按浏览器的 LF
+规范化规则阻止缺失或过期哈希；
+`style-src` 暂时仍需要现有内联样式。HSTS 只能由真正终止 HTTPS 的入口网关发送，HTTP
+Nginx 容器不声明虚假的 HSTS。
+
+提交前至少运行 ESLint、测试、覆盖率和 `verify:production`。PR 的 `AI PR Review` 工作流还会
+执行生产依赖与构建工具链审计，生成并保存 30 天的生产依赖 SBOM，并把覆盖率报告、Playwright 失败
+trace 与截图保存 14 天。当前 Playwright
+使用本地 Mock API，只证明浏览器界面闭环；真实部署 E2E 必须连接 FastAPI、PostgreSQL、
+Neo4j、Qdrant、Worker 和第三方身份提供方后单独执行，不能以本地预览结果代替。
+目前 15 条浏览器场景中 12 条稳定通过，另三条分别锁定上传成功后的路由守卫、批量
+部分失败项保留与 SSO 回调单实例问题；`frontend-e2e` 暂以 `continue-on-error` 采集证据且不进入 `merge.needs`。
+三处产品修复获批并达到 15/15 后，必须同时移除容错并升级为合并门禁。
 
 ## 开发与 Pull Request 规范
 
@@ -315,7 +356,7 @@ OpenAPI 当时仍有尚未运行的规划操作。2026-08-28 当前 checkout 的
 ## 当前限制
 
 - 冻结的 120 条 JD、100 份简历和 100 个人岗对已就绪，但待测模型的正式推理、三项准确率和置信区间尚未生成。
-- 全仓单元测试覆盖率是否达到 60% 尚未通过一次正式覆盖率运行验证。
+- 前端统一 V8 覆盖率门禁的行、语句、函数和分支均已达到 60%；后端模块仍需在正式 Python 环境生成覆盖率报告，才能作全仓结论。
 - PostgreSQL、Neo4j、Qdrant、Worker、Outbox、Cookie/CSRF/SSO 和所有页面尚未在最终提交环境完成一次统一部署 E2E。
 - Agent 只启用 `ask_me`；R2 Action 的批准/拒绝已在正式 `/app` 页面，但 `review_for_me`、`full_access`、通用长期记忆和任意 Shell/MCP 均未完成。
 - 后端 `evaluation/*`、`learning-paths/*` 进度、`job-source-bindings/*` locator 等路由仍无前端入口。
@@ -338,7 +379,7 @@ OpenAPI 当时仍有尚未运行的规划操作。2026-08-28 当前 checkout 的
 ## 后续开发顺序
 
 1. 在冻结输入上完整执行 120 JD、100 简历、100 人岗对推理，保存指标、置信区间和失败样例。
-2. 执行正式全仓覆盖率运行，核对是否达到 60%，不用测试数量替代覆盖率。
+2. 在正式 Python 环境生成后端覆盖率并与已通过的前端覆盖率门禁一并归档，不用测试数量替代覆盖率。
 3. 在最终提交环境联调身份、数据库、Worker、Outbox、图/向量投影和前端页面，录制失败门禁。
 4. 按“新岗位直接发布 → 既有岗位 Before/After → 证据 → 匹配 → 图谱 → 归档/恢复”制作 PPT 和 10 分钟内演示。
 

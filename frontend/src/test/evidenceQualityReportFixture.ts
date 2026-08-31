@@ -1,4 +1,4 @@
-import type { EvidenceQualityReport } from './types'
+import type { EvidenceQualityReport } from '../features/evidence-quality/types'
 
 export const evidenceQualityReportFixture: EvidenceQualityReport = {
   job_id: 'job_ai_application_engineer',

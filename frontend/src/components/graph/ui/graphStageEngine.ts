@@ -137,69 +137,70 @@ function planFor(input: StageInput, scale: number): LodPlan {
   return { ...plan, labelPolicy: 'all', labelBudget: Number.POSITIVE_INFINITY }
 }
 
-export function createGraphStageEngine(
-  options: GraphStageEngineOptions = {},
-): GraphStageEngine {
-  const viewport = createViewportStore()
-  const paletteSource: GraphPaletteSource = createGraphPaletteSource(
-    options.paletteTarget ?? null,
-  )
-  const renderer: GraphRenderer = createCanvas2DRenderer({
-    aggregateFont: () => `600 9px ${paletteSource.get().fontSans}`,
-  })
+class DefaultGraphStageEngine implements GraphStageEngine {
+  readonly viewport = createViewportStore()
 
-  let measureContext: CanvasRenderingContext2D | null = null
-  let surface: HTMLElement | null = null
-  let input: StageInput | null = null
-  let scene: Scene | null = null
-  let size: ViewportSize = { width: 0, height: 0 }
-  let ratio = 1
-  let frame: number | null = null
-  let alpha = 0
-  let simulationEnabled = true
-  let pinnedNodeId: string | null = null
-  let positionVersion = 0
-  let nodeIndex: { value: NodeHitIndex; version: number } | null = null
-  let edgeIndex: { value: EdgeHitIndex; version: number; viewport: Viewport } | null = null
-  const frameListeners = new Set<(scene: Scene) => void>()
+  private readonly options: GraphStageEngineOptions
+  private readonly paletteSource: GraphPaletteSource
+  private readonly renderer: GraphRenderer
+  private readonly frameListeners = new Set<(scene: Scene) => void>()
+  private measureContext: CanvasRenderingContext2D | null = null
+  private surface: HTMLElement | null = null
+  private input: StageInput | null = null
+  private scene: Scene | null = null
+  private viewportSize: ViewportSize = { width: 0, height: 0 }
+  private ratio = 1
+  private frame: number | null = null
+  private alpha = 0
+  private simulationEnabled = true
+  private pinnedNodeId: string | null = null
+  private positionVersion = 0
+  private nodeIndex: { value: NodeHitIndex; version: number } | null = null
+  private edgeIndex: {
+    value: EdgeHitIndex
+    version: number
+    viewport: Viewport
+  } | null = null
 
-  function requestDraw(): void {
-    if (frame !== null || typeof requestAnimationFrame !== 'function') return
-    frame = requestAnimationFrame(draw)
+  constructor(options: GraphStageEngineOptions) {
+    this.options = options
+    this.paletteSource = createGraphPaletteSource(options.paletteTarget ?? null)
+    this.renderer = createCanvas2DRenderer({
+      aggregateFont: () => `600 9px ${this.paletteSource.get().fontSans}`,
+    })
   }
 
-  function measureLabel(text: string): number | null {
-    if (measureContext === null) return null
-    return measureContext.measureText(text).width
+  requestDraw = (): void => {
+    if (this.frame !== null || typeof requestAnimationFrame !== 'function') return
+    this.frame = requestAnimationFrame(this.draw)
   }
 
-  function draw(): void {
-    frame = null
-    const current = input
-    if (current === null || size.width <= 0 || size.height <= 0) return
-
-    const palette = paletteSource.get()
-    const plan = planFor(current, viewport.get().scale)
+  private readonly draw = (): void => {
+    this.frame = null
+    const current = this.input
     if (
-      options.step !== undefined
-      && simulationEnabled
-      && plan.simulation !== 'off'
-      && alpha > alphaFloor
-    ) {
-      options.step(current.nodes, current.edges, alpha, pinnedNodeId)
-      alpha *= alphaDecay
-      positionVersion += 1
-      requestDraw()
+      current === null
+      || this.viewportSize.width <= 0
+      || this.viewportSize.height <= 0
+    ) return
+
+    const palette = this.paletteSource.get()
+    const plan = planFor(current, this.viewport.get().scale)
+    if (this.shouldStep(plan)) {
+      this.options.step?.(current.nodes, current.edges, this.alpha, this.pinnedNodeId)
+      this.alpha *= alphaDecay
+      this.positionVersion += 1
+      this.requestDraw()
     }
 
-    if (measureContext !== null) {
-      measureContext.font = `600 ${labelFont}px ${palette.fontSans}`
+    if (this.measureContext !== null) {
+      this.measureContext.font = `600 ${labelFont}px ${palette.fontSans}`
     }
-    scene = buildScene({
+    this.scene = buildScene({
       nodes: current.nodes,
       edges: current.edges,
-      viewport: viewport.get(),
-      size: { ...size, devicePixelRatio: ratio },
+      viewport: this.viewport.get(),
+      size: { ...this.viewportSize, devicePixelRatio: this.ratio },
       selection: current.selection,
       hoverNodeId: current.hoverNodeId,
       keyboardFocusId: current.keyboardFocusId,
@@ -207,233 +208,252 @@ export function createGraphStageEngine(
       filters: current.filters,
       palette,
       lod: plan,
-      ...(measureContext === null
+      ...(this.measureContext === null
         ? {}
-        : { measureLabel: (text: string) => measureLabel(text) ?? 0 }),
+        : { measureLabel: (text: string) => this.measureLabel(text) ?? 0 }),
     })
-    renderer.render(scene)
-    for (const listener of [...frameListeners]) listener(scene)
+    this.renderer.render(this.scene)
+    for (const listener of [...this.frameListeners]) listener(this.scene)
   }
 
-  function nodes(): readonly StageNode[] {
-    return input?.nodes ?? []
+  private shouldStep(plan: LodPlan): boolean {
+    return this.options.step !== undefined
+      && this.simulationEnabled
+      && plan.simulation !== 'off'
+      && this.alpha > alphaFloor
   }
 
-  function ensureNodeIndex(): NodeHitIndex {
-    if (nodeIndex !== null && nodeIndex.version === positionVersion) {
-      return nodeIndex.value
-    }
-    const value = createNodeHitIndex(nodes().map((node) => ({
+  private measureLabel(text: string): number | null {
+    return this.measureContext?.measureText(text).width ?? null
+  }
+
+  private nodes(): readonly StageNode[] {
+    return this.input?.nodes ?? []
+  }
+
+  private ensureNodeIndex(): NodeHitIndex {
+    if (this.nodeIndex?.version === this.positionVersion) return this.nodeIndex.value
+    const value = createNodeHitIndex(this.nodes().map((node) => ({
       id: node.id,
       kind: node.kind,
       x: node.x,
       y: node.y,
       degree: node.degree,
     })))
-    nodeIndex = { value, version: positionVersion }
+    this.nodeIndex = { value, version: this.positionVersion }
     return value
   }
 
-  function ensureEdgeIndex(): EdgeHitIndex | null {
-    const current = input
+  private ensureEdgeIndex(): EdgeHitIndex | null {
+    const current = this.input
     if (current === null || current.edges.length === 0) return null
-    const now = viewport.get()
+    const now = this.viewport.get()
     if (
-      edgeIndex !== null
-      && edgeIndex.version === positionVersion
-      && edgeIndex.viewport === now
-    ) return edgeIndex.value
+      this.edgeIndex?.version === this.positionVersion
+      && this.edgeIndex.viewport === now
+    ) return this.edgeIndex.value
 
     const positions = new Map<string, GraphPoint>()
     for (const node of current.nodes) positions.set(node.id, { x: node.x, y: node.y })
-    const value = createEdgeHitIndex(current.edges, positions, now, size)
-    edgeIndex = { value, version: positionVersion, viewport: now }
+    const value = createEdgeHitIndex(
+      current.edges,
+      positions,
+      now,
+      this.viewportSize,
+    )
+    this.edgeIndex = { value, version: this.positionVersion, viewport: now }
     return value
   }
 
-  function centerAnchor(): GraphPoint {
-    return { x: size.width / 2, y: size.height / 2 }
+  private centerAnchor(): GraphPoint {
+    return { x: this.viewportSize.width / 2, y: this.viewportSize.height / 2 }
   }
 
-  return {
-    viewport,
-
-    attach(element: HTMLCanvasElement): void {
-      renderer.mount(element)
-      try {
-        measureContext = element.getContext('2d')
-      } catch {
-        measureContext = null
-      }
-      paletteSource.subscribe(requestDraw)
-      requestDraw()
-    },
-
-    attachSurface(element: HTMLElement | null): void {
-      surface = element
-    },
-
-    focusSurface(): void {
-      surface?.focus()
-    },
-
-    setSize(width: number, height: number, devicePixelRatio: number): void {
-      size = { width, height }
-      ratio = devicePixelRatio > 0 ? devicePixelRatio : 1
-      renderer.resize(width, height, ratio)
-      positionVersion += 1
-      requestDraw()
-    },
-
-    setInput(next: StageInput): void {
-      if (input === null || input.nodes !== next.nodes) positionVersion += 1
-      input = next
-      requestDraw()
-    },
-
-    setSimulationEnabled(enabled: boolean): void {
-      simulationEnabled = enabled
-      if (!enabled) alpha = 0
-      requestDraw()
-    },
-
-    warm(next = 0.9): void {
-      // 环境预热只在力导向常驻的档位生效；否则换一次筛选就会让 M/L 档整图重排，
-      // 与 PERFORMANCE_BUDGET.md 里「预热后冻结」的契约冲突。
-      if (
-        input !== null
-        && planFor(input, viewport.get().scale).simulation !== 'always-on'
-      ) return
-      alpha = Math.max(alpha, next)
-      requestDraw()
-    },
-
-    reheat(next = 0.32): void {
-      // 直接操作可以在冻结档位升温，只有 XL（力导向关闭）例外。
-      if (
-        input !== null
-        && planFor(input, viewport.get().scale).simulation === 'off'
-      ) return
-      alpha = Math.max(alpha, next)
-      requestDraw()
-    },
-
-    setPinnedNode(nodeId: string | null): void {
-      pinnedNodeId = nodeId
-    },
-
-    invalidatePositions(): void {
-      positionVersion += 1
-      requestDraw()
-    },
-
-    requestDraw,
-
-    subscribeFrame(listener: (next: Scene) => void): () => void {
-      frameListeners.add(listener)
-      return () => {
-        frameListeners.delete(listener)
-      }
-    },
-
-    size(): ViewportSize {
-      return size
-    },
-
-    lastScene(): Scene | null {
-      return scene
-    },
-
-    hitNode(point: GraphPoint): string | null {
-      if (input === null) return null
-      return hitTestNode(ensureNodeIndex(), point, viewport.get(), size)?.id ?? null
-    },
-
-    hit(point: GraphPoint): HitTarget {
-      if (input === null) return { type: 'background' }
-      return hitTest(
-        point,
-        ensureNodeIndex(),
-        ensureEdgeIndex(),
-        viewport.get(),
-        size,
-      )
-    },
-
-    screenOf(nodeId: string): GraphPoint | null {
-      const node = nodes().find((item) => item.id === nodeId)
-      if (node === undefined) return null
-      return toScreen(node, viewport.get(), size)
-    },
-
-    pan(dx: number, dy: number): void {
-      viewport.update((current) => panBy(current, dx, dy))
-    },
-
-    zoomStep(direction: number, anchor?: GraphPoint | null): void {
-      viewport.update((current) => zoomByStep(
-        current,
-        anchor ?? centerAnchor(),
-        direction,
-        size,
-      ))
-    },
-
-    zoomBy(factor: number, anchor: GraphPoint): void {
-      viewport.update((current) => zoomAt(current, anchor, factor, size))
-    },
-
-    fit(): void {
-      // computeBounds/fitToBounds 内部用 reduce：旧实现的 Math.min(...xs) 在
-      // 约 65000 个参数时会抛 RangeError，而「适应画布」正好绑在那颗地雷上。
-      if (computeBounds(nodes()) === null) return
-      viewport.set(fitToBounds(nodes(), size, { padding: 60 }))
-    },
-
-    reset(): void {
-      viewport.set({ scale: 1, x: 0, y: 0 })
-    },
-
-    focusNode(nodeId: string, minScale = 1.25): void {
-      const node = nodes().find((item) => item.id === nodeId)
-      if (node === undefined) return
-      viewport.update((current) => {
-        const scale = Math.max(current.scale, minScale)
-        return { scale, x: -node.x * scale, y: -node.y * scale }
-      })
-    },
-
-    ensureVisible(nodeId: string): void {
-      const node = nodes().find((item) => item.id === nodeId)
-      if (node === undefined || size.width <= 0) return
-      const current = viewport.get()
-      const screen = toScreen(node, current, size)
-      const margin = 48
-      if (
-        screen.x >= margin && screen.x <= size.width - margin
-        && screen.y >= margin && screen.y <= size.height - margin
-      ) return
-      viewport.set({
-        scale: current.scale,
-        x: -node.x * current.scale,
-        y: -node.y * current.scale,
-      })
-    },
-
-    dispose(): void {
-      if (frame !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(frame)
-      }
-      frame = null
-      frameListeners.clear()
-      surface = null
-      paletteSource.dispose()
-      renderer.dispose()
-      measureContext = null
-      input = null
-      scene = null
-      nodeIndex = null
-      edgeIndex = null
-    },
+  attach(element: HTMLCanvasElement): void {
+    this.renderer.mount(element)
+    try {
+      this.measureContext = element.getContext('2d')
+    } catch {
+      this.measureContext = null
+    }
+    this.paletteSource.subscribe(this.requestDraw)
+    this.requestDraw()
   }
+
+  attachSurface(element: HTMLElement | null): void {
+    this.surface = element
+  }
+
+  focusSurface(): void {
+    this.surface?.focus()
+  }
+
+  setSize(width: number, height: number, devicePixelRatio: number): void {
+    this.viewportSize = { width, height }
+    this.ratio = devicePixelRatio > 0 ? devicePixelRatio : 1
+    this.renderer.resize(width, height, this.ratio)
+    this.positionVersion += 1
+    this.requestDraw()
+  }
+
+  setInput(next: StageInput): void {
+    if (this.input === null || this.input.nodes !== next.nodes) this.positionVersion += 1
+    this.input = next
+    this.requestDraw()
+  }
+
+  setSimulationEnabled(enabled: boolean): void {
+    this.simulationEnabled = enabled
+    if (!enabled) this.alpha = 0
+    this.requestDraw()
+  }
+
+  warm(next = 0.9): void {
+    // 环境预热只在力导向常驻的档位生效；否则换一次筛选就会让 M/L 档整图重排。
+    if (
+      this.input !== null
+      && planFor(this.input, this.viewport.get().scale).simulation !== 'always-on'
+    ) return
+    this.alpha = Math.max(this.alpha, next)
+    this.requestDraw()
+  }
+
+  reheat(next = 0.32): void {
+    // 直接操作可以在冻结档位升温，只有 XL（力导向关闭）例外。
+    if (
+      this.input !== null
+      && planFor(this.input, this.viewport.get().scale).simulation === 'off'
+    ) return
+    this.alpha = Math.max(this.alpha, next)
+    this.requestDraw()
+  }
+
+  setPinnedNode(nodeId: string | null): void {
+    this.pinnedNodeId = nodeId
+  }
+
+  invalidatePositions(): void {
+    this.positionVersion += 1
+    this.requestDraw()
+  }
+
+  subscribeFrame(listener: (next: Scene) => void): () => void {
+    this.frameListeners.add(listener)
+    return () => this.frameListeners.delete(listener)
+  }
+
+  size(): ViewportSize {
+    return this.viewportSize
+  }
+
+  lastScene(): Scene | null {
+    return this.scene
+  }
+
+  hitNode(point: GraphPoint): string | null {
+    if (this.input === null) return null
+    return hitTestNode(
+      this.ensureNodeIndex(),
+      point,
+      this.viewport.get(),
+      this.viewportSize,
+    )?.id ?? null
+  }
+
+  hit(point: GraphPoint): HitTarget {
+    if (this.input === null) return { type: 'background' }
+    return hitTest(
+      point,
+      this.ensureNodeIndex(),
+      this.ensureEdgeIndex(),
+      this.viewport.get(),
+      this.viewportSize,
+    )
+  }
+
+  screenOf(nodeId: string): GraphPoint | null {
+    const node = this.nodes().find((item) => item.id === nodeId)
+    return node === undefined
+      ? null
+      : toScreen(node, this.viewport.get(), this.viewportSize)
+  }
+
+  pan(dx: number, dy: number): void {
+    this.viewport.update((current) => panBy(current, dx, dy))
+  }
+
+  zoomStep(direction: number, anchor?: GraphPoint | null): void {
+    this.viewport.update((current) => zoomByStep(
+      current,
+      anchor ?? this.centerAnchor(),
+      direction,
+      this.viewportSize,
+    ))
+  }
+
+  zoomBy(factor: number, anchor: GraphPoint): void {
+    this.viewport.update((current) => zoomAt(
+      current,
+      anchor,
+      factor,
+      this.viewportSize,
+    ))
+  }
+
+  fit(): void {
+    if (computeBounds(this.nodes()) === null) return
+    this.viewport.set(fitToBounds(this.nodes(), this.viewportSize, { padding: 60 }))
+  }
+
+  reset(): void {
+    this.viewport.set({ scale: 1, x: 0, y: 0 })
+  }
+
+  focusNode(nodeId: string, minScale = 1.25): void {
+    const node = this.nodes().find((item) => item.id === nodeId)
+    if (node === undefined) return
+    this.viewport.update((current) => {
+      const scale = Math.max(current.scale, minScale)
+      return { scale, x: -node.x * scale, y: -node.y * scale }
+    })
+  }
+
+  ensureVisible(nodeId: string): void {
+    const node = this.nodes().find((item) => item.id === nodeId)
+    if (node === undefined || this.viewportSize.width <= 0) return
+    const current = this.viewport.get()
+    const screen = toScreen(node, current, this.viewportSize)
+    const margin = 48
+    if (
+      screen.x >= margin && screen.x <= this.viewportSize.width - margin
+      && screen.y >= margin && screen.y <= this.viewportSize.height - margin
+    ) return
+    this.viewport.set({
+      scale: current.scale,
+      x: -node.x * current.scale,
+      y: -node.y * current.scale,
+    })
+  }
+
+  dispose(): void {
+    if (this.frame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.frame)
+    }
+    this.frame = null
+    this.frameListeners.clear()
+    this.surface = null
+    this.paletteSource.dispose()
+    this.renderer.dispose()
+    this.measureContext = null
+    this.input = null
+    this.scene = null
+    this.nodeIndex = null
+    this.edgeIndex = null
+  }
+}
+
+export function createGraphStageEngine(
+  options: GraphStageEngineOptions = {},
+): GraphStageEngine {
+  return new DefaultGraphStageEngine(options)
 }

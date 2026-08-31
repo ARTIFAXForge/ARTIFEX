@@ -6,7 +6,7 @@ import {
   fieldWithJobsSnapshot,
   graphSnapshotFixture,
   progressiveSnapshot,
-} from './graphFixtures.ts'
+} from '../../../test/graphModelFixtures.ts'
 import { layoutLayeredGraph } from './layeredLayout.ts'
 import { buildProgressiveGraph } from './progressive.ts'
 

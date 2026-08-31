@@ -81,12 +81,16 @@ test('工作区概览展示可交互运行状态、领域增长和用户可读�
   await expect(qualitySummary.getByText('平均', { exact: true })).toBeVisible()
 
   const rail = page.getByRole('complementary', { name: '工作区主导航' })
-  await expect(rail.getByRole('button', { name: /Agent 工作台 预览/ })).toBeVisible()
+  await expect(rail.getByRole('button', { name: 'Agent 工作台' })).toBeVisible()
 
   await page.getByRole('button', { name: /开始新任务/ }).click()
   await expect(page).toHaveURL('/app/agent')
 
-  await rail.getByRole('button', { name: '岗位库', exact: true }).click()
+  await page.getByRole('button', { name: '返回 ARTIFEX 工作区' }).click()
+  await expect(page).toHaveURL('/app')
+  await page.getByRole('complementary', { name: '工作区主导航' })
+    .getByRole('button', { name: '岗位库', exact: true })
+    .click()
   await expect(page).toHaveURL('/app/resources/jobs')
   await expect(page.getByRole('heading', { name: '岗位库', exact: true })).toBeVisible()
 })
@@ -118,5 +122,5 @@ test('工作区概览在手机宽度保持单列、无横向溢出并可打开�
   await expect(navigationDialog).toBeVisible()
   await expect(
     navigationDialog.getByRole('button', { name: /Agent 工作台/ }),
-  ).toContainText('预览')
+  ).toContainText('在固定岗位研究工作流内发起并监督 Agent 运行')
 })

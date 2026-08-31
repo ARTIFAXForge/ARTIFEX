@@ -61,7 +61,10 @@ test('reference radii and relationship rest lengths are preserved', () => {
 
 test('force step moves connected nodes and separates coincident nodes without randomness', () => {
   const nodes = [simulationNode('a', 0, 0), simulationNode('b', 0, 0)]
+  const repeated = nodes.map((item) => ({ ...item }))
   stepGraphSimulation(nodes, [edge('a', 'b')], 0.9)
+  stepGraphSimulation(repeated, [edge('a', 'b')], 0.9)
+  assert.deepEqual(repeated, nodes)
   assert.notDeepEqual([nodes[0].x, nodes[0].y], [nodes[1].x, nodes[1].y])
   assert.ok(nodes.every((item) => Number.isFinite(item.x) && Number.isFinite(item.y)))
   const before = nodes.map((item) => ({ ...item }))

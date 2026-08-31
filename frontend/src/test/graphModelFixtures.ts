@@ -3,8 +3,8 @@
  * 放在被测目录内，测试拆成多个文件后仍然只有一份 fixture 定义。
  */
 
-import { buildGraphModel } from './buildGraphModel.ts'
-import type { GraphModel, GraphSnapshotExport } from './graphTypes.ts'
+import { buildGraphModel } from '../components/graph/model/buildGraphModel.ts'
+import type { GraphModel, GraphSnapshotExport } from '../components/graph/model/graphTypes.ts'
 
 export function graphSnapshotFixture(
   overrides: Partial<GraphSnapshotExport> = {},

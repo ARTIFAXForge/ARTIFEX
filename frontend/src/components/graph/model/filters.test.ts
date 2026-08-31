@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { buildGraphModel } from './buildGraphModel.ts'
 import { applyGraphFilters, emptyGraphFilters } from './filters.ts'
-import { graphSnapshotFixture } from './graphFixtures.ts'
+import { graphSnapshotFixture } from '../../../test/graphModelFixtures.ts'
 
 test('applyGraphFilters 按技术栈筛选只影响技能，不连带隐藏岗位与领域', () => {
   const model = buildGraphModel(graphSnapshotFixture())

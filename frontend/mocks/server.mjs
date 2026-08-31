@@ -788,6 +788,19 @@ const skillCategories = new Set([
   'physical_practical',
 ])
 const reviewEditRoles = new Set(['owner', 'admin', 'data_manager'])
+const resumeWorkbenchSnapshotLimit = 500
+const maxResumeUploadFiles = 50
+const maxResumeFileSizeBytes = 10 * 1024 * 1024
+const resumeSettleMs = Math.max(
+  1,
+  Number(process.env.ARTIFEX_PREVIEW_RESUME_SETTLE_MS ?? '250') || 250,
+)
+const resumeQueueStatuses = new Set(['parsing', 'review', 'confirmed', 'failed'])
+const maxDocxArchiveEntries = 2048
+const maxDocxMemberBytes = 32 * 1024 * 1024
+const maxDocxUncompressedBytes = 64 * 1024 * 1024
+const maxDocxCompressionRatio = 200
+const docxCompressionRatioMinBytes = 1024 * 1024
 const analysisRoles = new Set([
   'owner',
   'admin',
@@ -2225,6 +2238,94 @@ function pageData(items, requestUrl) {
   return { items: visible, page, page_size: pageSize, total: items.length, has_next: start + pageSize < items.length }
 }
 
+function previewResumeSucceeded(record, atMs = Date.now()) {
+  return atMs >= record.ready_at_ms
+}
+
+function previewResumeCandidateName(fileName, profile) {
+  const nameField = profile?.candidate_fields?.name
+  const profileName = typeof nameField === 'string'
+    ? nameField.trim()
+    : nameField && typeof nameField === 'object'
+      ? String(nameField.value ?? '').trim()
+      : ''
+  if (profileName) return profileName
+
+  const baseName = fileName.replaceAll('\\', '/').split('/').pop() ?? ''
+  const extensionOffset = baseName.lastIndexOf('.')
+  let stem = (extensionOffset > 0 ? baseName.slice(0, extensionOffset) : baseName).trim()
+  for (const suffix of ['_简历', '-简历', ' 简历', 'resume', 'Resume']) {
+    if (stem.endsWith(suffix)) {
+      stem = stem.slice(0, -suffix.length).replace(/[ _-]+$/u, '')
+      break
+    }
+  }
+  return stem || null
+}
+
+function previewResumeDetail(record, atMs = Date.now()) {
+  const succeeded = previewResumeSucceeded(record, atMs)
+  return {
+    ...record.detail,
+    parse_status: succeeded ? 'succeeded' : 'running',
+    candidate_profile: succeeded ? record.candidate_profile : null,
+    warnings: succeeded ? record.warnings : [],
+    latest_run: {
+      ...record.detail.latest_run,
+      parse_status: succeeded ? 'succeeded' : 'running',
+      stage: succeeded ? 'completed' : 'llm_extraction',
+      stage_label: succeeded ? '解析完成' : '正在提取结构化信息',
+      progress: succeeded ? 1 : 0.56,
+      completed_stages: succeeded
+        ? ['queued', 'llm_extraction', 'completed']
+        : ['queued'],
+      stage_updated_at: succeeded ? record.ready_at : record.submitted_at,
+      state_version: succeeded ? 2 : 1,
+      attempt_count: 1,
+      // The production service only marks a failed run as retryable. A run
+      // that is still parsing cannot be manually retried yet.
+      retryable: false,
+      started_at: record.submitted_at,
+      finished_at: succeeded ? record.ready_at : null,
+      latency_ms: succeeded ? 4200 : null,
+    },
+  }
+}
+
+function previewResumeQueueItem(resumeId, record, atMs = Date.now()) {
+  const detail = previewResumeDetail(record, atMs)
+  const succeeded = detail.parse_status === 'succeeded'
+  const status = succeeded ? 'review' : 'parsing'
+  const profile = succeeded ? record.candidate_profile : null
+  const skills = profile?.skills ?? []
+  return {
+    id: resumeId,
+    resume_id: resumeId,
+    parse_run_id: record.parse_run_id ?? `run_${resumeId}`,
+    file_name: record.detail.file_name,
+    file_type: record.detail.file_name.split('.').pop()?.toLowerCase() ?? '',
+    candidate_name: previewResumeCandidateName(record.detail.file_name, profile),
+    status,
+    progress: status === 'review' ? 1 : 0.56,
+    stage: status === 'review' ? 'completed' : 'llm_extraction',
+    stage_label: status === 'review' ? '解析完成' : '正在提取结构化信息',
+    // The preview starts work immediately. Just like the real service, only a
+    // genuinely queued `waiting` run has a queue position; a running task does not.
+    queue_position: null,
+    confidence: succeeded ? profile?.overall_confidence ?? null : null,
+    low_confidence_count: succeeded
+      ? skills.filter((skill) => Number(skill.confidence ?? 0) < 0.9).length
+      : null,
+    skill_count: skills.length,
+    submitted_at: record.submitted_at,
+    talent_id: null,
+    // ResumeService creates the review row in the same transaction as the run.
+    review_status: 'pending',
+    review_revision: 0,
+    error: null,
+  }
+}
+
 function createPreviewDiscoveryRun(source, runType, reason) {
   const timestamp = now()
   const runId = nextId('crawl')
@@ -2365,16 +2466,42 @@ async function readRequestBody(request) {
       headers: { 'Content-Type': contentType },
       body,
     }).formData()
-    const file = formData.get('file')
+    const describeFile = async (file) => {
+      if (!file || typeof file !== 'object' || !('name' in file)) return null
+      const content = Buffer.from(await file.arrayBuffer())
+      return {
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        content,
+      }
+    }
+    const file = await describeFile(formData.get('file'))
+    const files = (await Promise.all(formData.getAll('files').map(describeFile)))
+      .filter(Boolean)
+    let settings
+    let settingsInvalid = false
+    const rawSettings = formData.get('settings')
+    if (rawSettings !== null) {
+      try {
+        settings = typeof rawSettings === 'string'
+          ? JSON.parse(rawSettings)
+          : undefined
+        settingsInvalid = typeof rawSettings !== 'string'
+      } catch {
+        settingsInvalid = true
+      }
+    }
     return {
-      file: file && typeof file === 'object' && 'name' in file
-        ? {
-            name: file.name,
-            size: file.size,
-            type: file.type,
-          }
-        : null,
-      skill_review_mode: formData.get('skill_review_mode'),
+      file,
+      files,
+      settings,
+      settings_supplied: rawSettings !== null,
+      settings_invalid: settingsInvalid,
+      target_job_id: formData.get('target_job_id'),
+      normalize_skills: formData.get('normalize_skills'),
+      hallucination_guard: formData.get('hallucination_guard'),
+      auto_confirm_threshold: formData.get('auto_confirm_threshold'),
     }
   }
 
@@ -2387,6 +2514,345 @@ function findById(items, key, value) {
 
 function isRequestObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isValidResumeParseSettings(value) {
+  if (!isRequestObject(value)) return false
+  const allowedFields = new Set([
+    'target_job_id',
+    'normalize_skills',
+    'hallucination_guard',
+    'auto_confirm_threshold',
+  ])
+  if (Object.keys(value).some((field) => !allowedFields.has(field))) return false
+  if (
+    'target_job_id' in value
+    && value.target_job_id !== null
+    && (typeof value.target_job_id !== 'string' || value.target_job_id.length > 200)
+  ) return false
+  if ('normalize_skills' in value && typeof value.normalize_skills !== 'boolean') return false
+  if ('hallucination_guard' in value && typeof value.hallucination_guard !== 'boolean') return false
+  if (
+    'auto_confirm_threshold' in value
+    && (
+      typeof value.auto_confirm_threshold !== 'number'
+      || !Number.isFinite(value.auto_confirm_threshold)
+      || value.auto_confirm_threshold <= 0
+      || value.auto_confirm_threshold > 1
+    )
+  ) return false
+  return true
+}
+
+function parsePreviewFormBoolean(value, fallback) {
+  if (value === null) return { valid: true, value: fallback }
+  if (typeof value !== 'string') return { valid: false, value: fallback }
+  const normalized = value.trim().toLowerCase()
+  if (['true', '1', 'on', 'yes'].includes(normalized)) {
+    return { valid: true, value: true }
+  }
+  if (['false', '0', 'off', 'no'].includes(normalized)) {
+    return { valid: true, value: false }
+  }
+  return { valid: false, value: fallback }
+}
+
+function resolvePreviewResumeParseSettings(body) {
+  if (body?.settings_invalid) return { valid: false, settings: null }
+  if (body?.settings_supplied) {
+    if (!isValidResumeParseSettings(body.settings)) {
+      return { valid: false, settings: null }
+    }
+    return {
+      valid: true,
+      settings: {
+        target_job_id: body.settings.target_job_id ?? null,
+        normalize_skills: body.settings.normalize_skills ?? true,
+        hallucination_guard: body.settings.hallucination_guard ?? true,
+        auto_confirm_threshold: body.settings.auto_confirm_threshold ?? 0.9,
+      },
+    }
+  }
+
+  const targetJobId = body?.target_job_id
+  if (
+    targetJobId !== null
+    && targetJobId !== undefined
+    && (typeof targetJobId !== 'string' || targetJobId.length > 200)
+  ) return { valid: false, settings: null }
+  const normalizeSkills = parsePreviewFormBoolean(body?.normalize_skills ?? null, true)
+  const hallucinationGuard = parsePreviewFormBoolean(body?.hallucination_guard ?? null, true)
+  const rawThreshold = body?.auto_confirm_threshold
+  const threshold = rawThreshold === null || rawThreshold === undefined
+    ? 0.9
+    : typeof rawThreshold === 'string' && rawThreshold.trim() !== ''
+      ? Number(rawThreshold)
+      : Number.NaN
+  if (
+    !normalizeSkills.valid
+    || !hallucinationGuard.valid
+    || !Number.isFinite(threshold)
+    || threshold <= 0
+    || threshold > 1
+  ) return { valid: false, settings: null }
+  return {
+    valid: true,
+    settings: {
+      target_job_id: targetJobId ?? null,
+      normalize_skills: normalizeSkills.value,
+      hallucination_guard: hallucinationGuard.value,
+      auto_confirm_threshold: threshold,
+    },
+  }
+}
+
+function startsWithBytes(content, signature) {
+  return content.length >= signature.length
+    && content.subarray(0, signature.length).equals(signature)
+}
+
+function previewDocxEntryNames(content) {
+  if (content.length < 22) throw new Error('DOCX 文件已损坏')
+  const earliestEocd = Math.max(0, content.length - 22 - 0xffff)
+  let eocdOffset = -1
+  for (let offset = content.length - 22; offset >= earliestEocd; offset -= 1) {
+    if (content.readUInt32LE(offset) === 0x06054b50) {
+      eocdOffset = offset
+      break
+    }
+  }
+  if (eocdOffset < 0) throw new Error('DOCX 文件已损坏')
+
+  const commentLength = content.readUInt16LE(eocdOffset + 20)
+  const diskNumber = content.readUInt16LE(eocdOffset + 4)
+  const centralDirectoryDisk = content.readUInt16LE(eocdOffset + 6)
+  const entriesOnDisk = content.readUInt16LE(eocdOffset + 8)
+  const entryCount = content.readUInt16LE(eocdOffset + 10)
+  const centralDirectorySize = content.readUInt32LE(eocdOffset + 12)
+  const centralDirectoryOffset = content.readUInt32LE(eocdOffset + 16)
+  if (
+    eocdOffset + 22 + commentLength > content.length
+    || diskNumber !== 0
+    || centralDirectoryDisk !== 0
+    || entriesOnDisk !== entryCount
+    || centralDirectoryOffset + centralDirectorySize > eocdOffset
+  ) {
+    throw new Error('DOCX 文件已损坏')
+  }
+  if (entryCount > maxDocxArchiveEntries) {
+    throw new Error('DOCX 压缩包条目数量超过安全限制')
+  }
+
+  const names = new Set()
+  let totalUncompressedBytes = 0
+  let offset = centralDirectoryOffset
+  for (let index = 0; index < entryCount; index += 1) {
+    if (offset + 46 > eocdOffset || content.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error('DOCX 文件已损坏')
+    }
+    const flags = content.readUInt16LE(offset + 8)
+    const compressedSize = content.readUInt32LE(offset + 20)
+    const uncompressedSize = content.readUInt32LE(offset + 24)
+    const fileNameLength = content.readUInt16LE(offset + 28)
+    const extraLength = content.readUInt16LE(offset + 30)
+    const entryCommentLength = content.readUInt16LE(offset + 32)
+    const externalAttributes = content.readUInt32LE(offset + 38)
+    const entryEnd = offset + 46 + fileNameLength + extraLength + entryCommentLength
+    if (entryEnd > eocdOffset) throw new Error('DOCX 文件已损坏')
+
+    const normalizedName = content
+      .subarray(offset + 46, offset + 46 + fileNameLength)
+      .toString('utf8')
+      .replaceAll('\\', '/')
+    const pathParts = normalizedName.split('/')
+    if (
+      normalizedName.length === 0
+      || normalizedName.includes('\0')
+      || normalizedName.startsWith('/')
+      || pathParts.includes('..')
+    ) {
+      throw new Error('DOCX 压缩包包含不安全路径')
+    }
+    if (names.has(normalizedName)) {
+      throw new Error('DOCX 压缩包包含重复路径')
+    }
+    names.add(normalizedName)
+    if ((flags & 0x1) !== 0) {
+      throw new Error('DOCX 压缩包不能包含加密条目')
+    }
+    if (((externalAttributes >>> 16) & 0o170000) === 0o120000) {
+      throw new Error('DOCX 压缩包不能包含符号链接')
+    }
+    if (!normalizedName.endsWith('/')) {
+      if (uncompressedSize > maxDocxMemberBytes) {
+        throw new Error('DOCX 单个解压条目超过安全限制')
+      }
+      totalUncompressedBytes += uncompressedSize
+      if (totalUncompressedBytes > maxDocxUncompressedBytes) {
+        throw new Error('DOCX 解压后大小超过安全限制')
+      }
+      if (
+        uncompressedSize >= docxCompressionRatioMinBytes
+        && uncompressedSize > Math.max(compressedSize, 1) * maxDocxCompressionRatio
+      ) {
+        throw new Error('DOCX 条目压缩比超过安全限制')
+      }
+    }
+    offset = entryEnd
+  }
+  if (offset !== centralDirectoryOffset + centralDirectorySize) {
+    throw new Error('DOCX 文件已损坏')
+  }
+  return names
+}
+
+function previewResumeUploadError(file) {
+  if (!file || typeof file.name !== 'string' || file.name.length === 0) {
+    return {
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: '必须提供简历文件名',
+    }
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return {
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: '简历文件不能为空',
+    }
+  }
+  if (file.size > maxResumeFileSizeBytes) {
+    return {
+      status: 413,
+      code: 'FILE_TOO_LARGE',
+      message: '简历文件超过大小限制',
+    }
+  }
+  if (!Buffer.isBuffer(file.content) || file.content.length !== file.size) {
+    return {
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: '简历文件为空或不可读取',
+    }
+  }
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  if (startsWithBytes(file.content, Buffer.from('%PDF-'))) {
+    return extension === 'pdf'
+      ? null
+      : {
+          status: 415,
+          code: 'UNSUPPORTED_FILE_TYPE',
+          message: '文件扩展名与 PDF 内容不一致',
+        }
+  }
+
+  if (startsWithBytes(file.content, Buffer.from('PK'))) {
+    let entryNames
+    try {
+      entryNames = previewDocxEntryNames(file.content)
+    } catch (error) {
+      return {
+        status: 400,
+        code: 'INVALID_RESUME_FILE',
+        message: error instanceof Error ? error.message : 'DOCX 文件已损坏',
+      }
+    }
+    if (entryNames.has('word/document.xml') && entryNames.has('[Content_Types].xml')) {
+      return extension === 'docx'
+        ? null
+        : {
+            status: 415,
+            code: 'UNSUPPORTED_FILE_TYPE',
+            message: '文件扩展名与 DOCX 内容不一致',
+          }
+    }
+  }
+
+  const imageSignatures = {
+    jpg: [Buffer.from([0xff, 0xd8, 0xff])],
+    jpeg: [Buffer.from([0xff, 0xd8, 0xff])],
+    png: [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+    tif: [Buffer.from([0x49, 0x49, 0x2a, 0x00]), Buffer.from([0x4d, 0x4d, 0x00, 0x2a])],
+    tiff: [Buffer.from([0x49, 0x49, 0x2a, 0x00]), Buffer.from([0x4d, 0x4d, 0x00, 0x2a])],
+    webp: [Buffer.from('RIFF')],
+  }
+  if (extension in imageSignatures) {
+    const signatureMatches = imageSignatures[extension]
+      .some((signature) => startsWithBytes(file.content, signature))
+    const webpMatches = extension !== 'webp'
+      || file.content.subarray(8, 12).equals(Buffer.from('WEBP'))
+    return signatureMatches && webpMatches
+      ? null
+      : {
+          status: 415,
+          code: 'UNSUPPORTED_FILE_TYPE',
+          message: '文件扩展名与图片内容不一致',
+        }
+  }
+
+  if (extension === 'txt' || extension === 'md') {
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(file.content)
+      return null
+    } catch {
+      return {
+        status: 400,
+        code: 'INVALID_RESUME_FILE',
+        message: '文本简历必须使用 UTF-8 编码',
+      }
+    }
+  }
+  return {
+    status: 415,
+    code: 'UNSUPPORTED_FILE_TYPE',
+    message: '仅支持 PDF、DOCX、TXT、Markdown 和图片简历',
+  }
+}
+
+function previewTargetJobError(workspaceId, targetJobId) {
+  if (targetJobId === null) return null
+  const normalized = targetJobId.trim()
+  if (normalized.length === 0) {
+    return {
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: '目标岗位不能为空',
+    }
+  }
+  const belongsToWorkspace = workspaceId === 'ws_preview_primary'
+    && jobs.some((job) => job.job_id === normalized)
+  if (!belongsToWorkspace) {
+    return {
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: '目标岗位不存在或不属于当前工作区',
+    }
+  }
+  return { normalized }
+}
+
+function previewIntegerQuery(requestUrl, name, fallback, minimum, maximum = null) {
+  const raw = requestUrl.searchParams.get(name)
+  if (raw === null) return { valid: true, value: fallback }
+  const value = Number(raw)
+  return {
+    valid: raw.trim().length > 0
+      && Number.isInteger(value)
+      && value >= minimum
+      && (maximum === null || value <= maximum),
+    value,
+  }
+}
+
+function previewTimeZoneDateKey(timestampMs, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(timestampMs))
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+  return `${values.year}-${values.month}-${values.day}`
 }
 
 function isOptionalNonEmptyString(value) {
@@ -4004,53 +4470,283 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
   }
 
+  if (parts[0] === 'resume-workbench') {
+    const workspaceResumeEntries = [...resumes.entries()].filter(
+      ([, record]) => record.workspace_id === access.workspace.workspace_id,
+    )
+
+    if (method === 'GET' && parts.join('/') === 'resume-workbench/jobs') {
+      const query = (requestUrl.searchParams.get('query') ?? '').trim().toLocaleLowerCase()
+      const graphJobs = jobs
+        .filter(() => access.workspace.workspace_id === 'ws_preview_primary')
+        .filter((job) => job.status === 'published')
+        .filter((job) => query === '' || job.job_name.toLocaleLowerCase().includes(query))
+        .map((job) => ({
+          id: job.job_id,
+          name: job.job_name,
+          graph_version: 'preview-graph-v1',
+          required_count: 3,
+          must_count: 2,
+          bonus_count: 1,
+          estimated_score: null,
+        }))
+      return {
+        status: 200,
+        body: ok(pageData(graphJobs, requestUrl), 'req_preview_resume_workbench_jobs'),
+      }
+    }
+
+    if (!reviewEditRoles.has(access.workspace.role)) {
+      return fail(403, 'HTTP_403', '当前工作区角色没有管理简历的权限', 'req_preview_resume_workbench_forbidden')
+    }
+
+    if (method === 'GET' && parts.join('/') === 'resume-workbench/queue') {
+      const pageQuery = previewIntegerQuery(requestUrl, 'page', 1, 1)
+      const pageSizeQuery = previewIntegerQuery(requestUrl, 'page_size', 20, 1, 100)
+      const statusFilter = requestUrl.searchParams.get('status')
+      const rawKeyword = requestUrl.searchParams.get('keyword')
+      if (
+        !pageQuery.valid
+        || !pageSizeQuery.valid
+        || (statusFilter !== null && !resumeQueueStatuses.has(statusFilter))
+        || (rawKeyword !== null && rawKeyword.length > 200)
+      ) {
+        return fail(
+          400,
+          'VALIDATION_ERROR',
+          '请求参数不合法',
+          'req_preview_resume_workbench_queue_validation',
+        )
+      }
+      const currentMs = Date.now()
+      const orderedEntries = workspaceResumeEntries
+        .sort(([, left], [, right]) => right.submitted_at.localeCompare(left.submitted_at))
+      const snapshotTruncated = orderedEntries.length > resumeWorkbenchSnapshotLimit
+      const allItems = orderedEntries
+        .slice(0, resumeWorkbenchSnapshotLimit)
+        .map(([resumeId, record]) => previewResumeQueueItem(resumeId, record, currentMs))
+      const counts = {
+        all: allItems.length,
+        parsing: allItems.filter((item) => item.status === 'waiting' || item.status === 'parsing').length,
+        review: allItems.filter((item) => item.status === 'review').length,
+        confirmed: allItems.filter((item) => item.status === 'confirmed').length,
+        failed: allItems.filter((item) => item.status === 'failed').length,
+      }
+      const keyword = (rawKeyword ?? '').trim().toLocaleLowerCase()
+      const filtered = allItems.filter((item) => {
+        const statusMatches = statusFilter === null
+          || (statusFilter === 'parsing'
+            ? item.status === 'waiting' || item.status === 'parsing'
+            : item.status === statusFilter)
+        const keywordMatches = keyword === ''
+          || item.resume_id.toLocaleLowerCase().includes(keyword)
+          || item.file_name.toLocaleLowerCase().includes(keyword)
+          || item.candidate_name?.toLocaleLowerCase().includes(keyword)
+        return statusMatches && keywordMatches
+      })
+      return {
+        status: 200,
+        body: ok({
+          ...pageData(filtered, requestUrl),
+          counts,
+          snapshot_limit: resumeWorkbenchSnapshotLimit,
+          snapshot_truncated: snapshotTruncated,
+        }, 'req_preview_resume_workbench_queue'),
+      }
+    }
+
+    if (method === 'GET' && parts.join('/') === 'resume-workbench/stats/today') {
+      const timezone = requestUrl.searchParams.get('timezone') ?? 'Asia/Shanghai'
+      if (timezone.length < 1 || timezone.length > 100) {
+        return fail(
+          400,
+          'VALIDATION_ERROR',
+          '请求参数不合法',
+          'req_preview_resume_workbench_stats_validation',
+        )
+      }
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format()
+      } catch {
+        return fail(
+          400,
+          'INVALID_TIMEZONE',
+          '无效时区',
+          'req_preview_resume_workbench_stats_timezone',
+        )
+      }
+      const currentMs = Date.now()
+      const today = previewTimeZoneDateKey(currentMs, timezone)
+      const todayEntries = workspaceResumeEntries.filter(([, record]) =>
+        previewTimeZoneDateKey(record.submitted_at_ms, timezone) === today)
+      const orderedEntries = todayEntries
+        .sort(([, left], [, right]) => right.submitted_at.localeCompare(left.submitted_at))
+      const snapshotTruncated = orderedEntries.length > resumeWorkbenchSnapshotLimit
+      const items = orderedEntries
+        .slice(0, resumeWorkbenchSnapshotLimit)
+        .map(([resumeId, record]) => previewResumeQueueItem(resumeId, record, currentMs))
+      const completed = items.filter((item) =>
+        item.status === 'review' || item.status === 'confirmed' || item.status === 'failed')
+      const succeeded = completed.filter((item) =>
+        item.status === 'review' || item.status === 'confirmed')
+      return {
+        status: 200,
+        body: ok({
+          parsed_count: items.length,
+          success_rate: completed.length === 0 ? null : succeeded.length / completed.length,
+          avg_seconds: succeeded.length === 0 ? null : 4.2,
+          pending_review: workspaceResumeEntries.filter(([, record]) =>
+            previewResumeSucceeded(record, currentMs)).length,
+          snapshot_limit: resumeWorkbenchSnapshotLimit,
+          snapshot_truncated: snapshotTruncated,
+        }, 'req_preview_resume_workbench_stats'),
+      }
+    }
+  }
+
   if (parts[0] === 'resumes') {
     if (!reviewEditRoles.has(access.workspace.role)) {
       return fail(403, 'HTTP_403', '当前工作区角色没有管理简历的权限', 'req_preview_resume_forbidden')
     }
 
     if (method === 'POST' && parts[1] === 'parse' && parts.length === 2) {
-      const file = body?.file
-      const reviewMode = body?.skill_review_mode ?? 'manual'
-      if (!file || typeof file.name !== 'string' || !['manual', 'skip'].includes(reviewMode)) {
-        return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_resume_validation')
+      const parsedSettings = resolvePreviewResumeParseSettings(body)
+      if (!parsedSettings.valid) {
+        return fail(
+          400,
+          'VALIDATION_ERROR',
+          'settings 必须是合法解析设置',
+          'req_preview_resume_settings_validation',
+        )
       }
-      const extension = file.name.split('.').pop()?.toLowerCase()
-      if (!['pdf', 'docx', 'txt', 'md'].includes(extension)) {
-        return fail(415, 'UNSUPPORTED_FILE_TYPE', '不支持该简历文件类型', 'req_preview_resume_type')
+      const targetJobValidation = previewTargetJobError(
+        access.workspace.workspace_id,
+        parsedSettings.settings.target_job_id,
+      )
+      const targetJobError = targetJobValidation !== null
+        && !('normalized' in targetJobValidation)
+        ? targetJobValidation
+        : null
+      if (targetJobValidation !== null && 'normalized' in targetJobValidation) {
+        parsedSettings.settings.target_job_id = targetJobValidation.normalized
       }
-      if (!Number.isFinite(file.size) || file.size <= 0) {
-        return fail(400, 'INVALID_RESUME_FILE', '简历文件为空或不可读取', 'req_preview_resume_invalid')
+      const batchMode = Array.isArray(body?.files) && body.files.length > 0
+      const uploadedFiles = [
+        ...(batchMode ? body.files : []),
+        ...(body?.file ? [body.file] : []),
+      ]
+      if (uploadedFiles.length === 0) {
+        return fail(
+          400,
+          'VALIDATION_ERROR',
+          '至少上传一份简历文件',
+          'req_preview_resume_validation',
+        )
       }
-      if (file.size > 10 * 1024 * 1024) {
-        return fail(413, 'FILE_TOO_LARGE', '简历文件超过大小限制', 'req_preview_resume_size')
+      if (uploadedFiles.length > maxResumeUploadFiles) {
+        return fail(
+          400,
+          'TOO_MANY_FILES',
+          '单次最多上传 50 份简历',
+          'req_preview_resume_too_many',
+        )
       }
+      const rejected = []
+      const accepted = []
+      for (const file of uploadedFiles) {
+        // ResumeService validates the file before resolving target_job_id, so a
+        // malformed file keeps its more specific error when both are invalid.
+        const uploadError = previewResumeUploadError(file) ?? targetJobError
+        if (uploadError !== null) {
+          if (!batchMode) {
+            return fail(
+              uploadError.status,
+              uploadError.code,
+              uploadError.message,
+              'req_preview_resume_upload_error',
+            )
+          }
+          rejected.push({
+            file_name: file?.name || '未命名文件',
+            reason: uploadError.message,
+          })
+          continue
+        }
 
-      const resumeId = nextId('resume')
-      resumes.set(resumeId, {
-        workspace_id: access.workspace.workspace_id,
-        poll_count: 0,
-        detail: {
-          ...structuredClone(resumeExample.data),
+        const resumeId = nextId('resume')
+        const parseRunId = nextId('rprun')
+        const submittedAtMs = Date.now()
+        const readyAtMs = submittedAtMs + resumeSettleMs
+        const timestamp = new Date(submittedAtMs).toISOString()
+        const readyAt = new Date(readyAtMs).toISOString()
+        resumes.set(resumeId, {
+          workspace_id: access.workspace.workspace_id,
+          submitted_at: timestamp,
+          submitted_at_ms: submittedAtMs,
+          ready_at: readyAt,
+          ready_at_ms: readyAtMs,
+          parse_run_id: parseRunId,
+          detail: {
+            ...structuredClone(resumeExample.data),
+            resume_id: resumeId,
+            file_name: file.name,
+            parse_status: 'pending',
+            parse_run_id: parseRunId,
+            run_no: 1,
+            candidate_profile: null,
+            warnings: [],
+            failure: null,
+            latest_run: {
+              parse_run_id: parseRunId,
+              run_no: 1,
+              parse_status: 'pending',
+              stage: 'queued',
+              stage_label: '等待解析',
+              progress: 0,
+              completed_stages: [],
+              stage_updated_at: timestamp,
+              state_version: 0,
+              attempt_count: 0,
+              retry_count: 0,
+              max_retries: 2,
+              retryable: false,
+              latency_ms: null,
+              started_at: null,
+              finished_at: null,
+              review_status: 'pending',
+              review_revision: 0,
+              ...parsedSettings.settings,
+              trigger: 'upload',
+            },
+          },
+          parse_settings: parsedSettings.settings,
+          candidate_profile: structuredClone(resumeExample.data.candidate_profile),
+          warnings: structuredClone(resumeExample.data.warnings ?? []),
+        })
+        accepted.push({
+          id: resumeId,
           resume_id: resumeId,
+          parse_run_id: parseRunId,
           file_name: file.name,
-          parse_status: 'pending',
-          skill_review_mode: reviewMode,
-          candidate_profile: null,
-          warnings: [],
-          failure: null,
-        },
-        candidate_profile: structuredClone(resumeExample.data.candidate_profile),
-        warnings: structuredClone(resumeExample.data.warnings ?? []),
-      })
+          status: 'waiting',
+          progress: 0,
+          stage: 'queued',
+          stage_label: '等待解析',
+          queue_position: null,
+        })
+      }
+      const data = batchMode
+        ? { accepted: accepted.length, rejected, items: accepted }
+        : {
+            resume_id: accepted[0].resume_id,
+            file_name: accepted[0].file_name,
+            parse_status: 'pending',
+            parse_run_id: accepted[0].parse_run_id,
+            run_no: 1,
+          }
       return {
         status: 202,
-        body: ok({
-          resume_id: resumeId,
-          file_name: file.name,
-          parse_status: 'pending',
-          skill_review_mode: reviewMode,
-        }, 'req_preview_resume_accepted'),
+        body: ok(data, 'req_preview_resume_accepted'),
       }
     }
 
@@ -4060,15 +4756,10 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         return fail(404, 'RESUME_NOT_FOUND', '简历解析结果不存在', 'req_preview_resume_missing')
       }
       if (method === 'GET') {
-        record.poll_count += 1
-        const succeeded = record.poll_count >= 2
-        record.detail = {
-          ...record.detail,
-          parse_status: succeeded ? 'succeeded' : 'running',
-          candidate_profile: succeeded ? record.candidate_profile : null,
-          warnings: succeeded ? record.warnings : [],
+        return {
+          status: 200,
+          body: ok(previewResumeDetail(record), 'req_preview_resume_detail'),
         }
-        return { status: 200, body: ok(record.detail, 'req_preview_resume_detail') }
       }
       if (method === 'DELETE') {
         resumes.delete(parts[1])

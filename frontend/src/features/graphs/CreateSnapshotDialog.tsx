@@ -10,7 +10,13 @@
  */
 
 import { Archive, X } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react'
 
 import { createGraphSnapshot } from './api'
 import { GraphApiErrorNotice } from './GraphApiErrorNotice.tsx'
@@ -54,6 +60,86 @@ export type CreateSnapshotDialogProps = {
   onRequestClose: () => void
   /** 构建成功后由宿主决定去哪：记住它、把它落进 URL，或者两者都做。 */
   onCreated: (result: GraphSnapshotBuildResult) => void
+}
+
+type SnapshotFormProps = {
+  labelInputRef: RefObject<HTMLInputElement | null>
+  label: string
+  rebuildFirst: boolean
+  pending: CreateGraphSnapshotInput | null
+  buildState: SnapshotBuildState
+  onLabelChange: (value: string) => void
+  onRebuildChange: (value: boolean) => void
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
+  onRetry: () => void
+  onConfirmRebuild: () => void
+  onCancelRebuild: () => void
+  onRequestClose: () => void
+}
+
+function SnapshotForm({
+  labelInputRef,
+  label,
+  rebuildFirst,
+  pending,
+  buildState,
+  onLabelChange,
+  onRebuildChange,
+  onSubmit,
+  onRetry,
+  onConfirmRebuild,
+  onCancelRebuild,
+  onRequestClose,
+}: SnapshotFormProps) {
+  return (
+    <form className="graphs-snapshot-form" onSubmit={onSubmit}>
+      <label>
+        <span>快照标签</span>
+        <input
+          ref={labelInputRef}
+          value={label}
+          maxLength={200}
+          placeholder="可选，便于识别用途"
+          onChange={(event) => onLabelChange(event.target.value)}
+        />
+      </label>
+      <label className="graphs-snapshot-form__check">
+        <input
+          type="checkbox"
+          checked={rebuildFirst}
+          onChange={(event) => onRebuildChange(event.target.checked)}
+        />
+        <span><strong>创建前重建业务图谱</strong></span>
+      </label>
+
+      {buildState.status === 'error' && (
+        <GraphApiErrorNotice
+          error={buildState.error}
+          classifyOptions={{ resource: '图谱快照' }}
+          onRetry={onRetry}
+        />
+      )}
+
+      {pending !== null && (
+        <RebuildConfirmation
+          onConfirm={onConfirmRebuild}
+          onCancel={onCancelRebuild}
+        />
+      )}
+
+      <footer className="graphs-dialog-actions">
+        <button type="button" onClick={onRequestClose}>取消</button>
+        <button
+          type="submit"
+          className="is-primary"
+          disabled={buildState.status === 'loading'}
+        >
+          <Archive size={14} aria-hidden="true" />
+          {buildState.status === 'loading' ? '创建中…' : '创建快照'}
+        </button>
+      </footer>
+    </form>
+  )
 }
 
 export function CreateSnapshotDialog({
@@ -143,64 +229,29 @@ export function CreateSnapshotDialog({
           </button>
         </header>
 
-        <form className="graphs-snapshot-form" onSubmit={handleSubmit}>
-          <label>
-            <span>快照标签</span>
-            <input
-              ref={labelInputRef}
-              value={label}
-              maxLength={200}
-              placeholder="可选，便于识别用途"
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          </label>
-          <label className="graphs-snapshot-form__check">
-            <input
-              type="checkbox"
-              checked={rebuildFirst}
-              onChange={(event) => {
-                setRebuildFirst(event.target.checked)
-                setPending(null)
-              }}
-            />
-            <span>
-              <strong>创建前重建业务图谱</strong>
-            </span>
-          </label>
-
-          {buildState.status === 'error' && (
-            <GraphApiErrorNotice
-              error={buildState.error}
-              classifyOptions={{ resource: '图谱快照' }}
-              /* 重试重放的是用户刚刚确认过的那一次，所以不再要一次确认。 */
-              onRetry={() => {
-                void runBuild({
-                  rebuild: rebuildFirst,
-                  label: label.trim() || null,
-                })
-              }}
-            />
-          )}
-
-          {pending && (
-            <RebuildConfirmation
-              onConfirm={() => void runBuild(pending)}
-              onCancel={() => setPending(null)}
-            />
-          )}
-
-          <footer className="graphs-dialog-actions">
-            <button type="button" onClick={onRequestClose}>取消</button>
-            <button
-              type="submit"
-              className="is-primary"
-              disabled={buildState.status === 'loading'}
-            >
-              <Archive size={14} aria-hidden="true" />
-              {buildState.status === 'loading' ? '创建中…' : '创建快照'}
-            </button>
-          </footer>
-        </form>
+        <SnapshotForm
+          labelInputRef={labelInputRef}
+          label={label}
+          rebuildFirst={rebuildFirst}
+          pending={pending}
+          buildState={buildState}
+          onLabelChange={setLabel}
+          onRebuildChange={(value) => {
+            setRebuildFirst(value)
+            setPending(null)
+          }}
+          onSubmit={handleSubmit}
+          /* 重试重放的是用户刚刚确认过的那一次，所以不再要一次确认。 */
+          onRetry={() => void runBuild({
+            rebuild: rebuildFirst,
+            label: label.trim() || null,
+          })}
+          onConfirmRebuild={() => {
+            if (pending !== null) void runBuild(pending)
+          }}
+          onCancelRebuild={() => setPending(null)}
+          onRequestClose={onRequestClose}
+        />
       </article>
     </GraphsDialog>
   )

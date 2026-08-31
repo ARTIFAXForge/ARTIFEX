@@ -10,7 +10,7 @@ import {
 } from '../jobs/api.ts'
 import { getJobEvidenceQuality, getJobQualityReasons } from './api.ts'
 import { EvidenceQualityPage } from './EvidenceQualityPage.tsx'
-import { evidenceQualityReportFixture } from './testFixtures.ts'
+import { evidenceQualityReportFixture } from '../../test/evidenceQualityReportFixture.ts'
 import type { EvidenceQualityReport, JobQualityReasons } from './types.ts'
 
 vi.mock('./api.ts', () => ({

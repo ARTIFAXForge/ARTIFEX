@@ -1374,8 +1374,10 @@ test('preview job evidence quality is workspace scoped and preserves auditable e
   assert.equal(missing.payload.error?.code, 'JOB_NOT_FOUND')
 })
 
-test('preview resume parsing accepts multipart data, advances real states and deletes with 204', async (context) => {
-  const { baseUrl, child } = await startPreviewServer()
+test('preview resume single upload mirrors ResumeAccepted and validates settings and file errors', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_RESUME_SETTLE_MS: '60000',
+  })
   context.after(() => child.kill())
   const owner = await loginPreview(baseUrl)
 
@@ -1386,38 +1388,115 @@ test('preview resume parsing accepts multipart data, advances real states and de
       type: 'text/plain',
     }),
   )
-  formData.append('skill_review_mode', 'manual')
+  formData.append('settings', JSON.stringify({
+    target_job_id: null,
+    normalize_skills: true,
+    hallucination_guard: true,
+    auto_confirm_threshold: 0.9,
+  }))
 
   const accepted = await businessRequest<{
     resume_id: string
     file_name: string
     parse_status: string
-    skill_review_mode: string
+    parse_run_id: string
+    run_no: number
   }>(baseUrl, '/resumes/parse', owner.auth, {
     method: 'POST',
     body: formData,
   })
   assert.equal(accepted.response.status, 202)
+  assert.deepEqual(Object.keys(accepted.payload.data).sort(), [
+    'file_name',
+    'parse_run_id',
+    'parse_status',
+    'resume_id',
+    'run_no',
+  ])
   assert.equal(accepted.payload.data.file_name, '候选人简历.txt')
   assert.equal(accepted.payload.data.parse_status, 'pending')
-  assert.equal(accepted.payload.data.skill_review_mode, 'manual')
+  assert.match(accepted.payload.data.parse_run_id, /^rprun_/)
+  assert.equal(accepted.payload.data.run_no, 1)
 
   const resumeId = accepted.payload.data.resume_id
   const running = await businessRequest<{
     parse_status: string
     candidate_profile: unknown
+    latest_run: { retryable: boolean }
   }>(baseUrl, `/resumes/${encodeURIComponent(resumeId)}`, owner.auth)
   assert.equal(running.response.status, 200)
   assert.equal(running.payload.data.parse_status, 'running')
   assert.equal(running.payload.data.candidate_profile, null)
+  assert.equal(running.payload.data.latest_run.retryable, false)
 
-  const succeeded = await businessRequest<{
+  const repeatedRead = await businessRequest<{
     parse_status: string
-    candidate_profile: { skills: Array<{ evidence_text: string }> }
+    candidate_profile: unknown
+    latest_run: { retryable: boolean }
   }>(baseUrl, `/resumes/${encodeURIComponent(resumeId)}`, owner.auth)
-  assert.equal(succeeded.payload.data.parse_status, 'succeeded')
-  assert.ok(succeeded.payload.data.candidate_profile.skills.length > 0)
-  assert.ok(succeeded.payload.data.candidate_profile.skills[0]?.evidence_text)
+  assert.equal(repeatedRead.payload.data.parse_status, 'running')
+  assert.equal(repeatedRead.payload.data.candidate_profile, null)
+  assert.equal(repeatedRead.payload.data.latest_run.retryable, false)
+
+  const standaloneForm = new FormData()
+  standaloneForm.append('file', new File(['FastAPI'], 'standalone-settings.txt'))
+  standaloneForm.append('target_job_id', '  job_ai_application_engineer  ')
+  standaloneForm.append('normalize_skills', 'false')
+  standaloneForm.append('hallucination_guard', 'false')
+  standaloneForm.append('auto_confirm_threshold', '0.75')
+  const standalone = await businessRequest<{
+    resume_id: string
+  }>(baseUrl, '/resumes/parse', owner.auth, {
+    method: 'POST',
+    body: standaloneForm,
+  })
+  assert.equal(standalone.response.status, 202)
+  const standaloneDetail = await businessRequest<{
+    latest_run: {
+      target_job_id: string | null
+      normalize_skills: boolean
+      hallucination_guard: boolean
+      auto_confirm_threshold: number
+    }
+  }>(
+    baseUrl,
+    `/resumes/${encodeURIComponent(standalone.payload.data.resume_id)}`,
+    owner.auth,
+  )
+  assert.equal(standaloneDetail.payload.data.latest_run.target_job_id, 'job_ai_application_engineer')
+  assert.equal(standaloneDetail.payload.data.latest_run.normalize_skills, false)
+  assert.equal(standaloneDetail.payload.data.latest_run.hallucination_guard, false)
+  assert.equal(standaloneDetail.payload.data.latest_run.auto_confirm_threshold, 0.75)
+
+  const missingTargetForm = new FormData()
+  missingTargetForm.append('file', new File(['resume'], 'missing-target.txt'))
+  missingTargetForm.append('settings', JSON.stringify({ target_job_id: 'job_missing' }))
+  const missingTarget = await businessRequest<unknown>(
+    baseUrl,
+    '/resumes/parse',
+    owner.auth,
+    { method: 'POST', body: missingTargetForm },
+  )
+  assert.equal(missingTarget.response.status, 400)
+  assert.equal(missingTarget.payload.error?.code, 'INVALID_RESUME_FILE')
+  assert.equal(
+    missingTarget.payload.error?.message,
+    '目标岗位不存在或不属于当前工作区',
+  )
+
+  const foreignTargetForm = new FormData()
+  foreignTargetForm.append('file', new File(['resume'], 'foreign-target.txt'))
+  foreignTargetForm.append('settings', JSON.stringify({
+    target_job_id: 'job_ai_application_engineer',
+  }))
+  const foreignTarget = await businessRequest<unknown>(
+    baseUrl,
+    '/resumes/parse',
+    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
+    { method: 'POST', body: foreignTargetForm },
+  )
+  assert.equal(foreignTarget.response.status, 400)
+  assert.equal(foreignTarget.payload.error?.code, 'INVALID_RESUME_FILE')
 
   const foreignWorkspace = await businessRequest<unknown>(
     baseUrl,
@@ -1442,10 +1521,126 @@ test('preview resume parsing accepts multipart data, advances real states and de
   assert.equal(missing.response.status, 404)
   assert.equal(missing.payload.error?.code, 'RESUME_NOT_FOUND')
 
+  const invalidSettings = [
+    '{',
+    '',
+    'null',
+    JSON.stringify({ unexpected: true }),
+    JSON.stringify({ normalize_skills: 'true' }),
+    JSON.stringify({ hallucination_guard: 1 }),
+    JSON.stringify({ auto_confirm_threshold: 0 }),
+    JSON.stringify({ auto_confirm_threshold: 1.01 }),
+    JSON.stringify({ target_job_id: 'j'.repeat(201) }),
+  ]
+  for (const settings of invalidSettings) {
+    const invalidForm = new FormData()
+    invalidForm.append('file', new File(['resume'], 'invalid-settings.txt'))
+    invalidForm.append('settings', settings)
+    const invalid = await businessRequest<unknown>(
+      baseUrl,
+      '/resumes/parse',
+      owner.auth,
+      { method: 'POST', body: invalidForm },
+    )
+    assert.equal(invalid.response.status, 400)
+    assert.equal(invalid.payload.error?.code, 'VALIDATION_ERROR')
+    assert.equal(invalid.payload.error?.message, 'settings 必须是合法解析设置')
+  }
+
+  const invalidStandalone = new FormData()
+  invalidStandalone.append('file', new File(['resume'], 'invalid-form-settings.txt'))
+  invalidStandalone.append('normalize_skills', 'sometimes')
+  const invalidStandaloneResult = await businessRequest<unknown>(
+    baseUrl,
+    '/resumes/parse',
+    owner.auth,
+    { method: 'POST', body: invalidStandalone },
+  )
+  assert.equal(invalidStandaloneResult.response.status, 400)
+  assert.equal(invalidStandaloneResult.payload.error?.code, 'VALIDATION_ERROR')
+
+  const singleFileErrors = [
+    {
+      file: new File([], 'empty.txt', { type: 'text/plain' }),
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+    },
+    {
+      file: new File(['binary'], 'resume.exe', { type: 'application/octet-stream' }),
+      status: 415,
+      code: 'UNSUPPORTED_FILE_TYPE',
+      message: '仅支持 PDF、DOCX、TXT、Markdown 和图片简历',
+    },
+    {
+      file: new File(['not a pdf'], 'resume.pdf', { type: 'application/pdf' }),
+      status: 415,
+      code: 'UNSUPPORTED_FILE_TYPE',
+      message: '仅支持 PDF、DOCX、TXT、Markdown 和图片简历',
+    },
+    {
+      file: new File(['PKbroken'], 'resume.docx'),
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: 'DOCX 文件已损坏',
+    },
+    {
+      file: new File(['not a zip'], 'resume.docx'),
+      status: 415,
+      code: 'UNSUPPORTED_FILE_TYPE',
+      message: '仅支持 PDF、DOCX、TXT、Markdown 和图片简历',
+    },
+    {
+      file: new File(['not a png'], 'resume.png'),
+      status: 415,
+      code: 'UNSUPPORTED_FILE_TYPE',
+      message: '文件扩展名与图片内容不一致',
+    },
+    {
+      file: new File([new Uint8Array([0xff, 0xfe, 0xfd])], 'resume.txt'),
+      status: 400,
+      code: 'INVALID_RESUME_FILE',
+      message: '文本简历必须使用 UTF-8 编码',
+    },
+    {
+      file: new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'large.txt', {
+        type: 'text/plain',
+      }),
+      status: 413,
+      code: 'FILE_TOO_LARGE',
+      message: '简历文件超过大小限制',
+    },
+  ]
+  for (const expected of singleFileErrors) {
+    const invalidForm = new FormData()
+    invalidForm.append('file', expected.file)
+    const invalid = await businessRequest<unknown>(
+      baseUrl,
+      '/resumes/parse',
+      owner.auth,
+      { method: 'POST', body: invalidForm },
+    )
+    assert.equal(invalid.response.status, expected.status)
+    assert.equal(invalid.payload.error?.code, expected.code)
+    if (expected.message) assert.equal(invalid.payload.error?.message, expected.message)
+  }
+
+  const validDocx = Buffer.from(
+    'UEsDBBQAAAAAAHScH13HHBc8CAAAAAgAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbDxUeXBlcy8+UEsDBBQAAAAAAHScH11fW9FMCwAAAAsAAAARAAAAd29yZC9kb2N1bWVudC54bWw8ZG9jdW1lbnQvPlBLAQIUABQAAAAAAHScH13HHBc8CAAAAAgAAAATAAAAAAAAAAAAAACAAQAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQAFAAAAAAAdJwfXV9b0UwLAAAACwAAABEAAAAAAAAAAAAAAIABOQAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAACAAIAgAAAAHMAAAAAAA==',
+    'base64',
+  )
+  const validDocxForm = new FormData()
+  validDocxForm.append('file', new File([validDocx], 'valid.docx'))
+  const validDocxResult = await businessRequest<unknown>(
+    baseUrl,
+    '/resumes/parse',
+    owner.auth,
+    { method: 'POST', body: validDocxForm },
+  )
+  assert.equal(validDocxResult.response.status, 202)
+
   const reviewer = await loginPreview(baseUrl, previewReviewer)
   const forbiddenForm = new FormData()
   forbiddenForm.append('file', new File(['resume'], 'reviewer.txt'))
-  forbiddenForm.append('skill_review_mode', 'manual')
   const forbidden = await businessRequest<unknown>(
     baseUrl,
     '/resumes/parse',
@@ -1454,6 +1649,296 @@ test('preview resume parsing accepts multipart data, advances real states and de
   )
   assert.equal(forbidden.response.status, 403)
   assert.equal(forbidden.payload.error?.code, 'HTTP_403')
+})
+
+test('preview resume batch receipt supports partial rejection and workbench aggregate semantics', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_RESUME_SETTLE_MS: '60000',
+  })
+  context.after(() => child.kill())
+  const owner = await loginPreview(baseUrl)
+
+  const formData = new FormData()
+  formData.append('files', new File(['Python'], 'accepted.txt', { type: 'text/plain' }))
+  formData.append('files', new File([], 'empty.txt', { type: 'text/plain' }))
+  formData.append('settings', JSON.stringify({
+    target_job_id: null,
+    normalize_skills: true,
+    hallucination_guard: true,
+    auto_confirm_threshold: 0.9,
+  }))
+  const receipt = await businessRequest<{
+    accepted: number
+    rejected: Array<{ file_name: string; reason: string }>
+    items: Array<{
+      id: string
+      resume_id: string
+      parse_run_id: string
+      file_name: string
+      status: string
+      progress: number
+      stage: string
+      stage_label: string
+      queue_position: number | null
+    }>
+  }>(baseUrl, '/resumes/parse', owner.auth, {
+    method: 'POST',
+    body: formData,
+  })
+  assert.equal(receipt.response.status, 202)
+  assert.equal(receipt.payload.data.accepted, 1)
+  assert.deepEqual(receipt.payload.data.rejected, [{
+    file_name: 'empty.txt',
+    reason: '简历文件不能为空',
+  }])
+  assert.equal(receipt.payload.data.items.length, 1)
+  assert.deepEqual(Object.keys(receipt.payload.data.items[0] ?? {}).sort(), [
+    'file_name',
+    'id',
+    'parse_run_id',
+    'progress',
+    'queue_position',
+    'resume_id',
+    'stage',
+    'stage_label',
+    'status',
+  ])
+  assert.equal(receipt.payload.data.items[0]?.id, receipt.payload.data.items[0]?.resume_id)
+  assert.equal(receipt.payload.data.items[0]?.status, 'waiting')
+  assert.equal(receipt.payload.data.items[0]?.progress, 0)
+  assert.equal(receipt.payload.data.items[0]?.stage, 'queued')
+  assert.equal(receipt.payload.data.items[0]?.stage_label, '等待解析')
+  assert.equal(receipt.payload.data.items[0]?.queue_position, null)
+
+  const initialStats = await businessRequest<{
+    parsed_count: number
+    success_rate: number | null
+    avg_seconds: number | null
+    pending_review: number
+    snapshot_limit: number
+    snapshot_truncated: boolean
+  }>(baseUrl, '/resume-workbench/stats/today', owner.auth)
+  assert.equal(initialStats.response.status, 200)
+  assert.equal(initialStats.payload.data.parsed_count, 1)
+  assert.equal(initialStats.payload.data.success_rate, null)
+  assert.equal(initialStats.payload.data.avg_seconds, null)
+  assert.equal(initialStats.payload.data.pending_review, 0)
+  assert.equal(initialStats.payload.data.snapshot_limit, 500)
+  assert.equal(initialStats.payload.data.snapshot_truncated, false)
+
+  const firstQueue = await businessRequest<{
+    items: Array<{
+      resume_id: string
+      candidate_name: string | null
+      status: string
+      queue_position: number | null
+      skill_count: number
+      review_status: string | null
+      review_revision: number | null
+    }>
+    counts: { all: number; parsing: number; review: number }
+    total: number
+    snapshot_limit: number
+    snapshot_truncated: boolean
+  }>(baseUrl, '/resume-workbench/queue?page=1&page_size=20', owner.auth)
+  assert.equal(firstQueue.response.status, 200)
+  assert.equal(firstQueue.payload.data.items[0]?.status, 'parsing')
+  assert.equal(firstQueue.payload.data.items[0]?.candidate_name, 'accepted')
+  assert.equal(firstQueue.payload.data.items[0]?.queue_position, null)
+  assert.equal(firstQueue.payload.data.items[0]?.skill_count, 0)
+  assert.equal(firstQueue.payload.data.items[0]?.review_status, 'pending')
+  assert.equal(firstQueue.payload.data.items[0]?.review_revision, 0)
+  assert.equal(firstQueue.payload.data.counts.all, 1)
+  assert.equal(firstQueue.payload.data.counts.parsing, 1)
+  assert.equal(firstQueue.payload.data.total, 1)
+  assert.equal(firstQueue.payload.data.snapshot_limit, 500)
+  assert.equal(firstQueue.payload.data.snapshot_truncated, false)
+
+  const secondQueue = await businessRequest<{
+    items: Array<{ status: string }>
+    counts: { parsing: number; review: number }
+  }>(baseUrl, '/resume-workbench/queue?page=1&page_size=20', owner.auth)
+  assert.equal(secondQueue.payload.data.items[0]?.status, 'parsing')
+  assert.equal(secondQueue.payload.data.counts.parsing, 1)
+  assert.equal(secondQueue.payload.data.counts.review, 0)
+
+  const resumeId = receipt.payload.data.items[0]?.resume_id
+  assert.ok(resumeId)
+  const byResumeId = await businessRequest<{
+    items: Array<{ resume_id: string }>
+    total: number
+  }>(
+    baseUrl,
+    `/resume-workbench/queue?keyword=${encodeURIComponent(resumeId)}`,
+    owner.auth,
+  )
+  assert.equal(byResumeId.payload.data.total, 1)
+  assert.equal(byResumeId.payload.data.items[0]?.resume_id, resumeId)
+
+  for (const path of [
+    '/resume-workbench/queue?status=bogus',
+    '/resume-workbench/queue?page=0',
+    '/resume-workbench/queue?page_size=101',
+    `/resume-workbench/queue?keyword=${'x'.repeat(201)}`,
+  ]) {
+    const invalidQueue = await businessRequest<unknown>(baseUrl, path, owner.auth)
+    assert.equal(invalidQueue.response.status, 400)
+    assert.equal(invalidQueue.payload.error?.code, 'VALIDATION_ERROR')
+  }
+
+  const invalidTimezone = await businessRequest<unknown>(
+    baseUrl,
+    '/resume-workbench/stats/today?timezone=No%2FSuch',
+    owner.auth,
+  )
+  assert.equal(invalidTimezone.response.status, 400)
+  assert.equal(invalidTimezone.payload.error?.code, 'INVALID_TIMEZONE')
+
+  const tooMany = new FormData()
+  for (let index = 0; index < 51; index += 1) {
+    tooMany.append('files', new File(['x'], `resume-${index}.txt`))
+  }
+  const tooManyResult = await businessRequest<unknown>(
+    baseUrl,
+    '/resumes/parse',
+    owner.auth,
+    { method: 'POST', body: tooMany },
+  )
+  assert.equal(tooManyResult.response.status, 400)
+  assert.equal(tooManyResult.payload.error?.code, 'TOO_MANY_FILES')
+
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+  const readableJobs = await businessRequest<{
+    items: Array<{ id: string }>
+  }>(baseUrl, '/resume-workbench/jobs?page=1&page_size=20', reviewer.auth)
+  assert.equal(readableJobs.response.status, 200)
+  assert.ok(readableJobs.payload.data.items.length > 0)
+  const sandboxJobs = await businessRequest<{
+    items: Array<{ id: string }>
+  }>(
+    baseUrl,
+    '/resume-workbench/jobs?page=1&page_size=20',
+    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
+  )
+  assert.equal(sandboxJobs.response.status, 200)
+  assert.equal(sandboxJobs.payload.data.items.length, 0)
+  for (const path of ['/resume-workbench/queue', '/resume-workbench/stats/today']) {
+    const forbidden = await businessRequest<unknown>(baseUrl, path, reviewer.auth)
+    assert.equal(forbidden.response.status, 403)
+    assert.equal(forbidden.payload.error?.code, 'HTTP_403')
+  }
+})
+
+test('preview resume lifecycle settles from elapsed time without read-triggered transitions', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_RESUME_SETTLE_MS: '1',
+  })
+  context.after(() => child.kill())
+  const owner = await loginPreview(baseUrl)
+
+  const formData = new FormData()
+  formData.append('file', new File(['Python'], 'clock-driven.txt'))
+  const accepted = await businessRequest<{ resume_id: string }>(
+    baseUrl,
+    '/resumes/parse',
+    owner.auth,
+    { method: 'POST', body: formData },
+  )
+  assert.equal(accepted.response.status, 202)
+
+  // No status endpoint is read until after the configured worker delay elapses.
+  await delay(20)
+  const succeeded = await businessRequest<{
+    parse_status: string
+    candidate_profile: { skills: Array<{ evidence_text: string }> }
+    latest_run: { retryable: boolean }
+  }>(
+    baseUrl,
+    `/resumes/${encodeURIComponent(accepted.payload.data.resume_id)}`,
+    owner.auth,
+  )
+  assert.equal(succeeded.payload.data.parse_status, 'succeeded')
+  assert.equal(succeeded.payload.data.latest_run.retryable, false)
+  assert.ok(succeeded.payload.data.candidate_profile.skills.length > 0)
+  assert.ok(succeeded.payload.data.candidate_profile.skills[0]?.evidence_text)
+
+  const completedQueue = await businessRequest<{
+    items: Array<{ status: string }>
+    counts: { review: number }
+  }>(baseUrl, '/resume-workbench/queue?page=1&page_size=20', owner.auth)
+  assert.equal(completedQueue.payload.data.items[0]?.status, 'review')
+  assert.equal(completedQueue.payload.data.counts.review, 1)
+
+  const completedStats = await businessRequest<{
+    parsed_count: number
+    success_rate: number | null
+    avg_seconds: number | null
+    pending_review: number
+    snapshot_limit: number
+  }>(baseUrl, '/resume-workbench/stats/today', owner.auth)
+  assert.equal(completedStats.payload.data.parsed_count, 1)
+  assert.equal(completedStats.payload.data.success_rate, 1)
+  assert.equal(completedStats.payload.data.avg_seconds, 4.2)
+  assert.equal(completedStats.payload.data.pending_review, 1)
+  assert.equal(completedStats.payload.data.snapshot_limit, 500)
+})
+
+test('preview resume aggregate snapshots report the fixed 500-record cap and truncation', async (context) => {
+  const { baseUrl, child } = await startPreviewServer({
+    ARTIFEX_PREVIEW_RESUME_SETTLE_MS: '60000',
+  })
+  context.after(() => child.kill())
+  const owner = await loginPreview(baseUrl)
+
+  let created = 0
+  while (created < 501) {
+    const upload = new FormData()
+    const batchSize = Math.min(50, 501 - created)
+    for (let offset = 0; offset < batchSize; offset += 1) {
+      const index = created + offset
+      upload.append('files', new File([`resume-${index}`], `resume-${index}.txt`))
+    }
+    const result = await businessRequest<{ accepted: number }>(
+      baseUrl,
+      '/resumes/parse',
+      owner.auth,
+      { method: 'POST', body: upload },
+    )
+    assert.equal(result.response.status, 202)
+    assert.equal(result.payload.data.accepted, batchSize)
+    created += batchSize
+  }
+
+  const queue = await businessRequest<{
+    items: Array<{ id: string }>
+    counts: { all: number; parsing: number }
+    total: number
+    has_next: boolean
+    snapshot_limit: number
+    snapshot_truncated: boolean
+  }>(baseUrl, '/resume-workbench/queue?page=1&page_size=100', owner.auth)
+  assert.equal(queue.response.status, 200)
+  assert.equal(queue.payload.data.items.length, 100)
+  assert.equal(queue.payload.data.counts.all, 500)
+  assert.equal(queue.payload.data.counts.parsing, 500)
+  assert.equal(queue.payload.data.total, 500)
+  assert.equal(queue.payload.data.has_next, true)
+  assert.equal(queue.payload.data.snapshot_limit, 500)
+  assert.equal(queue.payload.data.snapshot_truncated, true)
+
+  const stats = await businessRequest<{
+    parsed_count: number
+    success_rate: number | null
+    pending_review: number
+    snapshot_limit: number
+    snapshot_truncated: boolean
+  }>(baseUrl, '/resume-workbench/stats/today', owner.auth)
+  assert.equal(stats.response.status, 200)
+  assert.equal(stats.payload.data.parsed_count, 500)
+  assert.equal(stats.payload.data.success_rate, null)
+  assert.equal(stats.payload.data.pending_review, 0)
+  assert.equal(stats.payload.data.snapshot_limit, 500)
+  assert.equal(stats.payload.data.snapshot_truncated, true)
 })
 
 test('preview matching preserves evidence and returns one pain-point-first growth plan', async (context) => {

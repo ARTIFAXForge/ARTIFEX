@@ -48,6 +48,15 @@ async function approvePreviewAction(page: Page) {
   await expect(page.locator('.dsh-conv__runpill')).toContainText('已完成')
 }
 
+async function chooseSettingsOption(
+  page: Page,
+  label: string,
+  optionName: string,
+) {
+  await page.getByLabel(label).click()
+  await page.getByRole('menuitemradio', { name: optionName }).click()
+}
+
 test('Agent 工作台持久化模型配置、恢复人工介入并在同一会话续聊', async ({
   page,
 }) => {
@@ -74,10 +83,12 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
   let settings = page.getByRole('dialog', { name: 'Agent 工作台设置' })
   await expect(settings).toBeVisible()
   await settings.getByRole('button', { name: '模型' }).click()
-  await settings.getByLabel('Agent 模型').selectOption('preview-agent-fast')
-  await settings.getByLabel('默认推理档位').selectOption('low')
+  await chooseSettingsOption(page, 'Agent 模型', 'Preview Agent Fast')
+  await chooseSettingsOption(page, '默认推理档位', '低')
   await settings.getByRole('button', { name: '保存配置' }).click()
-  await expect(settings.getByRole('status')).toHaveText('配置已与服务端同步。')
+  await expect(settings.getByRole('status')).toHaveText(
+    '本次新会话配置将在发送第一条消息时保存。',
+  )
   await settings.getByRole('button', { name: '关闭设置' }).click()
 
   const repeatedPrompt = 'E2E 同会话续聊验收：生成岗位能力预览摘要'
@@ -112,8 +123,10 @@ test('Agent 工作台持久化模型配置、恢复人工介入并在同一会�
   }).click()
   settings = page.getByRole('dialog', { name: 'Agent 工作台设置' })
   await settings.getByRole('button', { name: '模型' }).click()
-  await expect(settings.getByLabel('Agent 模型')).toHaveValue('preview-agent-fast')
-  await expect(settings.getByLabel('默认推理档位')).toHaveValue('low')
+  await expect(settings.getByLabel('Agent 模型')).toContainText('Preview Agent Fast')
+  await expect(settings.getByLabel('默认推理档位')).toContainText('低')
+  await expect(settings.getByLabel('Agent 模型')).toBeDisabled()
+  await expect(settings.getByLabel('默认推理档位')).toBeDisabled()
   await settings.getByRole('button', { name: '关闭设置' }).click()
 
   await answerPreviewQuestions(page)

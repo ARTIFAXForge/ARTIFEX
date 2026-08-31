@@ -226,7 +226,9 @@ describe('SnapshotDirectory 行内动作', () => {
     expect(screen.getByRole('button', { name: /重试（30 秒后）/ })).toBeDisabled()
     expect(screen.getByText('req_429')).toBeInTheDocument()
   })
+})
 
+describe('SnapshotDirectory 导出与导航', () => {
   it('下载走快照导出端点', async () => {
     const user = userEvent.setup()
     mockedExport.mockResolvedValue({
