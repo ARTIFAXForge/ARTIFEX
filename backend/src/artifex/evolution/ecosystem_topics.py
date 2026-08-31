@@ -628,13 +628,24 @@ TOPIC_DEFINITIONS: tuple[TopicDefinition, ...] = (
                 "data_engineer",
                 "ai_engineer",
                 "embedded",
+                "cybersecurity",
+                "quality_assurance",
+                "software_engineer",
             )
         ),
     ),
 )
 
 
-_ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+_NON_TECHNICAL_ROLE_PATTERN = re.compile(
+    r"招聘|人力资源|hrbp|(?:^|\W)hr(?:\W|$)|产品经理|product\s*manager"
+    r"|项目经理|project\s*manager|运营|营销|市场|品牌|销售|商务|渠道"
+    r"|财务|法务|行政|策划|设计师|美术|公共事务|公关",
+    re.I,
+)
+
+
+_SPECIFIC_ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "mlops",
         re.compile(
@@ -646,6 +657,15 @@ _ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # A firmware/control role stays embedded even when its description also
     # mentions edge AI, algorithms, or an AI-assisted development tool.
     ("embedded", re.compile(r"embedded|firmware|嵌入式|固件", re.I)),
+    (
+        "cybersecurity",
+        re.compile(
+            r"cyber|security|安全(?:工程|研发|开发|测试|产品|运营|架构)"
+            r"|(?:终端|网络|信息|应用|数据|云|系统|软件).*安全"
+            r"|安全.*(?:工程师|专家|测试|研发|开发|架构|产品)",
+            re.I,
+        ),
+    ),
     ("devops", re.compile(r"devops|sre|运维|平台工程|可靠性工程", re.I)),
     (
         "search_recommendation",
@@ -663,27 +683,131 @@ _ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"ai\s*engineer|(?:ai|llm)\s*(?:应用|研发|开发|算法|工程师)"
             r"|agent\s*(?:研发|开发|工程师|engineer)"
+            r"|(?:ai|llm|agent|智能体).*(?:评测|测试|研发|开发|算法|工程师|专家)"
+            r"|(?:评测|测试|研发|开发|算法|工程师|专家).*(?:ai|llm|agent|智能体)"
             r"|人工智能|机器学习|算法工程|大模型",
             re.I,
         ),
     ),
     ("frontend", re.compile(r"front[- ]?end|web\s*ui|前端", re.I)),
-    ("backend", re.compile(r"back[- ]?end|服务端|后端|java开发|golang开发", re.I)),
+    (
+        "backend",
+        re.compile(
+            r"back[- ]?end|服务端|后端|后台(?:开发|研发|工程师)"
+            r"|java开发|golang开发",
+            re.I,
+        ),
+    ),
     (
         "data_engineer",
         re.compile(r"data\s*engineer|数据工程|大数据开发|数据开发|数据研发|数仓", re.I),
     ),
     ("data_analyst", re.compile(r"data\s*analyst|数据分析|商业分析|bi分析", re.I)),
-    ("cybersecurity", re.compile(r"cyber|security|安全工程|网络安全|信息安全", re.I)),
     ("cloud_architect", re.compile(r"cloud\s*architect|云架构|解决方案架构", re.I)),
 )
 
 
-def resolve_role_family(role_name: str, role_field: str = "") -> str:
-    value = f"{role_name} {role_field}"
-    for family, pattern in _ROLE_PATTERNS:
-        if pattern.search(value):
+_ROLE_CONTEXT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "mlops",
+        re.compile(
+            r"mlops|llmops|模型(?:训练|推理).*(?:平台|基础设施|部署|运维)"
+            r"|gpu.*(?:集群|调度|推理|训练)",
+            re.I,
+        ),
+    ),
+    ("embedded", re.compile(r"嵌入式|固件|单片机|ecu|can\s*总线", re.I)),
+    (
+        "cybersecurity",
+        re.compile(
+            r"终端安全|网络安全|信息安全|安全测试|漏洞|渗透|攻防|sbom|slsa", re.I
+        ),
+    ),
+    (
+        "devops",
+        re.compile(r"kubernetes|k8s|devops|sre|持续交付|ci/cd|运维监控|容器编排", re.I),
+    ),
+    (
+        "search_recommendation",
+        re.compile(r"语义召回|检索排序|推荐算法|广告排序|搜索算法|ranking", re.I),
+    ),
+    (
+        "ai_engineer",
+        re.compile(
+            r"智能体|agent|大模型|llm|机器学习|模型训练|模型评测|模型推理|rag",
+            re.I,
+        ),
+    ),
+    (
+        "frontend",
+        re.compile(r"react|vue|typescript|javascript|浏览器|前端页面|web\s*ui", re.I),
+    ),
+    (
+        "backend",
+        re.compile(
+            r"java|spring|golang|go语言|微服务|服务端|后端|rpc|业务\s*api", re.I
+        ),
+    ),
+    (
+        "data_engineer",
+        re.compile(r"数据管线|数据仓库|数仓|etl|flink|spark|数据治理|数据开发", re.I),
+    ),
+    ("data_analyst", re.compile(r"数据分析|商业分析|指标体系|bi\s*分析", re.I)),
+    ("cloud_architect", re.compile(r"云架构|解决方案架构|多云|云平台架构", re.I)),
+)
+
+
+_GENERIC_ROLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "quality_assurance",
+        re.compile(
+            r"测试开发|测开|质量保障|质量工程|qa\s*engineer|test\s*engineer"
+            r"|测试.*工程师",
+            re.I,
+        ),
+    ),
+    (
+        "software_engineer",
+        re.compile(
+            r"software\s*(?:engineer|developer)|软件.*(?:开发|研发|工程师)"
+            r"|(?:游戏)?客户端.*(?:开发|研发|工程师)|(?:开发|研发)工程师",
+            re.I,
+        ),
+    ),
+)
+
+
+def resolve_role_family(
+    role_name: str,
+    role_field: str = "",
+    *,
+    role_context: str = "",
+) -> str:
+    """Resolve a technical role without letting topic words redefine the job.
+
+    The title owns the non-technical exclusion.  Structured JD context is used
+    only as a fallback for generic engineering titles, so a recruiter or
+    product manager mentioning AI does not become an AI engineer.
+    """
+
+    if _NON_TECHNICAL_ROLE_PATTERN.search(role_name):
+        return "unknown"
+
+    title_value = f"{role_name} {role_field}"
+    for family, pattern in _SPECIFIC_ROLE_PATTERNS:
+        if pattern.search(title_value):
             return family
+
+    if role_context:
+        context_value = f"{title_value} {role_context}"
+        for family, pattern in _ROLE_CONTEXT_PATTERNS:
+            if pattern.search(context_value):
+                return family
+
+    for family, pattern in _GENERIC_ROLE_PATTERNS:
+        if pattern.search(title_value):
+            return family
+
     return "unknown"
 
 

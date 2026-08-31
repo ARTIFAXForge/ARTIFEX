@@ -11918,6 +11918,16 @@ components:
           items:
             $ref: "#/components/schemas/EcosystemJobEvidenceExcerpt"
 
+    EcosystemJobMatchData:
+      type: object
+      required: [status, role_family, matched_topic_count]
+      properties:
+        status:
+          type: string
+          enum: [matched, no_relevant_topics, unsupported_role]
+        role_family: {type: [string, "null"]}
+        matched_topic_count: {type: integer, minimum: 0}
+
     EcosystemTrendScoreBreakdownData:
       type: object
       required:
@@ -12156,6 +12166,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EcosystemTopicData"
+        job_match:
+          oneOf:
+            - $ref: "#/components/schemas/EcosystemJobMatchData"
+            - type: "null"
+          default: null
 
     EcosystemTrendEvidenceData:
       type: object

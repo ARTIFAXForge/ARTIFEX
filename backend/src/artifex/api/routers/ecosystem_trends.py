@@ -12,6 +12,7 @@ from artifex.api.access import AccessControlledRoute, require_workspace
 from artifex.api.responses import api_error, api_success
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.api.schemas.ecosystem_trends import (
+    EcosystemJobMatchData,
     EcosystemTopicData,
     EcosystemTrendEvidenceData,
     EcosystemTrendEvidenceResponse,
@@ -56,11 +57,12 @@ async def get_latest_ecosystem_trends(
             ),
         )
     signals = await repository.load_latest_signals()
+    job_match: EcosystemJobMatchData | None = None
     if job_id is None:
         topics = [EcosystemTopicData.model_validate(item.to_dict()) for item in signals]
     else:
         try:
-            matches = await optimization.get_relevant_trends(
+            match_result = await optimization.get_relevant_trend_match(
                 job_id=job_id,
                 signals=signals,
             )
@@ -69,6 +71,12 @@ async def get_latest_ecosystem_trends(
                 status_code=status.HTTP_404_NOT_FOUND,
                 content=api_error("JOB_NOT_FOUND", "岗位不存在"),
             )
+        matches = match_result.trends
+        job_match = EcosystemJobMatchData(
+            status=match_result.status,
+            role_family=match_result.role_family,
+            matched_topic_count=len(matches),
+        )
         topics = [
             EcosystemTopicData.model_validate(
                 {
@@ -110,6 +118,7 @@ async def get_latest_ecosystem_trends(
         started_at=run.started_at,
         finished_at=run.finished_at,
         topics=topics,
+        job_match=job_match,
     )
     return api_success(data.model_dump(mode="json"))
 

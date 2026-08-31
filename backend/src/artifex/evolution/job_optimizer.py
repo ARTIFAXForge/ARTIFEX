@@ -458,6 +458,22 @@ class JobRelevantTrend:
         }
 
 
+JobTrendMatchStatus = Literal[
+    "matched",
+    "no_relevant_topics",
+    "unsupported_role",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class JobTrendMatchResult:
+    """Explain whether a job can safely consume the current trend snapshot."""
+
+    status: JobTrendMatchStatus
+    role_family: str | None
+    trends: tuple[JobRelevantTrend, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class _JobSnapshot:
     job_id: str
@@ -734,8 +750,35 @@ class JobOptimizationService:
     ) -> tuple[JobRelevantTrend, ...]:
         """Return cached topics after role-transfer and ecosystem-quality checks."""
 
+        return (
+            await self.get_relevant_trend_match(job_id=job_id, signals=signals)
+        ).trends
+
+    async def get_relevant_trend_match(
+        self,
+        *,
+        job_id: str,
+        signals: tuple[TrendTopicSignal, ...] | None = None,
+    ) -> JobTrendMatchResult:
+        """Return grounded matches plus a stable empty-result explanation."""
+
         snapshot = await self._snapshot(job_id, signals=signals)
-        return snapshot.relevant_trends
+        role_family = resolve_role_family(
+            snapshot.job_name,
+            snapshot.field,
+            role_context=_job_role_context(snapshot.payload),
+        )
+        if snapshot.relevant_trends:
+            status: JobTrendMatchStatus = "matched"
+        elif role_family == "unknown":
+            status = "unsupported_role"
+        else:
+            status = "no_relevant_topics"
+        return JobTrendMatchResult(
+            status=status,
+            role_family=None if role_family == "unknown" else role_family,
+            trends=snapshot.relevant_trends,
+        )
 
     async def _snapshot(
         self,
@@ -1022,10 +1065,6 @@ def match_job_trends(
     role relation even when the older JobVersion predates that technology.
     """
 
-    role_family = resolve_role_family(role_name, role_field)
-    if role_family == "unknown":
-        return ()
-
     definition_text = str(payload.get("definition", {}).get("text", ""))
     skill_names = tuple(str(item.get("name", "")) for item in payload.get("skills", []))
     responsibilities = tuple(
@@ -1037,6 +1076,14 @@ def match_job_trends(
     all_context = " ".join(
         (role_name, definition_text, *skill_names, *responsibilities, *scenarios)
     )
+    role_family = resolve_role_family(
+        role_name,
+        role_field,
+        role_context=all_context,
+    )
+    if role_family == "unknown":
+        return ()
+
     definitions_by_id = {item.topic_id: item for item in definitions}
     matches: list[JobRelevantTrend] = []
 
@@ -1169,6 +1216,18 @@ def _role_transfer_ready(
         )
         and signal.confidence >= 0.65
     )
+
+
+def _job_role_context(payload: Mapping[str, Any]) -> str:
+    definition = str(payload.get("definition", {}).get("text", ""))
+    skills = (str(item.get("name", "")) for item in payload.get("skills", []))
+    responsibilities = (
+        str(item.get("text", "")) for item in payload.get("responsibilities", [])
+    )
+    scenarios = (
+        str(item.get("text", "")) for item in payload.get("application_scenarios", [])
+    )
+    return " ".join((definition, *skills, *responsibilities, *scenarios))
 
 
 def _matching_context(values: Iterable[str], terms: tuple[str, ...]) -> tuple[str, ...]:
@@ -1354,5 +1413,6 @@ __all__ = [
     "JobOptimizationSkillDecision",
     "JobOptimizer",
     "JobRelevantTrend",
+    "JobTrendMatchResult",
     "match_job_trends",
 ]

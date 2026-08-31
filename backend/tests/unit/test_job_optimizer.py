@@ -335,6 +335,34 @@ def test_embedded_edge_ai_job_receives_only_existing_domain_specific_trends() ->
     assert matches[0].matched_skills == ("端侧模型量化", "嵌入式软件开发")
 
 
+def test_role_resolution_uses_engineering_context_and_rejects_non_technical_titles() -> (
+    None
+):
+    assert (
+        resolve_role_family("AI智能体评测高级工程师（WorkBuddy方向）") == "ai_engineer"
+    )
+    assert resolve_role_family("微信视频号-后台开发工程师") == "backend"
+    assert resolve_role_family("终端安全产品高级测试工程师") == "cybersecurity"
+    assert resolve_role_family("高级游戏客户端开发工程师") == "software_engineer"
+    assert resolve_role_family("TEG招聘经理-大模型方向") == "unknown"
+    assert resolve_role_family("Product Manager – AI Creator Platform") == "unknown"
+    assert (
+        resolve_role_family(
+            "中级品牌经理-品牌策略",
+            role_context="熟练使用 AI 工具，关注大模型应用。",
+        )
+        == "unknown"
+    )
+    assert (
+        resolve_role_family(
+            "高级研发工程师",
+            "software_engineering",
+            role_context="负责 Agent 评测、模型推理与 RAG 效果回归。",
+        )
+        == "ai_engineer"
+    )
+
+
 def test_java_ai_jobs_receive_role_specific_integration_capabilities() -> None:
     matches = match_job_trends(
         role_name="Java开发工程师",
@@ -668,6 +696,48 @@ def test_automatic_optimization_can_refine_job_without_relevant_trends() -> None
 
     assert "当前没有通过岗位相关性校验的生态热点" in direction
     assert "不得引入新的热门技术方向" in direction
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "expected_status", "expected_role_family"),
+    (
+        (_snapshot(), "matched", "backend"),
+        (
+            replace(_snapshot(), relevant_trends=(), ecosystem_signals=()),
+            "no_relevant_topics",
+            "backend",
+        ),
+        (
+            replace(
+                _snapshot(),
+                job_name="资深海外SLG营销",
+                relevant_trends=(),
+                ecosystem_signals=(),
+            ),
+            "unsupported_role",
+            None,
+        ),
+    ),
+)
+def test_relevant_trend_match_explains_every_empty_result(
+    snapshot: _JobSnapshot,
+    expected_status: str,
+    expected_role_family: str | None,
+) -> None:
+    service = JobOptimizationService(
+        session=MagicMock(),
+        jobs=MagicMock(),
+        ecosystem=MagicMock(),
+        revisions=MagicMock(),
+        optimizer=MagicMock(),
+    )
+    service._snapshot = AsyncMock(return_value=snapshot)  # type: ignore[method-assign]
+
+    result = asyncio.run(service.get_relevant_trend_match(job_id=snapshot.job_id))
+
+    assert result.status == expected_status
+    assert result.role_family == expected_role_family
+    assert result.trends == snapshot.relevant_trends
 
 
 @pytest.mark.parametrize("original_evidence_available", (True, False))

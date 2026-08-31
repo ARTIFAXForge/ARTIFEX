@@ -20,7 +20,8 @@ from artifex.evolution.ecosystem_schema import (
     TrendTopicSignal,
 )
 from artifex.evolution.errors import JobOptimizationNotFoundError
-from artifex.evolution.job_optimizer import match_job_trends
+from artifex.evolution.ecosystem_topics import resolve_role_family
+from artifex.evolution.job_optimizer import JobTrendMatchResult, match_job_trends
 from artifex.main import create_app
 
 
@@ -124,7 +125,7 @@ class _OptimizationService:
     def __init__(self, repository: _Repository) -> None:
         self.repository = repository
 
-    async def get_relevant_trends(self, *, job_id: str, signals):
+    async def get_relevant_trend_match(self, *, job_id: str, signals):
         if job_id == "missing":
             raise JobOptimizationNotFoundError(job_id)
         if job_id == "job_embedded":
@@ -146,7 +147,7 @@ class _OptimizationService:
             },
             signals=signals,
         )
-        return tuple(
+        grounded = tuple(
             replace(
                 item,
                 evidence=(
@@ -166,6 +167,12 @@ class _OptimizationService:
                 ),
             )
             for item in matches
+        )
+        role_family = resolve_role_family(role_name, "software_development")
+        return JobTrendMatchResult(
+            status="matched" if grounded else "no_relevant_topics",
+            role_family=role_family,
+            trends=grounded,
         )
 
 
@@ -239,12 +246,22 @@ def test_latest_snapshot_filters_topics_against_the_requested_job_profile() -> N
     )
 
     assert embedded["data"]["topics"] == []
+    assert embedded["data"]["job_match"] == {
+        "status": "no_relevant_topics",
+        "role_family": "embedded",
+        "matched_topic_count": 0,
+    }
     match = java["data"]["topics"][0]["job_relevance"]
     assert match["role_family"] == "backend"
     assert match["role_relation"] == "ADJACENT"
     assert match["capability_name"] == "LLM 服务集成"
     assert match["matched_skills"] == ["LLM 服务集成"]
     assert match["evidence"][0]["raw_text"] == repository.evidence.raw_text
+    assert java["data"]["job_match"] == {
+        "status": "matched",
+        "role_family": "backend",
+        "matched_topic_count": 1,
+    }
 
 
 def test_job_filtered_snapshot_returns_404_for_an_unknown_job() -> None:
@@ -334,6 +351,7 @@ def test_runtime_and_static_ecosystem_contracts_match() -> None:
         "EcosystemEvidenceSemanticData",
         "EcosystemTrendScoreBreakdownData",
         "EcosystemEvidenceEntityData",
+        "EcosystemJobMatchData",
     ):
         static_schema = static["components"]["schemas"][name]
         runtime_schema = runtime["components"]["schemas"][name]
