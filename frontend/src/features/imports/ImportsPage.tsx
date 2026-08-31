@@ -297,16 +297,6 @@ export function ImportsPage({
       hasActiveImportTasks(state.data.items),
     [state],
   )
-  const pendingReviewCount = useMemo(
-    () =>
-      state.status === 'success'
-        ? state.data.items.filter(
-            (task) =>
-              task.origin === 'discovery' && task.review_status === 'pending',
-          ).length
-        : 0,
-    [state],
-  )
   const cancellableTaskIds = useMemo(
     () =>
       state.status === 'success'
@@ -687,14 +677,6 @@ export function ImportsPage({
 
       {state.status === 'success' && (
         <>
-          {pendingReviewCount > 0 && (
-            <ResourceFeedback
-              tone="notice"
-              title={`${pendingReviewCount} 个数据源有岗位发现结果待确认`}
-            >
-              可分批导入已选岗位，未选岗位继续保留；也可一次全部导入或全部不导入。
-            </ResourceFeedback>
-          )}
           {hasActiveTasks && (
             <ResourceFeedback
               tone="notice"
