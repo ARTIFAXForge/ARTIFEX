@@ -780,10 +780,12 @@ def llm_request_max_output_tokens(
     if default <= 0:
         raise ValueError("default max output tokens must be positive")
     config = resolve_llm_profile(settings, scenario)
-    if config.request_max_output_tokens is not None:
-        return config.request_max_output_tokens
-    if config.max_output_tokens is not None:
-        return min(config.max_output_tokens, default)
+    configured_request_max = getattr(config, "request_max_output_tokens", None)
+    if configured_request_max is not None:
+        return configured_request_max
+    configured_model_max = getattr(config, "max_output_tokens", None)
+    if configured_model_max is not None:
+        return min(configured_model_max, default)
     return default
 
 

@@ -211,7 +211,10 @@ class MicrosoftGraphRAGAdapter:
         if missing:
             raise GraphRAGConfigurationError(f"GraphRAG 缺少 ARTIFEX LLM 配置: {', '.join(missing)}")
         for name, value in values.items():
-            os.environ.setdefault(name, value)
+            if profile is not None:
+                os.environ[name] = str(value)
+            else:
+                os.environ.setdefault(name, value)
         embedding_key = os.getenv("ARTIFEX_EMBEDDING_API_KEY") or (
             settings.embedding_api_key.get_secret_value() if settings and settings.embedding_api_key else values["ARTIFEX_LLM_API_KEY"]
         )
@@ -247,9 +250,14 @@ class MicrosoftGraphRAGAdapter:
         )
         if structured_base == "${ARTIFEX_LLM_BASE_URL}":
             structured_base = values["ARTIFEX_LLM_BASE_URL"]
-        os.environ.setdefault("QWEN_STRUCTURED_MODEL", structured_model)
-        os.environ.setdefault("QWEN_STRUCTURED_API_KEY", structured_key)
-        os.environ.setdefault("QWEN_STRUCTURED_BASE_URL", structured_base)
+        if profile is not None:
+            os.environ["QWEN_STRUCTURED_MODEL"] = str(structured_model)
+            os.environ["QWEN_STRUCTURED_API_KEY"] = str(structured_key)
+            os.environ["QWEN_STRUCTURED_BASE_URL"] = str(structured_base)
+        else:
+            os.environ.setdefault("QWEN_STRUCTURED_MODEL", structured_model)
+            os.environ.setdefault("QWEN_STRUCTURED_API_KEY", structured_key)
+            os.environ.setdefault("QWEN_STRUCTURED_BASE_URL", structured_base)
 
     @staticmethod
     def _index_command(workspace: GraphRAGWorkspace) -> list[str]:

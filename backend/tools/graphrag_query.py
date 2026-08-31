@@ -15,6 +15,7 @@ from artifex.ioc.container import create_container
 from artifex.rag.graphrag.microsoft_adapter import MicrosoftGraphRAGAdapter
 from artifex.rag.graphrag.retriever import GraphRAGRetriever
 from artifex.rag.graphrag.visualization import GraphRAGVisualizationService
+from artifex.rag.graphrag.workspace import GraphRAGWorkspace
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,9 +44,14 @@ async def run(args: argparse.Namespace) -> dict[str, object]:
                     raise ValueError(
                         "Microsoft GraphRAG artifacts do not support exact version filtering"
                     )
-                workspace = GraphRAGVisualizationService(
+                visualized_workspace = GraphRAGVisualizationService(
                     settings.graphrag_storage_path
                 )._workspace(workspace_id)
+                workspace = GraphRAGWorkspace(
+                    visualized_workspace.root,
+                    llm_profile=settings.llm_profile("agent_planner"),
+                )
+                workspace.prepare()
                 result = await asyncio.wait_for(
                     MicrosoftGraphRAGAdapter(settings=settings).local_search(
                         workspace=workspace,

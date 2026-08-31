@@ -181,9 +181,10 @@ async def _run(settings: Settings, out_dir: Path, seed: int, draws: int, profile
         })
 
     # ---------- LLM 语义过滤（规则线 + LLM 判定） ----------
-    runtime = create_llm_runtime(settings, profile=profile)
+    scenario = "evolution_context" if profile == "default" else profile
+    runtime = create_llm_runtime(settings, scenario=scenario)
     try:
-        refiner = LLMEmergingRoleRefiner(runtime, settings, profile=profile)
+        refiner = LLMEmergingRoleRefiner(runtime, settings, profile=scenario)
         reviews = await refiner.review_candidates(base_candidates)
         final = apply_candidate_reviews(base_candidates, reviews)
     finally:
@@ -245,7 +246,11 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--draws", type=int, default=DEFAULT_DRAWS, help="bootstrap 轮数")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument("--profile", default="default", help="LLM profile（默认 default）")
+    parser.add_argument(
+        "--profile",
+        default="default",
+        help="LLM 场景（默认使用 evolution_context；保留 default 别名）",
+    )
     args = parser.parse_args()
     settings = Settings()
     return asyncio.run(_run(settings, args.output_dir, args.seed, args.draws, args.profile))

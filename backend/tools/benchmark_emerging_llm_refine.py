@@ -141,9 +141,10 @@ async def _run(settings: Settings, out_dir: Path, profile: str = "default") -> i
     rule_result = rule["result"]
 
     # 2) LLM 软词增量识别 + 追加清洗
-    runtime = create_llm_runtime(settings, profile=profile)
+    scenario = "evolution_context" if profile == "default" else profile
+    runtime = create_llm_runtime(settings, scenario=scenario)
     try:
-        refiner = LLMEmergingRoleRefiner(runtime, settings, profile=profile)
+        refiner = LLMEmergingRoleRefiner(runtime, settings, profile=scenario)
         extra_soft = await refiner.identify_extra_soft_skills(listings)
         print(f"LLM 增量识别软词（{len(extra_soft)}）：{'、'.join(sorted(extra_soft))}")
         llm_cleaned = _run_rule_line(listings, extra_soft_skills=extra_soft)
@@ -212,7 +213,11 @@ def main() -> int:
         "--output-dir", type=Path, default=DEFAULT_OUTPUT,
         help="报告输出目录（默认 <repo>/outputs/emerging-real-jd-llm）",
     )
-    parser.add_argument("--profile", default="default", help="LLM profile（默认 default）")
+    parser.add_argument(
+        "--profile",
+        default="default",
+        help="LLM 场景（默认使用 evolution_context；保留 default 别名）",
+    )
     args = parser.parse_args()
     settings = Settings()
     out_dir = args.output_dir
