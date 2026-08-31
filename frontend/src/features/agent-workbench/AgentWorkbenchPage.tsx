@@ -812,8 +812,6 @@ function AgentWorkbenchPageContent({
             run={run}
             configuration={configuration.value}
             availableModels={configuration.availableModels}
-            permissionModes={configuration.permissionModes}
-            approvalPolicies={configuration.approvalPolicies}
             isConfigurationLoading={configuration.isLoading}
             isConfigurationSaving={configuration.isSaving}
             configurationError={configuration.error}

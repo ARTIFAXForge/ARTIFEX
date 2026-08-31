@@ -17,9 +17,7 @@ import {
   type ThemePreference,
 } from '../../../components/shell/theme'
 import type {
-  AgentApprovalPolicy,
   AgentModelOption,
-  AgentPermissionMode,
   AgentRun,
   AgentRuntimeReadiness,
   AgentSessionConfigurationInput,
@@ -46,14 +44,6 @@ const themeOptions: readonly {
   { id: 'light', icon: Sun },
   { id: 'dark', icon: Moon },
 ]
-
-const permissionModeLabels: Record<AgentPermissionMode, string> = {
-  ask_me: '逐步确认',
-}
-
-const approvalPolicyLabels: Record<AgentApprovalPolicy, string> = {
-  always_ask: '始终询问',
-}
 
 function configurationKey(
   configuration: AgentSessionConfigurationInput | null,
@@ -95,8 +85,6 @@ export type SettingsPanelProps = {
   run: AgentRun | null
   configuration: AgentSessionConfigurationInput | null
   availableModels: AgentModelOption[]
-  permissionModes: AgentPermissionMode[]
-  approvalPolicies: AgentApprovalPolicy[]
   isConfigurationLoading: boolean
   isConfigurationSaving: boolean
   configurationError: string | null
@@ -223,8 +211,6 @@ function SettingsPanelContent({
   run,
   configuration,
   availableModels,
-  permissionModes,
-  approvalPolicies,
   isConfigurationLoading,
   isConfigurationSaving,
   configurationError,
@@ -591,66 +577,6 @@ function SettingsPanelContent({
                   })
                 }}
               />
-            </div>
-          </div>
-
-          <div className="dsh-settings__row">
-            <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">监管模式</div>
-              <div className="dsh-settings__row-desc">
-                服务端对当前工作区开放的权限模式；未开放的模式不会出现在列表中。
-              </div>
-            </div>
-            <div className="dsh-settings__control">
-              <select
-                className="dsh-settings__value dsh-settings__select"
-                value={draft?.permission_mode ?? ''}
-                aria-label="监管模式"
-                disabled={controlsDisabled || permissionModes.length < 2}
-                onChange={(event) => {
-                  if (!draft) return
-                  setDraft({
-                    ...draft,
-                    permission_mode: event.target.value as AgentPermissionMode,
-                  })
-                }}
-              >
-                {permissionModes.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {permissionModeLabels[mode] ?? mode}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="dsh-settings__row">
-            <div className="dsh-settings__row-text">
-              <div className="dsh-settings__row-title">审批策略</div>
-              <div className="dsh-settings__row-desc">
-                决定高风险工具调用是否必须进入人工审批座位。
-              </div>
-            </div>
-            <div className="dsh-settings__control">
-              <select
-                className="dsh-settings__value dsh-settings__select"
-                value={draft?.approval_policy ?? ''}
-                aria-label="审批策略"
-                disabled={controlsDisabled || approvalPolicies.length < 2}
-                onChange={(event) => {
-                  if (!draft) return
-                  setDraft({
-                    ...draft,
-                    approval_policy: event.target.value as AgentApprovalPolicy,
-                  })
-                }}
-              >
-                {approvalPolicies.map((policy) => (
-                  <option key={policy} value={policy}>
-                    {approvalPolicyLabels[policy] ?? policy}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
 
