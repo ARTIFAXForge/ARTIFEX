@@ -1,3 +1,16 @@
+.extraction-runs-page {
+  /* One inset owns the index heading, collection heading, table head and rows. */
+  --extraction-runs-inline-inset: var(--space-4);
+}
+
+.extraction-runs-page .rw-commandbar__lead {
+  padding-inline-start: var(--extraction-runs-inline-inset);
+}
+
+.extraction-runs-page .rw-collection__titlebar {
+  padding-inline: var(--extraction-runs-inline-inset);
+}
+
 .app-shell--workbench .extraction-runs-list {
   overflow: hidden;
 }
@@ -34,7 +47,7 @@
 }
 
 .app-shell--workbench .extraction-runs-list__head {
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--extraction-runs-inline-inset);
   color: var(--artifex-text-secondary);
   background: var(--artifex-bg-subtle);
   border-block: 1px solid var(--artifex-divider);
@@ -44,7 +57,7 @@
 
 .app-shell--workbench .extraction-run-row {
   position: relative;
-  padding: var(--space-4);
+  padding: var(--space-4) var(--extraction-runs-inline-inset);
   border-bottom: 1px solid var(--artifex-divider);
   font-size: 13px;
 }
@@ -161,6 +174,10 @@
 }
 
 @media (max-width: 760px) {
+  .extraction-runs-page {
+    --extraction-runs-inline-inset: 14px;
+  }
+
   .app-shell--workbench .extraction-run-row {
     grid-template-columns: 1fr;
     gap: var(--space-3);

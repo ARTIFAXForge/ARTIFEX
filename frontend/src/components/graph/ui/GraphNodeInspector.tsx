@@ -11,6 +11,7 @@ import type {
   GraphViewEdge,
   GraphViewNode,
 } from '../model/index.ts'
+import { useUiLanguage } from '../../../i18n/uiLanguage'
 
 export type GraphNodeInspectorProps = {
   node: GraphViewNode
@@ -86,6 +87,7 @@ export function GraphNodeInspector({
   onClose,
   panelRef,
 }: GraphNodeInspectorProps): ReactNode {
+  const { text } = useUiLanguage()
   return (
     <aside
       className="graph-canvas__inspector"
@@ -97,16 +99,16 @@ export function GraphNodeInspector({
         <div>
           <p>{kindLabel}</p>
           <h4 id="graph-node-inspector-title">
-            {detail.kind === 'Evidence' ? '证据详情' : detail.title}
+            {detail.kind === 'Evidence' ? text('证据详情', 'Evidence details') : detail.title}
           </h4>
         </div>
-        <button type="button" aria-label="关闭节点详情" onClick={onClose}>
+        <button type="button" aria-label={text('关闭节点详情', 'Close node details')} onClick={onClose}>
           <X size={16} aria-hidden="true" />
         </button>
       </header>
 
       <div className="graph-canvas__detail-actions">
-        <button type="button" onClick={onLocate}>定位节点</button>
+        <button type="button" onClick={onLocate}>{text('定位节点', 'Locate node')}</button>
         <button type="button" onClick={onShowOnlyNeighbors}>
           {neighborsActionLabel}
         </button>
@@ -126,7 +128,7 @@ export function GraphNodeInspector({
       {detail.kind === 'Job' && detail.jobHref !== null && (
         <DrillDownLink
           href={detail.jobHref}
-          label="在图谱中下钻"
+          label={text('在图谱中下钻', 'Explore in graph')}
           onDrillDown={onDrillDown}
         />
       )}
@@ -134,7 +136,7 @@ export function GraphNodeInspector({
       {detail.kind === 'Field' && detail.fieldHref !== null && (
         <DrillDownLink
           href={detail.fieldHref}
-          label="下钻到该领域"
+          label={text('下钻到该领域', 'Explore this field')}
           onDrillDown={onDrillDown}
         />
       )}
@@ -143,7 +145,7 @@ export function GraphNodeInspector({
 
       {detail.kind === 'Evidence' && (
         <section className="graph-canvas__evidence-detail">
-          <h5>完整证据</h5>
+          <h5>{text('完整证据', 'Full evidence')}</h5>
           <p>{detail.text}</p>
         </section>
       )}
@@ -158,7 +160,7 @@ export function GraphNodeInspector({
       </dl>
 
       <section>
-        <h5>关系（{edges.length}）</h5>
+        <h5>{text('关系', 'Relations')} ({edges.length})</h5>
         {edges.length > 0 ? (
           <ul>
             {edges.map((edge) => {
@@ -176,7 +178,7 @@ export function GraphNodeInspector({
             })}
           </ul>
         ) : (
-          <p>当前节点没有关联关系。</p>
+          <p>{text('当前节点没有关联关系。', 'This node has no relations.')}</p>
         )}
       </section>
     </aside>

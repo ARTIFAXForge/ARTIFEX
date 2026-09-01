@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Languages,
   LoaderCircle,
   LogOut,
   Settings2,
@@ -35,6 +36,8 @@ export type UserMenuProps = {
   onSwitchWorkspace: (workspaceId: string) => Promise<void>
   onLogout: () => Promise<void>
   placement?: 'topbar' | 'rail'
+  /** 同一壳层可能同时挂载响应式菜单；只允许一个实例消费 SSO 回调。 */
+  handleSSOBindingCallback?: boolean
   /** 打开当前用户的个人偏好，不承载工作区管理。 */
   onOpenSettings?: () => void
 }
@@ -124,6 +127,7 @@ export function UserMenu({
   onSwitchWorkspace,
   onLogout,
   placement = 'topbar',
+  handleSSOBindingCallback = true,
   onOpenSettings,
 }: UserMenuProps) {
   const language = useLanguagePreference()
@@ -147,6 +151,7 @@ export function UserMenu({
   const isActionPending = switchingWorkspaceId !== null || isLogoutPending
 
   useEffect(() => {
+    if (!handleSSOBindingCallback) return
     const frame = window.requestAnimationFrame(() => {
       const callback = consumeSSOBindingCallback(
         window.location.search,
@@ -172,7 +177,7 @@ export function UserMenu({
     })
 
     return () => window.cancelAnimationFrame(frame)
-  }, [])
+  }, [handleSSOBindingCallback])
 
   const closeAndRestoreFocus = useCallback(() => {
     setIsOpen(false)
@@ -327,7 +332,7 @@ export function UserMenu({
               title={english ? 'Switch interface language' : '切换界面语言'}
               onClick={openLanguageDialog}
             >
-              {language === 'en-US' ? '中' : 'EN'}
+              <Languages size={17} strokeWidth={1.7} aria-hidden="true" />
             </button>
           </>
         )}

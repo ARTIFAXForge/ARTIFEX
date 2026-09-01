@@ -1,3 +1,11 @@
+:where(.cw-workbench, .match-workspace) {
+  /* The candidate surfaces share one shell contract: workspace navigation,
+   * context rail, then the primary canvas. Keep the context column identical
+   * so switching between parsed resumes and matching does not move the work
+   * surface horizontally. */
+  --cw-context-rail-width: 296px;
+}
+
 .cw-workbench {
   --cw-face: var(--n-0);
   --cw-page: var(--n-25);
@@ -13,7 +21,7 @@
   grid-template-areas:
     'records canvas inspector'
     'status status status';
-  grid-template-columns: minmax(224px, 252px) minmax(510px, 1fr) minmax(272px, 304px);
+  grid-template-columns: var(--cw-context-rail-width) minmax(510px, 1fr) minmax(272px, 304px);
   grid-template-rows: minmax(0, 1fr) 27px;
   min-width: 0;
   min-height: 0;
@@ -23,7 +31,7 @@
 }
 
 .cw-workbench[data-inspector-collapsed='true'] {
-  grid-template-columns: minmax(224px, 252px) minmax(510px, 1fr) 42px;
+  grid-template-columns: var(--cw-context-rail-width) minmax(510px, 1fr) 42px;
 }
 
 .cw-workbench,
@@ -62,7 +70,7 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  background: var(--cw-recessed);
+  background: var(--cw-face);
   border-right: 1px solid var(--cw-line);
   overflow: hidden;
 }
@@ -71,7 +79,7 @@
   grid-area: canvas;
   min-width: 0;
   min-height: 0;
-  background: var(--cw-face);
+  background: var(--cw-page);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -1282,12 +1290,16 @@
 }
 
 @media (max-width: 1180px) {
+  :where(.cw-workbench, .match-workspace) {
+    --cw-context-rail-width: 224px;
+  }
+
   .cw-workbench {
-    grid-template-columns: 224px minmax(470px, 1fr) 270px;
+    grid-template-columns: var(--cw-context-rail-width) minmax(470px, 1fr) 270px;
   }
 
   .cw-workbench[data-inspector-collapsed='true'] {
-    grid-template-columns: 224px minmax(470px, 1fr) 42px;
+    grid-template-columns: var(--cw-context-rail-width) minmax(470px, 1fr) 42px;
   }
 
   .cw-detail-canvas,
@@ -1534,7 +1546,7 @@
 
 .match-workspace__content {
   display: grid;
-  grid-template-columns: 296px minmax(0, 1fr);
+  grid-template-columns: var(--cw-context-rail-width) minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -1548,6 +1560,7 @@
   min-width: 0;
   min-height: 0;
   padding: 36px clamp(24px, 5vw, 72px) 80px;
+  background: var(--cw-page);
   overflow: auto;
   scrollbar-gutter: stable;
 }

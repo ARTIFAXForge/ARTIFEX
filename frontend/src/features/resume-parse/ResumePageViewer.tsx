@@ -10,12 +10,18 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 import { fetchResumePageImage } from './api.ts'
 import type { ReviewEvidenceRegion, ReviewLayoutSource, ReviewPage } from './types.ts'
 
 const layoutSourceNotes: Record<ReviewLayoutSource, string> = {
   digital_pdf: '坐标取自 PDF 内嵌文本层，位置精确。',
   ocr: '坐标由 OCR 识别推断，位置可能有偏差，请以原文为准。',
+}
+
+const layoutSourceNotesEn: Record<ReviewLayoutSource, string> = {
+  digital_pdf: 'Coordinates come from the embedded PDF text layer and are precise.',
+  ocr: 'Coordinates were inferred by OCR and may be offset; verify against the source.',
 }
 
 type Props = {
@@ -36,6 +42,7 @@ export function ResumePageViewer({
   activeSkillId,
   onSelectSkill,
 }: Props) {
+  const { english, text } = useUiLanguage()
   /**
    * 当前页是推导出来的，不是一个会和选中技能打架的独立状态。
    *
@@ -101,10 +108,10 @@ export function ResumePageViewer({
               disabled={page.page_no <= pages[0].page_no}
               onClick={() => setPageNo(page.page_no - 1)}
             >
-              上一页
+              {text('上一页', 'Previous')}
             </button>
             <span className="rpx-mono">
-              第 {page.page_no} / {pages.length} 页
+              {text(`第 ${page.page_no} / ${pages.length} 页`, `Page ${page.page_no} of ${pages.length}`)}
             </span>
             <button
               type="button"
@@ -112,20 +119,20 @@ export function ResumePageViewer({
               disabled={page.page_no >= pages[pages.length - 1].page_no}
               onClick={() => setPageNo(page.page_no + 1)}
             >
-              下一页
+              {text('下一页', 'Next')}
             </button>
           </div>
         ) : (
-          <span className="rpx-mono">共 1 页</span>
+          <span className="rpx-mono">{text('共 1 页', '1 page')}</span>
         )}
         <span className="rpx-pageview__count rpx-mono">
-          {pageRegions.length} 处标注
+          {text(`${pageRegions.length} 处标注`, `${pageRegions.length} annotations`)}
         </span>
       </div>
 
       {layoutSource !== null && (
         <p className="rpx-review__skills-note">
-          {layoutSourceNotes[layoutSource]}
+          {(english ? layoutSourceNotesEn : layoutSourceNotes)[layoutSource]}
         </p>
       )}
 
@@ -137,15 +144,15 @@ export function ResumePageViewer({
           <img
             className="rpx-pageview__image"
             src={imageUrl}
-            alt={`简历第 ${page.page_no} 页`}
+            alt={text(`简历第 ${page.page_no} 页`, `Resume page ${page.page_no}`)}
           />
         ) : (
           <div className="rpx-pageview__blank">
             {loading
-              ? '正在加载页面预览…'
+              ? text('正在加载页面预览…', 'Loading page preview…')
               : imageError
-                ? '页面预览加载失败，仅显示标注位置。'
-                : '该页没有渲染出预览图，仅显示标注位置。'}
+                ? text('页面预览加载失败，仅显示标注位置。', 'Page preview failed to load; annotation positions remain visible.')
+                : text('该页没有渲染出预览图，仅显示标注位置。', 'No preview was rendered for this page; annotation positions remain visible.')}
           </div>
         )}
 
@@ -176,7 +183,10 @@ export function ResumePageViewer({
               aria-pressed={selectable ? active : undefined}
               aria-label={
                 selectable
-                  ? `第 ${region.page_no} 页的证据区域，关联 ${region.skill_ids.length} 项技能`
+                  ? text(
+                    `第 ${region.page_no} 页的证据区域，关联 ${region.skill_ids.length} 项技能`,
+                    `Evidence region on page ${region.page_no}, linked to ${region.skill_ids.length} skills`,
+                  )
                   : undefined
               }
               disabled={!selectable}

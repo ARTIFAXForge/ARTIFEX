@@ -132,7 +132,6 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'discovery-records',
   'evaluation',
   'graphs',
-  'emerging-jobs',
   'audit',
   'preferences',
   'settings',
@@ -418,13 +417,6 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
   ) {
     return { section: 'extraction-runs' }
   }
-  if (
-    segments[1] === 'insights'
-    && segments[2] === 'emerging-jobs'
-    && segments.length === 3
-  ) {
-    return { section: 'emerging-jobs' }
-  }
   if (segments[1] === 'governance' && segments[2] === 'evaluation') {
     if (segments.length === 3) return { section: 'evaluation' }
     /*
@@ -473,7 +465,6 @@ export function getWorkspaceHref(
     'discovery-records': '/app/governance/discovery-records',
     evaluation: '/app/governance/evaluation',
     graphs: '/app/graphs',
-    'emerging-jobs': '/app/insights/emerging-jobs',
     audit: '/app/audit',
     preferences: '/app/settings/account',
     settings: '/app/settings/workspace',

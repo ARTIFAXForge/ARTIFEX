@@ -15,6 +15,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import {
   ResourceDrawer,
   ResourceEmpty,
@@ -53,6 +54,12 @@ const sourceTypeLabels: Record<SourceType, string> = {
   resume_sample: '简历样本',
 }
 
+const sourceTypeLabelsEnglish: Record<SourceType, string> = {
+  job_board: 'Job board', company_site: 'Company website', public_dataset: 'Public dataset',
+  industry_report: 'Industry report', technical_community: 'Technical community',
+  manual: 'Manual entry', resume_sample: 'Resume sample',
+}
+
 const sourceTypeOrder: SourceType[] = [
   'job_board',
   'company_site',
@@ -68,6 +75,7 @@ const trustLevelLabels: Record<TrustLevel, string> = {
   medium: '中',
   high: '高',
 }
+const trustLevelLabelsEnglish: Record<TrustLevel, string> = { low: 'Low', medium: 'Medium', high: 'High' }
 
 const statusLabels: Record<DataSource['status'], string> = {
   pending_probe: '探测中',
@@ -79,18 +87,23 @@ const statusLabels: Record<DataSource['status'], string> = {
   inactive: '停用',
   archived: '已归档',
 }
+const statusLabelsEnglish: Record<DataSource['status'], string> = {
+  pending_probe: 'Probing', active: 'Collectible', degraded: 'Needs attention', paused: 'Paused',
+  authorization_required: 'Authorization required', unsupported: 'Unsupported', inactive: 'Inactive', archived: 'Archived',
+}
 
 function getAutomaticCollectionLabel(
   source: DataSource,
   endpointCount: number,
   activeEndpointCount: number,
+  english = false,
 ): string {
-  if (source.status !== 'active') return statusLabels[source.status]
-  if (source.crawl_enabled === false) return '不可采集'
-  if (endpointCount === 0) return '未配置入口'
-  if (activeEndpointCount === 0) return '无可用入口'
-  if (!source.active_profile_id) return '待识别入口'
-  return '可采集'
+  if (source.status !== 'active') return (english ? statusLabelsEnglish : statusLabels)[source.status]
+  if (source.crawl_enabled === false) return english ? 'Collection disabled' : '不可采集'
+  if (endpointCount === 0) return english ? 'No endpoints' : '未配置入口'
+  if (activeEndpointCount === 0) return english ? 'No active endpoints' : '无可用入口'
+  if (!source.active_profile_id) return english ? 'Awaiting endpoint profile' : '待识别入口'
+  return english ? 'Collectible' : '可采集'
 }
 
 function isAutomaticCollectionReady(
@@ -107,16 +120,18 @@ function getDiscoverySummary(
   source: DataSource,
   endpointCount: number,
   activeEndpointCount: number,
+  english = false,
+  locale: 'zh-CN' | 'en-US' = 'zh-CN',
 ): string {
   if (source.last_discovery_at) {
-    return `上次发现 ${formatTimestamp(source.last_discovery_at)}`
+    return english ? `Last discovery ${formatTimestamp(source.last_discovery_at, locale)}` : `上次发现 ${formatTimestamp(source.last_discovery_at, locale)}`
   }
-  if (source.status !== 'active') return '自动发现不可用'
-  if (source.crawl_enabled === false) return '自动发现不可用'
-  if (endpointCount === 0) return '自动发现不可用'
-  if (activeEndpointCount === 0) return '等待可用入口'
-  if (!source.active_profile_id) return '等待入口识别'
-  return `尚未发现岗位 · 每 ${formatCrawlInterval(source.crawl_interval_seconds)}运行`
+  if (source.status !== 'active' || source.crawl_enabled === false || endpointCount === 0) return english ? 'Automatic discovery unavailable' : '自动发现不可用'
+  if (activeEndpointCount === 0) return english ? 'Waiting for an active endpoint' : '等待可用入口'
+  if (!source.active_profile_id) return english ? 'Waiting for endpoint profiling' : '等待入口识别'
+  return english
+    ? `No jobs discovered yet · Runs every ${formatCrawlInterval(source.crawl_interval_seconds, true)}`
+    : `尚未发现岗位 · 每 ${formatCrawlInterval(source.crawl_interval_seconds, false)}运行`
 }
 
 const runStatusLabels: Record<CrawlRunStatus, string> = {
@@ -126,11 +141,17 @@ const runStatusLabels: Record<CrawlRunStatus, string> = {
   failed: '失败',
   cancelled: '已取消',
 }
+const runStatusLabelsEnglish: Record<CrawlRunStatus, string> = {
+  pending: 'Queued', running: 'Running', succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled',
+}
 
 const runTypeLabels: Record<'probe' | 'discovery' | 'reprofile', string> = {
   probe: '入口探测',
   discovery: '岗位发现',
   reprofile: '重新识别',
+}
+const runTypeLabelsEnglish: Record<'probe' | 'discovery' | 'reprofile', string> = {
+  probe: 'Endpoint probe', discovery: 'Job discovery', reprofile: 'Reprofile',
 }
 
 type SourceAction = 'probe' | 'discovery' | 'reprofile'
@@ -167,12 +188,12 @@ type DataSourcesPageProps = {
   onManageImports: (source: DataSource) => void
 }
 
-function getErrorMessage(error: unknown): string {
+function getErrorMessage(error: unknown, english = false): string {
   if (
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '数据服务暂不可用，请稍后重试'
+    return english ? 'The data service is temporarily unavailable. Try again later.' : '数据服务暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
@@ -180,27 +201,27 @@ function getErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '数据服务暂不可用，请稍后重试'
+    return english ? 'The data service is temporarily unavailable. Try again later.' : '数据服务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
     return error.message
   }
 
-  return '发生未知错误'
+  return english ? 'An unknown error occurred' : '发生未知错误'
 }
 
-function formatTimestamp(value: string | null | undefined): string {
+function formatTimestamp(value: string | null | undefined, locale: 'zh-CN' | 'en-US'): string {
   if (!value) {
-    return '尚未运行'
+    return locale === 'en-US' ? 'Not run yet' : '尚未运行'
   }
 
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
-    return '时间未知'
+    return locale === 'en-US' ? 'Time unknown' : '时间未知'
   }
 
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -208,27 +229,31 @@ function formatTimestamp(value: string | null | undefined): string {
   }).format(date)
 }
 
-function formatCrawlInterval(seconds: number | null | undefined): string {
+function formatCrawlInterval(seconds: number | null | undefined, english = false): string {
   if (!seconds || seconds <= 0) {
-    return '未设置'
+    return english ? 'Not set' : '未设置'
   }
 
   if (seconds < 3600) {
-    return `${Math.max(1, Math.round(seconds / 60))} 分钟`
+    return english ? `${Math.max(1, Math.round(seconds / 60))} minutes` : `${Math.max(1, Math.round(seconds / 60))} 分钟`
   }
 
   const hours = Math.round(seconds / 3600)
-  return hours % 24 === 0 ? `${hours / 24} 天` : `${hours} 小时`
+  return hours % 24 === 0
+    ? english ? `${hours / 24} days` : `${hours / 24} 天`
+    : english ? `${hours} hours` : `${hours} 小时`
 }
 
 function runAcceptedMessage(
   source: DataSource,
   kind: SourceAction,
+  english = false,
 ): Feedback {
+  const labels = english ? runTypeLabelsEnglish : runTypeLabels
   return {
     tone: 'notice',
-    title: `${runTypeLabels[kind]}已排队`,
-    message: `数据源“${source.name}”的${runTypeLabels[kind]}任务已提交，页面会自动更新执行状态。`,
+    title: english ? `${labels[kind]} queued` : `${labels[kind]}已排队`,
+    message: english ? `${labels[kind]} for “${source.name}” was submitted. This page will update automatically.` : `数据源“${source.name}”的${labels[kind]}任务已提交，页面会自动更新执行状态。`,
   }
 }
 
@@ -236,37 +261,39 @@ function completedRunFeedback(
   sourceName: string,
   kind: SourceAction,
   run: CrawlRun,
+  english = false,
 ): Feedback {
+  const labels = english ? runTypeLabelsEnglish : runTypeLabels
   if (run.status === 'failed') {
     return {
       tone: 'error',
-      title: `${runTypeLabels[kind]}失败`,
+      title: english ? `${labels[kind]} failed` : `${labels[kind]}失败`,
       message:
         run.error_summary ??
-        `数据源“${sourceName}”的${runTypeLabels[kind]}未完成，请检查入口状态后重试。`,
+        english ? `${labels[kind]} for “${sourceName}” did not complete. Check endpoint status and try again.` : `数据源“${sourceName}”的${labels[kind]}未完成，请检查入口状态后重试。`,
     }
   }
 
   if (run.status === 'cancelled') {
     return {
       tone: 'notice',
-      title: `${runTypeLabels[kind]}已取消`,
-      message: `数据源“${sourceName}”的${runTypeLabels[kind]}任务已取消，未将本次结果计入岗位库。`,
+      title: english ? `${labels[kind]} cancelled` : `${labels[kind]}已取消`,
+      message: english ? `${labels[kind]} for “${sourceName}” was cancelled and its result was not added to the jobs catalog.` : `数据源“${sourceName}”的${labels[kind]}任务已取消，未将本次结果计入岗位库。`,
     }
   }
 
   if (kind === 'discovery') {
     return {
       tone: 'success',
-      title: '岗位发现完成',
-      message: `数据源“${sourceName}”发现 ${run.items_discovered} 个岗位，新增 ${run.new_candidates} 个候选，已导入 ${run.new_jobs_created} 个岗位。`,
+      title: english ? 'Job discovery completed' : '岗位发现完成',
+      message: english ? `“${sourceName}” discovered ${run.items_discovered} jobs, added ${run.new_candidates} candidates, and imported ${run.new_jobs_created} jobs.` : `数据源“${sourceName}”发现 ${run.items_discovered} 个岗位，新增 ${run.new_candidates} 个候选，已导入 ${run.new_jobs_created} 个岗位。`,
     }
   }
 
   return {
     tone: 'success',
-    title: `${runTypeLabels[kind]}完成`,
-    message: `数据源“${sourceName}”已完成 ${run.pages_fetched} 页探测，识别 ${run.items_discovered} 个入口项。`,
+    title: english ? `${labels[kind]} completed` : `${labels[kind]}完成`,
+    message: english ? `“${sourceName}” probed ${run.pages_fetched} pages and identified ${run.items_discovered} endpoint items.` : `数据源“${sourceName}”已完成 ${run.pages_fetched} 页探测，识别 ${run.items_discovered} 个入口项。`,
   }
 }
 
@@ -274,6 +301,11 @@ export function DataSourcesPage({
   canManage = true,
   onManageImports,
 }: DataSourcesPageProps) {
+  const { english, locale, text } = useUiLanguage()
+  const visibleSourceTypeLabels = english ? sourceTypeLabelsEnglish : sourceTypeLabels
+  const visibleTrustLabels = english ? trustLevelLabelsEnglish : trustLevelLabels
+  const visibleRunStatusLabels = english ? runStatusLabelsEnglish : runStatusLabels
+  const visibleRunTypeLabels = english ? runTypeLabelsEnglish : runTypeLabels
   const [sourceTypeFilter, setSourceTypeFilter] =
     useState<SourceType | ''>('')
 
@@ -300,10 +332,10 @@ export function DataSourcesPage({
     setIsCreateOpen(false)
     setFeedback({
       tone: dataSource.probe_run_id ? 'notice' : 'success',
-      title: dataSource.probe_run_id ? '数据源已登记，探测已排队' : '登记完成',
+      title: dataSource.probe_run_id ? text('数据源已登记，探测已排队', 'Data source registered; probe queued') : text('登记完成', 'Registration completed'),
       message: dataSource.probe_run_id
-        ? `数据源“${dataSource.name}”已登记，入口探测任务已提交。`
-        : `数据源“${dataSource.name}”已登记，可继续进入导入管理。`,
+        ? text(`数据源“${dataSource.name}”已登记，入口探测任务已提交。`, `“${dataSource.name}” was registered and its endpoint probe was submitted.`)
+        : text(`数据源“${dataSource.name}”已登记，可继续进入导入管理。`, `“${dataSource.name}” was registered and is ready for import management.`),
     })
     if (dataSource.probe_run_id) {
       setActiveRuns((current) => ({
@@ -327,10 +359,10 @@ export function DataSourcesPage({
     setEditSource(null)
     setFeedback({
       tone: dataSource.probe_run_id ? 'notice' : 'success',
-      title: dataSource.probe_run_id ? '数据源已更新，探测已排队' : '数据源已更新',
+      title: dataSource.probe_run_id ? text('数据源已更新，探测已排队', 'Data source updated; probe queued') : text('数据源已更新', 'Data source updated'),
       message: dataSource.probe_run_id
-        ? `“${dataSource.name}”的采集配置已保存，入口探测任务已提交。`
-        : `“${dataSource.name}”的资料与采集开关已保存。`,
+        ? text(`“${dataSource.name}”的采集配置已保存，入口探测任务已提交。`, `Collection settings for “${dataSource.name}” were saved and an endpoint probe was submitted.`)
+        : text(`“${dataSource.name}”的资料与采集开关已保存。`, `Details and collection settings for “${dataSource.name}” were saved.`),
     })
     if (dataSource.probe_run_id) {
       setActiveRuns((current) => ({
@@ -367,8 +399,8 @@ export function DataSourcesPage({
         await deleteDataSource(source.source_id)
         setFeedback({
           tone: 'success',
-          title: '数据源已删除',
-          message: `“${source.name}”及其独占岗位、导入和发现历史已永久删除。`,
+          title: text('数据源已删除', 'Data source deleted'),
+          message: text(`“${source.name}”及其独占岗位、导入和发现历史已永久删除。`, `“${source.name}”, its exclusive jobs, imports, and discovery history were permanently deleted.`),
         })
       } else {
         const result = action === 'archive'
@@ -376,10 +408,10 @@ export function DataSourcesPage({
           : await unarchiveDataSource(source.source_id)
         setFeedback({
           tone: 'success',
-          title: action === 'archive' ? '数据源已归档' : '数据源已恢复',
+          title: action === 'archive' ? text('数据源已归档', 'Data source archived') : text('数据源已恢复', 'Data source restored'),
           message: action === 'archive'
-            ? `“${source.name}”已归档，并归档 ${result.affected_job_count} 个独占岗位；${result.shared_job_count} 个共享岗位保持不变。`
-            : `“${source.name}”已恢复，并按原状态恢复 ${result.affected_job_count} 个岗位；${result.shared_job_count} 个共享岗位保持不变。`,
+            ? text(`“${source.name}”已归档，并归档 ${result.affected_job_count} 个独占岗位；${result.shared_job_count} 个共享岗位保持不变。`, `“${source.name}” and ${result.affected_job_count} exclusive jobs were archived; ${result.shared_job_count} shared jobs were unchanged.`)
+            : text(`“${source.name}”已恢复，并按原状态恢复 ${result.affected_job_count} 个岗位；${result.shared_job_count} 个共享岗位保持不变。`, `“${source.name}” and ${result.affected_job_count} jobs were restored to their previous states; ${result.shared_job_count} shared jobs were unchanged.`),
         })
       }
       setLifecycleTarget(null)
@@ -390,9 +422,9 @@ export function DataSourcesPage({
       setFeedback({
         tone: 'error',
         title: action === 'delete'
-          ? '删除失败'
-          : action === 'archive' ? '归档失败' : '恢复失败',
-        message: getErrorMessage(error),
+          ? text('删除失败', 'Delete failed')
+          : action === 'archive' ? text('归档失败', 'Archive failed') : text('恢复失败', 'Restore failed'),
+        message: getErrorMessage(error, english),
       })
     } finally {
       setLifecyclePending(false)
@@ -420,14 +452,14 @@ export function DataSourcesPage({
 
         setState({
           status: 'error',
-          message: getErrorMessage(error),
+          message: getErrorMessage(error, english),
         })
       })
 
     return () => {
       controller.abort()
     }
-  }, [page, requestVersion, sourceTypeFilter])
+  }, [english, page, requestVersion, sourceTypeFilter])
 
   async function handleSourceAction(
     source: DataSource,
@@ -461,12 +493,12 @@ export function DataSourcesPage({
           status: accepted.status,
         },
       }))
-      setFeedback(runAcceptedMessage(source, kind))
+      setFeedback(runAcceptedMessage(source, kind, english))
     } catch (error: unknown) {
       setFeedback({
         tone: 'error',
-        title: `${runTypeLabels[kind]}未提交`,
-        message: getErrorMessage(error),
+        title: english ? `${visibleRunTypeLabels[kind]} not submitted` : `${visibleRunTypeLabels[kind]}未提交`,
+        message: getErrorMessage(error, english),
       })
     } finally {
       setPendingAction(null)
@@ -509,6 +541,7 @@ export function DataSourcesPage({
                 entry.sourceName,
                 entry.kind,
                 run,
+                english,
               ),
             )
           } else if (run.status !== entry.status) {
@@ -539,8 +572,8 @@ export function DataSourcesPage({
 
         setFeedback({
           tone: 'error',
-          title: '读取运行状态失败',
-          message: getErrorMessage(error),
+          title: text('读取运行状态失败', 'Could not read run status'),
+          message: getErrorMessage(error, english),
         })
         setActiveRuns((current) => {
           const next = { ...current }
@@ -562,7 +595,7 @@ export function DataSourcesPage({
         clearTimeout(timeout)
       }
     }
-  }, [activeRuns])
+  }, [activeRuns, english, text])
 
   return (
     <section
@@ -572,8 +605,8 @@ export function DataSourcesPage({
       <ResourcePageHeader
         icon={Database}
         headingId="data-sources-heading"
-        eyebrow="数据管理"
-        title="数据源"
+        eyebrow={text('数据管理', 'Data management')}
+        title={text('数据源', 'Data sources')}
         actions={
           canManage ? (
             <button
@@ -585,7 +618,7 @@ export function DataSourcesPage({
               }}
             >
               <Plus size={16} aria-hidden="true" />
-              登记数据源
+              {text('登记数据源', 'Register data source')}
             </button>
           ) : undefined
         }
@@ -601,7 +634,7 @@ export function DataSourcesPage({
               type="button"
               onClick={() => setFeedback(null)}
             >
-              关闭
+              {text('关闭', 'Close')}
             </button>
           }
         >
@@ -610,13 +643,13 @@ export function DataSourcesPage({
       )}
 
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取数据源目录……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取数据源目录……', 'Loading data source directory…')}</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="数据源目录不可用"
+          title={text('数据源目录不可用', 'Data source directory unavailable')}
           action={
             <button
               className="rw-button"
@@ -627,7 +660,7 @@ export function DataSourcesPage({
               }}
             >
               <RefreshCw size={15} aria-hidden="true" />
-              重新加载
+              {text('重新加载', 'Reload')}
             </button>
           }
         >
@@ -639,8 +672,8 @@ export function DataSourcesPage({
         <>
           {state.data.items.length === 0 ? (
             <ResourceEmpty
-              title="当前视图没有数据源"
-              description={canManage ? '调整来源类型，或登记新来源。' : '调整来源类型后重试。'}
+              title={text('当前视图没有数据源', 'No data sources in this view')}
+              description={canManage ? text('调整来源类型，或登记新来源。', 'Adjust the source type or register a new source.') : text('调整来源类型后重试。', 'Adjust the source type and try again.')}
               action={
                 canManage ? (
                   <button
@@ -649,7 +682,7 @@ export function DataSourcesPage({
                     onClick={() => setIsCreateOpen(true)}
                   >
                     <Plus size={16} aria-hidden="true" />
-                    登记数据源
+                    {text('登记数据源', 'Register data source')}
                   </button>
                 ) : undefined
               }
@@ -657,10 +690,10 @@ export function DataSourcesPage({
           ) : (
             <div className="rw-collection rw-directory">
               <div className="rw-collection__titlebar">
-                <div className="data-sources-page__collection-heading"><h2>已登记来源</h2></div>
+                <div className="data-sources-page__collection-heading"><h2>{text('已登记来源', 'Registered sources')}</h2></div>
                 <div className="rw-directory__tools">
                   <label className="rw-control rw-control--inline" htmlFor="data-source-type-filter">
-                    <span>来源类型</span>
+                    <span>{text('来源类型', 'Source type')}</span>
                     <ThemedSelect
                       id="data-source-type-filter"
                       value={sourceTypeFilter}
@@ -671,21 +704,21 @@ export function DataSourcesPage({
                         )
                       }}
                     >
-                      <option value="">全部类型</option>
+                      <option value="">{text('全部类型', 'All types')}</option>
 
                       {sourceTypeOrder.map((sourceType) => (
                         <option key={sourceType} value={sourceType}>
-                          {sourceTypeLabels[sourceType]}
+                          {visibleSourceTypeLabels[sourceType]}
                         </option>
                       ))}
                     </ThemedSelect>
                   </label>
-                  <span className="rw-count">{state.data.total} 个来源</span>
+                  <span className="rw-count">{text(`${state.data.total} 个来源`, `${state.data.total} sources`)}</span>
                 </div>
               </div>
               <div className="rw-directory__head" aria-hidden="true">
-                <span>来源</span><span>类型</span><span>状态与可信度</span>
-                <span>地址 / 发现配置</span><span>操作</span>
+                <span>{text('来源', 'Source')}</span><span>{text('类型', 'Type')}</span><span>{text('状态与可信度', 'Status and trust')}</span>
+                <span>{text('地址 / 发现配置', 'URL / discovery settings')}</span><span>{text('操作', 'Actions')}</span>
               </div>
               {state.data.items.map((source) => {
                 const endpoints = source.endpoints ?? []
@@ -715,15 +748,15 @@ export function DataSourcesPage({
                   !activeRun
                 const health = automaticCollectionReady
                   ? typeof source.health_score === 'number'
-                    ? `${Math.round(Math.min(1, Math.max(0, source.health_score)) * 100)}% 健康`
-                    : '健康度待评估'
+                    ? text(`${Math.round(Math.min(1, Math.max(0, source.health_score)) * 100)}% 健康`, `${Math.round(Math.min(1, Math.max(0, source.health_score)) * 100)}% healthy`)
+                    : text('健康度待评估', 'Health not assessed')
                   : endpoints.length > 0
-                    ? '采集不可用'
+                    ? text('采集不可用', 'Collection unavailable')
                     : null
                 const endpointSummary =
                   endpoints.length > 0
-                    ? `${enabledEndpoints.length}/${endpoints.length} 个入口`
-                    : '未配置入口'
+                    ? text(`${enabledEndpoints.length}/${endpoints.length} 个入口`, `${enabledEndpoints.length}/${endpoints.length} endpoints`)
+                    : text('未配置入口', 'No endpoints')
 
                 return (
                   <article className="rw-source-row" key={source.source_id}>
@@ -732,7 +765,7 @@ export function DataSourcesPage({
                       {source.description && <p>{source.description}</p>}
                     </div>
                     <span className="rw-source-row__type">
-                      {sourceTypeLabels[source.source_type]}
+                      {visibleSourceTypeLabels[source.source_type]}
                     </span>
                     <div className="rw-source-row__state">
                       <div className="rw-source-row__status">
@@ -741,15 +774,16 @@ export function DataSourcesPage({
                             source,
                             endpoints.length,
                             enabledEndpoints.length,
+                            english,
                           )}
                         </span>
                         <span className={`rw-pill rw-pill--${source.trust_level}`}>
-                          {trustLevelLabels[source.trust_level]}可信
+                          {visibleTrustLabels[source.trust_level]}{english ? ' trust' : '可信'}
                         </span>
                         {activeRun && (
                           <span className={`rw-pill rw-pill--${activeRun.status}`}>
                             <Activity size={12} aria-hidden="true" />
-                            {runTypeLabels[activeRun.kind]} · {runStatusLabels[activeRun.status]}
+                            {visibleRunTypeLabels[activeRun.kind]} · {visibleRunStatusLabels[activeRun.status]}
                           </span>
                         )}
                       </div>
@@ -766,7 +800,7 @@ export function DataSourcesPage({
                           {source.base_url} <ArrowUpRight size={12} aria-hidden="true" />
                         </a>
                       ) : (
-                        <span>无外部地址</span>
+                        <span>{text('无外部地址', 'No external URL')}</span>
                       )}
                       {source.license && <small className="rw-source-row__license">{source.license}</small>}
                       <div className="rw-source-row__meta">
@@ -778,6 +812,8 @@ export function DataSourcesPage({
                           source,
                           endpoints.length,
                           enabledEndpoints.length,
+                          english,
+                          locale,
                         )}
                       </small>
                     </div>
@@ -786,10 +822,10 @@ export function DataSourcesPage({
                         <button
                           className="rw-button rw-button--primary"
                           type="button"
-                          title="人工导入不受数据源状态影响"
+                          title={text('人工导入不受数据源状态影响', 'Manual imports are available regardless of source status')}
                           onClick={() => onManageImports(source)}
                         >
-                          进入导入
+                          {text('进入导入', 'Open imports')}
                           <ArrowUpRight size={14} aria-hidden="true" />
                         </button>
                         {canManage && (
@@ -799,7 +835,7 @@ export function DataSourcesPage({
                             onClick={() => setEditSource(source)}
                           >
                             <Pencil size={14} aria-hidden="true" />
-                            编辑
+                            {text('编辑', 'Edit')}
                           </button>
                         )}
                       </div>
@@ -811,17 +847,17 @@ export function DataSourcesPage({
                             disabled={!canProbe || actionIsPending}
                             title={
                               endpoints.length === 0
-                                ? '请先登记至少一个岗位入口'
+                                ? text('请先登记至少一个岗位入口', 'Register at least one job endpoint first')
                                 : canProbe
-                                  ? '重新探测入口并刷新来源状态'
-                                  : '当前已有任务执行中或来源不可探测'
+                                  ? text('重新探测入口并刷新来源状态', 'Probe endpoints again and refresh source status')
+                                  : text('当前已有任务执行中或来源不可探测', 'A task is already running or this source cannot be probed')
                             }
                             onClick={() => {
                               void handleSourceAction(source, 'probe')
                             }}
                           >
                             <Search size={14} aria-hidden="true" />
-                            {activeRun?.kind === 'probe' ? runStatusLabels[activeRun.status] : '探测'}
+                            {activeRun?.kind === 'probe' ? visibleRunStatusLabels[activeRun.status] : text('探测', 'Probe')}
                           </button>
                           <button
                             className="rw-button rw-button--quiet"
@@ -829,15 +865,15 @@ export function DataSourcesPage({
                             disabled={!canDiscover || actionIsPending}
                             title={
                               canDiscover
-                                ? '按增量模式发现并落库新岗位'
-                                : '需要启用采集、完成入口探测并激活 Crawl Profile'
+                                ? text('按增量模式发现并落库新岗位', 'Discover and save new jobs incrementally')
+                                : text('需要启用采集、完成入口探测并激活 Crawl Profile', 'Enable collection, complete endpoint probing, and activate a Crawl Profile')
                             }
                             onClick={() => {
                               void handleSourceAction(source, 'discovery')
                             }}
                           >
                             <Play size={14} aria-hidden="true" />
-                            {activeRun?.kind === 'discovery' ? runStatusLabels[activeRun.status] : '发现岗位'}
+                            {activeRun?.kind === 'discovery' ? visibleRunStatusLabels[activeRun.status] : text('发现岗位', 'Discover jobs')}
                           </button>
                           <button
                             className="rw-button rw-button--quiet"
@@ -845,15 +881,15 @@ export function DataSourcesPage({
                             disabled={!canReprofile || actionIsPending}
                             title={
                               canReprofile
-                                ? '重新生成 Crawl Profile'
-                                : '需要一个可用的岗位入口，且来源状态可操作'
+                                ? text('重新生成 Crawl Profile', 'Regenerate the Crawl Profile')
+                                : text('需要一个可用的岗位入口，且来源状态可操作', 'Requires an active job endpoint and an actionable source status')
                             }
                             onClick={() => {
                               void handleSourceAction(source, 'reprofile')
                             }}
                           >
                             <RotateCcw size={14} aria-hidden="true" />
-                            {activeRun?.kind === 'reprofile' ? runStatusLabels[activeRun.status] : '重新识别'}
+                            {activeRun?.kind === 'reprofile' ? visibleRunStatusLabels[activeRun.status] : text('重新识别', 'Reprofile')}
                           </button>
                         </div>
                       )}
@@ -870,7 +906,7 @@ export function DataSourcesPage({
                             {source.status === 'archived'
                               ? <ArchiveRestore size={14} aria-hidden="true" />
                               : <Archive size={14} aria-hidden="true" />}
-                            {source.status === 'archived' ? '取消归档' : '归档'}
+                            {source.status === 'archived' ? text('取消归档', 'Unarchive') : text('归档', 'Archive')}
                           </button>
                           <button
                             className="rw-button rw-button--quiet rw-source-row__delete"
@@ -878,7 +914,7 @@ export function DataSourcesPage({
                             onClick={() => requestLifecycle(source, 'delete')}
                           >
                             <Trash2 size={14} aria-hidden="true" />
-                            删除
+                            {text('删除', 'Delete')}
                           </button>
                         </div>
                       )}
@@ -893,7 +929,7 @@ export function DataSourcesPage({
               page={state.data.page}
               total={state.data.total}
               hasNext={state.data.has_next}
-              label="数据源分页"
+              label={text('数据源分页', 'Data source pagination')}
               onPrevious={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
               onNext={() => setPage((currentPage) => currentPage + 1)}
             />
@@ -903,9 +939,9 @@ export function DataSourcesPage({
 
       {isCreateOpen && (
         <ResourceDrawer
-          eyebrow="新建数据源"
-          title="登记数据源"
-          description="创建后可用于岗位导入。"
+          eyebrow={text('新建数据源', 'New data source')}
+          title={text('登记数据源', 'Register data source')}
+          description={text('创建后可用于岗位导入。', 'After creation, the source can be used for job imports.')}
           className="rw-drawer--data-source"
           onClose={() => setIsCreateOpen(false)}
         >
@@ -916,9 +952,9 @@ export function DataSourcesPage({
       {editSource && (
         <ResourceDrawer
           key={editSource.source_id}
-          eyebrow="编辑数据源"
-          title={`编辑 ${editSource.name}`}
-          description="可更新来源资料、自动岗位发现和岗位入口。"
+          eyebrow={text('编辑数据源', 'Edit data source')}
+          title={text(`编辑 ${editSource.name}`, `Edit ${editSource.name}`)}
+          description={text('可更新来源资料、自动岗位发现和岗位入口。', 'Update source details, automatic job discovery, and job endpoints.')}
           className="rw-drawer--data-source"
           onClose={() => setEditSource(null)}
         >
@@ -931,20 +967,20 @@ export function DataSourcesPage({
 
       {lifecycleTarget && (
         <ResourceDrawer
-          eyebrow={lifecycleTarget.action === 'delete' ? '不可逆操作' : '确认操作'}
+          eyebrow={lifecycleTarget.action === 'delete' ? text('不可逆操作', 'Irreversible action') : text('确认操作', 'Confirm action')}
           title={
             lifecycleTarget.action === 'delete'
-              ? '删除数据源'
+              ? text('删除数据源', 'Delete data source')
               : lifecycleTarget.action === 'archive'
-                ? '归档数据源'
-                : '取消归档数据源'
+                ? text('归档数据源', 'Archive data source')
+                : text('取消归档数据源', 'Unarchive data source')
           }
           description={
             lifecycleTarget.action === 'delete'
-              ? '删除会一并永久删除该数据源的独占岗位、导入和发现历史。'
+              ? text('删除会一并永久删除该数据源的独占岗位、导入和发现历史。', 'Deletion permanently removes this source, its exclusive jobs, imports, and discovery history.')
               : lifecycleTarget.action === 'archive'
-                ? '归档会一并归档该数据源的独占岗位，人工导入仍可使用。'
-                : '取消归档会按归档前状态恢复由本次归档影响的岗位。'
+                ? text('归档会一并归档该数据源的独占岗位，人工导入仍可使用。', 'Archiving also archives exclusive jobs; manual imports remain available.')
+                : text('取消归档会按归档前状态恢复由本次归档影响的岗位。', 'Unarchiving restores affected jobs to their pre-archive states.')
           }
           onClose={() => {
             if (!lifecyclePending) setLifecycleTarget(null)
@@ -955,12 +991,12 @@ export function DataSourcesPage({
               <strong>{lifecycleTarget.source.name}</strong>
             </p>
             <p>
-              具有其他来源的共享岗位不会被归档或删除，只会在删除时移除当前来源关联。
+              {text('具有其他来源的共享岗位不会被归档或删除，只会在删除时移除当前来源关联。', 'Shared jobs with other sources are not archived or deleted; deletion only removes this source association.')}
             </p>
             {lifecycleTarget.action === 'delete' && (
               <label>
                 <span>
-                  请输入数据源名称「{lifecycleTarget.source.name}」以确认
+                  {text(`请输入数据源名称「${lifecycleTarget.source.name}」以确认`, `Enter the data source name “${lifecycleTarget.source.name}” to confirm`)}
                 </span>
                 <input
                   value={deleteConfirmation}
@@ -977,7 +1013,7 @@ export function DataSourcesPage({
                 disabled={lifecyclePending}
                 onClick={() => setLifecycleTarget(null)}
               >
-                取消
+                {text('取消', 'Cancel')}
               </button>
               <button
                 className={
@@ -996,12 +1032,12 @@ export function DataSourcesPage({
                 onClick={() => void confirmLifecycle()}
               >
                 {lifecyclePending
-                  ? '处理中……'
+                  ? text('处理中……', 'Processing…')
                   : lifecycleTarget.action === 'delete'
-                    ? '永久删除'
+                    ? text('永久删除', 'Delete permanently')
                     : lifecycleTarget.action === 'archive'
-                      ? '确认归档'
-                      : '确认取消归档'}
+                      ? text('确认归档', 'Archive')
+                      : text('确认取消归档', 'Unarchive')}
               </button>
             </footer>
           </div>

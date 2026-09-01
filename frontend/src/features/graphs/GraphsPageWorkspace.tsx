@@ -25,46 +25,48 @@ import {
   graphPanelMinWidth,
 } from './graphLayout'
 import type { GraphsPageController } from './useGraphsPageController'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, locale = 'zh-CN'): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date)
 }
 
 function SnapshotContextBar({ controller }: { controller: GraphsPageController }) {
+  const { locale, text } = useUiLanguage()
   const { jobDirect, props, setIsCreateSnapshotOpen, snapshot } = controller
   const hasSource = snapshot.state.status === 'success' || snapshot.state.status === 'loading'
   return (
     <div className="graphs-context-bar">
       {props.showBreadcrumb && (
-        <nav className="graphs-breadcrumb" aria-label="图谱下钻路径">
+        <nav className="graphs-breadcrumb" aria-label={text('图谱下钻路径', 'Graph drill-down path')}>
           <button type="button" aria-current="page" onClick={props.onOpenOverview}>
-            全景
+            {text('全景', 'Overview')}
           </button>
         </nav>
       )}
       {hasSource && (
         <div
           className="graphs-snapshot-source"
-          aria-label={snapshot.state.status === 'success' ? '全景数据来源' : '全景读取状态'}
+          aria-label={snapshot.state.status === 'success' ? text('全景数据来源', 'Overview data source') : text('全景读取状态', 'Overview loading status')}
         >
           <div className="graphs-snapshot-source__line">
             <p>
               {snapshot.state.status === 'success'
-                ? `快照时间 ${formatDateTime(snapshot.state.data.created_at)}`
-                : '正在读取全景快照……'}
+                ? text(`快照时间 ${formatDateTime(snapshot.state.data.created_at, locale)}`, `Snapshot time ${formatDateTime(snapshot.state.data.created_at, locale)}`)
+                : text('正在读取全景快照……', 'Loading overview snapshot…')}
             </p>
-            <div className="graphs-snapshot-actions" aria-label="全景操作">
+            <div className="graphs-snapshot-actions" aria-label={text('全景操作', 'Overview actions')}>
               <button type="button" onClick={jobDirect.open}>
-                <Search size={13} aria-hidden="true" /> 岗位直达
+                <Search size={13} aria-hidden="true" /> {text('岗位直达', 'Open job')}
               </button>
               {props.canRebuild && (
                 <button type="button" onClick={() => setIsCreateSnapshotOpen(true)}>
-                  创建新快照
+                  {text('创建新快照', 'Create snapshot')}
                 </button>
               )}
               {snapshot.state.status === 'success' && (
@@ -76,18 +78,18 @@ function SnapshotContextBar({ controller }: { controller: GraphsPageController }
                     }
                   }}
                 >
-                  <Download size={13} aria-hidden="true" /> 下载快照
+                  <Download size={13} aria-hidden="true" /> {text('下载快照', 'Download snapshot')}
                 </button>
               )}
             </div>
           </div>
           {snapshot.state.status === 'success' && (
             <p className="graphs-snapshot-source__stats">
-              <strong>{snapshot.state.data.nodes.length.toLocaleString('zh-CN')}</strong> 节点
+              <strong>{snapshot.state.data.nodes.length.toLocaleString(locale)}</strong> {text('节点', 'nodes')}
               <span aria-hidden="true"> · </span>
-              <strong>{snapshot.state.data.edges.length.toLocaleString('zh-CN')}</strong> 关系
+              <strong>{snapshot.state.data.edges.length.toLocaleString(locale)}</strong> {text('关系', 'edges')}
               <span aria-hidden="true"> · </span>
-              <strong>{snapshot.state.data.stats.field_count.toLocaleString('zh-CN')}</strong> 个领域
+              <strong>{snapshot.state.data.stats.field_count.toLocaleString(locale)}</strong> {text('个领域', 'fields')}
             </p>
           )}
         </div>
@@ -97,17 +99,18 @@ function SnapshotContextBar({ controller }: { controller: GraphsPageController }
 }
 
 function SnapshotOverviewPanel({ controller }: { controller: GraphsPageController }) {
+  const { text } = useUiLanguage()
   const { jobDirect, panel, props, setIsCreateSnapshotOpen, snapshot } = controller
   const { snapshotOverviewRef } = panel
   if (snapshot.state.status === 'loading') {
-    return <ResourceFeedback tone="loading">正在读取全景快照……</ResourceFeedback>
+    return <ResourceFeedback tone="loading">{text('正在读取全景快照……', 'Loading overview snapshot…')}</ResourceFeedback>
   }
   if (snapshot.state.status === 'success') {
     return (
       <section
         ref={snapshotOverviewRef}
         className="graphs-snapshot-summary"
-        aria-label="快照全景"
+        aria-label={text('快照全景', 'Snapshot overview')}
         tabIndex={-1}
       >
         <SnapshotCompositionOverview
@@ -122,18 +125,18 @@ function SnapshotOverviewPanel({ controller }: { controller: GraphsPageControlle
       <GraphApiErrorNotice
         error={snapshot.state.error}
         classifyOptions={{
-          resource: '图谱快照',
+          resource: text('图谱快照', 'graph snapshot'),
           resourceKind: 'snapshot',
           notFoundActions: [{
             kind: 'navigate',
-            label: '回到快照目录',
+            label: text('回到快照目录', 'Back to snapshot directory'),
             href: getWorkspaceHref('graphs'),
           }],
         }}
         onRetry={snapshot.retry}
         extraActions={(
           <button className="rw-button" type="button" onClick={jobDirect.open}>
-            <Search size={15} aria-hidden="true" /> 岗位直达
+            <Search size={15} aria-hidden="true" /> {text('岗位直达', 'Open job')}
           </button>
         )}
       />
@@ -141,17 +144,17 @@ function SnapshotOverviewPanel({ controller }: { controller: GraphsPageControlle
   }
   return (
     <ResourceEmpty
-      title="暂无全景快照"
-      description="创建快照后即可查看全景。"
+      title={text('暂无全景快照', 'No overview snapshot')}
+      description={text('创建快照后即可查看全景。', 'Create a snapshot to view the overview.')}
       action={(
         <div className="graphs-dialog-actions">
           {props.canRebuild ? (
             <button type="button" className="is-primary" onClick={() => setIsCreateSnapshotOpen(true)}>
-              创建快照
+              {text('创建快照', 'Create snapshot')}
             </button>
           ) : null}
           <button type="button" onClick={jobDirect.open}>
-            <Search size={13} aria-hidden="true" /> 岗位直达
+            <Search size={13} aria-hidden="true" /> {text('岗位直达', 'Open job')}
           </button>
         </div>
       )}
@@ -160,14 +163,15 @@ function SnapshotOverviewPanel({ controller }: { controller: GraphsPageControlle
 }
 
 function GraphsPrimaryPanel({ controller }: { controller: GraphsPageController }) {
+  const { text } = useUiLanguage()
   const { props } = controller
   return (
-    <div id="graphs-split-panel" className="graphs-split__panel" aria-label="能力图谱页面内容">
+    <div id="graphs-split-panel" className="graphs-split__panel" aria-label={text('能力图谱页面内容', 'Capability graph page')}>
       <ResourcePageHeader
         icon={Network}
         headingId="graphs-heading"
         eyebrow="Knowledge projection"
-        title="能力图谱"
+        title={text('能力图谱', 'Capability graph')}
       />
       <div className={`rw-graph-studio rw-graph-studio--${controller.isSnapshotView ? 'snapshots' : 'explore'}`}>
         <div className="rw-graph-studio__canvas">
@@ -213,6 +217,7 @@ function handleResizerKeyDown(
 }
 
 function GraphPanelResizer({ controller }: { controller: GraphsPageController }) {
+  const { text } = useUiLanguage()
   const { panel } = controller
   const {
     graphPanelAriaMaxWidth,
@@ -227,12 +232,12 @@ function GraphPanelResizer({ controller }: { controller: GraphsPageController })
       type="button"
       className="graphs-split__resizer"
       role="separator"
-      aria-label="调整图谱页面栏宽度"
+      aria-label={text('调整图谱页面栏宽度', 'Resize graph page panel')}
       aria-orientation="vertical"
       aria-valuemin={graphPanelMinWidth}
       aria-valuemax={graphPanelAriaMaxWidth}
       aria-valuenow={graphPanelWidth}
-      title="拖动调整页面栏宽度"
+      title={text('拖动调整页面栏宽度', 'Drag to resize the page panel')}
       onPointerDown={(event) => {
         event.preventDefault()
         setIsResizingGraphPanel(true)
@@ -245,6 +250,7 @@ function GraphPanelResizer({ controller }: { controller: GraphsPageController })
 }
 
 function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) {
+  const { text } = useUiLanguage()
   const { panel, snapshot } = controller
   const {
     collapseGraphCanvas,
@@ -264,14 +270,14 @@ function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) 
       <header className="graphs-split__canvas-bar graphs-immersive-canvas__bar">
         <nav
           className="graphs-split__canvas-identity graphs-immersive-canvas__breadcrumb"
-          aria-label="图谱查看路径"
+          aria-label={text('图谱查看路径', 'Graph viewing path')}
         >
-          <button type="button" onClick={collapseGraphCanvas} title="返回能力图谱概览">
-            能力图谱
+          <button type="button" onClick={collapseGraphCanvas} title={text('返回能力图谱概览', 'Back to graph overview')}>
+            {text('能力图谱', 'Capability graph')}
           </button>
           <span aria-hidden="true">›</span>
           <h2 id="graphs-split-canvas-title" ref={graphViewerTitleRef} tabIndex={-1}>
-            星云图谱
+            {text('星云图谱', 'Nebula graph')}
           </h2>
         </nav>
         <div className="graphs-split__canvas-actions graphs-immersive-canvas__actions">
@@ -281,8 +287,8 @@ function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) 
               className="graphs-split__icon-button"
               onClick={toggleGraphPanelVisibility}
               aria-controls="graphs-split-panel"
-              aria-label={isGraphPanelVisible ? '隐藏图谱页面栏' : '显示图谱页面栏'}
-              title={`${isGraphPanelVisible ? '隐藏' : '显示'}图谱页面栏（Ctrl+Alt+B）`}
+              aria-label={isGraphPanelVisible ? text('隐藏图谱页面栏', 'Hide graph page panel') : text('显示图谱页面栏', 'Show graph page panel')}
+              title={`${isGraphPanelVisible ? text('隐藏', 'Hide') : text('显示', 'Show')} ${text('图谱页面栏', 'graph page panel')} (Ctrl+Alt+B)`}
             >
               {isGraphPanelVisible
                 ? <PanelLeftClose size={15} aria-hidden="true" />
@@ -294,8 +300,8 @@ function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) 
               onClick={toggleGraphCanvasVisibility}
               aria-controls="graphs-split-canvas"
               aria-expanded={isCanvasStageOpen}
-              aria-label={isCanvasStageOpen ? '收起图谱栏' : '展开图谱栏'}
-              title={`${isCanvasStageOpen ? '收起' : '展开'}图谱栏（Ctrl+Alt+G）`}
+              aria-label={isCanvasStageOpen ? text('收起图谱栏', 'Collapse graph panel') : text('展开图谱栏', 'Expand graph panel')}
+              title={`${isCanvasStageOpen ? text('收起', 'Collapse') : text('展开', 'Expand')} ${text('图谱栏', 'graph panel')} (Ctrl+Alt+G)`}
             >
               {isCanvasStageOpen
                 ? <PanelRightClose size={15} aria-hidden="true" />
@@ -310,7 +316,7 @@ function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) 
           snapshot={snapshot.state.data}
           allowDisclosureModeSwitch
           allowColorModeSwitch
-          immersiveHint="按 Esc 收起图谱栏。"
+          immersiveHint={text('按 Esc 收起图谱栏。', 'Press Esc to collapse the graph panel.')}
           onDrillDownNode={controller.handleCanvasDrillDown}
         />
       </div>
@@ -319,6 +325,7 @@ function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) 
 }
 
 export function GraphsPageWorkspace({ controller }: { controller: GraphsPageController }) {
+  const { text } = useUiLanguage()
   const { panel } = controller
   const {
     expandGraphCanvas,
@@ -339,7 +346,7 @@ export function GraphsPageWorkspace({ controller }: { controller: GraphsPageCont
       ref={graphSplitRef}
       className={className}
       style={{ '--graphs-panel-width': `${graphPanelWidth}px` } as CSSProperties}
-      aria-label="能力图谱工作区"
+      aria-label={text('能力图谱工作区', 'Capability graph workspace')}
       role="region"
     >
       {controller.isSnapshotView && <SnapshotContextBar controller={controller} />}
@@ -352,10 +359,10 @@ export function GraphsPageWorkspace({ controller }: { controller: GraphsPageCont
           className="graphs-split__canvas-toggle"
           onClick={expandGraphCanvas}
           aria-controls="graphs-split-canvas"
-          aria-label="显示图谱栏"
-          title="显示/隐藏图谱栏（Ctrl+Alt+G）"
+          aria-label={text('显示图谱栏', 'Show graph panel')}
+          title={text('显示/隐藏图谱栏（Ctrl+Alt+G）', 'Show or hide graph panel (Ctrl+Alt+G)')}
         >
-          <PanelRightOpen size={15} aria-hidden="true" /> 显示图谱
+          <PanelRightOpen size={15} aria-hidden="true" /> {text('显示图谱', 'Show graph')}
         </button>
       )}
     </div>

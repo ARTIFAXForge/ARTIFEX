@@ -36,6 +36,7 @@ import {
 import { SnapshotDirectoryRow } from './SnapshotDirectoryRow.tsx'
 import type { GraphSnapshotListPage } from './types'
 import './SnapshotDirectory.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type SnapshotDirectoryProps = {
   /** 对齐服务端 POST/DELETE /graphs/snapshots 的 knowledge.rebuild 门。 */
@@ -88,6 +89,7 @@ export function SnapshotDirectory({
   onSnapshotDeleted,
   now,
 }: SnapshotDirectoryProps) {
+  const { text } = useUiLanguage()
   const [page, setPage] = useState(1)
   // 输入即请求会把每一次敲键都变成一次服务端筛选；这里是提交式筛选，
   // 回车或点「筛选」才生效，同时也让「当前生效的关键词」有一个明确的取值。
@@ -151,12 +153,12 @@ export function SnapshotDirectory({
       <ResourcePageHeader
         icon={Network}
         headingId="snapshot-directory-heading"
-        eyebrow="能力图谱"
-        title="图谱快照"
+        eyebrow={text('能力图谱', 'Capability graph')}
+        title={text('图谱快照', 'Graph snapshots')}
         actions={canRebuild && onCreateSnapshot ? (
           <button className="rw-button rw-button--primary" type="button" onClick={onCreateSnapshot}>
             <Plus size={16} aria-hidden="true" />
-            新建快照
+            {text('新建快照', 'New snapshot')}
           </button>
         ) : undefined}
       />
@@ -170,7 +172,7 @@ export function SnapshotDirectory({
         }}
       />
 
-      {isFirstLoad && <ResourceFeedback tone="loading">正在读取快照目录……</ResourceFeedback>}
+      {isFirstLoad && <ResourceFeedback tone="loading">{text('正在读取快照目录……', 'Loading snapshot directory…')}</ResourceFeedback>}
 
       <SnapshotDirectoryErrors
         listError={snapshots.error}
@@ -227,6 +229,7 @@ function SnapshotDirectoryCommandBar({
   onLabelInputChange,
   onSubmit,
 }: SnapshotDirectoryCommandBarProps) {
+  const { text } = useUiLanguage()
   return (
     <form
       className="rw-commandbar"
@@ -236,22 +239,22 @@ function SnapshotDirectoryCommandBar({
       }}
     >
       <div className="rw-commandbar__lead">
-        <strong>快照目录</strong>
-        <span>快照是某一时刻已发布岗位图谱的冻结副本，内容不再随岗位变化</span>
+        <strong>{text('快照目录', 'Snapshot directory')}</strong>
+        <span>{text('快照是某一时刻已发布岗位图谱的冻结副本，内容不再随岗位变化', 'Snapshots are frozen copies of the published job graph and do not change with later job updates.')}</span>
       </div>
       <label className="rw-control rw-control--wide" htmlFor="snapshot-label-filter">
-        <span>标签关键词</span>
+        <span>{text('标签关键词', 'Label keyword')}</span>
         <input
           id="snapshot-label-filter"
           type="search"
           value={labelInput}
-          placeholder="按标签筛选，回车生效"
+          placeholder={text('按标签筛选，回车生效', 'Filter by label and press Enter')}
           onChange={(event) => onLabelInputChange(event.target.value)}
         />
       </label>
       <button className="rw-button" type="submit">
         <Search size={15} aria-hidden="true" />
-        筛选
+        {text('筛选', 'Filter')}
       </button>
     </form>
   )
@@ -275,9 +278,10 @@ function SnapshotDirectoryErrors({
   deleteError,
   onRetry,
 }: SnapshotDirectoryErrorsProps) {
+  const { text } = useUiLanguage()
   const snapshotGone = {
     resourceKind: 'snapshot',
-    notFoundActions: [{ kind: 'retry', label: '刷新快照目录' }],
+    notFoundActions: [{ kind: 'retry', label: text('刷新快照目录', 'Refresh snapshot directory') }],
   } as const
 
   return (
@@ -285,21 +289,21 @@ function SnapshotDirectoryErrors({
       {listError !== undefined && (
         <GraphApiErrorNotice
           error={listError}
-          classifyOptions={{ resource: '快照目录' }}
+          classifyOptions={{ resource: text('快照目录', 'snapshot directory') }}
           onRetry={onRetry}
         />
       )}
       {downloadError !== undefined && (
         <GraphApiErrorNotice
           error={downloadError}
-          classifyOptions={{ resource: '快照导出', ...snapshotGone }}
+          classifyOptions={{ resource: text('快照导出', 'snapshot export'), ...snapshotGone }}
           onRetry={onRetry}
         />
       )}
       {deleteError !== undefined && (
         <GraphApiErrorNotice
           error={deleteError}
-          classifyOptions={{ resource: '快照', ...snapshotGone }}
+          classifyOptions={{ resource: text('快照', 'snapshot'), ...snapshotGone }}
           onRetry={onRetry}
         />
       )}
@@ -345,18 +349,19 @@ function SnapshotDirectoryList({
   onPageChange,
   now,
 }: SnapshotDirectoryListProps) {
+  const { text } = useUiLanguage()
   return (
     <div className="rw-collection rw-directory">
       <div className="rw-collection__titlebar">
-        <h2>已保存的快照</h2>
+        <h2>{text('已保存的快照', 'Saved snapshots')}</h2>
         <span className="rw-count">
-          {listing.total} 份快照
-          {labelFilter ? `（标签含「${labelFilter}」）` : ''}
+          {listing.total} {text('份快照', 'snapshots')}
+          {labelFilter ? ` ${text('（标签含「', '(label contains "')}${labelFilter}${text('」）', '")')}` : ''}
         </span>
       </div>
       <div className="rw-directory__head" aria-hidden="true">
-        <span>快照</span><span>状态</span><span>创建于</span>
-        <span>内容</span><span>操作</span>
+        <span>{text('快照', 'Snapshot')}</span><span>{text('状态', 'Status')}</span><span>{text('创建于', 'Created')}</span>
+        <span>{text('内容', 'Content')}</span><span>{text('操作', 'Actions')}</span>
       </div>
       {listing.items.map((snapshot) => (
         <SnapshotDirectoryRow
@@ -376,7 +381,7 @@ function SnapshotDirectoryList({
         />
       ))}
       <ResourcePagination
-        label="快照目录分页"
+        label={text('快照目录分页', 'Snapshot directory pagination')}
         page={page}
         total={listing.total}
         hasNext={listing.has_more}
@@ -404,14 +409,15 @@ function SnapshotDirectoryEmpty({
   onClearFilter,
   onCreateSnapshot,
 }: SnapshotDirectoryEmptyProps) {
+  const { text } = useUiLanguage()
   if (labelFilter) {
     return (
       <ResourceEmpty
-        title="没有匹配的快照"
-        description={`没有标签包含「${labelFilter}」的快照。换个关键词，或者清除筛选看看全部快照。`}
+        title={text('没有匹配的快照', 'No matching snapshots')}
+        description={`${text('没有标签包含「', 'No snapshot label contains "')}${labelFilter}${text('」的快照。换个关键词，或者清除筛选看看全部快照。', '". Try another keyword or clear the filter.')}`}
         action={
           <button className="rw-button" type="button" onClick={onClearFilter}>
-            清除筛选
+            {text('清除筛选', 'Clear filter')}
           </button>
         }
       />
@@ -420,16 +426,19 @@ function SnapshotDirectoryEmpty({
 
   return (
     <ResourceEmpty
-      title="尚无图谱快照"
+      title={text('尚无图谱快照', 'No graph snapshots yet')}
       description={
         canRebuild
-          ? '快照是某一时刻已发布岗位图谱的冻结副本。新建一份，之后就能回看、对比与分享这一时刻的图谱。'
-          : `快照是某一时刻已发布岗位图谱的冻结副本。新建快照需要 ${rebuildRoleNames} 角色，可以请具备权限的成员创建。`
+          ? text('快照是某一时刻已发布岗位图谱的冻结副本。新建一份，之后就能回看、对比与分享这一时刻的图谱。', 'Snapshots preserve a published job graph at a point in time for later review, comparison, and sharing.')
+          : text(
+              `快照是某一时刻已发布岗位图谱的冻结副本。新建快照需要 ${rebuildRoleNames} 角色，可以请具备权限的成员创建。`,
+              `Snapshots are frozen copies of the published job graph. Creating one requires the ${rebuildRoleNames} role; ask an authorized member to create it.`,
+            )
       }
       action={canRebuild && onCreateSnapshot ? (
         <button className="rw-button rw-button--primary" type="button" onClick={onCreateSnapshot}>
           <Plus size={16} aria-hidden="true" />
-          新建快照
+          {text('新建快照', 'New snapshot')}
         </button>
       ) : undefined}
     />

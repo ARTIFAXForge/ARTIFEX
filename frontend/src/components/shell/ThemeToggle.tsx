@@ -8,6 +8,7 @@ import {
   writeStoredTheme,
   type ThemePreference,
 } from './theme'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 const icons: Record<ThemePreference, typeof Sun> = {
   system: Monitor,
@@ -20,6 +21,7 @@ const icons: Record<ThemePreference, typeof Sun> = {
  * 一个图标位，而三个状态用图标就能说清楚。
  */
 export function ThemeToggle() {
+  const { text } = useUiLanguage()
   const [preference, setPreference] = useState<ThemePreference>(() =>
     readStoredTheme(),
   )
@@ -37,15 +39,19 @@ export function ThemeToggle() {
   }, [])
 
   const Icon = icons[preference]
-  const label = getThemeLabel(preference)
+  const label = preference === 'system'
+    ? text(getThemeLabel(preference), 'System')
+    : preference === 'light'
+      ? text(getThemeLabel(preference), 'Light')
+      : text(getThemeLabel(preference), 'Dark')
 
   return (
     <button
       className="theme-toggle"
       type="button"
       onClick={handleClick}
-      title={`主题：${label}（点击切换）`}
-      aria-label={`主题：${label}，点击切换`}
+      title={text(`主题：${label}（点击切换）`, `Theme: ${label} (click to switch)`)}
+      aria-label={text(`主题：${label}，点击切换`, `Theme: ${label}; click to switch`)}
     >
       <Icon aria-hidden="true" size={15} strokeWidth={1.8} />
     </button>

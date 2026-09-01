@@ -87,7 +87,7 @@ export type NoiseDimension = {
   noisy_document_count: number
   missing_result_document_count: number
   warning_counts: Record<string, number>
-  score: number
+  score: number | null
 }
 
 export type FreshnessDimension = {

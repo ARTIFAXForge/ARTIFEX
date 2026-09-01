@@ -6,6 +6,7 @@ import {
 } from './api'
 import { canEditOccupationField } from './fieldActions'
 import { getOccupationFieldStatusMeta } from './fieldStatus'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 type OccupationFieldDetailProps = {
   code: string
@@ -44,6 +45,7 @@ export function OccupationFieldDetail({
   onClose,
   onEdit,
 }: OccupationFieldDetailProps) {
+  const { language, text } = useUiLanguage()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [requestVersion, setRequestVersion] = useState(0)
   const [state, setState] = useState<DetailState>({
@@ -89,7 +91,7 @@ export function OccupationFieldDetail({
     state.code === code ? state : { status: 'loading', code }
   const statusMeta =
     visibleState.status === 'success'
-      ? getOccupationFieldStatusMeta(visibleState.data.status)
+      ? getOccupationFieldStatusMeta(visibleState.data.status, language)
       : null
 
   return (
@@ -102,35 +104,35 @@ export function OccupationFieldDetail({
       <article className="occupation-field-detail__panel">
         <header className="occupation-field-detail__header">
           <div>
-            <p>领域详情</p>
+            <p>{text('领域详情', 'Field details')}</p>
             <h2 id="occupation-field-detail-heading">
               {visibleState.status === 'success'
                 ? visibleState.data.display_name
-                : '岗位领域'}
+                : text('岗位领域', 'Job field')}
             </h2>
           </div>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
           >
-            关闭
+            {text('关闭', 'Close')}
           </button>
         </header>
 
         <div className="occupation-field-detail__code">
-          <span>领域代码</span>
+          <span>{text('领域代码', 'Field code')}</span>
           <code>{code}</code>
         </div>
 
         {visibleState.status === 'loading' && (
           <p className="occupation-field-detail__loading" role="status">
-            正在加载领域详情……
+            {text('正在加载领域详情……', 'Loading field details…')}
           </p>
         )}
 
         {visibleState.status === 'error' && (
           <div className="occupation-field-detail__error">
-            <p role="alert">无法加载领域详情：{visibleState.message}</p>
+            <p role="alert">{text('无法加载领域详情：', 'Unable to load field details: ')}{visibleState.message}</p>
             <button
               type="button"
               onClick={() => {
@@ -138,7 +140,7 @@ export function OccupationFieldDetail({
                 setRequestVersion((version) => version + 1)
               }}
             >
-              重新加载
+              {text('重新加载', 'Reload')}
             </button>
           </div>
         )}
@@ -146,14 +148,14 @@ export function OccupationFieldDetail({
         {visibleState.status === 'success' && statusMeta && (
           <div className="occupation-field-detail__content">
             <section aria-labelledby="occupation-field-overview-heading">
-              <h3 id="occupation-field-overview-heading">基本信息</h3>
+              <h3 id="occupation-field-overview-heading">{text('基本信息', 'Basic information')}</h3>
               <dl>
                 <div>
-                  <dt>显示名称</dt>
+                  <dt>{text('显示名称', 'Display name')}</dt>
                   <dd>{visibleState.data.display_name}</dd>
                 </div>
                 <div>
-                  <dt>当前状态</dt>
+                  <dt>{text('当前状态', 'Current status')}</dt>
                   <dd>
                     <span
                       className={
@@ -166,16 +168,16 @@ export function OccupationFieldDetail({
                   </dd>
                 </div>
                 <div className="occupation-field-detail__description">
-                  <dt>领域说明</dt>
+                  <dt>{text('领域说明', 'Field description')}</dt>
                   <dd>{visibleState.data.description ?? '—'}</dd>
                 </div>
               </dl>
             </section>
 
             <section aria-labelledby="occupation-field-scope-heading">
-              <h3 id="occupation-field-scope-heading">生效范围</h3>
+              <h3 id="occupation-field-scope-heading">{text('生效范围', 'Effective scope')}</h3>
               <p>{statusMeta.scope}</p>
-              <small>领域代码创建后不可修改。</small>
+              <small>{text('领域代码创建后不可修改。', 'The field code cannot be changed after creation.')}</small>
             </section>
 
             <section
@@ -183,8 +185,8 @@ export function OccupationFieldDetail({
               aria-labelledby="occupation-field-actions-heading"
             >
               <div>
-                <h3 id="occupation-field-actions-heading">领域操作</h3>
-                <p>编辑名称与说明，或在领域清单中调整发布状态。</p>
+                <h3 id="occupation-field-actions-heading">{text('领域操作', 'Field actions')}</h3>
+                <p>{text('编辑名称与说明，或在领域清单中调整发布状态。', 'Edit the name and description, or change publication status in the field list.')}</p>
               </div>
 
               {onEdit && canEditOccupationField(visibleState.data.status) && (
@@ -193,7 +195,7 @@ export function OccupationFieldDetail({
                     type="button"
                     onClick={() => onEdit(visibleState.data)}
                   >
-                    编辑信息
+                    {text('编辑信息', 'Edit information')}
                   </button>
                 </div>
               )}
@@ -201,8 +203,8 @@ export function OccupationFieldDetail({
               {!canEditOccupationField(visibleState.data.status) && (
                 <small>
                   {visibleState.data.status === 'archived'
-                    ? '已归档领域不可直接修改，请先取消归档后再编辑。'
-                    : '当前领域状态不可直接修改，请先完成状态治理后再编辑。'}
+                    ? text('已归档领域不可直接修改，请先取消归档后再编辑。', 'Archived fields cannot be edited. Restore the field first.')
+                    : text('当前领域状态不可直接修改，请先完成状态治理后再编辑。', 'This field status cannot be edited until its lifecycle state is resolved.')}
                 </small>
               )}
             </section>

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Bot,
+  BriefcaseBusiness,
   CheckSquare,
   ClipboardCheck,
   Clock3,
@@ -10,6 +11,7 @@ import {
   EyeOff,
   FileText,
   FileUser,
+  FlaskConical,
   LayoutGrid,
   MoreHorizontal,
   Network,
@@ -33,8 +35,10 @@ export type NavigationIconName =
   | 'quality'
   | 'insights'
   | 'graph'
+  | 'jobs'
   | 'matching'
   | 'evaluation'
+  | 'extraction'
   | 'history'
   | 'settings'
   | 'more'
@@ -58,8 +62,10 @@ const sharedSidebarIcons: Partial<Record<NavigationIconName, LucideIcon>> = {
   quality: WandSparkles,
   insights: FileText,
   graph: Network,
+  jobs: BriefcaseBusiness,
   matching: UsersRound,
-  evaluation: ClipboardCheck,
+  evaluation: FlaskConical,
+  extraction: ClipboardCheck,
   history: Clock3,
   settings: Settings2,
   more: MoreHorizontal,

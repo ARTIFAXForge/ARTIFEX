@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -64,7 +65,10 @@ if (typeof window.localStorage?.clear !== 'function') {
   })
 }
 
-function renderView(overrides: Partial<ImportViewProps> = {}) {
+function renderView(
+  overrides: Partial<ImportViewProps> = {},
+  options: { strict?: boolean } = {},
+) {
   const props: ImportViewProps = {
     canManage: true,
     onUploaded: vi.fn(),
@@ -72,7 +76,11 @@ function renderView(overrides: Partial<ImportViewProps> = {}) {
     onOpenMobile: vi.fn(),
     ...overrides,
   }
-  return { ...render(<ImportView {...props} />), props }
+  const view = <ImportView {...props} />
+  return {
+    ...render(options.strict ? <StrictMode>{view}</StrictMode> : view),
+    props,
+  }
 }
 
 function pickFiles(files: File[]): void {
@@ -195,7 +203,12 @@ describe('ImportView（UI-W1 批量导入）', () => {
   })
 
   it('未选岗位时按「暂不关联岗位」提交，不替用户挑第一条', async () => {
-    const { props } = renderView()
+    const events: string[] = []
+    const onUploaded = vi.fn(() => events.push('uploaded'))
+    const { props } = renderView({
+      onUploadPendingChange: (pending) => events.push(`pending:${pending}`),
+      onUploaded,
+    })
     await screen.findByText('96.8%')
 
     const pdf = new File(
@@ -227,6 +240,9 @@ describe('ImportView（UI-W1 批量导入）', () => {
     await waitFor(() => {
       expect(props.onUploaded).toHaveBeenCalledTimes(1)
     })
+    const uploadedIndex = events.indexOf('uploaded')
+    expect(uploadedIndex).toBeGreaterThan(0)
+    expect(events[uploadedIndex - 1]).toBe('pending:false')
   })
 
   it('用户显式选岗后才带上 target_job_id，并把选择记在本机偏好里', async () => {
@@ -274,7 +290,7 @@ describe('ImportView（UI-W1 批量导入）', () => {
         },
       ],
     })
-    const { props } = renderView()
+    const { props } = renderView({}, { strict: true })
     await screen.findByText('96.8%')
 
     const accepted = new File(['%PDF-1.7'], '正常简历.pdf', {

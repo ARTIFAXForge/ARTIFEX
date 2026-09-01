@@ -14,6 +14,7 @@ import {
 } from './api'
 import { parseJobPostingsBatch } from './batchImport'
 import { createExternalId } from './externalId'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 type ImportJobPostingsFormProps = {
   source: {
@@ -132,6 +133,7 @@ function ImportDateTimePicker({
   onChange,
   disabled = false,
 }: ImportDateTimePickerProps) {
+  const { english, text } = useUiLanguage()
   const pickerRef = useRef<HTMLDivElement | null>(null)
   const selectedDate = parseLocalDateTime(value)
   const [isOpen, setIsOpen] = useState(false)
@@ -205,7 +207,7 @@ function ImportDateTimePicker({
           setIsOpen((open) => !open)
         }}
       >
-        <span>{formatDateTimeLabel(value)}</span>
+        <span>{value ? formatDateTimeLabel(value) : text('年 / 月 / 日 --:--', 'YYYY / MM / DD --:--')}</span>
         <svg
           aria-hidden="true"
           className="import-date-picker__icon"
@@ -223,12 +225,12 @@ function ImportDateTimePicker({
         <div
           className="import-date-picker__popover"
           role="dialog"
-          aria-label="选择发布时间"
+          aria-label={text('选择发布时间', 'Choose publication time')}
         >
           <div className="import-date-picker__header">
             <button
               type="button"
-              aria-label="上一个月"
+              aria-label={text('上一个月', 'Previous month')}
               onClick={() => {
                 setViewMonth(
                   (month) =>
@@ -239,11 +241,11 @@ function ImportDateTimePicker({
               ‹
             </button>
             <strong>
-              {viewMonth.getFullYear()}年{viewMonth.getMonth() + 1}月
+              {english ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(viewMonth) : `${viewMonth.getFullYear()}年${viewMonth.getMonth() + 1}月`}
             </strong>
             <button
               type="button"
-              aria-label="下一个月"
+              aria-label={text('下一个月', 'Next month')}
               onClick={() => {
                 setViewMonth(
                   (month) =>
@@ -256,7 +258,7 @@ function ImportDateTimePicker({
           </div>
 
           <div className="import-date-picker__weekdays" aria-hidden="true">
-            {['一', '二', '三', '四', '五', '六', '日'].map((day) => (
+            {(english ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['一', '二', '三', '四', '五', '六', '日']).map((day) => (
               <span key={day}>{day}</span>
             ))}
           </div>
@@ -272,7 +274,7 @@ function ImportDateTimePicker({
                 }`}
                 type="button"
                 role="gridcell"
-                aria-label={`${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`}
+                aria-label={english ? new Intl.DateTimeFormat('en-US', { dateStyle: 'long' }).format(date) : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`}
                 aria-pressed={isSameDay(selectedDate, date)}
                 onClick={() => {
                   updateDate(date)
@@ -284,9 +286,9 @@ function ImportDateTimePicker({
           </div>
 
           <div className="import-date-picker__time">
-            <span>时间</span>
+            <span>{text('时间', 'Time')}</span>
             <ThemedSelect
-              aria-label="小时"
+              aria-label={text('小时', 'Hour')}
               value={padDatePart(activeDate.getHours())}
               onChange={(event) => {
                 updateTime(Number(event.target.value), activeDate.getMinutes())
@@ -300,7 +302,7 @@ function ImportDateTimePicker({
             </ThemedSelect>
             <span>:</span>
             <ThemedSelect
-              aria-label="分钟"
+              aria-label={text('分钟', 'Minute')}
               value={padDatePart(activeDate.getMinutes())}
               onChange={(event) => {
                 updateTime(activeDate.getHours(), Number(event.target.value))
@@ -322,10 +324,10 @@ function ImportDateTimePicker({
                 setIsOpen(false)
               }}
             >
-              清除
+              {text('清除', 'Clear')}
             </button>
             <button type="button" onClick={setToday}>
-              今天
+              {text('今天', 'Today')}
             </button>
           </div>
         </div>
@@ -357,6 +359,7 @@ export function ImportJobPostingsForm({
   source,
   onAccepted,
 }: ImportJobPostingsFormProps) {
+  const { text } = useUiLanguage()
   const [mode, setMode] = useState<ImportMode>('single')
   const [externalId, setExternalId] = useState(createExternalId)
   const [rawJd, setRawJd] = useState('')
@@ -408,7 +411,7 @@ export function ImportJobPostingsForm({
 
     if (!file.name.toLowerCase().endsWith('.json')) {
       setBatchFileName('')
-      setBatchFileError('请选择有效的批量数据文件')
+      setBatchFileError(text('请选择有效的批量数据文件', 'Choose a valid batch data file'))
 
       if (batchFileInputRef.current) {
         batchFileInputRef.current.value = ''
@@ -428,7 +431,7 @@ export function ImportJobPostingsForm({
       setSubmitError('')
     } catch {
       setBatchFileName('')
-      setBatchFileError('无法读取该文件，请重新选择')
+      setBatchFileError(text('无法读取该文件，请重新选择', 'Unable to read this file. Choose it again.'))
     } finally {
       setIsReadingFile(false)
     }
@@ -441,7 +444,7 @@ export function ImportJobPostingsForm({
 
     if (!normalizedRawJd) {
       setSubmitState('error')
-      setSubmitError('请填写岗位描述')
+      setSubmitError(text('请填写岗位描述', 'Enter the job description'))
       return null
     }
 
@@ -471,13 +474,13 @@ export function ImportJobPostingsForm({
     } else {
       if (!batchText.trim()) {
         setSubmitState('error')
-        setSubmitError('请选择批量数据文件')
+        setSubmitError(text('请选择批量数据文件', 'Choose a batch data file'))
         return
       }
 
       if (batchResult.issues.length > 0 || batchResult.items.length === 0) {
         setSubmitState('error')
-        setSubmitError('批量数据校验未通过，请先修正下方问题')
+        setSubmitError(text('批量数据校验未通过，请先修正下方问题', 'Batch validation failed. Fix the issues below.'))
         return
       }
 
@@ -532,7 +535,7 @@ export function ImportJobPostingsForm({
 
       setSubmitState('error')
       setSubmitError(
-        getErrorMessage(error, '创建导入任务时发生未知错误'),
+        getErrorMessage(error, text('创建导入任务时发生未知错误', 'An unknown error occurred while creating the import task')),
       )
     } finally {
       if (submitControllerRef.current === controller) {
@@ -556,14 +559,14 @@ export function ImportJobPostingsForm({
     >
       <header className="console-section-heading console-section-heading--plain">
         <div>
-          <h3 id="import-job-form-heading">导入岗位</h3>
+          <h3 id="import-job-form-heading">{text('导入岗位', 'Import jobs')}</h3>
         </div>
       </header>
 
       <div
         className="import-job-form__mode"
         role="tablist"
-        aria-label="导入方式"
+        aria-label={text('导入方式', 'Import method')}
       >
         <button
           id="single-import-tab"
@@ -576,7 +579,7 @@ export function ImportJobPostingsForm({
             selectMode('single')
           }}
         >
-          单条录入
+          {text('单条录入', 'Single entry')}
         </button>
         <button
           id="batch-import-tab"
@@ -589,7 +592,7 @@ export function ImportJobPostingsForm({
             selectMode('batch')
           }}
         >
-          批量导入
+          {text('批量导入', 'Batch import')}
         </button>
       </div>
 
@@ -601,9 +604,9 @@ export function ImportJobPostingsForm({
       >
         <div
           className="import-job-form__target"
-          aria-label="当前导入数据源"
+          aria-label={text('当前导入数据源', 'Current import data source')}
         >
-          <span>当前数据源</span>
+          <span>{text('当前数据源', 'Current data source')}</span>
           <strong>{source.name}</strong>
         </div>
 
@@ -616,7 +619,7 @@ export function ImportJobPostingsForm({
           >
             <div className="import-job-form__field">
               <label htmlFor="import-job-url">
-                来源地址 <span>选填</span>
+                {text('来源地址', 'Source URL')} <span>{text('选填', 'Optional')}</span>
               </label>
               <input
                 id="import-job-url"
@@ -632,7 +635,7 @@ export function ImportJobPostingsForm({
 
             <div className="import-job-form__field">
               <label htmlFor="import-job-published-at">
-                发布时间 <span>选填</span>
+                {text('发布时间', 'Publication time')} <span>{text('选填', 'Optional')}</span>
               </label>
               <ImportDateTimePicker
                 id="import-job-published-at"
@@ -643,7 +646,7 @@ export function ImportJobPostingsForm({
             </div>
 
             <div className="import-job-form__field import-job-form__field--wide">
-              <label htmlFor="import-job-raw-jd">岗位描述</label>
+              <label htmlFor="import-job-raw-jd">{text('岗位描述', 'Job description')}</label>
               <textarea
                 id="import-job-raw-jd"
                 value={rawJd}
@@ -652,7 +655,7 @@ export function ImportJobPostingsForm({
                 }}
                 disabled={isFormDisabled}
                 rows={7}
-                placeholder="粘贴岗位职责、任职要求、技能要求等完整内容"
+                placeholder={text('粘贴岗位职责、任职要求、技能要求等完整内容', 'Paste the complete responsibilities, qualifications, and skill requirements')}
                 required
               />
             </div>
@@ -666,9 +669,9 @@ export function ImportJobPostingsForm({
           >
             <div className="batch-import-panel__heading">
               <div>
-                <strong>批量导入</strong>
+                <strong>{text('批量导入', 'Batch import')}</strong>
                 <p>
-                  每条数据必须包含岗位描述；公司、来源地址和发布时间可选。
+                  {text('每条数据必须包含岗位描述；公司、来源地址和发布时间可选。', 'Every item must include a job description; company, source URL, and publication time are optional.')}
                 </p>
               </div>
               <label
@@ -676,11 +679,11 @@ export function ImportJobPostingsForm({
                   isFormDisabled || isReadingFile ? ' is-disabled' : ''
                 }`}
               >
-                {isReadingFile ? '正在读取……' : '选择数据文件'}
+                {isReadingFile ? text('正在读取……', 'Reading…') : text('选择数据文件', 'Choose data file')}
                 <input
                   ref={batchFileInputRef}
                   type="file"
-                  aria-label="选择批量数据文件"
+                  aria-label={text('选择批量数据文件', 'Choose batch data file')}
                   accept=".json,application/json"
                   disabled={isFormDisabled || isReadingFile}
                   onChange={(event) => {
@@ -692,7 +695,7 @@ export function ImportJobPostingsForm({
 
             {batchFileName && (
               <p className="batch-import-panel__file" role="status">
-                已读取文件：{batchFileName}
+                {text('已读取文件：', 'File loaded: ')}{batchFileName}
               </p>
             )}
 
@@ -700,11 +703,11 @@ export function ImportJobPostingsForm({
 
             <div id="batch-import-help" className="batch-import-validation">
               {!batchText.trim() ? (
-                <p>请选择批量数据文件。</p>
+                <p>{text('请选择批量数据文件。', 'Choose a batch data file.')}</p>
               ) : batchResult.issues.length > 0 ? (
                 <div role="alert">
                   <strong>
-                    发现 {batchResult.issues.length} 个校验问题
+                    {text('发现', 'Found')} {batchResult.issues.length} {text('个校验问题', 'validation issues')}
                   </strong>
                   <ul>
                     {batchResult.issues.slice(0, 6).map((issue) => (
@@ -713,13 +716,13 @@ export function ImportJobPostingsForm({
                   </ul>
                   {batchResult.issues.length > 6 && (
                     <p>
-                      另有 {batchResult.issues.length - 6} 个问题，请继续检查源文件。
+                      {batchResult.issues.length - 6} {text('个问题未显示，请继续检查源文件。', 'more issues are not shown; continue reviewing the source file.')}
                     </p>
                   )}
                 </div>
               ) : (
                 <p role="status">
-                  校验通过，共 {batchResult.items.length} 条岗位可提交。
+                  {text('校验通过，共', 'Validation passed.')} {batchResult.items.length} {text('条岗位可提交。', 'jobs are ready to submit.')}
                 </p>
               )}
             </div>
@@ -727,16 +730,16 @@ export function ImportJobPostingsForm({
             {previewItems.length > 0 && batchResult.issues.length === 0 && (
               <div className="batch-import-preview">
                 <div className="batch-import-preview__heading">
-                  <strong>提交预览</strong>
+                  <strong>{text('提交预览', 'Submission preview')}</strong>
                   <span>
-                    展示前 {previewItems.length} 条 / 共 {batchResult.items.length} 条
+                    {text('展示前', 'Showing first')} {previewItems.length} / {batchResult.items.length}
                   </span>
                 </div>
                 <ul>
                   {previewItems.map((item) => (
                     <li key={`${item.external_id}:${item.raw_jd.slice(0, 40)}`}>
                       <div>
-                        <strong>岗位描述</strong>
+                        <strong>{text('岗位描述', 'Job description')}</strong>
                       </div>
                       <span title={item.raw_jd}>
                         {item.raw_jd.slice(0, 80)}
@@ -759,28 +762,28 @@ export function ImportJobPostingsForm({
           }
         >
           {isSubmitting
-            ? '正在创建任务……'
+            ? text('正在创建任务……', 'Creating task…')
             : mode === 'batch'
-              ? `创建批量导入任务（${batchResult.items.length} 条）`
-              : '创建导入任务'}
+              ? `${text('创建批量导入任务', 'Create batch import task')} (${batchResult.items.length})`
+              : text('创建导入任务', 'Create import task')}
         </button>
       </form>
 
       {submitState === 'error' && submitError && (
-        <p role="alert">创建失败：{submitError}</p>
+        <p role="alert">{text('创建失败：', 'Creation failed: ')}{submitError}</p>
       )}
 
       {acceptedResult && (
         <div className="import-job-form__success" role="status">
           <h4>
             {acceptedResult.mode === 'batch'
-              ? '批量导入任务已创建'
-              : '导入任务已创建'}
+              ? text('批量导入任务已创建', 'Batch import task created')
+              : text('导入任务已创建', 'Import task created')}
           </h4>
           <p>
-            本次提交 {acceptedResult.submittedCount} 条，服务已接收{' '}
-            {acceptedResult.task.accepted_count} 条，已拒绝{' '}
-            {acceptedResult.task.rejected_count} 条；任务列表已自动刷新。
+            {text('本次提交', 'Submitted')} {acceptedResult.submittedCount}; {text('服务已接收', 'accepted')} {' '}
+            {acceptedResult.task.accepted_count}; {text('已拒绝', 'rejected')} {' '}
+            {acceptedResult.task.rejected_count}. {text('任务列表已自动刷新。', 'The task list refreshed automatically.')}
           </p>
         </div>
       )}

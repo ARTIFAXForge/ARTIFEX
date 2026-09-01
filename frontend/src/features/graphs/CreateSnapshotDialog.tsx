@@ -25,6 +25,7 @@ import type {
   CreateGraphSnapshotInput,
   GraphSnapshotBuildResult,
 } from './types'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 type SnapshotBuildState =
   | { status: 'idle' }
@@ -43,13 +44,14 @@ function RebuildConfirmation({
   onConfirm: () => void
   onCancel: () => void
 }) {
+  const { text } = useUiLanguage()
   return (
     <div className="graphs-rebuild-confirmation" role="alert">
-      <strong>确认先重建再创建？</strong>
-      <p>这会替换当前业务图谱。</p>
+      <strong>{text('确认先重建再创建？', 'Rebuild before creating?')}</strong>
+      <p>{text('这会替换当前业务图谱。', 'This replaces the current business graph.')}</p>
       <div>
-        <button type="button" onClick={onConfirm}>确认重建</button>
-        <button type="button" onClick={onCancel}>取消</button>
+        <button type="button" onClick={onConfirm}>{text('确认重建', 'Confirm rebuild')}</button>
+        <button type="button" onClick={onCancel}>{text('取消', 'Cancel')}</button>
       </div>
     </div>
   )
@@ -91,15 +93,16 @@ function SnapshotForm({
   onCancelRebuild,
   onRequestClose,
 }: SnapshotFormProps) {
+  const { text } = useUiLanguage()
   return (
     <form className="graphs-snapshot-form" onSubmit={onSubmit}>
       <label>
-        <span>快照标签</span>
+        <span>{text('快照标签', 'Snapshot label')}</span>
         <input
           ref={labelInputRef}
           value={label}
           maxLength={200}
-          placeholder="可选，便于识别用途"
+          placeholder={text('可选，便于识别用途', 'Optional label describing its purpose')}
           onChange={(event) => onLabelChange(event.target.value)}
         />
       </label>
@@ -109,13 +112,13 @@ function SnapshotForm({
           checked={rebuildFirst}
           onChange={(event) => onRebuildChange(event.target.checked)}
         />
-        <span><strong>创建前重建业务图谱</strong></span>
+        <span><strong>{text('创建前重建业务图谱', 'Rebuild business graph before creation')}</strong></span>
       </label>
 
       {buildState.status === 'error' && (
         <GraphApiErrorNotice
           error={buildState.error}
-          classifyOptions={{ resource: '图谱快照' }}
+          classifyOptions={{ resource: text('图谱快照', 'graph snapshot') }}
           onRetry={onRetry}
         />
       )}
@@ -128,14 +131,14 @@ function SnapshotForm({
       )}
 
       <footer className="graphs-dialog-actions">
-        <button type="button" onClick={onRequestClose}>取消</button>
+        <button type="button" onClick={onRequestClose}>{text('取消', 'Cancel')}</button>
         <button
           type="submit"
           className="is-primary"
           disabled={buildState.status === 'loading'}
         >
           <Archive size={14} aria-hidden="true" />
-          {buildState.status === 'loading' ? '创建中…' : '创建快照'}
+          {buildState.status === 'loading' ? text('创建中…', 'Creating…') : text('创建快照', 'Create snapshot')}
         </button>
       </footer>
     </form>
@@ -147,6 +150,7 @@ export function CreateSnapshotDialog({
   onRequestClose,
   onCreated,
 }: CreateSnapshotDialogProps) {
+  const { text } = useUiLanguage()
   const labelInputRef = useRef<HTMLInputElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const [label, setLabel] = useState('')
@@ -218,11 +222,11 @@ export function CreateSnapshotDialog({
       <article className="graphs-action-dialog__body">
         <header>
           <div>
-            <h2 id="graphs-create-dialog-title">创建图谱快照</h2>
+            <h2 id="graphs-create-dialog-title">{text('创建图谱快照', 'Create graph snapshot')}</h2>
           </div>
           <button
             type="button"
-            aria-label="关闭创建快照"
+            aria-label={text('关闭创建快照', 'Close create snapshot')}
             onClick={onRequestClose}
           >
             <X size={17} aria-hidden="true" />

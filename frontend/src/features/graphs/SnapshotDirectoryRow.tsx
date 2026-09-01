@@ -19,6 +19,7 @@ import {
   snapshotStatusPillModifiers,
 } from './graphFormatting.ts'
 import type { GraphSnapshotSummary } from './types'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 type DeleteConfirmationProps = {
   title: string
@@ -37,20 +38,21 @@ function DeleteConfirmation({
   onCancel,
   onConfirm,
 }: DeleteConfirmationProps) {
+  const { text } = useUiLanguage()
   return (
     <>
-      <span className="snapshot-directory__confirm">删除后不可恢复</span>
+      <span className="snapshot-directory__confirm">{text('删除后不可恢复', 'Deletion cannot be undone')}</span>
       <button
         className="rw-button rw-button--danger"
         type="button"
         disabled={isDeleting}
-        aria-label={`确认删除快照「${title}」`}
+        aria-label={`${text('确认删除快照', 'Confirm deletion of snapshot')} 「${title}」`}
         onClick={onConfirm}
       >
-        {isDeleting ? '删除中…' : '确认删除'}
+        {isDeleting ? text('删除中…', 'Deleting…') : text('确认删除', 'Confirm delete')}
       </button>
       <button className="rw-button rw-button--quiet" type="button" onClick={onCancel}>
-        取消
+        {text('取消', 'Cancel')}
       </button>
     </>
   )
@@ -122,6 +124,7 @@ function SnapshotDirectoryActions({
   onCancelDelete,
   onConfirmDelete,
 }: SnapshotDirectoryActionsProps) {
+  const { text } = useUiLanguage()
   if (confirmingDelete) {
     return (
       <DeleteConfirmation
@@ -139,47 +142,47 @@ function SnapshotDirectoryActions({
         <a
           className="rw-button"
           href={getGraphSnapshotHref(snapshotId)}
-          aria-label={`打开快照「${title}」`}
+          aria-label={`${text('打开快照', 'Open snapshot')} 「${title}」`}
           onClick={(event) => {
             if (onOpen === undefined || !shouldHandOffToHost(event)) return
             event.preventDefault()
             onOpen(snapshotId)
           }}
         >
-          打开
+          {text('打开', 'Open')}
         </a>
       ) : (
         <button
           className="rw-button"
           type="button"
           disabled
-          title={isBuilding ? '快照还在构建中' : '快照构建失败，没有可看的图'}
+          title={isBuilding ? text('快照还在构建中', 'Snapshot is still building') : text('快照构建失败，没有可看的图', 'Snapshot build failed; no graph is available')}
         >
-          打开
+          {text('打开', 'Open')}
         </button>
       )}
       <button
         className="rw-button rw-button--quiet"
         type="button"
         disabled={!isReady || isDownloading}
-        aria-label={`下载快照「${title}」`}
-        title={isReady ? undefined : '只有构建完成的快照才有可导出的图数据'}
+        aria-label={`${text('下载快照', 'Download snapshot')} 「${title}」`}
+        title={isReady ? undefined : text('只有构建完成的快照才有可导出的图数据', 'Only completed snapshots can be exported')}
         onClick={() => onDownload(snapshotId)}
       >
         <Download size={15} aria-hidden="true" />
-        {isDownloading ? '下载中…' : '下载'}
+        {isDownloading ? text('下载中…', 'Downloading…') : text('下载', 'Download')}
       </button>
       {canRebuild && (
         <button
           className="rw-button rw-button--quiet"
           type="button"
           disabled={isBuilding}
-          aria-label={`删除快照「${title}」`}
-          title={isBuilding ? '构建中的快照不能删除' : undefined}
+          aria-label={`${text('删除快照', 'Delete snapshot')} 「${title}」`}
+          title={isBuilding ? text('构建中的快照不能删除', 'A snapshot being built cannot be deleted') : undefined}
           onClick={() => onRequestDelete(snapshotId)}
         >
           <Trash2 size={15} aria-hidden="true" />
-          删除
+          {text('删除', 'Delete')}
         </button>
       )}
     </>
@@ -200,11 +203,12 @@ export function SnapshotDirectoryRow({
   onConfirmDelete,
   now,
 }: SnapshotDirectoryRowProps) {
+  const { english, locale, text } = useUiLanguage()
   const [copied, setCopied] = useState(false)
   const snapshotId = snapshot.snapshot_id
   const isReady = snapshot.status === 'ready'
   const isBuilding = snapshot.status === 'building'
-  const title = formatSnapshotLabel(snapshot.label)
+  const title = formatSnapshotLabel(snapshot.label, locale)
 
   async function copySnapshotId() {
     try {
@@ -223,12 +227,12 @@ export function SnapshotDirectoryRow({
         <strong>{title}</strong>
         {/* 只是本机的浏览痕迹，不是数据事实——所以做成弱提示而不是状态药丸。 */}
         {isRecent && (
-          <span className="snapshot-directory__recent">最近查看</span>
+          <span className="snapshot-directory__recent">{text('最近查看', 'Recently viewed')}</span>
         )}
         <button
           className="rw-button rw-button--quiet snapshot-directory__id"
           type="button"
-          aria-label={`复制快照 ID ${snapshotId}`}
+          aria-label={`${text('复制快照 ID', 'Copy snapshot ID')} ${snapshotId}`}
           onClick={() => void copySnapshotId()}
         >
           <code>{snapshotId}</code>
@@ -237,26 +241,26 @@ export function SnapshotDirectoryRow({
             : <Copy size={13} aria-hidden="true" />}
         </button>
         <span aria-live="polite" className="snapshot-directory__copied">
-          {copied ? '已复制快照 ID' : ''}
+          {copied ? text('已复制快照 ID', 'Snapshot ID copied') : ''}
         </span>
       </div>
 
       <span className={`rw-pill ${snapshotStatusPillModifiers[snapshot.status]}`}>
-        {snapshotStatusLabels[snapshot.status]}
+        {english ? ({ building: 'Building', ready: 'Ready', failed: 'Failed' } as const)[snapshot.status] : snapshotStatusLabels[snapshot.status]}
       </span>
 
       <div className="snapshot-directory__time">
-        <time dateTime={snapshot.created_at} title={formatAbsoluteTime(snapshot.created_at)}>
-          {formatRelativeTime(snapshot.created_at, now)}
+        <time dateTime={snapshot.created_at} title={formatAbsoluteTime(snapshot.created_at, locale)}>
+          {formatRelativeTime(snapshot.created_at, now, locale)}
         </time>
         {snapshot.created_by && <small>{snapshot.created_by}</small>}
       </div>
 
       <dl className="snapshot-directory__counts">
-        {getSnapshotCountEntries(snapshot).map((entry) => (
+        {getSnapshotCountEntries(snapshot, locale).map((entry) => (
           <div key={entry.key}>
             <dt>{entry.label}</dt>
-            <dd>{formatCount(entry.value)}</dd>
+            <dd>{formatCount(entry.value, locale)}</dd>
           </div>
         ))}
       </dl>

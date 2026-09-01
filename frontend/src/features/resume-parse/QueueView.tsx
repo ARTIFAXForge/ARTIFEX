@@ -23,6 +23,7 @@ import type {
   ParseQueueStatus,
 } from './types.ts'
 import './QueueView.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type QueueViewProps = {
   canManage: boolean
@@ -83,6 +84,7 @@ export function QueueView({
   onOpenTalent,
   onReviewCountChange,
 }: QueueViewProps) {
+  const { english, text } = useUiLanguage()
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -294,7 +296,7 @@ export function QueueView({
       )
       .map((item) => item.id)
     if (ids.length === 0) {
-      setActionError('请选择可重试的失败记录')
+      setActionError(text('请选择可重试的失败记录', 'Select retryable failed records'))
       return
     }
     void runAction(async () => {
@@ -329,11 +331,11 @@ export function QueueView({
               className="rpx-link"
               onClick={refresh}
             >
-              重试
+              {text('重试', 'Retry')}
             </button>
           </p>
         ) : (
-          <p className="rpx-loading">解析队列加载中…</p>
+          <p className="rpx-loading">{text('解析队列加载中…', 'Loading parsing queue…')}</p>
         )}
       </div>
     )
@@ -346,7 +348,7 @@ export function QueueView({
   return (
     <div className="rpx-queue">
       <div className="rpx-queue__filters">
-        <div className="rpx-queue__chips" role="group" aria-label="状态筛选">
+        <div className="rpx-queue__chips" role="group" aria-label={text('状态筛选', 'Status filters')}>
           {statusChips.map((chip) => (
             <button
               key={chip.value}
@@ -357,15 +359,15 @@ export function QueueView({
               aria-pressed={statusFilter === chip.value}
               onClick={() => handleStatusFilter(chip.value)}
             >
-              {`${chip.label} ${counts[chip.countKey]}`}
+              {`${english ? ({ all: 'All', parsing: 'Parsing', waiting: 'Waiting', review: 'Awaiting review', confirmed: 'Profile ready', failed: 'Failed' } as const)[chip.value] : chip.label} ${counts[chip.countKey]}`}
             </button>
           ))}
         </div>
         <input
           type="search"
           className="rpx-queue__search"
-          placeholder="搜索文件 / 候选人…"
-          aria-label="搜索文件 / 候选人"
+          placeholder={text('搜索文件 / 候选人…', 'Search files / candidates…')}
+          aria-label={text('搜索文件 / 候选人', 'Search files / candidates')}
           value={keywordInput}
           onChange={(event) => setKeywordInput(event.target.value)}
         />
@@ -375,7 +377,7 @@ export function QueueView({
           disabled={batchDisabled}
           onClick={handleBatchRetry}
         >
-          批量重试
+          {text('批量重试', 'Retry selected')}
         </button>
         <button
           type="button"
@@ -383,7 +385,7 @@ export function QueueView({
           disabled={batchDisabled}
           onClick={handleBatchDelete}
         >
-          批量删除
+          {text('批量删除', 'Delete selected')}
         </button>
       </div>
 
@@ -403,22 +405,22 @@ export function QueueView({
         </p>
       )}
 
-      <div className="rpx-queue__table" role="grid" aria-label="解析队列">
+      <div className="rpx-queue__table" role="grid" aria-label={text('解析队列', 'Parsing queue')}>
         <div role="rowgroup">
           <div role="row" className="rpx-queue__head">
             <div role="columnheader">☐</div>
-            <div role="columnheader">文件</div>
-            <div role="columnheader">候选人</div>
-            <div role="columnheader">状态</div>
-            <div role="columnheader">处理状态 / 置信度</div>
-            <div role="columnheader">技能数</div>
-            <div role="columnheader">提交时间</div>
-            <div role="columnheader">操作</div>
+            <div role="columnheader">{text('文件', 'File')}</div>
+            <div role="columnheader">{text('候选人', 'Candidate')}</div>
+            <div role="columnheader">{text('状态', 'Status')}</div>
+            <div role="columnheader">{text('处理状态 / 置信度', 'Progress / confidence')}</div>
+            <div role="columnheader">{text('技能数', 'Skills')}</div>
+            <div role="columnheader">{text('提交时间', 'Submitted')}</div>
+            <div role="columnheader">{text('操作', 'Actions')}</div>
           </div>
         </div>
         <div role="rowgroup" className="rpx-queue__body">
           {data.items.length === 0 ? (
-            <p className="rpx-queue__empty-hint">暂无匹配的解析记录</p>
+            <p className="rpx-queue__empty-hint">{text('暂无匹配的解析记录', 'No parsing records match')}</p>
           ) : (
             data.items.map((item) => (
               <Fragment key={item.id}>
@@ -455,12 +457,12 @@ export function QueueView({
       </div>
 
       <div className="rpx-queue__pager">
-        <span>{`共 ${data.total} 条 · 每页 ${data.page_size}`}</span>
+        <span>{text(`共 ${data.total} 条 · 每页 ${data.page_size}`, `${data.total} total · ${data.page_size} per page`)}</span>
         <div className="rpx-queue__pages">
           <button
             type="button"
             className="rpx-queue__page-btn"
-            aria-label="上一页"
+            aria-label={text('上一页', 'Previous page')}
             disabled={data.page <= 1}
             onClick={() => handlePageChange(Math.max(1, data.page - 1))}
           >
@@ -470,7 +472,7 @@ export function QueueView({
           <button
             type="button"
             className="rpx-queue__page-btn"
-            aria-label="下一页"
+            aria-label={text('下一页', 'Next page')}
             disabled={!data.has_next}
             onClick={() => handlePageChange(data.page + 1)}
           >
@@ -508,6 +510,7 @@ function QueueRow({
   onOpenReview,
   onOpenTalent,
 }: QueueRowProps) {
+  const { english, text } = useUiLanguage()
   const presentation = statusPresentation[item.status]
   const rowClass = [
     'rpx-queue__row',
@@ -530,7 +533,7 @@ function QueueRow({
           type="button"
           className={`rpx-queue__check${selected ? ' is-checked' : ''}`}
           aria-pressed={selected}
-          aria-label={`选择 ${item.file_name}`}
+          aria-label={`${text('选择', 'Select')} ${item.file_name}`}
           onClick={(event) => {
             event.stopPropagation()
             onToggleSelect(item.id)
@@ -549,7 +552,7 @@ function QueueRow({
       </div>
       <div role="gridcell">
         <span className={`rpx-badge ${presentation.badgeClass}`}>
-          {presentation.label}
+          {english ? ({ confirmed: 'Profile ready', review: 'Awaiting review', parsing: 'Parsing', waiting: 'Waiting', failed: 'Failed' } as const)[item.status] : presentation.label}
         </span>
       </div>
       <div role="gridcell" className="rpx-queue__progress-cell">
@@ -581,6 +584,7 @@ function QueueRow({
 
 /** 处理状态 / 置信度列；进度与阶段以最新 parse run 为准。 */
 function ProgressCell({ item }: { item: ParseQueueItem }) {
+  const { text } = useUiLanguage()
   const progress =
     typeof item.progress === 'number' && Number.isFinite(item.progress)
       ? Math.max(0, Math.min(1, item.progress))
@@ -601,7 +605,7 @@ function ProgressCell({ item }: { item: ParseQueueItem }) {
         : unknownValueText
     const suffix =
       item.low_confidence_count !== null
-        ? ` · 低置信 ${item.low_confidence_count} 项`
+        ? text(` · 低置信 ${item.low_confidence_count} 项`, ` · ${item.low_confidence_count} low-confidence items`)
         : ''
     return (
       <span className="rpx-queue__conf rpx-queue__conf--amber rpx-mono">
@@ -614,13 +618,13 @@ function ProgressCell({ item }: { item: ParseQueueItem }) {
       <>
         <progress
           className="rpx-queue__bar"
-          aria-label="解析进度"
+          aria-label={text('解析进度', 'Parsing progress')}
           {...(progress === null
             ? {}
             : { value: Math.round(progress * 100), max: 100 })}
         />
         <span className="rpx-queue__stage rpx-mono">
-          {item.stage_label ?? '处理中…'}
+          {item.stage_label ?? text('处理中…', 'Processing…')}
           {progress === null ? '' : ` · ${Math.round(progress * 100)}%`}
         </span>
       </>
@@ -629,7 +633,7 @@ function ProgressCell({ item }: { item: ParseQueueItem }) {
   if (item.status === 'waiting') {
     return (
       <span className="rpx-queue__stage rpx-mono">
-        {item.stage_label ?? '等待后端调度'}
+        {item.stage_label ?? text('等待后端调度', 'Waiting for backend scheduling')}
         {/* queue_position 是 1 起的排队名次，不是「前方还有几份」。 */}
         {item.queue_position === null
           ? ''
@@ -639,7 +643,7 @@ function ProgressCell({ item }: { item: ParseQueueItem }) {
   }
   return (
     <span className="rpx-queue__fail-msg">
-      {item.error?.message ?? '解析失败'}
+      {item.error?.message ?? text('解析失败', 'Parsing failed')}
     </span>
   )
 }
@@ -666,6 +670,7 @@ function OperationCell({
   onOpenReview,
   onOpenTalent,
 }: OperationCellProps) {
+  const { text } = useUiLanguage()
   if (item.status === 'confirmed') {
     const talentId = item.talent_id
     if (!talentId) {
@@ -677,7 +682,7 @@ function OperationCell({
         className="rpx-link"
         onClick={() => onOpenTalent(talentId)}
       >
-        查看画像
+        {text('查看画像', 'View profile')}
       </button>
     )
   }
@@ -688,7 +693,7 @@ function OperationCell({
         className="rpx-link rpx-queue__op-strong"
         onClick={() => onOpenReview(item.id)}
       >
-        去校对 →
+        {text('去校对', 'Review')} →
       </button>
     )
   }
@@ -700,7 +705,7 @@ function OperationCell({
         disabled={!canManage || busy}
         onClick={() => onCancel(item.id)}
       >
-        取消解析
+        {text('取消解析', 'Cancel parsing')}
       </button>
     )
   }
@@ -714,7 +719,7 @@ function OperationCell({
         onToggleExpand(item.id)
       }}
     >
-      {expanded ? '收起 ▴' : '展开 ▾'}
+      {expanded ? text('收起 ▴', 'Collapse ▴') : text('展开 ▾', 'Expand ▾')}
     </button>
   )
 }
@@ -741,19 +746,20 @@ function FailureDetail({
   onManualEntry,
   onDelete,
 }: FailureDetailProps) {
+  const { text } = useUiLanguage()
   return (
     <div role="row" className="rpx-queue__fail-detail-row">
       <div role="gridcell" aria-colspan={8} className="rpx-queue__fail-detail">
         <p className="rpx-queue__fail-title rpx-mono">
-          {`失败详情 · 错误码 ${error.code}`}
+          {`${text('失败详情 · 错误码', 'Failure details · error code')} ${error.code}`}
         </p>
         <p className="rpx-queue__fail-text">
           {error.detail ?? error.message}
         </p>
         <p className="rpx-queue__fail-text rpx-mono">
           {error.max_retries == null
-            ? `已尝试 ${error.retry_count ?? 0} 次`
-            : `已尝试 ${error.retry_count ?? 0} / ${error.max_retries} 次`}
+            ? `${text('已尝试', 'Attempted')} ${error.retry_count ?? 0} ${text('次', 'times')}`
+            : `${text('已尝试', 'Attempted')} ${error.retry_count ?? 0} / ${error.max_retries}`}
         </p>
         <div className="rpx-queue__fail-actions">
           <button
@@ -762,7 +768,7 @@ function FailureDetail({
             disabled={!canManage || busy || error.retryable === false}
             onClick={() => onRetry(itemId)}
           >
-            重试解析
+            {text('重试解析', 'Retry parsing')}
           </button>
           <button
             type="button"
@@ -770,7 +776,7 @@ function FailureDetail({
             disabled={!canManage || busy}
             onClick={() => onManualEntry(itemId)}
           >
-            手动录入
+            {text('手动录入', 'Manual entry')}
           </button>
           <button
             type="button"
@@ -778,7 +784,7 @@ function FailureDetail({
             disabled={!canManage || busy}
             onClick={() => onIgnore(itemId)}
           >
-            忽略
+            {text('忽略', 'Ignore')}
           </button>
           <button
             type="button"
@@ -786,7 +792,7 @@ function FailureDetail({
             disabled={!canManage || busy}
             onClick={() => onDelete(itemId)}
           >
-            删除
+            {text('删除', 'Delete')}
           </button>
         </div>
       </div>

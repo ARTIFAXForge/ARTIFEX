@@ -23,6 +23,7 @@ import {
   ResourcePagination,
 } from '../../components/workspace/ResourceWorkspace'
 import { ApiRequestError } from '../../api/client'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import { getOccupationFields, type OccupationField } from '../fields/api'
 import { getSkills, type SkillItem } from '../skills/api'
 import {
@@ -112,6 +113,9 @@ const levelLabels: Record<JobLevel, string> = {
   senior: '高级',
   expert: '专家',
 }
+const levelLabelsEnglish: Record<JobLevel, string> = {
+  intern: 'Intern', junior: 'Junior', intermediate: 'Intermediate', senior: 'Senior', expert: 'Expert',
+}
 
 const statusLabels: Record<ReviewStatus, string> = {
   draft: '草稿',
@@ -120,6 +124,9 @@ const statusLabels: Record<ReviewStatus, string> = {
   rejected: '已驳回',
   published: '已发布',
   archived: '已归档',
+}
+const statusLabelsEnglish: Record<ReviewStatus, string> = {
+  draft: 'Draft', needs_review: 'Needs review', approved: 'Approved', rejected: 'Rejected', published: 'Published', archived: 'Archived',
 }
 
 const sourceTypeLabels: Record<JobDetail['sources'][number]['source_type'], string> = {
@@ -234,6 +241,7 @@ function JobSkillGroup({
   hint: string
   skills: JobDetail['required_skills']
 }): ReactNode {
+  const { text } = useUiLanguage()
   return (
     <section className="jobs-page__skill-group">
       <h4>
@@ -249,13 +257,13 @@ function JobSkillGroup({
                 <strong>{skill.skill_name}</strong>
                 <span className="jobs-page__skill-category">{skill.category_name}</span>
                 <span className="jobs-page__skill-metrics">
-                  权重 {percent(skill.weight)} · 置信度 {percent(skill.confidence)}
+                  {text('权重', 'Weight')} {percent(skill.weight)} · {text('置信度', 'Confidence')} {percent(skill.confidence)}
                 </span>
               </div>
               <div
                 className="jobs-page__skill-weight"
                 role="img"
-                aria-label={`${skill.skill_name} 权重 ${percent(skill.weight)}`}
+                aria-label={text(`${skill.skill_name} 权重 ${percent(skill.weight)}`, `${skill.skill_name} weight ${percent(skill.weight)}`)}
               >
                 <span style={{ inlineSize: percent(skill.weight) }} />
               </div>
@@ -263,17 +271,11 @@ function JobSkillGroup({
           ))}
         </ul>
       ) : (
-        <p>暂无{title}。</p>
+        <p>{text(`暂无${title}。`, `No ${title.toLocaleLowerCase()}.`)}</p>
       )}
     </section>
   )
 }
-const statusFilterOptions: Array<{ value: ReviewStatus | ''; label: string }> = [
-  { value: '', label: '全部状态' },
-  { value: 'published', label: '已发布' },
-  { value: 'archived', label: '已归档' },
-]
-
 function isJobEditorConflict(error: unknown): boolean {
   return (
     isJobConflict(error) ||
@@ -285,34 +287,34 @@ function isJobEditorConflict(error: unknown): boolean {
   )
 }
 
-function getJobEditorErrorMessage(error: unknown): string {
+function getJobEditorErrorMessage(error: unknown, english = false): string {
   if (error instanceof ApiRequestError) {
     if (error.code === 'EXTRACTION_REVISION_CONFLICT') {
-      return '岗位已更新，本次修改未保存。请刷新后重试。'
+      return english ? 'The job was updated and these changes were not saved. Refresh and try again.' : '岗位已更新，本次修改未保存。请刷新后重试。'
     }
     if (error.code === 'EXTRACTION_IDEMPOTENCY_CONFLICT') {
-      return '本次修改已失效，请重新打开岗位后重试。'
+      return english ? 'These changes have expired. Reopen the job and try again.' : '本次修改已失效，请重新打开岗位后重试。'
     }
     if (error.code === 'EXTRACTION_VALIDATION_FAILED') {
-      return `岗位信息校验失败：${error.message}`
+      return english ? `Job validation failed: ${error.message}` : `岗位信息校验失败：${error.message}`
     }
   }
   return getJobErrorMessage(error)
 }
 
-function getJobOptimizationErrorMessage(error: unknown): string {
+function getJobOptimizationErrorMessage(error: unknown, english = false): string {
   if (error instanceof ApiRequestError) {
     if (error.code === 'JOB_OPTIMIZATION_LLM_UNAVAILABLE' || error.status === 503) {
-      return `能力更新暂不可用，未发布新版本：${error.message}`
+      return english ? `Capability update is unavailable; no version was published: ${error.message}` : `能力更新暂不可用，未发布新版本：${error.message}`
     }
     if (error.code === 'JOB_OPTIMIZATION_CONFLICT' || error.status === 409) {
-      return '岗位已更新，本次修改未保存。请刷新岗位后重试。'
+      return english ? 'The job was updated and these changes were not saved. Refresh the job and try again.' : '岗位已更新，本次修改未保存。请刷新岗位后重试。'
     }
     if (error.code === 'JOB_OPTIMIZATION_INVALID') {
-      return `岗位相关证据或模型输出未通过校验：${error.message}`
+      return english ? `Job evidence or model output failed validation: ${error.message}` : `岗位相关证据或模型输出未通过校验：${error.message}`
     }
     if (error.code === 'NETWORK_ERROR') {
-      return '更新请求连接中断，请先刷新岗位版本核对是否已经发布，再重新发起更新。'
+      return english ? 'The update connection was interrupted. Refresh the job version to verify whether it was published before retrying.' : '更新请求连接中断，请先刷新岗位版本核对是否已经发布，再重新发起更新。'
     }
   }
   return getJobErrorMessage(error)
@@ -346,42 +348,52 @@ function JobQualityScorePanel({
 }: {
   scores: JobDetail['quality_scores']
 }): ReactNode {
+  const { english, locale, text } = useUiLanguage()
+  const dimensions = english
+    ? [
+        { key: 'data_record_score', label: 'Data record quality' },
+        { key: 'content_quality_score', label: 'Content quality' },
+        { key: 'extraction_evidence_score', label: 'Extraction evidence quality' },
+        { key: 'temporal_score', label: 'Freshness' },
+        { key: 'content_independence_score', label: 'Content independence' },
+      ] as typeof qualityDimensions
+    : qualityDimensions
   if (!scores) {
     return (
       <section className="jobs-page__quality jobs-page__quality--empty" aria-labelledby="job-quality-heading">
-        <h4 id="job-quality-heading">JD 质量评分</h4>
-        <p>当前岗位版本还没有可用的评分。完成 JD 解析和评测后，这里会显示总分与各维度分数。</p>
+        <h4 id="job-quality-heading">{text('JD 质量评分', 'JD quality score')}</h4>
+        <p>{text('当前岗位版本还没有可用的评分。完成 JD 解析和评测后，这里会显示总分与各维度分数。', 'No score is available for this job version. Overall and dimension scores will appear after JD parsing and evaluation.')}</p>
       </section>
     )
   }
 
   const displayedTotal = scores.jd_overall_score ?? scores.jd_snapshot_quality_score
-  const displayedTotalLabel = scores.jd_overall_score === null ? '静态快照分' : '综合分'
+  const displayedTotalLabel = scores.jd_overall_score === null ? text('静态快照分', 'Snapshot score') : text('综合分', 'Overall score')
 
   return (
     <section className="jobs-page__quality" aria-labelledby="job-quality-heading">
       <div className="jobs-page__quality-head">
         <div>
-          <h4 id="job-quality-heading">JD 质量评分</h4>
+          <h4 id="job-quality-heading">{text('JD 质量评分', 'JD quality score')}</h4>
           <p className="jobs-page__quality-caption">
-            {qualityStatusLabels[scores.score_status]} · 规则 {scores.rubric_version}
+            {(english ? { scored: 'Scored', partial: 'Partially scored', not_assessed: 'Not assessed', expired: 'Expired' } : qualityStatusLabels)[scores.score_status]} · {text('规则', 'Rubric')} {scores.rubric_version}
           </p>
         </div>
-        <div className="jobs-page__quality-total" aria-label={`JD ${displayedTotalLabel} ${formatQualityScore(displayedTotal)} 分`}>
+        <div className="jobs-page__quality-total" aria-label={text(`JD ${displayedTotalLabel} ${formatQualityScore(displayedTotal)} 分`, `JD ${displayedTotalLabel} ${formatQualityScore(displayedTotal)} points`)}>
           <span>{displayedTotalLabel}</span>
           <strong>{formatQualityScore(displayedTotal)}</strong>
           <span>/ 100</span>
         </div>
       </div>
       <ol className="jobs-page__quality-list">
-        {qualityDimensions.map((dimension) => {
+        {dimensions.map((dimension) => {
           const score = scores[dimension.key]
           const width = score === null ? 0 : Math.min(100, Math.max(0, score))
           return (
             <li key={dimension.key}>
               <div className="jobs-page__quality-dimension-head">
                 <span>{dimension.label}</span>
-                <strong>{formatQualityScore(score)} 分</strong>
+                <strong>{formatQualityScore(score)} {text('分', 'pts')}</strong>
               </div>
               <div
                 className="jobs-page__quality-bar"
@@ -398,20 +410,20 @@ function JobQualityScorePanel({
         })}
       </ol>
       <p className="jobs-page__quality-meta">
-        评测时间：{formatDateTime(scores.score_as_of)} · 快照评测 ID：<code>{scores.snapshot_evaluation_id}</code>
-        {' · '}岗位状态：{scores.observed_status}
-        {scores.status_observed_at ? `（${formatDateTime(scores.status_observed_at)}）` : ''}
+        {text('评测时间：', 'Evaluated: ')}{formatDateTime(scores.score_as_of, locale)} · {text('快照评测 ID：', 'Snapshot evaluation ID: ')}<code>{scores.snapshot_evaluation_id}</code>
+        {' · '}{text('岗位状态：', 'Job status: ')}{scores.observed_status}
+        {scores.status_observed_at ? `（${formatDateTime(scores.status_observed_at, locale)}）` : ''}
       </p>
     </section>
   )
 }
 
-function formatDateTime(value: string | null): string {
+function formatDateTime(value: string | null, locale: 'zh-CN' | 'en-US' = 'zh-CN'): string {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? value
-    : new Intl.DateTimeFormat('zh-CN', {
+    : new Intl.DateTimeFormat(locale, {
         dateStyle: 'medium',
         timeStyle: 'short',
       }).format(date)
@@ -419,24 +431,27 @@ function formatDateTime(value: string | null): string {
 
 function formatJobSources(
   sources: JobDetail['sources'] | null | undefined,
+  english = false,
 ): string {
-  if (!Array.isArray(sources) || sources.length === 0) return '人工维护'
+  if (!Array.isArray(sources) || sources.length === 0) return english ? 'Maintained manually' : '人工维护'
   const nameCounts = new Map<string, number>()
   for (const source of sources) {
     nameCounts.set(source.source_name, (nameCounts.get(source.source_name) ?? 0) + 1)
   }
   return sources.map((source) => (
     (nameCounts.get(source.source_name) ?? 0) > 1
-      ? `${source.source_name}（${sourceTypeLabels[source.source_type] ?? '其他来源'}）`
+      ? english
+        ? `${source.source_name} (${source.source_type.split('_').map((part) => part[0]?.toUpperCase() + part.slice(1)).join(' ') || 'Other source'})`
+        : `${source.source_name}（${sourceTypeLabels[source.source_type] ?? '其他来源'}）`
       : source.source_name
-  )).join('、')
+  )).join(english ? ', ' : '、')
 }
 
-function formatTrendTime(value: string): string {
+function formatTrendTime(value: string, locale: 'zh-CN' | 'en-US' = 'zh-CN'): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? value
-    : new Intl.DateTimeFormat('zh-CN', {
+    : new Intl.DateTimeFormat(locale, {
         month: 'numeric',
         day: 'numeric',
         hour: '2-digit',
@@ -444,9 +459,10 @@ function formatTrendTime(value: string): string {
       }).format(date)
 }
 
-function formatEcosystemCapability(topic: EcosystemTrendTopic): string {
+function formatEcosystemCapability(topic: EcosystemTrendTopic, english = false): string {
   const capabilityId = topic.job_relevance?.capability_id ?? topic.capability_id
   const capabilityName = topic.job_relevance?.capability_name ?? topic.capability_name
+  if (english) return capabilityName || 'Emerging technology capability'
   const knownLabel = ecosystemCapabilityLabels[capabilityId]
   if (knownLabel) return knownLabel
 
@@ -466,52 +482,59 @@ function formatEcosystemCapability(topic: EcosystemTrendTopic): string {
 function formatEcosystemTrendDetails(
   topic: EcosystemTrendTopic,
   topics: EcosystemTrendTopic[],
+  english = false,
 ): string {
-  const details = [`阶段：${ecosystemLifecycleLabels[topic.lifecycle_state]}`]
+  const lifecycle = english
+    ? topic.lifecycle_state.charAt(0).toUpperCase() + topic.lifecycle_state.slice(1)
+    : ecosystemLifecycleLabels[topic.lifecycle_state]
+  const details = [english ? `Stage: ${lifecycle}` : `阶段：${lifecycle}`]
   const parent = topics.find((candidate) => candidate.topic_id === topic.parent_topic_id)
 
   if (parent) {
-    details.push(`上级：${parent.canonical_name || parent.topic_name}`)
+    details.push(english ? `Parent: ${parent.canonical_name || parent.topic_name}` : `上级：${parent.canonical_name || parent.topic_name}`)
   } else if (topic.parent_topic_id && topic.ecosystems.length > 0) {
-    details.push(`技术生态：${topic.ecosystems.join('、')}`)
+    details.push(english ? `Ecosystem: ${topic.ecosystems.join(', ')}` : `技术生态：${topic.ecosystems.join('、')}`)
   }
   if (topic.concepts.length > 0) {
-    details.push(`关联概念：${topic.concepts.slice(0, 3).join('、')}`)
+    details.push(english ? `Related concepts: ${topic.concepts.slice(0, 3).join(', ')}` : `关联概念：${topic.concepts.slice(0, 3).join('、')}`)
   }
   if (topic.use_cases.length > 0) {
-    details.push(`使用场景：${topic.use_cases.slice(0, 2).join('、')}`)
+    details.push(english ? `Use cases: ${topic.use_cases.slice(0, 2).join(', ')}` : `使用场景：${topic.use_cases.slice(0, 2).join('、')}`)
   }
   if (topic.score_breakdown) {
-    details.push(`趋势评分：${percent(topic.score_breakdown.total_score)}`)
+    details.push(english ? `Trend score: ${percent(topic.score_breakdown.total_score)}` : `趋势评分：${percent(topic.score_breakdown.total_score)}`)
   }
   if (topic.job_relevance?.usage_scenario) {
-    details.push(`岗位关联：${topic.job_relevance.usage_scenario}`)
+    details.push(english ? `Job relevance: ${topic.job_relevance.usage_scenario}` : `岗位关联：${topic.job_relevance.usage_scenario}`)
   }
 
   return details.join(' · ')
 }
 
-function formatEmptyJobTrendMessage(snapshot: EcosystemTrendSnapshot): string {
+function formatEmptyJobTrendMessage(snapshot: EcosystemTrendSnapshot, english = false): string {
   if (snapshot.job_match?.status === 'unsupported_role') {
-    return '当前岗位不属于技术热点自动更新范围，岗位本身可正常使用。'
+    return english ? 'This job is outside automatic technology-trend updates; the job remains fully usable.' : '当前岗位不属于技术热点自动更新范围，岗位本身可正常使用。'
   }
   if (snapshot.job_match?.status === 'no_relevant_topics') {
     const family = snapshot.job_match.role_family
-      ? ecosystemRoleFamilyLabels[snapshot.job_match.role_family] ?? '技术'
-      : '技术'
-    return `已识别为${family}岗位，但本批热点没有同时通过相关性与证据门槛的更新项。`
+      ? (english ? snapshot.job_match.role_family.replaceAll('_', ' ') : ecosystemRoleFamilyLabels[snapshot.job_match.role_family] ?? '技术')
+      : (english ? 'technology' : '技术')
+    return english
+      ? `The job was identified as ${family}, but no topics in this batch passed both relevance and evidence thresholds.`
+      : `已识别为${family}岗位，但本批热点没有同时通过相关性与证据门槛的更新项。`
   }
-  return '当前没有通过岗位相关性与证据校验的可更新热点。'
+  return english ? 'No updateable topics currently pass both job relevance and evidence validation.' : '当前没有通过岗位相关性与证据校验的可更新热点。'
 }
 
-function formatJobTrendSubmitLabel(snapshot: EcosystemTrendSnapshot): string {
-  if (snapshot.topics.length > 0) return '确认更新'
+function formatJobTrendSubmitLabel(snapshot: EcosystemTrendSnapshot, english = false): string {
+  if (snapshot.topics.length > 0) return english ? 'Confirm update' : '确认更新'
   return snapshot.job_match?.status === 'unsupported_role'
-    ? '当前岗位不适用'
-    : '暂无可更新项'
+    ? (english ? 'Not applicable to this job' : '当前岗位不适用')
+    : (english ? 'No updates available' : '暂无可更新项')
 }
 
 function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult }) {
+  const { text } = useUiLanguage()
   const addedSkillCount = result.skills.filter((skill) => skill.action === 'add').length
 
   return (
@@ -521,70 +544,70 @@ function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult 
     >
       <div className="jobs-page__optimization-result-heading">
         <div>
-          <h4 id="job-optimization-result-heading">能力更新结果</h4>
+          <h4 id="job-optimization-result-heading">{text('能力更新结果', 'Capability update result')}</h4>
           <p>{result.change_summary}</p>
         </div>
         <span className={`rw-pill${result.changed ? ' rw-pill--published' : ''}`}>
-          {result.changed ? '已发布' : '无内容变化'}
+          {result.changed ? text('已发布', 'Published') : text('无内容变化', 'No content changes')}
         </span>
       </div>
 
       <dl className="jobs-page__optimization-facts">
         <div>
-          <dt>岗位版本</dt>
+          <dt>{text('岗位版本', 'Job version')}</dt>
           <dd>v{result.previous_version} → v{result.version}</dd>
         </div>
         <div>
-          <dt>模型审核</dt>
+          <dt>{text('模型审核', 'Model review')}</dt>
           <dd>{result.model_name}</dd>
         </div>
         <div>
-          <dt>处理耗时</dt>
-          <dd>{(result.latency_ms / 1000).toFixed(1)} 秒</dd>
+          <dt>{text('处理耗时', 'Duration')}</dt>
+          <dd>{(result.latency_ms / 1000).toFixed(1)} {text('秒', 'seconds')}</dd>
         </div>
         <div>
-          <dt>技能变动</dt>
-          <dd>新增 {addedSkillCount} · 移除 {result.removed_skills.length}</dd>
+          <dt>{text('技能变动', 'Skill changes')}</dt>
+          <dd>{text(`新增 ${addedSkillCount} · 移除 ${result.removed_skills.length}`, `Added ${addedSkillCount} · Removed ${result.removed_skills.length}`)}</dd>
         </div>
         <div>
-          <dt>抽取修订</dt>
+          <dt>{text('抽取修订', 'Extraction revision')}</dt>
           <dd>{result.extraction_revision_no ? `r${result.extraction_revision_no}` : '—'}</dd>
         </div>
         <div>
-          <dt>模型调用</dt>
-          <dd>{result.llm_requests} 次 · {result.input_tokens + result.output_tokens} tokens</dd>
+          <dt>{text('模型调用', 'Model calls')}</dt>
+          <dd>{result.llm_requests} {text('次', 'calls')} · {result.input_tokens + result.output_tokens} tokens</dd>
         </div>
       </dl>
 
       <div className="jobs-page__optimization-block">
-        <strong>优化后岗位定义</strong>
+        <strong>{text('优化后岗位定义', 'Optimized job definition')}</strong>
         <p>{result.definition}</p>
       </div>
 
       <div className="jobs-page__optimization-block">
-        <strong>优化后技能列表（{result.skills.length}）</strong>
+        <strong>{text(`优化后技能列表（${result.skills.length}）`, `Optimized skills (${result.skills.length})`)}</strong>
         {result.skills.length ? (
           <ul className="jobs-page__optimization-skill-list">
             {result.skills.map((skill) => (
               <li key={skill.skill_id}>
                 <div>
                   <strong>{skill.name}</strong>
-                  <span>{skill.requirement_type === 'required' ? '必备' : '加分'}</span>
-                  <span>{skill.action === 'add' ? '新增' : '保留'}</span>
-                  <span>权重 {percent(skill.weight)} · 置信度 {percent(skill.confidence)}</span>
+                  <span>{skill.requirement_type === 'required' ? text('必备', 'Required') : text('加分', 'Preferred')}</span>
+                  <span>{skill.action === 'add' ? text('新增', 'Added') : text('保留', 'Retained')}</span>
+                  <span>{text('权重', 'Weight')} {percent(skill.weight)} · {text('置信度', 'Confidence')} {percent(skill.confidence)}</span>
                 </div>
                 <p>{skill.reason}</p>
               </li>
             ))}
           </ul>
         ) : (
-          <p>没有岗位技能。</p>
+          <p>{text('没有岗位技能。', 'No job skills.')}</p>
         )}
       </div>
 
       {result.removed_skills.length > 0 && (
         <div className="jobs-page__optimization-block">
-          <strong>移除技能及审核原因</strong>
+          <strong>{text('移除技能及审核原因', 'Removed skills and review reasons')}</strong>
           <ul className="jobs-page__optimization-removal-list">
             {result.removed_skills.map((skill) => (
               <li key={skill.skill_id}><strong>{skill.name}</strong>{skill.reason}</li>
@@ -594,21 +617,21 @@ function JobOptimizationResultPanel({ result }: { result: JobOptimizationResult 
       )}
 
       <div className="jobs-page__optimization-block">
-        <strong>优化后核心职责</strong>
+        <strong>{text('优化后核心职责', 'Optimized core responsibilities')}</strong>
         {result.responsibilities.length ? (
           <ul>{result.responsibilities.map((responsibility) => (
             <li key={responsibility}>{responsibility}</li>
           ))}</ul>
-        ) : <p>暂无核心职责。</p>}
+        ) : <p>{text('暂无核心职责。', 'No core responsibilities.')}</p>}
       </div>
 
       <div className="jobs-page__optimization-block">
-        <strong>优化后应用场景</strong>
+        <strong>{text('优化后应用场景', 'Optimized application scenarios')}</strong>
         {result.application_scenarios.length ? (
           <ul>{result.application_scenarios.map((scenario) => (
             <li key={scenario}>{scenario}</li>
           ))}</ul>
-        ) : <p>暂无应用场景。</p>}
+        ) : <p>{text('暂无应用场景。', 'No application scenarios.')}</p>}
       </div>
     </section>
   )
@@ -658,6 +681,14 @@ export function JobsPage({
   onOpenEvidenceQuality,
   onOpenVersionManagement,
 }: JobsPageProps) {
+  const { english, locale, text } = useUiLanguage()
+  const visibleLevelLabels = english ? levelLabelsEnglish : levelLabels
+  const visibleStatusLabels = english ? statusLabelsEnglish : statusLabels
+  const visibleStatusFilterOptions: Array<{ value: ReviewStatus | ''; label: string }> = [
+    { value: '', label: text('全部状态', 'All statuses') },
+    { value: 'published', label: visibleStatusLabels.published },
+    { value: 'archived', label: visibleStatusLabels.archived },
+  ]
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [fieldFilter, setFieldFilter] = useState('')
@@ -948,13 +979,13 @@ export function JobsPage({
         if (error instanceof ApiRequestError && error.status === 404) {
           setGenerationTrendState({
             status: 'empty',
-            message: '暂无热点缓存，仍可继续生成。',
+            message: text('暂无热点缓存，仍可继续生成。', 'No trend cache is available; generation can still continue.'),
           })
           return
         }
         setGenerationTrendState({
           status: 'error',
-          message: `热点读取失败：${getJobErrorMessage(error)}`,
+          message: text(`热点读取失败：${getJobErrorMessage(error)}`, `Could not load trends: ${getJobErrorMessage(error)}`),
         })
       })
       .finally(() => {
@@ -1004,9 +1035,10 @@ export function JobsPage({
       setIsGenerationOpen(false)
       setGenerationDirection('')
       setFeedback(
-        `岗位 ${result.job_name} 已生成并发布；`
-        + `生成质量 ${result.generated_quality?.overall_score.toFixed(1) ?? '旧版未评分'} 分；`
-        + `数据源：${result.source_name}`,
+        text(
+          `岗位 ${result.job_name} 已生成并发布；生成质量 ${result.generated_quality?.overall_score.toFixed(1) ?? '旧版未评分'} 分；数据源：${result.source_name}`,
+          `Job ${result.job_name} was generated and published; quality score ${result.generated_quality?.overall_score.toFixed(1) ?? 'not scored by the legacy version'}; source: ${result.source_name}`,
+        ),
       )
       setPage(1)
       setStatusFilter('published')
@@ -1039,11 +1071,11 @@ export function JobsPage({
       setIsCreating(false)
       setIsCreatingBusy(false)
       setMutationError(null)
-      setFeedback(`岗位“${draft.job_name.trim()}”已创建`)
+      setFeedback(text(`岗位“${draft.job_name.trim()}”已创建`, `Job “${draft.job_name.trim()}” created`))
       reload()
       selectJob(result.job_id)
     } catch (error) {
-      if (!controller.signal.aborted) setMutationError(`创建失败：${getJobErrorMessage(error)}`)
+      if (!controller.signal.aborted) setMutationError(text(`创建失败：${getJobErrorMessage(error)}`, `Create failed: ${getJobErrorMessage(error)}`))
     } finally {
       if (mutationControllerRef.current === controller) {
         mutationControllerRef.current = null
@@ -1103,7 +1135,7 @@ export function JobsPage({
           status: 'error',
           jobId: detail.job_id,
           fallback,
-          message: `读取当前岗位版本失败：${getJobEditorErrorMessage(error)}`,
+          message: text(`读取当前岗位版本失败：${getJobEditorErrorMessage(error)}`, `Could not load current job version: ${getJobEditorErrorMessage(error, true)}`),
         })
       })
       .finally(() => {
@@ -1131,13 +1163,13 @@ export function JobsPage({
         ) {
           setEcosystemTrendState({
             status: 'empty',
-            message: '暂无热榜数据。',
+            message: text('暂无热榜数据。', 'No trend data is available.'),
           })
           return
         }
         setEcosystemTrendState({
           status: 'error',
-          message: `热榜读取失败：${getJobErrorMessage(error)}`,
+          message: text(`热榜读取失败：${getJobErrorMessage(error)}`, `Could not load trends: ${getJobErrorMessage(error)}`),
         })
       })
       .finally(() => {
@@ -1192,11 +1224,11 @@ export function JobsPage({
       if (result.changed) {
         setDetailState({ status: 'loading', jobId: requestedJobId })
         setFeedback(
-          `岗位能力已通过 ${result.model_name} 审核并发布 v${result.version}；评分已加入后台队列`,
+          text(`岗位能力已通过 ${result.model_name} 审核并发布 v${result.version}；评分已加入后台队列`, `Job capabilities passed ${result.model_name} review and were published as v${result.version}; scoring was queued.`),
         )
         reload()
       } else {
-        setFeedback(`审核完成，岗位内容没有变化，继续使用 v${result.version}`)
+        setFeedback(text(`审核完成，岗位内容没有变化，继续使用 v${result.version}`, `Review completed with no job content changes; continuing with v${result.version}.`))
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
@@ -1205,7 +1237,7 @@ export function JobsPage({
         )
         if (conflict) optimizationRequestRef.current = null
         setOptimizationConflict(conflict)
-        setOptimizationError(getJobOptimizationErrorMessage(error))
+        setOptimizationError(getJobOptimizationErrorMessage(error, english))
       }
     } finally {
       if (optimizationControllerRef.current === controller) {
@@ -1246,7 +1278,7 @@ export function JobsPage({
         } catch (error: unknown) {
           if (controller.signal.aborted) return
           setJobEditorConflict(isJobEditorConflict(error))
-          setJobEditorError(`岗位结构已保存，但备注未保存：${getJobEditorErrorMessage(error)}`)
+          setJobEditorError(text(`岗位结构已保存，但备注未保存：${getJobEditorErrorMessage(error)}`, `Job structure was saved, but the note was not: ${getJobEditorErrorMessage(error, true)}`))
           setJobEditorState({
             status: 'ready',
             jobId: selectedJobId,
@@ -1262,15 +1294,15 @@ export function JobsPage({
       setJobEditorConflict(false)
       setFeedback(
         result.changed
-          ? `岗位信息已保存，已发布新的岗位版本（抽取修订 r${result.current.revision_no}）；评分已加入后台队列`
-          : '岗位信息已保存，结构化内容没有变化',
+          ? text(`岗位信息已保存，已发布新的岗位版本（抽取修订 r${result.current.revision_no}）；评分已加入后台队列`, `Job information was saved and a new version was published (extraction revision r${result.current.revision_no}); scoring was queued.`)
+          : text('岗位信息已保存，结构化内容没有变化', 'Job information was saved with no structured content changes.'),
       )
       setDetailState({ status: 'loading', jobId: selectedJobId })
       reload()
     } catch (error) {
       if (!controller.signal.aborted) {
         setJobEditorConflict(isJobEditorConflict(error))
-        setJobEditorError(`保存失败：${getJobEditorErrorMessage(error)}`)
+        setJobEditorError(text(`保存失败：${getJobEditorErrorMessage(error)}`, `Save failed: ${getJobEditorErrorMessage(error, true)}`))
       }
     } finally {
       if (mutationControllerRef.current === controller) {
@@ -1310,8 +1342,8 @@ export function JobsPage({
         : 'published'
       setFeedback(
         archiveTarget.action === 'archive'
-          ? `岗位“${archiveTarget.jobName}”已归档`
-          : `岗位“${archiveTarget.jobName}”已恢复发布`,
+          ? text(`岗位“${archiveTarget.jobName}”已归档`, `Job “${archiveTarget.jobName}” archived`)
+          : text(`岗位“${archiveTarget.jobName}”已恢复发布`, `Job “${archiveTarget.jobName}” restored to published`),
       )
       setPage(1)
       setStatusFilter(nextStatus)
@@ -1335,8 +1367,8 @@ export function JobsPage({
       <ResourcePageHeader
         icon={BriefcaseBusiness}
         headingId="jobs-heading"
-        eyebrow="Occupation knowledge"
-        title="岗位库"
+        eyebrow={text('岗位知识', 'Occupation knowledge')}
+        title={text('岗位库', 'Jobs catalog')}
         actions={
           canEdit ? (
             <div className="jobs-page__header-actions">
@@ -1345,7 +1377,7 @@ export function JobsPage({
                 className="rw-button"
                 onClick={openJobGeneration}
               >
-                <Sparkles size={16} aria-hidden="true" />AI 生成岗位
+                <Sparkles size={16} aria-hidden="true" />{text('AI 生成岗位', 'Generate job with AI')}
               </button>
               <button
                 type="button"
@@ -1355,7 +1387,7 @@ export function JobsPage({
                   setIsCreating(true)
                 }}
               >
-                <Plus size={16} aria-hidden="true" />新建岗位
+                <Plus size={16} aria-hidden="true" />{text('新建岗位', 'New job')}
               </button>
             </div>
           ) : undefined
@@ -1363,7 +1395,7 @@ export function JobsPage({
       />
 
       {feedback && (
-        <ResourceFeedback tone="success" title="岗位已更新">{feedback}</ResourceFeedback>
+        <ResourceFeedback tone="success" title={text('岗位已更新', 'Job updated')}>{feedback}</ResourceFeedback>
       )}
 
       <form
@@ -1375,18 +1407,18 @@ export function JobsPage({
         }}
       >
         <div className="rw-commandbar__lead">
-          <strong>岗位索引</strong>
+          <strong>{text('岗位索引', 'Job index')}</strong>
         </div>
         <label className="rw-control rw-control--wide">
-          <span>关键词</span>
+          <span>{text('关键词', 'Keyword')}</span>
           <input
             value={keywordInput}
             onChange={(event) => setKeywordInput(event.target.value)}
-            placeholder="岗位名称"
+            placeholder={text('岗位名称', 'Job name')}
           />
         </label>
         <label className="rw-control">
-          <span>领域</span>
+          <span>{text('领域', 'Field')}</span>
           <ThemedSelect
             value={fieldFilter}
             onChange={(event) => {
@@ -1394,7 +1426,7 @@ export function JobsPage({
               setFieldFilter(event.target.value)
             }}
           >
-            <option value="">全部领域</option>
+            <option value="">{text('全部领域', 'All fields')}</option>
             {fields.map((field) => (
               <option key={field.code} value={field.code}>
                 {field.display_name}
@@ -1403,7 +1435,7 @@ export function JobsPage({
           </ThemedSelect>
         </label>
         <label className="rw-control">
-          <span>层级</span>
+          <span>{text('层级', 'Level')}</span>
           <ThemedSelect
             value={levelFilter}
             onChange={(event) => {
@@ -1411,16 +1443,16 @@ export function JobsPage({
               setLevelFilter(event.target.value as JobLevel | '')
             }}
           >
-            <option value="">全部层级</option>
+            <option value="">{text('全部层级', 'All levels')}</option>
             {levels.map((level) => (
               <option key={level} value={level}>
-                {levelLabels[level]}
+                {visibleLevelLabels[level]}
               </option>
             ))}
           </ThemedSelect>
         </label>
         <label className="rw-control">
-          <span>状态</span>
+          <span>{text('状态', 'Status')}</span>
           <ThemedSelect
             value={statusFilter}
             onChange={(event) => {
@@ -1428,22 +1460,22 @@ export function JobsPage({
               setStatusFilter(event.target.value as ReviewStatus | '')
             }}
           >
-            {statusFilterOptions.map((option) => (
+            {visibleStatusFilterOptions.map((option) => (
               <option key={option.value || 'all'} value={option.value}>
                 {option.label}
               </option>
             ))}
           </ThemedSelect>
         </label>
-        <button className="rw-button" type="submit"><Search size={15} aria-hidden="true" />应用筛选</button>
+        <button className="rw-button" type="submit"><Search size={15} aria-hidden="true" />{text('应用筛选', 'Apply filters')}</button>
       </form>
 
-      {listState.status === 'loading' && <ResourceFeedback tone="loading">正在读取岗位索引……</ResourceFeedback>}
+      {listState.status === 'loading' && <ResourceFeedback tone="loading">{text('正在读取岗位索引……', 'Loading job index…')}</ResourceFeedback>}
       {listState.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="岗位索引不可用"
-          action={<button className="rw-button" type="button" onClick={reload}><RefreshCw size={15} aria-hidden="true" />重新加载</button>}
+          title={text('岗位索引不可用', 'Job index unavailable')}
+          action={<button className="rw-button" type="button" onClick={reload}><RefreshCw size={15} aria-hidden="true" />{text('重新加载', 'Reload')}</button>}
         >
           {listState.message}
         </ResourceFeedback>
@@ -1451,9 +1483,9 @@ export function JobsPage({
       {listState.status === 'success' &&
         (listState.data.items.length === 0 ? (
           <ResourceEmpty
-            title="暂无符合条件的岗位"
-            description={canEdit ? '调整筛选条件，或创建首个岗位。' : '调整筛选条件后重试。'}
-            action={canEdit ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsCreating(true)}><Plus size={16} aria-hidden="true" />新建岗位</button> : undefined}
+            title={text('暂无符合条件的岗位', 'No matching jobs')}
+            description={canEdit ? text('调整筛选条件，或创建首个岗位。', 'Adjust the filters or create the first job.') : text('调整筛选条件后重试。', 'Adjust the filters and try again.')}
+            action={canEdit ? <button className="rw-button rw-button--primary" type="button" onClick={() => setIsCreating(true)}><Plus size={16} aria-hidden="true" />{text('新建岗位', 'New job')}</button> : undefined}
           />
         ) : (
           <div className="rw-card-grid rw-job-grid">
@@ -1465,7 +1497,7 @@ export function JobsPage({
                   key={job.job_id}
                   role="button"
                   tabIndex={0}
-                  aria-label={`打开岗位 ${job.job_name}`}
+                  aria-label={text(`打开岗位 ${job.job_name}`, `Open job ${job.job_name}`)}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest('button, a, input, select, textarea')) return
                     selectJob(job.job_id)
@@ -1482,25 +1514,25 @@ export function JobsPage({
                     <div className="rw-job-card__identity">
                       <strong>{job.job_name}</strong>
                     </div>
-                    <span className={`rw-pill rw-pill--${job.status}`}>{statusLabels[job.status]}</span>
+                    <span className={`rw-pill rw-pill--${job.status}`}>{visibleStatusLabels[job.status]}</span>
                   </div>
                   <div className="rw-job-card__meta">
                     <span>{resolveFieldName(job.field)}</span>
-                    <span>{levelLabels[job.level]}</span>
+                    <span>{visibleLevelLabels[job.level]}</span>
                   </div>
-                  {job.note && <p className="jobs-page__job-note">备注：{job.note}</p>}
-                  <div className="rw-confidence" aria-label={`置信度 ${confidencePercent}%`}>
-                    <span>置信度</span>
+                  {job.note && <p className="jobs-page__job-note">{text('备注：', 'Note: ')}{job.note}</p>}
+                  <div className="rw-confidence" aria-label={text(`置信度 ${confidencePercent}%`, `Confidence ${confidencePercent}%`)}>
+                    <span>{text('置信度', 'Confidence')}</span>
                     <div><i style={{ width: `${confidencePercent}%` }} /></div>
                     <strong>{confidencePercent}%</strong>
                   </div>
                   <footer className="rw-job-card__footer">
-                    <time dateTime={job.published_at ?? undefined}>发布时间：{formatDateTime(job.published_at)}</time>
+                    <time dateTime={job.published_at ?? undefined}>{text('发布时间：', 'Published: ')}{formatDateTime(job.published_at, locale)}</time>
                     <div className="jobs-page__card-actions">
-                      <button className="rw-button rw-button--quiet" type="button" onClick={() => selectJob(job.job_id)}>打开岗位</button>
+                      <button className="rw-button rw-button--quiet" type="button" onClick={() => selectJob(job.job_id)}>{text('打开岗位', 'Open job')}</button>
                       {canEdit && (
                         <button className="rw-button rw-button--quiet" type="button" onClick={() => requestArchive(job)}>
-                          {job.status === 'archived' ? '取消归档' : '归档'}
+                          {job.status === 'archived' ? text('取消归档', 'Unarchive') : text('归档', 'Archive')}
                         </button>
                       )}
                     </div>
@@ -1516,7 +1548,7 @@ export function JobsPage({
           page={listState.data.page}
           total={listState.data.total}
           hasNext={listState.data.has_next}
-          label="岗位分页"
+          label={text('岗位分页', 'Jobs pagination')}
           onPrevious={() => { setListState({ status: 'loading' }); setPage((value) => Math.max(1, value - 1)) }}
           onNext={() => { setListState({ status: 'loading' }); setPage((value) => value + 1) }}
         />
@@ -1529,10 +1561,10 @@ export function JobsPage({
           onClose={closeGenerationDialog}
         >
           <header>
-            <div><small>自然语言生成</small><h3 id="generate-job-heading">生成并发布新岗位</h3></div>
+            <div><small>{text('自然语言生成', 'Natural-language generation')}</small><h3 id="generate-job-heading">{text('生成并发布新岗位', 'Generate and publish a new job')}</h3></div>
             <button
               type="button"
-              aria-label="关闭"
+              aria-label={text('关闭', 'Close')}
               disabled={isGenerating}
               onClick={closeGenerationDialog}
             >×</button>
@@ -1545,14 +1577,14 @@ export function JobsPage({
             }}
           >
             <p className="jobs-page__generation-note">
-              生成成功后直接发布到岗位库，并归入“AI 新岗位发现”数据源。
+              {text('生成成功后直接发布到岗位库，并归入“AI 新岗位发现”数据源。', 'Successful generations publish directly to the jobs catalog under the “AI Job Discovery” source.')}
             </p>
             <label>
-              <span>岗位方向</span>
+              <span>{text('岗位方向', 'Job direction')}</span>
               <textarea
                 value={generationDirection}
                 onChange={(event) => setGenerationDirection(event.target.value)}
-                placeholder="例如：面向企业知识库问答、RAG 检索与多智能体编排的 AI 应用工程岗位"
+                placeholder={text('例如：面向企业知识库问答、RAG 检索与多智能体编排的 AI 应用工程岗位', 'For example: an AI application engineering role for enterprise knowledge Q&A, RAG, and multi-agent orchestration')}
                 disabled={isGenerating}
                 minLength={8}
                 maxLength={1000}
@@ -1562,39 +1594,39 @@ export function JobsPage({
             </label>
             <div className="jobs-page__generation-options">
               <label>
-                <span>所属领域</span>
+                <span>{text('所属领域', 'Field')}</span>
                 <ThemedSelect
                   value={generationField}
                   onChange={(event) => setGenerationField(event.target.value)}
                   disabled={isGenerating}
                 >
-                  <option value="">根据参考岗位自动选择</option>
+                  <option value="">{text('根据参考岗位自动选择', 'Choose automatically from reference jobs')}</option>
                   {publishedFields.map((field) => (
                     <option key={field.code} value={field.code}>{field.display_name}</option>
                   ))}
                 </ThemedSelect>
               </label>
               <label>
-                <span>岗位层级</span>
+                <span>{text('岗位层级', 'Job level')}</span>
                 <ThemedSelect
                   value={generationLevel}
                   onChange={(event) => setGenerationLevel(event.target.value as JobLevel | '')}
                   disabled={isGenerating}
                 >
-                  <option value="">根据描述自动判断</option>
+                  <option value="">{text('根据描述自动判断', 'Infer automatically from the description')}</option>
                   {levels.map((level) => (
-                    <option key={level} value={level}>{levelLabels[level]}</option>
+                    <option key={level} value={level}>{visibleLevelLabels[level]}</option>
                   ))}
                 </ThemedSelect>
               </label>
             </div>
-            <section className="jobs-page__generation-hotspots" aria-label="已缓存技术热点">
-              <strong>已缓存技术热点</strong>
-              {generationTrendState.status === 'loading' && <p>正在读取现有热点……</p>}
+            <section className="jobs-page__generation-hotspots" aria-label={text('已缓存技术热点', 'Cached technology trends')}>
+              <strong>{text('已缓存技术热点', 'Cached technology trends')}</strong>
+              {generationTrendState.status === 'loading' && <p>{text('正在读取现有热点……', 'Loading existing trends…')}</p>}
               {generationTrendState.status === 'success' && (
                 generationTrendState.data.topics.length > 0
                   ? <p>{generationTrendState.data.topics.slice(0, 6).map((topic) => topic.capability_name).join(' · ')}</p>
-                  : <p>暂无相关热点。</p>
+                  : <p>{text('暂无相关热点。', 'No relevant trends yet.')}</p>
               )}
               {(generationTrendState.status === 'empty' || generationTrendState.status === 'error') && (
                 <p>{generationTrendState.message}</p>
@@ -1607,19 +1639,19 @@ export function JobsPage({
                 onChange={(event) => setAllowGenerationWebSearch(event.target.checked)}
                 disabled={isGenerating}
               />
-              <span>允许补充公开网页摘要</span>
+              <span>{text('允许补充公开网页摘要', 'Allow public web summaries')}</span>
             </label>
             {generationError && (
-              <ResourceFeedback tone="error" title="岗位未生成">{generationError}</ResourceFeedback>
+              <ResourceFeedback tone="error" title={text('岗位未生成', 'Job was not generated')}>{generationError}</ResourceFeedback>
             )}
             <footer>
-              <button className="rw-button" type="button" disabled={isGenerating} onClick={closeGenerationDialog}>取消</button>
+              <button className="rw-button" type="button" disabled={isGenerating} onClick={closeGenerationDialog}>{text('取消', 'Cancel')}</button>
               <button
                 className="rw-button rw-button--primary"
                 type="submit"
                 disabled={isGenerating || generationDirection.trim().length < 8}
               >
-                {isGenerating ? '正在核验证据并生成……' : '生成并直接发布'}
+                {isGenerating ? text('正在核验证据并生成……', 'Validating evidence and generating…') : text('生成并直接发布', 'Generate and publish')}
               </button>
             </footer>
           </form>
@@ -1628,7 +1660,7 @@ export function JobsPage({
 
       {isCreating && (
         <JobDialog className="jobs-page__dialog--form" labelledBy="create-job-heading" onClose={closeCreateDialog}>
-          <header><div><small>新岗位</small><h3 id="create-job-heading">新建岗位</h3></div><button type="button" disabled={isCreatingBusy} onClick={closeCreateDialog} aria-label="关闭">×</button></header>
+          <header><div><small>{text('新岗位', 'New job')}</small><h3 id="create-job-heading">{text('新建岗位', 'Create job')}</h3></div><button type="button" disabled={isCreatingBusy} onClick={closeCreateDialog} aria-label={text('关闭', 'Close')}>×</button></header>
           <JobInformationForm
             initialValue={makeEmptyJobFormDraft(publishedFields)}
             fields={publishedFields}
@@ -1645,23 +1677,23 @@ export function JobsPage({
       {selectedJobId && (
         <ResourceDrawer
           className="jobs-page__job-drawer"
-          eyebrow="岗位详情"
-          title={displayedDetailState?.status === 'success' ? displayedDetailState.data.job_name : '正在读取岗位'}
+          eyebrow={text('岗位详情', 'Job details')}
+          title={displayedDetailState?.status === 'success' ? displayedDetailState.data.job_name : text('正在读取岗位', 'Loading job')}
           labelledBy="job-detail-heading"
           onClose={closeDetail}
         >
-          {displayedDetailState?.status === 'loading' && <p role="status">正在加载岗位详情……</p>}
-          {displayedDetailState?.status === 'error' && <ResourceFeedback tone="error" title="岗位详情不可用">{displayedDetailState.message}</ResourceFeedback>}
+          {displayedDetailState?.status === 'loading' && <p role="status">{text('正在加载岗位详情……', 'Loading job details…')}</p>}
+          {displayedDetailState?.status === 'error' && <ResourceFeedback tone="error" title={text('岗位详情不可用', 'Job details unavailable')}>{displayedDetailState.message}</ResourceFeedback>}
           {displayedDetailState?.status === 'success' && (
             <div className="jobs-page__detail">
               {isEditingJob ? (
                 jobEditorState?.status === 'loading' ? (
-                  <ResourceFeedback tone="loading" title="正在准备编辑表单">读取当前岗位版本……</ResourceFeedback>
+                  <ResourceFeedback tone="loading" title={text('正在准备编辑表单', 'Preparing the edit form')}>{text('读取当前岗位版本……', 'Loading the current job version…')}</ResourceFeedback>
                 ) : jobEditorState?.status === 'error' ? (
                   <ResourceFeedback
                     tone="error"
-                    title="岗位编辑器不可用"
-                    action={<button className="rw-button" type="button" onClick={() => openJobEditor(displayedDetailState.data)}>重新读取</button>}
+                    title={text('岗位编辑器不可用', 'Job editor unavailable')}
+                    action={<button className="rw-button" type="button" onClick={() => openJobEditor(displayedDetailState.data)}>{text('重新读取', 'Reload')}</button>}
                   >
                     {jobEditorState.message}
                   </ResourceFeedback>
@@ -1670,8 +1702,8 @@ export function JobsPage({
                     {jobEditorConflict && jobEditorError && (
                       <ResourceFeedback
                         tone="error"
-                        title="岗位版本需要刷新"
-                        action={<button className="rw-button" type="button" onClick={refreshAfterJobConflict}>刷新岗位</button>}
+                        title={text('岗位版本需要刷新', 'Job version needs refreshing')}
+                        action={<button className="rw-button" type="button" onClick={refreshAfterJobConflict}>{text('刷新岗位', 'Refresh job')}</button>}
                       >
                         {jobEditorError}
                       </ResourceFeedback>
@@ -1711,27 +1743,27 @@ export function JobsPage({
                           else openJobOptimization()
                         }}
                       >
-                        <TrendingUp size={16} aria-hidden="true" />更新岗位能力
+                        <TrendingUp size={16} aria-hidden="true" />{text('更新岗位能力', 'Update job capabilities')}
                       </button>
                     )}
                     {onOpenEvidenceQuality && (
                       <button type="button" className="rw-button" disabled={isOptimizing} onClick={openEvidenceQuality}>
-                        <ShieldCheck size={16} aria-hidden="true" />查看 JD 评分
+                        <ShieldCheck size={16} aria-hidden="true" />{text('查看 JD 评分', 'View JD score')}
                       </button>
                     )}
                     {onOpenVersionManagement && (
                       <button type="button" className="rw-button" disabled={isOptimizing} onClick={openVersionManagement}>
-                        <History size={16} aria-hidden="true" />版本管理
+                        <History size={16} aria-hidden="true" />{text('版本管理', 'Version history')}
                       </button>
                     )}
                     {canEdit && (
                       <button type="button" className="rw-button" disabled={isOptimizing} onClick={() => openJobEditor(displayedDetailState.data)}>
-                        编辑岗位信息
+                        {text('编辑岗位信息', 'Edit job information')}
                       </button>
                     )}
                     {canEdit && (
                       <button type="button" className="rw-button" disabled={isOptimizing} onClick={() => requestArchive(displayedDetailState.data)}>
-                        {displayedDetailState.data.status === 'archived' ? '取消归档' : '归档岗位'}
+                        {displayedDetailState.data.status === 'archived' ? text('取消归档', 'Unarchive') : text('归档岗位', 'Archive job')}
                       </button>
                     )}
                   </div>
@@ -1743,7 +1775,7 @@ export function JobsPage({
                       aria-labelledby="job-optimization-heading"
                     >
                       <div className="jobs-page__optimization-heading">
-                        <h4 id="job-optimization-heading">能力更新</h4>
+                        <h4 id="job-optimization-heading">{text('能力更新', 'Capability update')}</h4>
                         <span className="jobs-page__optimization-version">v{displayedDetailState.data.version}</span>
                       </div>
 
@@ -1758,17 +1790,17 @@ export function JobsPage({
                             </span>
                             <div>
                               <div className="jobs-page__trend-title-line">
-                                <strong>技术热点</strong>
+                                <strong>{text('技术热点', 'Technology trends')}</strong>
                                 {ecosystemTrendState.status === 'success' && (
                                   <span className="jobs-page__trend-count">
-                                    {ecosystemTrendState.data.topics.length} 项匹配
+                                    {text(`${ecosystemTrendState.data.topics.length} 项匹配`, `${ecosystemTrendState.data.topics.length} matches`)}
                                   </span>
                                 )}
                               </div>
                               {ecosystemTrendState.status === 'success' && (
                                 <span>
-                                  {formatTrendTime(ecosystemTrendState.data.finished_at)}
-                                  {ecosystemTrendState.data.status === 'partial' && ' · 部分可用'}
+                                  {formatTrendTime(ecosystemTrendState.data.finished_at, locale)}
+                                  {ecosystemTrendState.data.status === 'partial' && text(' · 部分可用', ' · Partially available')}
                                 </span>
                               )}
                             </div>
@@ -1776,8 +1808,8 @@ export function JobsPage({
                           <button
                             type="button"
                             className="rw-icon-button jobs-page__trend-refresh"
-                            aria-label="刷新技术热点"
-                            title="刷新技术热点"
+                            aria-label={text('刷新技术热点', 'Refresh technology trends')}
+                            title={text('刷新技术热点', 'Refresh technology trends')}
                             disabled={ecosystemTrendState.status === 'loading' || isOptimizing}
                             onClick={loadLatestEcosystemTrends}
                           >
@@ -1786,7 +1818,7 @@ export function JobsPage({
                         </div>
 
                         {ecosystemTrendState.status === 'loading' && (
-                          <p className="jobs-page__trend-note" role="status">正在加载热榜……</p>
+                          <p className="jobs-page__trend-note" role="status">{text('正在加载热榜……', 'Loading trends…')}</p>
                         )}
 
                         {(ecosystemTrendState.status === 'empty' || ecosystemTrendState.status === 'error') && (
@@ -1797,32 +1829,32 @@ export function JobsPage({
                           <>
                             {ecosystemTrendState.data.topic_modeling_error && (
                               <p className="jobs-page__trend-note" role="status">
-                                主题归纳暂不可用，未审核的新线索已经保留。
+                                {text('主题归纳暂不可用，未审核的新线索已经保留。', 'Topic summarization is unavailable; unreviewed new signals were retained.')}
                               </p>
                             )}
                             {(ecosystemTrendState.data.novel_evidence_count > 0 ||
                               ecosystemTrendState.data.ambiguous_evidence_count > 0 ||
                               ecosystemTrendState.data.discovered_topic_count > 0 ||
                               ecosystemTrendState.data.noise_evidence_count > 0) && (
-                              <p className="jobs-page__trend-discovery" aria-label="开放世界发现概况">
-                                新线索 {ecosystemTrendState.data.novel_evidence_count}
-                                {' · '}待归类 {ecosystemTrendState.data.ambiguous_evidence_count}
-                                {' · '}新主题 {ecosystemTrendState.data.discovered_topic_count}
+                              <p className="jobs-page__trend-discovery" aria-label={text('开放世界发现概况', 'Open-world discovery summary')}>
+                                {text('新线索', 'New signals')} {ecosystemTrendState.data.novel_evidence_count}
+                                {' · '}{text('待归类', 'Unclassified')} {ecosystemTrendState.data.ambiguous_evidence_count}
+                                {' · '}{text('新主题', 'New topics')} {ecosystemTrendState.data.discovered_topic_count}
                                 {ecosystemTrendState.data.noise_evidence_count > 0 && (
-                                  <> · 噪声 {ecosystemTrendState.data.noise_evidence_count}</>
+                                  <> · {text('噪声', 'Noise')} {ecosystemTrendState.data.noise_evidence_count}</>
                                 )}
                               </p>
                             )}
                             {ecosystemTrendState.data.topics.length > 0 ? (
                               <>
-                                <div className="jobs-page__trend-topics" role="list" aria-label="技术热点">
+                                <div className="jobs-page__trend-topics" role="list" aria-label={text('技术热点', 'Technology trends')}>
                                   {[...ecosystemTrendState.data.topics]
                                     .sort((left, right) => (
                                       (right.job_relevance?.relevance_score ?? right.weekly_score) -
                                       (left.job_relevance?.relevance_score ?? left.weekly_score)
                                     ))
                                     .map((topic) => {
-                                      const capabilityName = formatEcosystemCapability(topic)
+                                      const capabilityName = formatEcosystemCapability(topic, english)
                                       const relation = topic.job_relevance?.role_relation
                                       const firstEvidenceId = topic.evidence_ids[0]
                                       const body = (
@@ -1830,17 +1862,17 @@ export function JobsPage({
                                           <span className="jobs-page__trend-topic-indicator" aria-hidden="true" />
                                           <span className="jobs-page__trend-topic-name">{capabilityName}</span>
                                           <span className="jobs-page__trend-topic-state">
-                                            {ecosystemLifecycleLabels[topic.lifecycle_state]}
+                                            {english ? topic.lifecycle_state.charAt(0).toUpperCase() + topic.lifecycle_state.slice(1) : ecosystemLifecycleLabels[topic.lifecycle_state]}
                                           </span>
                                           {relation && (
                                             <span className="jobs-page__trend-topic-relation">
-                                              {ecosystemRelationLabels[relation]}
+                                              {english ? relation.toLowerCase().replaceAll('_', ' ') : ecosystemRelationLabels[relation]}
                                             </span>
                                           )}
                                         </>
                                       )
                                       const className = `jobs-page__trend-topic${relation === 'DIRECT' ? ' is-direct' : ''}`
-                                      const details = formatEcosystemTrendDetails(topic, ecosystemTrendState.data.topics)
+                                      const details = formatEcosystemTrendDetails(topic, ecosystemTrendState.data.topics, english)
                                       /*
                                        * 有证据的主题做成按钮：「这个技术在涨」必须能点回原文，
                                        * 否则它就是一句无法核对的断言。没有 evidence_ids 的主题
@@ -1852,7 +1884,7 @@ export function JobsPage({
                                           type="button"
                                           className={`${className} is-actionable`}
                                           role="listitem"
-                                          title={`${details}\n点击查看证据原文`}
+                                          title={`${details}\n${text('点击查看证据原文', 'Open source evidence')}`}
                                           onClick={() => setTrendEvidence({
                                             evidenceId: firstEvidenceId,
                                             topicName: capabilityName,
@@ -1873,17 +1905,17 @@ export function JobsPage({
                                     })}
                                 </div>
                                 <div className="jobs-page__trend-footer">
-                                  <span className="jobs-page__trend-source-label">来源</span>
-                                  <div className="jobs-page__trend-sources" role="group" aria-label="热榜来源">
+                                  <span className="jobs-page__trend-source-label">{text('来源', 'Sources')}</span>
+                                  <div className="jobs-page__trend-sources" role="group" aria-label={text('热榜来源', 'Trend sources')}>
                                     {ecosystemTrendState.data.requested_sources.map((source) => (
-                                      <span key={source}>{ecosystemSourceLabels[source] ?? '技术社区'}</span>
+                                      <span key={source}>{english ? source : ecosystemSourceLabels[source] ?? '技术社区'}</span>
                                     ))}
                                   </div>
                                 </div>
                               </>
                             ) : (
                               <p className="jobs-page__trend-note">
-                                {formatEmptyJobTrendMessage(ecosystemTrendState.data)}
+                                {formatEmptyJobTrendMessage(ecosystemTrendState.data, english)}
                               </p>
                             )}
                           </>
@@ -1900,10 +1932,10 @@ export function JobsPage({
                         {optimizationError && (
                           <ResourceFeedback
                             tone="error"
-                            title="岗位能力更新没有完成"
+                            title={text('岗位能力更新没有完成', 'Job capability update did not complete')}
                             action={optimizationConflict ? (
                               <button className="rw-button" type="button" onClick={refreshAfterJobConflict}>
-                                刷新岗位
+                                {text('刷新岗位', 'Refresh job')}
                               </button>
                             ) : undefined}
                           >
@@ -1913,7 +1945,7 @@ export function JobsPage({
 
                         {isOptimizing && (
                           <p className="jobs-page__optimization-pending" role="status">
-                            正在更新岗位能力……
+                            {text('正在更新岗位能力……', 'Updating job capabilities…')}
                           </p>
                         )}
 
@@ -1924,7 +1956,7 @@ export function JobsPage({
                             disabled={isOptimizing}
                             onClick={() => setIsOptimizationOpen(false)}
                           >
-                            取消
+                            {text('取消', 'Cancel')}
                           </button>
                           <button
                             className="rw-button rw-button--primary"
@@ -1937,15 +1969,15 @@ export function JobsPage({
                             title={
                               ecosystemTrendState.status === 'success' &&
                               ecosystemTrendState.data.topics.length === 0
-                                ? formatEmptyJobTrendMessage(ecosystemTrendState.data)
+                                ? formatEmptyJobTrendMessage(ecosystemTrendState.data, english)
                                 : undefined
                             }
                           >
                             {isOptimizing
-                              ? '更新中……'
+                              ? text('更新中……', 'Updating…')
                               : ecosystemTrendState.status === 'success'
-                                ? formatJobTrendSubmitLabel(ecosystemTrendState.data)
-                                : '确认更新'}
+                                ? formatJobTrendSubmitLabel(ecosystemTrendState.data, english)
+                                : text('确认更新', 'Confirm update')}
                           </button>
                         </footer>
                       </form>
@@ -1957,25 +1989,25 @@ export function JobsPage({
                   )}
 
                   <dl>
-                    <div><dt>数据源</dt><dd>{formatJobSources(displayedDetailState.data.sources)}</dd></div>
-                    <div><dt>岗位版本</dt><dd>v{displayedDetailState.data.version}</dd></div>
-                    <div><dt>领域</dt><dd>{resolveFieldName(displayedDetailState.data.field, displayedDetailState.data.field_name)}</dd></div>
-                    <div><dt>层级</dt><dd>{levelLabels[displayedDetailState.data.level]}</dd></div>
-                    <div><dt>状态</dt><dd>{statusLabels[displayedDetailState.data.status]}</dd></div>
-                    <div><dt>发布时间</dt><dd>{formatDateTime(displayedDetailState.data.published_at)}</dd></div>
-                    <div><dt>更新时间</dt><dd>{formatDateTime(displayedDetailState.data.updated_at)}</dd></div>
-                    <div><dt>备注</dt><dd>{displayedDetailState.data.note ?? '—'}</dd></div>
+                    <div><dt>{text('数据源', 'Data sources')}</dt><dd>{formatJobSources(displayedDetailState.data.sources, english)}</dd></div>
+                    <div><dt>{text('岗位版本', 'Job version')}</dt><dd>v{displayedDetailState.data.version}</dd></div>
+                    <div><dt>{text('领域', 'Field')}</dt><dd>{resolveFieldName(displayedDetailState.data.field, displayedDetailState.data.field_name)}</dd></div>
+                    <div><dt>{text('层级', 'Level')}</dt><dd>{visibleLevelLabels[displayedDetailState.data.level]}</dd></div>
+                    <div><dt>{text('状态', 'Status')}</dt><dd>{visibleStatusLabels[displayedDetailState.data.status]}</dd></div>
+                    <div><dt>{text('发布时间', 'Published')}</dt><dd>{formatDateTime(displayedDetailState.data.published_at, locale)}</dd></div>
+                    <div><dt>{text('更新时间', 'Updated')}</dt><dd>{formatDateTime(displayedDetailState.data.updated_at, locale)}</dd></div>
+                    <div><dt>{text('备注', 'Note')}</dt><dd>{displayedDetailState.data.note ?? '—'}</dd></div>
                   </dl>
                   <JobQualityScorePanel scores={displayedDetailState.data.quality_scores} />
-                  <section><h4>岗位定义</h4><p>{displayedDetailState.data.definition}</p></section>
-                  <section><h4>核心职责</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
-                  <section><h4>应用场景</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无</p>}</section>
-                  <JobSkillGroup title="必备技能" hint="岗位要求必须具备的能力。" skills={displayedDetailState.data.required_skills} />
-                  <JobSkillGroup title="加分技能" hint="具备后更有竞争力，但不是硬性要求。" skills={displayedDetailState.data.preferred_skills} />
+                  <section><h4>{text('岗位定义', 'Job definition')}</h4><p>{displayedDetailState.data.definition}</p></section>
+                  <section><h4>{text('核心职责', 'Core responsibilities')}</h4>{displayedDetailState.data.core_responsibilities.length ? <ul>{displayedDetailState.data.core_responsibilities.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{text('暂无', 'None')}</p>}</section>
+                  <section><h4>{text('应用场景', 'Application scenarios')}</h4>{displayedDetailState.data.application_scenarios.length ? <ul>{displayedDetailState.data.application_scenarios.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{text('暂无', 'None')}</p>}</section>
+                  <JobSkillGroup title={text('必备技能', 'Required skills')} hint={text('岗位要求必须具备的能力。', 'Capabilities required for this job.')} skills={displayedDetailState.data.required_skills} />
+                  <JobSkillGroup title={text('加分技能', 'Preferred skills')} hint={text('具备后更有竞争力，但不是硬性要求。', 'Helpful for competitiveness but not mandatory.')} skills={displayedDetailState.data.preferred_skills} />
                   {!displayedDetailState.data.generated_quality && (
-                    <small className="jobs-page__evidence-note">暂无可用技能证据。</small>
+                    <small className="jobs-page__evidence-note">{text('暂无可用技能证据。', 'No skill evidence is available.')}</small>
                   )}
-                  {!canEdit && <p className="jobs-page__contract-note">当前角色为只读，仅数据管理员及以上可以编辑岗位信息或归档岗位。</p>}
+                  {!canEdit && <p className="jobs-page__contract-note">{text('当前角色为只读，仅数据管理员及以上可以编辑岗位信息或归档岗位。', 'Your current role is read-only. Data managers and above can edit or archive jobs.')}</p>}
                 </>
               )}
             </div>
@@ -1991,16 +2023,16 @@ export function JobsPage({
         >
           <header>
             <div>
-              <small>确认岗位操作</small>
-              <h3 id="job-archive-heading">{archiveTarget.action === 'archive' ? '归档岗位' : '取消归档岗位'}</h3>
+              <small>{text('确认岗位操作', 'Confirm job action')}</small>
+              <h3 id="job-archive-heading">{archiveTarget.action === 'archive' ? text('归档岗位', 'Archive job') : text('取消归档岗位', 'Unarchive job')}</h3>
             </div>
-            <button type="button" aria-label="关闭" disabled={isArchiving} onClick={() => { if (!isArchiving) setArchiveTarget(null) }}>×</button>
+            <button type="button" aria-label={text('关闭', 'Close')} disabled={isArchiving} onClick={() => { if (!isArchiving) setArchiveTarget(null) }}>×</button>
           </header>
           <div className="jobs-page__archive-confirm">
             <p><strong>{archiveTarget.jobName}</strong></p>
-            <p>{archiveTarget.action === 'archive' ? '归档后岗位不再作为当前可用资源，但历史引用会保留。' : '取消归档会将岗位恢复为已发布状态。'}</p>
-            {archiveError && <ResourceFeedback tone="error" title="操作失败">{archiveError}</ResourceFeedback>}
-            <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>取消</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? '处理中……' : archiveTarget.action === 'archive' ? '确认归档' : '确认取消归档'}</button></footer>
+            <p>{archiveTarget.action === 'archive' ? text('归档后岗位不再作为当前可用资源，但历史引用会保留。', 'The job will no longer be a current resource, but historical references remain.') : text('取消归档会将岗位恢复为已发布状态。', 'Unarchiving restores the job to published status.')}</p>
+            {archiveError && <ResourceFeedback tone="error" title={text('操作失败', 'Action failed')}>{archiveError}</ResourceFeedback>}
+            <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>{text('取消', 'Cancel')}</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? text('处理中……', 'Processing…') : archiveTarget.action === 'archive' ? text('确认归档', 'Archive') : text('确认取消归档', 'Unarchive')}</button></footer>
           </div>
         </JobDialog>
       )}

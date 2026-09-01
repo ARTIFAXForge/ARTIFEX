@@ -67,11 +67,17 @@ export type ClassifyApiErrorOptions = {
   resourceKind?: ApiErrorResourceKind
   /** 命中 404 时提供给用户的出口，由调用点注入（分类层不认识路由）。 */
   notFoundActions?: readonly ApiErrorAction[]
+  /** UI locale. Omitted callers keep the original Simplified Chinese behavior. */
+  locale?: 'zh-CN' | 'en-US'
 }
 
-const retryAction: ApiErrorAction = { kind: 'retry', label: '重试' }
-const reloadAction: ApiErrorAction = { kind: 'reload', label: '重新加载' }
-const signInAction: ApiErrorAction = { kind: 'reauthenticate', label: '重新登录' }
+function actionLabels(locale: 'zh-CN' | 'en-US') {
+  return {
+    retry: { kind: 'retry', label: locale === 'en-US' ? 'Retry' : '重试' },
+    reload: { kind: 'reload', label: locale === 'en-US' ? 'Reload' : '重新加载' },
+    signIn: { kind: 'reauthenticate', label: locale === 'en-US' ? 'Sign in again' : '重新登录' },
+  } satisfies Record<string, ApiErrorAction>
+}
 
 /**
  * fetch 在网络层失败时抛的是 TypeError；`apiRequest` 会把它转成 status 0 的
@@ -106,40 +112,56 @@ export function isRetryableApiError(error: unknown): boolean {
   return false
 }
 
-function fallbackDetail(resource: string | undefined): string {
+function fallbackDetail(resource: string | undefined, locale: 'zh-CN' | 'en-US'): string {
+  if (locale === 'en-US') {
+    return resource ? `An unknown error occurred while loading ${resource}.` : 'An unknown request error occurred.'
+  }
   return resource ? `加载${resource}时发生未知错误` : '请求过程中发生未知错误'
 }
 
-function notFoundTitle(kind: ApiErrorResourceKind): string {
+function notFoundTitle(kind: ApiErrorResourceKind, locale: 'zh-CN' | 'en-US'): string {
+  if (locale === 'en-US') {
+    return kind === 'snapshot' ? 'Snapshot not found or deleted' : 'Resource not found'
+  }
   return kind === 'snapshot' ? '快照不存在或已被删除' : '未找到该资源'
 }
 
 function notFoundDetail(
   kind: ApiErrorResourceKind,
   message: string,
+  locale: 'zh-CN' | 'en-US',
 ): string {
   if (kind !== 'snapshot') return message
   // 恢复上次浏览位置是本地行为，服务端并不知道这个快照曾经被打开过。
-  return '上次浏览的快照已经不在了，可能已被删除或属于其它工作区。'
+  return locale === 'en-US'
+    ? 'The last viewed snapshot is no longer available. It may have been deleted or belong to another workspace.'
+    : '上次浏览的快照已经不在了，可能已被删除或属于其它工作区。'
 }
 
 export function classifyApiError(
   error: unknown,
   options: ClassifyApiErrorOptions = {},
 ): ClassifiedApiError {
-  const { resource, resourceKind = 'generic', notFoundActions = [] } = options
+  const {
+    resource,
+    resourceKind = 'generic',
+    notFoundActions = [],
+    locale = 'zh-CN',
+  } = options
+  const labels = actionLabels(locale)
+  const english = locale === 'en-US'
 
   if (isNetworkError(error)) {
     return {
       tone: 'error',
-      title: '无法连接服务',
-      detail: '网络似乎断开了，请检查连接后重试。',
+      title: english ? 'Unable to connect' : '无法连接服务',
+      detail: english ? 'The network appears to be offline. Check your connection and try again.' : '网络似乎断开了，请检查连接后重试。',
       retryable: true,
       retryAfterSeconds: null,
       requestId: error instanceof ApiRequestError ? error.requestId : null,
       code: error instanceof ApiRequestError ? error.code : 'NETWORK_ERROR',
       status: 0,
-      actions: [retryAction],
+      actions: [labels.retry],
     }
   }
 
@@ -155,10 +177,10 @@ export function classifyApiError(
       return {
         ...base,
         tone: 'warning',
-        title: '登录状态已失效',
-        detail: '请重新登录后继续。',
+        title: english ? 'Session expired' : '登录状态已失效',
+        detail: english ? 'Sign in again to continue.' : '请重新登录后继续。',
         retryable: false,
-        actions: [signInAction],
+        actions: [labels.signIn],
       }
     }
 
@@ -166,8 +188,8 @@ export function classifyApiError(
       return {
         ...base,
         tone: 'warning',
-        title: '没有访问权限',
-        detail: error.message,
+        title: english ? 'Access denied' : '没有访问权限',
+        detail: english ? 'Your current workspace role does not allow this action.' : error.message,
         retryable: false,
         actions: [],
       }
@@ -177,8 +199,8 @@ export function classifyApiError(
       return {
         ...base,
         tone: 'warning',
-        title: notFoundTitle(resourceKind),
-        detail: notFoundDetail(resourceKind, error.message),
+        title: notFoundTitle(resourceKind, locale),
+        detail: notFoundDetail(resourceKind, error.message, locale),
         retryable: false,
         actions: notFoundActions,
       }
@@ -188,10 +210,12 @@ export function classifyApiError(
       return {
         ...base,
         tone: 'warning',
-        title: '数据已被他人更新',
-        detail: `${error.message}。请重新加载后再操作，避免覆盖别人的修改。`,
+        title: english ? 'Data changed elsewhere' : '数据已被他人更新',
+        detail: english
+          ? 'Reload the latest data before trying again to avoid overwriting another change.'
+          : `${error.message}。请重新加载后再操作，避免覆盖别人的修改。`,
         retryable: false,
-        actions: [reloadAction],
+        actions: [labels.reload],
       }
     }
 
@@ -200,13 +224,13 @@ export function classifyApiError(
       return {
         ...base,
         tone: 'warning',
-        title: '请求过于频繁',
+        title: english ? 'Too many requests' : '请求过于频繁',
         detail:
           wait === null
-            ? '服务正在限流，请稍后再试。'
-            : `服务正在限流，请在 ${wait} 秒后重试。`,
+            ? (english ? 'The service is rate-limited. Try again shortly.' : '服务正在限流，请稍后再试。')
+            : (english ? `The service is rate-limited. Try again in ${wait} seconds.` : `服务正在限流，请在 ${wait} 秒后重试。`),
         retryable: true,
-        actions: [retryAction],
+        actions: [labels.retry],
       }
     }
 
@@ -214,18 +238,18 @@ export function classifyApiError(
       return {
         ...base,
         tone: 'error',
-        title: '服务暂时不可用',
-        detail: `${error.message}。稍后重试通常就能恢复。`,
+        title: english ? 'Service temporarily unavailable' : '服务暂时不可用',
+        detail: english ? 'The service failed to complete the request. Try again shortly.' : `${error.message}。稍后重试通常就能恢复。`,
         retryable: true,
-        actions: [retryAction],
+        actions: [labels.retry],
       }
     }
 
     return {
       ...base,
       tone: 'error',
-      title: '请求失败',
-      detail: error.message,
+      title: english ? 'Request failed' : '请求失败',
+      detail: english ? 'The request could not be completed.' : error.message,
       retryable: false,
       actions: [],
     }
@@ -234,27 +258,27 @@ export function classifyApiError(
   if (error instanceof Error) {
     return {
       tone: 'error',
-      title: '请求失败',
-      detail: error.message || fallbackDetail(resource),
+      title: english ? 'Request failed' : '请求失败',
+      detail: error.message || fallbackDetail(resource, locale),
       retryable: false,
       retryAfterSeconds: null,
       requestId: null,
       code: null,
       status: null,
-      actions: [retryAction],
+      actions: [labels.retry],
     }
   }
 
   return {
     tone: 'error',
-    title: '请求失败',
-    detail: fallbackDetail(resource),
+    title: english ? 'Request failed' : '请求失败',
+    detail: fallbackDetail(resource, locale),
     retryable: false,
     retryAfterSeconds: null,
     requestId: null,
     code: null,
     status: null,
-    actions: [retryAction],
+    actions: [labels.retry],
   }
 }
 
@@ -265,7 +289,8 @@ export function classifyApiError(
 export function getApiErrorMessage(
   error: unknown,
   resource?: string,
+  locale: 'zh-CN' | 'en-US' = 'zh-CN',
 ): string {
-  return classifyApiError(error, resource === undefined ? {} : { resource })
+  return classifyApiError(error, resource === undefined ? { locale } : { resource, locale })
     .detail
 }

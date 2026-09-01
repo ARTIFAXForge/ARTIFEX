@@ -22,6 +22,8 @@ test('令牌清单覆盖全部 --graph-* 令牌，含八条着色轴', () => {
   }
   // 连线与字体借用的中性令牌也必须在帧外读取。
   assert.ok(graphPaletteTokenNames.includes('--artifex-font-sans'))
+  assert.ok(graphPaletteTokenNames.includes('--accent'))
+  assert.ok(graphPaletteTokenNames.includes('--accent-active'))
   assert.ok(graphPaletteTokenNames.length > graphTokenNames.length)
 })
 

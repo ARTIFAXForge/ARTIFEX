@@ -90,4 +90,48 @@ describe('ThemedSelect', () => {
       screen.getByRole('listbox'),
     )
   })
+
+  it('keeps the menu inside a narrow visual viewport and exposes truncated labels', async () => {
+    const user = userEvent.setup()
+    const visualViewport = new EventTarget() as VisualViewport
+    Object.defineProperties(visualViewport, {
+      height: { value: 420 },
+      offsetLeft: { value: 0 },
+      offsetTop: { value: 0 },
+      width: { value: 160 },
+    })
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: visualViewport,
+    })
+
+    render(
+      <ThemedSelect aria-label="数据来源" value="long">
+        <option value="long">一段会被截断但仍然可以完整读取的很长选项</option>
+      </ThemedSelect>,
+    )
+    const combobox = screen.getByRole('combobox', { name: '数据来源' })
+    Object.defineProperty(combobox, 'getBoundingClientRect', {
+      value: () => ({
+        bottom: 80,
+        height: 40,
+        left: 12,
+        right: 212,
+        top: 40,
+        width: 200,
+        x: 12,
+        y: 40,
+        toJSON: () => ({}),
+      }),
+    })
+
+    await user.click(combobox)
+
+    expect(combobox).toHaveAttribute('title', '一段会被截断但仍然可以完整读取的很长选项')
+    expect(screen.getByRole('listbox')).toHaveStyle({ left: '8px', width: '144px' })
+    expect(screen.getByRole('option')).toHaveAttribute(
+      'title',
+      '一段会被截断但仍然可以完整读取的很长选项',
+    )
+  })
 })

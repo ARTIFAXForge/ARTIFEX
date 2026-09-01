@@ -3184,6 +3184,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /jobs/{job_id}/evidence-quality:
+    get:
+      tags: [jobs]
+      summary: 查询岗位证据质量审计
+      description: >-
+        读取当前岗位版本与当前抽取证据。缺少来源可信度、清洗、时效或重复台账时，
+        服务端返回 insufficient_evidence 和明确 finding，不用零分或演示常量代替未评估结果。
+      operationId: getJobEvidenceQuality
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: 服务端岗位证据质量审计
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvidenceQualityResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /jobs/{job_id}/quality-reasons:
     get:
       tags: [jobs]
@@ -10265,6 +10285,243 @@ components:
           type: "null"
         meta:
           $ref: "#/components/schemas/ApiMeta"
+
+    EvidenceQualitySummary:
+      type: object
+      additionalProperties: false
+      required: [headline, source_statement, grounding_statement]
+      properties:
+        headline: {type: string}
+        source_statement: {type: string}
+        grounding_statement: {type: string}
+
+    EvidenceQualityScope:
+      type: object
+      additionalProperties: false
+      required: [normalized_name, field, level, peer_job_count, document_count, evaluated_document_count, source_count, evaluated_source_count, independent_source_count]
+      properties:
+        normalized_name: {type: string}
+        field: {type: string}
+        level: {type: string}
+        peer_job_count: {type: integer, minimum: 0}
+        document_count: {type: integer, minimum: 0}
+        evaluated_document_count: {type: integer, minimum: 0}
+        source_count: {type: integer, minimum: 0}
+        evaluated_source_count: {type: integer, minimum: 0}
+        independent_source_count: {type: integer, minimum: 0}
+
+    EvidenceQualityJobContext:
+      type: object
+      additionalProperties: false
+      required: [field, field_name, level, status, published_at, updated_at]
+      properties:
+        field: {type: string}
+        field_name: {type: [string, "null"]}
+        level: {type: string}
+        status: {type: string}
+        published_at: {type: [string, "null"], format: date-time}
+        updated_at: {type: [string, "null"], format: date-time}
+
+    EvidenceQualityDimensions:
+      type: object
+      additionalProperties: false
+      required: [cross_source, noise, freshness, duplication, grounding]
+      properties:
+        cross_source:
+          type: object
+          additionalProperties: false
+          required: [target_skill_count, corroborated_skill_count, single_source_skill_count, unsupported_skill_count, requirement_conflict_count, trusted_independent_source_count, low_trust_only, missing_is_negative_evidence]
+          properties:
+            target_skill_count: {type: integer, minimum: 0}
+            corroborated_skill_count: {type: integer, minimum: 0}
+            single_source_skill_count: {type: integer, minimum: 0}
+            unsupported_skill_count: {type: integer, minimum: 0}
+            requirement_conflict_count: {type: integer, minimum: 0}
+            trusted_independent_source_count: {type: integer, minimum: 0}
+            low_trust_only: {type: boolean}
+            missing_is_negative_evidence: {type: boolean, const: false}
+        noise:
+          type: object
+          additionalProperties: false
+          required: [segment_count, removed_duplicate_count, warning_count, penalized_warning_count, noisy_document_count, missing_result_document_count, warning_counts, score]
+          properties:
+            segment_count: {type: integer, minimum: 0}
+            removed_duplicate_count: {type: integer, minimum: 0}
+            warning_count: {type: integer, minimum: 0}
+            penalized_warning_count: {type: integer, minimum: 0}
+            noisy_document_count: {type: integer, minimum: 0}
+            missing_result_document_count: {type: integer, minimum: 0}
+            warning_counts:
+              type: object
+              additionalProperties: {type: integer, minimum: 0}
+            score: {type: [number, "null"], minimum: 0, maximum: 1}
+        freshness:
+          type: object
+          additionalProperties: false
+          required: [fresh_document_count, aging_document_count, stale_document_count, future_document_count, unknown_document_count, latest_published_at, basis]
+          properties:
+            fresh_document_count: {type: integer, minimum: 0}
+            aging_document_count: {type: integer, minimum: 0}
+            stale_document_count: {type: integer, minimum: 0}
+            future_document_count: {type: integer, minimum: 0}
+            unknown_document_count: {type: integer, minimum: 0}
+            latest_published_at: {type: [string, "null"], format: date-time}
+            basis: {type: string, const: published_at_only}
+        duplication:
+          type: object
+          additionalProperties: false
+          required: [exact_duplicate_document_count, near_duplicate_document_count, same_origin_document_count, collapsed_document_count, statement]
+          properties:
+            exact_duplicate_document_count: {type: integer, minimum: 0}
+            near_duplicate_document_count: {type: integer, minimum: 0}
+            same_origin_document_count: {type: integer, minimum: 0}
+            collapsed_document_count: {type: integer, minimum: 0}
+            statement: {type: string}
+        grounding:
+          type: object
+          additionalProperties: false
+          required: [assessment, total_claim_count, complete_claim_count, partial_claim_count, missing_claim_count, citation_coverage, semantic_verification, statement]
+          properties:
+            assessment: {type: string, enum: [complete, partial, missing, not_available]}
+            total_claim_count: {type: integer, minimum: 0}
+            complete_claim_count: {type: integer, minimum: 0}
+            partial_claim_count: {type: integer, minimum: 0}
+            missing_claim_count: {type: integer, minimum: 0}
+            citation_coverage: {type: [number, "null"], minimum: 0, maximum: 1}
+            semantic_verification: {type: string, const: not_assessed}
+            statement: {type: string}
+
+    EvidenceClaimSupport:
+      type: object
+      additionalProperties: false
+      required: [claim_id, claim_type, text, requirement_type, citation_status, referenced_segment_ids, valid_segment_ids, referenced_evidence_count, valid_evidence_count, independent_support_count, required_support_count, preferred_support_count, supporting_source_groups, required_source_groups, preferred_source_groups, requirement_conflict]
+      properties:
+        claim_id: {type: string}
+        claim_type: {type: string, enum: [title, field, level, definition, responsibility, skill, scenario]}
+        text: {type: string}
+        requirement_type: {type: [string, "null"], enum: [required, preferred, null]}
+        citation_status: {type: string, enum: [complete, partial, missing]}
+        referenced_segment_ids: {type: array, items: {type: string}}
+        valid_segment_ids: {type: array, items: {type: string}}
+        referenced_evidence_count: {type: integer, minimum: 0}
+        valid_evidence_count: {type: integer, minimum: 0}
+        independent_support_count: {type: integer, minimum: 0}
+        required_support_count: {type: integer, minimum: 0}
+        preferred_support_count: {type: integer, minimum: 0}
+        supporting_source_groups: {type: array, items: {type: string}}
+        required_source_groups: {type: array, items: {type: string}}
+        preferred_source_groups: {type: array, items: {type: string}}
+        requirement_conflict: {type: boolean}
+
+    EvidenceQualityExcerpt:
+      type: object
+      additionalProperties: false
+      required: [evidence_id, segment_id, raw_posting_id, text_span]
+      properties:
+        evidence_id: {type: string}
+        segment_id: {type: string}
+        raw_posting_id: {type: string}
+        text_span: {type: string}
+        source_text: {type: [string, "null"]}
+        source_id: {type: [string, "null"]}
+        source_name: {type: [string, "null"]}
+        source_type: {type: [string, "null"]}
+
+    EvidenceQualitySource:
+      type: object
+      additionalProperties: false
+      required: [job_id, job_version_id, raw_posting_id, source_id, source_name, source_type, trust_level, source_base_url, external_id, company, source_url, published_at, collected_at, content_hash, freshness, dedup_status, independent_source_group, duplicate_classification]
+      properties:
+        job_id: {type: string}
+        job_version_id: {type: string}
+        raw_posting_id: {type: string}
+        source_id: {type: string}
+        source_name: {type: string}
+        source_type: {type: string}
+        trust_level: {type: string, enum: [low, medium, high]}
+        source_base_url: {type: [string, "null"], format: uri}
+        external_id: {type: string}
+        company: {type: [string, "null"]}
+        source_url: {type: [string, "null"], format: uri}
+        published_at: {type: [string, "null"], format: date-time}
+        collected_at: {type: string, format: date-time}
+        content_hash: {type: [string, "null"]}
+        freshness: {type: string, enum: [fresh, aging, stale, future, unknown]}
+        dedup_status: {type: [string, "null"]}
+        independent_source_group: {type: string}
+        duplicate_classification: {type: string, enum: [unique, same_origin, exact_duplicate, near_duplicate]}
+
+    EvidenceQualityFinding:
+      type: object
+      additionalProperties: false
+      required: [code, severity, title, detail, claim_ids, raw_posting_ids]
+      properties:
+        code: {type: string}
+        severity: {type: string, enum: [info, warning, critical]}
+        title: {type: string}
+        detail: {type: string}
+        claim_ids: {type: array, items: {type: string}}
+        raw_posting_ids: {type: array, items: {type: string}}
+
+    EvidenceQualityPolicy:
+      type: object
+      additionalProperties: false
+      required: [policy_version, near_duplicate_threshold, shingle_size, max_documents, max_comparison_characters, comparison_text_truncated_document_count, comparison_truncated, freshness_fresh_days, freshness_stale_days, reliable_min_independent_sources, reliable_trust_levels, non_penalized_cleaning_warnings, score_interpretation, noise_interpretation, trust_level_interpretation, missing_cleaning_result_interpretation, duplication_interpretation, threshold_interpretation]
+      properties:
+        policy_version: {type: string}
+        near_duplicate_threshold: {type: number, minimum: 0, maximum: 1}
+        shingle_size: {type: integer, minimum: 0}
+        max_documents: {type: integer, minimum: 0}
+        max_comparison_characters: {type: integer, minimum: 0}
+        comparison_text_truncated_document_count: {type: integer, minimum: 0}
+        comparison_truncated: {type: boolean}
+        freshness_fresh_days: {type: integer, minimum: 0}
+        freshness_stale_days: {type: integer, minimum: 0}
+        reliable_min_independent_sources: {type: integer, minimum: 0}
+        reliable_trust_levels: {type: array, items: {type: string, enum: [low, medium, high]}}
+        non_penalized_cleaning_warnings: {type: array, items: {type: string}}
+        score_interpretation: {type: string}
+        noise_interpretation: {type: string}
+        trust_level_interpretation: {type: string}
+        missing_cleaning_result_interpretation: {type: string}
+        duplication_interpretation: {type: string}
+        threshold_interpretation: {type: string}
+
+    EvidenceQualityReport:
+      type: object
+      additionalProperties: false
+      required: [report_mode, jd_quality, job_context, job_id, job_version_id, job_name, generated_at, status, overall_score, summary, scope, dimensions, claim_support, evidence_excerpts, sources, findings, policy]
+      properties:
+        report_mode: {type: string, const: server_audit}
+        jd_quality:
+          anyOf:
+            - $ref: "#/components/schemas/ImportTaskItemQualityScores"
+            - type: "null"
+        job_context: {$ref: "#/components/schemas/EvidenceQualityJobContext"}
+        job_id: {type: string}
+        job_version_id: {type: string}
+        job_name: {type: string}
+        generated_at: {type: string, format: date-time}
+        status: {type: string, enum: [reliable, review_required, insufficient_evidence]}
+        overall_score: {type: [number, "null"], minimum: 0, maximum: 1}
+        summary: {$ref: "#/components/schemas/EvidenceQualitySummary"}
+        scope: {$ref: "#/components/schemas/EvidenceQualityScope"}
+        dimensions: {$ref: "#/components/schemas/EvidenceQualityDimensions"}
+        claim_support: {type: array, items: {$ref: "#/components/schemas/EvidenceClaimSupport"}}
+        evidence_excerpts: {type: array, items: {$ref: "#/components/schemas/EvidenceQualityExcerpt"}}
+        sources: {type: array, items: {$ref: "#/components/schemas/EvidenceQualitySource"}}
+        findings: {type: array, items: {$ref: "#/components/schemas/EvidenceQualityFinding"}}
+        policy: {$ref: "#/components/schemas/EvidenceQualityPolicy"}
+
+    EvidenceQualityResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, error, meta]
+      properties:
+        success: {type: boolean, const: true}
+        data: {$ref: "#/components/schemas/EvidenceQualityReport"}
+        error: {type: "null"}
+        meta: {$ref: "#/components/schemas/ApiMeta"}
 
     ImportTaskItemDetail:
       type: object

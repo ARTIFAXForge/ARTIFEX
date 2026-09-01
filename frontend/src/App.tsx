@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { getAppSurface } from './components/navigation/appSurface'
 import { AppErrorBoundary } from './components/shell/AppErrorBoundary'
 import { AuthProvider } from './features/auth/AuthProvider'
+import { useUiLanguage } from './i18n/uiLanguage'
 import './App.css'
 import './workbench-theme.css'
 import './styles/resource-workspace.css'
@@ -23,9 +24,10 @@ const TechnologyRoute = lazy(() => import('./routes/TechnicalDetailsRoute'))
 const WorkbenchRoute = lazy(() => import('./routes/WorkbenchRoute'))
 
 function RouteLoadingFallback({ publicSurface = false }: { publicSurface?: boolean }) {
+  const { text } = useUiLanguage()
   if (publicSurface) {
     return (
-      <div className="public-route-loading" role="status" aria-label="正在加载 ARTIFEX">
+      <div className="public-route-loading" role="status" aria-label={text('正在加载 ARTIFEX', 'Loading ARTIFEX')}>
         <span className="public-route-loading__mark" aria-hidden="true">
           <img src="/artifex-hammer-mark-transparent.png" alt="" />
         </span>
@@ -35,7 +37,7 @@ function RouteLoadingFallback({ publicSurface = false }: { publicSurface?: boole
   }
 
   return (
-    <div className="workspace-content-loading" role="status" aria-label="正在加载内容">
+    <div className="workspace-content-loading" role="status" aria-label={text('正在加载内容', 'Loading content')}>
       <div className="workspace-content-loading__column" aria-hidden="true">
         <span className="workspace-content-loading__line workspace-content-loading__line--eyebrow" />
         <span className="workspace-content-loading__line workspace-content-loading__line--title" />

@@ -8,11 +8,16 @@ import {
 import { NavigationIcon } from './NavigationIcon'
 import {
   navigationItemBySection,
+  workspaceSectionDescriptionsEn,
   workspaceSectionGroups,
+  workspaceSectionGroupsEn,
+  workspaceSectionLabelsEn,
   type WorkspaceSection,
 } from './navigationConfig'
 import type { RecentNavigationEntry } from './recentNavigation'
 import { useNavigationDialog } from './useNavigationDialog'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import type { LanguagePreference } from '../../features/settings/settingsPreferences'
 
 type RecentNavigationPanelProps = {
   activeSection: WorkspaceSection
@@ -48,9 +53,9 @@ function toLocalDateKey(timestamp: number): string {
   return `${year}-${month}-${day}`
 }
 
-function createDateLabel(timestamp: number): string {
+function createDateLabel(timestamp: number, locale: LanguagePreference): string {
   const date = new Date(timestamp)
-  const weekday = new Intl.DateTimeFormat('zh-CN', {
+  const weekday = new Intl.DateTimeFormat(locale, {
     weekday: 'long',
     timeZone: applicationTimeZone,
   }).format(date)
@@ -60,6 +65,7 @@ function createDateLabel(timestamp: number): string {
 
 function createRecentGroups(
   entries: RecentNavigationEntry[],
+  locale: LanguagePreference,
 ): RecentNavigationGroup[] {
   const todayKey = toLocalDateKey(Date.now())
   const groups = new Map<string, RecentNavigationGroup>()
@@ -75,7 +81,7 @@ function createRecentGroups(
 
     groups.set(dateKey, {
       dateKey,
-      dateLabel: createDateLabel(entry.visitedAt),
+      dateLabel: createDateLabel(entry.visitedAt, locale),
       isToday: dateKey === todayKey,
       entries: [entry],
     })
@@ -84,8 +90,8 @@ function createRecentGroups(
   return Array.from(groups.values())
 }
 
-function formatVisitTime(timestamp: number): string {
-  return new Intl.DateTimeFormat('zh-CN', {
+function formatVisitTime(timestamp: number, locale: LanguagePreference): string {
+  return new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -103,6 +109,7 @@ export function RecentNavigationPanel({
   onToggleHidden,
   returnFocusRef,
 }: RecentNavigationPanelProps) {
+  const { english, locale, text } = useUiLanguage()
   const [isActionsOpen, setIsActionsOpen] = useState(false)
   const actionsRef = useRef<HTMLDivElement>(null)
   const { initialFocusRef: closeRef, panelRef } =
@@ -112,7 +119,7 @@ export function RecentNavigationPanel({
       true,
       returnFocusRef,
     )
-  const groups = useMemo(() => createRecentGroups(entries), [entries])
+  const groups = useMemo(() => createRecentGroups(entries, locale), [entries, locale])
 
   useEffect(() => {
     if (!isActionsOpen) {
@@ -152,15 +159,15 @@ export function RecentNavigationPanel({
       >
         <header className="recent-navigation-panel__header">
           <div>
-            <p>访问记录</p>
-            <h2 id="recent-navigation-title">最近访问页面</h2>
+            <p>{text('访问记录', 'Visit history')}</p>
+            <h2 id="recent-navigation-title">{text('最近访问页面', 'Recently visited')}</h2>
           </div>
           <div className="recent-navigation-panel__controls">
             <button
               className="recent-navigation-close"
               ref={closeRef}
               type="button"
-              aria-label="关闭最近访问"
+              aria-label={text('关闭最近访问', 'Close recent visits')}
               onClick={onClose}
             >
               <span aria-hidden="true">×</span>
@@ -172,7 +179,7 @@ export function RecentNavigationPanel({
               <button
                 className="recent-navigation-actions__trigger"
                 type="button"
-                aria-label="最近访问设置"
+                aria-label={text('最近访问设置', 'Recent visit settings')}
                 aria-expanded={isActionsOpen}
                 aria-controls="recent-navigation-actions"
                 onClick={() => {
@@ -186,7 +193,7 @@ export function RecentNavigationPanel({
                   id="recent-navigation-actions"
                   className="recent-navigation-actions__menu"
                   role="group"
-                  aria-label="最近访问设置"
+                  aria-label={text('最近访问设置', 'Recent visit settings')}
                 >
                   <button
                     type="button"
@@ -199,7 +206,7 @@ export function RecentNavigationPanel({
                       name={isHidden ? 'eye' : 'eye-off'}
                     />
                     <span>
-                      {isHidden ? '显示访问记录' : '隐藏访问记录'}
+                      {isHidden ? text('显示访问记录', 'Show history') : text('隐藏访问记录', 'Hide history')}
                     </span>
                   </button>
                   <button
@@ -211,7 +218,7 @@ export function RecentNavigationPanel({
                     }}
                   >
                     <NavigationIcon name="trash" />
-                    <span>清空全部记录</span>
+                    <span>{text('清空全部记录', 'Clear all history')}</span>
                   </button>
                 </div>
               )}
@@ -224,10 +231,10 @@ export function RecentNavigationPanel({
             <span aria-hidden="true">
               <NavigationIcon name="eye-off" />
             </span>
-            <strong>最近访问已隐藏</strong>
-            <p>记录仍保存在当前浏览器，不会在窗格中显示。</p>
+            <strong>{text('最近访问已隐藏', 'Recent visits hidden')}</strong>
+            <p>{text('记录仍保存在当前浏览器，不会在窗格中显示。', 'History remains in this browser but is hidden from the panel.')}</p>
             <button type="button" onClick={onToggleHidden}>
-              显示访问记录
+              {text('显示访问记录', 'Show history')}
             </button>
           </div>
         ) : groups.length === 0 ? (
@@ -235,8 +242,8 @@ export function RecentNavigationPanel({
             <span aria-hidden="true">
               <NavigationIcon name="history" />
             </span>
-            <strong>暂无访问记录</strong>
-            <p>进入工作区概览、数据源或导入任务后将在这里显示。</p>
+            <strong>{text('暂无访问记录', 'No visit history')}</strong>
+            <p>{text('进入工作区概览、数据源或导入任务后将在这里显示。', 'Pages you visit in the workspace will appear here.')}</p>
           </div>
         ) : (
           <div className="recent-navigation-groups">
@@ -244,7 +251,7 @@ export function RecentNavigationPanel({
               <section key={group.dateKey}>
                 <header>
                   <h3>{group.dateLabel}</h3>
-                  {group.isToday && <span>今天</span>}
+                  {group.isToday && <span>{text('今天', 'Today')}</span>}
                 </header>
                 <ul>
                   {group.entries.map((entry) => {
@@ -278,13 +285,13 @@ export function RecentNavigationPanel({
                           </span>
                           <span className="recent-navigation-entry__body">
                             <strong>
-                              {workspaceSectionGroups[entry.section]} /{' '}
-                              {item.label}
+                              {(english ? workspaceSectionGroupsEn : workspaceSectionGroups)[entry.section]} /{' '}
+                              {english ? workspaceSectionLabelsEn[entry.section] : item.label}
                             </strong>
-                            <small>{item.description}</small>
+                            <small>{english ? workspaceSectionDescriptionsEn[entry.section] : item.description}</small>
                           </span>
                           <time dateTime={new Date(entry.visitedAt).toISOString()}>
-                            {formatVisitTime(entry.visitedAt)}
+                            {formatVisitTime(entry.visitedAt, locale)}
                           </time>
                         </button>
                       </li>

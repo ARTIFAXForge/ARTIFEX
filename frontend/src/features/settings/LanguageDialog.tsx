@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { Check, Globe2, Languages, X } from 'lucide-react'
+import { Check, Globe2, X } from 'lucide-react'
 
 import type { LanguagePreference } from './settingsPreferences'
 import './LanguageDialog.css'
@@ -61,9 +61,6 @@ export function LanguageDialog({
         tabIndex={-1}
       >
         <header className="settings-language-dialog__header">
-          <span className="settings-language-dialog__icon" aria-hidden="true">
-            <Languages size={17} strokeWidth={1.8} />
-          </span>
           <div>
             <p>{english ? 'Interface language' : '界面语言'}</p>
             <h2 id={titleId}>{english ? 'Choose a language' : '选择语言'}</h2>

@@ -1,5 +1,6 @@
 import { EM_DASH, formatInteger, formatPercent } from './formatting.ts'
 import './dataDisplay.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 /**
  * 排行条默认中性，只给一根上色。
@@ -61,10 +62,11 @@ export function FunnelRow({
   tone: 'base' | 'dropped' | 'candidate' | 'job' | 'failed'
   nested?: boolean
 }) {
+  const { text } = useUiLanguage()
   const width = base > 0 ? Math.min(1, Math.max(0, value / base)) : 0
   const share =
     parentValue !== undefined && parentValue > 0
-      ? `占${parentLabel} ${formatPercent(value / parentValue, 1)}`
+      ? `${text('占', 'of ')}${parentLabel} ${formatPercent(value / parentValue, 1)}`
       : null
 
   return (

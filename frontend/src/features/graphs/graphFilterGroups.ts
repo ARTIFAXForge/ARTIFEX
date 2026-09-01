@@ -15,6 +15,12 @@ import {
 } from './graphModel'
 import { jobLevelLabels, skillCategoryLabels } from './graphAxis'
 import type { GraphFilterGroup } from '../../components/graph/ui'
+import {
+  graphJobLevelLabel,
+  graphNodeKindLabel,
+  graphRelationLabel,
+  graphSkillCategoryLabel,
+} from './graphI18n'
 
 export type FilterDockModel = {
   groups: GraphFilterGroup[]
@@ -39,10 +45,25 @@ function increment(counts: Map<string, number>, key: string | null): void {
   counts.set(key, (counts.get(key) ?? 0) + 1)
 }
 
+function hasCustomFilters(
+  filters: GraphFilters,
+  kinds: GraphNodeKind[],
+  relTypes: string[],
+): boolean {
+  return [
+    filters.search.length > 0,
+    filters.kinds.size !== kinds.length,
+    filters.relTypes.size !== relTypes.length,
+    filters.skillCategories.size > 0,
+    filters.jobLevels.size > 0,
+  ].some(Boolean)
+}
+
 export function buildFilterDockModel(
   model: GraphModel,
   filters: GraphFilters,
   onChange: (next: GraphFilters) => void,
+  english = false,
 ): FilterDockModel {
   const kindCounts = new Map<string, number>()
   const skillCounts = new Map<string, number>()
@@ -64,16 +85,16 @@ export function buildFilterDockModel(
   )
 
   const ratio = (selected: number, total: number): string => (
-    selected === total ? '全部' : `${selected}/${total}`
+    selected === total ? (english ? 'All' : '全部') : `${selected}/${total}`
   )
   const optional = (selected: number): string => (
-    selected === 0 ? '全部' : `${selected} 项`
+    selected === 0 ? (english ? 'All' : '全部') : `${selected} ${english ? 'selected' : '项'}`
   )
 
   const groups: GraphFilterGroup[] = [
     {
       key: 'kinds',
-      title: '节点类型',
+      title: english ? 'Node types' : '节点类型',
       summary: ratio(filters.kinds.size, kinds.length),
       help: null,
       selected: filters.kinds,
@@ -83,7 +104,7 @@ export function buildFilterDockModel(
       }),
       options: kinds.map((kind) => ({
         value: kind,
-        label: graphNodeKindLabels[kind],
+        label: english ? graphNodeKindLabel(kind, true) : graphNodeKindLabels[kind],
         count: kindCounts.get(kind) ?? 0,
         swatchClass:
           `graph-canvas__swatch graph-canvas__swatch--${kind.toLowerCase()}`,
@@ -91,7 +112,7 @@ export function buildFilterDockModel(
     },
     {
       key: 'relations',
-      title: '关系类型',
+      title: english ? 'Relation types' : '关系类型',
       summary: ratio(filters.relTypes.size, relTypes.length),
       help: null,
       selected: filters.relTypes,
@@ -101,7 +122,7 @@ export function buildFilterDockModel(
       }),
       options: relTypes.map((relType) => ({
         value: relType,
-        label: getGraphRelationLabel(relType),
+        label: english ? graphRelationLabel(relType, true) : getGraphRelationLabel(relType),
         count: relationCounts.get(relType) ?? 0,
         swatchClass: null,
       })),
@@ -111,9 +132,9 @@ export function buildFilterDockModel(
   if (skillCategories.length > 0) {
     groups.push({
       key: 'skills',
-      title: '技术栈',
+      title: english ? 'Technology' : '技术栈',
       summary: optional(filters.skillCategories.size),
-      help: '未勾选表示全部技术栈。',
+      help: english ? 'No selection includes all technologies.' : '未勾选表示全部技术栈。',
       selected: filters.skillCategories,
       onToggle: (value) => onChange({
         ...filters,
@@ -121,7 +142,7 @@ export function buildFilterDockModel(
       }),
       options: skillCategories.map((category) => ({
         value: category,
-        label: skillCategoryLabels[category] ?? category,
+        label: graphSkillCategoryLabel(category, skillCategoryLabels[category] ?? category, english),
         count: skillCounts.get(category) ?? 0,
         swatchClass: null,
       })),
@@ -131,9 +152,9 @@ export function buildFilterDockModel(
   if (jobLevels.length > 0) {
     groups.push({
       key: 'levels',
-      title: '岗位级别',
+      title: english ? 'Job levels' : '岗位级别',
       summary: optional(filters.jobLevels.size),
-      help: '未勾选表示全部岗位级别。',
+      help: english ? 'No selection includes all job levels.' : '未勾选表示全部岗位级别。',
       selected: filters.jobLevels,
       onToggle: (value) => onChange({
         ...filters,
@@ -141,7 +162,7 @@ export function buildFilterDockModel(
       }),
       options: jobLevels.map((level) => ({
         value: level,
-        label: jobLevelLabels[level] ?? level,
+        label: graphJobLevelLabel(level, jobLevelLabels[level] ?? level, english),
         count: levelCounts.get(level) ?? 0,
         swatchClass: null,
       })),
@@ -151,10 +172,6 @@ export function buildFilterDockModel(
   return {
     groups,
     available: { kinds, relTypes, skillCategories, jobLevels },
-    hasCustomFilters: filters.search.length > 0
-      || filters.kinds.size !== kinds.length
-      || filters.relTypes.size !== relTypes.length
-      || filters.skillCategories.size > 0
-      || filters.jobLevels.size > 0,
+    hasCustomFilters: hasCustomFilters(filters, kinds, relTypes),
   }
 }

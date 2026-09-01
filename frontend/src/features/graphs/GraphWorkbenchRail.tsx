@@ -11,6 +11,7 @@ import {
   graphRailMinWidth,
 } from './graphPreferences.ts'
 import type { GraphRouteState } from './useGraphRoute.ts'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 const viewOptions: { value: GraphViewMode; label: string }[] = [
   { value: 'graph', label: '图谱' },
@@ -43,15 +44,16 @@ export function GraphWorkbenchRail({
   railWidth,
   onRailWidthChange,
 }: GraphWorkbenchRailProps) {
+  const { text } = useUiLanguage()
   const isLensLevel = graphRoute.level === 'field'
     || graphRoute.level === 'job'
     || graphRoute.level === 'skill'
 
   return (
-    <aside className="graph-workbench__rail" aria-label="图谱上下文">
+    <aside className="graph-workbench__rail" aria-label={text('图谱上下文', 'Graph context')}>
       <section aria-labelledby="graph-workbench-view-title">
-        <h2 id="graph-workbench-view-title">视图</h2>
-        <div className="rw-segmented" role="group" aria-label="画布视图">
+        <h2 id="graph-workbench-view-title">{text('视图', 'View')}</h2>
+        <div className="rw-segmented" role="group" aria-label={text('画布视图', 'Canvas view')}>
           {viewOptions.map((option) => (
             <button
               key={option.value}
@@ -62,12 +64,12 @@ export function GraphWorkbenchRail({
               aria-pressed={(graphRoute.query.view ?? 'graph') === option.value}
               onClick={() => graphRoute.patchQuery({ view: option.value })}
             >
-              {option.label}
+              {option.value === 'graph' ? text('图谱', 'Graph') : text('表格', 'Table')}
             </button>
           ))}
         </div>
 
-        <div className="rw-segmented" role="group" aria-label="节点着色">
+        <div className="rw-segmented" role="group" aria-label={text('节点着色', 'Node coloring')}>
           {colorOptions.map((option) => (
             <button
               key={option.value}
@@ -78,13 +80,13 @@ export function GraphWorkbenchRail({
               aria-pressed={(graphRoute.query.color ?? 'kind') === option.value}
               onClick={() => graphRoute.patchQuery({ color: option.value })}
             >
-              {option.label}
+              {option.value === 'kind' ? text('类型', 'Type') : option.value === 'tech' ? text('技术栈', 'Technology') : text('层级', 'Level')}
             </button>
           ))}
         </div>
 
         {isLensLevel && (
-          <div className="rw-segmented" role="group" aria-label="展开跳数">
+          <div className="rw-segmented" role="group" aria-label={text('展开跳数', 'Expansion depth')}>
             {graphHopChoices.map((hops) => (
               <button
                 key={hops}
@@ -93,18 +95,18 @@ export function GraphWorkbenchRail({
                 aria-pressed={(graphRoute.query.hops ?? 1) === hops}
                 onClick={() => graphRoute.patchQuery({ hops: hops as GraphHops })}
               >
-                {hops} 跳
+                {hops} {text('跳', hops === 1 ? 'hop' : 'hops')}
               </button>
             ))}
           </div>
         )}
 
         <label className="graph-workbench__rail-search">
-          <span>筛选节点</span>
+          <span>{text('筛选节点', 'Filter nodes')}</span>
           <input
             type="search"
             value={graphRoute.query.q ?? ''}
-            placeholder="按名称过滤"
+            placeholder={text('按名称过滤', 'Filter by name')}
             onChange={(event) => graphRoute.patchQuery({ q: event.target.value })}
           />
         </label>
@@ -112,7 +114,7 @@ export function GraphWorkbenchRail({
 
       {recentSnapshots.length > 0 && (
         <section aria-labelledby="graph-workbench-recent-title">
-          <h2 id="graph-workbench-recent-title">最近快照</h2>
+          <h2 id="graph-workbench-recent-title">{text('最近快照', 'Recent snapshots')}</h2>
           <ul className="graph-workbench__rail-list">
             {recentSnapshots.map((snapshotId) => (
               <li key={snapshotId}>
@@ -137,7 +139,7 @@ export function GraphWorkbenchRail({
         type="button"
         className="graph-workbench__rail-resizer"
         role="separator"
-        aria-label="调整上下文栏宽度"
+        aria-label={text('调整上下文栏宽度', 'Resize context rail')}
         aria-orientation="vertical"
         aria-valuemin={graphRailMinWidth}
         aria-valuemax={graphRailMaxWidth}

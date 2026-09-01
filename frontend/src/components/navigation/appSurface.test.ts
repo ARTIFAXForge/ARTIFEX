@@ -78,48 +78,42 @@ describe('workspace transition feedback', () => {
 })
 
 describe('resource workspace presentation safeguards', () => {
-  it('keeps workbench accents neutral without recoloring the login surface', () => {
+  it('applies the selected accent to workbench emphasis without recoloring the login surface', () => {
     const paletteRule = [
       ...resourceWorkspaceStyles.matchAll(/\.app-shell--workbench\s*\{([^}]*)\}/g),
-    ].find((match) => /--accent-rgb\s*:/.test(match[1]))
+    ].find((match) => /--artifex-brand\s*:\s*var\(--accent\)/.test(match[1]))
 
     assert.ok(paletteRule)
-    assert.match(paletteRule[1], /--accent:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--accent-hover:\s*var\(--n-800\)/)
-    assert.match(paletteRule[1], /--accent-active:\s*var\(--n-900\)/)
-    assert.match(paletteRule[1], /--accent-soft:\s*var\(--selected-face\)/)
-    assert.match(paletteRule[1], /--accent-line:\s*var\(--selected-line\)/)
-    assert.match(paletteRule[1], /--accent-rgb:\s*var\(--workbench-accent-rgb\)/)
-    assert.match(paletteRule[1], /--artifex-brand:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--artifex-brand-hover:\s*var\(--n-800\)/)
-    assert.match(paletteRule[1], /--artifex-brand-active:\s*var\(--n-900\)/)
-    assert.match(paletteRule[1], /--artifex-brand-light:\s*var\(--selected-face\)/)
-    assert.match(paletteRule[1], /--artifex-info:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--state-info:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--state-info-soft:\s*var\(--selected-face\)/)
-    assert.match(paletteRule[1], /--state-info-line:\s*var\(--selected-line\)/)
-    assert.match(paletteRule[1], /--artifex-selection-text:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--artifex-selection-hover:\s*var\(--n-800\)/)
-    assert.match(paletteRule[1], /--artifex-selection-bg:\s*var\(--selected-face\)/)
-    assert.match(paletteRule[1], /--artifex-selection-border:\s*var\(--selected-line\)/)
-    assert.match(paletteRule[1], /--motion-blue:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--motion-violet:\s*var\(--n-800\)/)
-    assert.match(paletteRule[1], /--motion-info-soft:\s*var\(--selected-face\)/)
+    assert.match(paletteRule[1], /--artifex-brand:\s*var\(--accent\)/)
+    assert.match(paletteRule[1], /--artifex-brand-hover:\s*var\(--accent-hover\)/)
+    assert.match(paletteRule[1], /--artifex-brand-active:\s*var\(--accent-active\)/)
+    assert.match(paletteRule[1], /--artifex-brand-light:\s*var\(--accent-soft\)/)
+    assert.match(paletteRule[1], /--artifex-info:\s*var\(--accent\)/)
+    assert.match(paletteRule[1], /--state-info:\s*var\(--accent\)/)
+    assert.match(paletteRule[1], /--state-info-soft:\s*var\(--accent-soft\)/)
+    assert.match(paletteRule[1], /--state-info-line:\s*var\(--accent-line\)/)
+    assert.match(paletteRule[1], /--artifex-selection-text:\s*var\(--accent\)/)
+    assert.match(paletteRule[1], /--artifex-selection-hover:\s*var\(--accent-hover\)/)
+    assert.match(paletteRule[1], /--artifex-selection-bg:\s*var\(--accent-soft\)/)
+    assert.match(paletteRule[1], /--artifex-selection-border:\s*var\(--accent-line\)/)
+    assert.match(paletteRule[1], /--motion-blue:\s*var\(--accent\)/)
+    assert.match(paletteRule[1], /--motion-violet:\s*var\(--accent-hover\)/)
+    assert.match(paletteRule[1], /--motion-info-soft:\s*var\(--accent-soft\)/)
     assert.match(paletteRule[1], /--rw-accent:\s*var\(--artifex-brand\)/)
     assert.match(paletteRule[1], /--rw-accent-hover:\s*var\(--artifex-brand-hover\)/)
-    assert.match(paletteRule[1], /--rw-accent-strong:\s*var\(--n-800\)/)
+    assert.match(paletteRule[1], /--rw-accent-strong:\s*var\(--accent-active\)/)
     assert.match(paletteRule[1], /--rw-accent-soft:\s*var\(--artifex-brand-light\)/)
-    assert.match(paletteRule[1], /--rw-info:\s*var\(--n-700\)/)
-    assert.match(paletteRule[1], /--rw-info-soft:\s*var\(--selected-face\)/)
-    assert.match(paletteRule[1], /--focus-ring:\s*2px solid var\(--n-700\)/)
+    assert.match(paletteRule[1], /--rw-info:\s*var\(--accent\)/)
+    assert.match(paletteRule[1], /--rw-info-soft:\s*var\(--accent-soft\)/)
+    assert.match(paletteRule[1], /--focus-ring:\s*2px solid var\(--accent\)/)
     assert.match(
       paletteRule[1],
-      /--focus-glow:\s*0 0 0 3px rgb\(var\(--workbench-accent-rgb\) \/ 0\.18\)/,
+      /--focus-glow:\s*0 0 0 3px rgb\(var\(--accent-rgb\) \/ 0\.18\)/,
     )
     assert.match(paletteRule[1], /--motion-focus:\s*var\(--focus-glow\)/)
     assert.match(
       paletteRule[1],
-      /-webkit-tap-highlight-color:\s*rgb\(var\(--workbench-accent-rgb\) \/ 0\.16\)/,
+      /-webkit-tap-highlight-color:\s*rgb\(var\(--accent-rgb\) \/ 0\.16\)/,
     )
     assert.doesNotMatch(paletteRule[1], /#[\da-f]{3,8}\b/i)
 
@@ -132,11 +126,11 @@ describe('resource workspace presentation safeguards', () => {
     assert.match(loginStyles, /--login-accent:\s*var\(--accent\)/)
     assert.match(
       resourceWorkspaceStyles,
-      /\.app-shell--workbench :is\([\s\S]*?progress[\s\S]*?\)\s*\{\s*accent-color:\s*var\(--n-700\)/,
+      /\.app-shell--workbench :is\([\s\S]*?progress[\s\S]*?\)\s*\{\s*accent-color:\s*var\(--accent\)/,
     )
     assert.match(
       resourceWorkspaceStyles,
-      /\.app-shell--workbench ::selection\s*\{[^}]*background:\s*var\(--n-700\)/,
+      /\.app-shell--workbench ::selection\s*\{[^}]*background:\s*var\(--accent\)/,
     )
 
     const localPaletteDeclaration = /--(?:accent(?:-(?:hover|active|soft|line|rgb))?|artifex-brand(?:-(?:hover|active|light))?|artifex-info|state-info(?:-(?:soft|line))?|artifex-selection-(?:text|hover|bg|border)|rw-accent(?:-(?:hover|strong|soft))?|rw-info(?:-soft)?|focus-(?:ring|glow)|motion-(?:blue|violet|info-soft|focus))\s*:/

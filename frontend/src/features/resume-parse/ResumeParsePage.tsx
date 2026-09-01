@@ -7,6 +7,7 @@ import { QueueView } from './QueueView.tsx'
 import { ReviewView } from './ReviewView.tsx'
 import './resumeParseShared.css'
 import './ResumeParsePage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type ResumeParsePageProps = {
   view: ResumeParseView
@@ -33,6 +34,7 @@ export function ResumeParsePage({
   onOpenTalent,
   onUploadPendingChange,
 }: ResumeParsePageProps) {
+  const { text } = useUiLanguage()
   const [reviewCount, setReviewCount] = useState<number | null>(null)
   const [tabNotice, setTabNotice] = useState('')
 
@@ -49,12 +51,12 @@ export function ResumeParsePage({
       if (first) {
         onOpenReview(first.id)
       } else {
-        setTabNotice('当前没有待校对的简历。')
+        setTabNotice(text('当前没有待校对的简历。', 'There are no resumes awaiting review.'))
       }
     } catch {
-      setTabNotice('待校对列表加载失败，请稍后重试。')
+      setTabNotice(text('待校对列表加载失败，请稍后重试。', 'Unable to load resumes awaiting review. Try again later.'))
     }
-  }, [onOpenReview])
+  }, [onOpenReview, text])
 
   if (view === 'review' && reviewResumeId) {
     return (
@@ -78,14 +80,14 @@ export function ResumeParsePage({
 
   return (
     <div className="rpx rpx-parse">
-      <nav className="rpx-tabs rpx-parse__tabs" aria-label="简历解析模块导航">
+      <nav className="rpx-tabs rpx-parse__tabs" aria-label={text('简历解析模块导航', 'Resume parsing navigation')}>
         <button
           type="button"
           className={`rpx-tabs__tab${activeTab === 'import' ? ' is-active' : ''}`}
           aria-current={activeTab === 'import' ? 'page' : undefined}
           onClick={() => onViewChange('import')}
         >
-          上传导入
+          {text('上传导入', 'Upload')}
         </button>
         <button
           type="button"
@@ -93,7 +95,7 @@ export function ResumeParsePage({
           aria-current={activeTab === 'queue' ? 'page' : undefined}
           onClick={() => onViewChange('queue')}
         >
-          解析队列
+          {text('解析队列', 'Parsing queue')}
           {reviewCount !== null && reviewCount > 0 && (
             <span className="rpx-tabs__count">{reviewCount}</span>
           )}
@@ -103,7 +105,7 @@ export function ResumeParsePage({
           className="rpx-tabs__tab"
           onClick={() => void openFirstReview()}
         >
-          校对工作台
+          {text('校对工作台', 'Review workspace')}
         </button>
       </nav>
       {tabNotice && (

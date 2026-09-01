@@ -7,6 +7,13 @@ import {
   type SnapshotDistributionItem,
 } from './graphAxis'
 import type { GraphSnapshotExport, JsonValue } from './types'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import {
+  graphJobLevelLabel,
+  graphNodeKindLabel,
+  graphRelationLabel,
+  graphSkillCategoryLabel,
+} from './graphI18n'
 
 function getScalarText(value: JsonValue | undefined): string | null {
   if (
@@ -23,6 +30,7 @@ type DistributionPanelProps = {
   distribution: SnapshotDistribution
   unit: string
   colorMode?: 'axis' | 'node'
+  labelKind: 'node' | 'skill' | 'level' | 'relation'
   onItemClick?: ((item: SnapshotDistributionItem) => void) | undefined
   isItemInteractive?: ((item: SnapshotDistributionItem) => boolean) | undefined
 }
@@ -36,17 +44,42 @@ function distributionColorClass(
     : `is-axis-${item.tokenIndex}`
 }
 
+function distributionItemLabel(
+  item: SnapshotDistributionItem,
+  labelKind: DistributionPanelProps['labelKind'],
+  english: boolean,
+): string {
+  if (labelKind === 'node') {
+    return graphNodeKindLabel(
+      item.key as Parameters<typeof graphNodeKindLabel>[0],
+      english,
+    )
+  }
+  if (labelKind === 'skill') {
+    return graphSkillCategoryLabel(item.key, item.label, english)
+  }
+  if (labelKind === 'level') {
+    return graphJobLevelLabel(item.key, item.label, english)
+  }
+  return graphRelationLabel(item.key, english)
+}
+
 function DistributionLegend({
   colorMode,
   distribution,
   isItemInteractive,
+  labelKind,
   onItemClick,
 }: Pick<
   DistributionPanelProps,
-  'colorMode' | 'distribution' | 'isItemInteractive' | 'onItemClick'
+  'colorMode' | 'distribution' | 'isItemInteractive' | 'labelKind' | 'onItemClick'
 >) {
+  const { english, locale, text } = useUiLanguage()
+  const labelFor = (item: SnapshotDistributionItem) => (
+    distributionItemLabel(item, labelKind, english)
+  )
   if (distribution.items.length === 0) {
-    return <p className="graph-section-empty">当前快照暂无可统计数据。</p>
+    return <p className="graph-section-empty">{text('当前快照暂无可统计数据。', 'This snapshot has no data to summarize.')}</p>
   }
   return (
     <ul className="graphs-snapshot-distribution__legend">
@@ -57,13 +90,13 @@ function DistributionLegend({
             aria-hidden="true"
           />
           {onItemClick && isItemInteractive?.(item) ? (
-            <button type="button" title={item.label} onClick={() => onItemClick(item)}>
-              {item.label}
+            <button type="button" title={labelFor(item)} onClick={() => onItemClick(item)}>
+              {labelFor(item)}
             </button>
           ) : (
-            <span title={item.label}>{item.label}</span>
+            <span title={labelFor(item)}>{labelFor(item)}</span>
           )}
-          <strong>{item.count.toLocaleString('zh-CN')}</strong>
+          <strong>{item.count.toLocaleString(locale)}</strong>
         </li>
       ))}
     </ul>
@@ -76,20 +109,24 @@ function SnapshotDistributionPanel({
   distribution,
   unit,
   colorMode = 'axis',
+  labelKind,
   onItemClick,
   isItemInteractive,
 }: DistributionPanelProps) {
+  const { english, locale, text } = useUiLanguage()
   const accessibleDistribution = distribution.items.length > 0
-    ? distribution.items.map((item) => `${item.label} ${item.count}`).join('，')
-    : `当前快照没有${title}数据`
+    ? distribution.items
+      .map((item) => `${distributionItemLabel(item, labelKind, english)} ${item.count}`)
+      .join(text('，', ', '))
+    : text(`当前快照没有${title}数据`, `This snapshot has no ${title.toLowerCase()} data`)
 
   return (
     <section className="graphs-snapshot-distribution" aria-labelledby={id}>
       <header>
         <h4 id={id}>{title}</h4>
         <span>
-          共 <strong>{distribution.total.toLocaleString('zh-CN')}</strong> {unit}，
-          {distribution.distinctCount} 类
+          {text('共', 'Total')} <strong>{distribution.total.toLocaleString(locale)}</strong> {unit}{text('，', ', ')}
+          {distribution.distinctCount} {text('类', 'types')}
         </span>
       </header>
       <div
@@ -110,6 +147,7 @@ function SnapshotDistributionPanel({
         colorMode={colorMode}
         distribution={distribution}
         isItemInteractive={isItemInteractive}
+        labelKind={labelKind}
         onItemClick={onItemClick}
       />
     </section>
@@ -139,6 +177,7 @@ export function SnapshotCompositionOverview({
   snapshot: GraphSnapshotExport
   onOpenField?: ((field: string) => void) | undefined
 }) {
+  const { locale, text } = useUiLanguage()
   const [isFieldDirectoryOpen, setIsFieldDirectoryOpen] = useState(false)
   const composition = useMemo(() => buildSnapshotComposition(snapshot), [snapshot])
   const fields = useMemo(() => getSnapshotFields(snapshot), [snapshot])
@@ -147,22 +186,23 @@ export function SnapshotCompositionOverview({
     <section className="graphs-snapshot-composition" aria-labelledby="graphs-snapshot-composition-title">
       <header className="graphs-snapshot-composition__heading">
         <div>
-          <h3 id="graphs-snapshot-composition-title">构成概览</h3>
-          <p>统计来自完整快照，打开后默认进入星云全景，也可切换逐层展开。</p>
+          <h3 id="graphs-snapshot-composition-title">{text('构成概览', 'Composition overview')}</h3>
+          <p>{text('统计来自完整快照，打开后默认进入星云全景，也可切换逐层展开。', 'Statistics cover the complete snapshot. Open it in the panorama or switch to progressive disclosure.')}</p>
         </div>
         <p className="graphs-snapshot-composition__total">
-          <strong>{composition.nodeTypes.total.toLocaleString('zh-CN')}</strong> 个节点
+          <strong>{composition.nodeTypes.total.toLocaleString(locale)}</strong> {text('个节点', 'nodes')}
           <span aria-hidden="true"> / </span>
-          <strong>{composition.relationTypes.total.toLocaleString('zh-CN')}</strong> 条关系
+          <strong>{composition.relationTypes.total.toLocaleString(locale)}</strong> {text('条关系', 'relations')}
         </p>
       </header>
       <div className="graphs-snapshot-composition__grid">
         <SnapshotDistributionPanel
           id="graphs-snapshot-node-types"
-          title="节点类型"
+          title={text('节点类型', 'Node types')}
           distribution={composition.nodeTypes}
-          unit="个节点"
+          unit={text('个节点', 'nodes')}
           colorMode="node"
+          labelKind="node"
           isItemInteractive={(item) => item.key === 'Field'}
           onItemClick={(item) => {
             if (item.key === 'Field') setIsFieldDirectoryOpen(true)
@@ -170,21 +210,24 @@ export function SnapshotCompositionOverview({
         />
         <SnapshotDistributionPanel
           id="graphs-snapshot-technologies"
-          title={`技术栈 Top ${snapshotTechnologyLimit}`}
+          title={text(`技术栈 Top ${snapshotTechnologyLimit}`, `Top ${snapshotTechnologyLimit} technologies`)}
           distribution={composition.technologies}
-          unit="个技能"
+          unit={text('个技能', 'skills')}
+          labelKind="skill"
         />
         <SnapshotDistributionPanel
           id="graphs-snapshot-job-levels"
-          title="岗位层级"
+          title={text('岗位层级', 'Job levels')}
           distribution={composition.jobLevels}
-          unit="个岗位"
+          unit={text('个岗位', 'jobs')}
+          labelKind="level"
         />
         <SnapshotDistributionPanel
           id="graphs-snapshot-relation-types"
-          title="关系类型"
+          title={text('关系类型', 'Relation types')}
           distribution={composition.relationTypes}
-          unit="条关系"
+          unit={text('条关系', 'relations')}
+          labelKind="relation"
         />
       </div>
       {fields.length > 0 && (
@@ -193,7 +236,7 @@ export function SnapshotCompositionOverview({
           open={isFieldDirectoryOpen}
           onToggle={(event) => setIsFieldDirectoryOpen(event.currentTarget.open)}
         >
-          <summary>领域下钻 <span>{fields.length} 个领域</span></summary>
+          <summary>{text('领域下钻', 'Explore fields')} <span>{fields.length} {text('个领域', 'fields')}</span></summary>
           <ul>
             {fields.map((field) => (
               <li key={field.code}>

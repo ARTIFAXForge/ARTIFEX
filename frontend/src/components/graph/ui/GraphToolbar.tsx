@@ -10,6 +10,7 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 
 import { maxZoom, minZoom, type ViewportStore } from '../interaction/index.ts'
 import type { GraphExplorerView } from '../model/index.ts'
+import { useUiLanguage } from '../../../i18n/uiLanguage'
 
 export type GraphViewMode = 'graph' | 'table'
 export type GraphDisclosureMode = 'overview' | 'progressive'
@@ -62,19 +63,20 @@ function useViewportScale(store: ViewportStore): number {
 }
 
 function Headline({ summary }: { summary: GraphToolbarSummary }): ReactNode {
+  const { locale, text } = useUiLanguage()
   return (
     <p className="graph-canvas__headline">
-      {summary.isProgressive ? '当前展开' : '当前显示'}{' '}
-      <strong>{summary.nodeCount.toLocaleString()}</strong> 个节点、
-      <strong>{summary.edgeCount.toLocaleString()}</strong> 条关系
-      {summary.hiddenByFilter > 0 && <span>· 筛选隐藏 {summary.hiddenByFilter}</span>}
+      {summary.isProgressive ? text('当前展开', 'Expanded') : text('当前显示', 'Current view')}{' '}
+      <strong>{summary.nodeCount.toLocaleString(locale)}</strong> {text('个节点、', 'nodes, ')}
+      <strong>{summary.edgeCount.toLocaleString(locale)}</strong> {text('条关系', 'relations')}
+      {summary.hiddenByFilter > 0 && <span>· {text('筛选隐藏', 'Filtered')} {summary.hiddenByFilter}</span>}
       {summary.outsideHops > 0 && (
-        <span>· 超出 {summary.maxHops} 跳 {summary.outsideHops}</span>
+        <span>· {text('超出', 'Beyond')} {summary.maxHops} {text('跳', 'hops')} {summary.outsideHops}</span>
       )}
-      {summary.awaitingExpansion > 0 && <span>· 待展开 {summary.awaitingExpansion}</span>}
+      {summary.awaitingExpansion > 0 && <span>· {text('待展开', 'Collapsed')} {summary.awaitingExpansion}</span>}
       {summary.showHint && (
         <span className="graph-canvas__headline-hint">
-          {summary.isProgressive ? '双击岗位或技能逐层展开' : '双击节点展开关系'}
+          {summary.isProgressive ? text('双击岗位或技能逐层展开', 'Double-click a job or skill to expand') : text('双击节点展开关系', 'Double-click a node to pivot')}
         </span>
       )}
     </p>
@@ -82,23 +84,24 @@ function Headline({ summary }: { summary: GraphToolbarSummary }): ReactNode {
 }
 
 function ZoomGroup({ zoom }: { zoom: GraphToolbarProps['zoom'] }): ReactNode {
+  const { text } = useUiLanguage()
   const scale = useViewportScale(zoom.store)
   return (
-    <div className="graph-canvas__zoom" role="group" aria-label="图谱缩放">
+    <div className="graph-canvas__zoom" role="group" aria-label={text('图谱缩放', 'Graph zoom')}>
       <button
         type="button"
-        aria-label="缩小图谱"
+        aria-label={text('缩小图谱', 'Zoom out')}
         onClick={zoom.onZoomOut}
         disabled={scale <= minZoom}
       >−</button>
-      <output aria-label="当前缩放比例">{Math.round(scale * 100)}%</output>
+      <output aria-label={text('当前缩放比例', 'Current zoom')}>{Math.round(scale * 100)}%</output>
       <button
         type="button"
-        aria-label="放大图谱"
+        aria-label={text('放大图谱', 'Zoom in')}
         onClick={zoom.onZoomIn}
         disabled={scale >= maxZoom}
       >+</button>
-      <button type="button" aria-label="重置图谱视图" onClick={zoom.onReset}>
+      <button type="button" aria-label={text('重置图谱视图', 'Reset graph view')} onClick={zoom.onReset}>
         <span aria-hidden="true">↺</span>
       </button>
     </div>
@@ -114,6 +117,7 @@ export function GraphToolbar({
   zoom,
   layout,
 }: GraphToolbarProps): ReactNode {
+  const { text } = useUiLanguage()
   return (
     <div className="graph-canvas__toolbar">
       <Headline summary={summary} />
@@ -122,48 +126,48 @@ export function GraphToolbar({
           <div
             className="graph-canvas__views graph-canvas__mode-switch"
             role="group"
-            aria-label="图谱呈现模式"
+            aria-label={text('图谱呈现模式', 'Graph display mode')}
           >
             <button
               type="button"
               aria-pressed={disclosure.value === 'overview'}
               className={disclosure.value === 'overview' ? 'is-active' : undefined}
               onClick={() => disclosure.onChange('overview')}
-            >星云全景</button>
+            >{text('星云全景', 'Panorama')}</button>
             <button
               type="button"
               aria-pressed={disclosure.value === 'progressive'}
               className={disclosure.value === 'progressive' ? 'is-active' : undefined}
               onClick={() => disclosure.onChange('progressive')}
-            >逐层展开</button>
+            >{text('逐层展开', 'Progressive')}</button>
           </div>
         )}
         {colorAxis && (
           <div
             className="graph-canvas__views graph-canvas__axis-switch"
             role="group"
-            aria-label="图谱颜色维度"
+            aria-label={text('图谱颜色维度', 'Graph color dimension')}
           >
             <button
               type="button"
               aria-pressed={colorAxis.value === 'technology'}
               className={colorAxis.value === 'technology' ? 'is-active' : undefined}
               onClick={() => colorAxis.onChange('technology')}
-            >按技术栈</button>
+            >{text('按技术栈', 'Technology')}</button>
             <button
               type="button"
               aria-pressed={colorAxis.value === 'level'}
               className={colorAxis.value === 'level' ? 'is-active' : undefined}
               onClick={() => colorAxis.onChange('level')}
-            >按级别</button>
+            >{text('按级别', 'Level')}</button>
           </div>
         )}
         <div className="graph-canvas__search">
           <input
             type="search"
             value={search.value}
-            placeholder="搜索节点"
-            aria-label="搜索图谱节点"
+            placeholder={text('搜索节点', 'Search nodes')}
+            aria-label={text('搜索图谱节点', 'Search graph nodes')}
             onChange={(event) => search.onChange(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return
@@ -172,40 +176,40 @@ export function GraphToolbar({
             }}
           />
         </div>
-        <div className="graph-canvas__views" role="group" aria-label="图谱视图">
+        <div className="graph-canvas__views" role="group" aria-label={text('图谱视图', 'Graph view')}>
           <button
             type="button"
             aria-pressed={view.value === 'graph'}
             className={view.value === 'graph' ? 'is-active' : undefined}
             onClick={() => view.onChange('graph')}
-          >关系图</button>
+          >{text('关系图', 'Graph')}</button>
           <button
             type="button"
             aria-pressed={view.value === 'table'}
             className={view.value === 'table' ? 'is-active' : undefined}
             onClick={() => view.onChange('table')}
-          >表格</button>
+          >{text('表格', 'Table')}</button>
         </div>
         <ZoomGroup zoom={zoom} />
         <div
           className="graph-canvas__simulation-controls"
           role="group"
-          aria-label="图谱布局控制"
+          aria-label={text('图谱布局控制', 'Graph layout controls')}
         >
-          <button type="button" onClick={layout.onFit}>适应画布</button>
+          <button type="button" onClick={layout.onFit}>{text('适应画布', 'Fit canvas')}</button>
           <button
             type="button"
             aria-pressed={layout.isPaused}
             onClick={layout.onTogglePause}
           >
-            {layout.isPaused ? '继续布局' : '暂停布局'}
+            {layout.isPaused ? text('继续布局', 'Resume layout') : text('暂停布局', 'Pause layout')}
           </button>
           <button
             type="button"
             aria-pressed={layout.showAllLabels}
             onClick={layout.onToggleLabels}
           >
-            {layout.showAllLabels ? '按缩放显示标签' : '始终显示标签'}
+            {layout.showAllLabels ? text('按缩放显示标签', 'Labels by zoom') : text('始终显示标签', 'Always show labels')}
           </button>
         </div>
       </div>

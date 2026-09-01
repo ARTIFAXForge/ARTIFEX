@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { readLanguagePreference } from '../../features/settings/settingsPreferences'
 
 type AppErrorBoundaryProps = {
   children: ReactNode
@@ -54,13 +55,14 @@ export class AppErrorBoundary extends Component<
     const { error } = this.state
     if (!error) return this.props.children
 
+    const english = readLanguagePreference() === 'en-US'
     return (
       <div className="app-error-boundary" role="alert">
-        <h1>这个界面加载失败了</h1>
-        <p>当前界面暂时无法显示。请重试，或重新加载应用。</p>
+        <h1>{english ? 'This view failed to load' : '这个界面加载失败了'}</h1>
+        <p>{english ? 'The current view cannot be displayed. Try again or reload the application.' : '当前界面暂时无法显示。请重试，或重新加载应用。'}</p>
         <div className="app-error-boundary__actions">
-          <button type="button" onClick={this.handleRetry}>重试当前视图</button>
-          <button type="button" onClick={this.handleReload}>重新加载应用</button>
+          <button type="button" onClick={this.handleRetry}>{english ? 'Retry view' : '重试当前视图'}</button>
+          <button type="button" onClick={this.handleReload}>{english ? 'Reload application' : '重新加载应用'}</button>
         </div>
       </div>
     )

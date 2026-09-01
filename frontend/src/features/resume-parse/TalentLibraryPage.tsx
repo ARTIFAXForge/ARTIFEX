@@ -11,6 +11,7 @@ import {
 import type { TalentPage, TalentProfile, TalentRow } from './types.ts'
 import './resumeParseShared.css'
 import './TalentLibraryPage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type TalentLibraryPageProps = {
   onOpenProfile: (talentId: string) => void
@@ -77,9 +78,9 @@ function downloadBlob(fileName: string, blob: Blob): void {
  * 行的置信度文本：人工确认过 = 「88.1%*人工确认」。
  * 解析没算出置信度时 formatConfidence 返回占位符，不会渲染出「0.0%」。
  */
-function confidenceText(row: TalentRow): string {
+function confidenceText(row: TalentRow, english = false): string {
   const percent = formatConfidence(row.confidence)
-  return row.manual_confirmed ? `${percent}*人工确认` : percent
+  return row.manual_confirmed ? `${percent}*${english ? 'manually confirmed' : '人工确认'}` : percent
 }
 
 /**
@@ -91,6 +92,10 @@ export function TalentLibraryPage({
   onOpenReport,
   onOpenParse,
 }: TalentLibraryPageProps) {
+  const { english, text } = useUiLanguage()
+  const localizedHeaders = english
+    ? ['Candidate', 'Target job', 'Core skills', 'Parse confidence', 'Latest match', 'Imported', 'Actions']
+    : tableHeaders
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [skillFilter, setSkillFilter] = useState<string | null>(null)
@@ -239,20 +244,20 @@ export function TalentLibraryPage({
   return (
     <div className="rpx rpx-talent">
       <header className="rpx-talent__head">
-        <h1 className="rpx-talent__title">人才库</h1>
+        <h1 className="rpx-talent__title">{text('人才库', 'Talent library')}</h1>
         <span className="rpx-talent__count rpx-mono">
-          {`共 ${data?.total ?? 0} 人 · 画像可用`}
+          {text(`共 ${data?.total ?? 0} 人 · 画像可用`, `${data?.total ?? 0} people · profiles available`)}
         </span>
         <input
           type="search"
           className="rpx-talent__search"
-          placeholder="搜索姓名 / 技能 / 意向岗位…"
-          aria-label="搜索人才库"
+          placeholder={text('搜索姓名 / 技能 / 意向岗位…', 'Search name / skill / target job…')}
+          aria-label={text('搜索人才库', 'Search talent library')}
           value={keywordInput}
           onChange={(event) => setKeywordInput(event.target.value)}
         />
         <button type="button" className="rpx-talent__export" onClick={handleExportCsv}>
-          导出筛选结果
+          {text('导出筛选结果', 'Export filtered results')}
         </button>
       </header>
 
@@ -263,7 +268,7 @@ export function TalentLibraryPage({
             className="rpx-talent__chip rpx-talent__chip--active"
             onClick={() => setJobFilter(null)}
           >
-            {`岗位: ${jobFilter} ✕`}
+            {`${text('岗位', 'Job')}: ${jobFilter} ✕`}
           </button>
         ) : (
           <span className="rpx-talent__chip-wrap">
@@ -275,12 +280,12 @@ export function TalentLibraryPage({
                 setOpenMenu((menu) => (menu === 'job' ? null : 'job'))
               }
             >
-              意向岗位 ▾
+              {text('意向岗位', 'Target job')} ▾
             </button>
             {openMenu === 'job' && (
               <span className="rpx-talent__menu" role="menu">
                 {jobOptions.length === 0 ? (
-                  <span className="rpx-talent__menu-empty">暂无岗位</span>
+                  <span className="rpx-talent__menu-empty">{text('暂无岗位', 'No jobs')}</span>
                 ) : (
                   jobOptions.map((job) => (
                     <button
@@ -312,7 +317,7 @@ export function TalentLibraryPage({
                 setOpenMenu((menu) => (menu === menuKey ? null : menuKey))
               }
             >
-              {menuKey === 'time' ? '导入时间 ▾' : '匹配分区间 ▾'}
+              {menuKey === 'time' ? `${text('导入时间', 'Import time')} ▾` : `${text('匹配分区间', 'Match score range')} ▾`}
             </button>
             {openMenu === menuKey && (
               <span className="rpx-talent__menu" role="menu">
@@ -322,7 +327,7 @@ export function TalentLibraryPage({
                   className="rpx-talent__menu-item"
                   onClick={() => setOpenMenu(null)}
                 >
-                  全部
+                  {text('全部', 'All')}
                 </button>
               </span>
             )}
@@ -335,7 +340,7 @@ export function TalentLibraryPage({
             className="rpx-talent__chip rpx-talent__chip--active"
             onClick={() => setSkillFilter(null)}
           >
-            {`技能: ${skillFilter} ✕`}
+            {`${text('技能', 'Skill')}: ${skillFilter} ✕`}
           </button>
         )}
       </div>
@@ -360,7 +365,7 @@ export function TalentLibraryPage({
       )}
 
       {data === null && !loadError ? (
-        <p className="rpx-loading">人才库加载中…</p>
+        <p className="rpx-loading">{text('人才库加载中…', 'Loading talent library…')}</p>
       ) : loadError ? (
         <p className="rpx-error">
           {loadError}{' '}
@@ -369,20 +374,20 @@ export function TalentLibraryPage({
             className="rpx-link"
             onClick={() => setReloadToken((token) => token + 1)}
           >
-            重试
+            {text('重试', 'Retry')}
           </button>
         </p>
       ) : (
-        <div className="rpx-talent__table" role="grid" aria-label="人才库列表">
+        <div className="rpx-talent__table" role="grid" aria-label={text('人才库列表', 'Talent library list')}>
           <div className="rpx-talent__table-head" role="row">
-            {tableHeaders.map((header) => (
+            {localizedHeaders.map((header) => (
               <span key={header} role="columnheader">
                 {header}
               </span>
             ))}
           </div>
           {rows.length === 0 ? (
-            <p className="rpx-talent__empty rpx-mono">暂无符合筛选条件的候选人</p>
+            <p className="rpx-talent__empty rpx-mono">{text('暂无符合筛选条件的候选人', 'No candidates match the filters')}</p>
           ) : (
             rows.map((row) => {
               const selected = row.id === selectedId
@@ -437,7 +442,7 @@ export function TalentLibraryPage({
                       row.manual_confirmed ? ' is-manual' : ''
                     }`}
                   >
-                    {confidenceText(row)}
+                    {confidenceText(row, english)}
                   </span>
                   <span
                     role="gridcell"
@@ -452,7 +457,7 @@ export function TalentLibraryPage({
                   </span>
                   <span role="gridcell" className="rpx-talent__cell-ops">
                     {selected ? (
-                      <span className="rpx-talent__op-open">快览打开 ›</span>
+                      <span className="rpx-talent__op-open">{text('快览打开', 'Preview open')} ›</span>
                     ) : (
                       <>
                         <button
@@ -463,7 +468,7 @@ export function TalentLibraryPage({
                             onOpenProfile(row.id)
                           }}
                         >
-                          画像
+                          {text('画像', 'Profile')}
                         </button>
                         {row.last_score !== null && (
                           <>
@@ -481,7 +486,7 @@ export function TalentLibraryPage({
                                 void handleOpenRowReport(row)
                               }}
                             >
-                              报告
+                              {text('报告', 'Report')}
                             </button>
                           </>
                         )}
@@ -496,13 +501,13 @@ export function TalentLibraryPage({
       )}
 
       {selectedRow && (
-        <aside className="rpx-talent__drawer" aria-label="候选人快览">
+        <aside className="rpx-talent__drawer" aria-label={text('候选人快览', 'Candidate preview')}>
           <header className="rpx-talent__drawer-head">
-            <h2 className="rpx-talent__drawer-title">候选人快览</h2>
+            <h2 className="rpx-talent__drawer-title">{text('候选人快览', 'Candidate preview')}</h2>
             <button
               type="button"
               className="rpx-talent__drawer-close"
-              aria-label="关闭快览"
+              aria-label={text('关闭快览', 'Close preview')}
               onClick={() => selectRow(null)}
             >
               ✕
@@ -528,14 +533,14 @@ export function TalentLibraryPage({
               {drawerError}
             </p>
           ) : drawerProfile === null ? (
-            <p className="rpx-talent__drawer-loading rpx-mono">快览加载中…</p>
+            <p className="rpx-talent__drawer-loading rpx-mono">{text('快览加载中…', 'Loading preview…')}</p>
           ) : (
             <>
-              <p className="rpx-talent__drawer-label rpx-mono">解析版本</p>
+              <p className="rpx-talent__drawer-label rpx-mono">{text('解析版本', 'Parse versions')}</p>
               <div className="rpx-talent__drawer-card">
                 {currentVersion && (
                   <p className="rpx-talent__drawer-version">
-                    {`${currentVersion.version} · ${formatDateTimeMinute(currentVersion.date)} · 置信度 ${formatConfidence(currentVersion.confidence)}`}
+                    {`${currentVersion.version} · ${formatDateTimeMinute(currentVersion.date)} · ${text('置信度', 'confidence')} ${formatConfidence(currentVersion.confidence)}`}
                   </p>
                 )}
                 {pastVersions.length > 0 && (
@@ -550,10 +555,10 @@ export function TalentLibraryPage({
                 )}
               </div>
 
-              <p className="rpx-talent__drawer-label rpx-mono">最近诊断</p>
+              <p className="rpx-talent__drawer-label rpx-mono">{text('最近诊断', 'Latest diagnosis')}</p>
               {drawerProfile.history_truncated && (
                 <p className="rpx-talent__drawer-scope">
-                  仅展示最近 100 条诊断记录。
+                  {text('仅展示最近 100 条诊断记录。', 'Only the latest 100 diagnosis records are shown.')}
                 </p>
               )}
               <div className="rpx-talent__drawer-card rpx-talent__drawer-card--report">
@@ -568,12 +573,12 @@ export function TalentLibraryPage({
                       </span>
                     </p>
                     <p className="rpx-talent__drawer-score-stats">
-                      {`缺失 ${drawerProfile.latest_report.missing} · 待提升 ${drawerProfile.latest_report.improve} · 已具备 ${drawerProfile.latest_report.owned}`}
+                      {`${text('缺失', 'Missing')} ${drawerProfile.latest_report.missing} · ${text('待提升', 'Improve')} ${drawerProfile.latest_report.improve} · ${text('已具备', 'Owned')} ${drawerProfile.latest_report.owned}`}
                     </p>
                   </>
                 ) : (
                   <p className="rpx-talent__drawer-score-empty rpx-mono">
-                    暂无诊断记录
+                    {text('暂无诊断记录', 'No diagnosis records')}
                   </p>
                 )}
               </div>
@@ -586,7 +591,7 @@ export function TalentLibraryPage({
               className="rpx-btn rpx-btn--primary rpx-talent__drawer-btn"
               onClick={() => onOpenProfile(selectedRow.id)}
             >
-              查看完整画像
+              {text('查看完整画像', 'View full profile')}
             </button>
             <button
               type="button"
@@ -597,7 +602,7 @@ export function TalentLibraryPage({
                 if (report) onOpenReport(report.report_id)
               }}
             >
-              查看诊断报告
+              {text('查看诊断报告', 'View diagnosis report')}
             </button>
             <button
               type="button"
@@ -605,14 +610,14 @@ export function TalentLibraryPage({
               disabled={reparseBusy}
               onClick={() => void handleReparse(selectedRow.id)}
             >
-              {reparseBusy ? '提交中…' : '重新解析（保留版本）'}
+              {reparseBusy ? text('提交中…', 'Submitting…') : text('重新解析（保留版本）', 'Reparse (keep versions)')}
             </button>
             <button
               type="button"
               className="rpx-btn rpx-talent__drawer-btn"
               onClick={onOpenParse}
             >
-              导入新简历
+              {text('导入新简历', 'Import new resume')}
             </button>
           </div>
         </aside>

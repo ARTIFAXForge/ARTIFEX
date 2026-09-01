@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from artifex.api.routers.jobs import (
     create_job,
     get_job,
+    get_job_evidence_quality,
     get_job_quality_reasons,
     list_jobs,
     unarchive_job,
@@ -64,6 +65,10 @@ from artifex.ontology.job_service import (
     JobValidationError,
     SkillConflictError,
     SkillNotFoundError,
+)
+from artifex.ontology.extraction_revision import (
+    ExtractionNotFoundError,
+    ExtractionRevisionService,
 )
 from artifex.storage.postgres.jobs import (
     JobDetailRow,
@@ -766,6 +771,72 @@ def test_get_job_quality_reasons_endpoint_returns_small_envelope() -> None:
         offset=0,
         include_evidence=False,
     )
+
+
+def test_get_job_evidence_quality_returns_server_owned_visible_evidence() -> None:
+    service = MagicMock(spec=JobService)
+    service.get_detail = AsyncMock(return_value=make_detail_result())
+    extraction_service = MagicMock(spec=ExtractionRevisionService)
+    extraction_service.get_current_evidence_claims = AsyncMock(
+        return_value=[
+            {
+                "claim_type": "skill",
+                "text": "Python",
+                "requirement_type": "required",
+                "evidence": [
+                    {
+                        "evidence_id": "evidence_python",
+                        "segment_id": "segment_python",
+                        "text_span": "熟练使用 Python 构建平台服务。",
+                        "source_text": "岗位要求熟练使用 Python 构建平台服务。",
+                    }
+                ],
+            }
+        ]
+    )
+
+    result = asyncio.run(
+        get_job_evidence_quality(
+            "job_ai_platform",
+            service,
+            extraction_service,
+        )
+    )
+
+    assert result["success"] is True
+    report = result["data"]
+    assert report["report_mode"] == "server_audit"
+    assert report["status"] == "insufficient_evidence"
+    assert report["overall_score"] is None
+    assert report["claim_support"][0]["citation_status"] == "complete"
+    assert report["evidence_excerpts"][0]["text_span"] == (
+        "熟练使用 Python 构建平台服务。"
+    )
+    assert report["scope"]["source_count"] == 0
+    assert report["findings"][0]["code"] == "SOURCE_LEDGER_NOT_AVAILABLE"
+    assert report["jd_quality"]["jd_overall_score"] == 91.5
+
+
+def test_get_job_evidence_quality_keeps_missing_extraction_unassessed() -> None:
+    service = MagicMock(spec=JobService)
+    service.get_detail = AsyncMock(return_value=make_detail_result())
+    extraction_service = MagicMock(spec=ExtractionRevisionService)
+    extraction_service.get_current_evidence_claims = AsyncMock(
+        side_effect=ExtractionNotFoundError("job_ai_platform")
+    )
+
+    result = asyncio.run(
+        get_job_evidence_quality(
+            "job_ai_platform",
+            service,
+            extraction_service,
+        )
+    )
+
+    report = result["data"]
+    assert report["dimensions"]["grounding"]["assessment"] == "not_available"
+    assert report["dimensions"]["grounding"]["citation_coverage"] is None
+    assert report["findings"][0]["severity"] == "critical"
 
 
 def test_service_creates_complete_draft_graph() -> None:

@@ -25,6 +25,7 @@ import {
 } from './graphFormatting.ts'
 import type { GraphProjectionFailure } from './types'
 import './GraphFreshnessBadge.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type GraphFreshnessBadgeProps = {
   /** 关掉自动取数（例如所在页面还没决定要不要显示它）。 */
@@ -39,6 +40,7 @@ export function GraphFreshnessBadge({
   failureLimit = 10,
   now,
 }: GraphFreshnessBadgeProps) {
+  const { english, locale, text } = useUiLanguage()
   const [expanded, setExpanded] = useState(false)
 
   const freshness = useResource(
@@ -65,7 +67,7 @@ export function GraphFreshnessBadge({
     return (
       <GraphApiErrorNotice
         error={freshness.error}
-        classifyOptions={{ resource: '图谱新鲜度' }}
+        classifyOptions={{ resource: text('图谱新鲜度', 'graph freshness') }}
         onRetry={() => void freshness.refetch()}
       />
     )
@@ -76,7 +78,7 @@ export function GraphFreshnessBadge({
   if (data === undefined) {
     return (
       <p className="graph-freshness" aria-busy="true">
-        <span className="rw-pill">新鲜度读取中…</span>
+        <span className="rw-pill">{text('新鲜度读取中…', 'Loading freshness…')}</span>
       </p>
     )
   }
@@ -84,25 +86,27 @@ export function GraphFreshnessBadge({
   const canExpand = data.overall === 'degraded' && data.failed_count > 0
 
   return (
-    <section className="graph-freshness" aria-label="图谱新鲜度">
+    <section className="graph-freshness" aria-label={text('图谱新鲜度', 'Graph freshness')}>
       <p className="graph-freshness__summary">
         <span className={`rw-pill ${freshnessPillModifiers[data.overall]}`}>
-          {freshnessLabels[data.overall]}
+          {english
+            ? ({ fresh: 'Graph is in sync', lagging: 'Graph is behind', degraded: 'Sync failed' } as const)[data.overall]
+            : freshnessLabels[data.overall]}
         </span>
-        <span className="graph-freshness__detail">{describeFreshness(data)}</span>
+        <span className="graph-freshness__detail">{describeFreshness(data, locale)}</span>
       </p>
 
       <dl className="graph-freshness__metrics">
-        <FreshnessMetric label="最大版本落后" value={formatCount(data.max_revision_lag)} />
+        <FreshnessMetric label={text('最大版本落后', 'Maximum revision lag')} value={formatCount(data.max_revision_lag, locale)} />
         <FreshnessMetric
-          label="最早待同步"
-          value={formatRelativeTime(data.oldest_pending_since, now)}
-          title={formatAbsoluteTime(data.oldest_pending_since)}
+          label={text('最早待同步', 'Oldest pending')}
+          value={formatRelativeTime(data.oldest_pending_since, now, locale)}
+          title={formatAbsoluteTime(data.oldest_pending_since, locale)}
         />
         <FreshnessMetric
-          label="最近同步"
-          value={formatRelativeTime(data.last_synced_at, now)}
-          title={formatAbsoluteTime(data.last_synced_at)}
+          label={text('最近同步', 'Last synced')}
+          value={formatRelativeTime(data.last_synced_at, now, locale)}
+          title={formatAbsoluteTime(data.last_synced_at, locale)}
         />
       </dl>
 
@@ -117,8 +121,8 @@ export function GraphFreshnessBadge({
             ? <ChevronDown size={15} aria-hidden="true" />
             : <ChevronRight size={15} aria-hidden="true" />}
           {expanded
-            ? '收起失败岗位'
-            : `查看 ${formatCount(data.failed_count)} 个同步失败的岗位`}
+            ? text('收起失败岗位', 'Hide failed jobs')
+            : text(`查看 ${formatCount(data.failed_count)} 个同步失败的岗位`, `View ${formatCount(data.failed_count, locale)} failed jobs`)}
         </button>
       )}
 
@@ -126,8 +130,8 @@ export function GraphFreshnessBadge({
 
       {data.latest_snapshot && (
         <p className="graph-freshness__snapshot">
-          最近一份快照 <code>{data.latest_snapshot.snapshot_id}</code>
-          （{formatRelativeTime(data.latest_snapshot.created_at, now)}）冻结的是那一刻的图，不会随本次同步变化。
+          {text('最近一份快照', 'Latest snapshot')} <code>{data.latest_snapshot.snapshot_id}</code>
+          {text(`（${formatRelativeTime(data.latest_snapshot.created_at, now, locale)}）冻结的是那一刻的图，不会随本次同步变化。`, ` (${formatRelativeTime(data.latest_snapshot.created_at, now, locale)}) preserves the graph at that point and will not change with this sync.`)}
         </p>
       )}
     </section>
@@ -160,10 +164,11 @@ type FreshnessFailureListProps = {
  * 而不是一句「同步失败」。运维和用户据此判断要不要人工介入。
  */
 function FreshnessFailureList({ failures }: FreshnessFailureListProps) {
+  const { locale, text } = useUiLanguage()
   if (failures === undefined) {
     return (
       <ul className="graph-freshness__failures">
-        <li className="graph-freshness__empty">正在读取失败岗位清单……</li>
+        <li className="graph-freshness__empty">{text('正在读取失败岗位清单……', 'Loading failed jobs…')}</li>
       </ul>
     )
   }
@@ -172,7 +177,7 @@ function FreshnessFailureList({ failures }: FreshnessFailureListProps) {
     return (
       <ul className="graph-freshness__failures">
         <li className="graph-freshness__empty">
-          失败记录已经不在了 —— 多半是重试成功后被清掉的。
+          {text('失败记录已经不在了 —— 多半是重试成功后被清掉的。', 'No failed records remain. They were likely cleared after a successful retry.')}
         </li>
       </ul>
     )
@@ -186,11 +191,13 @@ function FreshnessFailureList({ failures }: FreshnessFailureListProps) {
           <div>
             <code>{failure.resource_id}</code>
             <small>
-              图上是第 {formatCount(failure.synced_revision_no)} 版，事实源已到第 {formatCount(failure.desired_revision_no)} 版
-              · 已重试 {formatCount(failure.retry_count)} 次
+              {text(
+                `图上是第 ${formatCount(failure.synced_revision_no)} 版，事实源已到第 ${formatCount(failure.desired_revision_no)} 版 · 已重试 ${formatCount(failure.retry_count)} 次`,
+                `Graph revision ${formatCount(failure.synced_revision_no, locale)}; source revision ${formatCount(failure.desired_revision_no, locale)} · ${formatCount(failure.retry_count, locale)} retries`,
+              )}
               {/* 下次重试在未来，相对时间会算成「刚刚」，只能给绝对时刻。 */}
               {failure.next_retry_at
-                ? ` · 下次重试 ${formatAbsoluteTime(failure.next_retry_at)}`
+                ? text(` · 下次重试 ${formatAbsoluteTime(failure.next_retry_at, locale)}`, ` · Next retry ${formatAbsoluteTime(failure.next_retry_at, locale)}`)
                 : ''}
             </small>
             {failure.last_error && <small>{failure.last_error}</small>}

@@ -18,7 +18,7 @@
   width: 100%;
   min-block-size: 0;
   block-size: 100%;
-  gap: 12px;
+  gap: 8px;
 }
 
 .graph-workbench__topbar {
@@ -26,8 +26,8 @@
   grid-area: topbar;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 5px 10px;
   border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
   border-radius: 12px;
   background: var(--rw-surface, transparent);
@@ -70,7 +70,7 @@
   gap: 6px;
   margin: 0;
   margin-inline-start: auto;
-  padding: 2px 8px;
+  padding: 1px 7px;
   border: 1px solid var(--rw-line, rgb(0 0 0 / 0.12));
   border-radius: 999px;
   font-size: 12px;
@@ -96,6 +96,22 @@
   align-items: center;
   gap: 8px;
   margin: 0;
+}
+
+/*
+ * ResourceFeedback 默认带有上下各 16px 的页面级外边距，放进工具条会把一行
+ * 信息撑成一张大卡片。这里改成工具条密度，仅影响快照顶部的新鲜度/错误提示。
+ */
+.graph-workbench__freshness .rw-feedback {
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  line-height: 1.35;
+}
+
+.graph-workbench__freshness .rw-feedback__body {
+  margin-top: 0;
+  line-height: 1.35;
 }
 
 .graph-workbench__freshness .graph-freshness__metrics {

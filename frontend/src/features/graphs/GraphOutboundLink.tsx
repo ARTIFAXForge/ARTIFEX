@@ -13,7 +13,7 @@
 
 import { ExternalLink } from 'lucide-react'
 import type { MouseEvent, ReactNode } from 'react'
-import { getGraphOutboundAriaLabel } from './graphLinks.ts'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 export type GraphOutboundLinkProps = {
   href: string
@@ -31,11 +31,12 @@ export function GraphOutboundLink({
   className = 'graph-outbound-link',
   onClick,
 }: GraphOutboundLinkProps) {
+  const { text } = useUiLanguage()
   return (
     <a
       className={className}
       href={href}
-      aria-label={getGraphOutboundAriaLabel(label)}
+      aria-label={text(`${label}（离开图谱）`, `${label} (leaves graph)`)}
       data-graph-link-direction="outbound"
       {...(onClick ? { onClick } : {})}
     >

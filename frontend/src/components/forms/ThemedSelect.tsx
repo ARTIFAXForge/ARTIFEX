@@ -187,19 +187,25 @@ export function ThemedSelect({
       const trigger = triggerRef.current
       if (!trigger) return
       const rect = trigger.getBoundingClientRect()
+      const visualViewport = window.visualViewport
       const margin = 8
       const gap = 6
-      const availableBelow = window.innerHeight - rect.bottom - margin - gap
-      const availableAbove = rect.top - margin - gap
+      const viewportLeft = visualViewport?.offsetLeft ?? 0
+      const viewportTop = visualViewport?.offsetTop ?? 0
+      const viewportWidth = visualViewport?.width ?? window.innerWidth
+      const viewportHeight = visualViewport?.height ?? window.innerHeight
+      const viewportRight = viewportLeft + viewportWidth
+      const viewportBottom = viewportTop + viewportHeight
+      const availableBelow = viewportBottom - rect.bottom - margin - gap
+      const availableAbove = rect.top - viewportTop - margin - gap
       const useAbove = availableBelow < 180 && availableAbove > availableBelow
-      const maxHeight = Math.max(96, Math.min(320, useAbove ? availableAbove : availableBelow))
-      const width = Math.min(
-        Math.max(rect.width, 180),
-        Math.max(180, window.innerWidth - margin * 2),
-      )
+      const availableHeight = Math.max(72, useAbove ? availableAbove : availableBelow)
+      const maxHeight = Math.min(320, availableHeight)
+      const availableWidth = Math.max(0, viewportWidth - margin * 2)
+      const width = Math.min(Math.max(rect.width, 180), availableWidth)
       const left = Math.min(
-        Math.max(margin, rect.left),
-        Math.max(margin, window.innerWidth - margin - width),
+        Math.max(viewportLeft + margin, rect.left),
+        Math.max(viewportLeft + margin, viewportRight - margin - width),
       )
       setPlacement(useAbove
         ? { bottom: window.innerHeight - rect.top + gap, left, maxHeight, width }
@@ -215,13 +221,27 @@ export function ThemedSelect({
     updatePlacement()
     window.addEventListener('resize', updatePlacement)
     window.addEventListener('scroll', updatePlacement, true)
+    window.visualViewport?.addEventListener('resize', updatePlacement)
+    window.visualViewport?.addEventListener('scroll', updatePlacement)
     document.addEventListener('pointerdown', handleOutsidePointer)
     return () => {
       window.removeEventListener('resize', updatePlacement)
       window.removeEventListener('scroll', updatePlacement, true)
+      window.visualViewport?.removeEventListener('resize', updatePlacement)
+      window.visualViewport?.removeEventListener('scroll', updatePlacement)
       document.removeEventListener('pointerdown', handleOutsidePointer)
     }
   }, [open])
+
+  useEffect(() => {
+    if (!open || activeIndex < 0) return
+    const frame = window.requestAnimationFrame(() => {
+      const activeOption = menuRef.current
+        ?.querySelector<HTMLElement>(`[data-option-index="${activeIndex}"]`)
+      activeOption?.scrollIntoView?.({ block: 'nearest' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [activeIndex, open])
 
   useEffect(() => () => {
     if (typeaheadTimerRef.current !== null) {
@@ -343,7 +363,7 @@ export function ThemedSelect({
         onFocus={onFocus}
         onKeyDown={handleKeyDown}
         tabIndex={tabIndex}
-        title={title}
+        title={title ?? (selectedOption?.searchLabel || undefined)}
       >
         <span className={`ui-select__value${selectedValue === '' ? ' is-placeholder' : ''}`}>
           {selectedOption?.label ?? ''}
@@ -376,11 +396,13 @@ export function ThemedSelect({
                 className={`ui-select__option${index === activeIndex ? ' is-active' : ''}${selected ? ' is-selected' : ''}`}
                 aria-disabled={option.disabled || undefined}
                 aria-selected={selected}
+                data-option-index={index}
                 onClick={() => choose(option)}
                 onMouseEnter={() => {
                   if (!option.disabled) setActiveIndex(index)
                 }}
                 onPointerDown={(event) => event.preventDefault()}
+                title={option.searchLabel || undefined}
               >
                 <span>{option.label}</span>
                 {selected ? <Check size={15} strokeWidth={2} aria-hidden="true" /> : null}

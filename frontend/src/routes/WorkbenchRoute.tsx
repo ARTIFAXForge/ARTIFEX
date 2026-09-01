@@ -50,7 +50,6 @@ const ExtractionRunsPage = lazy(() => import('../features/extraction-runs/Extrac
 const OccupationFieldsPage = lazy(() => import('../features/fields/OccupationFieldsPage').then((module) => ({ default: module.OccupationFieldsPage })))
 const GraphWorkbench = lazy(() => import('../features/graphs/GraphWorkbench').then((module) => ({ default: module.GraphWorkbench })))
 const ImportsPage = lazy(() => import('../features/imports/ImportsPage').then((module) => ({ default: module.ImportsPage })))
-const EmergingJobsPage = lazy(() => import('../features/emerging-jobs/EmergingJobsPage').then((module) => ({ default: module.EmergingJobsPage })))
 const EvaluationPage = lazy(() => import('../features/evaluation/EvaluationPage').then((module) => ({ default: module.EvaluationPage })))
 const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) => ({ default: module.JobsPage })))
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
@@ -81,14 +80,7 @@ function assertExhaustiveSection(section: never): never {
   throw new Error(`未处理的工作区区块：${String(section)}`)
 }
 
-const resumeUploadPendingMessage =
-  '简历文件仍在上传，请等待上传完成后再离开本页。'
-
 const versionTimestamp = import.meta.env.VITE_ARTIFEX_VERSION_TIME as string
-const versionTimestampLabel =
-  import.meta.env.VITE_ARTIFEX_VERSION_TIME_SOURCE === 'commit'
-    ? '提交时间'
-    : '构建时间'
 
 type WorkbenchAppProps = {
   user: CurrentUser
@@ -111,6 +103,12 @@ function WorkbenchApp({
   onWorkspaceChanged,
 }: WorkbenchAppProps) {
   const english = useLanguagePreference() === 'en-US'
+  const resumeUploadPendingMessage = english
+    ? 'Resume files are still uploading. Wait for the upload to finish before leaving this page.'
+    : '简历文件仍在上传，请等待上传完成后再离开本页。'
+  const versionTimestampLabel = import.meta.env.VITE_ARTIFEX_VERSION_TIME_SOURCE === 'commit'
+    ? (english ? 'Commit time' : '提交时间')
+    : (english ? 'Build time' : '构建时间')
   /**
    * 旧形状的图谱链接（/app/graphs/fields/:code 等）已经分享出去了，不能 404。
    * 有最近快照就补成快照层级，否则落到实时切片；补齐后的 route 序列化回去就是
@@ -163,14 +161,14 @@ function WorkbenchApp({
       return
     }
     await onSwitchWorkspace(workspaceId)
-  }, [onSwitchWorkspace])
+  }, [onSwitchWorkspace, resumeUploadPendingMessage])
   const handleLogout = useCallback(async () => {
     if (resumeUploadPendingRef.current) {
       setNavigationNotice(resumeUploadPendingMessage)
       return
     }
     await onLogout()
-  }, [onLogout])
+  }, [onLogout, resumeUploadPendingMessage])
   const startContentTransition = useCallback(() => {
     if (transitionTimerRef.current !== null) {
       window.clearTimeout(transitionTimerRef.current)
@@ -220,7 +218,7 @@ function WorkbenchApp({
 
     window.addEventListener('popstate', handleHistoryNavigation)
     return () => window.removeEventListener('popstate', handleHistoryNavigation)
-  }, [route, startContentTransition, upgradeRoute])
+  }, [resumeUploadPendingMessage, route, startContentTransition, upgradeRoute])
 
   function resetWorkspaceScroll() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
@@ -638,8 +636,6 @@ function WorkbenchApp({
         return <OccupationFieldsPage canEdit={can('catalog.edit')} />
       case 'skills':
         return <SkillsPage canEdit={can('catalog.edit')} />
-      case 'emerging-jobs':
-        return <EmergingJobsPage canReview={can('catalog.edit')} />
       case 'evaluation':
         return (
           <EvaluationPage
@@ -773,6 +769,7 @@ function WorkbenchApp({
           <ThemeToggle />
           <div className="app-topbar__workbench-user">
             <UserMenu
+              handleSSOBindingCallback={false}
               user={user}
               currentWorkspace={currentWorkspace}
               switchingWorkspaceId={switchingWorkspaceId}
@@ -797,14 +794,14 @@ function WorkbenchApp({
             onSelectSection={selectSection}
             railFooter={
               <div className="global-navigation-panel__rail-footer">
-                <div className="app-sidebar__user" aria-label={`当前用户：${user.display_name || user.email || 'ARTIFEX 用户'}`}>
+                <div className="app-sidebar__user" aria-label={`${english ? 'Current user' : '当前用户'}：${user.display_name || user.email || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')}`}>
                   <span className="app-sidebar__user-avatar"><UserAvatarIcon /></span>
-                  <span className="app-sidebar__user-identity"><strong>{user.display_name || user.email || 'ARTIFEX 用户'}</strong><small>{currentWorkspace.workspace_name}</small></span>
+                  <span className="app-sidebar__user-identity"><strong>{user.display_name || user.email || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')}</strong><small>{currentWorkspace.workspace_name}</small></span>
                 </div>
                 <div className="app-sidebar__footer"><span aria-hidden="true">◆</span><span className="app-sidebar__version"><small>{versionTimestampLabel}</small><time dateTime={versionTimestamp} title={versionTimestamp}>{formatVersionTimestamp(versionTimestamp)}</time></span></div>
               </div>
             }
-            recentCountLabel={isRecentNavigationHidden ? '已隐藏' : String(recentEntries.length)}
+            recentCountLabel={isRecentNavigationHidden ? (english ? 'Hidden' : '已隐藏') : String(recentEntries.length)}
             returnFocusRef={navigationToggleRef}
           />
         )}
@@ -853,7 +850,7 @@ function WorkbenchApp({
               tone="notice"
               action={(
                 <button type="button" onClick={() => setNavigationNotice('')}>
-                  知道了
+                  {english ? 'Got it' : '知道了'}
                 </button>
               )}
             >
@@ -861,7 +858,7 @@ function WorkbenchApp({
             </ResourceFeedback>
           )}
           {isContentTransitioning && (
-            <div className="workspace-content-loading" role="status" aria-label="正在加载内容">
+            <div className="workspace-content-loading" role="status" aria-label={english ? 'Loading content' : '正在加载内容'}>
               <div className="workspace-content-loading__column" aria-hidden="true">
                 <span className="workspace-content-loading__line workspace-content-loading__line--eyebrow" />
                 <span className="workspace-content-loading__line workspace-content-loading__line--title" />
@@ -888,21 +885,22 @@ function SectionPermissionNotice({
   section,
   onBackToOverview,
 }: SectionPermissionNoticeProps) {
+  const english = useLanguagePreference() === 'en-US'
   const permission = navigationItemBySection[section]?.permission
 
   return (
     <div className="section-permission-notice" role="status">
-      <h1>无权访问「{workspaceSectionLabels[section]}」</h1>
+      <h1>{english ? `Access denied: ${workspaceSectionLabelsEn[section]}` : `无权访问「${workspaceSectionLabels[section]}」`}</h1>
       <p>
         {permission
-          ? describeMissingPermission(permission)
-          : '当前角色没有该权限。'}
+          ? (english ? `Required permission: ${permission}.` : describeMissingPermission(permission))
+          : (english ? 'Your current role does not have this permission.' : '当前角色没有该权限。')}
       </p>
       <p className="section-permission-notice__hint">
-        如果这不符合预期，请让工作区管理员调整你的角色，或切换到有权限的工作区。
+        {english ? 'Ask a workspace administrator to adjust your role, or switch to a workspace where you have access.' : '如果这不符合预期，请让工作区管理员调整你的角色，或切换到有权限的工作区。'}
       </p>
       <button type="button" onClick={onBackToOverview}>
-        返回工作区概览
+        {english ? 'Back to workspace overview' : '返回工作区概览'}
       </button>
     </div>
   )

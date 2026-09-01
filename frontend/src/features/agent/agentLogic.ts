@@ -13,6 +13,7 @@ import type {
   AgentTimelineEvent,
   AgentWorkspaceEvent,
 } from './types.ts'
+import { readLanguagePreference, type LanguagePreference } from '../settings/settingsPreferences.ts'
 
 const statusLabels: Record<AgentRunStatus, string> = {
   queued: '排队中',
@@ -25,6 +26,11 @@ const statusLabels: Record<AgentRunStatus, string> = {
   manual_repair: '需人工修复',
   cancelling: '取消中',
   cancelled: '已取消',
+}
+const statusLabelsEn: Record<AgentRunStatus, string> = {
+  queued: 'Queued', running: 'Running', waiting_input: 'Waiting for input',
+  waiting_decision: 'Waiting for approval', paused: 'Paused', completed: 'Completed',
+  failed: 'Failed', manual_repair: 'Manual repair required', cancelling: 'Cancelling', cancelled: 'Cancelled',
 }
 
 const terminalStatuses = new Set<AgentRunStatus>([
@@ -41,10 +47,10 @@ const activeStatuses = new Set<AgentRunStatus>([
   'cancelling',
 ])
 
-export function getAgentRunStatusLabel(status: string): string {
+export function getAgentRunStatusLabel(status: string, locale: LanguagePreference = 'zh-CN'): string {
   return (
-    statusLabels[status as AgentRunStatus] ??
-    '未知状态'
+    (locale === 'en-US' ? statusLabelsEn : statusLabels)[status as AgentRunStatus] ??
+    (locale === 'en-US' ? 'Unknown status' : '未知状态')
   )
 }
 
@@ -86,9 +92,16 @@ const streamStatusLabels: Record<AgentStreamStatus, string> = {
   forbidden: '当前角色无权订阅该工作区的事件',
   stopped: '实时连接已停止，请刷新页面',
 }
+const streamStatusLabelsEn: Record<AgentStreamStatus, string> = {
+  idle: 'Disconnected', connecting: 'Connecting', open: 'Live connection active',
+  reconnecting: 'Connection lost; reconnecting', recovering: 'Recovering missed events',
+  unauthorized: 'Session expired; sign in again', forbidden: 'Your role cannot subscribe to workspace events',
+  stopped: 'Live connection stopped; refresh the page',
+}
 
-export function getAgentStreamStatusLabel(status: AgentStreamStatus): string {
-  return streamStatusLabels[status] ?? '实时连接状态未知'
+export function getAgentStreamStatusLabel(status: AgentStreamStatus, locale: LanguagePreference = 'zh-CN'): string {
+  return (locale === 'en-US' ? streamStatusLabelsEn : streamStatusLabels)[status]
+    ?? (locale === 'en-US' ? 'Unknown live connection status' : '实时连接状态未知')
 }
 
 /** The user only needs telling when the page is no longer live. */
@@ -395,17 +408,18 @@ export function validateAgentAnswers(
   questions: AgentInputQuestion[],
   answers: Record<string, string>,
 ): ValidationResult<Record<string, string>> {
+  const english = readLanguagePreference() === 'en-US'
   const errors: Record<string, string> = {}
   const value: Record<string, string> = {}
 
   for (const question of questions) {
     const answer = (answers[question.question_id] ?? '').trim()
     if (!answer) {
-      errors[question.question_id] = '请先回答该问题'
+      errors[question.question_id] = english ? 'Answer this question first' : '请先回答该问题'
       continue
     }
     if (answer.length > 20_000) {
-      errors[question.question_id] = '回答不能超过 20000 个字符'
+      errors[question.question_id] = english ? 'Answers cannot exceed 20,000 characters' : '回答不能超过 20000 个字符'
       continue
     }
     value[question.question_id] = answer
@@ -439,6 +453,18 @@ const eventLabels: Record<string, string> = {
   'run.manual_repair': '需人工修复',
   'run.manual_repair_summary': '已生成修复说明',
 }
+const eventLabelsEn: Record<string, string> = {
+  'run.created': 'Run created', 'run.started': 'Run started', 'run.progress': 'Progress updated',
+  'run.tool_called': 'Tool call started', 'run.tool_result': 'Tool result received',
+  'run.retry_scheduled': 'Retry scheduled', 'run.input_requested': 'Additional input requested',
+  'run.input_received': 'Additional input received', 'run.action_requested': 'Execution approval required',
+  'run.action_decided': 'Execution approval decided', 'run.tool_succeeded': 'Tool succeeded',
+  'run.tool_failed': 'Tool failed', 'run.pause_requested': 'Pause requested', 'run.paused': 'Run paused',
+  'run.pause_cancelled': 'Pause request cancelled', 'run.resumed': 'Run resumed',
+  'run.cancel_requested': 'Cancellation requested', 'run.cancelled': 'Run cancelled',
+  'run.completed': 'Run completed', 'run.failed': 'Run failed',
+  'run.manual_repair': 'Manual repair required', 'run.manual_repair_summary': 'Repair summary generated',
+}
 
 /**
  * Unknown event types are shown with their raw identifier rather than hidden:
@@ -448,6 +474,7 @@ const eventLabels: Record<string, string> = {
 export function getAgentEventLabel(
   eventType: string,
   payload?: Record<string, unknown> | null,
+  locale: LanguagePreference = 'zh-CN',
 ): string {
   if (
     eventType === 'run.progress' ||
@@ -457,7 +484,7 @@ export function getAgentEventLabel(
     const summary = payload?.summary
     if (typeof summary === 'string' && summary.trim()) return summary.trim()
   }
-  return eventLabels[eventType] ?? eventType
+  return (locale === 'en-US' ? eventLabelsEn : eventLabels)[eventType] ?? eventType
 }
 
 export function getAgentEventReason(event: AgentTimelineEvent): string | null {
@@ -465,13 +492,11 @@ export function getAgentEventReason(event: AgentTimelineEvent): string | null {
   return typeof reason === 'string' && reason.trim() ? reason.trim() : null
 }
 
-export function formatBudgetUsage(run: AgentRun): string {
+export function formatBudgetUsage(run: AgentRun, locale: LanguagePreference = 'zh-CN'): string {
   const { budget_usage: usage, budget_limits: limits } = run
-  return [
-    `轮次 ${usage.turns}/${limits.max_turns}`,
-    `模型调用 ${usage.llm_requests}/${limits.max_llm_requests}`,
-    `工具调用 ${usage.tool_calls}/${limits.max_tool_calls}`,
-  ].join(' · ')
+  return locale === 'en-US'
+    ? [`Turns ${usage.turns}/${limits.max_turns}`, `Model calls ${usage.llm_requests}/${limits.max_llm_requests}`, `Tool calls ${usage.tool_calls}/${limits.max_tool_calls}`].join(' · ')
+    : [`轮次 ${usage.turns}/${limits.max_turns}`, `模型调用 ${usage.llm_requests}/${limits.max_llm_requests}`, `工具调用 ${usage.tool_calls}/${limits.max_tool_calls}`].join(' · ')
 }
 
 const actionStatusLabels: Record<AgentActionStatus, string> = {
@@ -484,6 +509,11 @@ const actionStatusLabels: Record<AgentActionStatus, string> = {
   invalidated: '已失效',
   manual_repair: '需人工修复',
 }
+const actionStatusLabelsEn: Record<AgentActionStatus, string> = {
+  waiting_decision: 'Awaiting approval', approved: 'Approved', denied: 'Denied',
+  executing: 'Executing', succeeded: 'Completed', failed: 'Failed',
+  invalidated: 'Invalidated', manual_repair: 'Manual repair required',
+}
 
 const actionToolLabels: Record<string, string> = {
   'data_sources.create': '创建数据源',
@@ -491,6 +521,13 @@ const actionToolLabels: Record<string, string> = {
   'graphs.generate_job': '生成岗位能力图谱',
   'matching.create_match': '创建人岗匹配分析',
   'emerging_jobs.analyze': '分析新兴岗位',
+}
+const actionToolLabelsEn: Record<string, string> = {
+  'data_sources.create': 'Create data source',
+  'job_postings.import': 'Import job descriptions',
+  'graphs.generate_job': 'Generate job capability graph',
+  'matching.create_match': 'Create job-candidate match',
+  'emerging_jobs.analyze': 'Analyze emerging jobs',
 }
 
 const actionFieldLabels: Record<string, string> = {
@@ -517,6 +554,14 @@ const actionFieldLabels: Record<string, string> = {
   region: '地区',
   time_window: '时间范围',
 }
+const actionFieldLabelsEn: Record<string, string> = {
+  name: 'Name', source_type: 'Source type', base_url: 'URL', license: 'License',
+  trust_level: 'Trust level', description: 'Description', source_id: 'Source ID',
+  source: 'Source', submitted_count: 'Submitted', total_character_count: 'Total characters',
+  items: 'Items', job_id: 'Job ID', job_version_id: 'Job version ID', job_name: 'Job name',
+  version: 'Version', review_status: 'Review status', skill_count: 'Skills',
+  resume_id: 'Resume ID', match_id: 'Match ID', field: 'Field', region: 'Region', time_window: 'Time window',
+}
 
 export type AgentActionSummaryRow = {
   key: string
@@ -524,17 +569,17 @@ export type AgentActionSummaryRow = {
   value: string
 }
 
-export function getAgentActionStatusLabel(status: AgentActionStatus): string {
-  return actionStatusLabels[status] ?? status
+export function getAgentActionStatusLabel(status: AgentActionStatus, locale: LanguagePreference = 'zh-CN'): string {
+  return (locale === 'en-US' ? actionStatusLabelsEn : actionStatusLabels)[status] ?? status
 }
 
-export function getAgentActionToolLabel(toolName: string): string {
-  return actionToolLabels[toolName] ?? toolName
+export function getAgentActionToolLabel(toolName: string, locale: LanguagePreference = 'zh-CN'): string {
+  return (locale === 'en-US' ? actionToolLabelsEn : actionToolLabels)[toolName] ?? toolName
 }
 
-function formatActionSummaryValue(value: unknown): string {
-  if (value === null || value === undefined) return '未提供'
-  if (typeof value === 'boolean') return value ? '是' : '否'
+function formatActionSummaryValue(value: unknown, locale: LanguagePreference): string {
+  if (value === null || value === undefined) return locale === 'en-US' ? 'Not provided' : '未提供'
+  if (typeof value === 'boolean') return value ? (locale === 'en-US' ? 'Yes' : '是') : (locale === 'en-US' ? 'No' : '否')
   if (typeof value === 'string' || typeof value === 'number') return String(value)
   try {
     return JSON.stringify(value, null, 2)
@@ -546,11 +591,12 @@ function formatActionSummaryValue(value: unknown): string {
 /** Turns the server's safe summary into a readable review list. */
 export function getAgentActionSummaryRows(
   action: AgentAction,
+  locale: LanguagePreference = 'zh-CN',
 ): AgentActionSummaryRow[] {
   return Object.entries(action.summary).map(([key, value]) => ({
     key,
-    label: actionFieldLabels[key] ?? key,
-    value: formatActionSummaryValue(value),
+    label: (locale === 'en-US' ? actionFieldLabelsEn : actionFieldLabels)[key] ?? key,
+    value: formatActionSummaryValue(value, locale),
   }))
 }
 
@@ -568,17 +614,18 @@ export function validateAgentSubmission(
   userMessage: string,
   purpose?: string,
 ): ValidationResult<AgentSubmission> {
+  const english = readLanguagePreference() === 'en-US'
   const trimmedMessage = userMessage.trim()
   const trimmedPurpose = (purpose ?? userMessage).trim()
 
   if (!trimmedMessage) {
-    return { ok: false, errors: { userMessage: '请先描述你要交给 Agent 的任务' } }
+    return { ok: false, errors: { userMessage: english ? 'Describe the task for the Agent first' : '请先描述你要交给 Agent 的任务' } }
   }
   if (trimmedMessage.length > 20_000) {
-    return { ok: false, errors: { userMessage: '任务描述不能超过 20000 个字符' } }
+    return { ok: false, errors: { userMessage: english ? 'Task descriptions cannot exceed 20,000 characters' : '任务描述不能超过 20000 个字符' } }
   }
   if (trimmedPurpose.length > 20_000) {
-    return { ok: false, errors: { purpose: '任务目标不能超过 20000 个字符' } }
+    return { ok: false, errors: { purpose: english ? 'Task goals cannot exceed 20,000 characters' : '任务目标不能超过 20000 个字符' } }
   }
 
   return {

@@ -17,6 +17,7 @@ import { readRecentSnapshotId } from './graphPreferences.ts'
 import { useGraphPreferences } from './useGraphPreferences.ts'
 import { useGraphRoute, type GraphNavigate } from './useGraphRoute.ts'
 import './GraphWorkbench.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 export type GraphWorkbenchProps = {
   canRebuild?: boolean
@@ -32,6 +33,13 @@ const levelLabels = {
   job: '岗位透镜',
   skill: '技能透镜',
 } as const
+const levelLabelsEn: Record<keyof typeof levelLabels, string> = {
+  directory: 'Snapshot directory',
+  snapshot: 'Snapshot overview',
+  field: 'Field lens',
+  job: 'Job lens',
+  skill: 'Skill lens',
+}
 
 type GraphRouteState = ReturnType<typeof useGraphRoute>
 
@@ -41,38 +49,39 @@ type GraphTrailStep = {
   onSelect: () => void
 }
 
-function buildGraphTrail(graphRoute: GraphRouteState): GraphTrailStep[] {
+function buildGraphTrail(graphRoute: GraphRouteState, english = false): GraphTrailStep[] {
+  const labels = english ? levelLabelsEn : levelLabels
   return [
     {
       key: 'directory',
-      label: levelLabels.directory,
+      label: labels.directory,
       onSelect: graphRoute.openDirectory,
     },
     ...(graphRoute.snapshotId
       ? [{
         key: 'snapshot' as const,
-        label: `快照 ${graphRoute.snapshotId}`,
+        label: `${english ? 'Snapshot' : '快照'} ${graphRoute.snapshotId}`,
         onSelect: () => graphRoute.openSnapshot(graphRoute.snapshotId),
       }]
       : []),
     ...(graphRoute.field
       ? [{
         key: 'field' as const,
-        label: `领域 ${graphRoute.field}`,
+        label: `${english ? 'Field' : '领域'} ${graphRoute.field}`,
         onSelect: () => graphRoute.openField(graphRoute.field),
       }]
       : []),
     ...(graphRoute.jobId
       ? [{
         key: 'job' as const,
-        label: `岗位 ${graphRoute.jobId}`,
+        label: `${english ? 'Job' : '岗位'} ${graphRoute.jobId}`,
         onSelect: () => graphRoute.openJob(graphRoute.jobId),
       }]
       : []),
     ...(graphRoute.skillId
       ? [{
         key: 'skill' as const,
-        label: `技能 ${graphRoute.skillId}`,
+        label: `${english ? 'Skill' : '技能'} ${graphRoute.skillId}`,
         onSelect: () => graphRoute.openSkill(graphRoute.skillId),
       }]
       : []),
@@ -80,10 +89,11 @@ function buildGraphTrail(graphRoute: GraphRouteState): GraphTrailStep[] {
 }
 
 function GraphWorkbenchTopBar({ graphRoute }: { graphRoute: GraphRouteState }) {
-  const trail = buildGraphTrail(graphRoute)
+  const { english, text } = useUiLanguage()
+  const trail = buildGraphTrail(graphRoute, english)
   return (
     <header className="graph-workbench__topbar">
-      <nav aria-label="图谱层级路径" className="graph-workbench__breadcrumb">
+      <nav aria-label={text('图谱层级路径', 'Graph hierarchy')} className="graph-workbench__breadcrumb">
         <ol>
           {trail.map((step, index) => (
             <li key={step.key}>
@@ -105,10 +115,10 @@ function GraphWorkbenchTopBar({ graphRoute }: { graphRoute: GraphRouteState }) {
       >
         <Layers size={13} aria-hidden="true" />
         {graphRoute.isLive
-          ? '实时数据，非快照'
+          ? text('实时数据，非快照', 'Live data, not a snapshot')
           : graphRoute.snapshotId
-            ? `快照数据 ${graphRoute.snapshotId}`
-            : '尚未选择快照'}
+            ? text(`快照数据 ${graphRoute.snapshotId}`, `Snapshot ${graphRoute.snapshotId}`)
+            : text('尚未选择快照', 'No snapshot selected')}
       </p>
 
       <div className="graph-workbench__freshness">

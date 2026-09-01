@@ -7,6 +7,10 @@
  * 而审计正文仍是白底。不要再往本文件写死任何色值。
  */
 
+.audit-page .rw-commandbar__lead {
+  padding-inline-start: var(--space-2);
+}
+
 .app-shell--workbench .audit-list {
   overflow: hidden;
 }
@@ -193,6 +197,10 @@
 }
 
 @media (max-width: 760px) {
+  .audit-page .rw-commandbar__lead {
+    padding-inline-start: 14px;
+  }
+
   .app-shell--workbench .audit-row__summary {
     grid-template-columns: minmax(0, 1fr) 24px;
     grid-template-areas:

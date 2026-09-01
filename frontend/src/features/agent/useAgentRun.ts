@@ -56,6 +56,7 @@ import type {
   AgentTimelineEvent,
   AgentWorkspaceEvent,
 } from './types'
+import { readLanguagePreference } from '../settings/settingsPreferences'
 
 /** Guards cursor loops against a server that never clears `has_more`. */
 const maxRecoveryPages = 50
@@ -105,34 +106,38 @@ export type AgentRunControllerState = {
   sessionIndexRevision: number
 }
 
+function localText(chinese: string, english: string): string {
+  return readLanguagePreference() === 'en-US' ? english : chinese
+}
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === 'AGENT_ACTION_PERMISSION_DENIED' || error.status === 403) {
-      return '当前角色没有执行该 Agent 操作的权限，请联系工作区管理员。'
+      return localText('当前角色没有执行该 Agent 操作的权限，请联系工作区管理员。', 'Your current role cannot execute this Agent action. Contact a workspace administrator.')
     }
     if (error.code === 'AGENT_ACTION_NOT_FOUND') {
-      return '待审批操作不存在，或不属于当前工作区。'
+      return localText('待审批操作不存在，或不属于当前工作区。', 'The pending action does not exist or belongs to another workspace.')
     }
     if (error.code === 'AGENT_INPUT_STATE_CONFLICT') {
-      return '这条追问已经更新，请按最新的问题重新回答。'
+      return localText('这条追问已经更新，请按最新的问题重新回答。', 'The follow-up questions changed. Answer the latest version.')
     }
     if (error.code === 'AGENT_ACTION_STATE_CONFLICT') {
-      return '审批状态已经变化，已尝试为你刷新最新状态。'
+      return localText('审批状态已经变化，已尝试为你刷新最新状态。', 'The approval state changed. The latest state has been requested.')
     }
     if (error.code === 'AGENT_DECISION_IDEMPOTENCY_CONFLICT') {
-      return '这次审批请求与先前请求不一致，请刷新后重试。'
+      return localText('这次审批请求与先前请求不一致，请刷新后重试。', 'This approval request conflicts with the previous request. Refresh and try again.')
     }
     if (error.status === 409) {
-      return `${error.message}（该运行的状态已变化，请刷新后重试）`
+      return localText(`${error.message}（该运行的状态已变化，请刷新后重试）`, 'The run state changed. Refresh and try again.')
     }
     if (error.status === 503) {
-      return 'Agent 暂停接收请求，请稍后重试。'
+      return localText('Agent 暂停接收请求，请稍后重试。', 'The Agent service is not accepting requests. Try again later.')
     }
     return error.message
   }
-  if (error instanceof TypeError) return '任务服务暂不可用，请稍后重试'
+  if (error instanceof TypeError) return localText('任务服务暂不可用，请稍后重试', 'The task service is unavailable. Try again later.')
   if (error instanceof Error) return error.message
-  return '发生未知错误'
+  return localText('发生未知错误', 'An unknown error occurred')
 }
 
 async function loadAllRunEvents(
@@ -152,7 +157,7 @@ async function loadAllRunEvents(
     cursor = Math.max(cursor, page.next_after_sequence)
     if (!page.has_more) return events
   }
-  throw new Error('Agent 运行事件过多，无法在安全页数内完成恢复。')
+  throw new Error(localText('Agent 运行事件过多，无法在安全页数内完成恢复。', 'Too many Agent run events to recover safely.'))
 }
 
 async function loadAllSessionMessages(
@@ -172,7 +177,7 @@ async function loadAllSessionMessages(
     cursor = Math.max(cursor, page.next_after_sequence)
     if (!page.has_more) return messages
   }
-  throw new Error('Agent 会话消息过多，无法在安全页数内完成恢复。')
+  throw new Error(localText('Agent 会话消息过多，无法在安全页数内完成恢复。', 'Too many Agent session messages to recover safely.'))
 }
 
 export type UseAgentRunOptions = {
@@ -460,7 +465,7 @@ export function useAgentRun({
       hasMore = result.has_more
       if (!hasMore) break
     }
-    if (hasMore) throw new Error('Agent 工作区事件过多，无法在安全页数内完成恢复。')
+    if (hasMore) throw new Error(localText('Agent 工作区事件过多，无法在安全页数内完成恢复。', 'Too many Agent workspace events to recover safely.'))
     if (!isCurrentWorkspace(generation, identity)) return cursor
     await reconcileFromHttp()
     return cursor
@@ -529,7 +534,7 @@ export function useAgentRun({
     const normalizedRunId = requestedRunId.trim()
     if (!normalizedRunId) return false
     if (submitInFlightRef.current) {
-      setError('任务正在提交，请等待提交完成后再切换会话。')
+      setError(localText('任务正在提交，请等待提交完成后再切换会话。', 'Wait for the task submission to finish before switching sessions.'))
       return false
     }
     const generation = workspaceGenerationRef.current
@@ -628,7 +633,7 @@ export function useAgentRun({
       return null
     }
     if (run && !isAgentRunTerminal(run.status)) {
-      setError('当前会话仍有运行中的任务，请先停止或等待它结束。')
+      setError(localText('当前会话仍有运行中的任务，请先停止或等待它结束。', 'This session still has an active task. Stop it or wait for it to finish.'))
       return null
     }
     if (submitInFlightRef.current) return null
@@ -877,7 +882,7 @@ export function useAgentRun({
           || loaded.run_id !== pendingActionRunId
           || loaded.action_version !== pendingActionVersion
         ) {
-          throw new Error('待审批操作与当前运行或版本不一致，请刷新后重试。')
+          throw new Error(localText('待审批操作与当前运行或版本不一致，请刷新后重试。', 'The pending action no longer matches this run version. Refresh and try again.'))
         }
         setAction(loaded)
       })
@@ -987,13 +992,13 @@ export function useAgentRun({
       || currentAction.action_id !== pendingActionId
       || currentAction.action_version !== pendingActionVersion
     ) {
-      setActionError('待审批操作已经变化，请先刷新最新状态。')
+      setActionError(localText('待审批操作已经变化，请先刷新最新状态。', 'The pending action changed. Refresh the latest state first.'))
       return false
     }
 
     const normalizedReason = reason?.trim()
     if (normalizedReason && normalizedReason.length > 1_000) {
-      setActionError('审批说明不能超过 1000 个字符。')
+      setActionError(localText('审批说明不能超过 1000 个字符。', 'Approval notes cannot exceed 1,000 characters.'))
       return false
     }
     const generation = workspaceGenerationRef.current
@@ -1031,7 +1036,7 @@ export function useAgentRun({
         decided.action_id !== currentAction.action_id
         || decided.run_id !== currentRun.run_id
       ) {
-        throw new Error('审批接口返回了与当前请求不一致的操作。')
+        throw new Error(localText('审批接口返回了与当前请求不一致的操作。', 'The approval response did not match the current request.'))
       }
       setAction(decided)
       void getAgentRun(currentRun.run_id).then((snapshot) => {
@@ -1093,13 +1098,13 @@ export function useAgentRun({
    */
   const selectSession = useCallback(async (next: AgentSession) => {
     if (submitInFlightRef.current) {
-      setError('任务正在提交，请等待提交完成后再切换会话。')
+      setError(localText('任务正在提交，请等待提交完成后再切换会话。', 'Wait for the task submission to finish before switching sessions.'))
       return false
     }
     const generation = workspaceGenerationRef.current
     const identity = workspaceIdentityRef.current
     if (identity !== null && next.workspace_id !== identity) {
-      setError('该 Agent 会话不属于当前工作区。')
+      setError(localText('该 Agent 会话不属于当前工作区。', 'This Agent session belongs to another workspace.'))
       return false
     }
     const operationGeneration = ++sessionOperationGenerationRef.current
@@ -1167,7 +1172,7 @@ export function useAgentRun({
   /** Opens an empty conversation view without cancelling a background Run. */
   const startNewSession = useCallback(() => {
     if (submitInFlightRef.current) {
-      setError('任务正在提交，请等待提交完成后再新建会话。')
+      setError(localText('任务正在提交，请等待提交完成后再新建会话。', 'Wait for the task submission to finish before creating a new session.'))
       return false
     }
     sessionOperationGenerationRef.current += 1

@@ -40,7 +40,6 @@ const itemLabelsEn: Record<string, string> = {
   imports: 'Import runs',
   jobs: 'Job catalog',
   graphs: 'Capability graphs',
-  'emerging-jobs': 'Emerging jobs',
   parse: 'Resume parsing',
   matching: 'Job matching',
   talent: 'Talent pool',
@@ -66,11 +65,12 @@ function RailItem({
   onSelectSection: (section: WorkspaceSection) => void
 }) {
   const isActive = item.section === activeSection
+  const isFeatured = item.section === 'agent'
 
   return (
     <button
       type="button"
-      className={`workspace-navigation__item${isActive ? ' is-active' : ''}`}
+      className={`workspace-navigation__item${isActive ? ' is-active' : ''}${isFeatured ? ' is-featured' : ''}`}
       aria-current={isActive ? 'page' : undefined}
       disabled={item.status !== 'available' || !item.section}
       onClick={() => item.section && onSelectSection(item.section)}
@@ -156,7 +156,7 @@ export function WorkspaceRail({
     >
       <div className="workspace-navigation__identity">
         <span className="workspace-navigation__mark" aria-hidden="true">
-          <img src="/artifex-hammer-mark-transparent.png" alt="" />
+          <img src="/artifex-agent-mark.png" alt="" />
         </span>
         <span className="workspace-navigation__workspace">
           <strong>{currentWorkspace.workspace_name}</strong>

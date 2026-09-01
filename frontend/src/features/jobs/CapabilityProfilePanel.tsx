@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiRequestError } from '../../api/client.ts'
 import { ResourceFeedback } from '../../components/workspace/ResourceWorkspace.tsx'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 import { getJobEvolutionProfile, type CapabilityProfile } from './api.ts'
 
 type PanelState =
@@ -19,11 +20,24 @@ const requirementLabels: Record<string, string> = {
   optional: '可选',
 }
 
+const requirementLabelsEn: Record<string, string> = {
+  required: 'Required',
+  preferred: 'Preferred',
+  optional: 'Optional',
+}
+
 const trendLabels: Record<string, string> = {
   rising: '上升',
   stable: '稳定',
   declining: '下降',
   new: '新增',
+}
+
+const trendLabelsEn: Record<string, string> = {
+  rising: 'Rising',
+  stable: 'Stable',
+  declining: 'Declining',
+  new: 'New',
 }
 
 function formatConfidence(value: number): string {
@@ -38,6 +52,7 @@ function formatConfidence(value: number): string {
  * 是这次优化基于哪一版的凭据。
  */
 export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
+  const { english, text } = useUiLanguage()
   const [state, setState] = useState<PanelState>({ status: 'loading' })
 
   useEffect(() => {
@@ -60,7 +75,7 @@ export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
         }
         setState({
           status: 'error',
-          message: error instanceof Error ? error.message : '能力画像读取失败',
+          message: error instanceof Error ? error.message : text('能力画像读取失败', 'Could not load capability profile'),
         })
       },
     )
@@ -69,13 +84,13 @@ export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
       cancelled = true
       controller.abort()
     }
-  }, [jobId])
+  }, [jobId, text])
 
   if (state.status === 'loading') {
     return (
       <div className="jobs-page__optimization-block">
-        <strong>当前已发布能力画像</strong>
-        <p className="jobs-profile__note">正在读取…</p>
+        <strong>{text('当前已发布能力画像', 'Current published capability profile')}</strong>
+        <p className="jobs-profile__note">{text('正在读取…', 'Loading…')}</p>
       </div>
     )
   }
@@ -83,9 +98,9 @@ export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
   if (state.status === 'absent') {
     return (
       <div className="jobs-page__optimization-block">
-        <strong>当前已发布能力画像</strong>
+        <strong>{text('当前已发布能力画像', 'Current published capability profile')}</strong>
         <p className="jobs-profile__note">
-          这个岗位还没有发布过能力画像。本次优化的结果将成为第一版。
+          {text('这个岗位还没有发布过能力画像。本次优化的结果将成为第一版。', 'This job has no published capability profile yet. The optimization result will become the first version.')}
         </p>
       </div>
     )
@@ -93,7 +108,7 @@ export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
 
   if (state.status === 'error') {
     return (
-      <ResourceFeedback tone="error" title="能力画像不可用">{state.message}</ResourceFeedback>
+      <ResourceFeedback tone="error" title={text('能力画像不可用', 'Capability profile unavailable')}>{state.message}</ResourceFeedback>
     )
   }
 
@@ -101,12 +116,12 @@ export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
 
   return (
     <div className="jobs-page__optimization-block">
-      <strong>当前已发布能力画像（{data.items.length} 项）</strong>
+      <strong>{text(`当前已发布能力画像（${data.items.length} 项）`, `Current published capability profile (${data.items.length} items)`)}</strong>
       <p className="jobs-profile__meta">
-        {data.version !== null && <>版本 v{data.version} · </>}
+        {data.version !== null && <>{text('版本', 'Version')} v{data.version} · </>}
         {data.published_at
-          ? `发布于 ${new Date(data.published_at).toLocaleString('zh-CN')}`
-          : '发布时间未记录'}
+          ? text(`发布于 ${new Date(data.published_at).toLocaleString('zh-CN')}`, `Published ${new Date(data.published_at).toLocaleString('en-US')}`)
+          : text('发布时间未记录', 'Publish time not recorded')}
         {data.profile_hash && <> · <code>{data.profile_hash.slice(0, 12)}…</code></>}
       </p>
       {data.publish_note && <p className="jobs-profile__note">{data.publish_note}</p>}
@@ -115,10 +130,10 @@ export function CapabilityProfilePanel({ jobId }: CapabilityProfilePanelProps) {
           <li key={`${item.item_type}:${item.item_id}`}>
             <strong>{item.name}</strong>
             <small>
-              {requirementLabels[item.requirement_level] ?? item.requirement_level}
+              {(english ? requirementLabelsEn : requirementLabels)[item.requirement_level] ?? item.requirement_level}
               {' · '}
-              {trendLabels[item.trend_state] ?? item.trend_state}
-              {' · 置信度 '}
+              {(english ? trendLabelsEn : trendLabels)[item.trend_state] ?? item.trend_state}
+              {text(' · 置信度 ', ' · Confidence ')}
               {formatConfidence(item.confidence)}
             </small>
           </li>

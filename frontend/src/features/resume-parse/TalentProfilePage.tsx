@@ -18,6 +18,7 @@ import {
 import type { GraphJob, TalentProfile, TalentSkillLevel } from './types.ts'
 import './resumeParseShared.css'
 import './TalentProfilePage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type TalentProfilePageProps = {
   talentId: string
@@ -75,6 +76,7 @@ export function TalentProfilePage({
   onBack,
   onOpenReport,
 }: TalentProfilePageProps) {
+  const { english, text } = useUiLanguage()
   const [profile, setProfile] = useState<TalentProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -163,10 +165,10 @@ export function TalentProfilePage({
     setReparseMessage('')
     try {
       await reparseResume(talentId)
-      setReparseMessage('已提交新解析版本，可在解析队列查看进度。')
+      setReparseMessage(text('已提交新解析版本，可在解析队列查看进度。', 'A new parse version was submitted. Track it in the parsing queue.'))
       setReloadToken((token) => token + 1)
     } catch (error) {
-      setReparseMessage(toErrorMessage(error, '重新解析提交失败，请稍后重试。'))
+      setReparseMessage(toErrorMessage(error, text('重新解析提交失败，请稍后重试。', 'Unable to submit a reparse. Try again later.')))
     } finally {
       setReparsePending(false)
     }
@@ -176,10 +178,10 @@ export function TalentProfilePage({
     return (
       <div className="rpx rpx-profile">
         <button type="button" className="rpx-profile__back" onClick={onBack}>
-          ‹ 人才库
+          ‹ {text('人才库', 'Talent library')}
         </button>
         {loading ? (
-          <p className="rpx-loading">技能画像加载中…</p>
+          <p className="rpx-loading">{text('技能画像加载中…', 'Loading skill profile…')}</p>
         ) : (
           <p className="rpx-error">
             {loadError || loadErrorFallback}{' '}
@@ -192,7 +194,7 @@ export function TalentProfilePage({
                 setReloadToken((token) => token + 1)
               }}
             >
-              重试
+              {text('重试', 'Retry')}
             </button>
           </p>
         )}
@@ -201,22 +203,22 @@ export function TalentProfilePage({
   }
 
   const confidenceBadge = profile.manual_confirmed
-    ? `解析置信度 ${formatConfidence(profile.confidence)}*人工确认`
-    : `解析置信度 ${formatConfidence(profile.confidence)}`
+    ? `${text('解析置信度', 'Parse confidence')} ${formatConfidence(profile.confidence)}*${text('人工确认', 'manually confirmed')}`
+    : `${text('解析置信度', 'Parse confidence')} ${formatConfidence(profile.confidence)}`
   const profileMeta = [
     profile.degree,
     formatYearsLabel(profile.years_label),
     profile.city,
-    profile.target_job ? `意向：${profile.target_job}` : null,
+    profile.target_job ? text(`意向：${profile.target_job}`, `Target: ${profile.target_job}`) : null,
   ].filter((value): value is string => Boolean(value))
 
   return (
     <div className="rpx rpx-profile">
       <button type="button" className="rpx-profile__back" onClick={onBack}>
-        ‹ 人才库
+        ‹ {text('人才库', 'Talent library')}
       </button>
 
-      <section className="rpx-profile__banner" aria-label="候选人信息">
+      <section className="rpx-profile__banner" aria-label={text('候选人信息', 'Candidate information')}>
         <span className="rpx-profile__avatar" aria-hidden="true">
           {profile.name.charAt(0)}
         </span>
@@ -245,10 +247,10 @@ export function TalentProfilePage({
             disabled={reparsePending}
             onClick={() => void handleReparse()}
           >
-            {reparsePending ? '提交中…' : '重新解析（保留版本）'}
+            {reparsePending ? text('提交中…', 'Submitting…') : text('重新解析（保留版本）', 'Reparse (keep versions)')}
           </button>
           <button type="button" className="rpx-btn" onClick={handleExportJson}>
-            导出 JSON
+            {text('导出 JSON', 'Export JSON')}
           </button>
         </div>
       </section>
@@ -257,16 +259,16 @@ export function TalentProfilePage({
       )}
 
       <div className="rpx-profile__columns">
-        <section className="rpx-profile__skill-card" aria-label="技能画像">
+        <section className="rpx-profile__skill-card" aria-label={text('技能画像', 'Skill profile')}>
           <header className="rpx-profile__card-head">
-            <h2 className="rpx-profile__card-title">技能画像</h2>
+            <h2 className="rpx-profile__card-title">{text('技能画像', 'Skill profile')}</h2>
             <span className="rpx-profile__card-note rpx-mono">
               {/* 后端 _talent_skill_level 只匹配等级字符串，不看证据条数也不看
                   置信度；说成「由证据推断」是在给这个数字编一个来源。 */}
-              {`${profile.skill_total} 项 · ${talentSkillLevelNotice}`}
+              {`${profile.skill_total} ${text('项', 'skills')} · ${english ? 'levels are inferred from parsed proficiency labels' : talentSkillLevelNotice}`}
             </span>
             <span className="rpx-profile__legend rpx-mono">
-              了解 ▪ 熟练 ▪▪ 精通 ▪▪▪
+              {text('了解 ▪ 熟练 ▪▪ 精通 ▪▪▪', 'Familiar ▪ Proficient ▪▪ Expert ▪▪▪')}
             </span>
           </header>
 
@@ -293,7 +295,7 @@ export function TalentProfilePage({
                         ))}
                       </span>
                       <span className="rpx-profile__level-word">
-                        {levelWords[skill.level]}
+                        {english ? ({ 1: 'Familiar', 2: 'Proficient', 3: 'Expert' } as const)[skill.level] : levelWords[skill.level]}
                       </span>
                       <button
                         type="button"
@@ -305,7 +307,7 @@ export function TalentProfilePage({
                           )
                         }
                       >
-                        {`证据 ${skill.evidence_count} ›`}
+                        {`${text('证据', 'Evidence')} ${skill.evidence_count} ›`}
                       </button>
                     </div>
                     {expanded && (
@@ -316,7 +318,7 @@ export function TalentProfilePage({
                           </p>
                         )}
                         <p className="rpx-profile__evidence-line">
-                          {`共 ${skill.evidence_count} 处证据`}
+                          {text(`共 ${skill.evidence_count} 处证据`, `${skill.evidence_count} evidence references`)}
                         </p>
                       </div>
                     )}
@@ -327,22 +329,22 @@ export function TalentProfilePage({
           ))}
 
           <p className="rpx-profile__hint">
-            证据卡展示后端返回的简历原文片段与关联证据数量。
+            {text('证据卡展示后端返回的简历原文片段与关联证据数量。', 'Evidence cards show resume excerpts and related evidence counts returned by the backend.')}
           </p>
         </section>
 
         <div className="rpx-profile__side">
-          <section className="rpx-profile__history-card" aria-label="解析版本">
+          <section className="rpx-profile__history-card" aria-label={text('解析版本', 'Parse versions')}>
             <h2 className="rpx-profile__side-title rpx-profile__side-title--history">
-              解析版本
+              {text('解析版本', 'Parse versions')}
             </h2>
             {profile.versions.length === 0 ? (
-              <p className="rpx-profile__jobs-empty">暂无版本记录</p>
+              <p className="rpx-profile__jobs-empty">{text('暂无版本记录', 'No version history')}</p>
             ) : (
               profile.versions.map((version) => (
                 <div key={version.parse_run_id ?? version.version} className="rpx-profile__history-row">
                   <span className="rpx-profile__history-job">
-                    {version.version}{version.current ? ' · 当前' : ''}
+                    {version.version}{version.current ? ` · ${text('当前', 'Current')}` : ''}
                   </span>
                   <span className="rpx-profile__history-score rpx-mono">
                     {formatConfidence(version.confidence)}
@@ -356,13 +358,13 @@ export function TalentProfilePage({
               ))
             )}
           </section>
-          <section className="rpx-profile__match-card" aria-label="发起匹配诊断">
-            <h2 className="rpx-profile__side-title">发起匹配诊断</h2>
+          <section className="rpx-profile__match-card" aria-label={text('发起匹配诊断', 'Start match diagnosis')}>
+            <h2 className="rpx-profile__side-title">{text('发起匹配诊断', 'Start match diagnosis')}</h2>
             <input
               type="search"
               className="rpx-profile__search"
-              placeholder="搜索图谱岗位，如「大模型」「数据开发」…"
-              aria-label="搜索图谱岗位"
+              placeholder={text('搜索图谱岗位，如「大模型」「数据开发」…', 'Search graph jobs…')}
+              aria-label={text('搜索图谱岗位', 'Search graph jobs')}
               value={jobQueryInput}
               onChange={(event) => setJobQueryInput(event.target.value)}
             />
@@ -371,9 +373,9 @@ export function TalentProfilePage({
                 {jobsError}
               </p>
             ) : jobs.length === 0 ? (
-              <p className="rpx-profile__jobs-empty">未找到匹配的图谱岗位</p>
+              <p className="rpx-profile__jobs-empty">{text('未找到匹配的图谱岗位', 'No matching graph jobs')}</p>
             ) : (
-              <div role="radiogroup" aria-label="图谱岗位">
+              <div role="radiogroup" aria-label={text('图谱岗位', 'Graph jobs')}>
                 {jobTotal !== null && jobTotal > jobs.length && (
                   <p className="rpx-profile__jobs-empty" role="status">
                     {`共 ${jobTotal} 个已发布岗位，这里只列出前 ${jobs.length} 个；请用搜索缩小范围。`}
@@ -399,11 +401,14 @@ export function TalentProfilePage({
                         />
                         <span className="rpx-profile__job-name">{job.name}</span>
                         <span className="rpx-profile__job-version rpx-mono">
-                          {`图谱 ${job.graph_version}`}
+                          {`${text('图谱', 'Graph')} ${job.graph_version}`}
                         </span>
                       </span>
                       <span className="rpx-profile__job-sub rpx-mono">
-                        {`技能要求 ${job.required_count} 项 · 必备 ${job.must_count} · 加分 ${job.bonus_count}`}
+                        {text(
+                          `技能要求 ${job.required_count} 项 · 必备 ${job.must_count} · 加分 ${job.bonus_count}`,
+                          `${job.required_count} skill requirements · ${job.must_count} required · ${job.bonus_count} preferred`,
+                        )}
                       </span>
                     </button>
                   )
@@ -416,7 +421,7 @@ export function TalentProfilePage({
               disabled={!selectedJobId || !canAnalyze || matchPending}
               onClick={() => void handleStartMatch()}
             >
-              开始匹配诊断 →
+              {text('开始匹配诊断', 'Start match diagnosis')} →
             </button>
             {matchError && (
               <p className="rpx-profile__match-error" role="alert">
@@ -425,9 +430,9 @@ export function TalentProfilePage({
             )}
           </section>
 
-          <section className="rpx-profile__history-card" aria-label="历史诊断">
+          <section className="rpx-profile__history-card" aria-label={text('历史诊断', 'Diagnosis history')}>
             <h2 className="rpx-profile__side-title rpx-profile__side-title--history">
-              历史诊断
+              {text('历史诊断', 'Diagnosis history')}
             </h2>
             {profile.history_truncated && (
               <p className="rpx-profile__history-scope">
@@ -436,7 +441,7 @@ export function TalentProfilePage({
               </p>
             )}
             {profile.history_reports.length === 0 ? (
-              <p className="rpx-profile__jobs-empty">暂无诊断记录</p>
+              <p className="rpx-profile__jobs-empty">{text('暂无诊断记录', 'No diagnosis records')}</p>
             ) : (
               profile.history_reports.map((report) => (
                 <div key={report.report_id} className="rpx-profile__history-row">
@@ -454,7 +459,7 @@ export function TalentProfilePage({
                     className="rpx-link rpx-profile__history-link"
                     onClick={() => onOpenReport(report.report_id)}
                   >
-                    报告 ›
+                    {text('报告', 'Report')} ›
                   </button>
                 </div>
               ))

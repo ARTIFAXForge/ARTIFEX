@@ -9,6 +9,7 @@ import {
   type GraphExplorerController,
 } from './useGraphExplorerController'
 import './GraphExplorer.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 export type GraphExplorerProps = {
   graphField?: string | undefined
@@ -22,19 +23,20 @@ export type GraphExplorerProps = {
 }
 
 function GraphExplorerHeading({ controller }: { controller: GraphExplorerController }) {
+  const { text } = useUiLanguage()
   return (
     <header className="graph-explorer__heading">
       <div>
         <span className="graph-explorer__eyebrow">Live graph slice</span>
         <h2 id="graph-explorer-heading">
-          {controller.base.graphSource === 'job' ? '实时岗位切片' : '实时领域切片'}
+          {controller.base.graphSource === 'job' ? text('实时岗位切片', 'Live job slice') : text('实时领域切片', 'Live field slice')}
         </h2>
-        <p>沿领域、岗位和技能逐层下钻，图谱轴与呈现方式在每一层保持可切换。</p>
+        <p>{text('沿领域、岗位和技能逐层下钻，图谱轴与呈现方式在每一层保持可切换。', 'Drill from fields to jobs and skills while switching graph axes and presentation at every level.')}</p>
       </div>
       <p className="graph-explorer__live-badge" role="note">
         <span className="graph-explorer__live-dot" aria-hidden="true" />
-        实时投影 · 非快照
-        <small>数据直接来自当前图谱投影，随写入实时变化，不可用于版本比对。</small>
+        {text('实时投影 · 非快照', 'Live projection · not a snapshot')}
+        <small>{text('数据直接来自当前图谱投影，随写入实时变化，不可用于版本比对。', 'Data comes directly from the current graph projection, changes with writes, and cannot be used for version comparison.')}</small>
       </p>
     </header>
   )

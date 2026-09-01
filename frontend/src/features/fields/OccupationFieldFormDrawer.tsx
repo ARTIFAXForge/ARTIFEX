@@ -10,6 +10,7 @@ import {
   type OccupationFieldFormErrors,
   type OccupationFieldFormValues,
 } from './fieldForm'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 type OccupationFieldFormDrawerProps = {
   onClose: () => void
@@ -100,6 +101,7 @@ function getFieldErrors(
 export function OccupationFieldFormDrawer(
   props: OccupationFieldFormDrawerProps,
 ) {
+  const { text } = useUiLanguage()
   const { mode, onClose, onSaved } = props
   const dialogRef = useRef<HTMLDialogElement>(null)
   const submitControllerRef = useRef<AbortController | null>(null)
@@ -192,11 +194,11 @@ export function OccupationFieldFormDrawer(
     }
   }
 
-  const title = mode === 'create' ? '新建已发布领域' : '编辑领域信息'
-  let submitLabel = mode === 'create' ? '创建领域' : '保存领域信息'
+  const title = mode === 'create' ? text('新建已发布领域', 'Create published field') : text('编辑领域信息', 'Edit field information')
+  let submitLabel = mode === 'create' ? text('创建领域', 'Create field') : text('保存领域信息', 'Save field information')
 
   if (isSubmitting) {
-    submitLabel = '正在保存……'
+    submitLabel = text('正在保存……', 'Saving…')
   }
 
   return (
@@ -220,7 +222,7 @@ export function OccupationFieldFormDrawer(
       >
         <header className="occupation-field-form__header">
           <div>
-            <p>领域字典</p>
+            <p>{text('领域字典', 'Field catalog')}</p>
             <h2 id="occupation-field-form-heading">{title}</h2>
           </div>
           <button
@@ -228,19 +230,19 @@ export function OccupationFieldFormDrawer(
             disabled={isSubmitting}
             onClick={() => dialogRef.current?.close()}
           >
-            关闭
+            {text('关闭', 'Close')}
           </button>
         </header>
 
         <div className="occupation-field-form__notice">
           <strong>
-            {mode === 'create' ? '创建后直接发布' : '领域代码不可修改'}
+            {mode === 'create' ? text('创建后直接发布', 'Published immediately after creation') : text('领域代码不可修改', 'Field code cannot be changed')}
           </strong>
         </div>
 
         <div className="occupation-field-form__body">
           <label className="occupation-field-form__field">
-            <span>领域代码</span>
+            <span>{text('领域代码', 'Field code')}</span>
             <input
               type="text"
               value={values.code}
@@ -248,17 +250,17 @@ export function OccupationFieldFormDrawer(
               aria-invalid={Boolean(errors.code)}
               aria-describedby="occupation-field-code-help"
               onChange={(event) => updateValue('code', event.target.value)}
-              placeholder="例如 data_engineering"
+                  placeholder={text('例如 data_engineering', 'Example: data_engineering')}
               autoFocus={mode === 'create'}
             />
             <small id="occupation-field-code-help">
-              小写字母开头，仅使用小写字母、数字和下划线。
+              {text('小写字母开头，仅使用小写字母、数字和下划线。', 'Start with a lowercase letter; use lowercase letters, numbers, and underscores only.')}
             </small>
             {errors.code && <em role="alert">{errors.code}</em>}
           </label>
 
           <label className="occupation-field-form__field">
-            <span>显示名称</span>
+            <span>{text('显示名称', 'Display name')}</span>
             <input
               type="text"
               value={values.displayName}
@@ -268,7 +270,7 @@ export function OccupationFieldFormDrawer(
               onChange={(event) =>
                 updateValue('displayName', event.target.value)
               }
-              placeholder="例如 数据工程"
+              placeholder={text('例如 数据工程', 'For example: Data Engineering')}
             />
             {errors.displayName && (
               <em role="alert">{errors.displayName}</em>
@@ -276,14 +278,14 @@ export function OccupationFieldFormDrawer(
           </label>
 
           <label className="occupation-field-form__field">
-            <span>领域说明 <i>选填</i></span>
+            <span>{text('领域说明', 'Field description')} <i>{text('选填', 'Optional')}</i></span>
             <textarea
               value={values.description}
               aria-invalid={Boolean(errors.description)}
               onChange={(event) =>
                 updateValue('description', event.target.value)
               }
-              placeholder="说明该领域覆盖的岗位方向和使用边界"
+              placeholder={text('说明该领域覆盖的岗位方向和使用边界', 'Describe the job families and usage boundaries covered by this field')}
               rows={7}
             />
             {errors.description && (
@@ -293,7 +295,7 @@ export function OccupationFieldFormDrawer(
 
           {formError && (
             <div className="occupation-field-form__error" role="alert">
-              保存失败：{formError}
+              {text('保存失败：', 'Save failed: ')}{formError}
             </div>
           )}
         </div>
@@ -304,7 +306,7 @@ export function OccupationFieldFormDrawer(
             disabled={isSubmitting}
             onClick={() => dialogRef.current?.close()}
           >
-            取消
+            {text('取消', 'Cancel')}
           </button>
           <button type="submit" disabled={isSubmitting}>
             {submitLabel}

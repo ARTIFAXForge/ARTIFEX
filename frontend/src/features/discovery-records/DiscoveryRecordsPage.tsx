@@ -31,6 +31,7 @@ import {
   type DiscoveryRunStatus,
 } from './api.ts'
 import './DiscoveryRecordsPage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 /*
  * 路由那侧的状态白名单必须和这里的运行状态联合类型一字不差，否则深链会静默
@@ -94,11 +95,11 @@ const triggerLabels: Record<DiscoveryRunRecord['trigger_type'], string> = {
   system: '系统触发',
 }
 
-function formatDateTime(value: string | null): string {
-  if (!value) return '未开始'
+function formatDateTime(value: string | null, locale = 'zh-CN'): string {
+  if (!value) return locale === 'en-US' ? 'Not started' : '未开始'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -109,10 +110,10 @@ function formatDateTime(value: string | null): string {
   }).format(date)
 }
 
-function formatClockTime(value: string): string {
+function formatClockTime(value: string, locale = 'zh-CN'): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -120,32 +121,32 @@ function formatClockTime(value: string): string {
   }).format(date)
 }
 
-function formatDuration(durationMs: number | null): string {
-  if (durationMs === null) return '尚未结束'
-  if (durationMs < 1000) return `${durationMs} 毫秒`
-  if (durationMs < 60_000) return `${(durationMs / 1000).toFixed(1)} 秒`
+function formatDuration(durationMs: number | null, english = false): string {
+  if (durationMs === null) return english ? 'Not finished' : '尚未结束'
+  if (durationMs < 1000) return `${durationMs} ${english ? 'ms' : '毫秒'}`
+  if (durationMs < 60_000) return `${(durationMs / 1000).toFixed(1)} ${english ? 'sec' : '秒'}`
   const minutes = Math.floor(durationMs / 60_000)
   const seconds = Math.round((durationMs % 60_000) / 1000)
   return seconds === 60
-    ? `${minutes + 1} 分钟`
-    : `${minutes} 分 ${seconds} 秒`
+    ? `${minutes + 1} ${english ? 'min' : '分钟'}`
+    : english ? `${minutes} min ${seconds} sec` : `${minutes} 分 ${seconds} 秒`
 }
 
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat('zh-CN').format(value)
+function formatNumber(value: number, locale = 'zh-CN'): string {
+  return new Intl.NumberFormat(locale).format(value)
 }
 
-function formatTokens(record: DiscoveryRunRecord): string {
-  if (!record.token_usage_available) return '未记录'
-  return `${formatNumber(record.total_tokens)} tokens`
+function formatTokens(record: DiscoveryRunRecord, locale = 'zh-CN'): string {
+  if (!record.token_usage_available) return locale === 'en-US' ? 'Not recorded' : '未记录'
+  return `${formatNumber(record.total_tokens, locale)} tokens`
 }
 
-function getErrorMessage(error: unknown): string {
+function getErrorMessage(error: unknown, english = false): string {
   if (error instanceof ApiRequestError) {
     return error.message
   }
   if (error instanceof Error) return error.message
-  return '加载岗位发现运行记录时发生未知错误'
+  return english ? 'An unknown error occurred while loading discovery runs.' : '加载岗位发现运行记录时发生未知错误'
 }
 
 function RunMetric({
@@ -169,6 +170,16 @@ function RunMetric({
 }
 
 function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
+  const { english, locale, text } = useUiLanguage()
+  const visibleStatusLabels: Record<DiscoveryRunStatus, string> = english ? {
+    pending: 'Pending', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled',
+  } : runStatusLabels
+  const visibleRunTypeLabels: Record<DiscoveryRunRecord['run_type'], string> = english ? {
+    incremental: 'Incremental discovery', extended: 'Extended discovery', full: 'Full discovery',
+  } : runTypeLabels
+  const visibleTriggerLabels: Record<DiscoveryRunRecord['trigger_type'], string> = english ? {
+    manual: 'Manual', scheduled: 'Scheduled', locator_repair: 'Locator repair', system: 'System',
+  } : triggerLabels
   const displayedPreviews = record.new_job_previews.slice(0, 3)
   const hiddenPreviewCount = Math.max(
     0,
@@ -183,43 +194,43 @@ function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
           <div className="discovery-run-row__title-line">
             <strong>{record.source_name}</strong>
             <span className={`rw-pill rw-pill--${runStatusTones[record.status]}`}>
-              {runStatusLabels[record.status]}
+              {visibleStatusLabels[record.status]}
             </span>
           </div>
           <p>
-            {runTypeLabels[record.run_type]}
+            {visibleRunTypeLabels[record.run_type]}
             <span aria-hidden="true"> · </span>
-            {triggerLabels[record.trigger_type]}
+            {visibleTriggerLabels[record.trigger_type]}
           </p>
         </div>
         <div className="discovery-run-row__time">
           <time dateTime={startedAt}>
-            开始 {formatDateTime(startedAt)}
+            {text('开始', 'Started')} {formatDateTime(startedAt, locale)}
           </time>
           {record.finished_at && (
-            <small>结束 {formatClockTime(record.finished_at)}</small>
+            <small>{text('结束', 'Finished')} {formatClockTime(record.finished_at, locale)}</small>
           )}
         </div>
       </header>
 
-      <section className="discovery-run-row__changes" aria-label="发现变化">
+      <section className="discovery-run-row__changes" aria-label={text('发现变化', 'Discovery changes')}>
         <div className="discovery-run-row__outcome">
-          <span>本次新发现</span>
+          <span>{text('本次新发现', 'New this run')}</span>
           <p>
-            <strong>{formatNumber(record.new_jobs)}</strong>
-            <span>个岗位</span>
+            <strong>{formatNumber(record.new_jobs, locale)}</strong>
+            <span>{text('个岗位', ' jobs')}</span>
           </p>
           <small>
-            扫描到 {formatNumber(record.items_discovered)} 个岗位项
+            {text('扫描到', 'Scanned')} {formatNumber(record.items_discovered, locale)} {text('个岗位项', 'job items')}
             <br/>
-            已存在 {formatNumber(record.known_items)} 个
+            {text('已存在', 'Already known')} {formatNumber(record.known_items, locale)}
           </small>
         </div>
         <div className="discovery-run-row__previews">
           <div className="discovery-run-row__previews-heading">
-            <strong>{displayedPreviews.length > 0 ? '岗位预览' : '发现变化'}</strong>
+            <strong>{displayedPreviews.length > 0 ? text('岗位预览', 'Job preview') : text('发现变化', 'Discovery changes')}</strong>
             {hiddenPreviewCount > 0 && (
-              <small>另有 {formatNumber(hiddenPreviewCount)} 个未展开</small>
+              <small>{text('另有', 'Another')} {formatNumber(hiddenPreviewCount, locale)} {text('个未展开', 'not shown')}</small>
             )}
           </div>
           {displayedPreviews.length > 0 ? (
@@ -232,37 +243,37 @@ function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
               ))}
             </ul>
           ) : (
-            <p>本次没有首次出现的岗位</p>
+            <p>{text('本次没有首次出现的岗位', 'No jobs appeared for the first time in this run')}</p>
           )}
         </div>
       </section>
 
-      <section className="discovery-run-row__diagnostics" aria-label="运行详情">
+      <section className="discovery-run-row__diagnostics" aria-label={text('运行详情', 'Run details')}>
         <dl className="discovery-run-row__resource-metrics">
-          <RunMetric label="运行耗时" value={formatDuration(record.duration_ms)} />
+          <RunMetric label={text('运行耗时', 'Duration')} value={formatDuration(record.duration_ms, english)} />
           <RunMetric
-            label="模型用量"
-            value={formatTokens(record)}
+            label={text('模型用量', 'Model usage')}
+            value={formatTokens(record, locale)}
             detail={record.token_usage_available
-              ? `输入 ${formatNumber(record.input_tokens)} · 输出 ${formatNumber(record.output_tokens)}`
-              : '本次没有记录模型用量'}
+              ? `${text('输入', 'Input')} ${formatNumber(record.input_tokens, locale)} · ${text('输出', 'Output')} ${formatNumber(record.output_tokens, locale)}`
+              : text('本次没有记录模型用量', 'No model usage was recorded')}
           />
         </dl>
         <dl className="discovery-run-row__run-metrics">
-          <RunMetric label="已入库" value={record.imported_jobs} />
+          <RunMetric label={text('已入库', 'Imported')} value={record.imported_jobs} />
           <RunMetric
-            label="失败项"
+            label={text('失败项', 'Failed items')}
             value={record.failed_items}
             tone={record.failed_items > 0 ? 'danger' : ''}
           />
-          <RunMetric label="抓取页" value={record.pages_fetched} />
-          <RunMetric label="入口更新" value={record.locator_updates} />
+          <RunMetric label={text('抓取页', 'Pages fetched')} value={record.pages_fetched} />
+          <RunMetric label={text('入口更新', 'Locator updates')} value={record.locator_updates} />
         </dl>
       </section>
 
       {record.error_summary && (
         <div className="discovery-run-row__error" role="status">
-          <strong>异常摘要</strong>
+          <strong>{text('异常摘要', 'Error summary')}</strong>
           <span>{record.error_summary}</span>
         </div>
       )}
@@ -274,6 +285,10 @@ export function DiscoveryRecordsPage({
   initialSourceId,
   initialStatus,
 }: DiscoveryRecordsPageProps = {}) {
+  const { english, text } = useUiLanguage()
+  const visibleStatusLabels: Record<DiscoveryRunStatus, string> = english ? {
+    pending: 'Pending', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled',
+  } : runStatusLabels
   const [keywordInput, setKeywordInput] = useState('')
   const [sourceInput, setSourceInput] = useState(initialSourceId ?? '')
   const [statusInput, setStatusInput] = useState<DiscoveryRunStatus | ''>(
@@ -313,10 +328,10 @@ export function DiscoveryRecordsPage({
       .then((data) => setState({ status: 'success', data }))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === 'AbortError') return
-        setState({ status: 'error', message: getErrorMessage(error) })
+        setState({ status: 'error', message: getErrorMessage(error, english) })
       })
     return () => controller.abort()
-  }, [filters, page, requestVersion])
+  }, [english, filters, page, requestVersion])
 
   const hasActiveFilters =
     filters.keyword !== '' || filters.sourceId !== '' || filters.status !== ''
@@ -351,27 +366,31 @@ export function DiscoveryRecordsPage({
       <ResourcePageHeader
         icon={Radar}
         headingId="discovery-records-heading"
-        eyebrow="标准与治理"
-        title="岗位发现运行"
+        eyebrow={text('标准与治理', 'Standards and governance')}
+        title={text('岗位发现运行', 'Job discovery runs')}
         actions={(
           <button className="rw-button rw-button--quiet" type="button" onClick={reload}>
-            <RefreshCw size={15} aria-hidden="true" />刷新
+            <RefreshCw size={15} aria-hidden="true" />{text('刷新', 'Refresh')}
           </button>
         )}
       />
 
       <form className="rw-commandbar discovery-records-commandbar" role="search" onSubmit={applyFilters}>
-        <label className="rw-control">
-          <span>数据源或执行说明</span>
+        <div className="rw-commandbar__lead">
+          <strong>{text('发现运行', 'Discovery runs')}</strong>
+        </div>
+
+        <label className="rw-control rw-control--wide">
+          <span>{text('数据源或执行说明', 'Source or run description')}</span>
           <input
             value={keywordInput}
             onChange={(event) => setKeywordInput(event.target.value)}
-            placeholder="搜索运行记录"
+            placeholder={text('搜索运行记录', 'Search runs')}
           />
         </label>
 
         <label className="rw-control">
-          <span>数据源名称</span>
+          <span>{text('数据源名称', 'Data source')}</span>
           <ThemedSelect
             value={sourceInput}
             disabled={sources.status !== 'success'}
@@ -379,10 +398,10 @@ export function DiscoveryRecordsPage({
           >
             <option value="">
               {sources.status === 'loading'
-                ? '正在读取数据源'
+                ? text('正在读取数据源', 'Loading data sources')
                 : sources.status === 'error'
-                  ? '数据源目录不可用'
-                  : '全部数据源'}
+                  ? text('数据源目录不可用', 'Data source catalog unavailable')
+                  : text('全部数据源', 'All data sources')}
             </option>
             {sources.status === 'success' && sources.items.map((source) => (
               <option key={source.source_id} value={source.source_id}>{source.name}</option>
@@ -391,13 +410,13 @@ export function DiscoveryRecordsPage({
         </label>
 
         <label className="rw-control">
-          <span>运行状态</span>
+          <span>{text('运行状态', 'Run status')}</span>
           <ThemedSelect
             value={statusInput}
             onChange={(event) => setStatusInput(event.target.value as DiscoveryRunStatus | '')}
           >
-            <option value="">全部状态</option>
-            {Object.entries(runStatusLabels).map(([status, label]) => (
+            <option value="">{text('全部状态', 'All statuses')}</option>
+            {Object.entries(visibleStatusLabels).map(([status, label]) => (
               <option key={status} value={status}>{label}</option>
             ))}
           </ThemedSelect>
@@ -406,24 +425,24 @@ export function DiscoveryRecordsPage({
         <div className="rw-inline-actions">
           {hasActiveFilters && (
             <button className="rw-button rw-button--quiet" type="button" onClick={clearFilters}>
-              清除
+              {text('清除', 'Clear')}
             </button>
           )}
           <button className="rw-button" type="submit">
-            <Search size={15} aria-hidden="true" />应用
+            <Search size={15} aria-hidden="true" />{text('应用筛选', 'Apply filters')}
           </button>
         </div>
       </form>
 
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取岗位发现运行记录……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取岗位发现运行记录……', 'Loading job discovery runs…')}</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="岗位发现运行记录不可用"
-          action={<button className="rw-button" type="button" onClick={reload}>重新加载</button>}
+          title={text('岗位发现运行记录不可用', 'Job discovery runs unavailable')}
+          action={<button className="rw-button" type="button" onClick={reload}>{text('重新加载', 'Reload')}</button>}
         >
           {state.message}
         </ResourceFeedback>
@@ -431,9 +450,9 @@ export function DiscoveryRecordsPage({
 
       {state.status === 'success' && state.data.items.length === 0 && (
         <ResourceEmpty
-          title={hasActiveFilters ? '没有匹配的岗位发现运行' : '暂无岗位发现运行'}
-          description={hasActiveFilters ? '调整或清除筛选条件后重试。' : '数据源完成一次岗位发现后，运行记录会显示在这里。'}
-          action={hasActiveFilters ? <button className="rw-button" type="button" onClick={clearFilters}>清除筛选</button> : undefined}
+          title={hasActiveFilters ? text('没有匹配的岗位发现运行', 'No matching discovery runs') : text('暂无岗位发现运行', 'No discovery runs yet')}
+          description={hasActiveFilters ? text('调整或清除筛选条件后重试。', 'Adjust or clear the filters and try again.') : text('数据源完成一次岗位发现后，运行记录会显示在这里。', 'Runs appear here after a data source completes job discovery.')}
+          action={hasActiveFilters ? <button className="rw-button" type="button" onClick={clearFilters}>{text('清除筛选', 'Clear filters')}</button> : undefined}
         />
       )}
 
@@ -452,9 +471,9 @@ export function DiscoveryRecordsPage({
         <ResourcePagination
           page={state.data.page}
           total={state.data.total}
-          rangeLabel={`当前显示 ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`}
+          rangeLabel={text(`当前显示 ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`, `Showing ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`)}
           hasNext={state.data.has_next}
-          label="岗位发现运行记录分页"
+          label={text('岗位发现运行记录分页', 'Job discovery run pagination')}
           onPrevious={() => {
             setState({ status: 'loading' })
             setPage((current) => Math.max(1, current - 1))

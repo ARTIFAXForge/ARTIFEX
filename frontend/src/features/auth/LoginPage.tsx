@@ -44,6 +44,7 @@ import {
   type LoginField,
 } from './authValidation'
 import './LoginPage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 type FormError = {
   message: string
@@ -78,9 +79,10 @@ function isSSOMethod(
 }
 
 function AuthBrand() {
+  const { text } = useUiLanguage()
   return (
     <header className="login-header">
-      <a className="login-brand" href="/login" aria-label="ARTIFEX 登录">
+      <a className="login-brand" href="/login" aria-label={text('ARTIFEX 登录', 'ARTIFEX sign in')}>
         <span className="login-brand__mark" aria-hidden="true">
           <img src="/artifex-hammer-mark-transparent.png" alt="" />
         </span>
@@ -91,15 +93,16 @@ function AuthBrand() {
 }
 
 function AuthMedia() {
+  const { text } = useUiLanguage()
   return (
-    <aside className="login-media" aria-label="ARTIFEX 品牌短片预留区域">
+    <aside className="login-media" aria-label={text('ARTIFEX 品牌短片预留区域', 'ARTIFEX brand video area')}>
       <div className="login-media__frame" data-video-slot>
         <div className="login-media__placeholder" role="note">
           <span className="login-media__play" aria-hidden="true">
             <CirclePlay size={34} strokeWidth={1.45} />
           </span>
-          <strong>品牌短片位置已预留</strong>
-          <p>建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。</p>
+          <strong>{text('品牌短片位置已预留', 'Brand video space reserved')}</strong>
+          <p>{text('建议使用 4:5 竖版视频，静音循环，时长 8-12 秒。', 'Recommended: 4:5 portrait video, muted loop, 8–12 seconds.')}</p>
         </div>
       </div>
     </aside>
@@ -134,68 +137,68 @@ function LoginScaffold({
   )
 }
 
-function describeRequestError(error: unknown): FormError {
+function describeRequestError(error: unknown, english: boolean): FormError {
   if (error instanceof ApiRequestError) {
     if (error.status === 401) {
       return {
-        message: '邮箱或密码不正确，请重新输入。',
+        message: english ? 'The email or password is incorrect.' : '邮箱或密码不正确，请重新输入。',
         retryAfterSeconds: null,
       }
     }
     if (error.status === 429) {
       return {
-        message: '登录尝试过于频繁，请稍后再试。',
+        message: english ? 'Too many sign-in attempts. Try again later.' : '登录尝试过于频繁，请稍后再试。',
         retryAfterSeconds: error.retryAfterSeconds,
       }
     }
     if (error.status === 400 || error.status === 422) {
       return {
-        message: '提交内容不符合要求，请检查后重试。',
+        message: english ? 'Check the submitted information and try again.' : '提交内容不符合要求，请检查后重试。',
         retryAfterSeconds: null,
       }
     }
     if (error.status === 0) {
       return {
-        message: '无法连接身份服务，请检查网络后重试。',
+        message: english ? 'Unable to reach the identity service. Check your connection.' : '无法连接身份服务，请检查网络后重试。',
         retryAfterSeconds: null,
       }
     }
     if (error.status >= 500) {
       return {
-        message: '身份服务暂时不可用，请稍后重试。',
+        message: english ? 'The identity service is unavailable. Try again later.' : '身份服务暂时不可用，请稍后重试。',
         retryAfterSeconds: null,
       }
     }
   }
 
   return {
-    message: error instanceof Error ? error.message : '操作失败，请稍后重试。',
+    message: error instanceof Error ? error.message : (english ? 'The operation failed. Try again later.' : '操作失败，请稍后重试。'),
     retryAfterSeconds: null,
   }
 }
 
-function describeSSORequestError(error: unknown): string {
+function describeSSORequestError(error: unknown, english: boolean): string {
   if (error instanceof ApiRequestError) {
     if (error.code === 'AUTH_METHOD_DISABLED' || error.status === 403) {
-      return '该登录方式当前未启用，请刷新后选择其他方式。'
+      return english ? 'This sign-in method is disabled. Refresh and choose another method.' : '该登录方式当前未启用，请刷新后选择其他方式。'
     }
     if (error.status === 0) {
-      return '无法连接身份服务，请检查网络后重试。'
+      return english ? 'Unable to reach the identity service. Check your connection.' : '无法连接身份服务，请检查网络后重试。'
     }
     if (error.status === 400) {
-      return '身份服务未识别该登录方式，请刷新后重试。'
+      return english ? 'The identity service did not recognize this sign-in method. Refresh and try again.' : '身份服务未识别该登录方式，请刷新后重试。'
     }
     if (error.status === 409 || error.status === 410) {
-      return '本次第三方登录请求已经失效，请重新发起。'
+      return english ? 'This third-party sign-in request expired. Start again.' : '本次第三方登录请求已经失效，请重新发起。'
     }
     if (error.status >= 500) {
-      return '第三方登录服务暂时不可用，请稍后重试。'
+      return english ? 'Third-party sign-in is unavailable. Try again later.' : '第三方登录服务暂时不可用，请稍后重试。'
     }
   }
 
   return error instanceof Error
     ? error.message
-    : '暂时无法发起第三方登录，请稍后重试。'
+    : (english ? 'Unable to start third-party sign-in. Try again later.' : '暂时无法发起第三方登录，请稍后重试。')
 }
 
 function SSOLoginMethods({
@@ -203,6 +206,7 @@ function SSOLoginMethods({
 }: {
   methods: Array<AuthMethodItem & { id: SSOProvider; type: 'sso' }>
 }) {
+  const { english, text } = useUiLanguage()
   const errorId = useId()
   const [pendingProvider, setPendingProvider] = useState<SSOProvider | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -229,7 +233,7 @@ function SSOLoginMethods({
       )
       window.location.assign(authorizationUrl)
     } catch (requestError) {
-      setError(describeSSORequestError(requestError))
+      setError(describeSSORequestError(requestError, english))
       setPendingProvider(null)
     }
   }
@@ -238,7 +242,7 @@ function SSOLoginMethods({
     <>
       <div
         className="login-methods"
-        aria-label="第三方登录方式"
+        aria-label={text('第三方登录方式', 'Third-party sign-in methods')}
         aria-describedby={error ? errorId : undefined}
       >
         {methods.map((method) => {
@@ -271,7 +275,7 @@ function SSOLoginMethods({
               </span>
               <span>
                 {isPending
-                  ? `正在打开${method.display_name}…`
+                  ? text(`正在打开${method.display_name}…`, `Opening ${method.display_name}…`)
                   : method.display_name}
               </span>
             </button>
@@ -293,6 +297,7 @@ function SSOLoginMethods({
 }
 
 function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
+  const { english, text } = useUiLanguage()
   const { login } = useAuth()
   const errorId = useId()
   const emailErrorId = useId()
@@ -311,7 +316,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
   const passwordEnabled = methods.some(
     (method) => method.id === 'password' && method.type === 'local',
   )
-  const validationErrors = validateLoginInput({ email, password })
+  const validationErrors = validateLoginInput({ email, password }, english)
   const emailError =
     submitAttempted || touchedFields.email
       ? validationErrors.email
@@ -347,7 +352,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
     try {
       await login({ email: email.trim(), password })
     } catch (requestError) {
-      const describedError = describeRequestError(requestError)
+      const describedError = describeRequestError(requestError, english)
       setRequestError(describedError.message)
       setRetryAfterSeconds(describedError.retryAfterSeconds ?? 0)
     } finally {
@@ -362,7 +367,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
       {ssoMethods.length > 0 && passwordEnabled && (
         <div className="login-divider" aria-hidden="true">
           <span />
-          <small>或</small>
+          <small>{text('或', 'or')}</small>
           <span />
         </div>
       )}
@@ -371,7 +376,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
         <form className="login-email-form" onSubmit={handleSubmit} noValidate>
           <div className="login-field-group">
             <label htmlFor="login-email">
-              邮箱 <span aria-hidden="true">*</span>
+              {text('邮箱', 'Email')} <span aria-hidden="true">*</span>
             </label>
             <div
               className={`login-input-shell${emailError ? ' is-invalid' : ''}`}
@@ -409,7 +414,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
 
           <div className="login-field-group">
             <label htmlFor="login-password">
-              密码 <span aria-hidden="true">*</span>
+              {text('密码', 'Password')} <span aria-hidden="true">*</span>
             </label>
             <div
               className={`login-input-shell login-input-shell--password${passwordError ? ' is-invalid' : ''}`}
@@ -428,7 +433,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
                   setTouchedFields((fields) => ({ ...fields, password: true }))
                 }
                 autoComplete="current-password"
-                placeholder="输入密码"
+                placeholder={text('输入密码', 'Enter password')}
                 required
                 maxLength={AUTH_PASSWORD_MAX_LENGTH}
                 aria-invalid={passwordError ? true : undefined}
@@ -438,7 +443,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
                 className="login-password-visibility"
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
-                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                aria-label={showPassword ? text('隐藏密码', 'Hide password') : text('显示密码', 'Show password')}
                 aria-pressed={showPassword}
               >
                 {showPassword ? (
@@ -460,7 +465,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
               <p id={errorId}>{requestError}</p>
               {retryAfterSeconds > 0 && (
                 <span role="status" aria-live="polite">
-                  {retryAfterSeconds} 秒后可重试。
+                  {text(`${retryAfterSeconds} 秒后可重试。`, `Try again in ${retryAfterSeconds} seconds.`)}
                 </span>
               )}
             </div>
@@ -475,10 +480,10 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
               <LoaderCircle className="login-spinner" aria-hidden="true" />
             )}
             {isSubmitting
-              ? '正在验证…'
+              ? text('正在验证…', 'Signing in…')
               : retryAfterSeconds > 0
-                ? `${retryAfterSeconds} 秒后重试`
-                : '登录'}
+                ? text(`${retryAfterSeconds} 秒后重试`, `Retry in ${retryAfterSeconds}s`)
+                : text('登录', 'Sign in')}
           </button>
         </form>
       )}
@@ -487,6 +492,7 @@ function LoginForm({ methods }: { methods: AuthMethodItem[] }) {
 }
 
 function BootstrapForm() {
+  const { english, text } = useUiLanguage()
   const { bootstrapSession, completeBootstrap, user } = useAuth()
   const requestErrorId = useId()
   const emailErrorId = useId()
@@ -519,7 +525,7 @@ function BootstrapForm() {
     password,
     passwordConfirmation,
   }
-  const validationErrors = validateBootstrapInput(validationInput)
+  const validationErrors = validateBootstrapInput(validationInput, english)
 
   function visibleFieldError(field: BootstrapField) {
     return submitAttempted || touchedFields[field]
@@ -555,7 +561,7 @@ function BootstrapForm() {
         workspace_name: workspaceName.trim(),
       })
     } catch (requestError) {
-      setRequestError(describeRequestError(requestError).message)
+      setRequestError(describeRequestError(requestError, english).message)
     } finally {
       setIsSubmitting(false)
     }
@@ -570,7 +576,7 @@ function BootstrapForm() {
       <div className="login-bootstrap-grid">
         <div className="login-field-group">
           <label htmlFor="bootstrap-email">
-            首位所有者邮箱 <span aria-hidden="true">*</span>
+            {text('首位所有者邮箱', 'First owner email')} <span aria-hidden="true">*</span>
           </label>
           <div
             className={`login-input-shell${visibleFieldError('email') ? ' is-invalid' : ''}`}
@@ -607,7 +613,7 @@ function BootstrapForm() {
 
         <div className="login-field-group">
           <label htmlFor="bootstrap-display-name">
-            显示名称 <span aria-hidden="true">*</span>
+            {text('显示名称', 'Display name')} <span aria-hidden="true">*</span>
           </label>
           <div
             className={`login-input-shell login-input-shell--plain${visibleFieldError('display_name') ? ' is-invalid' : ''}`}
@@ -643,7 +649,7 @@ function BootstrapForm() {
 
         <div className="login-field-group">
           <label htmlFor="bootstrap-organization">
-            组织名称 <span aria-hidden="true">*</span>
+            {text('组织名称', 'Organization name')} <span aria-hidden="true">*</span>
           </label>
           <div
             className={`login-input-shell login-input-shell--plain${visibleFieldError('organization_name') ? ' is-invalid' : ''}`}
@@ -679,7 +685,7 @@ function BootstrapForm() {
 
         <div className="login-field-group">
           <label htmlFor="bootstrap-workspace">
-            工作区名称 <span aria-hidden="true">*</span>
+            {text('工作区名称', 'Workspace name')} <span aria-hidden="true">*</span>
           </label>
           <div
             className={`login-input-shell login-input-shell--plain${visibleFieldError('workspace_name') ? ' is-invalid' : ''}`}
@@ -715,7 +721,7 @@ function BootstrapForm() {
 
       <div className="login-field-group">
         <label htmlFor="bootstrap-password">
-          设置密码 <span aria-hidden="true">*</span>
+          {text('设置密码', 'Set password')} <span aria-hidden="true">*</span>
         </label>
         <div
           className={`login-input-shell login-input-shell--password${visibleFieldError('password') ? ' is-invalid' : ''}`}
@@ -746,7 +752,7 @@ function BootstrapForm() {
             className="login-password-visibility"
             type="button"
             onClick={() => setShowPassword((visible) => !visible)}
-            aria-label={showPassword ? '隐藏密码' : '显示密码'}
+            aria-label={showPassword ? text('隐藏密码', 'Hide password') : text('显示密码', 'Show password')}
             aria-pressed={showPassword}
           >
             {showPassword ? (
@@ -756,7 +762,7 @@ function BootstrapForm() {
             )}
           </button>
         </div>
-        <small id={passwordHintId}>至少 15 个字符。</small>
+        <small id={passwordHintId}>{text('至少 15 个字符。', 'At least 15 characters.')}</small>
         {visibleFieldError('password') && (
           <small id={passwordErrorId} className="login-field-error">
             {visibleFieldError('password')}
@@ -766,7 +772,7 @@ function BootstrapForm() {
 
       <div className="login-field-group">
         <label htmlFor="bootstrap-password-confirmation">
-          确认密码 <span aria-hidden="true">*</span>
+          {text('确认密码', 'Confirm password')} <span aria-hidden="true">*</span>
         </label>
         <div
           className={`login-input-shell login-input-shell--plain${visibleFieldError('passwordConfirmation') ? ' is-invalid' : ''}`}
@@ -813,28 +819,30 @@ function BootstrapForm() {
 
       <button className="login-email-submit" type="submit" disabled={isSubmitting}>
         {isSubmitting && <LoaderCircle className="login-spinner" aria-hidden="true" />}
-        {isSubmitting ? '正在创建工作区…' : '完成初始化'}
+        {isSubmitting ? text('正在创建工作区…', 'Creating workspace…') : text('完成初始化', 'Complete setup')}
       </button>
     </form>
   )
 }
 
 export function AuthLoadingPage() {
+  const { text } = useUiLanguage()
   return (
     <LoginScaffold
-      heading="正在连接 ARTIFEX"
-      description="正在确认登录状态，请稍候。"
+      heading={text('正在连接 ARTIFEX', 'Connecting to ARTIFEX')}
+      description={text('正在确认登录状态，请稍候。', 'Confirming your sign-in status.')}
       variant="status"
     >
       <div className="auth-loading-status" role="status" aria-live="polite">
         <LoaderCircle className="login-spinner" aria-hidden="true" />
-        <span>正在确认登录状态…</span>
+        <span>{text('正在确认登录状态…', 'Confirming sign-in status…')}</span>
       </div>
     </LoginScaffold>
   )
 }
 
 export function LoginPage() {
+  const { text } = useUiLanguage()
   const {
     authMethods,
     status,
@@ -898,11 +906,11 @@ export function LoginPage() {
 
   return (
     <LoginScaffold
-      heading={isBootstrap ? '完成首次初始化' : '登录'}
+      heading={isBootstrap ? text('完成首次初始化', 'Complete initial setup') : text('登录', 'Sign in')}
       description={
         isBootstrap
-          ? '创建首位所有者、组织与工作区。'
-          : '使用组织已启用的方式进入工作台。'
+          ? text('创建首位所有者、组织与工作区。', 'Create the first owner, organization, and workspace.')
+          : text('使用组织已启用的方式进入工作台。', 'Use a sign-in method enabled by your organization.')
       }
       variant={isBootstrap ? 'bootstrap' : 'default'}
     >
@@ -914,7 +922,7 @@ export function LoginPage() {
 
       {status === 'unavailable' ? (
         <div className="login-unavailable" role="status">
-          <strong>暂时无法登录</strong>
+          <strong>{text('暂时无法登录', 'Unable to sign in')}</strong>
           <p>{unavailable?.message}</p>
           <div className="login-unavailable__actions">
             <button
@@ -926,7 +934,7 @@ export function LoginPage() {
                 className={isRetrying ? 'login-spinner' : undefined}
                 aria-hidden="true"
               />
-              {isRetrying ? '正在重试…' : '重新检查'}
+              {isRetrying ? text('正在重试…', 'Retrying…') : text('重新检查', 'Check again')}
             </button>
             {canRestartAuthentication && (
               <button
@@ -934,7 +942,7 @@ export function LoginPage() {
                 onClick={handleRestartAuthentication}
                 disabled={isRecoveryPending}
               >
-                {isRestarting ? '正在返回…' : '返回重新登录'}
+                {isRestarting ? text('正在返回…', 'Returning…') : text('返回重新登录', 'Return to sign in')}
               </button>
             )}
           </div>
@@ -946,12 +954,12 @@ export function LoginPage() {
       ) : (
         <div className="login-unavailable" role="status">
           <strong>
-            {authMethods ? '当前环境未启用登录方式' : '登录方式尚未就绪'}
+            {authMethods ? text('当前环境未启用登录方式', 'No sign-in methods enabled') : text('登录方式尚未就绪', 'Sign-in methods are not ready')}
           </strong>
           <p>
             {authMethods
-              ? '请联系系统管理员启用至少一种登录方式。'
-              : '正在等待身份服务返回可用的登录方式。'}
+              ? text('请联系系统管理员启用至少一种登录方式。', 'Ask a system administrator to enable at least one sign-in method.')
+              : text('正在等待身份服务返回可用的登录方式。', 'Waiting for available methods from the identity service.')}
           </p>
           <div className="login-unavailable__actions">
             <button
@@ -963,7 +971,7 @@ export function LoginPage() {
                 className={isRetrying ? 'login-spinner' : undefined}
                 aria-hidden="true"
               />
-              {isRetrying ? '正在重试…' : '重新检查'}
+              {isRetrying ? text('正在重试…', 'Retrying…') : text('重新检查', 'Check again')}
             </button>
           </div>
         </div>
