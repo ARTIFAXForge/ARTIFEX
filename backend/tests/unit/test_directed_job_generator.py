@@ -33,6 +33,7 @@ from artifex.discovery.job_generator import (
     _infer_reference_field,
     _is_atomic_generation_skill_name,
     _match_direction_topics,
+    _novel_ecosystem_skill_candidates,
     _prioritize_reference_skills,
     _rank_reference_listings,
     _request_digest,
@@ -466,6 +467,145 @@ def test_generator_uses_one_bounded_grounded_llm_call_and_reports_cost() -> None
     }
     assert allowed_by_id["skill_agent"]["direction_aligned"] is True
     assert allowed_by_id["skill_python"]["direction_aligned"] is False
+
+
+def test_verified_ecosystem_candidate_can_replace_missing_old_jd_skill() -> None:
+    signal = replace(
+        _signal(),
+        topic_name="NovaGraph 任务编排",
+        capability_id="cap_novagraph_orchestration",
+        capability_name="NovaGraph 任务编排",
+        aliases=("NovaGraph",),
+        concepts=("任务编排",),
+    )
+    candidates = _novel_ecosystem_skill_candidates(
+        (signal,),
+        references=_references(),
+    )
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.status == "verified"
+    assert candidate.evidence_ids
+
+    output = _valid_output()
+    for skill in output["skills"]:
+        if skill["name"] == "Agent 工作流编排":
+            skill["skill_id"] = candidate.candidate_id
+            skill["name"] = candidate.name
+            skill["source_job_version_ids"] = []
+            skill["source_skill_candidate_ids"] = [candidate.candidate_id]
+            skill["source_topic_ids"] = [signal.topic_id]
+
+    context = replace(
+        _context(),
+        topics=(signal,),
+        skill_candidates=candidates,
+    )
+    result = asyncio.run(
+        DirectedJobGenerator(FakeStructuredLLMRuntime(output), _profile()).propose(
+            context
+        )
+    )
+
+    selected = next(
+        skill
+        for skill in result.proposal.skills
+        if skill.skill_id == candidate.candidate_id
+    )
+    assert selected.source_job_version_ids == []
+    assert selected.source_skill_candidate_ids == [candidate.candidate_id]
+    assert selected.source_topic_ids == [signal.topic_id]
+
+
+def test_new_verified_capability_is_not_filtered_by_a_shared_generic_term() -> None:
+    old_reference = _references()[0]
+    old_reference = replace(
+        old_reference,
+        skills=(
+            *old_reference.skills,
+            GenerationReferenceSkill(
+                skill_id="skill_llm",
+                name="LLM",
+                category="data_ai",
+                requirement_type="preferred",
+                weight=0.7,
+                confidence=0.9,
+                evidence_ids=("ev_llm",),
+            ),
+        ),
+    )
+    signal = replace(
+        _signal(),
+        topic_id="topic_llm_novagraph",
+        topic_name="LLM NovaGraph 编排",
+        capability_id="cap_llm_novagraph",
+        capability_name="LLM NovaGraph 编排",
+        aliases=("NovaGraph",),
+    )
+
+    candidates = _novel_ecosystem_skill_candidates(
+        (signal,),
+        references=(old_reference, *_references()[1:]),
+    )
+
+    assert [candidate.name for candidate in candidates] == [signal.capability_name]
+
+
+def test_service_publishes_novel_ecosystem_skill_into_workspace_skill_catalog() -> None:
+    signal = replace(
+        _signal(),
+        topic_name="NovaGraph 任务编排",
+        capability_id="cap_novagraph_orchestration",
+        capability_name="NovaGraph 任务编排",
+        aliases=("NovaGraph",),
+        concepts=("任务编排",),
+    )
+    candidates = _novel_ecosystem_skill_candidates(
+        (signal,),
+        references=_references(),
+    )
+    candidate = candidates[0]
+    output = deepcopy(_valid_output())
+    for skill in output["skills"]:
+        if skill["name"] == "Agent 工作流编排":
+            skill["skill_id"] = candidate.candidate_id
+            skill["name"] = candidate.name
+            skill["source_job_version_ids"] = []
+            skill["source_skill_candidate_ids"] = [candidate.candidate_id]
+            skill["source_topic_ids"] = [signal.topic_id]
+
+    service, _, mocks = _service(output=output)
+    mocks["ecosystem"].load_latest_signals = AsyncMock(return_value=(signal,))
+    candidate_repository = MagicMock()
+    candidate_repository.upsert = AsyncMock()
+    job_skills = MagicMock()
+    job_skills.ensure_skills = AsyncMock(
+        return_value={
+            candidate.normalized_name: SimpleNamespace(
+                skill_id="skill_novagraph_workspace"
+            )
+        }
+    )
+    service._skill_candidates = candidate_repository
+    service._job_skills = job_skills
+
+    result = _run_generation(service, allow_web_search=False)
+
+    generated = next(
+        item
+        for item in result.skills
+        if item["skill_id"] == "skill_novagraph_workspace"
+    )
+    assert generated["ecosystem_evidence_ids"] == list(candidate.evidence_ids)
+    assert generated["source_skill_candidate_ids"] == [candidate.candidate_id]
+    candidate_repository.upsert.assert_awaited_once()
+    job_skills.ensure_skills.assert_awaited_once()
+    create_call = mocks["job_service"].create_draft.await_args.kwargs
+    assert any(
+        item["skill_id"] == "skill_novagraph_workspace"
+        and item["ecosystem_skill_candidate_ids"] == [candidate.candidate_id]
+        for item in create_call["required_skills"] + create_call["preferred_skills"]
+    )
 
 
 def test_generator_uses_eight_skills_when_only_two_aligned_candidates_exist() -> None:

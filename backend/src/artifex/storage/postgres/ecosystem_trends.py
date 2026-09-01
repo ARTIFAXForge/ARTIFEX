@@ -26,6 +26,9 @@ from artifex.evolution.ecosystem_schema import (
     TrendScoreBreakdown,
     TrendTopicSignal,
 )
+from artifex.evolution.ecosystem_skill_candidates import (
+    build_ecosystem_skill_candidates,
+)
 from artifex.evolution.ecosystem_sources import SourceHttpResponse
 from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS, TopicDefinition
 from artifex.models.ecosystem_trend import (
@@ -40,6 +43,9 @@ from artifex.models.ecosystem_trend import (
     EcosystemTrendTopicAlias,
     EcosystemTrendTopicEvidence,
     EcosystemTrendTopicSnapshot,
+)
+from artifex.storage.postgres.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRepository,
 )
 from artifex.models.extraction import Evidence
 
@@ -573,6 +579,12 @@ class EcosystemTrendRepository:
             definitions=discovery_values.registry_definitions,
             signals=signal_values,
             observed_at=finished_at,
+        )
+        await EcosystemSkillCandidateRepository(self._session).upsert(
+            build_ecosystem_skill_candidates(
+                signal_values,
+                definitions=discovery_values.registry_definitions,
+            )
         )
         await self._save_evidence_semantics(discovery_values)
         await self._save_novelty_candidates(

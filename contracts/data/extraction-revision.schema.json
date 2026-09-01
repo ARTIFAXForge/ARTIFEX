@@ -75,9 +75,21 @@
         "required": {"type": "boolean"},
         "weight": {"$ref": "#/$defs/confidence"},
         "confidence": {"$ref": "#/$defs/confidence"},
-        "evidence_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "ecosystem_evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "ecosystem_skill_candidate_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
         "category": {"type": ["string", "null"]}
-      }
+      },
+      "anyOf": [
+        {"properties": {"evidence_ids": {"minItems": 1}}},
+        {
+          "required": ["ecosystem_evidence_ids", "ecosystem_skill_candidate_ids"],
+          "properties": {
+            "ecosystem_evidence_ids": {"minItems": 1},
+            "ecosystem_skill_candidate_ids": {"minItems": 1}
+          }
+        }
+      ]
     }
   }
 }

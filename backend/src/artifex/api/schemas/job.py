@@ -122,6 +122,14 @@ class JobSkill(BaseModel):
     weight: float = Field(ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
     evidence_ids: list[str]
+    ecosystem_evidence_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+    )
+    ecosystem_skill_candidate_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+    )
 
 
 class JobSource(BaseModel):

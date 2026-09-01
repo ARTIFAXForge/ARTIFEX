@@ -297,9 +297,9 @@ def test_queue_maps_every_status_bucket_and_pages_inside_one_snapshot() -> None:
 
     review_item = data["items"][1]
     assert review_item["status"] == "confirmed"
-    # 被移除的技能不计入技能数；低置信技能不再阻塞入库。
+    # 被移除的技能不计入技能数；其余未审核的低置信技能继续阻塞确认。
     assert review_item["skill_count"] == 1
-    assert review_item["low_confidence_count"] == 0
+    assert review_item["low_confidence_count"] == 1
     assert data["items"][0]["queue_position"] == 1
 
     failed = asyncio.run(service.workbench_queue(page=2, page_size=2))

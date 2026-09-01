@@ -1,7 +1,7 @@
 """Remove user-configurable Agent run budgets.
 
-Revision ID: 20260902_0091
-Revises: 20260901_0090
+Revision ID: 20260902_0092
+Revises: 20260901_0091
 Create Date: 2026-09-02
 """
 
@@ -14,8 +14,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 
-revision: str = "20260902_0091"
-down_revision: str | Sequence[str] | None = "20260901_0090"
+revision: str = "20260902_0092"
+down_revision: str | Sequence[str] | None = "20260901_0091"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

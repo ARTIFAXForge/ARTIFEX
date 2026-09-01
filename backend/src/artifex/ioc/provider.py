@@ -196,6 +196,9 @@ from artifex.rag.unified_retrieval import (
 )
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
+from artifex.storage.postgres.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRepository,
+)
 from artifex.storage.postgres.role_capability import RoleCapabilityRepository
 from artifex.storage.postgres.panorama import PanoramaRepository
 from artifex.storage.postgres.extractions import ExtractionRepository
@@ -217,6 +220,7 @@ from artifex.storage.postgres.post_commit import (
     run_rollback_callbacks,
 )
 from artifex.storage.postgres.skill_resolution import SkillResolutionRunLock
+from artifex.storage.postgres.job_skills import JobSkillRepository
 from artifex.storage.postgres.source_discovery import SourceDiscoveryRepository
 from artifex.storage.postgres.skills import SkillRepository
 from artifex.storage.postgres.workspace_scope import set_workspace_scope
@@ -1080,6 +1084,13 @@ class AppProvider(Provider):
         return SkillRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_job_skill_repository(
+        self,
+        session: AsyncSession,
+    ) -> JobSkillRepository:
+        return JobSkillRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_resume_repository(self, session: AsyncSession) -> ResumeRepository:
         return ResumeRepository(session)
 
@@ -1134,6 +1145,13 @@ class AppProvider(Provider):
         return EcosystemTrendRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_ecosystem_skill_candidate_repository(
+        self,
+        session: AsyncSession,
+    ) -> EcosystemSkillCandidateRepository:
+        return EcosystemSkillCandidateRepository(session)
+
+    @provide(scope=Scope.REQUEST)
     def provide_job_evolution_service(
         self,
         repository: RoleCapabilityRepository,
@@ -1156,6 +1174,7 @@ class AppProvider(Provider):
         session: AsyncSession,
         jobs: JobRepository,
         ecosystem: EcosystemTrendRepository,
+        skill_candidates: EcosystemSkillCandidateRepository,
         revisions: ExtractionRevisionService,
         optimizer: JobOptimizer,
     ) -> JobOptimizationService:
@@ -1163,6 +1182,7 @@ class AppProvider(Provider):
             session=session,
             jobs=jobs,
             ecosystem=ecosystem,
+            skill_candidates=skill_candidates,
             revisions=revisions,
             optimizer=optimizer,
         )
@@ -1180,6 +1200,8 @@ class AppProvider(Provider):
         generator: DirectedJobGenerator,
         web_search: WebSearchService,
         quality_evaluations: JobQualityEvaluationRepository,
+        skill_candidates: EcosystemSkillCandidateRepository,
+        job_skills: JobSkillRepository,
     ) -> DirectedJobGenerationService:
         return DirectedJobGenerationService(
             session=session,
@@ -1192,6 +1214,8 @@ class AppProvider(Provider):
             generator=generator,
             web_search=web_search,
             quality_evaluations=quality_evaluations,
+            skill_candidates=skill_candidates,
+            job_skills=job_skills,
         )
 
     @provide(scope=Scope.REQUEST)

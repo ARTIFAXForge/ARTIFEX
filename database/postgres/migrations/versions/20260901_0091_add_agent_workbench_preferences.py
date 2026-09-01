@@ -1,7 +1,7 @@
 """Add durable Agent workbench preferences and notification inbox.
 
-Revision ID: 20260901_0090
-Revises: 20260901_0089
+Revision ID: 20260901_0091
+Revises: 20260901_0090
 Create Date: 2026-09-01
 """
 
@@ -14,8 +14,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 
-revision: str = "20260901_0090"
-down_revision: str | Sequence[str] | None = "20260901_0089"
+revision: str = "20260901_0091"
+down_revision: str | Sequence[str] | None = "20260901_0090"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

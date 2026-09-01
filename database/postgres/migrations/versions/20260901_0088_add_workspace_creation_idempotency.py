@@ -1,7 +1,7 @@
 """Add durable idempotency receipts for Workspace creation.
 
-Revision ID: 20260901_0087
-Revises: 20260901_0086
+Revision ID: 20260901_0088
+Revises: 20260901_0087
 Create Date: 2026-09-01
 """
 
@@ -12,8 +12,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20260901_0087"
-down_revision: str | Sequence[str] | None = "20260901_0086"
+revision: str = "20260901_0088"
+down_revision: str | Sequence[str] | None = "20260901_0087"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

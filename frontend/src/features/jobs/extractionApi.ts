@@ -16,6 +16,8 @@ export type ExtractionSkill = {
   confidence: number
   evidence_ids: string[]
   evidence_texts?: string[]
+  ecosystem_evidence_ids?: string[]
+  ecosystem_skill_candidate_ids?: string[]
   category?: string | null
 }
 

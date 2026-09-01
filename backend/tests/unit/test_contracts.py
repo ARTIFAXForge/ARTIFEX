@@ -1577,8 +1577,10 @@ def test_job_skill_inputs_own_their_evidence() -> None:
         "confidence",
         "evidence_ids",
     ]
-    assert job_skill_output["properties"]["evidence_ids"]["minItems"] == 1
+    assert "minItems" not in job_skill_output["properties"]["evidence_ids"]
     assert job_skill_output["properties"]["evidence_ids"]["uniqueItems"] is True
+    assert job_skill_output["properties"]["ecosystem_evidence_ids"]["uniqueItems"] is True
+    assert job_skill_output["properties"]["ecosystem_skill_candidate_ids"]["uniqueItems"] is True
 
     request = schemas["CreateJobRequest"]
     assert "evidence_ids" not in request["properties"]

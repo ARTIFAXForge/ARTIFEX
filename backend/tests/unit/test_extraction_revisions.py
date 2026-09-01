@@ -401,6 +401,85 @@ def test_evidence_validation_accepts_ids_linked_to_the_job_skills() -> None:
     assert "job_version_skills" in str(statement)
 
 
+def test_evidence_validation_accepts_verified_ecosystem_candidate_binding() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=["ecand_novagraph"]))
+    )
+    session.execute = AsyncMock(
+        return_value=MagicMock(
+            all=MagicMock(return_value=[("ecand_novagraph", "eco_ev_novagraph")])
+        )
+    )
+    service = ExtractionRevisionService(
+        session,
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload(
+        skills=[
+            {
+                "skill_id": "skill_novagraph",
+                "name": "NovaGraph 任务编排",
+                "required": True,
+                "weight": 0.8,
+                "confidence": 0.9,
+                "evidence_ids": [],
+                "ecosystem_evidence_ids": ["eco_ev_novagraph"],
+                "ecosystem_skill_candidate_ids": ["ecand_novagraph"],
+            }
+        ]
+    )
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+
+    asyncio.run(
+        service._validate_evidence_references(
+            candidate,
+            job_id="job_1",
+        )
+    )
+
+    assert session.scalars.await_count == 1
+    assert session.execute.await_count == 1
+
+
+def test_evidence_validation_rejects_unverified_ecosystem_candidate() -> None:
+    session = MagicMock()
+    session.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[]))
+    )
+    service = ExtractionRevisionService(
+        session,
+        MagicMock(),
+        MagicMock(),
+        MagicMock(),
+    )
+    candidate = payload(
+        skills=[
+            {
+                "skill_id": "skill_novagraph",
+                "name": "NovaGraph 任务编排",
+                "required": True,
+                "weight": 0.8,
+                "confidence": 0.9,
+                "evidence_ids": [],
+                "ecosystem_evidence_ids": ["eco_ev_novagraph"],
+                "ecosystem_skill_candidate_ids": ["ecand_novagraph"],
+            }
+        ]
+    )
+    candidate["definition"]["evidence_ids"] = []  # type: ignore[index]
+
+    with pytest.raises(ExtractionValidationError, match="不允许用于正式岗位"):
+        asyncio.run(
+            service._validate_evidence_references(
+                candidate,
+                job_id="job_1",
+            )
+        )
+
+
 def test_diff_is_skill_aware_and_summary_is_deterministic() -> None:
     before = payload()
     after = payload(

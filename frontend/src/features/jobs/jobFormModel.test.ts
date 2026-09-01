@@ -32,6 +32,8 @@ const payload: ExtractionPayload = {
     confidence: 0.9,
     evidence_ids: ['ev_1'],
     evidence_texts: [],
+    ecosystem_evidence_ids: ['eco_ev_1'],
+    ecosystem_skill_candidate_ids: ['ecand_1'],
     category: 'data_engineering',
   }],
   overall_confidence: 0.9,
@@ -59,6 +61,11 @@ describe('job extraction form model', () => {
     assert.deepEqual(submitted.responsibilities[0]?.evidence_texts, [])
     assert.deepEqual(submitted.skills[0]?.evidence_texts, [])
     assert.deepEqual(submitted.definition.evidence_ids, ['ev_1'])
+    assert.deepEqual(submitted.skills[0]?.ecosystem_evidence_ids, ['eco_ev_1'])
+    assert.deepEqual(
+      submitted.skills[0]?.ecosystem_skill_candidate_ids,
+      ['ecand_1'],
+    )
   })
 
   it('removes a legacy linked-evidence copy while preserving distinct manual evidence', () => {

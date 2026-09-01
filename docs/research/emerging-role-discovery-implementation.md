@@ -1,9 +1,10 @@
 # ARTIFEX 新兴岗位发现模块实现报告
 
-> 更新：2026-08-28；当前分析版本：`emerging-role-discovery/1.5`
+> 更新：2026-09-01；当前分析版本：`emerging-role-discovery/1.6`
 >
-> 模块边界：候选分析是可离线复现的确定性规则算法；正式新岗位生成使用有界 LLM，
-> 但只允许复用已有岗位、技能、生态主题和 Evidence，并在校验后直接发布。
+> 模块边界：候选分析是可离线复现的确定性规则算法；正式新岗位生成使用有界 LLM。
+> 岗位技能可以来自已有岗位 Evidence，或来自已经通过生态证据门槛的 `EcosystemSkillCandidate`；
+> WebSearch 仍只能作为未验证公开上下文。
 >
 > 核心实现路径：`backend/src/artifex/discovery/`
 >
@@ -19,13 +20,25 @@
 
 | 链路 | 输入与输出 | 当前用途 | 发布语义 |
 | --- | --- | --- | --- |
-| 分析发现 | 已发布岗位技能画像 → `emerging-role-discovery/1.5` → `emerging_role_candidates` | 研究分析、候选比较、名称/摘要/状态编辑和历史留痕 | 候选不是正式 `Job`；没有候选自动晋升桥接 |
-| 定向生成 | 用户岗位方向 + 已发布岗位/技能 Evidence + 已缓存生态 Topic → 有界 LLM → 完整岗位版本 | 岗位库中的“生成新岗位”主流程 | 校验成功后直接发布 `JobVersion`，不进入人工审核；失败则 400/409/503 且不写岗位 |
+| 分析发现 | 已发布岗位技能画像 → `emerging-role-discovery/1.5` → `emerging_role_candidates` | 研究分析、候选比较、名称/摘要/状态编辑和历史留痕 | 候选分析记录仍不是正式 `Job` |
+| 生态候选 | 全局生态 Evidence/Topic → 多源与成熟度门槛 → `EcosystemSkillCandidate` | 把旧 JD 未出现但已有可追溯生态证据的新能力提升为可引用候选 | `observed` 不可发布；仅 `verified` 可绑定工作区 Skill |
+| 定向生成 | 用户岗位方向 + 已发布岗位/技能 Evidence + 已验证生态候选 → 有界 LLM → 完整岗位版本 | 岗位库中的“生成新岗位”主流程 | 校验成功后直接发布 `JobVersion`；新生态技能保留候选 ID、生态 Evidence 和 Topic 谱系 |
 
 定向生成入口为 `POST /api/v1/emerging-jobs/generate`，operationId 为
-`generateAndPublishEmergingRole`，Prompt 版本为 `directed-job-generation/1.4.1`。系统自动创建或复用
-“AI 新岗位发现”数据源，保存参考岗位、技能 Evidence、生态 Topic、模型/Prompt/Token/耗时和幂等身份。
-WebSearch 结果只作为未验证的公开上下文；正式技能仍必须来自已有、可追溯的岗位技能证据。
+`generateAndPublishEmergingRole`，Prompt 版本为 `directed-job-generation/1.5.0`。系统自动创建或复用
+“AI 新岗位发现”数据源，保存参考岗位、技能 Evidence、生态 Topic、已选候选、模型/Prompt/Token/耗时和幂等身份。
+WebSearch 结果只作为未验证的公开上下文；它不能创建候选、不能提供 Evidence，也不能单独触发正式岗位技能。
+
+### 0.1 解决旧 JobVersion 阻塞新技术的问题
+
+旧岗位版本不再是新能力的唯一入口。生态扫描将有来源链的 `EcosystemEvidence` 聚合成候选，只有同时满足
+跨来源独立事件、来源角色多样性、实体多样性、实践来源、`rising` 及以上生命周期和 `0.65` 置信度门槛时，
+候选才为 `verified`。弱信号保留为 `observed`，不能进入正式岗位。
+
+定向生成的 `allowed_skills` 同时列出岗位技能来源和 `verified_ecosystem_skill_candidate` 来源。发布时，
+候选先落入全局候选表，再创建/复用当前工作区的正式 `Skill`；`JobVersionSkillEcosystemEvidence` 通过
+候选—证据复合外键保存精确谱系。因此新技术不需要伪造旧 JD Evidence，但正式岗位仍必须能够回读到候选、
+生态 Evidence 和 Topic 来源。岗位优化使用同一门槛；新增技能若没有唯一已验证候选，会在写入前失败。
 
 因此，候选表中的 `needs_review` 等状态只表达分析记录状态，不构成当前产品的人工作业队列，
 也不是正式岗位发布的前置条件。
@@ -300,7 +313,7 @@ Agent 工具执行层（`agent/action_runtime.py`）均通过 `asyncio.to_thread
 要点：
 - 全部模型继承 `WorkspaceScoped`（多租户隔离）+ `Base`；
 - 历史迁移 `20260820_0042` 挂接在 `20260822_0051` 后并由后续主线继续串联；当前仓库单一
-  Alembic head 为 `20260828_0082`，不能把模块自身 revision 写成当前数据库 head；
+  Alembic head 为 `20260901_0086`，生态技能候选表与岗位技能谱系已接入该主线；
 - 四张表均带 `workspace_id` 外键与工作区索引，供工作区作用域查询使用。
 
 ---

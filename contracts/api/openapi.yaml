@@ -7373,10 +7373,20 @@ components:
           type: array
           items:
             type: string
+        ecosystem_evidence_ids:
+          type: array
+          items:
+            type: string
+          description: 已验证生态技能候选直接支持该能力的生态证据
         source_job_version_ids:
           type: array
           items:
             type: string
+        source_skill_candidate_ids:
+          type: array
+          items:
+            type: string
+          description: 允许进入正式岗位的已验证生态技能候选
         source_topic_ids:
           type: array
           items:
@@ -13159,11 +13169,24 @@ components:
           maximum: 1
         evidence_ids:
           type: array
-          minItems: 1
           uniqueItems: true
           items:
             type: string
             minLength: 1
+        ecosystem_evidence_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+          description: 已验证生态技能候选直接支持该能力的生态证据
+        ecosystem_skill_candidate_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+          description: 将生态证据提升为正式技能前的已验证候选 ID
 
     JobDetail:
       allOf:
@@ -13383,6 +13406,22 @@ components:
           items:
             type: string
             minLength: 1
+        ecosystem_evidence_ids:
+          type: array
+          uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+          description: 已验证生态技能候选直接支持该能力的生态证据
+        ecosystem_skill_candidate_ids:
+          type: array
+          uniqueItems: true
+          default: []
+          items:
+            type: string
+            minLength: 1
+          description: 将生态证据提升为正式技能前的已验证候选 ID
         evidence_texts:
           type: array
           description: 人工维护的证据原文快照；可以为空
@@ -13842,6 +13881,18 @@ components:
           type: string
           enum: [retain, add]
         reason: {type: string}
+        ecosystem_evidence_ids:
+          type: array
+          uniqueItems: true
+          default: []
+          items: {type: string, minLength: 1}
+          description: 已验证生态技能候选直接支持该能力的生态证据
+        ecosystem_skill_candidate_ids:
+          type: array
+          uniqueItems: true
+          default: []
+          items: {type: string, minLength: 1}
+          description: 将生态证据提升为正式技能前的已验证候选 ID
 
     JobOptimizationRemovalData:
       type: object

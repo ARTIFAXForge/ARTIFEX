@@ -88,6 +88,14 @@ class JobOptimizationSkillData(BaseModel):
     confidence: float = Field(ge=0, le=1)
     action: Literal["retain", "add"]
     reason: str
+    ecosystem_evidence_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+    )
+    ecosystem_skill_candidate_ids: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+    )
 
 
 class JobOptimizationRemovalData(BaseModel):

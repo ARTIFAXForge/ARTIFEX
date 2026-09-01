@@ -110,6 +110,14 @@ class ExtractionSkillSnapshot(_StrictModel):
         default_factory=list,
         max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
     )
+    ecosystem_evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    ecosystem_skill_candidate_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=4,
+    )
     category: ExtractionCategory | None = None
 
     @model_validator(mode="before")
@@ -126,6 +134,12 @@ class ExtractionSkillSnapshot(_StrictModel):
     def _validate_unique_evidence_ids(self) -> ExtractionSkillSnapshot:
         if len(self.evidence_ids) != len(set(self.evidence_ids)):
             raise ValueError("技能 evidence_ids 不能包含重复值")
+        if len(self.ecosystem_evidence_ids) != len(set(self.ecosystem_evidence_ids)):
+            raise ValueError("技能 ecosystem_evidence_ids 不能包含重复值")
+        if len(self.ecosystem_skill_candidate_ids) != len(
+            set(self.ecosystem_skill_candidate_ids)
+        ):
+            raise ValueError("技能 ecosystem_skill_candidate_ids 不能包含重复值")
         return self
 
 
@@ -273,9 +287,19 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     for skill in data["skills"]:
         skill["name"] = _normalize_text(skill["name"])
         skill["evidence_ids"] = sorted(set(skill["evidence_ids"]))
+        skill["ecosystem_evidence_ids"] = sorted(
+            set(skill.get("ecosystem_evidence_ids", []))
+        )
+        skill["ecosystem_skill_candidate_ids"] = sorted(
+            set(skill.get("ecosystem_skill_candidate_ids", []))
+        )
         skill["evidence_texts"] = sorted(
             {_normalize_text(text) for text in skill.get("evidence_texts", [])}
         )
+        if not skill["ecosystem_evidence_ids"]:
+            skill.pop("ecosystem_evidence_ids")
+        if not skill["ecosystem_skill_candidate_ids"]:
+            skill.pop("ecosystem_skill_candidate_ids")
         normalized_skills.append(skill)
 
     # A model or a human client can repeat the same skill by ID or by
@@ -308,6 +332,18 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         match["evidence_ids"] = sorted(
             set(match["evidence_ids"]) | set(skill["evidence_ids"])
         )
+        ecosystem_evidence_ids = sorted(
+            set(match.get("ecosystem_evidence_ids", []))
+            | set(skill.get("ecosystem_evidence_ids", []))
+        )
+        if ecosystem_evidence_ids:
+            match["ecosystem_evidence_ids"] = ecosystem_evidence_ids
+        ecosystem_candidate_ids = sorted(
+            set(match.get("ecosystem_skill_candidate_ids", []))
+            | set(skill.get("ecosystem_skill_candidate_ids", []))
+        )
+        if ecosystem_candidate_ids:
+            match["ecosystem_skill_candidate_ids"] = ecosystem_candidate_ids
         match["evidence_texts"] = sorted(
             set(match.get("evidence_texts", [])) | set(skill.get("evidence_texts", []))
         )

@@ -408,6 +408,8 @@ export function JobInformationForm({
           evidence_ids: [],
           linked_evidence_texts: [],
           evidence_texts: [],
+          ecosystem_evidence_ids: [],
+          ecosystem_skill_candidate_ids: [],
           category: null,
         },
       ],

@@ -807,10 +807,21 @@ class ResumeService:
     def _pending_count_from_rows(
         rows: list[ResumeRunSkill], review: ResumeReview | None
     ) -> int:
-        """The edit flow has no confidence-based admission gate."""
+        """Return the single admission-gate count shared by badges and confirm."""
 
-        del rows, review
-        return 0
+        if review is None:
+            return 0
+        threshold = float(review.auto_confirm_threshold)
+        unreviewed = ResumeRunSkillReviewStatus.UNREVIEWED.value
+        return sum(
+            1
+            for row in rows
+            if (getattr(row, "review_status", None) or unreviewed) == unreviewed
+            and (
+                float(row.confidence) < threshold
+                or row.resolution_status != "resolved"
+            )
+        )
 
     async def create(
         self,

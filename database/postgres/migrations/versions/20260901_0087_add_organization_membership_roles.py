@@ -1,7 +1,7 @@
 """Add organization-level membership roles.
 
-Revision ID: 20260901_0086
-Revises: 20260901_0085
+Revision ID: 20260901_0087
+Revises: 20260901_0086
 Create Date: 2026-09-01
 """
 
@@ -12,8 +12,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20260901_0086"
-down_revision: str | Sequence[str] | None = "20260901_0085"
+revision: str = "20260901_0087"
+down_revision: str | Sequence[str] | None = "20260901_0086"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

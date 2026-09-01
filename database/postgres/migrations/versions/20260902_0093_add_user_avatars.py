@@ -1,7 +1,7 @@
 """Add account-level user avatars.
 
-Revision ID: 20260902_0092
-Revises: 20260902_0091
+Revision ID: 20260902_0093
+Revises: 20260902_0092
 Create Date: 2026-09-02
 """
 
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision: str = "20260902_0092"
-down_revision: str | Sequence[str] | None = "20260902_0091"
+revision: str = "20260902_0093"
+down_revision: str | Sequence[str] | None = "20260902_0092"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -10,12 +11,16 @@ import pytest
 
 from artifex.core.settings import LLMProfileSettings
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
+from artifex.evolution.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRecord,
+)
 from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS, resolve_role_family
 from artifex.evolution.errors import (
     JobOptimizationLLMUnavailableError,
 )
 from artifex.evolution.job_optimizer import (
     JobOptimizer,
+    JobOptimizationProposal,
     JobOptimizationService,
     _automatic_optimization_direction,
     _JobSnapshot,
@@ -696,6 +701,122 @@ def test_automatic_optimization_can_refine_job_without_relevant_trends() -> None
 
     assert "当前没有通过岗位相关性校验的生态热点" in direction
     assert "不得引入新的热门技术方向" in direction
+
+
+def _optimization_candidate(
+    *,
+    candidate_id: str,
+    name: str,
+    category: str,
+    evidence_id: str,
+) -> EcosystemSkillCandidateRecord:
+    return EcosystemSkillCandidateRecord(
+        candidate_id=candidate_id,
+        capability_id=f"cap_{candidate_id}",
+        normalized_name=name.casefold().replace(" ", "_"),
+        name=name,
+        category=category,
+        description=f"{name} 的生态证据支持的工程能力",
+        lifecycle_state="rising",
+        status="verified",
+        confidence=0.9,
+        independent_event_count=3,
+        source_count=3,
+        source_role_count=2,
+        entity_count=3,
+        practice_source_count=1,
+        evidence_ids=(evidence_id,),
+        topic_ids=("agent_interoperability",),
+        aliases=(name,),
+        verification_reasons=("ecosystem_evidence",),
+        first_seen_at=NOW,
+        last_seen_at=NOW,
+    )
+
+
+def _optimization_service_for_payload() -> JobOptimizationService:
+    jobs = MagicMock()
+    jobs.get_skills_by_normalized_names = AsyncMock(return_value={})
+    return JobOptimizationService(
+        session=MagicMock(),
+        jobs=jobs,
+        ecosystem=MagicMock(),
+        revisions=MagicMock(),
+        optimizer=MagicMock(),
+    )
+
+
+def test_optimizer_payload_binds_each_new_skill_to_verified_ecosystem_candidate() -> (
+    None
+):
+    output = deepcopy(_valid_output())
+    candidates = (
+        _optimization_candidate(
+            candidate_id="ecand_spring_ai",
+            name="Spring AI",
+            category="software_development",
+            evidence_id="eco_ev_spring_ai",
+        ),
+        _optimization_candidate(
+            candidate_id="ecand_agent_tools",
+            name="Agent 工具调用与编排",
+            category="data_ai",
+            evidence_id="eco_ev_agent_tools",
+        ),
+        _optimization_candidate(
+            candidate_id="ecand_rag",
+            name="检索增强生成（RAG）",
+            category="data_ai",
+            evidence_id="eco_ev_rag",
+        ),
+        _optimization_candidate(
+            candidate_id="ecand_observability",
+            name="LLM 应用评测与可观测性",
+            category="quality_safety",
+            evidence_id="eco_ev_observability",
+        ),
+    )
+    candidate_by_name = {item.name: item for item in candidates}
+    for item in output["skills"]:  # type: ignore[index]
+        candidate = candidate_by_name.get(item["name"])  # type: ignore[index]
+        if candidate is not None:
+            item["ecosystem_evidence_ids"] = list(candidate.evidence_ids)
+            item["ecosystem_skill_candidate_ids"] = [candidate.candidate_id]
+
+    service = _optimization_service_for_payload()
+    snapshot = replace(_snapshot(), skill_candidates=candidates)
+    proposal = JobOptimizationProposal.model_validate(output)
+
+    payload, _, _ = asyncio.run(
+        service._build_payload(
+            snapshot=snapshot,
+            proposal=proposal,
+            model_name="test-model",
+            direction="test direction",
+        )
+    )
+
+    spring_ai = next(item for item in payload["skills"] if item["name"] == "Spring AI")
+    assert spring_ai["evidence_ids"] == []
+    assert spring_ai["ecosystem_evidence_ids"] == ["eco_ev_spring_ai"]
+    assert spring_ai["ecosystem_skill_candidate_ids"] == ["ecand_spring_ai"]
+
+
+def test_optimizer_refuses_new_skill_without_verified_candidate_before_publish() -> (
+    None
+):
+    service = _optimization_service_for_payload()
+    proposal = JobOptimizationProposal.model_validate(_valid_output())
+
+    with pytest.raises(JobOptimizationLLMUnavailableError, match="没有唯一、已验证"):
+        asyncio.run(
+            service._build_payload(
+                snapshot=_snapshot(),
+                proposal=proposal,
+                model_name="test-model",
+                direction="test direction",
+            )
+        )
 
 
 @pytest.mark.parametrize(
