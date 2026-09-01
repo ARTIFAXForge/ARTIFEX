@@ -19,6 +19,7 @@ import {
   type ClassifyApiErrorOptions,
 } from '../../shared/errors/apiError.ts'
 import { useRetryCountdown } from './useRetryCountdown.ts'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 /** `rw-feedback` 只有 error / success / notice 三种皮肤，warning 与 info 都落到 notice。 */
 function toFeedbackTone(tone: ApiErrorTone): 'error' | 'notice' {
@@ -38,6 +39,7 @@ type RetryButtonProps = {
  * 调用点用 `key={retryAfterSeconds}` 挂载它，秒数变化即重新计时。
  */
 function RetryButton({ label, retryAfterSeconds, onRetry }: RetryButtonProps) {
+  const { text } = useUiLanguage()
   const remaining = useRetryCountdown(retryAfterSeconds)
   const cooling = remaining > 0
 
@@ -49,7 +51,7 @@ function RetryButton({ label, retryAfterSeconds, onRetry }: RetryButtonProps) {
       onClick={onRetry}
     >
       <RefreshCw size={15} aria-hidden="true" />
-      {cooling ? `${label}（${remaining} 秒后）` : label}
+      {cooling ? `${label}${text(`（${remaining} 秒后）`, ` (${remaining}s)`)}` : label}
     </button>
   )
 }
@@ -73,7 +75,8 @@ export function GraphApiErrorNotice({
   onRetry,
   extraActions,
 }: GraphApiErrorNoticeProps) {
-  const classified = classifyApiError(error, classifyOptions)
+  const { locale, text } = useUiLanguage()
+  const classified = classifyApiError(error, { ...classifyOptions, locale })
   const retryLabel = classified.actions.find(
     (action) => action.kind === 'retry' || action.kind === 'reload',
   )?.label
@@ -110,7 +113,8 @@ export function GraphApiErrorNotice({
       <span>{classified.detail}</span>
       {classified.requestId && (
         <small>
-          请求 ID <code>{classified.requestId}</code>，报障时带上它即可定位服务端日志
+          {text('请求 ID', 'Request ID')} <code>{classified.requestId}</code>
+          {text('，报障时带上它即可定位服务端日志', '. Include it when reporting the issue so server logs can be located.')}
         </small>
       )}
     </ResourceFeedback>

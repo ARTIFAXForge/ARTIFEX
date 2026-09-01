@@ -6,6 +6,7 @@ import {
   ResourceFeedback,
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import { ImportsPage } from '../imports/ImportsPage'
 import { getAllDataSources, type DataSource } from './api'
 
@@ -37,6 +38,7 @@ export function SourceImportsRoute({
   onTaskSelected,
   onTaskClosed,
 }: SourceImportsRouteProps) {
+  const { text } = useUiLanguage()
   const [state, setState] = useState<SourceState>(() =>
     knownSource?.source_id === sourceId
       ? { status: 'success', source: knownSource }
@@ -63,12 +65,12 @@ export function SourceImportsRoute({
           message:
             error instanceof ApiRequestError
               ? error.message
-              : '无法连接数据源服务',
+              : text('无法连接数据源服务', 'Could not connect to the data source service'),
         })
       })
 
     return () => controller.abort()
-  }, [knownSource, onSourceResolved, sourceId])
+  }, [knownSource, onSourceResolved, sourceId, text])
 
   const renderedState: SourceState =
     knownSource?.source_id === sourceId
@@ -83,10 +85,10 @@ export function SourceImportsRoute({
         <ResourcePageHeader
           icon={Database}
           headingId="source-import-route-title"
-          eyebrow="数据源 / 导入"
-          title="正在恢复数据源"
+          eyebrow={text('数据源 / 导入', 'Data sources / Imports')}
+          title={text('正在恢复数据源', 'Restoring data source')}
         />
-        <ResourceFeedback tone="loading">正在读取数据源信息……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取数据源信息……', 'Loading data source information…')}</ResourceFeedback>
       </section>
     )
   }
@@ -97,13 +99,13 @@ export function SourceImportsRoute({
         <ResourcePageHeader
           icon={Database}
           headingId="source-import-route-title"
-          eyebrow="数据源 / 导入"
-          title="数据源不可用"
+          eyebrow={text('数据源 / 导入', 'Data sources / Imports')}
+          title={text('数据源不可用', 'Data source unavailable')}
         />
         <ResourceEmpty
-          title="未找到该数据源"
-          description="该数据源可能已被移除，或访问地址已经失效。"
-          action={<button className="rw-button rw-button--primary" type="button" onClick={onBack}>返回数据源目录</button>}
+          title={text('未找到该数据源', 'Data source not found')}
+          description={text('该数据源可能已被移除，或访问地址已经失效。', 'This data source may have been removed or the address is no longer valid.')}
+          action={<button className="rw-button rw-button--primary" type="button" onClick={onBack}>{text('返回数据源目录', 'Back to data sources')}</button>}
         />
       </section>
     )
@@ -115,13 +117,13 @@ export function SourceImportsRoute({
         <ResourcePageHeader
           icon={Database}
           headingId="source-import-route-title"
-          eyebrow="数据源 / 导入"
-          title="无法恢复数据源"
+          eyebrow={text('数据源 / 导入', 'Data sources / Imports')}
+          title={text('无法恢复数据源', 'Could not restore data source')}
         />
         <ResourceFeedback
           tone="error"
-          title="数据源服务返回异常"
-          action={<button className="rw-button rw-button--secondary" type="button" onClick={onBack}>返回数据源目录</button>}
+          title={text('数据源服务返回异常', 'Data source service error')}
+          action={<button className="rw-button rw-button--secondary" type="button" onClick={onBack}>{text('返回数据源目录', 'Back to data sources')}</button>}
         >
           {renderedState.message}
         </ResourceFeedback>

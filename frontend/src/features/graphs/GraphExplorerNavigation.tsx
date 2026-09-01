@@ -6,15 +6,17 @@ import {
 import { GraphApiErrorNotice } from './GraphApiErrorNotice'
 import { GraphJobPicker } from './GraphJobPicker'
 import type { GraphExplorerController } from './useGraphExplorerController'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 function FieldSelect({ controller }: { controller: GraphExplorerController }) {
+  const { text } = useUiLanguage()
   const { actions, base, graph, props } = controller
   if (!graph.resolvedFieldCode) return null
 
   return (
     <ThemedSelect
       className="graphs-breadcrumb__field-select"
-      aria-label={`选择图谱领域，当前为${graph.resolvedFieldName}`}
+      aria-label={`${text('选择图谱领域，当前为', 'Select graph field, currently ')}${graph.resolvedFieldName}`}
       title={graph.resolvedFieldCode}
       aria-current={
         props.showBreadcrumb && !base.selectedJobId && !actions.activeSkill ? 'page' : undefined
@@ -39,6 +41,7 @@ export function GraphExplorerBreadcrumb({
   controller,
 }: { controller: GraphExplorerController }) {
   const { actions, base, graph, props } = controller
+  const { text } = useUiLanguage()
   const fieldSelect = <FieldSelect controller={controller} />
 
   if (!props.showBreadcrumb) {
@@ -48,8 +51,8 @@ export function GraphExplorerBreadcrumb({
   }
 
   return (
-    <nav className="graphs-breadcrumb" aria-label="图谱下钻路径">
-      <button type="button" onClick={props.onOpenOverview}>全景</button>
+    <nav className="graphs-breadcrumb" aria-label={text('图谱下钻路径', 'Graph drill-down path')}>
+      <button type="button" onClick={props.onOpenOverview}>{text('全景', 'Overview')}</button>
       {graph.resolvedFieldCode && (
         <>
           <span aria-hidden="true">›</span>
@@ -85,22 +88,23 @@ export function GraphExplorerBreadcrumb({
 }
 
 function SkillSource({ controller }: { controller: GraphExplorerController }) {
+  const { text } = useUiLanguage()
   const { actions, graph } = controller
 
   return (
     <div className="graph-explorer__source-content">
       <div className="graph-explorer__source-heading">
-        <span>技能点入口</span>
-        {graph.snapshot !== null && <small>{graph.skillNodes.length} 项</small>}
+        <span>{text('技能点入口', 'Skill entry points')}</span>
+        {graph.snapshot !== null && <small>{graph.skillNodes.length} {text('项', 'items')}</small>}
       </div>
       {graph.loading && (
-        <ResourceFeedback tone="loading">正在读取技能节点……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取技能节点……', 'Loading skill nodes…')}</ResourceFeedback>
       )}
       {graph.snapshot !== null && graph.skillNodes.length === 0 && (
         <ResourceEmpty
           headingLevel={4}
-          title="当前岗位没有技能点"
-          description="图谱投影暂未返回可下钻的技能节点。"
+          title={text('当前岗位没有技能点', 'This job has no skill nodes')}
+          description={text('图谱投影暂未返回可下钻的技能节点。', 'The graph projection returned no skill nodes to explore.')}
         />
       )}
       {graph.skillNodes.length > 0 && (
@@ -145,23 +149,24 @@ function GraphSource({ controller }: { controller: GraphExplorerController }) {
 }
 
 function ManualFieldQuery({ controller }: { controller: GraphExplorerController }) {
+  const { text } = useUiLanguage()
   const { actions } = controller
   return (
     <details className="graph-explorer__advanced">
-      <summary>按领域代码直达</summary>
+      <summary>{text('按领域代码直达', 'Open by field code')}</summary>
       <form onSubmit={actions.handleManualSubmit}>
         <label>
-          <span>领域代码</span>
+          <span>{text('领域代码', 'Field code')}</span>
           <input
             value={actions.manualIdentifier}
-            placeholder="例如 artificial_intelligence"
+          placeholder={text('例如 artificial_intelligence', 'Example: artificial_intelligence')}
             onChange={(event) => {
               actions.setManualIdentifier(event.target.value)
               actions.setManualError('')
             }}
           />
         </label>
-        <button type="submit">打开实时切片</button>
+        <button type="submit">{text('打开实时切片', 'Open live slice')}</button>
       </form>
       {actions.manualError && (
         <p className="graph-explorer__form-error" role="alert">{actions.manualError}</p>
@@ -174,14 +179,15 @@ export function GraphExplorerSidebar({
   controller,
 }: { controller: GraphExplorerController }) {
   const { base, graph } = controller
+  const { text } = useUiLanguage()
   return (
-    <aside className="graph-explorer__sidebar" aria-label="图谱下钻导航">
+    <aside className="graph-explorer__sidebar" aria-label={text('图谱下钻导航', 'Graph drill-down navigation')}>
       <section className="graph-explorer__panel" aria-labelledby="graph-source-heading">
         <header className="graph-explorer__panel-heading">
           <div>
-            <span>{base.graphSource === 'field' ? '岗位下钻' : '技能下钻'}</span>
+            <span>{base.graphSource === 'field' ? text('岗位下钻', 'Job drill-down') : text('技能下钻', 'Skill drill-down')}</span>
             <h3 id="graph-source-heading">
-              {base.graphSource === 'field' ? '选择岗位' : '选择技能点'}
+              {base.graphSource === 'field' ? text('选择岗位', 'Select a job') : text('选择技能点', 'Select a skill')}
             </h3>
           </div>
           <small>
@@ -192,7 +198,7 @@ export function GraphExplorerSidebar({
         {base.fieldsFailed && (
           <GraphApiErrorNotice
             error={base.fieldsQuery.error}
-            classifyOptions={{ resource: '领域' }}
+            classifyOptions={{ resource: text('领域', 'field') }}
             onRetry={() => { void base.fieldsQuery.refetch() }}
           />
         )}

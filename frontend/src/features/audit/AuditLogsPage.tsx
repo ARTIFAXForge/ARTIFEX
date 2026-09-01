@@ -27,6 +27,7 @@ import {
   type AuditLogPage,
 } from './api'
 import { getAuditSummary, type AuditOutcomeTone } from './auditSummary'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import './AuditLogsPage.css'
 
 type AuditLogsState =
@@ -59,6 +60,13 @@ const resourceTypeLabels: Record<string, string> = {
   skill: '技能',
 }
 
+const resourceTypeLabelsEnglish: Record<string, string> = {
+  agent_action: 'Agent action', authentication: 'Authentication', data_source: 'Data source',
+  extraction_revision: 'Job revision', job: 'Job', job_version: 'Job version',
+  match: 'Match analysis', occupation_field: 'Job field', resume: 'Resume',
+  resume_skill: 'Resume skill', review_status: 'Review status', skill: 'Skill',
+}
+
 const outcomeLabels: Record<string, string> = {
   approved: '已通过',
   completed: '已完成',
@@ -71,6 +79,11 @@ const outcomeLabels: Record<string, string> = {
   succeeded: '成功',
 }
 
+const outcomeLabelsEnglish: Record<string, string> = {
+  approved: 'Approved', completed: 'Completed', created: 'Created', failed: 'Failed',
+  failure: 'Failed', published: 'Published', rejected: 'Rejected', success: 'Succeeded', succeeded: 'Succeeded',
+}
+
 /* 结果标记复用全站状态药丸；neutral 走 .rw-pill 的默认中性态。 */
 const outcomePillModifiers: Record<AuditOutcomeTone, string> = {
   success: ' rw-pill--success',
@@ -78,14 +91,14 @@ const outcomePillModifiers: Record<AuditOutcomeTone, string> = {
   neutral: '',
 }
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, locale: 'zh-CN' | 'en-US'): string {
   const date = new Date(value)
 
   if (Number.isNaN(date.getTime())) {
     return value
   }
 
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -96,24 +109,24 @@ function formatDateTime(value: string): string {
   }).format(date)
 }
 
-function getActorType(item: AuditLogItem): string {
-  if (item.actor_type === 'system' || item.actor_type === 'service') return '系统'
-  return '用户'
+function getActorType(item: AuditLogItem, english: boolean): string {
+  if (item.actor_type === 'system' || item.actor_type === 'service') return english ? 'System' : '系统'
+  return english ? 'User' : '用户'
 }
 
-function getActorId(item: AuditLogItem): string {
+function getActorId(item: AuditLogItem, english: boolean): string {
   if (item.actor_id?.includes('@')) return item.actor_id
-  return getActorType(item)
+  return getActorType(item, english)
 }
 
-function getRangeLabel(data: AuditLogPage): string {
+function getRangeLabel(data: AuditLogPage, english: boolean): string {
   if (data.total === 0 || data.items.length === 0) {
-    return '暂无记录'
+    return english ? 'No records' : '暂无记录'
   }
 
   const start = (data.page - 1) * data.page_size + 1
   const end = Math.min(data.page * data.page_size, data.total)
-  return `当前显示 ${start}–${end}`
+  return english ? `Showing ${start}–${end}` : `当前显示 ${start}–${end}`
 }
 
 function AuditEvent({
@@ -121,7 +134,10 @@ function AuditEvent({
   expanded,
   onToggle,
 }: AuditEventProps) {
-  const summary = getAuditSummary(item)
+  const { english, language, locale, text } = useUiLanguage()
+  const summary = getAuditSummary(item, language)
+  const resources = english ? resourceTypeLabelsEnglish : resourceTypeLabels
+  const outcomes = english ? outcomeLabelsEnglish : outcomeLabels
 
   return (
     <article className={`audit-row${expanded ? ' is-expanded' : ''}`}>
@@ -133,26 +149,26 @@ function AuditEvent({
         onClick={onToggle}
       >
         <span className="audit-row__cell audit-row__time">
-          <span className="audit-row__label">时间</span>
-          <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
+          <span className="audit-row__label">{text('时间', 'Time')}</span>
+          <time dateTime={item.created_at}>{formatDateTime(item.created_at, locale)}</time>
         </span>
         <span className="audit-row__cell audit-row__actor">
-          <span className="audit-row__label">操作者</span>
-          <strong>{getActorId(item)}</strong>
-          {item.actor_id?.includes('@') && <small>{getActorType(item)}</small>}
+          <span className="audit-row__label">{text('操作者', 'Actor')}</span>
+          <strong>{getActorId(item, english)}</strong>
+          {item.actor_id?.includes('@') && <small>{getActorType(item, english)}</small>}
         </span>
         <span className="audit-row__cell audit-row__action">
-          <span className="audit-row__label">动作</span>
+          <span className="audit-row__label">{text('动作', 'Action')}</span>
           <strong>{summary.label}</strong>
         </span>
         <span className="audit-row__cell audit-row__resource">
-          <span className="audit-row__label">资源</span>
-          <strong>{resourceTypeLabels[item.resource_type] ?? '系统资源'}</strong>
+          <span className="audit-row__label">{text('资源', 'Resource')}</span>
+          <strong>{resources[item.resource_type] ?? text('系统资源', 'System resource')}</strong>
         </span>
         <span className="audit-row__cell audit-row__outcome">
-          <span className="audit-row__label">结果</span>
+          <span className="audit-row__label">{text('结果', 'Result')}</span>
           <span className={`rw-pill${outcomePillModifiers[summary.tone]}`}>
-            {outcomeLabels[summary.outcome.toLowerCase()] ?? summary.outcome}
+            {outcomes[summary.outcome.toLowerCase()] ?? summary.outcome}
           </span>
         </span>
         <span className="audit-row__chevron" aria-hidden="true">
@@ -164,12 +180,12 @@ function AuditEvent({
         <div className="audit-row__detail" id={`audit-detail-${item.audit_id}`}>
           <dl className="audit-row__facts">
             <div>
-              <dt>记录摘要</dt>
+              <dt>{text('记录摘要', 'Summary')}</dt>
               <dd>{summary.description}</dd>
             </div>
             {summary.reason && (
               <div>
-                <dt>变更原因</dt>
+                <dt>{text('变更原因', 'Reason')}</dt>
                 <dd>{summary.reason}</dd>
               </div>
             )}
@@ -181,6 +197,8 @@ function AuditEvent({
 }
 
 export function AuditLogsPage() {
+  const { english, text } = useUiLanguage()
+  const visibleResourceTypeLabels = english ? resourceTypeLabelsEnglish : resourceTypeLabels
   const [resourceTypeInput, setResourceTypeInput] = useState('')
   const [filters, setFilters] = useState<AppliedFilters>({
     resourceType: '',
@@ -287,28 +305,28 @@ export function AuditLogsPage() {
       <ResourcePageHeader
         icon={Clock3}
         headingId="audit-logs-heading"
-        eyebrow="标准与治理"
-        title="审计记录"
+        eyebrow={text('标准与治理', 'Standards and governance')}
+        title={text('审计记录', 'Audit log')}
         actions={(
           <button className="rw-button rw-button--quiet" type="button" onClick={reloadAuditLogs}>
-            <RefreshCw size={15} aria-hidden="true" />刷新
+            <RefreshCw size={15} aria-hidden="true" />{text('刷新', 'Refresh')}
           </button>
         )}
       />
 
       <form className="rw-commandbar" role="search" onSubmit={applyFilters}>
         <div className="rw-commandbar__lead">
-          <strong>事件索引</strong>
+          <strong>{text('事件索引', 'Event index')}</strong>
         </div>
 
         <label className="rw-control rw-control--wide">
-          <span>资源类型</span>
+          <span>{text('资源类型', 'Resource type')}</span>
           <ThemedSelect
             value={resourceTypeInput}
             onChange={(event) => setResourceTypeInput(event.target.value)}
           >
-            <option value="">全部资源</option>
-            {Object.entries(resourceTypeLabels).map(([value, label]) => (
+            <option value="">{text('全部资源', 'All resources')}</option>
+            {Object.entries(visibleResourceTypeLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
           </ThemedSelect>
@@ -317,24 +335,24 @@ export function AuditLogsPage() {
         <div className="rw-inline-actions">
           {hasActiveFilters && (
             <button className="rw-button rw-button--quiet" type="button" onClick={clearFilters}>
-              清除
+              {text('清除', 'Clear')}
             </button>
           )}
           <button className="rw-button" type="submit">
-            <Search size={15} aria-hidden="true" />应用
+            <Search size={15} aria-hidden="true" />{text('应用', 'Apply')}
           </button>
         </div>
       </form>
 
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取审计记录……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取审计记录……', 'Loading audit events…')}</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="审计记录不可用"
-          action={<button className="rw-button" type="button" onClick={reloadAuditLogs}>重新加载</button>}
+          title={text('审计记录不可用', 'Audit log unavailable')}
+          action={<button className="rw-button" type="button" onClick={reloadAuditLogs}>{text('重新加载', 'Reload')}</button>}
         >
           {state.message}
         </ResourceFeedback>
@@ -342,13 +360,13 @@ export function AuditLogsPage() {
 
       {state.status === 'success' && state.data.items.length === 0 && (
         <ResourceEmpty
-          title={hasActiveFilters ? '没有匹配的审计记录' : '暂无审计记录'}
+          title={hasActiveFilters ? text('没有匹配的审计记录', 'No matching audit events') : text('暂无审计记录', 'No audit events yet')}
           description={
             hasActiveFilters
-              ? '调整或清除筛选条件后重试。'
-              : '工作区发生审核、认证或数据变更后，事件会显示在这里。'
+              ? text('调整或清除筛选条件后重试。', 'Adjust or clear the filters and try again.')
+              : text('工作区发生审核、认证或数据变更后，事件会显示在这里。', 'Review, authentication, and data changes in this workspace will appear here.')
           }
-          action={hasActiveFilters ? <button className="rw-button" type="button" onClick={clearFilters}>清除筛选</button> : undefined}
+          action={hasActiveFilters ? <button className="rw-button" type="button" onClick={clearFilters}>{text('清除筛选', 'Clear filters')}</button> : undefined}
         />
       )}
 
@@ -356,17 +374,17 @@ export function AuditLogsPage() {
         <div className="rw-collection audit-list" aria-live="polite">
           <div className="rw-collection__titlebar">
             <div>
-              <h2>审计事件</h2>
-              <p>共 {state.data.total} 条记录</p>
+              <h2>{text('审计事件', 'Audit events')}</h2>
+              <p>{text(`共 ${state.data.total} 条记录`, `${state.data.total} records`)}</p>
             </div>
           </div>
 
           <div className="audit-list__head" aria-hidden="true">
-            <span>时间</span>
-            <span>操作者</span>
-            <span>动作</span>
-            <span>资源</span>
-            <span>结果</span>
+            <span>{text('时间', 'Time')}</span>
+            <span>{text('操作者', 'Actor')}</span>
+            <span>{text('动作', 'Action')}</span>
+            <span>{text('资源', 'Resource')}</span>
+            <span>{text('结果', 'Result')}</span>
             <span />
           </div>
 
@@ -388,9 +406,9 @@ export function AuditLogsPage() {
         <ResourcePagination
           page={state.data.page}
           total={state.data.total}
-          rangeLabel={getRangeLabel(state.data)}
+          rangeLabel={getRangeLabel(state.data, english)}
           hasNext={state.data.has_next}
-          label="审计记录分页"
+          label={text('审计记录分页', 'Audit log pagination')}
           onPrevious={() => goToPage(state.data.page - 1)}
           onNext={() => goToPage(state.data.page + 1)}
         />

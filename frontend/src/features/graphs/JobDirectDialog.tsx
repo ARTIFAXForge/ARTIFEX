@@ -8,15 +8,18 @@ import { getJobLevelLabel } from '../../components/graph/model'
 import { GraphApiErrorNotice } from './GraphApiErrorNotice'
 import { GraphsDialog } from './GraphsDialog'
 import type { JobDirectController } from './useJobDirect'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import { graphJobLevelLabel } from './graphI18n'
 
 function JobDirectResult({ controller }: { controller: JobDirectController }) {
+  const { english, text } = useUiLanguage()
   const { state } = controller
   if (state.status === 'loading') {
-    return <ResourceFeedback tone="loading">正在搜索岗位……</ResourceFeedback>
+    return <ResourceFeedback tone="loading">{text('正在搜索岗位……', 'Searching jobs…')}</ResourceFeedback>
   }
   if (state.status === 'invalid') {
     return (
-      <ResourceFeedback tone="error" title="岗位直达失败">
+      <ResourceFeedback tone="error" title={text('岗位直达失败', 'Direct job search failed')}>
         {state.message}
       </ResourceFeedback>
     )
@@ -25,7 +28,7 @@ function JobDirectResult({ controller }: { controller: JobDirectController }) {
     return (
       <GraphApiErrorNotice
         error={state.error}
-        classifyOptions={{ resource: '岗位搜索' }}
+        classifyOptions={{ resource: text('岗位搜索', 'job search') }}
         onRetry={() => { void controller.runSearch() }}
       />
     )
@@ -35,18 +38,18 @@ function JobDirectResult({ controller }: { controller: JobDirectController }) {
     return (
       <ResourceEmpty
         headingLevel={3}
-        title="没有匹配岗位"
-        description="调整名称关键词后重试。"
+        title={text('没有匹配岗位', 'No matching jobs')}
+        description={text('调整名称关键词后重试。', 'Try another name keyword.')}
       />
     )
   }
   return (
-    <ul className="graphs-job-direct-results" aria-label="岗位搜索结果">
+    <ul className="graphs-job-direct-results" aria-label={text('岗位搜索结果', 'Job search results')}>
       {state.items.map((job) => (
         <li key={job.job_id}>
           <button type="button" onClick={() => controller.navigateToJob(job.job_id)}>
-            <strong>{job.job_name || '未命名岗位'}</strong>
-            <span>{job.field} · {getJobLevelLabel(job.level)}</span>
+            <strong>{job.job_name || text('未命名岗位', 'Untitled job')}</strong>
+            <span>{job.field} · {graphJobLevelLabel(job.level, getJobLevelLabel(job.level), english)}</span>
           </button>
         </li>
       ))}
@@ -55,6 +58,7 @@ function JobDirectResult({ controller }: { controller: JobDirectController }) {
 }
 
 export function JobDirectDialog({ controller }: { controller: JobDirectController }) {
+  const { text } = useUiLanguage()
   const { close, inputRef, isOpen, query, state, submit } = controller
   return (
     <GraphsDialog
@@ -66,18 +70,18 @@ export function JobDirectDialog({ controller }: { controller: JobDirectControlle
     >
       <article className="graphs-action-dialog__body">
         <header>
-          <div><h2 id="graphs-job-direct-title">岗位直达</h2></div>
-          <button type="button" aria-label="关闭岗位直达" onClick={close}>
+          <div><h2 id="graphs-job-direct-title">{text('岗位直达', 'Go to job')}</h2></div>
+          <button type="button" aria-label={text('关闭岗位直达', 'Close direct job search')} onClick={close}>
             <X size={17} aria-hidden="true" />
           </button>
         </header>
         <form className="graphs-job-direct-form" onSubmit={submit}>
           <label>
-            <span>岗位名称</span>
+            <span>{text('岗位名称', 'Job name')}</span>
             <input
               ref={inputRef}
               value={query}
-              placeholder="例如 机审策略"
+              placeholder={text('例如 机审策略', 'For example, Risk Strategy')}
               onChange={(event) => controller.changeQuery(event.target.value)}
             />
           </label>
@@ -88,7 +92,7 @@ export function JobDirectDialog({ controller }: { controller: JobDirectControlle
               disabled={state.status === 'loading'}
             >
               <Search size={14} aria-hidden="true" />
-              {state.status === 'loading' ? '搜索中…' : '搜索名称'}
+              {state.status === 'loading' ? text('搜索中…', 'Searching…') : text('搜索名称', 'Search')}
             </button>
           </div>
         </form>

@@ -23,6 +23,12 @@ import { getGraphNodeDetail } from './graphDetails'
 import { getJobsCatalogHref } from './graphLinks.ts'
 import { GraphOutboundLink } from './GraphOutboundLink.tsx'
 import type { GraphInteraction } from './useGraphInteraction'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import {
+  graphNodeKindLabel,
+  graphRelationLabel,
+  translateGraphDisplayText,
+} from './graphI18n'
 
 export type GraphCanvasInspectorsProps = {
   model: GraphModel
@@ -44,16 +50,19 @@ function pivotActionFor(options: {
   canToggle: boolean
   isExpanded: boolean
   isPivot: boolean
+  english?: boolean
 }): { label: string; isExpanded: boolean } | null {
   if (options.isProgressive) {
     if (!options.canToggle) return null
     return {
-      label: options.isExpanded ? '折叠此分支' : '展开下一层',
+      label: options.isExpanded
+        ? (options.english ? 'Collapse branch' : '折叠此分支')
+        : (options.english ? 'Expand next level' : '展开下一层'),
       isExpanded: options.isExpanded,
     }
   }
   if (options.isPivot) return null
-  return { label: '以此为支点展开', isExpanded: false }
+  return { label: options.english ? 'Use as pivot' : '以此为支点展开', isExpanded: false }
 }
 
 export function GraphCanvasInspectors({
@@ -69,8 +78,17 @@ export function GraphCanvasInspectors({
   onDrillDownNode,
   panelRef,
 }: GraphCanvasInspectorsProps): ReactNode {
+  const { english, text } = useUiLanguage()
   if (detailNode !== null) {
     const detail = getGraphNodeDetail(detailNode, model)
+    const localizedDetail = {
+      ...detail,
+      entries: detail.entries.map((entry) => ({
+        ...entry,
+        label: translateGraphDisplayText(entry.label, english),
+        value: translateGraphDisplayText(entry.value, english),
+      })),
+    }
     /*
      * 「打开岗位详情」以前指回图谱自身（`/app/graphs/.../jobs/:id`），点完还在
      * 图谱里，通往真正岗位详情页的路整个不存在。路由知识只能长在 features 这一侧：
@@ -85,19 +103,20 @@ export function GraphCanvasInspectors({
     return (
       <GraphNodeInspector
         node={detailNode}
-        detail={detail}
-        kindLabel={graphNodeKindLabels[detailNode.kind]}
+        detail={localizedDetail}
+        kindLabel={english ? graphNodeKindLabel(detailNode.kind, true) : graphNodeKindLabels[detailNode.kind]}
         edges={model.edges.filter(
           (edge) => edge.source === detailNode.id || edge.target === detailNode.id,
         )}
         nodeById={nodeById}
-        relationLabel={getGraphRelationLabel}
-        neighborsActionLabel={isNeighborView ? '清除邻接视图' : '只看相邻'}
+        relationLabel={(type) => english ? graphRelationLabel(type, true) : getGraphRelationLabel(type)}
+        neighborsActionLabel={isNeighborView ? text('清除邻接视图', 'Clear neighbor view') : text('只看相邻', 'Show neighbors only')}
         pivotAction={pivotActionFor({
           isProgressive,
           canToggle,
           isExpanded,
           isPivot: detailNode.id === activePivotId,
+          english,
         })}
         onLocate={() => engine.focusNode(detailNode.id)}
         onShowOnlyNeighbors={() => {
@@ -115,7 +134,7 @@ export function GraphCanvasInspectors({
           <GraphOutboundLink
             className="graph-canvas__detail-link"
             href={jobCatalogHref}
-            label="打开岗位详情"
+            label={text('打开岗位详情', 'Open job details')}
           />
         )}
         onClose={interaction.closeDetail}
@@ -129,8 +148,8 @@ export function GraphCanvasInspectors({
     <GraphEdgeInspector
       edge={detailEdge}
       nodeById={nodeById}
-      relationLabel={getGraphRelationLabel}
-      kindLabel={(node) => graphNodeKindLabels[node.kind]}
+      relationLabel={(type) => english ? graphRelationLabel(type, true) : getGraphRelationLabel(type)}
+      kindLabel={(node) => english ? graphNodeKindLabel(node.kind, true) : graphNodeKindLabels[node.kind]}
       onOpenNode={interaction.openDetail}
       onClose={interaction.closeDetail}
       panelRef={panelRef}

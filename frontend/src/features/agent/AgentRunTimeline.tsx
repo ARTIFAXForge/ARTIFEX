@@ -25,11 +25,13 @@ import type {
   AgentStreamStatus,
   AgentTimelineEvent,
 } from './types'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import type { LanguagePreference } from '../settings/settingsPreferences'
 
-function formatEventTime(value: string): string {
+function formatEventTime(value: string, locale: LanguagePreference): string {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleTimeString('zh-CN', {
+  return parsed.toLocaleTimeString(locale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -43,16 +45,19 @@ const messageRoleLabels: Record<string, string> = {
 }
 
 function AgentMessageItem({ message }: { message: AgentMessage }) {
-  const text = getAgentMessageText(message)
+  const { english, locale, text: uiText } = useUiLanguage()
+  const messageText = getAgentMessageText(message)
   const answers = getAgentAnswers(message)
 
   return (
     <li className={`agent-run__message agent-run__message--${message.role}`}>
       <span className="agent-run__message-role">
-        {messageRoleLabels[message.role] ?? message.role}
+        {english
+          ? ({ user: 'You', assistant: 'Agent', system: 'System' } as Record<string, string>)[message.role] ?? message.role
+          : messageRoleLabels[message.role] ?? message.role}
       </span>
       <div className="agent-run__message-body">
-        {text && <p>{text}</p>}
+        {messageText && <p>{messageText}</p>}
         {message.message_type === 'input_response' && (
           <dl className="agent-run__answers">
             {Object.entries(answers).map(([questionId, value]) => (
@@ -63,12 +68,12 @@ function AgentMessageItem({ message }: { message: AgentMessage }) {
             ))}
           </dl>
         )}
-        {!text && message.message_type === 'input_request' && (
-          <p className="agent-run__message-hint">Agent 提出了新的问题。</p>
+        {!messageText && message.message_type === 'input_request' && (
+          <p className="agent-run__message-hint">{uiText('Agent 提出了新的问题。', 'The Agent asked a new question.')}</p>
         )}
       </div>
       <time dateTime={message.created_at}>
-        {formatEventTime(message.created_at)}
+        {formatEventTime(message.created_at, locale)}
       </time>
     </li>
   )
@@ -87,18 +92,19 @@ function AgentInputRequestForm({
   isAnswering,
   onAnswer,
 }: AgentInputRequestFormProps) {
+  const { text } = useUiLanguage()
   const [answers, setAnswers] = useState<Record<string, string>>({})
 
   return (
     <form
       className="agent-run__input-request"
-      aria-label="Agent 追问"
+      aria-label={text('Agent 追问', 'Agent follow-up questions')}
       onSubmit={(event) => {
         event.preventDefault()
         onAnswer(answers)
       }}
     >
-      <p className="agent-run__input-title">Agent 需要你补充信息</p>
+      <p className="agent-run__input-title">{text('Agent 需要你补充信息', 'The Agent needs more information')}</p>
       {pendingInput.questions.map((question) => {
         const errorId = `agent-answer-error-${question.question_id}`
         const error = answerErrors[question.question_id]
@@ -119,7 +125,7 @@ function AgentInputRequestForm({
                   }))
                 }}
               >
-                <option value="">请选择</option>
+                <option value="">{text('请选择', 'Select')}</option>
                 {question.options.map((option) => (
                   <option key={option} value={option}>{option}</option>
                 ))}
@@ -150,7 +156,7 @@ function AgentInputRequestForm({
       })}
       <button type="submit" disabled={isAnswering}>
         <SendHorizontal size={15} aria-hidden="true" />
-        {isAnswering ? '提交中…' : '提交回答'}
+        {isAnswering ? text('提交中…', 'Submitting…') : text('提交回答', 'Submit answers')}
       </button>
     </form>
   )
@@ -191,19 +197,20 @@ export function AgentRunTimeline({
   onAnswer,
   onDecideAction,
 }: AgentRunTimelineProps) {
+  const { locale, text } = useUiLanguage()
   return (
-    <section className="agent-run" aria-label="Agent 运行">
+    <section className="agent-run" aria-label={text('Agent 运行', 'Agent run')}>
       <header className="agent-run__head">
         <div>
           <p className="agent-run__purpose">{run.purpose}</p>
           <p className="agent-run__meta">
-            <span>{formatBudgetUsage(run)}</span>
+            <span>{formatBudgetUsage(run, locale)}</span>
           </p>
         </div>
         <span
           className={`agent-run__status agent-run__status--${getAgentRunStatusClassName(run.status)}`}
         >
-          {getAgentRunStatusLabel(run.status)}
+          {getAgentRunStatusLabel(run.status, locale)}
         </span>
       </header>
 
@@ -222,13 +229,13 @@ export function AgentRunTimeline({
 
       {isAgentStreamDegraded(streamStatus) && (
         <p className="agent-run__notice agent-run__notice--warn" role="alert">
-          {getAgentStreamStatusLabel(streamStatus)}。恢复连接前，页面上的状态可能不是最新的。
+          {getAgentStreamStatusLabel(streamStatus, locale)}{text('。恢复连接前，页面上的状态可能不是最新的。', '. Status may be stale until the connection recovers.')}
         </p>
       )}
 
       {isAgentRunTerminal(run.status) && run.terminal_reason && (
         <p className="agent-run__notice" role="status">
-          结束原因：{run.terminal_reason}
+          {text('结束原因：', 'End reason: ')}{run.terminal_reason}
         </p>
       )}
 
@@ -238,26 +245,26 @@ export function AgentRunTimeline({
           disabled={!canPauseAgentRun(run) || isControlPending}
           onClick={() => onControl('pause')}
         >
-          <CirclePause size={15} aria-hidden="true" />暂停
+          <CirclePause size={15} aria-hidden="true" />{text('暂停', 'Pause')}
         </button>
         <button
           type="button"
           disabled={!canResumeAgentRun(run) || isControlPending}
           onClick={() => onControl('resume')}
         >
-          <CirclePlay size={15} aria-hidden="true" />恢复
+          <CirclePlay size={15} aria-hidden="true" />{text('恢复', 'Resume')}
         </button>
         <button
           type="button"
           disabled={!canCancelAgentRun(run) || isControlPending}
           onClick={() => onControl('cancel')}
         >
-          <CircleX size={15} aria-hidden="true" />取消
+          <CircleX size={15} aria-hidden="true" />{text('取消', 'Cancel')}
         </button>
       </div>
 
       {messages.length > 0 && (
-        <ol className="agent-run__messages" aria-label="会话消息">
+        <ol className="agent-run__messages" aria-label={text('会话消息', 'Conversation messages')}>
           {messages.map((message) => (
             <AgentMessageItem key={message.message_id} message={message} />
           ))}
@@ -276,14 +283,14 @@ export function AgentRunTimeline({
 
       {run.status === 'waiting_input' && !pendingInput && (
         <p className="agent-run__notice" role="status">
-          该运行正在等待补充信息，问题还没送达。稍候片刻，或刷新页面重新读取。
+          {text('该运行正在等待补充信息，问题还没送达。稍候片刻，或刷新页面重新读取。', 'This run is waiting for input, but the questions have not arrived. Wait briefly or refresh the page.')}
         </p>
       )}
 
-      <ol className="agent-run__timeline" aria-label="运行事件">
+      <ol className="agent-run__timeline" aria-label={text('运行事件', 'Run events')}>
         {events.length === 0 && (
           <li className="agent-run__event agent-run__event--empty">
-            <span>尚未收到运行事件。</span>
+            <span>{text('尚未收到运行事件。', 'No run events received yet.')}</span>
           </li>
         )}
         {events.map((event) => {
@@ -292,11 +299,11 @@ export function AgentRunTimeline({
             <li key={event.event_id} className="agent-run__event">
               <span className="agent-run__event-seq">#{event.sequence}</span>
               <div>
-                <strong>{getAgentEventLabel(event.event_type, event.payload)}</strong>
+                <strong>{getAgentEventLabel(event.event_type, event.payload, locale)}</strong>
                 {reason && <small>{reason}</small>}
               </div>
               <time dateTime={event.occurred_at}>
-                {formatEventTime(event.occurred_at)}
+                {formatEventTime(event.occurred_at, locale)}
               </time>
             </li>
           )

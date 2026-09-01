@@ -126,8 +126,13 @@
 
 .auth-user-menu__quick-action--language {
   width: 34px;
-  border-radius: 8px;
-  font-size: 11px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.auth-user-menu__quick-action--language svg {
+  width: 17px;
+  height: 17px;
 }
 
 .auth-user-menu__popover {

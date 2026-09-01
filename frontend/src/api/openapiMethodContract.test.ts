@@ -10,7 +10,7 @@ const specPath = join(repoRoot, 'contracts', 'api', 'openapi.yaml')
 const supportedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
 // Real contract debt, not a general path allowlist. Keep the method in the key so
 // a new POST/PATCH on the same path cannot silently inherit this exception.
-const knownAbsentOperations = new Set(['GET /jobs/{p}/evidence-quality'])
+const knownAbsentOperations = new Set<string>()
 
 function collectSources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {

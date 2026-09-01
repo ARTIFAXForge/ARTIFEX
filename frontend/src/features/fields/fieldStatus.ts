@@ -1,4 +1,5 @@
 import type { OccupationFieldLifecycleStatus } from './api'
+import type { LanguagePreference } from '../settings/settingsPreferences'
 
 export type OccupationFieldStatusTone =
   | OccupationFieldLifecycleStatus
@@ -42,7 +43,9 @@ export const occupationFieldStatusOrder = (
 
 export function getOccupationFieldStatusMeta(
   status: string,
+  language: LanguagePreference = 'zh-CN',
 ): OccupationFieldStatusMeta {
+  const english = language === 'en-US'
   if (
     Object.prototype.hasOwnProperty.call(
       occupationFieldStatusDefinitions,
@@ -53,15 +56,22 @@ export function getOccupationFieldStatusMeta(
       status as OccupationFieldLifecycleStatus
     ]
 
+    if (english) {
+      return status === 'archived'
+        ? { label: 'Archived', tone, scope: 'Retained for historical references and excluded from new tasks' }
+        : { label: 'Published', tone, scope: 'Used for future job extraction and field classification' }
+    }
     return { label, tone, scope }
   }
 
   const normalizedStatus = status.trim()
 
   return {
-    label: '未知状态',
+    label: english ? 'Unknown status' : '未知状态',
     tone: 'unknown',
-    scope: normalizedStatus ? '当前状态暂无法识别' : '暂无状态信息',
+    scope: normalizedStatus
+      ? english ? 'The current status is not recognized' : '当前状态暂无法识别'
+      : english ? 'No status information' : '暂无状态信息',
   }
 }
 

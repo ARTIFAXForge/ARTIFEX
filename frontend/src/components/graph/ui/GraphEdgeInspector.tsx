@@ -7,6 +7,7 @@ import type { ReactNode, Ref } from 'react'
 
 import { readCount, readNumber, readStringList } from '../model/index.ts'
 import type { GraphViewEdge, GraphViewNode } from '../model/index.ts'
+import { useUiLanguage } from '../../../i18n/uiLanguage'
 
 export type GraphEdgeInspectorProps = {
   edge: GraphViewEdge
@@ -20,15 +21,15 @@ export type GraphEdgeInspectorProps = {
 
 const missing = '—'
 
-function metrics(edge: GraphViewEdge): { label: string; value: string }[] {
+function metrics(edge: GraphViewEdge, english: boolean): { label: string; value: string }[] {
   const weight = readNumber(edge.properties, ['weight'])
   const confidence = readNumber(edge.properties, ['confidence'])
   const evidence = readCount(edge.properties, ['evidence_count'])
     ?? readStringList(edge.properties, ['evidence_ids']).length
   return [
-    { label: '权重', value: weight === null ? missing : weight.toFixed(2) },
-    { label: '置信度', value: confidence === null ? missing : confidence.toFixed(2) },
-    { label: '证据数', value: String(evidence) },
+    { label: english ? 'Weight' : '权重', value: weight === null ? missing : weight.toFixed(2) },
+    { label: english ? 'Confidence' : '置信度', value: confidence === null ? missing : confidence.toFixed(2) },
+    { label: english ? 'Evidence' : '证据数', value: String(evidence) },
   ]
 }
 
@@ -41,6 +42,7 @@ export function GraphEdgeInspector({
   onClose,
   panelRef,
 }: GraphEdgeInspectorProps): ReactNode {
+  const { english, text } = useUiLanguage()
   return (
     <aside
       className="graph-canvas__inspector"
@@ -50,10 +52,10 @@ export function GraphEdgeInspector({
     >
       <header>
         <div>
-          <p>关系</p>
+          <p>{text('关系', 'Relation')}</p>
           <h4 id="graph-edge-inspector-title">{relationLabel(edge.relType)}</h4>
         </div>
-        <button type="button" aria-label="关闭关系详情" onClick={onClose}>
+        <button type="button" aria-label={text('关闭关系详情', 'Close relation details')} onClick={onClose}>
           <X size={16} aria-hidden="true" />
         </button>
       </header>
@@ -65,7 +67,7 @@ export function GraphEdgeInspector({
       </p>
 
       <dl>
-        {metrics(edge).map((item) => (
+        {metrics(edge, english).map((item) => (
           <div key={item.label}>
             <dt>{item.label}</dt>
             <dd>{item.value}</dd>
@@ -74,14 +76,14 @@ export function GraphEdgeInspector({
       </dl>
 
       <section>
-        <h5>关系节点</h5>
+        <h5>{text('关系节点', 'Related nodes')}</h5>
         <ul>
           {[edge.source, edge.target].map((nodeId) => {
             const node = nodeById.get(nodeId)
             return (
               <li key={nodeId}>
                 <button type="button" onClick={() => onOpenNode(nodeId)}>
-                  {node ? `${kindLabel(node)} · ${node.label}` : '未知节点'}
+                  {node ? `${kindLabel(node)} · ${node.label}` : text('未知节点', 'Unknown node')}
                 </button>
               </li>
             )

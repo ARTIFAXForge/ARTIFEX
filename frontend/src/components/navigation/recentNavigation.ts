@@ -26,7 +26,6 @@ const workspaceSections = new Set<WorkspaceSection>([
   'discovery-records',
   'evaluation',
   'graphs',
-  'emerging-jobs',
   'audit',
   'preferences',
   'settings',

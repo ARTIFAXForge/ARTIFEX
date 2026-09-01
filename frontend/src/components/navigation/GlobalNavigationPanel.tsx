@@ -8,10 +8,14 @@ import type { WorkspaceRole } from '../../features/auth/api'
 import { NavigationIcon } from './NavigationIcon'
 import {
   getNavigationGroupsForRole,
+  navigationGroupLabelsEn,
+  workspaceSectionDescriptionsEn,
+  workspaceSectionLabelsEn,
   type NavigationItem,
   type WorkspaceSection,
 } from './navigationConfig'
 import { useNavigationDialog } from './useNavigationDialog'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 type GlobalNavigationPanelProps = {
   activeSection: WorkspaceSection
@@ -34,6 +38,7 @@ export function GlobalNavigationPanel({
   returnFocusRef,
   role,
 }: GlobalNavigationPanelProps) {
+  const { english, text } = useUiLanguage()
   const [query, setQuery] = useState('')
   const { initialFocusRef: searchRef, panelRef } =
     useNavigationDialog<HTMLInputElement, HTMLButtonElement>(
@@ -44,8 +49,18 @@ export function GlobalNavigationPanel({
     )
 
   const filteredGroups = useMemo(() => {
-    const visibleGroups = getNavigationGroupsForRole(role)
-    const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
+    const visibleGroups = getNavigationGroupsForRole(role).map((group) => ({
+      ...group,
+      label: english ? navigationGroupLabelsEn[group.id] ?? group.label : group.label,
+      items: group.items.map((item) => item.section && english
+        ? {
+            ...item,
+            label: workspaceSectionLabelsEn[item.section],
+            description: workspaceSectionDescriptionsEn[item.section],
+          }
+        : item),
+    }))
+    const normalizedQuery = query.trim().toLocaleLowerCase(english ? 'en-US' : 'zh-CN')
 
     if (!normalizedQuery) {
       return visibleGroups
@@ -55,13 +70,13 @@ export function GlobalNavigationPanel({
       const items = group.items.filter((item) =>
         [group.label, item.label, item.description]
           .join(' ')
-          .toLocaleLowerCase('zh-CN')
+          .toLocaleLowerCase(english ? 'en-US' : 'zh-CN')
           .includes(normalizedQuery),
       )
 
       return items.length > 0 ? [{ ...group, items }] : []
     })
-  }, [query, role])
+  }, [english, query, role])
 
   function selectItem(item: NavigationItem) {
     if (item.status !== 'available' || !item.section) {
@@ -92,14 +107,14 @@ export function GlobalNavigationPanel({
               <NavigationIcon name="all" />
             </span>
             <div>
-              <strong>全部功能</strong>
+              <strong>{text('全部功能', 'All features')}</strong>
               <span>ARTIFEX Console</span>
             </div>
           </div>
 
           <nav
             className="global-navigation-panel__rail-menu"
-            aria-label="功能导航入口"
+            aria-label={text('功能导航入口', 'Feature navigation')}
           >
             <button
               className="is-active"
@@ -107,11 +122,11 @@ export function GlobalNavigationPanel({
               aria-current="page"
             >
               <NavigationIcon name="all" />
-              <span>全部功能</span>
+              <span>{text('全部功能', 'All features')}</span>
             </button>
             <button type="button" onClick={onOpenRecent}>
               <NavigationIcon name="history" />
-              <span>最近访问</span>
+              <span>{text('最近访问', 'Recent')}</span>
               <span className="global-navigation-panel__rail-trail">
                 <small>{recentCountLabel}</small>
               </span>
@@ -119,7 +134,7 @@ export function GlobalNavigationPanel({
           </nav>
 
           <p>
-            后续模块通过统一导航配置接入，不需要修改窗格结构。
+            {text('后续模块通过统一导航配置接入，不需要修改窗格结构。', 'Features are organized from one navigation configuration.')}
           </p>
           {railFooter}
         </aside>
@@ -127,8 +142,8 @@ export function GlobalNavigationPanel({
         <div className="global-navigation-panel__content">
           <header className="global-navigation-panel__header">
             <div>
-              <p>功能导航</p>
-              <h2 id="global-navigation-title">全部功能</h2>
+              <p>{text('功能导航', 'Feature navigation')}</p>
+              <h2 id="global-navigation-title">{text('全部功能', 'All features')}</h2>
             </div>
             <label className="global-navigation-search">
               <span className="global-navigation-search__icon" aria-hidden="true">
@@ -137,12 +152,12 @@ export function GlobalNavigationPanel({
                   <path d="m15.5 15.5 5 5" />
                 </svg>
               </span>
-              <span className="sr-only">搜索功能</span>
+              <span className="sr-only">{text('搜索功能', 'Search features')}</span>
               <input
                 ref={searchRef}
                 type="search"
                 value={query}
-                placeholder="输入功能名称或业务关键词"
+                placeholder={text('输入功能名称或业务关键词', 'Search by feature or business keyword')}
                 onChange={(event) => {
                   setQuery(event.target.value)
                 }}
@@ -151,7 +166,7 @@ export function GlobalNavigationPanel({
             <button
               className="global-navigation-close"
               type="button"
-              aria-label="关闭全部功能导航"
+              aria-label={text('关闭全部功能导航', 'Close feature navigation')}
               onClick={onClose}
             >
               <span aria-hidden="true">×</span>
@@ -160,8 +175,8 @@ export function GlobalNavigationPanel({
 
           {filteredGroups.length === 0 ? (
             <div className="global-navigation-empty">
-              <strong>未找到相关功能</strong>
-              <span>请尝试搜索“数据”“导入”或“图谱”。</span>
+              <strong>{text('未找到相关功能', 'No matching features')}</strong>
+              <span>{text('请尝试搜索“数据”“导入”或“图谱”。', 'Try searching for data, imports, or graphs.')}</span>
             </div>
           ) : (
             <div className="global-navigation-groups">
@@ -212,7 +227,7 @@ export function GlobalNavigationPanel({
                               <small>{item.description}</small>
                             </span>
                             <span className="global-navigation-item__badge">
-                              规划中
+                              {text('规划中', 'Planned')}
                             </span>
                           </div>
                         )}

@@ -1,3 +1,5 @@
+import { readLanguagePreference, type LanguagePreference } from '../../features/settings/settingsPreferences.ts'
+
 /**
  * 看板类页面共用的取值格式化。
  *
@@ -13,9 +15,12 @@ export type FractionLike = {
   denominator: number
 }
 
-export function formatInteger(value: number | null | undefined): string {
+export function formatInteger(
+  value: number | null | undefined,
+  locale: LanguagePreference = readLanguagePreference(),
+): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return EM_DASH
-  return value.toLocaleString('zh-CN')
+  return value.toLocaleString(locale)
 }
 
 export function formatScore(value: number | null | undefined): string {
@@ -39,11 +44,14 @@ export function formatFraction(
   return `${formatInteger(ratio.numerator)} / ${formatInteger(ratio.denominator)}`
 }
 
-export function formatDateTime(value: string | null | undefined): string {
+export function formatDateTime(
+  value: string | null | undefined,
+  locale: LanguagePreference = readLanguagePreference(),
+): string {
   if (!value) return EM_DASH
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return EM_DASH
-  return parsed.toLocaleString('zh-CN', {
+  return parsed.toLocaleString(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -52,10 +60,13 @@ export function formatDateTime(value: string | null | undefined): string {
   })
 }
 
-export function formatDayLabel(value: string): string {
+export function formatDayLabel(
+  value: string,
+  locale: LanguagePreference = readLanguagePreference(),
+): string {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return EM_DASH
-  return parsed.toLocaleDateString('zh-CN', {
+  return parsed.toLocaleDateString(locale, {
     month: '2-digit',
     day: '2-digit',
   })

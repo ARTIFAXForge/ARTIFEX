@@ -45,9 +45,14 @@ import {
   type AuthStatus,
   type AuthUnavailable,
 } from './authContext'
+import { readLanguagePreference } from '../settings/settingsPreferences'
 
 const csrfCookieName =
   import.meta.env.VITE_AUTH_CSRF_COOKIE_NAME?.trim() || 'artifex_csrf'
+
+function authText(chinese: string, english: string): string {
+  return readLanguagePreference() === 'en-US' ? english : chinese
+}
 
 function getSessionStorage(): SessionMetadataStorage | null {
   try {
@@ -70,20 +75,20 @@ function getUnavailable(error: unknown): AuthUnavailable {
     if (error.status === 0) {
       return {
         reason: 'network',
-        message: '无法连接身份服务，请检查网络或稍后重试。',
+        message: authText('无法连接身份服务，请检查网络或稍后重试。', 'Could not connect to the identity service. Check your network or try again later.'),
       }
     }
     if (error.status === 404) {
       return {
         reason: 'not-supported',
-        message: '当前环境暂不支持登录。',
+        message: authText('当前环境暂不支持登录。', 'Sign-in is not supported in this environment.'),
       }
     }
   }
 
   return {
     reason: 'service',
-    message: '身份服务暂时不可用，请稍后重试。',
+    message: authText('身份服务暂时不可用，请稍后重试。', 'The identity service is temporarily unavailable. Try again later.'),
   }
 }
 
@@ -92,35 +97,43 @@ function getIssuedSessionUnavailable(error: unknown): AuthUnavailable {
     if (error.status === 401) {
       return {
         reason: 'session-recovery',
-        message:
+        message: authText(
           '身份服务已接受登录信息，但浏览器未能恢复新会话。请重新检查，或返回登录后重新登录。',
+          'The identity service accepted the credentials, but the browser could not restore the new session. Check again or return to sign-in.',
+        ),
       }
     }
     if (error.status === 0) {
       return {
         reason: 'session-recovery',
-        message:
+        message: authText(
           '登录会话已经建立，但暂时无法读取账号信息。请检查网络后重新检查，请勿重复提交。',
+          'The session was created, but account information is temporarily unavailable. Check your network and try the status check again; do not resubmit.',
+        ),
       }
     }
   }
 
   return {
     reason: 'session-recovery',
-    message:
+    message: authText(
       '登录会话已经建立，但账号信息暂时无法恢复。请重新检查，请勿重复提交。',
+      'The session was created, but account information could not be restored. Check again; do not resubmit.',
+    ),
   }
 }
 
 const missingCsrfUnavailable: AuthUnavailable = {
   reason: 'csrf-missing',
-  message:
+  message: authText(
     '登录会话有效，但浏览器缺少安全校验信息，暂时不能执行写操作。请重新检查，或返回登录后重新登录。',
+    'The session is valid, but the browser is missing security verification data, so write actions are unavailable. Check again or return to sign-in.',
+  ),
 }
 
 const noAuthMethodsUnavailable: AuthUnavailable = {
   reason: 'not-enabled',
-  message: '当前运行环境没有启用任何登录方式，请联系系统管理员。',
+  message: authText('当前运行环境没有启用任何登录方式，请联系系统管理员。', 'No sign-in method is enabled in this environment. Contact the system administrator.'),
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -396,7 +409,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         (workspace) => workspace.workspace_id === workspaceId,
       )
       if (!nextWorkspace) {
-        throw new Error('当前账号无权访问该工作区。')
+        throw new Error(authText('当前账号无权访问该工作区。', 'This account does not have access to the workspace.'))
       }
       if (nextWorkspace.workspace_id === currentWorkspaceRef.current?.workspace_id) {
         return

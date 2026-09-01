@@ -5,8 +5,11 @@ import {
 import { GraphApiErrorNotice } from './GraphApiErrorNotice'
 import { GraphCanvas } from './GraphCanvas'
 import type { GraphExplorerController } from './useGraphExplorerController'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import { graphJobLevelLabel, graphSkillCategoryLabel } from './graphI18n'
 
 function GraphPanelHeader({ controller }: { controller: GraphExplorerController }) {
+  const { locale, text } = useUiLanguage()
   const { activeView, base, graph, setActiveView } = controller
   return (
     <header className="graph-explorer__graph-heading">
@@ -20,14 +23,14 @@ function GraphPanelHeader({ controller }: { controller: GraphExplorerController 
       </div>
       {graph.snapshot !== null && (
         <div className="graph-explorer__canvas-dock">
-          <div className="graph-explorer__view-switch" role="group" aria-label="图谱颜色维度">
+          <div className="graph-explorer__view-switch" role="group" aria-label={text('图谱颜色维度', 'Graph color dimension')}>
             <button
               type="button"
               aria-pressed={activeView === 'technology'}
               className={activeView === 'technology' ? 'is-active' : undefined}
               onClick={() => setActiveView('technology')}
             >
-              按技术栈
+              {text('按技术栈', 'Technology')}
             </button>
             <button
               type="button"
@@ -35,15 +38,15 @@ function GraphPanelHeader({ controller }: { controller: GraphExplorerController 
               className={activeView === 'level' ? 'is-active' : undefined}
               onClick={() => setActiveView('level')}
             >
-              按级别
+              {text('按级别', 'Level')}
             </button>
           </div>
           <span
             className="graph-explorer__canvas-stats"
             aria-live="polite"
-            title="画布筛选后的实时数量见画布工具条的「当前显示」。"
+            title={text('画布筛选后的实时数量见画布工具条的「当前显示」。', 'See Current view in the canvas toolbar for live filtered counts.')}
           >
-            切片共 {graph.model?.nodes.length.toLocaleString() ?? 0} 个节点 · {graph.model?.edges.length.toLocaleString() ?? 0} 条关系
+            {text('切片共', 'Slice:')} {graph.model?.nodes.length.toLocaleString(locale) ?? 0} {text('个节点', 'nodes')} · {graph.model?.edges.length.toLocaleString(locale) ?? 0} {text('条关系', 'relations')}
           </span>
         </div>
       )}
@@ -52,18 +55,19 @@ function GraphPanelHeader({ controller }: { controller: GraphExplorerController 
 }
 
 function GraphLegend({ controller }: { controller: GraphExplorerController }) {
+  const { english, text } = useUiLanguage()
   const { activeView, graph } = controller
   return (
     <details
       className="graph-explorer__legend"
-      aria-label={activeView === 'technology' ? '技术栈图例' : '岗位级别图例'}
+      aria-label={activeView === 'technology' ? text('技术栈图例', 'Technology legend') : text('岗位级别图例', 'Job-level legend')}
       open={graph.legend.length <= 4}
     >
       <summary>
         <span className="graph-explorer__legend-title">
-          {activeView === 'technology' ? '技术栈图例' : '岗位级别图例'}
+          {activeView === 'technology' ? text('技术栈图例', 'Technology legend') : text('岗位级别图例', 'Job-level legend')}
         </span>
-        <span className="graph-explorer__legend-scope">切片全量</span>
+        <span className="graph-explorer__legend-scope">{text('切片全量', 'Full slice')}</span>
       </summary>
       <div className="graph-explorer__legend-list">
         {graph.legend.length > 0
@@ -73,17 +77,19 @@ function GraphLegend({ controller }: { controller: GraphExplorerController }) {
                 className={`graph-explorer__legend-swatch graph-explorer__legend-swatch--${item.tokenIndex}`}
                 aria-hidden="true"
               />
-              {item.label} <small>{item.count}</small>
+              {activeView === 'technology'
+                ? graphSkillCategoryLabel(item.key, item.label, english)
+                : graphJobLevelLabel(item.key, item.label, english)} <small>{item.count}</small>
             </span>
           ))
           : (
             <span className="graph-explorer__legend-empty">
-              当前图谱没有可用于该维度的节点
+              {text('当前图谱没有可用于该维度的节点', 'No nodes are available for this dimension.')}
             </span>
           )}
       </div>
       <p className="graph-explorer__legend-note">
-        计数按整片切片统计；画布筛选生效后的数量以工具条的「当前显示」为准。
+        {text('计数按整片切片统计；画布筛选生效后的数量以工具条的「当前显示」为准。', 'Counts cover the full slice. Use Current view in the toolbar for filtered canvas counts.')}
       </p>
     </details>
   )
@@ -112,6 +118,7 @@ function GraphSnapshotResult({ controller }: { controller: GraphExplorerControll
 }
 
 function GraphResult({ controller }: { controller: GraphExplorerController }) {
+  const { text } = useUiLanguage()
   const { base, graph } = controller
   const hasSelection = base.selectedFieldCode !== '' || base.selectedJobId !== ''
 
@@ -120,17 +127,17 @@ function GraphResult({ controller }: { controller: GraphExplorerController }) {
       {!hasSelection && (
         <ResourceEmpty
           headingLevel={4}
-          title="请选择图谱切片"
-          description="从全景进入领域，或使用岗位直达入口。"
+          title={text('请选择图谱切片', 'Select a graph slice')}
+          description={text('从全景进入领域，或使用岗位直达入口。', 'Open a field from the panorama or use the direct job search.')}
         />
       )}
       {graph.loading && (
-        <ResourceFeedback tone="loading">正在读取实时图谱结构……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取实时图谱结构……', 'Loading live graph structure…')}</ResourceFeedback>
       )}
       {graph.failed && (
         <GraphApiErrorNotice
           error={graph.query.error}
-          classifyOptions={{ resource: base.graphSource === 'job' ? '岗位图谱' : '领域图谱' }}
+          classifyOptions={{ resource: base.graphSource === 'job' ? text('岗位图谱', 'job graph') : text('领域图谱', 'field graph') }}
           onRetry={() => { void graph.query.refetch() }}
         />
       )}

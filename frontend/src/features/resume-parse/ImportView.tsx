@@ -26,6 +26,7 @@ import {
 import { readParseSettings, writeParseSettings } from './parseSettings.ts'
 import type { GraphJob, ParseSettings, TodayStats } from './types.ts'
 import './ImportView.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type ImportViewProps = {
   canManage: boolean
@@ -82,6 +83,7 @@ export function ImportView({
   onReviewCountChange,
   onOpenMobile,
 }: ImportViewProps) {
+  const { text } = useUiLanguage()
   const [files, setFiles] = useState<SelectedFile[]>([])
   // 解析设置是本机偏好：进入页面就读回上次这台机器上的选择（按工作区隔离），
   // 每次改动即时写回。真正生效的设置仍由后端固化在本次 parse run 上。
@@ -119,13 +121,13 @@ export function ImportView({
       })
       .catch((error: unknown) => {
         if (disposed) return
-        setStatsError(requestErrorMessage(error, '今日概览加载失败，请稍后重试'))
+        setStatsError(requestErrorMessage(error, text('今日概览加载失败，请稍后重试', 'Unable to load today\'s overview. Try again later.')))
       })
     return () => {
       disposed = true
       controller.abort()
     }
-  }, [onReviewCountChange])
+  }, [onReviewCountChange, text])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -143,10 +145,10 @@ export function ImportView({
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
-        setJobsError(requestErrorMessage(error, '岗位列表加载失败，请稍后重试'))
+        setJobsError(requestErrorMessage(error, text('岗位列表加载失败，请稍后重试', 'Unable to load the job list. Try again later.')))
       })
     return () => controller.abort()
-  }, [jobQuery])
+  }, [jobQuery, text])
 
   // 卸载时取消仍在进行的上传：请求本身作废，回调也就不会再改已卸载组件的状态。
   useEffect(
@@ -183,7 +185,7 @@ export function ImportView({
       for (const file of incoming) {
         let error = validateUploadFile(file)
         if (!error && next.length >= maxUploadBatchCount) {
-          error = `超过单次 ${maxUploadBatchCount} 份上限`
+          error = `${text('超过单次', 'Exceeds the per-upload limit of')} ${maxUploadBatchCount}`
         }
         fileEntrySeq += 1
         next.push({
@@ -197,7 +199,7 @@ export function ImportView({
       return next
     })
     setUploadError('')
-  }, [])
+  }, [text])
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     addFiles(Array.from(event.target.files ?? []))
@@ -247,10 +249,15 @@ export function ImportView({
       if (controller.signal.aborted) return
       // 上传期间切过工作区：这份回执属于旧工作区，不能拿它把用户导航回去。
       if ((getApiRequestContext().workspaceId ?? null) !== workspaceAtMountRef.current) {
-        setUploadError('工作区已切换，本次上传结果请在原工作区的解析队列中查看。')
+        setUploadError(text('工作区已切换，本次上传结果请在原工作区的解析队列中查看。', 'The workspace changed. View this upload in the parsing queue of the original workspace.'))
         return
       }
       if (receipt.rejected.length === 0) {
+        // `onUploaded` 会立刻提交 `/app/parse/queue` 路由；若仍让壳层看到
+        // submitting=true，这次由上传自己发起的导航也会被「上传中」守卫拦住。
+        // 显式先释放同步 ref，不能只依赖下一帧才运行的 state effect。
+        setSubmitting(false)
+        onUploadPendingChange?.(false)
         onUploaded()
         return
       }
@@ -263,23 +270,32 @@ export function ImportView({
         reasons.push(rejection.reason)
         rejectionReasons.set(rejection.file_name, reasons)
       }
-      setFiles((previous) =>
-        previous.flatMap((entry) => {
+      setFiles((previous) => {
+        // React StrictMode 会在开发环境重复执行状态更新器以检查纯度。每次都从
+        // 回执重建剩余原因，不能 shift 外层 Map 里的数组，否则第二次执行会把
+        // 失败项误判成已受理项并从界面清掉。
+        const remainingReasons = new Map(
+          [...rejectionReasons].map(([name, reasons]) => [name, [...reasons]]),
+        )
+        return previous.flatMap((entry) => {
           if (entry.error !== null) return [entry]
-          const reasons = rejectionReasons.get(entry.name)
+          const reasons = remainingReasons.get(entry.name)
           const reason = reasons?.shift()
           return reason === undefined ? [] : [{ ...entry, error: reason }]
-        }),
-      )
+        })
+      })
       const details = receipt.rejected
         .map(({ file_name, reason }) => `${file_name}：${reason}`)
         .join('；')
       setUploadError(
-        `上传完成：已受理 ${receipt.accepted} 份，失败 ${receipt.rejected.length} 份。${details}`,
+        text(
+          `上传完成：已受理 ${receipt.accepted} 份，失败 ${receipt.rejected.length} 份。${details}`,
+          `Upload completed: ${receipt.accepted} accepted, ${receipt.rejected.length} failed. ${details}`,
+        ),
       )
     } catch (error) {
       if (controller.signal.aborted) return
-      setUploadError(requestErrorMessage(error, '上传受理失败，请稍后重试'))
+      setUploadError(requestErrorMessage(error, text('上传受理失败，请稍后重试', 'Upload was not accepted. Try again later.')))
     } finally {
       if (uploadControllerRef.current === controller) {
         uploadControllerRef.current = null
@@ -307,7 +323,7 @@ export function ImportView({
 
   return (
     <div className="rpx-import">
-      <section className="rpx-import-left" aria-label="批量导入">
+      <section className="rpx-import-left" aria-label={text('批量导入', 'Batch import')}>
         <div
           className={`rpx-import-dropzone${dragActive ? ' is-dragover' : ''}`}
           onDragOver={handleDragOver}
@@ -318,17 +334,20 @@ export function ImportView({
             ↑
           </div>
           <p className="rpx-import-dropzone__title">
-            拖拽简历文件到此处，或{' '}
+            {text('拖拽简历文件到此处，或', 'Drag resume files here, or')}{' '}
             <button
               type="button"
               className="rpx-link"
               onClick={() => fileInputRef.current?.click()}
             >
-              点击选择文件
+              {text('点击选择文件', 'choose files')}
             </button>
           </p>
           <p className="rpx-import-dropzone__hint rpx-mono">
-            {`PDF · DOCX · TXT · MD · JPEG · PNG · TIF · TIFF · WebP${'　'}单文件 ≤ ${maxUploadFileMegabytes}MB${'　'}单次 ≤ ${maxUploadBatchCount} 份`}
+            {text(
+              `PDF · DOCX · TXT · MD · JPEG · PNG · TIF · TIFF · WebP\u3000单文件 ≤ ${maxUploadFileMegabytes}MB\u3000单次 ≤ ${maxUploadBatchCount} 份`,
+              `PDF · DOCX · TXT · MD · JPEG · PNG · TIF · TIFF · WebP · each file ≤ ${maxUploadFileMegabytes}MB · up to ${maxUploadBatchCount} files`,
+            )}
           </p>
           <input
             ref={fileInputRef}
@@ -336,26 +355,26 @@ export function ImportView({
             type="file"
             multiple
             accept={uploadAcceptAttribute}
-            aria-label="选择简历文件"
+            aria-label={text('选择简历文件', 'Choose resume files')}
             onChange={handleInputChange}
           />
         </div>
 
         {files.length > 0 && (
-          <section className="rpx-import-files rpx-card" aria-label="已选文件">
+          <section className="rpx-import-files rpx-card" aria-label={text('已选文件', 'Selected files')}>
             <header className="rpx-import-files__head">
               <span className="rpx-import-files__title">
-                已选 {files.length} 个文件
+                {text('已选', 'Selected')} {files.length} {text('个文件', 'files')}
               </span>
               <span className="rpx-import-files__total rpx-mono">
-                共 {formatFileSize(totalBytes)}
+                {text('共', 'Total')} {formatFileSize(totalBytes)}
               </span>
               <button
                 type="button"
                 className="rpx-link rpx-import-files__clear"
                 onClick={clearFiles}
               >
-                清空
+                {text('清空', 'Clear')}
               </button>
             </header>
             <ul className="rpx-import-files__list">
@@ -367,7 +386,7 @@ export function ImportView({
                   <span className="rpx-import-file__name">{file.name}</span>
                   {isOcrFile(file.name) && (
                     <span className="rpx-import-file__ocr rpx-mono">
-                      将走 OCR
+                      {text('将走 OCR', 'OCR required')}
                     </span>
                   )}
                   {file.error && (
@@ -379,7 +398,7 @@ export function ImportView({
                   <button
                     type="button"
                     className="rpx-import-file__remove"
-                    aria-label={`移除 ${file.name}`}
+                    aria-label={`${text('移除', 'Remove')} ${file.name}`}
                     onClick={() => removeFile(file.id)}
                   >
                     ✕
@@ -397,7 +416,7 @@ export function ImportView({
             disabled={validFiles.length === 0 || !canManage || submitting}
             onClick={() => void handleStartParse()}
           >
-            开始解析（{validFiles.length}）
+            {text(`开始解析（${validFiles.length}）`, `Start parsing (${validFiles.length})`)}
           </button>
           {uploadError && (
             <span className="rpx-import-actions__error" role="alert">
@@ -408,23 +427,23 @@ export function ImportView({
 
         <p className="rpx-import-mobile rpx-mono">
           <button type="button" className="rpx-link" onClick={onOpenMobile}>
-            移动端快速上传与确认 ›
+            {text('移动端快速上传与确认', 'Mobile upload and confirmation')} ›
           </button>
         </p>
       </section>
 
       <aside className="rpx-import-side">
-        <section className="rpx-import-card" aria-label="解析设置">
-          <h2 className="rpx-import-card__title">解析设置</h2>
+        <section className="rpx-import-card" aria-label={text('解析设置', 'Parsing settings')}>
+          <h2 className="rpx-import-card__title">{text('解析设置', 'Parsing settings')}</h2>
           <div className="rpx-import-setting">
             <label className="rpx-import-setting__label" htmlFor="rpx-import-job">
-              预关联目标岗位
+              {text('预关联目标岗位', 'Pre-link target job')}
             </label>
             <input
               type="search"
               className="rpx-import-setting__search"
-              placeholder="搜索岗位名称…"
-              aria-label="搜索岗位"
+              placeholder={text('搜索岗位名称…', 'Search job names…')}
+              aria-label={text('搜索岗位', 'Search jobs')}
               value={jobQuery}
               onChange={(event) => setJobQuery(event.target.value)}
             />
@@ -436,10 +455,10 @@ export function ImportView({
                 onChange={handleJobChange}
               >
                 {/* 关联岗位是可选项，且默认就是「不关联」——绝不替用户选中第一条。 */}
-                <option value={noTargetJobValue}>暂不关联岗位</option>
+                <option value={noTargetJobValue}>{text('暂不关联岗位', 'Do not link a job')}</option>
                 {selectedJobMissing && (
                   <option value={settings.target_job_id ?? noTargetJobValue}>
-                    {settings.target_job_name ?? settings.target_job_id}（不在当前结果中）
+                    {settings.target_job_name ?? settings.target_job_id} ({text('不在当前结果中', 'not in current results')})
                   </option>
                 )}
                 {jobs.map((job) => (
@@ -450,18 +469,18 @@ export function ImportView({
           </div>
           {jobsTruncated && (
             <p className="rpx-import-setting__notice" role="status">
-              {`共 ${jobTotal} 个已发布岗位，这里只列出前 ${jobs.length} 个；请用搜索缩小范围。`}
+              {`${jobTotal} ${text('个已发布岗位，这里只列出前', 'published jobs; showing the first')} ${jobs.length}. ${text('请用搜索缩小范围。', 'Use search to narrow the list.')}`}
             </p>
           )}
           {jobs.length === 0 && !jobsError && (
             <p className="rpx-import-setting__notice" role="status">
-              没有匹配的已发布岗位
+              {text('没有匹配的已发布岗位', 'No matching published jobs')}
             </p>
           )}
           {jobsError && <p className="rpx-import-setting__notice" role="alert">{jobsError}</p>}
           <div className="rpx-import-setting">
             <span className="rpx-import-setting__label" id="rpx-import-normalize-label">
-              技能归一（对齐岗位图谱）
+              {text('技能归一（对齐岗位图谱）', 'Normalize skills to the job graph')}
             </span>
             <button
               type="button"
@@ -476,7 +495,7 @@ export function ImportView({
           </div>
           <div className="rpx-import-setting">
             <span className="rpx-import-setting__label" id="rpx-import-guard-label">
-              幻觉防控 · 证据交叉验证
+              {text('幻觉防控 · 证据交叉验证', 'Hallucination guard · cross-check evidence')}
             </span>
             <button
               type="button"
@@ -491,7 +510,7 @@ export function ImportView({
           </div>
           <div className="rpx-import-threshold">
             <div className="rpx-import-threshold__head">
-              <span className="rpx-import-setting__label">自动入库阈值</span>
+              <span className="rpx-import-setting__label">{text('自动入库阈值', 'Auto-approval threshold')}</span>
               <span className="rpx-import-threshold__value rpx-mono">
                 ≥ {formatPercent(settings.auto_confirm_threshold)}
               </span>
@@ -503,7 +522,7 @@ export function ImportView({
               max={thresholdMax}
               step={1}
               value={thresholdValue}
-              aria-label="自动入库阈值"
+              aria-label={text('自动入库阈值', 'Auto-approval threshold')}
               style={{ '--rpx-import-fill': `${thresholdFill}%` } as CSSProperties}
               onChange={(event) =>
                 updateSettings({
@@ -511,22 +530,22 @@ export function ImportView({
                 })
               }
             />
-            <p className="rpx-import-threshold__note">{thresholdNote}</p>
+            <p className="rpx-import-threshold__note">{text(thresholdNote, 'Resumes below the threshold enter review. The threshold is fixed when the parsing task is submitted.')}</p>
           </div>
         </section>
 
         <section
           className="rpx-import-card rpx-import-card--stats"
-          aria-label="今日概览"
+          aria-label={text('今日概览', 'Today overview')}
         >
-          <h2 className="rpx-import-card__title">今日概览</h2>
+          <h2 className="rpx-import-card__title">{text('今日概览', 'Today overview')}</h2>
           {stats ? (
             <div className="rpx-import-stats">
               <div className="rpx-import-stat">
                 <span className="rpx-import-stat__value rpx-mono">
                   {stats.parsed_count}
                 </span>
-                <span className="rpx-import-stat__label">解析总量</span>
+                <span className="rpx-import-stat__label">{text('解析总量', 'Parsed')}</span>
               </div>
               <div className="rpx-import-stat">
                 <span className="rpx-import-stat__value rpx-import-stat__value--green rpx-mono">
@@ -534,19 +553,19 @@ export function ImportView({
                     ? unknownValueText
                     : formatPercent(stats.success_rate)}
                 </span>
-                <span className="rpx-import-stat__label">提取成功率</span>
+                <span className="rpx-import-stat__label">{text('提取成功率', 'Extraction success')}</span>
               </div>
               <div className="rpx-import-stat">
                 <span className="rpx-import-stat__value rpx-mono">
                   {formatSeconds(stats.avg_seconds)}
                 </span>
-                <span className="rpx-import-stat__label">平均耗时</span>
+                <span className="rpx-import-stat__label">{text('平均耗时', 'Average time')}</span>
               </div>
               <div className="rpx-import-stat">
                 <span className="rpx-import-stat__value rpx-import-stat__value--amber rpx-mono">
                   {stats.pending_review}
                 </span>
-                <span className="rpx-import-stat__label">待校对</span>
+                <span className="rpx-import-stat__label">{text('待校对', 'Awaiting review')}</span>
               </div>
               {stats.snapshot_truncated && (
                 <p className="rpx-import-stats__scope" role="status">
@@ -559,7 +578,7 @@ export function ImportView({
               {statsError}
             </p>
           ) : (
-            <p className="rpx-loading">加载中…</p>
+            <p className="rpx-loading">{text('加载中…', 'Loading…')}</p>
           )}
         </section>
       </aside>

@@ -50,6 +50,38 @@ function renderRail(
 }
 
 describe('侧栏的工作区管理入口', () => {
+  it('使用无底色的大核心品牌标识', () => {
+    renderRail(makeWorkspace())
+
+    const navigation = screen.getByRole('complementary', { name: '工作区主导航' })
+    const brandMark = navigation.querySelector('.workspace-navigation__mark img')
+
+    expect(brandMark).toHaveAttribute('src', '/artifex-agent-mark.png')
+    expect(brandMark).toHaveAttribute('alt', '')
+  })
+
+  it('将 Agent 工作台标记为轻量主入口', () => {
+    renderRail(makeWorkspace())
+
+    expect(screen.getByRole('button', { name: 'Agent 工作台' }))
+      .toHaveClass('is-featured')
+  })
+
+  it('为抽取记录保留独立的带勾剪贴板图标', () => {
+    renderRail(makeWorkspace())
+
+    const entry = screen.getByRole('button', { name: '抽取记录' })
+    expect(entry.querySelector('.lucide-clipboard-check')).not.toBeNull()
+  })
+
+  it('以统一语言图标替代中英文缩写方块', () => {
+    renderRail(makeWorkspace())
+
+    const languageButton = screen.getByRole('button', { name: '切换界面语言' })
+    expect(languageButton).not.toHaveTextContent('EN')
+    expect(languageButton.querySelector('.lucide-languages')).not.toBeNull()
+  })
+
   it('与个人偏好分开，仍走工作区管理区块', async () => {
     const onSelectSection = renderRail(makeWorkspace())
     const utility = screen.getByRole('navigation', { name: '工作区配置' })

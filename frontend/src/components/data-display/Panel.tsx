@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { PanelStatus } from './usePanel.ts'
 import './dataDisplay.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 /**
  * `major` / `minor` 是待关注事项的严重度档位。这套主题里 `--state-warning` 被
@@ -42,6 +43,7 @@ export function PanelNotice({
   children: ReactNode
   onRetry?: () => void
 }) {
+  const { text } = useUiLanguage()
   return (
     <p
       className={`insight-board__notice insight-board__notice--${tone}`}
@@ -51,7 +53,7 @@ export function PanelNotice({
       <span>{children}</span>
       {onRetry && (
         <button className="rw-button" type="button" onClick={onRetry}>
-          重试
+          {text('重试', 'Retry')}
         </button>
       )}
     </p>
@@ -87,6 +89,7 @@ export function Panel({
   fallback,
   children,
 }: PanelProps) {
+  const { text } = useUiLanguage()
   return (
     <section className="insight-board__panel" aria-labelledby={headingId}>
       <header className="insight-board__panel-head">
@@ -103,13 +106,13 @@ export function Panel({
       </header>
       {status === 'loading' && (
         <p className="insight-board__notice" role="status">
-          正在加载…
+          {text('正在加载…', 'Loading…')}
         </p>
       )}
       {status === 'error' && (
         <>
-          <PanelNotice tone="failure" lead="读取失败" onRetry={onRetry}>
-            {error ?? '面板加载失败'}
+          <PanelNotice tone="failure" lead={text('读取失败', 'Failed to load')} onRetry={onRetry}>
+            {error ?? text('面板加载失败', 'Panel failed to load')}
           </PanelNotice>
           {fallback}
         </>

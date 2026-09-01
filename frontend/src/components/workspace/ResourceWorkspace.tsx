@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  CircleCheck,
   ChevronLeft,
   ChevronRight,
   Inbox,
@@ -12,6 +13,8 @@ import {
   useRef,
   type ReactNode,
 } from 'react'
+
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 type ResourcePageHeaderProps = {
   icon: LucideIcon
@@ -64,12 +67,18 @@ export function ResourceFeedback({
   children,
   action,
 }: ResourceFeedbackProps) {
-  const Icon = tone === 'loading' ? LoaderCircle : AlertCircle
+  const Icon = tone === 'loading'
+    ? LoaderCircle
+    : tone === 'success'
+      ? CircleCheck
+      : AlertCircle
 
   return (
     <div
       className={`rw-feedback rw-feedback--${tone}`}
       role={tone === 'error' ? 'alert' : 'status'}
+      aria-atomic="true"
+      aria-live={tone === 'error' ? 'assertive' : 'polite'}
     >
       <Icon
         className={tone === 'loading' ? 'rw-feedback__spinner' : undefined}
@@ -136,11 +145,12 @@ export function ResourcePagination({
   onNext,
   label,
 }: ResourcePaginationProps) {
+  const { text } = useUiLanguage()
   return (
     <nav className="rw-pagination" aria-label={label}>
       <span>
-        {rangeLabel ?? `第 ${page} 页`}
-        {typeof total === 'number' ? ` · 共 ${total} 项` : ''}
+        {rangeLabel ?? text(`第 ${page} 页`, `Page ${page}`)}
+        {typeof total === 'number' ? text(` · 共 ${total} 项`, ` · ${total} total`) : ''}
       </span>
       <div>
         <button
@@ -148,8 +158,8 @@ export function ResourcePagination({
           type="button"
           disabled={page <= 1}
           onClick={onPrevious}
-          aria-label="上一页"
-          title="上一页"
+          aria-label={text('上一页', 'Previous page')}
+          title={text('上一页', 'Previous page')}
         >
           <ChevronLeft size={18} aria-hidden="true" />
         </button>
@@ -159,8 +169,8 @@ export function ResourcePagination({
           type="button"
           disabled={!hasNext}
           onClick={onNext}
-          aria-label="下一页"
-          title="下一页"
+          aria-label={text('下一页', 'Next page')}
+          title={text('下一页', 'Next page')}
         >
           <ChevronRight size={18} aria-hidden="true" />
         </button>
@@ -188,6 +198,7 @@ export function ResourceDrawer({
   children,
   className = '',
 }: ResourceDrawerProps) {
+  const { text } = useUiLanguage()
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -223,8 +234,8 @@ export function ResourceDrawer({
             className="rw-icon-button"
             type="button"
             onClick={onClose}
-            aria-label="关闭"
-            title="关闭"
+            aria-label={text('关闭', 'Close')}
+            title={text('关闭', 'Close')}
           >
             <X size={19} aria-hidden="true" />
           </button>

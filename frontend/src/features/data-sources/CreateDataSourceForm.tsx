@@ -2,6 +2,7 @@ import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import {
   createDataSource,
   updateDataSource,
@@ -42,20 +43,20 @@ type EndpointDraft = {
 }
 
 const sourceTypeOptions = [
-  { value: 'job_board', label: '招聘网站' },
-  { value: 'company_site', label: '企业官网' },
-  { value: 'public_dataset', label: '公开数据集' },
-  { value: 'industry_report', label: '行业报告' },
-  { value: 'technical_community', label: '技术社区' },
-  { value: 'manual', label: '人工录入' },
-  { value: 'resume_sample', label: '简历样本' },
-] satisfies Array<{ value: SourceType; label: string }>
+  { value: 'job_board', label: '招聘网站', labelEn: 'Job board' },
+  { value: 'company_site', label: '企业官网', labelEn: 'Company website' },
+  { value: 'public_dataset', label: '公开数据集', labelEn: 'Public dataset' },
+  { value: 'industry_report', label: '行业报告', labelEn: 'Industry report' },
+  { value: 'technical_community', label: '技术社区', labelEn: 'Technical community' },
+  { value: 'manual', label: '人工录入', labelEn: 'Manual entry' },
+  { value: 'resume_sample', label: '简历样本', labelEn: 'Resume sample' },
+] satisfies Array<{ value: SourceType; label: string; labelEn: string }>
 
 const trustLevelOptions = [
-  { value: 'low', label: '低' },
-  { value: 'medium', label: '中' },
-  { value: 'high', label: '高' },
-] satisfies Array<{ value: TrustLevel; label: string }>
+  { value: 'low', label: '低', labelEn: 'Low' },
+  { value: 'medium', label: '中', labelEn: 'Medium' },
+  { value: 'high', label: '高', labelEn: 'High' },
+] satisfies Array<{ value: TrustLevel; label: string; labelEn: string }>
 
 const endpointTypeOptions = [
   { value: 'auto', label: '自动识别' },
@@ -83,12 +84,13 @@ let endpointSequence = 0
 
 function newEndpointDraft(
   values: Partial<EndpointDraft> = {},
+  english = false,
 ): EndpointDraft {
   endpointSequence += 1
   return {
     key: `endpoint-draft-${endpointSequence}`,
     endpointId: null,
-    name: '岗位发现入口',
+    name: english ? 'Job discovery endpoint' : '岗位发现入口',
     url: '',
     endpointType: 'auto',
     fetchMode: 'auto',
@@ -99,9 +101,9 @@ function newEndpointDraft(
   }
 }
 
-function initialEndpointDrafts(source?: DataSource): EndpointDraft[] {
+function initialEndpointDrafts(source?: DataSource, english = false): EndpointDraft[] {
   if (!source?.endpoints?.length) {
-    return [newEndpointDraft()]
+    return [newEndpointDraft({}, english)]
   }
   return source.endpoints.map((endpoint) =>
     newEndpointDraft({
@@ -117,14 +119,16 @@ function initialEndpointDrafts(source?: DataSource): EndpointDraft[] {
   )
 }
 
-function getErrorMessage(error: unknown, editing: boolean): string {
+function getErrorMessage(error: unknown, editing: boolean, english = false): string {
   if (error instanceof ApiRequestError) {
     return error.message
   }
   if (error instanceof Error) {
     return error.message
   }
-  return editing ? '更新数据源失败' : '创建数据源失败'
+  return editing
+    ? (english ? 'Could not update data source' : '更新数据源失败')
+    : (english ? 'Could not create data source' : '创建数据源失败')
 }
 
 function normalizeDomains(value: string): string[] {
@@ -142,37 +146,38 @@ function normalizeDomains(value: string): string[] {
     .filter(Boolean)
 }
 
-function validateHttpUrl(value: string, label: string): void {
+function validateHttpUrl(value: string, label: string, english = false): void {
   try {
     const parsed = new URL(value)
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       throw new Error('unsupported protocol')
     }
   } catch {
-    throw new Error(`${label}必须是有效的 HTTP(S) 地址`)
+    throw new Error(english ? `${label} must be a valid HTTP(S) URL` : `${label}必须是有效的 HTTP(S) 地址`)
   }
 }
 
 function parseEndpointDrafts(
   drafts: EndpointDraft[],
+  english = false,
 ): UpdateDataSourceEndpointInput[] {
   return drafts
     .filter((draft) => draft.endpointId !== null || draft.url.trim())
     .map((draft, index) => {
       const url = draft.url.trim()
       const name = draft.name.trim()
-      if (!name) throw new Error(`请填写第 ${index + 1} 个入口名称`)
-      if (!url) throw new Error(`请填写第 ${index + 1} 个入口地址`)
-      validateHttpUrl(url, `第 ${index + 1} 个入口地址`)
+      if (!name) throw new Error(english ? `Enter a name for endpoint ${index + 1}` : `请填写第 ${index + 1} 个入口名称`)
+      if (!url) throw new Error(english ? `Enter a URL for endpoint ${index + 1}` : `请填写第 ${index + 1} 个入口地址`)
+      validateHttpUrl(url, english ? `Endpoint ${index + 1} URL` : `第 ${index + 1} 个入口地址`, english)
 
       let scope: unknown
       try {
         scope = JSON.parse(draft.scope || '{}')
       } catch {
-        throw new Error(`第 ${index + 1} 个入口配置无效`)
+        throw new Error(english ? `Endpoint ${index + 1} configuration is invalid` : `第 ${index + 1} 个入口配置无效`)
       }
       if (!scope || Array.isArray(scope) || typeof scope !== 'object') {
-        throw new Error(`第 ${index + 1} 个入口配置无效`)
+        throw new Error(english ? `Endpoint ${index + 1} configuration is invalid` : `第 ${index + 1} 个入口配置无效`)
       }
       return {
         endpoint_id: draft.endpointId,
@@ -188,6 +193,7 @@ function parseEndpointDrafts(
 }
 
 function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
+  const { english, text } = useUiLanguage()
   const editing = Boolean(source)
   const [name, setName] = useState(source?.name ?? '')
   const [sourceType, setSourceType] = useState<SourceType>(
@@ -201,7 +207,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
     source?.crawl_enabled ?? true,
   )
   const [endpoints, setEndpoints] = useState<EndpointDraft[]>(() =>
-    initialEndpointDrafts(source),
+    initialEndpointDrafts(source, english),
   )
   const [allowedDomains, setAllowedDomains] = useState(
     (source?.allowed_domains ?? []).join(', '),
@@ -230,14 +236,14 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
     const normalizedDescription = description.trim()
 
     try {
-      if (!normalizedName) throw new Error('请输入数据源名称')
-      if (normalizedBaseUrl) validateHttpUrl(normalizedBaseUrl, '来源地址')
-      const endpointInputs = parseEndpointDrafts(endpoints)
+      if (!normalizedName) throw new Error(english ? 'Enter a data source name' : '请输入数据源名称')
+      if (normalizedBaseUrl) validateHttpUrl(normalizedBaseUrl, english ? 'Source URL' : '来源地址', english)
+      const endpointInputs = parseEndpointDrafts(endpoints, english)
       if (
         crawlEnabled &&
         !endpointInputs.some((endpoint) => endpoint.enabled)
       ) {
-        throw new Error('启用自动岗位发现时，至少需要一个已启用的岗位入口')
+        throw new Error(english ? 'Automatic job discovery requires at least one enabled endpoint' : '启用自动岗位发现时，至少需要一个已启用的岗位入口')
       }
 
       const explicitDomains = normalizeDomains(allowedDomains)
@@ -252,7 +258,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
         ),
       )
       if (endpointInputs.length > 0 && domainList.length === 0) {
-        throw new Error('配置岗位入口时至少需要一个允许域名')
+        throw new Error(english ? 'At least one allowed domain is required when endpoints are configured' : '配置岗位入口时至少需要一个允许域名')
       }
 
       setSubmitState('submitting')
@@ -296,7 +302,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
       onSaved(saved)
     } catch (error: unknown) {
       setSubmitState('error')
-      setMessage(getErrorMessage(error, editing))
+      setMessage(getErrorMessage(error, editing, english))
     }
   }
 
@@ -310,9 +316,9 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
       <header className="console-section-heading console-section-heading--plain">
         <div>
           <h3 id="data-source-form-heading">
-            {editing ? '编辑数据源' : '新增数据源'}
+            {editing ? text('编辑数据源', 'Edit data source') : text('新增数据源', 'Add data source')}
           </h3>
-          <p>此开关只控制自动岗位发现。</p>
+          <p>{text('此开关只控制自动岗位发现。', 'This switch controls automatic job discovery only.')}</p>
         </div>
       </header>
 
@@ -321,7 +327,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
         onSubmit={(event) => void handleSubmit(event)}
       >
         <div className="data-source-form__field">
-          <label htmlFor="data-source-name">数据源名称</label>
+          <label htmlFor="data-source-name">{text('数据源名称', 'Data source name')}</label>
           <input
             id="data-source-name"
             name="name"
@@ -334,7 +340,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
         </div>
 
         <div className="data-source-form__field">
-          <label htmlFor="data-source-type">数据源类型</label>
+          <label htmlFor="data-source-type">{text('数据源类型', 'Data source type')}</label>
           <ThemedSelect
             id="data-source-type"
             value={sourceType}
@@ -342,13 +348,13 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             disabled={isSubmitting}
           >
             {sourceTypeOptions.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+              <option key={option.value} value={option.value}>{english ? option.labelEn : option.label}</option>
             ))}
           </ThemedSelect>
         </div>
 
         <div className="data-source-form__field">
-          <label htmlFor="data-source-trust-level">可信度</label>
+          <label htmlFor="data-source-trust-level">{text('可信度', 'Trust level')}</label>
           <ThemedSelect
             id="data-source-trust-level"
             value={trustLevel}
@@ -356,13 +362,13 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             disabled={isSubmitting}
           >
             {trustLevelOptions.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+              <option key={option.value} value={option.value}>{english ? option.labelEn : option.label}</option>
             ))}
           </ThemedSelect>
         </div>
 
         <div className="data-source-form__field">
-          <label htmlFor="data-source-base-url">来源地址</label>
+          <label htmlFor="data-source-base-url">{text('来源地址', 'Source URL')}</label>
           <input
             id="data-source-base-url"
             type="url"
@@ -374,31 +380,31 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
         </div>
 
         <div className="data-source-form__field">
-          <label htmlFor="data-source-license">授权信息</label>
+          <label htmlFor="data-source-license">{text('授权信息', 'License')}</label>
           <input
             id="data-source-license"
             value={license}
             onChange={(event) => setLicense(event.target.value)}
             disabled={isSubmitting}
             maxLength={100}
-            placeholder="例如：公开页面、CC BY 4.0"
+            placeholder={text('例如：公开页面、CC BY 4.0', 'For example: Public page, CC BY 4.0')}
           />
         </div>
 
         <div className="data-source-form__field data-source-form__field--wide">
-          <label htmlFor="data-source-description">来源描述</label>
+          <label htmlFor="data-source-description">{text('来源描述', 'Source description')}</label>
           <textarea
             id="data-source-description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             disabled={isSubmitting}
             rows={3}
-            placeholder="说明该数据源的用途和验证价值"
+            placeholder={text('说明该数据源的用途和验证价值', 'Describe the purpose and validation value of this data source')}
           />
         </div>
 
         <fieldset className="data-source-form__crawl-config data-source-form__field--wide">
-          <legend>自动岗位发现</legend>
+          <legend>{text('自动岗位发现', 'Automatic job discovery')}</legend>
           <label className="data-source-form__checkbox">
             <input
               type="checkbox"
@@ -407,13 +413,13 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
               disabled={isSubmitting}
             />
             <span>
-              启用自动岗位发现
+              {text('启用自动岗位发现', 'Enable automatic job discovery')}
             </span>
           </label>
 
           <div className="data-source-form__crawl-grid">
             <div className="data-source-form__field">
-              <label htmlFor="data-source-crawl-interval">发现频率</label>
+              <label htmlFor="data-source-crawl-interval">{text('发现频率', 'Discovery frequency')}</label>
               <ThemedSelect
                 id="data-source-crawl-interval"
                 value={crawlIntervalSeconds}
@@ -421,12 +427,12 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                 disabled={isSubmitting}
               >
                 {crawlIntervalOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
+                  <option key={option.value} value={option.value}>{english ? ({ 3600: 'Hourly', 21600: 'Every 6 hours', 86400: 'Daily' } as const)[option.value] : option.label}</option>
                 ))}
               </ThemedSelect>
             </div>
             <div className="data-source-form__field">
-              <label htmlFor="data-source-allowed-domains">允许域名</label>
+              <label htmlFor="data-source-allowed-domains">{text('允许域名', 'Allowed domains')}</label>
               <input
                 id="data-source-allowed-domains"
                 value={allowedDomains}
@@ -443,7 +449,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
               return (
                 <section className="data-source-form__endpoint" key={endpoint.key}>
                   <header>
-                    <strong>岗位入口 {index + 1}</strong>
+                    <strong>{text('岗位入口', 'Job endpoint')} {index + 1}</strong>
                     <button
                       className="rw-button rw-button--quiet"
                       type="button"
@@ -453,7 +459,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                       )}
                     >
                       <Trash2 size={14} aria-hidden="true" />
-                      移除
+                      {text('移除', 'Remove')}
                     </button>
                   </header>
                   <label className="data-source-form__checkbox">
@@ -465,11 +471,11 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                       })}
                       disabled={isSubmitting}
                     />
-                    <span>启用该入口</span>
+                    <span>{text('启用该入口', 'Enable this endpoint')}</span>
                   </label>
                   <div className="data-source-form__crawl-grid">
                     <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-name`}>入口名称</label>
+                      <label htmlFor={`${prefix}-name`}>{text('入口名称', 'Endpoint name')}</label>
                       <input
                         id={`${prefix}-name`}
                         value={endpoint.name}
@@ -481,7 +487,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                       />
                     </div>
                     <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-url`}>入口地址</label>
+                      <label htmlFor={`${prefix}-url`}>{text('入口地址', 'Endpoint URL')}</label>
                       <input
                         id={`${prefix}-url`}
                         type="url"
@@ -494,7 +500,7 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                       />
                     </div>
                     <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-type`}>入口类型</label>
+                      <label htmlFor={`${prefix}-type`}>{text('入口类型', 'Endpoint type')}</label>
                       <ThemedSelect
                         id={`${prefix}-type`}
                         value={endpoint.endpointType}
@@ -504,12 +510,12 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                         disabled={isSubmitting}
                       >
                         {endpointTypeOptions.map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
+                          <option key={option.value} value={option.value}>{english ? ({ auto: 'Auto detect', listing: 'Job listing', search: 'Job search', sitemap: 'Sitemap', api: 'Public API', rss: 'RSS', detail_seed: 'Job detail seed' } as const)[option.value] : option.label}</option>
                         ))}
                       </ThemedSelect>
                     </div>
                     <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-fetch`}>抓取模式</label>
+                      <label htmlFor={`${prefix}-fetch`}>{text('抓取模式', 'Fetch mode')}</label>
                       <ThemedSelect
                         id={`${prefix}-fetch`}
                         value={endpoint.fetchMode}
@@ -519,12 +525,12 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
                         disabled={isSubmitting}
                       >
                         {fetchModeOptions.map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
+                          <option key={option.value} value={option.value}>{english ? ({ auto: 'Automatic', http: 'Prefer HTTP', browser: 'Prefer browser' } as const)[option.value] : option.label}</option>
                         ))}
                       </ThemedSelect>
                     </div>
                     <div className="data-source-form__field">
-                      <label htmlFor={`${prefix}-priority`}>优先级</label>
+                      <label htmlFor={`${prefix}-priority`}>{text('优先级', 'Priority')}</label>
                       <input
                         id={`${prefix}-priority`}
                         type="number"
@@ -548,18 +554,18 @@ function DataSourceForm({ source, onSaved }: DataSourceFormProps) {
             disabled={isSubmitting || endpoints.length >= 50}
             onClick={() => setEndpoints((current) => [
               ...current,
-              newEndpointDraft({ url: normalizedBaseUrl(baseUrl) }),
+              newEndpointDraft({ url: normalizedBaseUrl(baseUrl) }, english),
             ])}
           >
             <Plus size={14} aria-hidden="true" />
-            添加岗位入口
+            {text('添加岗位入口', 'Add job endpoint')}
           </button>
         </fieldset>
 
         <button type="submit" disabled={isSubmitting}>
           {isSubmitting
-            ? editing ? '正在保存……' : '正在创建……'
-            : editing ? '保存数据源' : '创建数据源'}
+            ? editing ? text('正在保存……', 'Saving…') : text('正在创建……', 'Creating…')
+            : editing ? text('保存数据源', 'Save data source') : text('创建数据源', 'Create data source')}
         </button>
       </form>
 

@@ -1,4 +1,5 @@
 import { ThemedSelect } from '../../components/forms/ThemedSelect'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createSkill } from './api'
 import { getSkillRequestErrorMessage } from './skillErrors'
@@ -34,6 +35,7 @@ export function CreateSkillDrawer({
   onCreated,
   onRequestError,
 }: CreateSkillDrawerProps) {
+  const { language, text } = useUiLanguage()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const requestRef = useRef<AbortController | null>(null)
   const [values, setValues] = useState(initialValues)
@@ -69,7 +71,7 @@ export function CreateSkillDrawer({
       return
     }
 
-    const validation = validateCreateSkillForm(values)
+    const validation = validateCreateSkillForm(values, language)
 
     if (!validation.valid) {
       setErrors(validation.errors)
@@ -89,7 +91,7 @@ export function CreateSkillDrawer({
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
-        setRequestError(getSkillRequestErrorMessage(error, 'create'))
+        setRequestError(getSkillRequestErrorMessage(error, 'create', language))
         onRequestError?.(error, 'create')
       }
     } finally {
@@ -114,29 +116,29 @@ export function CreateSkillDrawer({
       <article className="skill-drawer__panel">
         <header className="skill-drawer__header">
           <div>
-            <p>技能库</p>
-            <h2 id="create-skill-heading">新建技能</h2>
+            <p>{text('技能库', 'Skills catalog')}</p>
+            <h2 id="create-skill-heading">{text('新建技能', 'New skill')}</h2>
           </div>
           <button
             type="button"
             disabled={submitting}
             onClick={() => dialogRef.current?.close()}
           >
-            关闭
+            {text('关闭', 'Close')}
           </button>
         </header>
 
         <form className="skill-form" onSubmit={handleSubmit} noValidate>
           {requestError && (
             <div className="skill-form__request-error" role="alert">
-              <strong>创建失败</strong>
+              <strong>{text('创建失败', 'Creation failed')}</strong>
               <span>{requestError}</span>
             </div>
           )}
 
           <label className="skill-form__field">
             <span>
-              技能名称 <em>必填</em>
+              {text('技能名称', 'Skill name')} <em>{text('必填', 'Required')}</em>
             </span>
             <input
               autoFocus
@@ -149,7 +151,7 @@ export function CreateSkillDrawer({
               onChange={(event) => {
                 updateValue('skillName', event.target.value)
               }}
-              placeholder="例如：Python"
+              placeholder={text('例如：Python', 'For example: Python')}
             />
             {errors.skillName && (
               <small id="create-skill-name-error" role="alert">
@@ -160,7 +162,7 @@ export function CreateSkillDrawer({
 
           <label className="skill-form__field">
             <span>
-              技能分类 <em>必填</em>
+              {text('技能分类', 'Skill category')} <em>{text('必填', 'Required')}</em>
             </span>
             <ThemedSelect
               value={values.category}
@@ -174,26 +176,26 @@ export function CreateSkillDrawer({
             >
               {skillCategoryOrder.map((category) => (
                 <option key={category} value={category}>
-                  {getSkillCategoryLabel(category)}
+                  {getSkillCategoryLabel(category, language)}
                 </option>
               ))}
             </ThemedSelect>
           </label>
 
           <label className="skill-form__field">
-            <span>技能说明</span>
+            <span>{text('技能说明', 'Skill description')}</span>
             <textarea
               value={values.description}
               rows={4}
               onChange={(event) => {
                 updateValue('description', event.target.value)
               }}
-              placeholder="说明技能的适用范围或边界"
+              placeholder={text('说明技能的适用范围或边界', 'Describe the scope or boundaries of this skill')}
             />
           </label>
 
           <label className="skill-form__field">
-            <span>技能别名</span>
+            <span>{text('技能别名', 'Skill aliases')}</span>
             <textarea
               value={values.aliasesText}
               rows={4}
@@ -202,10 +204,10 @@ export function CreateSkillDrawer({
               onChange={(event) => {
                 updateValue('aliasesText', event.target.value)
               }}
-              placeholder={'每行一个别名，例如：\nPy\nPython 3'}
+              placeholder={text('每行一个别名，例如：\nPy\nPython 3', 'One alias per line, for example:\nPy\nPython 3')}
             />
             <small id="create-skill-aliases-help">
-              支持换行或逗号分隔；同一技能内不能重复。
+              {text('支持换行或逗号分隔；同一技能内不能重复。', 'Separate aliases with line breaks or commas; duplicates are not allowed.')}
             </small>
             {errors.aliases && (
               <small className="skill-form__field-error" role="alert">
@@ -221,14 +223,14 @@ export function CreateSkillDrawer({
               disabled={submitting}
               onClick={() => dialogRef.current?.close()}
             >
-              取消
+              {text('取消', 'Cancel')}
             </button>
             <button
               className="skill-button skill-button--primary"
               type="submit"
               disabled={submitting}
             >
-              {submitting ? '正在创建……' : '创建技能'}
+              {submitting ? text('正在创建……', 'Creating…') : text('创建技能', 'Create skill')}
             </button>
           </footer>
         </form>

@@ -25,6 +25,7 @@ import { archiveSkill, getSkills, unarchiveSkill } from './api'
 import { CreateSkillDrawer } from './CreateSkillDrawer'
 import { MergeSkillsDrawer } from './MergeSkillsDrawer'
 import { getSkillRequestErrorMessage } from './skillErrors'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import {
   getSkillCategoryLabel,
   getSkillStatusLabel,
@@ -71,6 +72,7 @@ export type SkillsPageProps = {
 }
 
 export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) {
+  const { language, text } = useUiLanguage()
   const requestErrorHandlerRef = useRef(onRequestError)
   const [filterForm, setFilterForm] = useState<SkillFilters>(emptyFilters)
   const [activeFilters, setActiveFilters] =
@@ -114,7 +116,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
         if (!controller.signal.aborted) {
           setState({
             status: 'error',
-            message: getSkillRequestErrorMessage(error, 'list'),
+            message: getSkillRequestErrorMessage(error, 'list', language),
           })
           requestErrorHandlerRef.current?.(error, 'list')
         }
@@ -130,6 +132,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
     activeFilters.status,
     page,
     requestVersion,
+    language,
   ])
 
   useEffect(() => {
@@ -219,6 +222,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
           getSkillRequestErrorMessage(
             error,
             archiveTarget.status === 'archived' ? 'unarchive' : 'archive',
+            language,
           ),
         )
       }
@@ -251,8 +255,8 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
       <ResourcePageHeader
         icon={Tags}
         headingId="skills-page-heading"
-        eyebrow="标准与治理"
-        title="技能库"
+        eyebrow={text('标准与治理', 'Standards and governance')}
+        title={text('技能库', 'Skills catalog')}
         actions={
           canEdit ? (
             <>
@@ -261,14 +265,14 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
               type="button"
               onClick={() => setMergeOpen(true)}
             >
-              <Merge size={15} aria-hidden="true" />合并技能
+              <Merge size={15} aria-hidden="true" />{text('合并技能', 'Merge skills')}
             </button>
             <button
               className="rw-button rw-button--primary"
               type="button"
               onClick={() => setCreateOpen(true)}
             >
-              <Plus size={16} aria-hidden="true" />新建技能
+              <Plus size={16} aria-hidden="true" />{text('新建技能', 'New skill')}
             </button>
             </>
           ) : undefined
@@ -278,10 +282,10 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
       {createdSkill && (
         <ResourceFeedback
           tone="success"
-          title="技能创建成功"
-          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setCreatedSkill(null)}>关闭</button>}
+          title={text('技能创建成功', 'Skill created')}
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setCreatedSkill(null)}>{text('关闭', 'Close')}</button>}
         >
-          当前状态：{getSkillStatusLabel(createdSkill.status)}。
+          {text('当前状态：', 'Current status: ')}{getSkillStatusLabel(createdSkill.status, language)}。
         </ResourceFeedback>
       )}
 
@@ -292,30 +296,30 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
         >
           <div className="skill-merge-result__header">
             <div>
-              <p>合并已完成</p>
+              <p>{text('合并已完成', 'Merge completed')}</p>
               <h3 id="skill-merge-result-heading">
-                {mergeResult.merged_skill_ids.length} 个技能已迁移到保留技能
+                {text(`${mergeResult.merged_skill_ids.length} 个技能已迁移到保留技能`, `${mergeResult.merged_skill_ids.length} skills migrated to the retained skill`)}
               </h3>
             </div>
             <button className="rw-button rw-button--quiet" type="button" onClick={() => setMergeResult(null)}>
-              关闭
+              {text('关闭', 'Close')}
             </button>
           </div>
           <dl className="skill-merge-result__stats">
             <div>
-              <dt>迁移别名</dt>
+              <dt>{text('迁移别名', 'Aliases migrated')}</dt>
               <dd>{mergeResult.migrated_alias_count}</dd>
             </div>
             <div>
-              <dt>迁移关系</dt>
+              <dt>{text('迁移关系', 'Relations migrated')}</dt>
               <dd>{mergeResult.migrated_relation_count}</dd>
             </div>
             <div>
-              <dt>迁移证据</dt>
+              <dt>{text('迁移证据', 'Evidence migrated')}</dt>
               <dd>{mergeResult.migrated_evidence_count}</dd>
             </div>
             <div>
-              <dt>折叠关系</dt>
+              <dt>{text('折叠关系', 'Relations collapsed')}</dt>
               <dd>{mergeResult.collapsed_relation_count}</dd>
             </div>
           </dl>
@@ -328,11 +332,11 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
         role="search"
       >
         <div className="rw-commandbar__lead">
-          <strong>技能图册</strong>
+          <strong>{text('技能图册', 'Skills catalog')}</strong>
         </div>
 
         <label className="rw-control rw-control--wide">
-          <span>关键词</span>
+          <span>{text('关键词', 'Keyword')}</span>
           <input
             value={filterForm.keyword}
             onChange={(event) => {
@@ -341,12 +345,12 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 keyword: event.target.value,
               }))
             }}
-            placeholder="名称或别名"
+            placeholder={text('名称或别名', 'Name or alias')}
           />
         </label>
 
         <label className="rw-control">
-          <span>分类</span>
+          <span>{text('分类', 'Category')}</span>
           <ThemedSelect
             value={filterForm.category}
             onChange={(event) => {
@@ -356,17 +360,17 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
               }))
             }}
           >
-            <option value="">全部分类</option>
+            <option value="">{text('全部分类', 'All categories')}</option>
             {skillCategoryOrder.map((category) => (
               <option key={category} value={category}>
-                {getSkillCategoryLabel(category)}
+                {getSkillCategoryLabel(category, language)}
               </option>
             ))}
           </ThemedSelect>
         </label>
 
         <label className="rw-control">
-          <span>状态</span>
+          <span>{text('状态', 'Status')}</span>
           <ThemedSelect
             value={filterForm.status}
             onChange={(event) => {
@@ -376,10 +380,10 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
               }))
             }}
           >
-            <option value="">全部</option>
+            <option value="">{text('全部', 'All')}</option>
             {skillStatusOrder.map((status) => (
               <option key={status} value={status}>
-                {getSkillStatusLabel(status)}
+                {getSkillStatusLabel(status, language)}
               </option>
             ))}
           </ThemedSelect>
@@ -392,27 +396,27 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
               type="button"
               onClick={resetFilters}
             >
-              清除
+              {text('清除', 'Clear')}
             </button>
           )}
           <button
             className="rw-button"
             type="submit"
           >
-            <Search size={15} aria-hidden="true" />应用筛选
+            <Search size={15} aria-hidden="true" />{text('应用筛选', 'Apply filters')}
           </button>
         </div>
       </form>
 
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取技能图册……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取技能图册……', 'Loading skills catalog…')}</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="技能图册不可用"
-          action={<button className="rw-button" type="button" onClick={() => startReload()}><RefreshCw size={15} aria-hidden="true" />重新加载</button>}
+          title={text('技能图册不可用', 'Skills catalog unavailable')}
+          action={<button className="rw-button" type="button" onClick={() => startReload()}><RefreshCw size={15} aria-hidden="true" />{text('重新加载', 'Reload')}</button>}
         >
           {state.message}
         </ResourceFeedback>
@@ -421,13 +425,13 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
       {state.status === 'success' &&
         (state.data.items.length === 0 ? (
           <ResourceEmpty
-            title={hasActiveFilters ? '没有匹配的技能' : '技能库暂时为空'}
+            title={hasActiveFilters ? text('没有匹配的技能', 'No matching skills') : text('技能库暂时为空', 'Skills catalog is empty')}
             description={
               hasActiveFilters
-                ? '调整筛选条件后重试。'
+                ? text('调整筛选条件后重试。', 'Adjust the filters and try again.')
                 : canEdit
-                  ? '创建第一个技能。'
-                  : '技能库还没有内容。'
+                  ? text('创建第一个技能。', 'Create the first skill.')
+                  : text('技能库还没有内容。', 'The skills catalog has no content yet.')
             }
             action={hasActiveFilters ? (
               <button
@@ -435,7 +439,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 type="button"
                 onClick={resetFilters}
               >
-                清除筛选
+                {text('清除筛选', 'Clear filters')}
               </button>
             ) : canEdit ? (
               <button
@@ -443,7 +447,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                 type="button"
                 onClick={() => setCreateOpen(true)}
               >
-                <Plus size={16} aria-hidden="true" />新建技能
+                <Plus size={16} aria-hidden="true" />{text('新建技能', 'New skill')}
               </button>
             ) : undefined}
           />
@@ -456,24 +460,24 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
                     <strong>{skill.skill_name}</strong>
                   </div>
                   <span className={`rw-pill rw-pill--${skill.status}`}>
-                    {getSkillStatusLabel(skill.status)}
+                    {getSkillStatusLabel(skill.status, language)}
                   </span>
                 </div>
                 <div className="rw-skill-card__meta">
-                  <span>{getSkillCategoryLabel(skill.category)}</span>
+                  <span>{getSkillCategoryLabel(skill.category, language)}</span>
                 </div>
-                <p className="rw-skill-card__description">{skill.description || '暂无技能说明。'}</p>
+                <p className="rw-skill-card__description">{skill.description || text('暂无技能说明。', 'No skill description.')}</p>
                 <footer className="rw-skill-card__footer">
                   <div className="rw-skill-card__aliases">
-                    {skill.aliases.length > 0 ? skill.aliases.slice(0, 3).map((alias) => <span key={alias}>{alias}</span>) : <span>无别名</span>}
+                    {skill.aliases.length > 0 ? skill.aliases.slice(0, 3).map((alias) => <span key={alias}>{alias}</span>) : <span>{text('无别名', 'No aliases')}</span>}
                     {skill.aliases.length > 3 && <span>+{skill.aliases.length - 3}</span>}
                   </div>
                   <div className="skills-page__card-actions">
-                    <span>{skill.merged_into_skill_id ? '已合并' : '规范技能'}</span>
+                    <span>{skill.merged_into_skill_id ? text('已合并', 'Merged') : text('规范技能', 'Canonical skill')}</span>
                     {canEdit && (
                       <button className="rw-button rw-button--quiet" type="button" onClick={() => requestArchive(skill)}>
                         {skill.status === 'archived' ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
-                        {skill.status === 'archived' ? '取消归档' : '归档'}
+                        {skill.status === 'archived' ? text('取消归档', 'Unarchive') : text('归档', 'Archive')}
                       </button>
                     )}
                   </div>
@@ -487,9 +491,9 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
         <ResourcePagination
           page={state.data.page}
           total={state.data.total}
-          rangeLabel={`当前显示 ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`}
+          rangeLabel={text(`当前显示 ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`, `Showing ${(state.data.page - 1) * state.data.page_size + 1}–${Math.min(state.data.page * state.data.page_size, state.data.total)}`)}
           hasNext={state.data.has_next}
-          label="技能列表分页"
+          label={text('技能列表分页', 'Skills pagination')}
           onPrevious={() => {
             setState({ status: 'loading' })
             setPage((current) => Math.max(1, current - 1))
@@ -520,16 +524,16 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
 
       {archiveTarget && (
         <ResourceDrawer
-          eyebrow="确认技能操作"
-          title={archiveTarget.status === 'archived' ? '取消归档技能' : '归档技能'}
+          eyebrow={text('确认技能操作', 'Confirm skill action')}
+          title={archiveTarget.status === 'archived' ? text('取消归档技能', 'Unarchive skill') : text('归档技能', 'Archive skill')}
           labelledBy="skill-archive-heading"
-          description={archiveTarget.status === 'archived' ? '技能将恢复为已发布状态。' : '归档后技能不再作为当前规范项，但历史引用会保留。'}
+          description={archiveTarget.status === 'archived' ? text('技能将恢复为已发布状态。', 'The skill will return to published status.') : text('归档后技能不再作为当前规范项，但历史引用会保留。', 'The skill will no longer be canonical, but historical references will remain.')}
           onClose={() => { if (!isArchiving) setArchiveTarget(null) }}
         >
           <div className="skills-page__archive-confirm">
             <p><strong>{archiveTarget.skill_name}</strong></p>
-            {archiveError && <ResourceFeedback tone="error" title="操作失败">{archiveError}</ResourceFeedback>}
-            <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>取消</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? '处理中……' : archiveTarget.status === 'archived' ? '确认取消归档' : '确认归档'}</button></footer>
+            {archiveError && <ResourceFeedback tone="error" title={text('操作失败', 'Action failed')}>{archiveError}</ResourceFeedback>}
+            <footer><button className="rw-button" type="button" disabled={isArchiving} onClick={() => setArchiveTarget(null)}>{text('取消', 'Cancel')}</button><button className="rw-button rw-button--primary" type="button" disabled={isArchiving} onClick={() => { void confirmArchive() }}>{isArchiving ? text('处理中……', 'Processing…') : archiveTarget.status === 'archived' ? text('确认取消归档', 'Unarchive') : text('确认归档', 'Archive')}</button></footer>
           </div>
         </ResourceDrawer>
       )}

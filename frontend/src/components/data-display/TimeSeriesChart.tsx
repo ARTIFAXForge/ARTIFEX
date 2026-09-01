@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { formatDayLabel, formatInteger } from './formatting.ts'
 import './dataDisplay.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 /**
  * 一条轨道 = 一个量纲。
@@ -106,6 +107,7 @@ export function TimeSeriesChart({
   tracks: TimeSeriesTrack[]
   titleId: string
 }) {
+  const { locale, text } = useUiLanguage()
   const reactId = useId()
   const [wrapperRef, width] = useMeasuredWidth()
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
@@ -140,7 +142,7 @@ export function TimeSeriesChart({
 
   if (count === 0 || tracks.length === 0) {
     return (
-      <p className="insight-board__empty">该时间范围内没有可绘制的时间桶。</p>
+      <p className="insight-board__empty">{text('该时间范围内没有可绘制的时间桶。', 'No time buckets are available in this range.')}</p>
     )
   }
 
@@ -249,8 +251,8 @@ export function TimeSeriesChart({
                   {track.label}
                 </span>
                 <small>
-                  合计 {formatInteger(total)} · 峰值 {formatInteger(peak)}
-                  （本轨道独立刻度）
+                  {text('合计', 'Total')} {formatInteger(total, locale)} · {text('峰值', 'Peak')} {formatInteger(peak, locale)}
+                  {text('（本轨道独立刻度）', ' (independent scale)')}
                 </small>
               </p>
 
@@ -263,7 +265,7 @@ export function TimeSeriesChart({
                 aria-labelledby={trackTitleId}
               >
                 <title id={trackTitleId}>
-                  {`${track.label}：${count} 个时间桶，合计 ${total}，峰值 ${peak}，本轨道使用独立刻度`}
+                  {text(`${track.label}：${count} 个时间桶，合计 ${total}，峰值 ${peak}，本轨道使用独立刻度`, `${track.label}: ${count} time buckets, total ${total}, peak ${peak}, independent scale`)}
                 </title>
 
                 {/* 网格线是实线发丝，一档灰，压在数据下面。 */}
@@ -281,7 +283,7 @@ export function TimeSeriesChart({
                       x={PAD_X}
                       y={toY(tick) - 3}
                     >
-                      {formatInteger(tick)}
+                      {formatInteger(tick, locale)}
                     </text>
                   </g>
                 ))}
@@ -353,7 +355,7 @@ export function TimeSeriesChart({
                 insetInlineStart: `${((xs[index] ?? 0) / Math.max(1, width)) * 100}%`,
               }}
             >
-              {formatDayLabel(buckets[index].start)}
+              {formatDayLabel(buckets[index].start, locale)}
             </span>
           ))}
         </div>
@@ -373,8 +375,8 @@ export function TimeSeriesChart({
             }}
           >
             <strong>
-              {formatDayLabel(active.start)}
-              {!active.complete && <span> · 进行中</span>}
+              {formatDayLabel(active.start, locale)}
+              {!active.complete && <span> · {text('进行中', 'In progress')}</span>}
             </strong>
             <dl>
               {tracks.map((track) => (
@@ -386,7 +388,7 @@ export function TimeSeriesChart({
                     />
                     {track.label}
                   </dt>
-                  <dd>{formatInteger(track.values[activeIndex] ?? 0)}</dd>
+                  <dd>{formatInteger(track.values[activeIndex] ?? 0, locale)}</dd>
                 </div>
               ))}
             </dl>
@@ -396,7 +398,7 @@ export function TimeSeriesChart({
 
       {incompleteCount > 0 && (
         <p className="insight-board__source">
-          末尾 {incompleteCount} 个时间桶尚未走完（服务端 <code>complete: false</code>），画成虚线与空心点。进行中的桶不能和已走完的桶直接比大小。
+          {text(`末尾 ${incompleteCount} 个时间桶尚未走完（服务端`, `The last ${incompleteCount} time buckets are incomplete (server`)} <code>complete: false</code>{text('），画成虚线与空心点。进行中的桶不能和已走完的桶直接比大小。', '), shown with dashed lines and hollow points. Do not compare incomplete buckets directly with completed ones.')}
         </p>
       )}
 
@@ -405,33 +407,33 @@ export function TimeSeriesChart({
         悬停读数在触屏和键盘上都不好用，屏幕阅读器更是完全读不到 SVG 里的路径。
       */}
       <details className="insight-board__table-alt">
-        <summary>按时间桶查看数值</summary>
+        <summary>{text('按时间桶查看数值', 'View values by time bucket')}</summary>
         <div className="insight-board__scroller">
           <table>
             <caption className="insight-board__visually-hidden">
-              各轨道按时间桶的数值
+              {text('各轨道按时间桶的数值', 'Values for each track by time bucket')}
             </caption>
             <thead>
               <tr>
-                <th scope="col">时间桶</th>
+                <th scope="col">{text('时间桶', 'Time bucket')}</th>
                 {tracks.map((track) => (
                   <th key={track.key} scope="col">
                     {track.label}
                   </th>
                 ))}
-                <th scope="col">完整</th>
+                <th scope="col">{text('完整', 'Complete')}</th>
               </tr>
             </thead>
             <tbody>
               {buckets.map((bucket, index) => (
                 <tr key={bucket.start}>
-                  <th scope="row">{formatDayLabel(bucket.start)}</th>
+                  <th scope="row">{formatDayLabel(bucket.start, locale)}</th>
                   {tracks.map((track) => (
                     <td key={track.key} className="insight-board__numeric">
-                      {formatInteger(track.values[index] ?? 0)}
+                      {formatInteger(track.values[index] ?? 0, locale)}
                     </td>
                   ))}
-                  <td>{bucket.complete ? '是' : '进行中'}</td>
+                  <td>{bucket.complete ? text('是', 'Yes') : text('进行中', 'In progress')}</td>
                 </tr>
               ))}
             </tbody>

@@ -19,6 +19,7 @@ import type {
   ReviewSkill,
 } from './types.ts'
 import './ReviewView.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 import { ResumePageViewer } from './ResumePageViewer.tsx'
 
 export type ReviewViewProps = {
@@ -98,6 +99,7 @@ export function ReviewView({
   onOpenReview,
   onOpenTalent,
 }: ReviewViewProps) {
+  const { text } = useUiLanguage()
   const [resume, setResume] = useState<ReviewResume | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -239,7 +241,7 @@ export function ReviewView({
     if (!canManage || busyId !== null) return
     const normalizedValue = action === 'update' ? value?.trim() : undefined
     if (action === 'update' && !normalizedValue) {
-      setInlineError('技能名称不能为空')
+      setInlineError(text('技能名称不能为空', 'Skill name cannot be empty'))
       return
     }
 
@@ -318,7 +320,7 @@ export function ReviewView({
     const nextValue = value?.trim()
     if (!canManage || busyId !== null) return
     if (action === 'update' && !nextValue) {
-      setInlineError('字段内容不能为空')
+      setInlineError(text('字段内容不能为空', 'Field content cannot be empty'))
       return
     }
     setInlineError('')
@@ -361,7 +363,7 @@ export function ReviewView({
     const nextValue = value?.trim()
     if (!canManage || busyId !== null) return
     if (action === 'update' && !nextValue) {
-      setInlineError('经历内容不能为空')
+      setInlineError(text('经历内容不能为空', 'Experience content cannot be empty'))
       return
     }
     setInlineError('')
@@ -411,7 +413,7 @@ export function ReviewView({
     const nextValue = value?.trim()
     if (!canManage || busyId !== null) return
     if (action === 'update' && !nextValue) {
-      setInlineError('教育经历内容不能为空')
+      setInlineError(text('教育经历内容不能为空', 'Education content cannot be empty'))
       return
     }
     setInlineError('')
@@ -460,7 +462,7 @@ export function ReviewView({
     const nextValue = value?.trim()
     if (!canManage || busyId !== null) return
     if (action === 'update' && !nextValue) {
-      setInlineError('项目经历内容不能为空')
+      setInlineError(text('项目经历内容不能为空', 'Project content cannot be empty'))
       return
     }
     setInlineError('')
@@ -583,7 +585,7 @@ export function ReviewView({
   if (loading) {
     return (
       <div className="rpx rpx-review">
-        <p className="rpx-loading">校对数据加载中…</p>
+        <p className="rpx-loading">{text('校对数据加载中…', 'Loading review data…')}</p>
       </div>
     )
   }
@@ -592,7 +594,7 @@ export function ReviewView({
     return (
       <div className="rpx rpx-review">
         <p className="rpx-error" role="alert">
-          {loadError || '校对数据加载失败，请稍后重试'}{' '}
+          {loadError || text('校对数据加载失败，请稍后重试', 'Unable to load review data. Try again later.')}{' '}
           <button
             type="button"
             className="rpx-link rpx-review__error-action"
@@ -603,7 +605,7 @@ export function ReviewView({
               setReloadToken((token) => token + 1)
             }}
           >
-            重试
+            {text('重试', 'Retry')}
           </button>
         </p>
       </div>
@@ -614,7 +616,7 @@ export function ReviewView({
     <div className="rpx rpx-review">
       <header className="rpx-review__topbar">
         <button type="button" className="rpx-review__back" onClick={onBackToQueue}>
-          ‹ 解析队列
+          ‹ {text('解析队列', 'Parsing queue')}
         </button>
         <h1 className="rpx-review__file">{resume.file_name}</h1>
         {resume.candidate_name && (
@@ -623,15 +625,15 @@ export function ReviewView({
           </span>
         )}
         <span className="rpx-badge rpx-badge--amber rpx-review__badge">
-          整体置信度 {formatPercent(resume.overall_confidence)}
+          {text('整体置信度', 'Overall confidence')} {formatPercent(resume.overall_confidence)}
         </span>
         <span className="rpx-badge rpx-badge--amber rpx-review__badge">
-          待确认 {pendingCount} 项
+          {text(`待确认 ${pendingCount} 项`, `${pendingCount} pending confirmation`)}
         </span>
         {unreviewedCount > 0 && (
           <span className="rpx-badge rpx-badge--gray rpx-review__badge">
             {/* 未逐项确认只是提示，不阻塞入库，所以和待确认分开显示。 */}
-            未逐项确认 {unreviewedCount} 项
+            {text('未逐项确认', 'Not individually reviewed')} {unreviewedCount}
           </span>
         )}
         <div className="rpx-review__actions">
@@ -646,7 +648,7 @@ export function ReviewView({
             disabled={!resume.prev_id}
             onClick={() => resume.prev_id && onOpenReview(resume.prev_id)}
           >
-            ‹ 上一份
+            ‹ {text('上一份', 'Previous')}
           </button>
           <button
             type="button"
@@ -654,7 +656,7 @@ export function ReviewView({
             disabled={!resume.next_id}
             onClick={() => resume.next_id && onOpenReview(resume.next_id)}
           >
-            下一份 ›
+            {text('下一份', 'Next')} ›
           </button>
           <button
             type="button"
@@ -664,16 +666,16 @@ export function ReviewView({
             }
             onClick={() => void handleConfirmResume()}
           >
-            {resume.completed ? '已确认入库' : '确认入库'}
+            {resume.completed ? text('已确认入库', 'Confirmed') : text('确认入库', 'Confirm and save')}
           </button>
         </div>
       </header>
 
       <div className="rpx-review__body">
-        <section className="rpx-review__doc" aria-label="原文证据">
+        <section className="rpx-review__doc" aria-label={text('原文证据', 'Source evidence')}>
           <div className="rpx-review__doc-toolbar">
             <h2 className="rpx-review__doc-title">
-              {hasPagePreview ? '简历页面' : '原文证据片段'}
+              {hasPagePreview ? text('简历页面', 'Resume pages') : text('原文证据片段', 'Source evidence excerpts')}
             </h2>
             {hasPagePreview && (
               <div className="rpx-review__doc-tabs" role="tablist">
@@ -684,7 +686,7 @@ export function ReviewView({
                   className={`rpx-ghost-button${docMode === 'page' ? ' is-active' : ''}`}
                   onClick={() => setDocMode('page')}
                 >
-                  页面标注
+                  {text('页面标注', 'Page annotations')}
                 </button>
                 <button
                   type="button"
@@ -693,14 +695,14 @@ export function ReviewView({
                   className={`rpx-ghost-button${docMode === 'text' ? ' is-active' : ''}`}
                   onClick={() => setDocMode('text')}
                 >
-                  文本片段
+                  {text('文本片段', 'Text excerpts')}
                 </button>
               </div>
             )}
           </div>
           {!hasPagePreview && (
             <p className="rpx-review__skills-note">
-              这份简历没有恢复出版面坐标（扫描件以外的格式或识别未给出文本框），仅显示技能级原文证据。
+              {text('这份简历没有恢复出版面坐标（扫描件以外的格式或识别未给出文本框），仅显示技能级原文证据。', 'Page coordinates are unavailable for this resume, so only skill-level source evidence is shown.')}
             </p>
           )}
           {hasPagePreview && docMode === 'page' ? (
@@ -713,7 +715,7 @@ export function ReviewView({
               onSelectSkill={selectFromAnchor}
             />
           ) : resume.anchors.length === 0 ? (
-            <p className="rpx-loading">当前解析结果没有可展示的原文证据。</p>
+            <p className="rpx-loading">{text('当前解析结果没有可展示的原文证据。', 'The current parse result has no source evidence to display.')}</p>
           ) : (
             <div className="rpx-review__exp-list">
               {resume.anchors.map((anchor) => {
@@ -742,7 +744,7 @@ export function ReviewView({
                           : 'rpx-badge--green'
                       }`}
                     >
-                      {anchor.state === 'review' ? '待确认' : '已提取'}
+                      {anchor.state === 'review' ? text('待确认', 'Pending review') : text('已提取', 'Extracted')}
                     </span>
                   </button>
                 )
@@ -751,11 +753,11 @@ export function ReviewView({
           )}
         </section>
 
-        <section className="rpx-review__panel" aria-label="结构化结果">
-          <section className="rpx-review__card" aria-label="基本信息">
+        <section className="rpx-review__panel" aria-label={text('结构化结果', 'Structured results')}>
+          <section className="rpx-review__card" aria-label={text('基本信息', 'Basic information')}>
             <header className="rpx-review__card-head">
-              <h2 className="rpx-review__card-title">基本信息</h2>
-              <span className="rpx-review__card-count rpx-mono">解析结果</span>
+              <h2 className="rpx-review__card-title">{text('基本信息', 'Basic information')}</h2>
+              <span className="rpx-review__card-count rpx-mono">{text('解析结果', 'Parse result')}</span>
             </header>
             <div className="rpx-review__fields">
               {resume.basic_fields.map((field) => (
@@ -764,7 +766,7 @@ export function ReviewView({
                   {editingFieldKey === field.key && !isDerivedCountField(field) ? (
                     <input
                       className="rpx-review__add-input"
-                      aria-label={`修改${field.label}`}
+                      aria-label={text(`修改${field.label}`, `Edit ${field.label}`)}
                       value={editingValue}
                       autoFocus
                       onChange={(event) => setEditingValue(event.target.value)}
@@ -787,7 +789,7 @@ export function ReviewView({
                       className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                       disabled={busyId === field.key}
                       onClick={() => void patchField(field, 'update', editingValue)}
-                    >保存</button>
+                    >{text('保存', 'Save')}</button>
                   ) : !isDerivedCountField(field) ? (
                     <>
                       <button
@@ -798,14 +800,14 @@ export function ReviewView({
                           setEditingFieldKey(field.key)
                           setEditingValue(field.value)
                         }}
-                      >修改</button>
+                      >{text('修改', 'Edit')}</button>
                       {!field.confirmed && (
                         <button
                           type="button"
                           className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                           disabled={!canManage || busyId !== null}
                           onClick={() => void patchField(field, 'confirm')}
-                        >确认</button>
+                        >{text('确认', 'Confirm')}</button>
                       )}
                     </>
                   ) : null}
@@ -814,11 +816,11 @@ export function ReviewView({
             </div>
           </section>
 
-          <section className="rpx-review__card" aria-label="工作 / 实习经历">
+          <section className="rpx-review__card" aria-label={text('工作 / 实习经历', 'Work / internship experience')}>
             <header className="rpx-review__card-head">
-              <h2 className="rpx-review__card-title">工作 / 实习经历</h2>
+              <h2 className="rpx-review__card-title">{text('工作 / 实习经历', 'Work / internship experience')}</h2>
               <span className="rpx-review__card-count rpx-mono">
-                {resume.experiences.length} 段
+                {resume.experiences.length} {text('段', 'items')}
               </span>
               <button
                 type="button"
@@ -828,11 +830,11 @@ export function ReviewView({
                   setAddingProfileType('experience')
                   setNewProfileValue('')
                 }}
-              >＋ 添加经历</button>
+              >＋ {text('添加经历', 'Add experience')}</button>
             </header>
             <div className="rpx-review__exp-list">
               {resume.experiences.length === 0 ? (
-                <p className="rpx-loading">未提取到工作或实习经历</p>
+                <p className="rpx-loading">{text('未提取到工作或实习经历', 'No work or internship experience extracted')}</p>
               ) : (
                 resume.experiences.map((experience) => (
                   <div key={experience.id}>
@@ -840,7 +842,7 @@ export function ReviewView({
                       {editingExperienceId === experience.id ? (
                         <input
                           className="rpx-review__exp-input"
-                          aria-label="修改经历"
+                          aria-label={text('修改经历', 'Edit experience')}
                           value={editingValue}
                           autoFocus
                           onChange={(event) => setEditingValue(event.target.value)}
@@ -865,7 +867,7 @@ export function ReviewView({
                           className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                           disabled={busyId === experience.id}
                           onClick={() => void patchExperience(experience, 'update', editingValue)}
-                        >保存</button>
+                        >{text('保存', 'Save')}</button>
                       ) : (
                         <>
                           <button
@@ -876,21 +878,21 @@ export function ReviewView({
                               setEditingExperienceId(experience.id)
                               setEditingValue(experience.title)
                             }}
-                          >修改</button>
+                          >{text('修改', 'Edit')}</button>
                           {experience.status === 'pending' && (
                             <button
                               type="button"
                               className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                               disabled={!canManage || busyId !== null}
                               onClick={() => void patchExperience(experience, 'confirm')}
-                              >确认</button>
+                              >{text('确认', 'Confirm')}</button>
                           )}
                           <button
                             type="button"
                             className="rpx-review__mini-btn"
                             disabled={!canManage || busyId !== null}
                             onClick={() => void patchExperience(experience, 'remove')}
-                          >移除</button>
+                          >{text('移除', 'Remove')}</button>
                         </>
                       )}
                     </div>
@@ -904,8 +906,8 @@ export function ReviewView({
                 <div className="rpx-review__profile-add">
                   <input
                     className="rpx-review__exp-input"
-                    aria-label="新增工作或实习经历"
-                    placeholder="例如：示例科技 · 算法实习生 · 2025.06–2025.09"
+                    aria-label={text('新增工作或实习经历', 'Add work or internship experience')}
+                    placeholder={text('例如：示例科技 · 算法实习生 · 2025.06–2025.09', 'For example: Example Tech · Algorithm Intern · 2025.06–2025.09')}
                     value={newProfileValue}
                     autoFocus
                     onChange={(event) => setNewProfileValue(event.target.value)}
@@ -919,23 +921,23 @@ export function ReviewView({
                     className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                     disabled={!newProfileValue.trim() || busyId !== null}
                     onClick={() => void commitAddedProfileItem('experience')}
-                  >添加</button>
+                  >{text('添加', 'Add')}</button>
                   <button
                     type="button"
                     className="rpx-review__mini-btn"
                     disabled={busyId !== null}
                     onClick={() => setAddingProfileType(null)}
-                  >取消</button>
+                  >{text('取消', 'Cancel')}</button>
                 </div>
               )}
             </div>
           </section>
 
-          <section className="rpx-review__card" aria-label="教育经历">
+          <section className="rpx-review__card" aria-label={text('教育经历', 'Education')}>
             <header className="rpx-review__card-head">
-              <h2 className="rpx-review__card-title">教育经历</h2>
+              <h2 className="rpx-review__card-title">{text('教育经历', 'Education')}</h2>
               <span className="rpx-review__card-count rpx-mono">
-                {resume.educations.length} 段
+                {resume.educations.length} {text('段', 'items')}
               </span>
               <button
                 type="button"
@@ -945,18 +947,18 @@ export function ReviewView({
                   setAddingProfileType('education')
                   setNewProfileValue('')
                 }}
-              >＋ 添加教育</button>
+              >＋ {text('添加教育', 'Add education')}</button>
             </header>
             <div className="rpx-review__edu-list">
               {resume.educations.length === 0 ? (
-                <p className="rpx-loading">未提取到教育经历</p>
+                <p className="rpx-loading">{text('未提取到教育经历', 'No education extracted')}</p>
               ) : (
                 resume.educations.map((education) => (
                   <div key={education.id} className="rpx-review__edu">
                     {editingEducationId === education.id ? (
                       <input
                         className="rpx-review__exp-input"
-                        aria-label="修改教育经历"
+                        aria-label={text('修改教育经历', 'Edit education')}
                         value={editingValue}
                         autoFocus
                         onChange={(event) => setEditingValue(event.target.value)}
@@ -981,7 +983,7 @@ export function ReviewView({
                         className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                         disabled={busyId === education.id}
                         onClick={() => void patchEducation(education, 'update', editingValue)}
-                      >保存</button>
+                      >{text('保存', 'Save')}</button>
                     ) : (
                       <>
                         <button
@@ -992,21 +994,21 @@ export function ReviewView({
                             setEditingEducationId(education.id)
                             setEditingValue(education.title)
                           }}
-                        >修改</button>
+                        >{text('修改', 'Edit')}</button>
                         {education.status !== 'confirmed' && (
                           <button
                             type="button"
                             className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                             disabled={!canManage || busyId !== null}
                             onClick={() => void patchEducation(education, 'confirm')}
-                          >确认</button>
+                          >{text('确认', 'Confirm')}</button>
                         )}
                         <button
                           type="button"
                           className="rpx-review__mini-btn"
                           disabled={!canManage || busyId !== null}
                           onClick={() => void patchEducation(education, 'remove')}
-                        >移除</button>
+                        >{text('移除', 'Remove')}</button>
                       </>
                     )}
                   </div>
@@ -1016,8 +1018,11 @@ export function ReviewView({
                 <div className="rpx-review__profile-add">
                   <input
                     className="rpx-review__exp-input"
-                    aria-label="新增教育经历"
-                    placeholder="例如：示例大学 · 计算机科学 · 硕士 · 2022–2025"
+                    aria-label={text('新增教育经历', 'Add education')}
+                    placeholder={text(
+                      '例如：示例大学 · 计算机科学 · 硕士 · 2022–2025',
+                      'Example: Sample University · Computer Science · Master · 2022–2025',
+                    )}
                     value={newProfileValue}
                     autoFocus
                     onChange={(event) => setNewProfileValue(event.target.value)}
@@ -1031,23 +1036,23 @@ export function ReviewView({
                     className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                     disabled={!newProfileValue.trim() || busyId !== null}
                     onClick={() => void commitAddedProfileItem('education')}
-                  >添加</button>
+                  >{text('添加', 'Add')}</button>
                   <button
                     type="button"
                     className="rpx-review__mini-btn"
                     disabled={busyId !== null}
                     onClick={() => setAddingProfileType(null)}
-                  >取消</button>
+                  >{text('取消', 'Cancel')}</button>
                 </div>
               )}
             </div>
           </section>
 
-          <section className="rpx-review__card" aria-label="项目经历">
+          <section className="rpx-review__card" aria-label={text('项目经历', 'Project experience')}>
             <header className="rpx-review__card-head">
-              <h2 className="rpx-review__card-title">项目经历</h2>
+              <h2 className="rpx-review__card-title">{text('项目经历', 'Project experience')}</h2>
               <span className="rpx-review__card-count rpx-mono">
-                {resume.projects.length} 段
+                {resume.projects.length} {text('段', 'items')}
               </span>
               <button
                 type="button"
@@ -1057,18 +1062,18 @@ export function ReviewView({
                   setAddingProfileType('project')
                   setNewProfileValue('')
                 }}
-              >＋ 添加项目</button>
+              >＋ {text('添加项目', 'Add project')}</button>
             </header>
             <div className="rpx-review__edu-list">
               {resume.projects.length === 0 ? (
-                <p className="rpx-loading">未提取到项目经历</p>
+                <p className="rpx-loading">{text('未提取到项目经历', 'No project experience extracted')}</p>
               ) : (
                 resume.projects.map((project) => (
                   <div key={project.id} className="rpx-review__edu">
                     {editingProjectId === project.id ? (
                       <input
                         className="rpx-review__exp-input"
-                        aria-label="修改项目经历"
+                        aria-label={text('修改项目经历', 'Edit project experience')}
                         value={editingValue}
                         autoFocus
                         onChange={(event) => setEditingValue(event.target.value)}
@@ -1093,7 +1098,7 @@ export function ReviewView({
                         className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                         disabled={busyId === project.id}
                         onClick={() => void patchProject(project, 'update', editingValue)}
-                      >保存</button>
+                      >{text('保存', 'Save')}</button>
                     ) : (
                       <>
                         <button
@@ -1104,21 +1109,21 @@ export function ReviewView({
                             setEditingProjectId(project.id)
                             setEditingValue(project.title)
                           }}
-                        >修改</button>
+                        >{text('修改', 'Edit')}</button>
                         {project.status !== 'confirmed' && (
                           <button
                             type="button"
                             className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                             disabled={!canManage || busyId !== null}
                             onClick={() => void patchProject(project, 'confirm')}
-                          >确认</button>
+                          >{text('确认', 'Confirm')}</button>
                         )}
                         <button
                           type="button"
                           className="rpx-review__mini-btn"
                           disabled={!canManage || busyId !== null}
                           onClick={() => void patchProject(project, 'remove')}
-                        >移除</button>
+                        >{text('移除', 'Remove')}</button>
                       </>
                     )}
                   </div>
@@ -1128,8 +1133,8 @@ export function ReviewView({
                 <div className="rpx-review__profile-add">
                   <input
                     className="rpx-review__exp-input"
-                    aria-label="新增项目经历"
-                    placeholder="例如：技能图谱平台 · 后端负责人 · 2025.03–2025.08"
+                    aria-label={text('新增项目经历', 'Add project experience')}
+                    placeholder={text('例如：技能图谱平台 · 后端负责人 · 2025.03–2025.08', 'For example: Skill Graph Platform · Backend Lead · 2025.03–2025.08')}
                     value={newProfileValue}
                     autoFocus
                     onChange={(event) => setNewProfileValue(event.target.value)}
@@ -1143,22 +1148,22 @@ export function ReviewView({
                     className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                     disabled={!newProfileValue.trim() || busyId !== null}
                     onClick={() => void commitAddedProfileItem('project')}
-                  >添加</button>
+                  >{text('添加', 'Add')}</button>
                   <button
                     type="button"
                     className="rpx-review__mini-btn"
                     disabled={busyId !== null}
                     onClick={() => setAddingProfileType(null)}
-                  >取消</button>
+                  >{text('取消', 'Cancel')}</button>
                 </div>
               )}
             </div>
           </section>
 
           {resume.warnings.length > 0 && (
-            <section className="rpx-review__card" aria-label="解析提示">
+            <section className="rpx-review__card" aria-label={text('解析提示', 'Parse warnings')}>
               <header className="rpx-review__card-head">
-                <h2 className="rpx-review__card-title">解析提示</h2>
+                <h2 className="rpx-review__card-title">{text('解析提示', 'Parse warnings')}</h2>
               </header>
               <ul className="rpx-review__skills-note">
                 {resume.warnings.map((warning) => (
@@ -1168,21 +1173,24 @@ export function ReviewView({
             </section>
           )}
 
-          <section className="rpx-review__card" aria-label="技能要素">
+          <section className="rpx-review__card" aria-label={text('技能要素', 'Skill elements')}>
             <header className="rpx-review__card-head">
-              <h2 className="rpx-review__card-title">技能要素</h2>
+              <h2 className="rpx-review__card-title">{text('技能要素', 'Skill elements')}</h2>
               <span className="rpx-review__skill-meta rpx-mono">
-                抽取 {resume.skills_extracted} 项 · 已归一 {resume.skills_normalized} 项
+                {text(
+                  `抽取 ${resume.skills_extracted} 项 · 已归一 ${resume.skills_normalized} 项`,
+                  `${resume.skills_extracted} extracted · ${resume.skills_normalized} normalized`,
+                )}
               </span>
               {pendingCount > 0 && (
                 <span className="rpx-review__card-count rpx-review__card-count--amber rpx-review__skill-pending rpx-mono">
-                  {pendingCount} 项待确认
+                  {pendingCount} {text('项待确认', 'pending confirmation')}
                 </span>
               )}
             </header>
             <div className="rpx-review__skills">
               {resume.skill_groups.length === 0 ? (
-                <p className="rpx-loading">未提取到技能</p>
+                <p className="rpx-loading">{text('未提取到技能', 'No skills extracted')}</p>
               ) : (
                 resume.skill_groups.map((group) => {
                   const activeSkill = group.skills.find(
@@ -1232,7 +1240,7 @@ export function ReviewView({
                                 </span>
                               )}
                               {skill.manually_confirmed && (
-                                <span className="rpx-review__chip-norm">人工确认</span>
+                                <span className="rpx-review__chip-norm">{text('人工确认', 'Manually confirmed')}</span>
                               )}
                             </button>
                           )
@@ -1243,12 +1251,12 @@ export function ReviewView({
                         <div className="rpx-review__evidence">
                           <p className="rpx-review__evidence-snippet">
                             {activeSkill.evidence_snippet ??
-                              '后端未提供该技能的原文证据片段。'}
+                              text('后端未提供该技能的原文证据片段。', 'The backend did not provide a source excerpt for this skill.')}
                           </p>
                           <p className="rpx-review__skill-group-label rpx-mono">
                             {activeSkill.evidence_count > 0
-                              ? `关联 ${activeSkill.evidence_count} 处证据`
-                              : '无关联证据'}
+                              ? `${text('关联', 'Linked')} ${activeSkill.evidence_count} ${text('处证据', 'evidence references')}`
+                              : text('无关联证据', 'No linked evidence')}
                           </p>
                           {editingSkillId === activeSkill.id ? (
                             <form
@@ -1260,7 +1268,7 @@ export function ReviewView({
                             >
                               <input
                                 className="rpx-review__add-input"
-                                aria-label="技能名称"
+                                aria-label={text('技能名称', 'Skill name')}
                                 value={editingValue}
                                 autoFocus
                                 onChange={(event) => setEditingValue(event.target.value)}
@@ -1270,14 +1278,14 @@ export function ReviewView({
                                 className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                                 disabled={!canManage || busyId === activeSkill.id}
                               >
-                                保存
+                                {text('保存', 'Save')}
                               </button>
                               <button
                                 type="button"
                                 className="rpx-review__mini-btn"
                                 onClick={() => setEditingSkillId(null)}
                               >
-                                取消
+                                {text('取消', 'Cancel')}
                               </button>
                             </form>
                           ) : (
@@ -1289,7 +1297,7 @@ export function ReviewView({
                                   disabled={!canManage || busyId === activeSkill.id}
                                   onClick={() => void patchSkill(activeSkill, 'confirm')}
                                 >
-                                  确认技能
+                                  {text('确认技能', 'Confirm skill')}
                                 </button>
                               )}
                               <button
@@ -1301,7 +1309,7 @@ export function ReviewView({
                                   setEditingValue(activeSkill.name)
                                 }}
                               >
-                                修改名称
+                                {text('修改名称', 'Rename')}
                               </button>
                               <button
                                 type="button"
@@ -1309,7 +1317,7 @@ export function ReviewView({
                                 disabled={!canManage || busyId === activeSkill.id}
                                 onClick={() => void patchSkill(activeSkill, 'remove')}
                               >
-                                移除技能
+                                {text('移除技能', 'Remove skill')}
                               </button>
                             </div>
                           )}
@@ -1320,13 +1328,13 @@ export function ReviewView({
                 })
               )}
               <div className="rpx-review__skill-group">
-                <p className="rpx-review__skill-group-label rpx-mono">人工补充</p>
+                <p className="rpx-review__skill-group-label rpx-mono">{text('人工补充', 'Manual addition')}</p>
                 {addingSkill ? (
                   <div className="rpx-review__evidence-actions">
                     <input
                       className="rpx-review__add-input"
-                      aria-label="添加技能"
-                      placeholder="输入技能名"
+                      aria-label={text('添加技能', 'Add skill')}
+                      placeholder={text('输入技能名', 'Enter skill name')}
                       value={newSkillName}
                       autoFocus
                       onChange={(event) => setNewSkillName(event.target.value)}
@@ -1337,21 +1345,21 @@ export function ReviewView({
                     />
                     <ThemedSelect
                       className="rpx-review__add-input"
-                      aria-label="技能熟练度"
+                      aria-label={text('技能熟练度', 'Skill proficiency')}
                       value={newSkillLevel}
                       onChange={(event) => setNewSkillLevel(event.target.value)}
                     >
-                      <option value="">未设置熟练度</option>
-                      <option value="了解">了解</option>
-                      <option value="熟练">熟练</option>
-                      <option value="精通">精通</option>
+                      <option value="">{text('未设置熟练度', 'No proficiency')}</option>
+                      <option value="了解">{text('了解', 'Familiar')}</option>
+                      <option value="熟练">{text('熟练', 'Proficient')}</option>
+                      <option value="精通">{text('精通', 'Expert')}</option>
                     </ThemedSelect>
                     <button
                       type="button"
                       className="rpx-review__mini-btn rpx-review__mini-btn--dark"
                       disabled={!newSkillName.trim() || busyId !== null}
                       onClick={() => void commitAddedSkill()}
-                    >添加</button>
+                    >{text('添加', 'Add')}</button>
                     <button
                       type="button"
                       className="rpx-review__mini-btn"
@@ -1361,7 +1369,7 @@ export function ReviewView({
                         setNewSkillName('')
                         setNewSkillLevel('')
                       }}
-                    >取消</button>
+                    >{text('取消', 'Cancel')}</button>
                   </div>
                 ) : (
                   <button
@@ -1369,11 +1377,11 @@ export function ReviewView({
                     className="rpx-review__chip rpx-review__chip--add"
                     disabled={!canManage}
                     onClick={() => setAddingSkill(true)}
-                  >＋ 添加技能</button>
+                  >＋ {text('添加技能', 'Add skill')}</button>
                 )}
               </div>
               <p className="rpx-review__skills-note">
-                {'技能置信度与证据均来自真实解析结果；确认、修改、移除与人工补充均会写入服务端校对版本。'}
+                {text('技能置信度与证据均来自真实解析结果；确认、修改、移除与人工补充均会写入服务端校对版本。', 'Skill confidence and evidence come from actual parse results; every confirmation, edit, removal, and manual addition is written to the server-side review version.')}
               </p>
             </div>
           </section>

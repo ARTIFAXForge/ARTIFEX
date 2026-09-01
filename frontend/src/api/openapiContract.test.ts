@@ -42,14 +42,7 @@ const nonEndpointExact = new Set([
  * 前端**故意**去打、但契约里不存在的端点。每一条都必须有明确的降级路径，
  * 否则就是漂移而不是前瞻。
  */
-const knownAbsentEndpoints = new Map<string, string>([
-  [
-    '/jobs/{p}/evidence-quality',
-    'JD 质量页先探这条服务端审计接口，404 时回退到 getJob + 抽取 + 图谱自行拼装'
-      + '「降级视图」（见 features/evidence-quality/api.ts 的 getJobEvidenceQuality）。'
-      + '后端补上这条路由后，把这一项从名单里删掉。',
-  ],
-])
+const knownAbsentEndpoints = new Map<string, string>()
 
 function decided(paths: string[], reason: string): [string, string][] {
   return paths.map((path) => [path, reason])

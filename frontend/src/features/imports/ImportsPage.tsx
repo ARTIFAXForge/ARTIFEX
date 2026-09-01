@@ -14,6 +14,7 @@ import {
   Workflow,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import {
   ResourceDrawer,
   ResourceEmpty,
@@ -55,6 +56,9 @@ const taskStatusLabels: Record<TaskStatus, string> = {
   failed: '失败',
   cancelled: '已取消',
 }
+const taskStatusLabelsEnglish: Record<TaskStatus, string> = {
+  pending: 'Pending', running: 'Running', succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled',
+}
 
 const taskStatusOrder: TaskStatus[] = [
   'pending',
@@ -70,6 +74,10 @@ const reviewStatusLabels: Record<ImportReviewStatus, string> = {
   preparing: '正在准备导入',
   approved: '已确认导入',
   rejected: '已人工放弃',
+}
+const reviewStatusLabelsEnglish: Record<ImportReviewStatus, string> = {
+  not_required: 'No review required', pending: 'Awaiting review', preparing: 'Preparing import',
+  approved: 'Approved for import', rejected: 'Declined',
 }
 
 type ImportTasksState =
@@ -101,12 +109,12 @@ type ImportsPageProps = {
   onTaskClosed?: () => void
 }
 
-function getErrorMessage(error: unknown): string {
+function getErrorMessage(error: unknown, english = false): string {
   if (
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '导入任务数据暂不可用，请稍后重试'
+    return english ? 'Import task data is temporarily unavailable. Try again later.' : '导入任务数据暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
@@ -114,22 +122,22 @@ function getErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '导入任务暂不可用，请稍后重试'
+    return english ? 'Import tasks are temporarily unavailable. Try again later.' : '导入任务暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
     return error.message
   }
 
-  return '加载导入任务时发生未知错误'
+  return english ? 'An unknown error occurred while loading import tasks' : '加载导入任务时发生未知错误'
 }
 
-function getDataSourceCatalogErrorMessage(error: unknown): string {
+function getDataSourceCatalogErrorMessage(error: unknown, english = false): string {
   if (
     error instanceof ApiRequestError &&
     error.code === 'INVALID_RESPONSE'
   ) {
-    return '数据源暂不可用，请稍后重试'
+    return english ? 'Data sources are temporarily unavailable. Try again later.' : '数据源暂不可用，请稍后重试'
   }
 
   if (error instanceof ApiRequestError) {
@@ -137,24 +145,24 @@ function getDataSourceCatalogErrorMessage(error: unknown): string {
   }
 
   if (error instanceof TypeError) {
-    return '数据源暂不可用，请稍后重试'
+    return english ? 'Data sources are temporarily unavailable. Try again later.' : '数据源暂不可用，请稍后重试'
   }
 
   if (error instanceof Error) {
     return error.message
   }
 
-  return '加载数据源名称时发生未知错误'
+  return english ? 'An unknown error occurred while loading data source names' : '加载数据源名称时发生未知错误'
 }
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, locale: 'zh-CN' | 'en-US'): string {
   const date = new Date(value)
 
   if (Number.isNaN(date.getTime())) {
     return value
   }
 
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date)
@@ -172,6 +180,9 @@ export function ImportsPage({
   onTaskSelected,
   onTaskClosed,
 }: ImportsPageProps) {
+  const { english, locale, text } = useUiLanguage()
+  const visibleTaskStatusLabels = english ? taskStatusLabelsEnglish : taskStatusLabels
+  const visibleReviewStatusLabels = english ? reviewStatusLabelsEnglish : reviewStatusLabels
   const scopedSourceId = source?.source_id ?? ''
   const [statusFilter, setStatusFilter] =
     useState<TaskStatus | ''>('')
@@ -237,13 +248,13 @@ export function ImportsPage({
         if (!controller.signal.aborted) {
           setDataSourceCatalog({
             status: 'error',
-            message: getDataSourceCatalogErrorMessage(error),
+            message: getDataSourceCatalogErrorMessage(error, english),
           })
         }
       })
 
     return () => controller.abort()
-  }, [dataSourceCatalogRequestVersion, source])
+  }, [dataSourceCatalogRequestVersion, english, source])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -281,7 +292,7 @@ export function ImportsPage({
         } else {
           setState({
             status: 'error',
-            message: getErrorMessage(error),
+            message: getErrorMessage(error, english),
           })
         }
       })
@@ -289,7 +300,7 @@ export function ImportsPage({
     return () => {
       controller.abort()
     }
-  }, [page, requestVersion, sourceIdFilter, statusFilter])
+  }, [english, page, requestVersion, sourceIdFilter, statusFilter])
 
   const hasActiveTasks = useMemo(
     () =>
@@ -466,14 +477,14 @@ export function ImportsPage({
       setIsClearConfirmOpen(false)
       setClearFeedback(
         result.deleted_count > 0
-          ? `已清空 ${result.deleted_count} 条运行记录。`
-          : '当前没有可清空的运行记录。',
+          ? text(`已清空 ${result.deleted_count} 条运行记录。`, `Cleared ${result.deleted_count} run records.`)
+          : text('当前没有可清空的运行记录。', 'There are no run records to clear.'),
       )
       startForegroundRequest()
       setPage(1)
       setRequestVersion((version) => version + 1)
     } catch (error: unknown) {
-      setClearError(getErrorMessage(error))
+      setClearError(getErrorMessage(error, english))
     } finally {
       setIsClearing(false)
     }
@@ -539,9 +550,9 @@ export function ImportsPage({
       <ResourcePageHeader
         icon={Workflow}
         headingId="imports-heading"
-        eyebrow={source ? '数据源导入' : '数据管理'}
-        title={source ? source.name : '导入运行'}
-        context={source ? (source.status === 'active' ? '启用' : '停用') : undefined}
+        eyebrow={source ? text('数据源导入', 'Data source imports') : text('数据管理', 'Data management')}
+        title={source ? source.name : text('导入运行', 'Import runs')}
+        context={source ? (source.status === 'active' ? text('启用', 'Active') : text('停用', 'Inactive')) : undefined}
         actions={
           source ? (
             <>
@@ -551,11 +562,11 @@ export function ImportsPage({
                   type="button"
                   onClick={() => setIsComposerOpen(true)}
                 >
-                  <Plus size={15} aria-hidden="true" />导入岗位
+                  <Plus size={15} aria-hidden="true" />{text('导入岗位', 'Import jobs')}
                 </button>
               )}
               <button className="rw-button" type="button" onClick={onBackToDataSources}>
-                <ArrowLeft size={15} aria-hidden="true" />返回数据源
+                <ArrowLeft size={15} aria-hidden="true" />{text('返回数据源', 'Back to data sources')}
               </button>
             </>
           ) : canManage ? (
@@ -567,7 +578,7 @@ export function ImportsPage({
                 setIsClearConfirmOpen(true)
               }}
             >
-              <Trash2 size={15} aria-hidden="true" />清空运行记录
+              <Trash2 size={15} aria-hidden="true" />{text('清空运行记录', 'Clear run history')}
             </button>
           ) : undefined
         }
@@ -576,7 +587,7 @@ export function ImportsPage({
       {clearFeedback && (
         <ResourceFeedback
           tone="success"
-          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setClearFeedback('')}>知道了</button>}
+          action={<button className="rw-button rw-button--quiet" type="button" onClick={() => setClearFeedback('')}>{text('知道了', 'Dismiss')}</button>}
         >
           {clearFeedback}
         </ResourceFeedback>
@@ -593,7 +604,7 @@ export function ImportsPage({
 
       <form className="rw-commandbar" onSubmit={handleFilterSubmit}>
         <label className="rw-control" htmlFor="import-task-status-filter">
-          <span>运行状态</span>
+          <span>{text('运行状态', 'Run status')}</span>
           <ThemedSelect
             id="import-task-status-filter"
             value={statusFilter}
@@ -603,15 +614,15 @@ export function ImportsPage({
               setStatusFilter(event.target.value as TaskStatus | '')
             }}
           >
-            <option value="">全部状态</option>
+            <option value="">{text('全部状态', 'All statuses')}</option>
             {taskStatusOrder.map((taskStatus) => (
-              <option key={taskStatus} value={taskStatus}>{taskStatusLabels[taskStatus]}</option>
+              <option key={taskStatus} value={taskStatus}>{visibleTaskStatusLabels[taskStatus]}</option>
             ))}
           </ThemedSelect>
         </label>
         {!source && (
           <label className="rw-control rw-control--wide" htmlFor="import-task-source-filter">
-            <span>数据源名称</span>
+            <span>{text('数据源名称', 'Data source')}</span>
             <ThemedSelect
               id="import-task-source-filter"
               value={sourceIdInput}
@@ -620,10 +631,10 @@ export function ImportsPage({
             >
               <option value="">
                 {dataSourceCatalog.status === 'loading'
-                  ? '正在加载数据源……'
+                  ? text('正在加载数据源……', 'Loading data sources…')
                   : dataSourceCatalog.status === 'error'
-                    ? '数据源名称暂不可用'
-                    : '全部数据源'}
+                    ? text('数据源名称暂不可用', 'Data source names unavailable')
+                    : text('全部数据源', 'All data sources')}
               </option>
               {dataSourceCatalog.status === 'success' && dataSourceCatalog.data.map((item) => (
                 <option key={item.source_id} value={item.source_id}>{item.name}</option>
@@ -641,33 +652,33 @@ export function ImportsPage({
               reloadFirstPage()
             }}
           >
-            清除来源
+            {text('清除来源', 'Clear source')}
           </button>
         )}
-        <button className="rw-button" type="submit">应用</button>
+        <button className="rw-button" type="submit">{text('应用', 'Apply')}</button>
       </form>
 
       {!source && dataSourceCatalog.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="来源名称暂不可用"
-          action={<button className="rw-button" type="button" onClick={reloadDataSourceCatalog}>重试目录</button>}
+          title={text('来源名称暂不可用', 'Source names unavailable')}
+          action={<button className="rw-button" type="button" onClick={reloadDataSourceCatalog}>{text('重试目录', 'Retry directory')}</button>}
         >
-          {dataSourceCatalog.message}。运行列表仍可正常展示。
+          {dataSourceCatalog.message}{text('。运行列表仍可正常展示。', '. The run list remains available.')}
         </ResourceFeedback>
       )}
 
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading">正在读取导入运行……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取导入运行……', 'Loading import runs…')}</ResourceFeedback>
       )}
 
       {state.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="导入运行不可用"
+          title={text('导入运行不可用', 'Import runs unavailable')}
           action={
             <button className="rw-button" type="button" onClick={reloadFirstPage}>
-              <RefreshCw size={15} aria-hidden="true" />重新加载
+              <RefreshCw size={15} aria-hidden="true" />{text('重新加载', 'Reload')}
             </button>
           }
         >
@@ -680,49 +691,49 @@ export function ImportsPage({
           {hasActiveTasks && (
             <ResourceFeedback
               tone="notice"
-              title={isBackgroundRefreshing ? '正在同步活动运行' : '活动运行自动同步中'}
-              action={<button className="rw-button rw-button--quiet" type="button" onClick={reloadFirstPage}>立即刷新</button>}
+              title={isBackgroundRefreshing ? text('正在同步活动运行', 'Syncing active runs') : text('活动运行自动同步中', 'Active runs are syncing automatically')}
+              action={<button className="rw-button rw-button--quiet" type="button" onClick={reloadFirstPage}>{text('立即刷新', 'Refresh now')}</button>}
             >
               {!canContinueTaskPolling(pollingFailureCount)
-                ? '连续失败后已暂停自动刷新，请手动重试。'
+                ? text('连续失败后已暂停自动刷新，请手动重试。', 'Automatic refresh paused after repeated failures. Retry manually.')
                 : pollingFailureCount > 0
-                  ? `自动刷新失败 ${pollingFailureCount} 次，已进入退避重试。`
+                  ? text(`自动刷新失败 ${pollingFailureCount} 次，已进入退避重试。`, `Automatic refresh failed ${pollingFailureCount} times and is backing off before retrying.`)
                   : lastRefreshedAt
-                    ? `最近更新 ${lastRefreshedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
-                    : '仅 pending / running 状态会触发自动刷新。'}
+                    ? text(`最近更新 ${lastRefreshedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, `Last updated ${lastRefreshedAt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`)
+                    : text('仅 pending / running 状态会触发自动刷新。', 'Only pending and running tasks trigger automatic refresh.')}
             </ResourceFeedback>
           )}
 
           {state.data.items.length === 0 ? (
             <ResourceEmpty
-              title="当前视图没有导入运行"
+              title={text('当前视图没有导入运行', 'No import runs in this view')}
               description={
                 !canManage
-                  ? '调整运行状态或筛选条件后重试。'
+                  ? text('调整运行状态或筛选条件后重试。', 'Adjust the run status or filters and try again.')
                   : source
-                    ? '创建一次真实导入，或调整运行状态。'
-                    : '从数据源发起导入，或调整当前筛选条件。'
+                    ? text('创建一次真实导入，或调整运行状态。', 'Create an import or adjust the run status.')
+                    : text('从数据源发起导入，或调整当前筛选条件。', 'Start an import from a data source or adjust the current filters.')
               }
             />
           ) : (
             <>
               {canManage && cancellableTaskIds.length > 0 && (
-                <div className="imports-bulk-toolbar" role="group" aria-label="批量取消导入任务">
+                <div className="imports-bulk-toolbar" role="group" aria-label={text('批量取消导入任务', 'Cancel import tasks in bulk')}>
                   <label className="imports-task-select imports-task-select--all">
                     <input
                       type="checkbox"
-                      aria-label="全选当前页可取消任务"
+                      aria-label={text('全选当前页可取消任务', 'Select all cancellable tasks on this page')}
                       checked={allCancellableSelected}
                       onChange={toggleAllCancellableTasks}
                     />
                     <span>
                       {allCancellableSelected
-                        ? '已全选当前页可取消任务'
-                        : `选择当前页可取消任务（${cancellableTaskIds.length}）`}
+                        ? text('已全选当前页可取消任务', 'All cancellable tasks on this page selected')
+                        : text(`选择当前页可取消任务（${cancellableTaskIds.length}）`, `Select cancellable tasks on this page (${cancellableTaskIds.length})`)}
                     </span>
                   </label>
                   <span className="imports-bulk-toolbar__count">
-                    已选 {selectedTaskCount} 个
+                    {text(`已选 ${selectedTaskCount} 个`, `${selectedTaskCount} selected`)}
                   </span>
                   <button
                     className="rw-button rw-button--quiet"
@@ -730,11 +741,11 @@ export function ImportsPage({
                     disabled={selectedTaskCount === 0}
                     onClick={() => requestCancelTasks([...selectedVisibleTaskIds])}
                   >
-                    批量取消
+                    {text('批量取消', 'Cancel selected')}
                   </button>
                 </div>
               )}
-              <div className="rw-run-list" aria-label="导入运行列表">
+              <div className="rw-run-list" aria-label={text('导入运行列表', 'Import run list')}>
               {state.data.items.map((task) => {
                 const progressPercent = getProgressPercent(task.progress)
                 const isDiscoveryTask = task.origin === 'discovery'
@@ -748,10 +759,10 @@ export function ImportsPage({
                 const sourceName = resolveDataSourceName(dataSourceNames, task.source_id)
                 const resolvedSourceName = sourceName ?? (
                   dataSourceCatalog.status === 'loading'
-                    ? '来源名称加载中'
+                    ? text('来源名称加载中', 'Loading source name')
                     : dataSourceCatalog.status === 'error'
-                      ? '来源目录不可用'
-                      : '未知数据源'
+                      ? text('来源目录不可用', 'Source directory unavailable')
+                      : text('未知数据源', 'Unknown data source')
                 )
 
                 return (
@@ -771,9 +782,9 @@ export function ImportsPage({
                       <strong>{resolvedSourceName}</strong>
                       <small>
                         {isDiscoveryTask
-                          ? `岗位发现结果 · 汇总 ${task.discovery_run_count} 次发现`
-                          : '岗位导入'}
-                        {' · '}{formatDateTime(task.updated_at)}
+                          ? text(`岗位发现结果 · 汇总 ${task.discovery_run_count} 次发现`, `Job discovery result · ${task.discovery_run_count} discovery runs`)
+                          : text('岗位导入', 'Job import')}
+                        {' · '}{formatDateTime(task.updated_at, locale)}
                       </small>
                       {task.message && <small>{task.message}</small>}
                     </div>
@@ -781,12 +792,12 @@ export function ImportsPage({
                       <span className={`rw-pill rw-pill--${task.status}`}>
                         {isDiscoveryTask
                           ? task.review_status === 'approved'
-                            ? taskStatusLabels[task.status]
-                            : reviewStatusLabels[task.review_status]
-                          : taskStatusLabels[task.status]}
+                            ? visibleTaskStatusLabels[task.status]
+                            : visibleReviewStatusLabels[task.review_status]
+                          : visibleTaskStatusLabels[task.status]}
                       </span>
                       {isAwaitingReview ? (
-                        <strong>默认导入 0 条</strong>
+                        <strong>{text('默认导入 0 条', 'Default: import 0')}</strong>
                       ) : (
                         <div className="rw-run-card__progress">
                           <progress value={progressPercent} max={100}>{progressPercent}%</progress>
@@ -795,13 +806,16 @@ export function ImportsPage({
                       )}
                     </div>
                     <dl className="rw-run-metrics rw-run-card__metrics">
-                      <div><dt>待处理</dt><dd>{task.pending_count}</dd></div>
-                      <div><dt>处理</dt><dd>{task.processed_count}</dd></div>
-                      <div><dt>失败</dt><dd>{task.failed_count}</dd></div>
+                      <div>
+                        <dt>{text('待处理', 'Pending')}</dt>
+                        <dd>{task.pending_count}</dd>
+                      </div>
+                      <div><dt>{text('处理', 'Processed')}</dt><dd>{task.processed_count}</dd></div>
+                      <div><dt>{text('失败', 'Failed')}</dt><dd>{task.failed_count}</dd></div>
                     </dl>
                     <div className="imports-task-actions">
                       <button className="rw-button" type="button" onClick={() => openTaskDetail(task.task_id)}>
-                        {isAwaitingReview ? '审批岗位' : '查看运行'}
+                        {isAwaitingReview ? text('审批岗位', 'Review jobs') : text('查看运行', 'View run')}
                       </button>
                       {canManage && isCancellable && (
                         <button
@@ -809,7 +823,7 @@ export function ImportsPage({
                           type="button"
                           onClick={() => requestCancelTasks([task.task_id])}
                         >
-                          取消任务
+                          {text('取消任务', 'Cancel task')}
                         </button>
                       )}
                     </div>
@@ -825,7 +839,7 @@ export function ImportsPage({
               page={state.data.page}
               total={state.data.total}
               hasNext={state.data.has_next}
-              label="导入运行分页"
+              label={text('导入运行分页', 'Import run pagination')}
               onPrevious={() => {
                 startForegroundRequest()
                 setPage((currentPage) => Math.max(1, currentPage - 1))
@@ -841,9 +855,9 @@ export function ImportsPage({
 
       {source && isComposerOpen && (
         <ResourceDrawer
-          eyebrow="新建导入"
-          title="创建岗位导入"
-          description={`数据源已锁定为 ${source.name}。`}
+          eyebrow={text('新建导入', 'New import')}
+          title={text('创建岗位导入', 'Create job import')}
+          description={text(`数据源已锁定为 ${source.name}。`, `Data source is locked to ${source.name}.`)}
           onClose={() => setIsComposerOpen(false)}
           className="rw-drawer--import"
         >
@@ -857,20 +871,20 @@ export function ImportsPage({
 
       {!source && isClearConfirmOpen && (
         <ResourceDrawer
-          eyebrow="确认操作"
-          title="清空运行记录"
-          description="确认后将清空当前工作区的导入运行历史。"
+          eyebrow={text('确认操作', 'Confirm action')}
+          title={text('清空运行记录', 'Clear run history')}
+          description={text('确认后将清空当前工作区的导入运行历史。', 'Confirmation clears the import run history for this workspace.')}
           onClose={() => {
             if (!isClearing) setIsClearConfirmOpen(false)
           }}
           className="rw-drawer--compact"
         >
           <div className="imports-clear-confirm">
-            {clearError && <p className="imports-clear-confirm__error" role="alert">清空失败：{clearError}</p>}
+            {clearError && <p className="imports-clear-confirm__error" role="alert">{text('清空失败：', 'Clear failed: ')}{clearError}</p>}
             <footer>
-              <button className="rw-button" type="button" disabled={isClearing} onClick={() => setIsClearConfirmOpen(false)}>取消</button>
+              <button className="rw-button" type="button" disabled={isClearing} onClick={() => setIsClearConfirmOpen(false)}>{text('取消', 'Cancel')}</button>
               <button className="rw-button rw-button--primary" type="button" disabled={isClearing} onClick={() => { void confirmClearHistory() }}>
-                {isClearing ? '正在清空……' : '确认清空'}
+                {isClearing ? text('正在清空……', 'Clearing…') : text('确认清空', 'Clear history')}
               </button>
             </footer>
           </div>

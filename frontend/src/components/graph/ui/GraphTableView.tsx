@@ -11,6 +11,7 @@ import type { ReactNode } from 'react'
 
 import { readCount, readNumber, readStringList } from '../model/index.ts'
 import type { GraphViewEdge, GraphViewNode } from '../model/index.ts'
+import { useUiLanguage } from '../../../i18n/uiLanguage'
 
 export type GraphTableViewProps = {
   edges: readonly GraphViewEdge[]
@@ -39,10 +40,11 @@ export function GraphTableView({
   relationLabel,
   onSelectEdge,
 }: GraphTableViewProps): ReactNode {
+  const { text } = useUiLanguage()
   return (
     <div className="graph-canvas__table-wrap">
       <table className="graph-canvas__table">
-        <caption>关系列表（{edges.length} 条）</caption>
+        <caption>{text(`关系列表（${edges.length} 条）`, `Relations (${edges.length})`)}</caption>
         <colgroup>
           <col className="graph-canvas__table-col graph-canvas__table-col--source" />
           <col className="graph-canvas__table-col graph-canvas__table-col--relation" />
@@ -53,12 +55,12 @@ export function GraphTableView({
         </colgroup>
         <thead>
           <tr>
-            <th scope="col">起点</th>
-            <th scope="col">关系</th>
-            <th scope="col">终点</th>
-            <th scope="col">权重</th>
-            <th scope="col">置信度</th>
-            <th scope="col">证据数</th>
+            <th scope="col">{text('起点', 'Source')}</th>
+            <th scope="col">{text('关系', 'Relation')}</th>
+            <th scope="col">{text('终点', 'Target')}</th>
+            <th scope="col">{text('权重', 'Weight')}</th>
+            <th scope="col">{text('置信度', 'Confidence')}</th>
+            <th scope="col">{text('证据数', 'Evidence')}</th>
           </tr>
         </thead>
         <tbody>

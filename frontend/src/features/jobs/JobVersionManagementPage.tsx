@@ -39,6 +39,7 @@ import {
   type ExtractionDiffSkillRef,
 } from './extractionDiff.ts'
 import { getJobErrorMessage } from './jobErrors.ts'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 import './JobVersionManagementPage.css'
 
 type JobVersionManagementPageProps = {
@@ -80,11 +81,11 @@ const revisionSourceLabels: Record<ExtractionRevisionMetadata['source'], string>
   restore: '版本恢复',
 }
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, locale = 'zh-CN'): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
-    ? '时间未知'
-    : new Intl.DateTimeFormat('zh-CN', {
+    ? (locale === 'en-US' ? 'Unknown time' : '时间未知')
+    : new Intl.DateTimeFormat(locale, {
         dateStyle: 'medium',
         timeStyle: 'short',
       }).format(date)
@@ -147,6 +148,7 @@ function RestoreDialog({
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const { text } = useUiLanguage()
   const dialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -170,13 +172,13 @@ function RestoreDialog({
       <header>
         <span aria-hidden="true"><RotateCcw size={19} /></span>
         <div>
-          <small>版本恢复</small>
-          <h2 id="job-version-restore-title">恢复修订 {revision.revision_no}</h2>
+          <small>{text('版本恢复', 'Version restore')}</small>
+          <h2 id="job-version-restore-title">{text('恢复修订', 'Restore revision')} {revision.revision_no}</h2>
         </div>
       </header>
-      <p>将以该修订创建新的当前版本，原有历史不会被覆盖。</p>
+      <p>{text('将以该修订创建新的当前版本，原有历史不会被覆盖。', 'A new current version will be created from this revision without overwriting history.')}</p>
       <label>
-        <span>变更原因</span>
+        <span>{text('变更原因', 'Reason for change')}</span>
         <textarea
           rows={3}
           value={reason}
@@ -184,11 +186,11 @@ function RestoreDialog({
           onChange={(event) => onReasonChange(event.target.value)}
         />
       </label>
-      {error && <ResourceFeedback tone="error" title="恢复失败">{error}</ResourceFeedback>}
+      {error && <ResourceFeedback tone="error" title={text('恢复失败', 'Restore failed')}>{error}</ResourceFeedback>}
       <footer>
-        <button className="rw-button" type="button" disabled={busy} onClick={onCancel}>取消</button>
+        <button className="rw-button" type="button" disabled={busy} onClick={onCancel}>{text('取消', 'Cancel')}</button>
         <button className="rw-button rw-button--primary" type="button" disabled={busy} onClick={onConfirm}>
-          {busy ? '正在恢复…' : '确认恢复'}
+          {busy ? text('正在恢复…', 'Restoring…') : text('确认恢复', 'Confirm restore')}
         </button>
       </footer>
     </dialog>
@@ -218,11 +220,12 @@ function SkillChip({
   skill: ExtractionDiffSkillRef
   tone: 'added' | 'removed'
 }) {
+  const { text } = useUiLanguage()
   return (
     <li className={`job-version-change__skill job-version-change__skill--${tone}`}>
       <span aria-hidden="true">{tone === 'added' ? '+' : '−'}</span>
       <strong>{skill.name}</strong>
-      <small>{skill.required ? '必备' : '加分'}</small>
+      <small>{skill.required ? text('必备', 'Required') : text('加分', 'Preferred')}</small>
     </li>
   )
 }
@@ -241,21 +244,22 @@ function RevisionChangeSummary({
   diff: ExtractionDiff
   skillNames: Map<string, string>
 }) {
+  const { english, text } = useUiLanguage()
   const counts = countExtractionDiff(diff)
   const { added, removed, updated } = diff.skills
 
   return (
     <section className="job-version-change" aria-labelledby="job-version-change-heading">
       <header className="job-version-change__header">
-        <h3 id="job-version-change-heading">相对上一版的变更</h3>
+        <h3 id="job-version-change-heading">{text('相对上一版的变更', 'Changes from previous revision')}</h3>
         <span className="job-version-change__counts">
-          {describeExtractionDiffCounts(counts)}
+          {english ? `Skills +${counts.addedSkills} -${counts.removedSkills} ~${counts.updatedSkills} · ${counts.changedFields} fields` : describeExtractionDiffCounts(counts)}
         </span>
       </header>
 
       {(added.length > 0 || removed.length > 0) && (
         <div className="job-version-change__group">
-          <h4>能力项增删</h4>
+          <h4>{text('能力项增删', 'Capability additions and removals')}</h4>
           <ul className="job-version-change__skills">
             {added.map((skill) => (
               <SkillChip key={`added-${skill.skill_id}`} skill={skill} tone="added" />
@@ -269,7 +273,7 @@ function RevisionChangeSummary({
 
       {updated.length > 0 && (
         <div className="job-version-change__group">
-          <h4>能力项修改</h4>
+          <h4>{text('能力项修改', 'Capability updates')}</h4>
           <ul className="job-version-change__rows">
             {updated.map((item) => (
               <li key={item.skill_id}>
@@ -292,7 +296,7 @@ function RevisionChangeSummary({
 
       {diff.changes.length > 0 && (
         <div className="job-version-change__group">
-          <h4>岗位信息变更</h4>
+          <h4>{text('岗位信息变更', 'Job information changes')}</h4>
           <ul className="job-version-change__rows">
             {diff.changes.map((change) => (
               <li key={`${change.operation}${change.path}`}>
@@ -319,6 +323,7 @@ function RevisionPreview({
   revision: ExtractionRevisionData
   fieldName: string
 }) {
+  const { english, locale, text } = useUiLanguage()
   const requiredSkills = revision.payload.skills.filter((skill) => skill.required)
   const preferredSkills = revision.payload.skills.filter((skill) => !skill.required)
   const diff = parseExtractionDiff(revision.diff_from_previous)
@@ -331,75 +336,75 @@ function RevisionPreview({
     <article className="job-version-preview">
       <header>
         <div>
-          <span className="job-version-preview__kicker">修订 {revision.revision_no}</span>
+          <span className="job-version-preview__kicker">{text('修订', 'Revision')} {revision.revision_no}</span>
           <h2>{revision.payload.title}</h2>
         </div>
-        <time dateTime={revision.created_at}>{formatDateTime(revision.created_at)}</time>
+        <time dateTime={revision.created_at}>{formatDateTime(revision.created_at, locale)}</time>
       </header>
 
       <dl className="job-version-preview__facts">
-        <div><dt>来源</dt><dd>{revisionSourceLabels[revision.source]}</dd></div>
-        <div><dt>领域</dt><dd>{fieldName}</dd></div>
-        <div><dt>层级</dt><dd>{levelLabels[revision.payload.level]}</dd></div>
-        <div><dt>技能</dt><dd>必备 {requiredSkills.length} · 加分 {preferredSkills.length}</dd></div>
-        <div><dt>证据</dt><dd>{evidenceCount(revision.payload)} 条</dd></div>
+        <div><dt>{text('来源', 'Source')}</dt><dd>{english ? ({ ai: 'AI extraction', human: 'Manual revision', import: 'Import baseline', restore: 'Version restore' } as const)[revision.source] : revisionSourceLabels[revision.source]}</dd></div>
+        <div><dt>{text('领域', 'Field')}</dt><dd>{fieldName}</dd></div>
+        <div><dt>{text('层级', 'Level')}</dt><dd>{english ? ({ intern: 'Intern', junior: 'Junior', intermediate: 'Intermediate', senior: 'Senior', expert: 'Expert' } as const)[revision.payload.level] : levelLabels[revision.payload.level]}</dd></div>
+        <div><dt>{text('技能', 'Skills')}</dt><dd>{text('必备', 'Required')} {requiredSkills.length} · {text('加分', 'Preferred')} {preferredSkills.length}</dd></div>
+        <div><dt>{text('证据', 'Evidence')}</dt><dd>{evidenceCount(revision.payload)} {text('条', 'items')}</dd></div>
       </dl>
 
       {revision.change_reason && (
         <p className="job-version-preview__reason">
-          <span>变更原因</span>{revision.change_reason}
+          <span>{text('变更原因', 'Reason for change')}</span>{revision.change_reason}
         </p>
       )}
 
       {revision.diff_from_previous === null ||
       revision.diff_from_previous === undefined ? (
         <p className="job-version-change__none">
-          这是第一条修订，没有可比对的上一版。
+          {text('这是第一条修订，没有可比对的上一版。', 'This is the first revision, so there is no previous version to compare.')}
         </p>
       ) : diff === null ? (
         // 服务端换了 diff 结构而前端还没跟上时，说清楚是「读不懂」而不是「没变化」。
         <p className="job-version-change__none">
-          这一版的差异数据不是当前界面认识的格式，无法逐项展示。下方是这条修订的完整内容。
+          {text('这一版的差异数据不是当前界面认识的格式，无法逐项展示。下方是这条修订的完整内容。', 'This revision uses an unsupported diff format. Its complete content is shown below instead.')}
         </p>
       ) : isEmptyExtractionDiff(diff) ? (
         <p className="job-version-change__none">
-          这一版与上一版内容一致，没有产生实际变更。
+          {text('这一版与上一版内容一致，没有产生实际变更。', 'This revision is identical to the previous version.')}
         </p>
       ) : (
         <RevisionChangeSummary diff={diff} skillNames={skillNames} />
       )}
 
       <section>
-        <h3>岗位定义</h3>
-        <p>{revision.payload.definition.text || '暂无岗位定义'}</p>
+        <h3>{text('岗位定义', 'Job definition')}</h3>
+        <p>{revision.payload.definition.text || text('暂无岗位定义', 'No job definition')}</p>
       </section>
 
       <section>
-        <h3>核心职责</h3>
+        <h3>{text('核心职责', 'Core responsibilities')}</h3>
         {revision.payload.responsibilities.length > 0 ? (
           <ul>{revision.payload.responsibilities.map((item, index) => (
             <li key={`${item.text}-${index}`}>{item.text}</li>
           ))}</ul>
-        ) : <p>暂无核心职责</p>}
+        ) : <p>{text('暂无核心职责', 'No core responsibilities')}</p>}
       </section>
 
       <section>
-        <h3>技能构成</h3>
+        <h3>{text('技能构成', 'Skill composition')}</h3>
         {revision.payload.skills.length > 0 ? (
           <ul className="job-version-preview__skills">
             {revision.payload.skills.map((skill) => (
               <li key={skill.skill_id}>
-                <span>{skill.required ? '必备' : '加分'}</span>
+                <span>{skill.required ? text('必备', 'Required') : text('加分', 'Preferred')}</span>
                 <strong>{skill.name}</strong>
               </li>
             ))}
           </ul>
-        ) : <p>暂无技能</p>}
+        ) : <p>{text('暂无技能', 'No skills')}</p>}
       </section>
 
       {revision.payload.application_scenarios.length > 0 && (
         <section>
-          <h3>应用场景</h3>
+          <h3>{text('应用场景', 'Application scenarios')}</h3>
           <ul>{revision.payload.application_scenarios.map((item, index) => (
             <li key={`${item.text}-${index}`}>{item.text}</li>
           ))}</ul>
@@ -414,6 +419,7 @@ export function JobVersionManagementPage({
   canEdit = true,
   onBack,
 }: JobVersionManagementPageProps) {
+  const { english, locale, text } = useUiLanguage()
   const [page, setPage] = useState(1)
   const [reloadVersion, setReloadVersion] = useState(0)
   const [pageState, setPageState] = useState<PageState>({ status: 'loading' })
@@ -486,7 +492,7 @@ export function JobVersionManagementPage({
 
   function requestRestore(revision: ExtractionRevisionMetadata) {
     setRestoreTarget(revision)
-    setRestoreReason(`恢复修订 ${revision.revision_no}`)
+    setRestoreReason(`${text('恢复修订', 'Restore revision')} ${revision.revision_no}`)
     setRestoreError(null)
   }
 
@@ -503,7 +509,7 @@ export function JobVersionManagementPage({
       await restoreExtractionRevision(
         jobId,
         restoreTarget.revision_no,
-        { reason: restoreReason.trim() || `恢复修订 ${restoreTarget.revision_no}` },
+        { reason: restoreReason.trim() || `${text('恢复修订', 'Restore revision')} ${restoreTarget.revision_no}` },
         {
           revisionNo: current.revision_no,
           idempotencyKey: createIdempotencyKey(),
@@ -511,7 +517,7 @@ export function JobVersionManagementPage({
         },
       )
       if (controller.signal.aborted) return
-      setFeedback(`修订 ${restoreTarget.revision_no} 已恢复为新的当前版本`)
+      setFeedback(`${text('修订', 'Revision')} ${restoreTarget.revision_no} ${text('已恢复为新的当前版本', 'was restored as the new current version')}`)
       setRestoreTarget(null)
       setRestoreReason('')
       setReloadVersion((version) => version + 1)
@@ -533,25 +539,25 @@ export function JobVersionManagementPage({
       <ResourcePageHeader
         icon={History}
         headingId="job-version-heading"
-        eyebrow="岗位库"
-        title="版本管理"
-        context={data ? <span>{data.job.job_name} · 当前岗位版本 {data.job.version}</span> : undefined}
+        eyebrow={text('岗位库', 'Job catalog')}
+        title={text('版本管理', 'Version management')}
+        context={data ? <span>{data.job.job_name} · {text('当前岗位版本', 'Current job version')} {data.job.version}</span> : undefined}
         actions={(
           <button className="rw-button job-version-page__back" type="button" onClick={onBack}>
-            <ArrowLeft size={16} aria-hidden="true" />返回岗位详情
+            <ArrowLeft size={16} aria-hidden="true" />{text('返回岗位详情', 'Back to job details')}
           </button>
         )}
       />
 
-      {feedback && <ResourceFeedback tone="success" title="版本已恢复">{feedback}</ResourceFeedback>}
+      {feedback && <ResourceFeedback tone="success" title={text('版本已恢复', 'Version restored')}>{feedback}</ResourceFeedback>}
       {pageState.status === 'loading' && (
-        <ResourceFeedback tone="loading" title="正在读取版本">请稍候</ResourceFeedback>
+        <ResourceFeedback tone="loading" title={text('正在读取版本', 'Loading versions')}>{text('请稍候', 'Please wait')}</ResourceFeedback>
       )}
       {pageState.status === 'error' && (
         <ResourceFeedback
           tone="error"
-          title="版本管理不可用"
-          action={<button className="rw-button" type="button" onClick={() => setReloadVersion((value) => value + 1)}>重试</button>}
+          title={text('版本管理不可用', 'Version management unavailable')}
+          action={<button className="rw-button" type="button" onClick={() => setReloadVersion((value) => value + 1)}>{text('重试', 'Retry')}</button>}
         >
           {pageState.message}
         </ResourceFeedback>
@@ -559,32 +565,32 @@ export function JobVersionManagementPage({
 
       {data && (
         <>
-          <section className="job-version-overview" aria-label="当前版本概览">
+          <section className="job-version-overview" aria-label={text('当前版本概览', 'Current version overview')}>
             <div>
               <span aria-hidden="true"><Check size={18} /></span>
-              <div><small>当前岗位版本</small><strong>{data.job.version}</strong></div>
+              <div><small>{text('当前岗位版本', 'Current job version')}</small><strong>{data.job.version}</strong></div>
             </div>
             <div>
               <span aria-hidden="true"><History size={18} /></span>
-              <div><small>当前内容修订</small><strong>{data.current ? data.current.revision_no : '—'}</strong></div>
+              <div><small>{text('当前内容修订', 'Current content revision')}</small><strong>{data.current ? data.current.revision_no : '—'}</strong></div>
             </div>
             <div>
               <span aria-hidden="true"><Clock3 size={18} /></span>
-              <div><small>历史修订</small><strong>{data.history.total}</strong></div>
+              <div><small>{text('历史修订', 'Historical revisions')}</small><strong>{data.history.total}</strong></div>
             </div>
           </section>
 
           {data.history.items.length === 0 ? (
-            <ResourceEmpty title="暂无版本记录" description="该岗位还没有可查看的内容修订。" />
+            <ResourceEmpty title={text('暂无版本记录', 'No version history')} description={text('该岗位还没有可查看的内容修订。', 'This job has no content revisions yet.')} />
           ) : (
             <div className="job-version-workspace">
               <section className="job-version-timeline" aria-labelledby="job-version-list-heading">
                 <header>
                   <div>
-                    <span className="rw-eyebrow">修订时间线</span>
-                    <h2 id="job-version-list-heading">选择版本</h2>
+                    <span className="rw-eyebrow">{text('修订时间线', 'Revision timeline')}</span>
+                    <h2 id="job-version-list-heading">{text('选择版本', 'Select a version')}</h2>
                   </div>
-                  <span>{data.history.total} 项</span>
+                  <span>{data.history.total} {text('项', 'items')}</span>
                 </header>
                 <ol>
                   {data.history.items.map((revision) => {
@@ -593,7 +599,7 @@ export function JobVersionManagementPage({
                     // 摘要讲「改了什么」，计数讲「改了多少」：扫一列修订时找的是后者。
                     const revisionDiff = parseExtractionDiff(revision.diff_from_previous)
                     const countsLabel = revisionDiff
-                      ? describeExtractionDiffCounts(countExtractionDiff(revisionDiff))
+                      ? (english ? `Skills +${countExtractionDiff(revisionDiff).addedSkills} -${countExtractionDiff(revisionDiff).removedSkills} ~${countExtractionDiff(revisionDiff).updatedSkills} · ${countExtractionDiff(revisionDiff).changedFields} fields` : describeExtractionDiffCounts(countExtractionDiff(revisionDiff)))
                       : ''
                     return (
                       <li key={revision.revision_id} className={isSelected ? 'is-selected' : undefined}>
@@ -601,19 +607,19 @@ export function JobVersionManagementPage({
                           <span className="job-version-timeline__marker" aria-hidden="true" />
                           <span className="job-version-timeline__body">
                             <span className="job-version-timeline__title">
-                              <strong>修订 {revision.revision_no}</strong>
-                              {isCurrent && <em>当前</em>}
+                              <strong>{text('修订', 'Revision')} {revision.revision_no}</strong>
+                              {isCurrent && <em>{text('当前', 'Current')}</em>}
                             </span>
-                            <span>{revisionSourceLabels[revision.source]} · {formatDateTime(revision.created_at)}</span>
+                            <span>{english ? ({ ai: 'AI extraction', human: 'Manual revision', import: 'Import baseline', restore: 'Version restore' } as const)[revision.source] : revisionSourceLabels[revision.source]} · {formatDateTime(revision.created_at, locale)}</span>
                             {countsLabel && (
                               <span className="job-version-timeline__counts">{countsLabel}</span>
                             )}
-                            <small>{revision.diff_summary || '内容已更新'}</small>
+                            <small>{revision.diff_summary || text('内容已更新', 'Content updated')}</small>
                           </span>
                         </button>
                         {canEdit && !isCurrent && (
                           <button className="rw-button rw-button--quiet job-version-timeline__restore" type="button" onClick={() => requestRestore(revision)}>
-                            <RotateCcw size={14} aria-hidden="true" />恢复
+                            <RotateCcw size={14} aria-hidden="true" />{text('恢复', 'Restore')}
                           </button>
                         )}
                       </li>
@@ -627,23 +633,23 @@ export function JobVersionManagementPage({
                     hasNext={data.history.has_next}
                     onPrevious={() => setPage((value) => Math.max(1, value - 1))}
                     onNext={() => setPage((value) => value + 1)}
-                    label="版本分页"
+                    label={text('版本分页', 'Version pagination')}
                   />
                 )}
               </section>
 
               <section className="job-version-detail" aria-live="polite">
                 {previewState?.status === 'loading' && (
-                  <ResourceFeedback tone="loading" title={`正在读取修订 ${previewState.revisionNo}`}>请稍候</ResourceFeedback>
+                  <ResourceFeedback tone="loading" title={`${text('正在读取修订', 'Loading revision')} ${previewState.revisionNo}`}>{text('请稍候', 'Please wait')}</ResourceFeedback>
                 )}
                 {previewState?.status === 'error' && (
-                  <ResourceFeedback tone="error" title={`修订 ${previewState.revisionNo} 不可用`}>{previewState.message}</ResourceFeedback>
+                  <ResourceFeedback tone="error" title={`${text('修订', 'Revision')} ${previewState.revisionNo} ${text('不可用', 'unavailable')}`}>{previewState.message}</ResourceFeedback>
                 )}
                 {previewState?.status === 'success' && (
                   <RevisionPreview revision={previewState.data} fieldName={data.job.field_name} />
                 )}
                 {!previewState && (
-                  <ResourceEmpty title="选择一个修订" description="从左侧时间线查看当时的岗位内容。" headingLevel={3} />
+                  <ResourceEmpty title={text('选择一个修订', 'Select a revision')} description={text('从左侧时间线查看当时的岗位内容。', 'Select the timeline on the left to inspect a previous job version.')} headingLevel={3} />
                 )}
               </section>
             </div>

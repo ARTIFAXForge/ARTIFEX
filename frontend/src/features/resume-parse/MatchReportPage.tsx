@@ -10,6 +10,7 @@ import type {
 } from './types.ts'
 import './resumeParseShared.css'
 import './MatchReportPage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type MatchReportPageProps = {
   reportId: string
@@ -62,10 +63,11 @@ function foldGap<T>(
  * （历史记录），此时什么都不渲染——把未知画成「加分」就是在编结论。
  */
 function GapTag({ required }: { required: GapRequired }) {
+  const { text } = useUiLanguage()
   if (required === null) return null
   return (
     <span className={`rpx-report__tag rpx-report__tag--${required}`}>
-      {required === 'must' ? '必备' : '加分'}
+      {required === 'must' ? text('必备', 'Required') : text('加分', 'Preferred')}
     </span>
   )
 }
@@ -90,6 +92,7 @@ function GapColumn({
   onToggleExpand: () => void
   children: ReactNode
 }) {
+  const { text } = useUiLanguage()
   return (
     <section
       className={`rpx-report__gap-col rpx-report__gap-col--${tone}`}
@@ -97,20 +100,20 @@ function GapColumn({
     >
       <header className="rpx-report__gap-head">
         <h2 className="rpx-report__gap-title">{title}</h2>
-        <span className="rpx-report__gap-count">{`${count} 项`}</span>
+        <span className="rpx-report__gap-count">{`${count} ${text('项', 'items')}`}</span>
       </header>
       <div className="rpx-report__gap-body">
         <ul className="rpx-report__gap-list">{children}</ul>
         {rest > 0 && (
           <p className="rpx-report__fold">
-            {`… 其余 ${rest} 项 `}
+            {text(`… 其余 ${rest} 项 `, `… ${rest} more `)}
             <button
               type="button"
               className="rpx-link"
               aria-expanded={expanded}
               onClick={onToggleExpand}
             >
-              {expanded ? '收起' : '展开'}
+              {expanded ? text('收起', 'Collapse') : text('展开', 'Expand')}
             </button>
           </p>
         )}
@@ -124,6 +127,7 @@ function GapColumn({
  * 差距三列（已具备/待提升/缺失，含图谱依据回溯）、学习路径三阶段时间线。
  */
 export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps) {
+  const { text } = useUiLanguage()
   const [report, setReport] = useState<MatchReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -170,10 +174,10 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
     return (
       <div className="rpx rpx-report">
         {loading ? (
-          <p className="rpx-loading">诊断报告加载中…</p>
+          <p className="rpx-loading">{text('诊断报告加载中…', 'Loading diagnosis report…')}</p>
         ) : (
           <p className="rpx-error">
-            {loadError || '诊断报告加载失败，请稍后重试。'}{' '}
+            {loadError || text('诊断报告加载失败，请稍后重试。', 'Unable to load the diagnosis report. Try again later.')}{' '}
             <button
               type="button"
               className="rpx-link"
@@ -183,7 +187,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
                 setReloadToken((token) => token + 1)
               }}
             >
-              重试
+              {text('重试', 'Retry')}
             </button>
           </p>
         )}
@@ -210,11 +214,11 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
         </h1>
         {report.graph_version !== null && (
           <span className="rpx-badge rpx-badge--gray">
-            {`图谱 ${report.graph_version}`}
+            {`${text('图谱', 'Graph')} ${report.graph_version}`}
           </span>
         )}
         <span className="rpx-report__time">
-          {`诊断时间 ${formatDateTimeMinute(report.created_at)}`}
+          {`${text('诊断时间', 'Diagnosed')} ${formatDateTimeMinute(report.created_at)}`}
         </span>
         <div className="rpx-report__actions rpx-report__no-print">
           {/*
@@ -227,25 +231,25 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
             className="rpx-btn"
             onClick={() => onOpenTalent(report.talent_id)}
           >
-            返回人才画像
+            {text('返回人才画像', 'Back to talent profile')}
           </button>
           <button
             type="button"
             className="rpx-btn rpx-btn--primary rpx-report__export"
             onClick={() => window.print()}
           >
-            导出报告 PDF
+            {text('导出报告 PDF', 'Export report PDF')}
           </button>
         </div>
       </header>
 
-      <section className="rpx-report__summary" aria-label="综合匹配度">
+      <section className="rpx-report__summary" aria-label={text('综合匹配度', 'Overall match')}>
         <div className="rpx-report__score-block">
           <p className="rpx-report__score">
             <span className="rpx-report__score-value">{report.total_score}</span>
             <span className="rpx-report__score-denominator">/100</span>
           </p>
-          <p className="rpx-report__score-label">综合匹配度</p>
+          <p className="rpx-report__score-label">{text('综合匹配度', 'Overall match')}</p>
           <span className="rpx-badge rpx-badge--amber rpx-report__verdict">
             {report.verdict}
           </span>
@@ -258,7 +262,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
                   <span className="rpx-report__dim-label">{dim.label}</span>
                   {dim.weight !== null && (
                     <span className="rpx-report__dim-weight">
-                      {`权重 ${formatPercent(dim.weight, 0)}`}
+                      {`${text('权重', 'Weight')} ${formatPercent(dim.weight, 0)}`}
                     </span>
                   )}
                 </span>
@@ -285,7 +289,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
       <div className="rpx-report__gaps">
         <GapColumn
           tone="green"
-          title="已具备"
+          title={text('已具备', 'Owned')}
           count={report.gaps.owned.length}
           rest={owned.rest}
           expanded={ownedExpanded}
@@ -309,7 +313,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
 
         <GapColumn
           tone="amber"
-          title="待提升"
+          title={text('待提升', 'Needs improvement')}
           count={report.gaps.improve.length}
           rest={improve.rest}
           expanded={improveExpanded}
@@ -334,7 +338,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
 
         <GapColumn
           tone="red"
-          title="缺失"
+          title={text('缺失', 'Missing')}
           count={report.gaps.missing.length}
           rest={missing.rest}
           expanded={missingExpanded}
@@ -367,7 +371,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
                         )
                       }
                     >
-                      {`图谱依据：${item.jd_evidence_count} 条 JD ›`}
+                      {text(`图谱依据：${item.jd_evidence_count} 条 JD ›`, `Graph evidence: ${item.jd_evidence_count} JD items ›`)}
                     </button>
                   </>
                 )}
@@ -376,7 +380,10 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
                 item.jd_evidence_count !== null && (
                   <div className="rpx-report__evidence">
                     <p className="rpx-report__evidence-main">
-                      {`「${item.skill}」在 ${item.jd_evidence_count} 条 JD 中被标注为必备要求 · 图谱 ${report.graph_version}`}
+                      {text(
+                        `「${item.skill}」在 ${item.jd_evidence_count} 条 JD 中被标注为必备要求 · 图谱 ${report.graph_version}`,
+                        `“${item.skill}” is marked as required in ${item.jd_evidence_count} job descriptions · Graph ${report.graph_version}`,
+                      )}
                     </p>
                   </div>
                 )}
@@ -385,9 +392,9 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
         </GapColumn>
       </div>
 
-      <section className="rpx-report__path" aria-label="学习路径规划">
+      <section className="rpx-report__path" aria-label={text('学习路径规划', 'Learning path planning')}>
         <header className="rpx-report__path-head">
-          <h2 className="rpx-report__path-title">学习路径规划</h2>
+          <h2 className="rpx-report__path-title">{text('学习路径规划', 'Learning path planning')}</h2>
           {displayedPath && (
             <span className="rpx-report__path-strategy">
               {displayedPath.strategy}
@@ -399,12 +406,12 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
             disabled={planPending}
             onClick={() => void handleGeneratePlan()}
           >
-            生成详细学习计划
+            {text('生成详细学习计划', 'Generate detailed learning plan')}
           </button>
         </header>
         {plan && (
           <p className="rpx-report__plan-notice" role="status">
-            {`已生成详细学习计划（${plan.learning_path_id}）`}
+            {text(`已生成详细学习计划（${plan.learning_path_id}）`, `Detailed learning plan generated (${plan.learning_path_id})`)}
           </p>
         )}
         {planError && (
@@ -425,7 +432,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
                   <p className="rpx-report__stage-content">{stage.content}</p>
                   {stage.retest_from !== null && stage.retest_to !== null ? (
                     <p className="rpx-report__stage-resources">
-                      {`预估复测：${stage.retest_from} → `}
+                      {text(`预估复测：${stage.retest_from} → `, `Estimated retest: ${stage.retest_from} → `)}
                       <span className="rpx-report__stage-retest">
                         {stage.retest_to}
                       </span>
@@ -443,7 +450,7 @@ export function MatchReportPage({ reportId, onOpenTalent }: MatchReportPageProps
             ))}
           </ol>
         ) : (
-          <p className="rpx-report__plan-notice">尚未生成学习路径</p>
+          <p className="rpx-report__plan-notice">{text('尚未生成学习路径', 'No learning path has been generated')}</p>
         )}
       </section>
     </div>

@@ -39,6 +39,7 @@ import type {
   MetricRatio,
 } from './types.ts'
 import './DashboardPanoramaPage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 
 export type DashboardPanoramaPageProps = {
   role: WorkspaceRole
@@ -73,6 +74,9 @@ const LEVEL_LABELS: Record<string, string> = {
   senior: '高级',
   expert: '专家',
 }
+const LEVEL_LABELS_EN: Record<string, string> = {
+  intern: 'Intern', junior: 'Junior', intermediate: 'Intermediate', senior: 'Senior', expert: 'Expert',
+}
 
 const QUALITY_DIMENSION_LABELS: Record<string, string> = {
   data_record: '数据记录',
@@ -80,6 +84,9 @@ const QUALITY_DIMENSION_LABELS: Record<string, string> = {
   extraction_evidence: '抽取证据',
   temporal: '时效性',
   content_independence: '内容独立性',
+}
+const QUALITY_DIMENSION_LABELS_EN: Record<string, string> = {
+  data_record: 'Data records', content_quality: 'Content quality', extraction_evidence: 'Extraction evidence', temporal: 'Freshness', content_independence: 'Content independence',
 }
 
 const RUN_STATUS_ORDER = [
@@ -96,6 +103,9 @@ const RUN_STATUS_LABELS: Record<string, string> = {
   pending: '等待中',
   cancelled: '已取消',
   failed: '失败',
+}
+const RUN_STATUS_LABELS_EN: Record<string, string> = {
+  succeeded: 'Succeeded', running: 'Running', pending: 'Pending', cancelled: 'Cancelled', failed: 'Failed',
 }
 
 const BACKLOG_STATUS_ORDER = [
@@ -115,6 +125,9 @@ const RECORD_STATUS_LABELS: Record<string, string> = {
   retryable_failed: '可重试',
   permanent_failed: '处理失败',
 }
+const RECORD_STATUS_LABELS_EN: Record<string, string> = {
+  pending_review: 'Needs review', discovered: 'Discovered', queued: 'Queued', fetching: 'Fetching', retryable_failed: 'Retryable', permanent_failed: 'Failed',
+}
 
 type CleaningMetricKey =
   | 'cleaning_coverage'
@@ -132,10 +145,16 @@ const CLEANING_METRICS: {
   { key: 'duplicate_record_rate', label: '重复记录', lowerIsBetter: true },
   { key: 'duplicate_segment_rate', label: '重复片段', lowerIsBetter: true },
 ]
+const CLEANING_METRICS_EN: typeof CLEANING_METRICS = [
+  { key: 'cleaning_coverage', label: 'Cleaning coverage', lowerIsBetter: false },
+  { key: 'schema_evidence_valid_rate', label: 'Extraction success', lowerIsBetter: false },
+  { key: 'duplicate_record_rate', label: 'Duplicate records', lowerIsBetter: true },
+  { key: 'duplicate_segment_rate', label: 'Duplicate segments', lowerIsBetter: true },
+]
 
-function formatInteger(value: number | null | undefined): string {
+function formatInteger(value: number | null | undefined, locale = 'zh-CN'): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return EM_DASH
-  return value.toLocaleString('zh-CN')
+  return value.toLocaleString(locale)
 }
 
 function formatScore(value: number | null | undefined): string {
@@ -160,11 +179,11 @@ function formatFraction(ratio: MetricRatio | null | undefined): string {
   )
 }
 
-function formatDateTime(value: string | null | undefined): string {
+function formatDateTime(value: string | null | undefined, locale = 'zh-CN'): string {
   if (!value) return EM_DASH
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return EM_DASH
-  return parsed.toLocaleString('zh-CN', {
+  return parsed.toLocaleString(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -173,10 +192,10 @@ function formatDateTime(value: string | null | undefined): string {
   })
 }
 
-function formatDayLabel(value: string): string {
+function formatDayLabel(value: string, locale = 'zh-CN'): string {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return EM_DASH
-  return parsed.toLocaleDateString('zh-CN', {
+  return parsed.toLocaleDateString(locale, {
     month: '2-digit',
     day: '2-digit',
   })
@@ -199,9 +218,9 @@ function formatAvailabilityRange(bucket: DashboardDynamicsBucket): string {
   return formatHourLabel(bucket.start) + ' – ' + formatHourLabel(bucket.end)
 }
 
-function levelLabel(value: string | null | undefined): string {
-  if (!value) return '未标注级别'
-  return LEVEL_LABELS[value] ?? '其他级别'
+function levelLabel(value: string | null | undefined, english = false): string {
+  if (!value) return english ? 'Unspecified level' : '未标注级别'
+  return (english ? LEVEL_LABELS_EN : LEVEL_LABELS)[value] ?? (english ? 'Other level' : '其他级别')
 }
 
 function textOrDefault(
@@ -224,12 +243,12 @@ function hasComputableRatio(
   )
 }
 
-function describeApiError(error: unknown): string {
+function describeApiError(error: unknown, english: boolean): string {
   if (error instanceof ApiRequestError) {
-    if (error.status === 403) return '暂无权限查看这部分数据。'
-    if (error.status === 404) return '这部分数据尚未准备好。'
+    if (error.status === 403) return english ? 'You do not have permission to view this data.' : '暂无权限查看这部分数据。'
+    if (error.status === 404) return english ? 'This data is not ready yet.' : '这部分数据尚未准备好。'
   }
-  return '数据暂时不可用，请稍后重试。'
+  return english ? 'Data is temporarily unavailable. Try again later.' : '数据暂时不可用，请稍后重试。'
 }
 
 type PanelStatus = 'loading' | 'ready' | 'error'
@@ -253,6 +272,7 @@ function usePanel<T>(
   load: (signal: AbortSignal) => Promise<T>,
   resetKey: number,
 ): PanelResource<T> {
+  const { english } = useUiLanguage()
   const [snapshot, setSnapshot] = useState<PanelSnapshot<T> | null>(null)
   const [retryKey, setRetryKey] = useState(0)
 
@@ -272,7 +292,7 @@ function usePanel<T>(
           resetKey,
           retryKey,
           data: null,
-          error: describeApiError(error),
+          error: describeApiError(error, english),
         })
       },
     )
@@ -281,7 +301,7 @@ function usePanel<T>(
       cancelled = true
       controller.abort()
     }
-  }, [load, resetKey, retryKey])
+  }, [english, load, resetKey, retryKey])
 
   const current =
     snapshot &&
@@ -311,12 +331,13 @@ function PanelNotice({
   children: ReactNode
   onRetry?: () => void
 }) {
+  const { text } = useUiLanguage()
   return (
     <div className="insight-board__notice" role="status">
       <span>{children}</span>
       {onRetry && (
         <button className="rw-button" type="button" onClick={onRetry}>
-          重试
+          {text('重试', 'Retry')}
         </button>
       )}
     </div>
@@ -344,6 +365,7 @@ function Panel({
   fallback,
   children,
 }: PanelProps) {
+  const { text } = useUiLanguage()
   const classes =
     'insight-board__panel' + (className ? ' ' + className : '')
 
@@ -358,13 +380,13 @@ function Panel({
           <span />
           <span />
           <span />
-          <span className="insight-board__visually-hidden">正在加载</span>
+          <span className="insight-board__visually-hidden">{text('正在加载', 'Loading')}</span>
         </div>
       )}
       {status === 'error' && (
         <>
           <PanelNotice onRetry={onRetry}>
-            数据暂时不可用，请稍后重试。
+            {text('数据暂时不可用，请稍后重试。', 'Data is temporarily unavailable. Try again later.')}
           </PanelNotice>
           {fallback}
         </>
@@ -389,6 +411,7 @@ function SummaryMetric({
   status: PanelStatus
   onRetry: () => void
 }) {
+  const { text } = useUiLanguage()
   return (
     <div className="insight-board__summary-item">
       <span>{label}</span>
@@ -399,10 +422,10 @@ function SummaryMetric({
       )}
       <strong>{status === 'ready' ? value : EM_DASH}</strong>
       {status === 'ready' && caption && <small>{caption}</small>}
-      {status === 'loading' && <small>正在加载</small>}
+      {status === 'loading' && <small>{text('正在加载', 'Loading')}</small>}
       {status === 'error' && (
         <button type="button" onClick={onRetry}>
-          暂不可用，重试
+          {text('暂不可用，重试', 'Unavailable, retry')}
         </button>
       )}
     </div>
@@ -418,14 +441,14 @@ function availabilityState(bucket: DashboardDynamicsBucket): AvailabilityState {
   return 'failed'
 }
 
-function availabilityDescription(bucket: DashboardDynamicsBucket): string {
-  const suffix = bucket.complete ? '' : '，当前时段数据仍在更新'
-  if (bucket.run_count <= 0) return '没有采集运行' + suffix
+function availabilityDescription(bucket: DashboardDynamicsBucket, english = false): string {
+  const suffix = bucket.complete ? '' : english ? ', data is still updating' : '，当前时段数据仍在更新'
+  if (bucket.run_count <= 0) return (english ? 'No collection runs' : '没有采集运行') + suffix
   return (
     formatInteger(bucket.succeeded) +
-    ' 次成功，' +
+    (english ? ' succeeded, ' : ' 次成功，') +
     formatInteger(bucket.failed) +
-    ' 次失败' +
+    (english ? ' failed' : ' 次失败') +
     suffix
   )
 }
@@ -494,6 +517,7 @@ function AvailabilityStrip({
 }: {
   buckets: DashboardDynamicsBucket[]
 }) {
+  const { english, text } = useUiLanguage()
   const detailId = useId()
   const stripRef = useRef<HTMLOListElement>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
@@ -580,7 +604,7 @@ function AvailabilityStrip({
   }, [])
 
   if (buckets.length === 0) {
-    return <p className="insight-board__empty">当前窗口内暂无运行记录。</p>
+    return <p className="insight-board__empty">{text('当前窗口内暂无运行记录。', 'No runs in the current window.')}</p>
   }
 
   const selected = buckets[selectedIndex]
@@ -644,13 +668,13 @@ function AvailabilityStrip({
       className="insight-board__availability"
       role="group"
       tabIndex={0}
-      aria-label="四小时运行情况，可拖动、滚轮滑动或将鼠标悬停在两侧查看"
+      aria-label={text('四小时运行情况，可拖动、滚轮滑动或将鼠标悬停在两侧查看', 'Four-hour run status. Drag, scroll, or hover near the edges to browse.')}
       aria-describedby={detailId}
       onKeyDown={handleKeyDown}
     >
       <figcaption className="insight-board__availability-toolbar">
         <span className="insight-board__availability-title">
-          运行状况 <span>每格 4 小时</span>
+          {text('运行状况', 'Run status')} <span>{text('每格 4 小时', '4 hours per cell')}</span>
         </span>
       </figcaption>
       <ol
@@ -694,12 +718,12 @@ function AvailabilityStrip({
                 aria-label={
                   formatAvailabilityRange(bucket) +
                   '：' +
-                  availabilityDescription(bucket)
+                  availabilityDescription(bucket, english)
                 }
                 title={
                   formatAvailabilityRange(bucket) +
                   '：' +
-                  availabilityDescription(bucket)
+                  availabilityDescription(bucket, english)
                 }
                 onFocus={() => setActiveStart(bucket.start)}
                 onClick={() => setActiveStart(bucket.start)}
@@ -714,18 +738,18 @@ function AvailabilityStrip({
         aria-live="polite"
       >
         <strong>{formatAvailabilityRange(selected)}</strong>
-        <span>{availabilityDescription(selected)}</span>
+        <span>{availabilityDescription(selected, english)}</span>
       </output>
       <div className="insight-board__availability-axis">
         <span>{formatHourLabel(buckets[0].start)}</span>
         <span>{formatHourLabel(buckets[buckets.length - 1].end)}</span>
       </div>
       <ul className="insight-board__legend">
-        <li><span className="is-success" aria-hidden="true" />全部成功</li>
-        <li><span className="is-partial" aria-hidden="true" />部分失败</li>
-        <li><span className="is-failed" aria-hidden="true" />全部失败</li>
-        <li><span className="is-idle" aria-hidden="true" />暂无运行</li>
-        <li><span className="is-incomplete" aria-hidden="true" />数据更新中</li>
+        <li><span className="is-success" aria-hidden="true" />{text('全部成功', 'All succeeded')}</li>
+        <li><span className="is-partial" aria-hidden="true" />{text('部分失败', 'Partially failed')}</li>
+        <li><span className="is-failed" aria-hidden="true" />{text('全部失败', 'All failed')}</li>
+        <li><span className="is-idle" aria-hidden="true" />{text('暂无运行', 'No runs')}</li>
+        <li><span className="is-incomplete" aria-hidden="true" />{text('数据更新中', 'Updating')}</li>
       </ul>
     </figure>
   )
@@ -749,6 +773,7 @@ function DonutChart({
   centerLabel: string
   emptyText: string
 }) {
+  const { text } = useUiLanguage()
   const visible = segments.filter((segment) => segment.value > 0)
   const total = visible.reduce((sum, segment) => sum + segment.value, 0)
   const arcs = visible.reduce<
@@ -773,7 +798,7 @@ function DonutChart({
       <svg
         viewBox="0 0 120 120"
         role="img"
-        aria-label={'数据源状态：' + description}
+        aria-label={text('数据源状态：', 'Data source status: ') + description}
       >
         <circle className="insight-board__donut-track" cx="60" cy="60" r="45" />
         {arcs.map((segment) => (
@@ -822,6 +847,7 @@ function DiscoveryTrendChart({
   buckets: DashboardDynamicsBucket[]
   titleId: string
 }) {
+  const { text } = useUiLanguage()
   const [activeIndex, setActiveIndex] = useState(
     Math.max(0, buckets.length - 1),
   )
@@ -898,14 +924,14 @@ function DiscoveryTrendChart({
       className="insight-board__trend"
       role="group"
       tabIndex={0}
-      aria-label="每日发现条目趋势，可悬停或使用左右方向键查看"
+      aria-label={text('每日发现条目趋势，可悬停或使用左右方向键查看', 'Daily discovery trend. Hover or use the arrow keys to inspect.')}
       aria-describedby={titleId + '-detail'}
       onKeyDown={handleKeyDown}
     >
       <ul className="insight-board__legend">
-        <li><span className="is-total" aria-hidden="true" />发现条目</li>
-        <li><span className="is-first" aria-hidden="true" />首次发现</li>
-        <li><span className="is-incomplete" aria-hidden="true" />仍在更新</li>
+        <li><span className="is-total" aria-hidden="true" />{text('发现条目', 'Discovered items')}</li>
+        <li><span className="is-first" aria-hidden="true" />{text('首次发现', 'First discovered')}</li>
+        <li><span className="is-incomplete" aria-hidden="true" />{text('仍在更新', 'Still updating')}</li>
       </ul>
       <svg
         viewBox={'0 0 ' + TREND_WIDTH + ' ' + TREND_HEIGHT}
@@ -915,7 +941,7 @@ function DiscoveryTrendChart({
         onMouseMove={handlePointerMove}
       >
         <title id={titleId}>
-          每日发现条目趋势，峰值 {formatInteger(peak)} 条
+          {text('每日发现条目趋势，峰值', 'Daily discovery trend, peak')} {formatInteger(peak)}
         </title>
         {[0, 0.5, 1].map((step) => {
           const y = TREND_PAD_TOP + usableHeight * step
@@ -964,7 +990,7 @@ function DiscoveryTrendChart({
           >
             <title>
               {formatDayLabel(bucket.start)}：
-              {formatInteger(bucket.items_discovered)} 条
+              {formatInteger(bucket.items_discovered)} {text('条', 'items')}
             </title>
           </circle>
         ))}
@@ -982,13 +1008,13 @@ function DiscoveryTrendChart({
         aria-live="polite"
       >
         <strong>{formatDayLabel(selected.start)}</strong>
-        <span>发现 {formatInteger(selected.items_discovered)} 条</span>
-        <span>首次发现 {formatInteger(selected.first_discovered_count)} 条</span>
-        <span>新增岗位 {formatInteger(selected.new_jobs_created)} 个</span>
+        <span>{text(`发现 ${formatInteger(selected.items_discovered)} 条`, `Discovered ${formatInteger(selected.items_discovered)}`)}</span>
+        <span>{text('首次发现', 'First discovered')} {formatInteger(selected.first_discovered_count)}</span>
+        <span>{text(`新增岗位 ${formatInteger(selected.new_jobs_created)} 个`, `New jobs ${formatInteger(selected.new_jobs_created)}`)}</span>
       </output>
       <div className="insight-board__trend-axis">
         <span>{formatDayLabel(buckets[0].start)}</span>
-        <span>单日峰值 {formatInteger(peak)}</span>
+        <span>{text('单日峰值', 'Daily peak')} {formatInteger(peak)}</span>
         <span>{formatDayLabel(buckets[buckets.length - 1].start)}</span>
       </div>
     </figure>
@@ -1010,10 +1036,13 @@ function FunnelRow({
   parentValue?: number
   tone: 'base' | 'known' | 'candidate' | 'job' | 'failed'
 }) {
+  const { english } = useUiLanguage()
   const width = base > 0 ? Math.min(1, Math.max(0, value / base)) : 0
   const share =
     parentValue !== undefined && parentValue > 0
-      ? '占' + parentLabel + ' ' + formatPercent(value / parentValue)
+      ? english
+        ? `Share of ${parentLabel} ${formatPercent(value / parentValue)}`
+        : `占${parentLabel} ${formatPercent(value / parentValue)}`
       : EM_DASH
 
   return (
@@ -1073,6 +1102,7 @@ function RadialMetric({
   lowerIsBetter: boolean
   metric: DashboardCleaningMetric
 }) {
+  const { text } = useUiLanguage()
   const available =
     metric.status !== 'unavailable' &&
     hasComputableRatio(metric.value, metric.denominator)
@@ -1081,7 +1111,7 @@ function RadialMetric({
     : 0
   const description = available
     ? formatPercent(metric.value, 1)
-    : '暂无数据'
+    : text('暂无数据', 'No data')
 
   return (
     <li className="insight-board__radial">
@@ -1114,8 +1144,8 @@ function RadialMetric({
             ? formatInteger(metric.numerator) +
               ' / ' +
               formatInteger(metric.denominator) +
-              ' 条'
-            : '暂无可用样本'}
+              text(' 条', ' samples')
+            : text('暂无可用样本', 'No usable samples')}
         </small>
       </div>
     </li>
@@ -1138,6 +1168,7 @@ function safeCount(value: number | null | undefined): number {
 function aggregateFieldGrowth(
   items: DashboardRoleGrowthItem[],
   fieldLabels: ReadonlyMap<string, string>,
+  fallbackName = '未分类领域',
 ): FieldGrowthSummary[] {
   return items
     .reduce<FieldGrowthSummary[]>((groups, item) => {
@@ -1147,7 +1178,7 @@ function aggregateFieldGrowth(
        * 恒为 undefined，整列会静默退化成「未分类领域」。
        */
       const fieldCode = item.field?.trim() ?? ''
-      const name = fieldLabels.get(fieldCode) ?? '未分类领域'
+      const name = fieldLabels.get(fieldCode) ?? fallbackName
       const existing = groups.find((group) => group.name === name)
       if (!existing) {
         return [
@@ -1174,9 +1205,9 @@ function aggregateFieldGrowth(
     .toSorted((left, right) => right.current - left.current)
 }
 
-function fieldGrowthChange(field: FieldGrowthSummary): string {
+function fieldGrowthChange(field: FieldGrowthSummary, english = false): string {
   if (field.baseline <= 0) {
-    return field.current > 0 ? '新出现' : EM_DASH
+    return field.current > 0 ? (english ? 'New' : '新出现') : EM_DASH
   }
   const change = ((field.current - field.baseline) / field.baseline) * 100
   return (change > 0 ? '+' : '') + change.toFixed(1) + '%'
@@ -1191,6 +1222,7 @@ function FieldGrowthChart({
   mode?: 'growth' | 'distribution'
   total?: number
 }) {
+  const { english, text } = useUiLanguage()
   const [activeIndex, setActiveIndex] = useState(0)
   const selectedIndex = Math.min(activeIndex, Math.max(0, fields.length - 1))
   const selected = fields[selectedIndex]
@@ -1201,7 +1233,7 @@ function FieldGrowthChart({
   )
 
   if (fields.length === 0 || !selected) {
-    return <p className="insight-board__empty">当前范围内暂无领域增长数据。</p>
+    return <p className="insight-board__empty">{text('当前范围内暂无领域增长数据。', 'No field growth data in the current scope.')}</p>
   }
 
   return (
@@ -1210,15 +1242,15 @@ function FieldGrowthChart({
         'insight-board__field-growth' +
         (isDistribution ? ' is-distribution' : '')
       }
-      aria-label={isDistribution ? '当前领域分布' : '领域增长对比'}
+      aria-label={isDistribution ? text('当前领域分布', 'Current field distribution') : text('领域增长对比', 'Field growth comparison')}
     >
       <ul className="insight-board__legend">
         <li>
           <span className="is-current" aria-hidden="true" />
-          {isDistribution ? '当前岗位' : '本期'}
+          {isDistribution ? text('当前岗位', 'Current jobs') : text('本期', 'Current')}
         </li>
         {!isDistribution && (
-          <li><span className="is-baseline" aria-hidden="true" />基期</li>
+          <li><span className="is-baseline" aria-hidden="true" />{text('基期', 'Baseline')}</li>
         )}
       </ul>
       <ol>
@@ -1253,18 +1285,18 @@ function FieldGrowthChart({
         <strong>{selected.name}</strong>
         {isDistribution ? (
           <>
-            <span>{formatInteger(selected.current)} 个岗位</span>
+            <span>{formatInteger(selected.current)} {text('个岗位', 'jobs')}</span>
             <span>
-              占当前岗位{' '}
+              {text('占当前岗位', 'Share of current jobs')}{' '}
               {formatPercent(total > 0 ? selected.current / total : null, 1)}
             </span>
           </>
         ) : (
           <>
-            <span>本期 {formatInteger(selected.current)}</span>
-            <span>基期 {formatInteger(selected.baseline)}</span>
-            <span>变化 {fieldGrowthChange(selected)}</span>
-            <span>包含 {formatInteger(selected.roles)} 类岗位</span>
+            <span>{text('本期', 'Current')} {formatInteger(selected.current)}</span>
+            <span>{text('基期', 'Baseline')} {formatInteger(selected.baseline)}</span>
+            <span>{text('变化', 'Change')} {fieldGrowthChange(selected, english)}</span>
+            <span>{text('包含', 'Includes')} {formatInteger(selected.roles)} {text('类岗位', 'job types')}</span>
           </>
         )}
       </output>
@@ -1277,6 +1309,11 @@ export function DashboardPanoramaPage({
   canRunAgent,
   onNavigate,
 }: DashboardPanoramaPageProps) {
+  const { english, locale, text } = useUiLanguage()
+  const visibleRunStatusLabels = english ? RUN_STATUS_LABELS_EN : RUN_STATUS_LABELS
+  const visibleRecordStatusLabels = english ? RECORD_STATUS_LABELS_EN : RECORD_STATUS_LABELS
+  const visibleQualityDimensionLabels = english ? QUALITY_DIMENSION_LABELS_EN : QUALITY_DIMENSION_LABELS
+  const visibleCleaningMetrics = english ? CLEANING_METRICS_EN : CLEANING_METRICS
   const idPrefix = useId()
   const [scope, setScope] = useState<PanoramaScopeFilters>({})
   const [windowDays, setWindowDays] = useState<number>(30)
@@ -1429,19 +1466,19 @@ export function DashboardPanoramaPage({
   const sourceSegments: DonutSegment[] = [
     {
       key: 'ready',
-      label: '已就绪',
+      label: text('已就绪', 'Ready'),
       value: readySources,
       tone: 'ready',
     },
     {
       key: 'waiting',
-      label: '已启用未就绪',
+      label: text('已启用未就绪', 'Enabled, not ready'),
       value: Math.max(0, enabledSources - readySources),
       tone: 'waiting',
     },
     {
       key: 'idle',
-      label: '未启用',
+      label: text('未启用', 'Disabled'),
       value: Math.max(0, registeredSources - enabledSources),
       tone: 'idle',
     },
@@ -1451,7 +1488,7 @@ export function DashboardPanoramaPage({
 
   const availabilityRunStatusItems = RUN_STATUS_ORDER.map((status) => ({
     status,
-    label: RUN_STATUS_LABELS[status] ?? '其他状态',
+    label: visibleRunStatusLabels[status] ?? text('其他状态', 'Other status'),
     value: availability.data?.runs.by_status[status] ?? 0,
   })).filter((item) => item.value > 0)
 
@@ -1470,15 +1507,19 @@ export function DashboardPanoramaPage({
   )
   const fieldGrowth = useMemo(
     () =>
-      aggregateFieldGrowth(growth.data?.items ?? [], fieldLabels)
+      aggregateFieldGrowth(
+        growth.data?.items ?? [],
+        fieldLabels,
+        text('未分类领域', 'Uncategorized field'),
+      )
         .slice(0, FIELD_CHART_COUNT),
-    [fieldLabels, growth.data],
+    [fieldLabels, growth.data, text],
   )
   const fieldDistribution = useMemo<FieldGrowthSummary[]>(
     () =>
       (overview.data?.by_field ?? [])
         .map((field) => ({
-          name: textOrDefault(field.name, '未分类领域'),
+          name: textOrDefault(field.name, text('未分类领域', 'Uncategorized field')),
           current: safeCount(field.job_count),
           baseline: 0,
           roles: 0,
@@ -1486,7 +1527,7 @@ export function DashboardPanoramaPage({
         .filter((field) => field.current > 0)
         .toSorted((left, right) => right.current - left.current)
         .slice(0, FIELD_CHART_COUNT),
-    [overview.data],
+    [overview.data, text],
   )
   const showFieldDistribution =
     growth.status === 'ready' && fieldGrowth.length === 0
@@ -1503,23 +1544,23 @@ export function DashboardPanoramaPage({
     <div className="insight-board">
       <header className="insight-board__masthead">
         <div className="insight-board__identity">
-          <h1 className="insight-board__title">工作区概览</h1>
+          <h1 className="insight-board__title">{text('工作区概览', 'Workspace overview')}</h1>
           <p className="insight-board__lede">
-            查看采集稳定性、数据增长和岗位质量。
+            {text('查看采集稳定性、数据增长和岗位质量。', 'Monitor collection reliability, data growth, and job quality.')}
           </p>
           <p className="insight-board__stamp">
-            数据更新于 {serverAsOf ? formatDateTime(serverAsOf) : EM_DASH}
+            {text('数据更新于', 'Data updated')} {serverAsOf ? formatDateTime(serverAsOf, locale) : EM_DASH}
           </p>
         </div>
 
         <div className="insight-board__controls">
           <label className="insight-board__control">
-            <span>领域</span>
+            <span>{text('领域', 'Field')}</span>
             <ThemedSelect
               value={scope.field ?? ''}
               onChange={(event) => updateScope('field', event.target.value)}
             >
-              <option value="">全部领域</option>
+              <option value="">{text('全部领域', 'All fields')}</option>
               {(facets.data?.by_field ?? []).map((entry) => (
                 <option key={entry.field} value={entry.field}>
                   {entry.name}
@@ -1529,27 +1570,27 @@ export function DashboardPanoramaPage({
           </label>
 
           <label className="insight-board__control">
-            <span>级别</span>
+            <span>{text('级别', 'Level')}</span>
             <ThemedSelect
               value={scope.level ?? ''}
               onChange={(event) => updateScope('level', event.target.value)}
             >
-              <option value="">全部级别</option>
+              <option value="">{text('全部级别', 'All levels')}</option>
               {(facets.data?.by_level ?? []).map((entry) => (
                 <option key={entry.level} value={entry.level}>
-                  {levelLabel(entry.level)}
+                  {levelLabel(entry.level, english)}
                 </option>
               ))}
             </ThemedSelect>
           </label>
 
           <label className="insight-board__control">
-            <span>技术方向</span>
+            <span>{text('技术方向', 'Technology')}</span>
             <ThemedSelect
               value={scope.category ?? ''}
               onChange={(event) => updateScope('category', event.target.value)}
             >
-              <option value="">全部方向</option>
+              <option value="">{text('全部方向', 'All technologies')}</option>
               {(facets.data?.by_category ?? []).map((entry) => (
                 <option key={entry.category} value={entry.category}>
                   {entry.name}
@@ -1561,9 +1602,9 @@ export function DashboardPanoramaPage({
           <div
             className="insight-board__control"
             role="group"
-            aria-label="统计窗口"
+            aria-label={text('统计窗口', 'Reporting window')}
           >
-            <span>时间范围</span>
+            <span>{text('时间范围', 'Time range')}</span>
             <div className="insight-board__segmented">
               {WINDOW_CHOICES.map((days) => (
                 <button
@@ -1575,7 +1616,7 @@ export function DashboardPanoramaPage({
                     setWindowAnchor(currentWindowAnchor())
                   }}
                 >
-                  {days} 天
+                  {days} {text('天', 'days')}
                 </button>
               ))}
             </div>
@@ -1588,12 +1629,12 @@ export function DashboardPanoramaPage({
                 type="button"
                 onClick={() => setScope({})}
               >
-                重置
+                {text('重置', 'Reset')}
               </button>
             )}
             <button className="rw-button" type="button" onClick={refreshAll}>
               <RefreshCw size={14} aria-hidden="true" />
-              刷新
+              {text('刷新', 'Refresh')}
             </button>
             {canRunAgent && canRoleReachSection(role, 'agent') && (
               <button
@@ -1601,7 +1642,7 @@ export function DashboardPanoramaPage({
                 type="button"
                 onClick={() => onNavigate('agent')}
               >
-                开始新任务
+                {text('开始新任务', 'Start new task')}
                 <ArrowUpRight size={14} aria-hidden="true" />
               </button>
             )}
@@ -1611,36 +1652,36 @@ export function DashboardPanoramaPage({
 
       {facets.status === 'error' && (
         <PanelNotice onRetry={facets.reload}>
-          筛选项暂时不可用，当前展示全部范围。
+          {text('筛选项暂时不可用，当前展示全部范围。', 'Filters are temporarily unavailable. Showing the full scope.')}
         </PanelNotice>
       )}
 
-      <section className="insight-board__summary" aria-label="关键概览">
+      <section className="insight-board__summary" aria-label={text('关键概览', 'Key metrics')}>
         <SummaryMetric
-          label="岗位资产"
+          label={text('岗位资产', 'Job assets')}
           value={formatInteger(overview.data?.total_jobs)}
-          caption={formatInteger(overview.data?.total_fields) + ' 个领域'}
+          caption={formatInteger(overview.data?.total_fields, locale) + text(' 个领域', ' fields')}
           status={overview.status}
           onRetry={overview.reload}
         />
         <SummaryMetric
-          label="技能覆盖"
+          label={text('技能覆盖', 'Skill coverage')}
           value={formatInteger(overview.data?.total_skills)}
-          caption={formatInteger(overview.data?.total_levels) + ' 个岗位级别'}
+          caption={formatInteger(overview.data?.total_levels, locale) + text(' 个岗位级别', ' job levels')}
           status={overview.status}
           onRetry={overview.reload}
         />
         <SummaryMetric
-          label="新增岗位"
+          label={text('新增岗位', 'New jobs')}
           value={formatInteger(dynamics.data?.runs.new_jobs_created)}
-          caption={'最近 ' + windowDays + ' 天'}
+          caption={text('最近', 'Last') + ' ' + windowDays + ' ' + text('天', 'days')}
           status={dynamics.status}
           onRetry={dynamics.reload}
         />
         <SummaryMetric
-          label="岗位质量"
+          label={text('岗位质量', 'Job quality')}
           value={formatScore(quality.data?.overall_score.mean)}
-          valueLabel="平均"
+          valueLabel={text('平均', 'Average')}
           status={quality.status}
           onRetry={quality.reload}
         />
@@ -1652,25 +1693,25 @@ export function DashboardPanoramaPage({
       >
         <header className="insight-board__section-head">
           <div>
-            <h2 id={idPrefix + '-operations'}>运行概况</h2>
-            <p>采集链路与数据源的当前状态。</p>
+            <h2 id={idPrefix + '-operations'}>{text('运行概况', 'Operations')}</h2>
+            <p>{text('采集链路与数据源的当前状态。', 'Current collection pipeline and data source status.')}</p>
           </div>
         </header>
 
         <div className="insight-board__grid insight-board__grid--operations">
           <Panel
             className="insight-board__panel--availability"
-            title="采集服务可用度"
+            title={text('采集服务可用度', 'Collection availability')}
             headingId={idPrefix + '-availability'}
             status={availability.status}
             onRetry={availability.reload}
-            meta={<span>最近 {AVAILABILITY_WINDOW_DAYS} 天</span>}
+            meta={<span>{text('最近', 'Last')} {AVAILABILITY_WINDOW_DAYS} {text('天', 'days')}</span>}
           >
             {availability.data && (
               <>
                 <div className="insight-board__availability-metrics">
                   <div className="insight-board__availability-metric">
-                    <span>运行可用度（{AVAILABILITY_WINDOW_DAYS} 天）</span>
+                    <span>{text('运行可用度', 'Run availability')} ({AVAILABILITY_WINDOW_DAYS} {text('天', 'days')})</span>
                     <strong>
                       {hasComputableRatio(
                         availability.data.runs.success_rate.value,
@@ -1684,24 +1725,24 @@ export function DashboardPanoramaPage({
                     </strong>
                     <small>
                       {availability.data.runs.total > 0
-                        ? '成功运行 ' +
+                        ? text('成功运行', 'Successful runs') + ' ' +
                           formatFraction(availability.data.runs.success_rate)
-                        : '当前窗口内暂无采集运行'}
+                        : text('当前窗口内暂无采集运行', 'No collection runs in this window')}
                     </small>
                   </div>
                   <div className="insight-board__availability-metric">
-                    <span>数据源可用度</span>
+                    <span>{text('数据源可用度', 'Data source availability')}</span>
                     <strong>{formatPercent(sourceReadiness, 0)}</strong>
                     <small>
-                      就绪 {formatInteger(readySources)} /{' '}
-                      {formatInteger(registeredSources)}
+                      {text('就绪', 'Ready')} {formatInteger(readySources, locale)} /{' '}
+                      {formatInteger(registeredSources, locale)}
                     </small>
                   </div>
                 </div>
 
                 <AvailabilityStrip buckets={availabilityBuckets} />
 
-                <ul className="insight-board__run-counts" aria-label="运行状态统计">
+                <ul className="insight-board__run-counts" aria-label={text('运行状态统计', 'Run status counts')}>
                   {availabilityRunStatusItems.map((item) => (
                     <li key={item.status} className={'is-' + item.status}>
                       <span>{item.label}</span>
@@ -1715,16 +1756,16 @@ export function DashboardPanoramaPage({
 
           <Panel
             className="insight-board__panel--sources"
-            title="数据源状态"
+            title={text('数据源状态', 'Data source status')}
             headingId={idPrefix + '-sources'}
             status={dynamics.status}
             onRetry={dynamics.reload}
             meta={
               dynamics.data && (
                 <span>
-                  最近采集{' '}
+                  {text('最近采集', 'Latest collection')}{' '}
                   {formatDateTime(
-                    dynamics.data.source_snapshot.latest_discovery_at,
+                    dynamics.data.source_snapshot.latest_discovery_at, locale,
                   )}
                 </span>
               )
@@ -1735,22 +1776,22 @@ export function DashboardPanoramaPage({
                 <DonutChart
                   segments={sourceSegments}
                   centerValue={formatInteger(registeredSources)}
-                  centerLabel="数据源"
-                  emptyText="尚未登记数据源。"
+                  centerLabel={text('数据源', 'Data sources')}
+                  emptyText={text('尚未登记数据源。', 'No data sources registered.')}
                 />
                 <div className="insight-board__source-output">
-                  <span>本期采集</span>
+                  <span>{text('本期采集', 'This period')}</span>
                   <dl>
                     <div>
-                      <dt>抓取页数</dt>
+                      <dt>{text('抓取页数', 'Pages fetched')}</dt>
                       <dd>{formatInteger(dynamics.data.runs.pages_fetched)}</dd>
                     </div>
                     <div>
-                      <dt>发现条目</dt>
+                      <dt>{text('发现条目', 'Items discovered')}</dt>
                       <dd>{formatInteger(dynamics.data.runs.items_discovered)}</dd>
                     </div>
                     <div>
-                      <dt>新增岗位</dt>
+                      <dt>{text('新增岗位', 'New jobs')}</dt>
                       <dd>{formatInteger(dynamics.data.runs.new_jobs_created)}</dd>
                     </div>
                   </dl>
@@ -1767,21 +1808,21 @@ export function DashboardPanoramaPage({
       >
         <header className="insight-board__section-head">
           <div>
-            <h2 id={idPrefix + '-flow'}>数据流动</h2>
-            <p>从发现记录到形成岗位的变化与转化。</p>
+            <h2 id={idPrefix + '-flow'}>{text('数据流动', 'Data flow')}</h2>
+            <p>{text('从发现记录到形成岗位的变化与转化。', 'Changes and conversion from discovered items to jobs.')}</p>
           </div>
         </header>
 
         <div className="insight-board__grid insight-board__grid--flow">
           <Panel
-            title="采集趋势"
+            title={text('采集趋势', 'Collection trend')}
             headingId={idPrefix + '-trend'}
             status={dynamics.status}
             onRetry={dynamics.reload}
             meta={
               dynamics.data && (
                 <span>
-                  发现 {formatInteger(dynamics.data.runs.items_discovered)} 条
+                  {text('发现', 'Discovered')} {formatInteger(dynamics.data.runs.items_discovered, locale)}
                 </span>
               )
             }
@@ -1789,7 +1830,7 @@ export function DashboardPanoramaPage({
             {dynamics.data &&
               (dynamics.data.buckets.length === 0 ? (
                 <p className="insight-board__empty">
-                  当前窗口内暂无采集数据。
+                  {text('当前窗口内暂无采集数据。', 'No collection data in this window.')}
                 </p>
               ) : (
                 <>
@@ -1798,26 +1839,26 @@ export function DashboardPanoramaPage({
                     titleId={idPrefix + '-trend-chart'}
                   />
                   <details className="insight-board__table-alt">
-                    <summary>查看每日明细</summary>
+                    <summary>{text('查看每日明细', 'View daily details')}</summary>
                     <div className="insight-board__scroller">
                       <table>
                         <caption className="insight-board__visually-hidden">
-                          每日采集明细
+                          {text('每日采集明细', 'Daily collection details')}
                         </caption>
                         <thead>
                           <tr>
-                            <th scope="col">日期</th>
-                            <th scope="col">运行</th>
-                            <th scope="col">成功</th>
-                            <th scope="col">失败</th>
-                            <th scope="col">首次发现</th>
-                            <th scope="col">新增岗位</th>
+                            <th scope="col">{text('日期', 'Date')}</th>
+                            <th scope="col">{text('运行', 'Runs')}</th>
+                            <th scope="col">{text('成功', 'Succeeded')}</th>
+                            <th scope="col">{text('失败', 'Failed')}</th>
+                            <th scope="col">{text('首次发现', 'First discovered')}</th>
+                            <th scope="col">{text('新增岗位', 'New jobs')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {dynamics.data.buckets.map((bucket) => (
                             <tr key={bucket.start}>
-                              <th scope="row">{formatDayLabel(bucket.start)}</th>
+                              <th scope="row">{formatDayLabel(bucket.start, locale)}</th>
                               <td>{formatInteger(bucket.run_count)}</td>
                               <td>{formatInteger(bucket.succeeded)}</td>
                               <td>{formatInteger(bucket.failed)}</td>
@@ -1834,14 +1875,14 @@ export function DashboardPanoramaPage({
           </Panel>
 
           <Panel
-            title="转化路径"
+            title={text('转化路径', 'Conversion funnel')}
             headingId={idPrefix + '-funnel'}
             status={dynamics.status}
             onRetry={dynamics.reload}
             meta={
               dynamics.data && (
                 <span>
-                  新增岗位 {formatInteger(dynamics.data.runs.new_jobs_created)}
+                  {text('新增岗位', 'New jobs')} {formatInteger(dynamics.data.runs.new_jobs_created, locale)}
                 </span>
               )
             }
@@ -1849,67 +1890,67 @@ export function DashboardPanoramaPage({
             {dynamics.data &&
               (dynamics.data.runs.items_discovered <= 0 ? (
                 <p className="insight-board__empty">
-                  当前窗口内暂无可分析的发现记录。
+                  {text('当前窗口内暂无可分析的发现记录。', 'No discovery records are available for analysis in this window.')}
                 </p>
               ) : (
                 <>
                   <ol className="insight-board__funnel">
                     <FunnelRow
                       tone="base"
-                      label="发现条目"
+                      label={text('发现条目', 'Discovered items')}
                       value={dynamics.data.runs.items_discovered}
                       base={dynamics.data.runs.items_discovered}
                     />
                     <FunnelRow
                       tone="known"
-                      label="去重命中"
+                      label={text('去重命中', 'Duplicates')}
                       value={dynamics.data.runs.known_items}
                       base={dynamics.data.runs.items_discovered}
-                      parentLabel="发现条目"
+                      parentLabel={text('发现条目', 'discovered items')}
                       parentValue={dynamics.data.runs.items_discovered}
                     />
                     <FunnelRow
                       tone="candidate"
-                      label="新候选"
+                      label={text('新候选', 'New candidates')}
                       value={dynamics.data.runs.new_candidates}
                       base={dynamics.data.runs.items_discovered}
-                      parentLabel="发现条目"
+                      parentLabel={text('发现条目', 'discovered items')}
                       parentValue={dynamics.data.runs.items_discovered}
                     />
                     <FunnelRow
                       tone="job"
-                      label="新增岗位"
+                      label={text('新增岗位', 'New jobs')}
                       value={dynamics.data.runs.new_jobs_created}
                       base={dynamics.data.runs.items_discovered}
-                      parentLabel="新候选"
+                      parentLabel={text('新候选', 'new candidates')}
                       parentValue={dynamics.data.runs.new_candidates}
                     />
                     <FunnelRow
                       tone="failed"
-                      label="处理失败"
+                      label={text('处理失败', 'Processing failures')}
                       value={dynamics.data.runs.failed_items}
                       base={dynamics.data.runs.items_discovered}
-                      parentLabel="发现条目"
+                      parentLabel={text('发现条目', 'discovered items')}
                       parentValue={dynamics.data.runs.items_discovered}
                     />
                   </ol>
 
                   <div className="insight-board__backlog">
                     <span>
-                      待处理 {formatInteger(dynamics.data.backlog.total)}
+                      {text('待处理', 'Backlog')} {formatInteger(dynamics.data.backlog.total, locale)}
                     </span>
                     <ul>
                       {BACKLOG_STATUS_ORDER.filter(
                         (status) => (backlogCounts[status] ?? 0) > 0,
                       ).map((status) => (
                         <li key={status}>
-                          {RECORD_STATUS_LABELS[status] ?? '其他状态'}{' '}
+                          {visibleRecordStatusLabels[status] ?? text('其他状态', 'Other status')}{' '}
                           <strong>{formatInteger(backlogCounts[status])}</strong>
                         </li>
                       ))}
                       {BACKLOG_STATUS_ORDER.every(
                         (status) => (backlogCounts[status] ?? 0) === 0,
-                      ) && <li>当前没有积压记录</li>}
+                      ) && <li>{text('当前没有积压记录', 'No backlog')}</li>}
                     </ul>
                   </div>
                 </>
@@ -1924,21 +1965,21 @@ export function DashboardPanoramaPage({
       >
         <header className="insight-board__section-head">
           <div>
-            <h2 id={idPrefix + '-quality'}>数据质量</h2>
-            <p>岗位内容与数据处理结果。</p>
+            <h2 id={idPrefix + '-quality'}>{text('数据质量', 'Data quality')}</h2>
+            <p>{text('岗位内容与数据处理结果。', 'Job content and data processing outcomes.')}</p>
           </div>
         </header>
 
         <div className="insight-board__grid insight-board__grid--quality">
           <Panel
-            title="岗位质量"
+            title={text('岗位质量', 'Job quality')}
             headingId={idPrefix + '-job-quality'}
             status={quality.status}
             onRetry={quality.reload}
           >
             {quality.data &&
               (qualityDimensions.length === 0 ? (
-                <p className="insight-board__empty">暂无岗位质量数据。</p>
+                <p className="insight-board__empty">{text('暂无岗位质量数据。', 'No job quality data.')}</p>
               ) : (
                 <ul className="insight-board__rank">
                   {qualityDimensions.map((dimension) => {
@@ -1952,14 +1993,14 @@ export function DashboardPanoramaPage({
                       <RankRow
                         key={dimension.key}
                         label={
-                          QUALITY_DIMENSION_LABELS[dimension.key] ??
-                          '其他维度'
+                          visibleQualityDimensionLabels[dimension.key] ??
+                          text('其他维度', 'Other dimension')
                         }
                         value={dimension.mean ?? 0}
                         max={100}
                         emphasis={isLowest ? 'low' : undefined}
                         caption={
-                          scored ? formatScore(dimension.mean) : '暂无数据'
+                          scored ? formatScore(dimension.mean) : text('暂无数据', 'No data')
                         }
                       />
                     )
@@ -1969,20 +2010,20 @@ export function DashboardPanoramaPage({
           </Panel>
 
           <Panel
-            title="数据处理质量"
+            title={text('数据处理质量', 'Processing quality')}
             headingId={idPrefix + '-processing-quality'}
             status={cleaning.status}
             onRetry={cleaning.reload}
             meta={
               cleaning.data && (
                 <span>
-                  {formatInteger(cleaning.data.raw_record_count)} 条记录
+                  {formatInteger(cleaning.data.raw_record_count, locale)} {text('条记录', 'records')}
                 </span>
               )
             }
             fallback={
               <ul className="insight-board__radials">
-                {CLEANING_METRICS.map((item) => (
+                {visibleCleaningMetrics.map((item) => (
                   <li key={item.key} className="insight-board__radial is-empty">
                     <span>{item.label}</span>
                     <strong>{EM_DASH}</strong>
@@ -1993,7 +2034,7 @@ export function DashboardPanoramaPage({
           >
             {cleaningData && (
               <ul className="insight-board__radials">
-                {CLEANING_METRICS.map((item) => (
+                {visibleCleaningMetrics.map((item) => (
                   <RadialMetric
                     key={item.key}
                     label={item.label}
@@ -2014,21 +2055,21 @@ export function DashboardPanoramaPage({
       >
         <header className="insight-board__section-head">
           <div>
-            <h2 id={idPrefix + '-roles'}>岗位洞察</h2>
-            <p>需求集中的技能、增长领域与代表岗位。</p>
+            <h2 id={idPrefix + '-roles'}>{text('岗位洞察', 'Job insights')}</h2>
+            <p>{text('需求集中的技能、增长领域与代表岗位。', 'In-demand skills, growing fields, and representative jobs.')}</p>
           </div>
         </header>
 
         <div className="insight-board__grid insight-board__grid--roles">
           <Panel
-            title="高需求技能"
+            title={text('高需求技能', 'In-demand skills')}
             headingId={idPrefix + '-skills'}
             status={overview.status}
             onRetry={overview.reload}
           >
             {topSkills.length === 0 ? (
               <p className="insight-board__empty">
-                当前筛选范围内暂无技能需求。
+                {text('当前筛选范围内暂无技能需求。', 'No skill demand in the current scope.')}
               </p>
             ) : (
               <ul className="insight-board__rank">
@@ -2039,7 +2080,7 @@ export function DashboardPanoramaPage({
                     value={skill.demand_jobs}
                     max={maxSkillDemand}
                     emphasis={index === 0 ? 'lead' : undefined}
-                    caption={formatInteger(skill.demand_jobs) + ' 个岗位'}
+                    caption={formatInteger(skill.demand_jobs, locale) + text(' 个岗位', ' jobs')}
                   />
                 ))}
               </ul>
@@ -2047,19 +2088,19 @@ export function DashboardPanoramaPage({
           </Panel>
 
           <Panel
-            title={showFieldDistribution ? '领域分布' : '领域增长'}
+            title={showFieldDistribution ? text('领域分布', 'Field distribution') : text('领域增长', 'Field growth')}
             headingId={idPrefix + '-growth'}
             status={fieldPanelStatus}
             onRetry={reloadFieldPanel}
             meta={
               showFieldDistribution && overview.data ? (
                 <span>
-                  {formatInteger(overview.data.total_fields)} 个领域 ·{' '}
-                  {formatInteger(overview.data.total_jobs)} 个岗位
+                  {formatInteger(overview.data.total_fields, locale)} {text('个领域', 'fields')} ·{' '}
+                  {formatInteger(overview.data.total_jobs, locale)} {text('个岗位', 'jobs')}
                 </span>
               ) : growth.data ? (
                 <span>
-                  本期 {formatInteger(growth.data.current_total)} · 基期{' '}
+                  {text('本期', 'Current')} {formatInteger(growth.data.current_total, locale)} · {text('基期', 'baseline')}{' '}
                   {formatInteger(growth.data.baseline_total)}
                 </span>
               ) : null
@@ -2077,7 +2118,7 @@ export function DashboardPanoramaPage({
             {showFieldDistribution && overview.data ? (
               fieldDistribution.length === 0 ? (
                 <p className="insight-board__empty">
-                  当前筛选范围内暂无岗位领域数据。
+                  {text('当前筛选范围内暂无岗位领域数据。', 'No job field data in the current scope.')}
                 </p>
               ) : (
                 <FieldGrowthChart
@@ -2094,14 +2135,14 @@ export function DashboardPanoramaPage({
 
         <Panel
           className="insight-board__panel--jobs"
-          title="代表岗位"
+          title={text('代表岗位', 'Representative jobs')}
           headingId={idPrefix + '-jobs'}
           status={jobs.status}
           onRetry={jobs.reload}
           meta={
             jobs.data && (
               <span>
-                展示 {formatInteger(jobs.data.items.length)} 个岗位
+                {text('展示', 'Showing')} {formatInteger(jobs.data.items.length, locale)} {text('个岗位', 'jobs')}
               </span>
             )
           }
@@ -2109,7 +2150,7 @@ export function DashboardPanoramaPage({
           {jobs.data &&
             (jobs.data.items.length === 0 ? (
               <p className="insight-board__empty">
-                当前筛选范围内暂无岗位。
+                {text('当前筛选范围内暂无岗位。', 'No jobs in the current scope.')}
               </p>
             ) : (
               <ul className="insight-board__jobs">
@@ -2118,15 +2159,15 @@ export function DashboardPanoramaPage({
                     <div>
                       <strong>{job.name}</strong>
                       <span>
-                        {job.field_name} · {levelLabel(job.level)} ·{' '}
-                        {formatInteger(job.skill_count)} 个技能
+                        {job.field_name} · {levelLabel(job.level, english)} ·{' '}
+                        {formatInteger(job.skill_count, locale)} {text('个技能', 'skills')}
                       </span>
                     </div>
                     <ul>
                       {job.top_skills.slice(0, 4).map((skill) => (
                         <li key={skill.skill_id}>
                           <span>{skill.name}</span>
-                          <small>{skill.required ? '必备' : '加分'}</small>
+                          <small>{skill.required ? text('必备', 'Required') : text('加分', 'Preferred')}</small>
                         </li>
                       ))}
                     </ul>
@@ -2140,7 +2181,7 @@ export function DashboardPanoramaPage({
               type="button"
               onClick={() => onNavigate('jobs')}
             >
-              查看岗位库
+              {text('查看岗位库', 'Open job catalog')}
               <ArrowUpRight size={14} aria-hidden="true" />
             </button>
           )}

@@ -81,6 +81,7 @@ describe('DiscoveryRecordsPage', () => {
     render(<DiscoveryRecordsPage />)
 
     expect(await screen.findByText('智能体应用工程师')).toBeVisible()
+    expect(screen.getByText('发现运行')).toBeVisible()
     expect(screen.getAllByText('示例招聘官网')).toHaveLength(1)
     expect(screen.getByText('已完成')).toBeVisible()
     expect(screen.getByText(/增量发现/)).toBeVisible()
@@ -125,7 +126,7 @@ describe('DiscoveryRecordsPage', () => {
     await user.click(screen.getByRole('option', { name: '示例招聘官网' }))
     await user.click(screen.getByRole('combobox', { name: '运行状态' }))
     await user.click(screen.getByRole('option', { name: '已完成' }))
-    await user.click(screen.getByRole('button', { name: '应用' }))
+    await user.click(screen.getByRole('button', { name: '应用筛选' }))
 
     await waitFor(() => {
       expect(getDiscoveryRunRecords).toHaveBeenLastCalledWith(

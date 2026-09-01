@@ -23,6 +23,7 @@ import type {
   ReviewResume,
 } from './types.ts'
 import './MobileExperiencePage.css'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type MobileExperiencePageProps = {
   /** 返回 B 端上传导入视图。 */
@@ -155,6 +156,7 @@ function skillLevelLabel(level: SkillView['level']): string | null {
  * 人才、匹配与学习计划状态；本地 state 仅负责请求中的瞬时 UI 状态。
  */
 export function MobileExperiencePage({ onExit }: MobileExperiencePageProps) {
+  const { text } = useUiLanguage()
   const [step, setStep] = useState<MobileStep>(1)
   const [recent, setRecent] = useState<ParseQueueItem[]>([])
   const [recentLoading, setRecentLoading] = useState(true)
@@ -507,13 +509,13 @@ export function MobileExperiencePage({ onExit }: MobileExperiencePageProps) {
   }
 
   const stepNote =
-    step === 1 ? 'UI-M1 上传' : step === 2 ? 'UI-M2 解析确认' : 'UI-M3 匹配报告'
+    step === 1 ? text('UI-M1 上传', 'UI-M1 Upload') : step === 2 ? text('UI-M2 解析确认', 'UI-M2 Parse review') : text('UI-M3 匹配报告', 'UI-M3 Match report')
 
   return (
     <div className="rpx rpx-mobile">
       <div className="rpx-mobile-topbar">
         <button type="button" className="rpx-link" onClick={onExit}>
-          ‹ 返回工作台
+          ‹ {text('返回工作台', 'Back to workspace')}
         </button>
         <span className="rpx-mobile-topbar__note">{stepNote}</span>
       </div>
@@ -529,7 +531,7 @@ export function MobileExperiencePage({ onExit }: MobileExperiencePageProps) {
             recent={recent}
             recentLoading={recentLoading}
             uploading={uploading || reviewLoading}
-            uploadStatus={reviewLoading ? '正在读取解析结果…' : uploadStatus}
+            uploadStatus={reviewLoading ? text('正在读取解析结果…', 'Loading parse results…') : uploadStatus}
             uploadProgress={uploadProgress}
             error={m1Error || (step === 1 ? reviewError : '')}
             onFilePicked={handleUpload}
@@ -592,7 +594,7 @@ export function MobileExperiencePage({ onExit }: MobileExperiencePageProps) {
             onGenerateLearningPlan={handleGenerateLearningPlan}
           />
         ) : (
-          <p className="rpx-loading">加载中…</p>
+          <p className="rpx-loading">{text('加载中…', 'Loading…')}</p>
         )}
 
         <div className="rpx-mobile-home">
@@ -626,6 +628,7 @@ function UploadStep({
   onFilePicked,
   onOpenRecent,
 }: UploadStepProps) {
+  const { english, text } = useUiLanguage()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -635,14 +638,14 @@ function UploadStep({
   }
 
   return (
-    <section className="rpx-mobile-screen rpx-mobile-screen--m1" aria-label="上传">
-      <p className="rpx-mobile-step">01 / 03 · 上传</p>
+    <section className="rpx-mobile-screen rpx-mobile-screen--m1" aria-label={text('上传', 'Upload')}>
+      <p className="rpx-mobile-step">01 / 03 · {text('上传', 'Upload')}</p>
       <h1 className="rpx-mobile-title">
-        上传简历，
+        {text('上传简历，', 'Upload your resume,')}
         <br />
-        30 秒生成你的技能画像
+        {text('30 秒生成你的技能画像', 'build your skill profile in 30 seconds')}
       </h1>
-      <p className="rpx-mobile-sub">对照真实岗位能力图谱，看清差距与提升路径。</p>
+      <p className="rpx-mobile-sub">{text('对照真实岗位能力图谱，看清差距与提升路径。', 'Compare against real job capability graphs to understand gaps and development paths.')}</p>
 
       <button
         type="button"
@@ -653,7 +656,7 @@ function UploadStep({
         {uploading ? (
           <>
             <span className="rpx-mobile-upload__parsing" role="status">
-              {uploadStatus || '处理中…'}
+              {uploadStatus || text('处理中…', 'Processing…')}
             </span>
             <span
               className={`rpx-progress rpx-mobile-upload__progress${
@@ -661,8 +664,8 @@ function UploadStep({
               }`}
               aria-label={
                 uploadProgress === null
-                  ? '处理进度未知'
-                  : `处理进度 ${Math.round(uploadProgress * 100)}%`
+                  ? text('处理进度未知', 'Processing progress unknown')
+                  : `${text('处理进度', 'Processing progress')} ${Math.round(uploadProgress * 100)}%`
               }
             >
               <span
@@ -680,9 +683,9 @@ function UploadStep({
             <span className="rpx-mobile-upload__icon" aria-hidden="true">
               ↑
             </span>
-            <span className="rpx-mobile-upload__title">点击上传简历</span>
+            <span className="rpx-mobile-upload__title">{text('点击上传简历', 'Tap to upload a resume')}</span>
             <span className="rpx-mobile-upload__hint">
-              {`PDF / DOCX / 图片 · ≤ ${maxUploadFileMegabytes}MB`}
+              {`PDF / DOCX / ${text('图片', 'image')} · ≤ ${maxUploadFileMegabytes}MB`}
             </span>
           </>
         )}
@@ -692,7 +695,7 @@ function UploadStep({
         className="rpx-mobile-upload__input"
         type="file"
         accept={uploadAcceptAttribute}
-        aria-label="选择简历文件"
+        aria-label={text('选择简历文件', 'Choose resume file')}
         onChange={handleInputChange}
       />
 
@@ -702,12 +705,12 @@ function UploadStep({
         </p>
       )}
 
-      <section className="rpx-mobile-recent" aria-label="最近记录">
-        <h2 className="rpx-mobile-recent__label">最近记录</h2>
+      <section className="rpx-mobile-recent" aria-label={text('最近记录', 'Recent records')}>
+        <h2 className="rpx-mobile-recent__label">{text('最近记录', 'Recent records')}</h2>
         {recentLoading ? (
-          <p className="rpx-mobile-empty">正在读取…</p>
+          <p className="rpx-mobile-empty">{text('正在读取…', 'Loading…')}</p>
         ) : recent.length === 0 ? (
-          <p className="rpx-mobile-empty">还没有解析记录</p>
+          <p className="rpx-mobile-empty">{text('还没有解析记录', 'No parsing records yet')}</p>
         ) : (
           recent.map((item) => (
             <button
@@ -729,7 +732,7 @@ function UploadStep({
                       : 'green'
                 }`}
               >
-                {queueStatusLabel[item.status]}
+                {english ? ({ waiting: 'Queued', parsing: 'Parsing', review: 'Awaiting review', confirmed: 'Saved', failed: 'Failed' } as const)[item.status] : queueStatusLabel[item.status]}
               </span>
               <span className="rpx-mobile-recent__date">
                 {formatDateMD(item.submitted_at)} ›
@@ -740,7 +743,7 @@ function UploadStep({
       </section>
 
       <p className="rpx-mobile-privacy">
-        简历仅用于生成画像与匹配分析，可随时删除。
+        {text('简历仅用于生成画像与匹配分析，可随时删除。', 'Your resume is used only for profile and match analysis and can be deleted at any time.')}
       </p>
     </section>
   )
@@ -773,6 +776,7 @@ function ConfirmStep({
   onSetSkillLevel,
   onConfirmResume,
 }: ConfirmStepProps) {
+  const { text } = useUiLanguage()
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [fieldDraft, setFieldDraft] = useState('')
   const [addingSkill, setAddingSkill] = useState(false)
@@ -810,23 +814,23 @@ function ConfirmStep({
   return (
     <section
       className="rpx-mobile-screen rpx-mobile-screen--m2"
-      aria-label="解析确认"
+      aria-label={text('解析确认', 'Parse review')}
     >
       <div className="rpx-mobile-nav">
         <button
           type="button"
           className="rpx-mobile-nav__back"
-          aria-label="返回上一步"
+          aria-label={text('返回上一步', 'Back to previous step')}
           onClick={onBack}
         >
           ‹
         </button>
-        <span className="rpx-mobile-nav__step">02 / 03 · 解析确认</span>
+        <span className="rpx-mobile-nav__step">02 / 03 · {text('解析确认', 'Parse review')}</span>
         <span
           className="rpx-badge rpx-badge--amber rpx-mobile-nav__badge"
           role="status"
         >
-          待确认 {review.pending_count} 项
+          {text('待确认', 'Pending')} {review.pending_count}
         </span>
       </div>
 
@@ -836,14 +840,14 @@ function ConfirmStep({
         </span>
         <p className="rpx-mobile-banner__text">
           <span className="rpx-mobile-banner__title">
-            解析完成 · 置信度 {formatPercent(review.overall_confidence)}
+            {text('解析完成', 'Parsing complete')} · {text('置信度', 'confidence')} {formatPercent(review.overall_confidence)}
           </span>
           <span className="rpx-mobile-banner__sub">
-            提取 {review.skills_extracted} 项技能
+            {text('提取', 'Extracted')} {review.skills_extracted} {text('项技能', 'skills')}
             {typeof runtime.parse_seconds === 'number'
-              ? ` · 用时 ${runtime.parse_seconds}s`
+              ? ` · ${text('用时', 'took')} ${runtime.parse_seconds}s`
               : ''}{' '}
-            · 黄色字段请确认
+            · {text('黄色字段请确认', 'confirm highlighted fields')}
           </span>
         </p>
       </div>
@@ -854,9 +858,9 @@ function ConfirmStep({
         </p>
       )}
 
-      <section className="rpx-mobile-card" aria-label="基本信息">
+      <section className="rpx-mobile-card" aria-label={text('基本信息', 'Basic information')}>
         <header className="rpx-mobile-card__head">
-          <h2 className="rpx-mobile-card__title">基本信息</h2>
+          <h2 className="rpx-mobile-card__title">{text('基本信息', 'Basic information')}</h2>
         </header>
         {fields.map((field) => {
           const lowPending = fieldIsPending(field)
@@ -880,7 +884,7 @@ function ConfirmStep({
                 >
                   <input
                     className="rpx-mobile-field__input"
-                    aria-label={`修改${field.label}`}
+                    aria-label={text(`修改${field.label}`, `Edit ${field.label}`)}
                     value={fieldDraft}
                     autoFocus
                     disabled={saving}
@@ -891,7 +895,7 @@ function ConfirmStep({
                     className="rpx-mobile-field__save"
                     disabled={saving}
                   >
-                    {saving ? '保存中' : '确认'}
+                    {saving ? text('保存中', 'Saving') : text('确认', 'Confirm')}
                   </button>
                 </form>
               ) : (
@@ -909,24 +913,24 @@ function ConfirmStep({
                     }`}
                   >
                     {field.confirmed
-                      ? '人工确认'
+                      ? text('人工确认', 'Manually confirmed')
                       : field.confidence === null
-                        ? '待核对'
+                        ? text('待核对', 'Review')
                         : `${formatPercent(field.confidence)}${
-                            lowPending ? ' 请确认' : ''
+                            lowPending ? ` ${text('请确认', 'confirm')}` : ''
                           }`}
                   </span>
                   <button
                     type="button"
                     className="rpx-mobile-field__fix"
                     disabled={Boolean(busy)}
-                    aria-label={`修改${field.label}`}
+                    aria-label={text(`修改${field.label}`, `Edit ${field.label}`)}
                     onClick={() => {
                       setEditingKey(field.key)
                       setFieldDraft(field.value)
                     }}
                   >
-                    改
+                    {text('改', 'Edit')}
                   </button>
                 </>
               )}
@@ -935,13 +939,13 @@ function ConfirmStep({
         })}
       </section>
 
-      <section className="rpx-mobile-card" aria-label="技能">
+      <section className="rpx-mobile-card" aria-label={text('技能', 'Skills')}>
         <header className="rpx-mobile-card__head">
           <h2 className="rpx-mobile-card__title">
-            技能（{review.skills_extracted}）
+            {text('技能', 'Skills')} ({review.skills_extracted})
           </h2>
           <span className="rpx-mobile-card__hint">
-            点击 ✕ 删除 · 长按改等级
+            {text('点击 ✕ 删除 · 长按改等级', 'Tap ✕ to remove · hold to change level')}
           </span>
         </header>
         <div className="rpx-mobile-chips">
@@ -968,7 +972,7 @@ function ConfirmStep({
             >
               <input
                 className="rpx-mobile-chip__input"
-                aria-label="补充技能"
+                aria-label={text('补充技能', 'Add skill')}
                 value={skillDraft}
                 autoFocus
                 disabled={busy === 'add-skill'}
@@ -988,7 +992,7 @@ function ConfirmStep({
               disabled={Boolean(busy)}
               onClick={() => setAddingSkill(true)}
             >
-              ＋ 补充
+              ＋ {text('补充', 'Add')}
             </button>
           )}
         </div>
@@ -1001,9 +1005,9 @@ function ConfirmStep({
           aria-expanded={expanded}
           onClick={() => setExpanded((previous) => !previous)}
         >
-          <span className="rpx-mobile-fold__title">教育 / 经历 / 项目</span>
+          <span className="rpx-mobile-fold__title">{text('教育 / 经历 / 项目', 'Education / Experience / Projects')}</span>
           <span className="rpx-badge rpx-badge--green rpx-mobile-fold__badge">
-            {detailLines.length} 项
+            {detailLines.length} {text('项', 'items')}
           </span>
           <span className="rpx-mobile-fold__arrow" aria-hidden="true">
             {expanded ? '▴' : '▾'}
@@ -1014,7 +1018,7 @@ function ConfirmStep({
             {detailLines.length > 0 ? (
               detailLines.map((line, index) => <li key={`${line}:${index}`}>{line}</li>)
             ) : (
-              <li>解析结果中暂无教育或经历信息</li>
+              <li>{text('解析结果中暂无教育或经历信息', 'No education or experience information was extracted')}</li>
             )}
           </ul>
         )}
@@ -1027,12 +1031,12 @@ function ConfirmStep({
         onClick={() => void onConfirmResume()}
       >
         {busy === 'confirm-resume'
-          ? '正在确认入库…'
+          ? text('正在确认入库…', 'Confirming…')
           : review.completed
-            ? '查看匹配报告'
+            ? text('查看匹配报告', 'View match report')
           : review.pending_count > 0
-            ? `请先确认剩余 ${review.pending_count} 项`
-            : '确认无误，生成画像'}
+            ? `${text('请先确认剩余', 'Confirm the remaining')} ${review.pending_count}`
+            : text('确认无误，生成画像', 'Confirm and generate profile')}
       </button>
     </section>
   )
@@ -1059,6 +1063,7 @@ function SkillChip({
   onRemove,
   onSelectLevel,
 }: SkillChipProps) {
+  const { english, text } = useUiLanguage()
   const pressTimer = useRef<number | null>(null)
   const longPressed = useRef(false)
 
@@ -1115,7 +1120,7 @@ function SkillChip({
       <button
         type="button"
         className="rpx-mobile-chip__x"
-        aria-label={`删除 ${skill.name}`}
+        aria-label={`${text('删除', 'Remove')} ${skill.name}`}
         disabled={disabled}
         onClick={onRemove}
       >
@@ -1125,7 +1130,7 @@ function SkillChip({
         <span
           className="rpx-mobile-chip__menu"
           role="menu"
-          aria-label={`${skill.name} 等级`}
+          aria-label={`${skill.name} ${text('等级', 'level')}`}
         >
           {skillLevels.map((option) => (
             <button
@@ -1138,7 +1143,7 @@ function SkillChip({
                 onCloseMenu()
               }}
             >
-              {option.label}
+              {english ? ({ '了解': 'Familiar', '熟练': 'Proficient', '精通': 'Expert' } as const)[option.value] : option.label}
             </button>
           ))}
         </span>
@@ -1181,6 +1186,7 @@ function ReportStep({
   onSelectJob,
   onGenerateLearningPlan,
 }: ReportStepProps) {
+  const { text } = useUiLanguage()
   const [activeTab, setActiveTab] = useState<ReportTabKey>('missing')
   const [jobMenuOpen, setJobMenuOpen] = useState(false)
   const [jobQuery, setJobQuery] = useState('')
@@ -1188,17 +1194,17 @@ function ReportStep({
   const tabs: { key: ReportTabKey; label: string; count: number }[] = [
     {
       key: 'missing',
-      label: '缺失',
+      label: text('缺失', 'Missing'),
       count: report?.gaps.missing.length ?? 0,
     },
     {
       key: 'improve',
-      label: '待提升',
+      label: text('待提升', 'Improve'),
       count: report?.gaps.improve.length ?? 0,
     },
     {
       key: 'owned',
-      label: '已具备',
+      label: text('已具备', 'Owned'),
       count: report?.gaps.owned.length ?? 0,
     },
   ]
@@ -1214,18 +1220,18 @@ function ReportStep({
   return (
     <section
       className="rpx-mobile-screen rpx-mobile-screen--m3"
-      aria-label="匹配报告"
+      aria-label={text('匹配报告', 'Match report')}
     >
       <div className="rpx-mobile-nav">
         <button
           type="button"
           className="rpx-mobile-nav__back"
-          aria-label="返回上一步"
+          aria-label={text('返回上一步', 'Back to previous step')}
           onClick={onBack}
         >
           ‹
         </button>
-        <span className="rpx-mobile-nav__step">03 / 03 · 匹配报告</span>
+        <span className="rpx-mobile-nav__step">03 / 03 · {text('匹配报告', 'Match report')}</span>
         <span className="rpx-mobile-nav__job">
           <button
             type="button"
@@ -1235,10 +1241,10 @@ function ReportStep({
             disabled={loading}
             onClick={() => setJobMenuOpen((previous) => !previous)}
           >
-            换岗位 ▾
+            {text('换岗位', 'Change job')} ▾
           </button>
           {jobMenuOpen && (
-            <span className="rpx-mobile-jobmenu" role="menu" aria-label="换岗位">
+            <span className="rpx-mobile-jobmenu" role="menu" aria-label={text('换岗位', 'Change job')}>
               <form
                 className="rpx-mobile-jobsearch"
                 onSubmit={(event) => {
@@ -1248,12 +1254,12 @@ function ReportStep({
                 }}
               >
                 <input
-                  aria-label="搜索岗位"
-                  placeholder="搜索岗位"
+                  aria-label={text('搜索岗位', 'Search jobs')}
+                  placeholder={text('搜索岗位', 'Search jobs')}
                   value={jobQuery}
                   onChange={(event) => setJobQuery(event.target.value)}
                 />
-                <button type="submit">搜索</button>
+                <button type="submit">{text('搜索', 'Search')}</button>
               </form>
               {jobs.map((job) => (
                 <button
@@ -1267,7 +1273,7 @@ function ReportStep({
                   }}
                 >
                   {job.name}
-                  {job.id === selectedJobId ? '（当前）' : ''}
+                  {job.id === selectedJobId ? ` (${text('当前', 'Current')})` : ''}
                 </button>
               ))}
             </span>
@@ -1277,7 +1283,7 @@ function ReportStep({
 
       {loading ? (
         <p className="rpx-mobile-report-state" role="status">
-          正在生成真实匹配报告…
+          {text('正在生成真实匹配报告…', 'Generating match report…')}
         </p>
       ) : error && !report ? (
         <p className="rpx-mobile-inline-error" role="alert">
@@ -1288,12 +1294,12 @@ function ReportStep({
         <div className="rpx-mobile-jobpicker">
           <p className="rpx-mobile-report-state" role="status">
             {jobsLoading
-              ? '正在查询岗位…'
-              : '选择一个目标岗位后生成匹配报告。'}
+              ? text('正在查询岗位…', 'Searching jobs…')
+              : text('选择一个目标岗位后生成匹配报告。', 'Select a target job to generate a match report.')}
           </p>
           {jobTotal !== null && jobTotal > jobs.length && (
             <p className="rpx-mobile-tabnote">
-              {`共 ${jobTotal} 个已发布岗位，这里只列出前 ${jobs.length} 个；用上方「换岗位」搜索缩小范围。`}
+              {`${jobTotal} ${text('个已发布岗位，这里只列出前', 'published jobs; showing the first')} ${jobs.length}.`}
             </p>
           )}
           {jobs.map((job) => (
@@ -1312,9 +1318,9 @@ function ReportStep({
         <>
           <div className="rpx-mobile-score">
             <p className="rpx-mobile-score__target">
-              目标：{report.job_name}
+              {text(`目标：${report.job_name}`, `Target: ${report.job_name}`)}
               <span className="rpx-mobile-score__graph">
-                图谱 {report.graph_version}
+                {text('图谱', 'Graph')} {report.graph_version}
               </span>
             </p>
             <p className="rpx-mobile-score__value">
@@ -1350,7 +1356,7 @@ function ReportStep({
             ))}
           </div>
 
-          <div className="rpx-mobile-tabs" role="tablist" aria-label="差距分类">
+          <div className="rpx-mobile-tabs" role="tablist" aria-label={text('差距分类', 'Gap categories')}>
             {tabs.map((tab) => (
               <button
                 key={tab.key}
@@ -1407,7 +1413,7 @@ function ReportStep({
                             required === 'must' ? ' is-must' : ''
                           }`}
                         >
-                          {required === 'must' ? '必备' : '加分'}
+                          {required === 'must' ? text('必备', 'Required') : text('加分', 'Preferred')}
                         </span>
                       )}
                     </li>
@@ -1415,7 +1421,7 @@ function ReportStep({
                 })}
               </ul>
             ) : (
-              <p className="rpx-mobile-tabnote">该分类暂无项目</p>
+              <p className="rpx-mobile-tabnote">{text('该分类暂无项目', 'No items in this category')}</p>
             )}
           </div>
 
@@ -1425,8 +1431,8 @@ function ReportStep({
             </p>
           )}
           {report.path ? (
-            <section className="rpx-mobile-path" aria-label="学习计划">
-              <h2>学习计划</h2>
+            <section className="rpx-mobile-path" aria-label={text('学习计划', 'Learning plan')}>
+              <h2>{text('学习计划', 'Learning plan')}</h2>
               <p>{report.path.strategy}</p>
               <ol>
                 {report.path.stages.map((stage) => (
@@ -1444,12 +1450,12 @@ function ReportStep({
               disabled={learningBusy}
               onClick={() => void onGenerateLearningPlan()}
             >
-              {learningBusy ? '正在生成学习计划…' : '生成学习路径 →'}
+              {learningBusy ? text('正在生成学习计划…', 'Generating learning plan…') : `${text('生成学习路径', 'Generate learning path')} →`}
             </button>
           )}
         </>
       ) : (
-        <p className="rpx-mobile-report-state">请选择一个岗位开始匹配</p>
+        <p className="rpx-mobile-report-state">{text('请选择一个岗位开始匹配', 'Select a job to start matching')}</p>
       )}
     </section>
   )

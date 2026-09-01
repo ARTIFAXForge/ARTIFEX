@@ -22,7 +22,6 @@ export type WorkspaceSection =
   | 'discovery-records'
   | 'evaluation'
   | 'graphs'
-  | 'emerging-jobs'
   | 'audit'
   | 'preferences'
   | 'settings'
@@ -73,7 +72,6 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   evaluation: '评测',
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
-  'emerging-jobs': '新岗位发现',
   audit: '审计记录',
   preferences: '个人偏好',
   settings: '工作区管理',
@@ -95,10 +93,38 @@ export const workspaceSectionLabelsEn: Record<WorkspaceSection, string> = {
   'discovery-records': 'Discovery records',
   evaluation: 'Evaluation',
   graphs: 'Capability graphs',
-  'emerging-jobs': 'Emerging jobs',
   audit: 'Audit log',
   preferences: 'Preferences',
   settings: 'Workspace admin',
+}
+
+export const workspaceSectionDescriptionsEn: Record<WorkspaceSection, string> = {
+  dashboard: 'Review live status and enter job, candidate, or governance workflows',
+  agent: 'Start and supervise Agent runs in the job-research workflow',
+  'data-sources': 'Manage job data sources, licensing, and trust levels',
+  imports: 'Track import progress, inspect item errors, and retry failures',
+  parse: 'Upload resumes, monitor parsing, review fields, and confirm ingestion',
+  resumes: 'Review read-only parsed records, versions, evidence, and archive state',
+  matching: 'Diagnose job fit, capability gaps, and development plans',
+  talent: 'Search candidate profiles, inspect evidence, and start match diagnostics',
+  jobs: 'Review, create, and update job versions',
+  fields: 'Manage occupation-field codes and publication status',
+  skills: 'Manage skills, aliases, and merge relationships',
+  'extraction-runs': 'Inspect structured extraction status, duration, and model information',
+  'discovery-records': 'Review changes, duration, and resource use for each discovery run',
+  evaluation: 'Run deterministic evaluations and inspect metrics, thresholds, and failures',
+  graphs: 'Explore job and field graphs and manage snapshots',
+  audit: 'Trace important changes by resource',
+  preferences: 'Manage personal appearance and language preferences',
+  settings: 'Manage members, invitations, invite codes, and API keys',
+}
+
+export const navigationGroupLabelsEn: Record<string, string> = {
+  'job-workflow': 'Job workflows',
+  'candidate-workflow': 'Candidate workflows',
+  governance: 'Standards and governance',
+  'agent-capability': 'Collaboration',
+  'workspace-utility': 'Workspace',
 }
 
 export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
@@ -108,7 +134,6 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   imports: '岗位',
   jobs: '岗位',
   graphs: '岗位',
-  'emerging-jobs': '岗位',
   parse: '候选人',
   resumes: '候选人',
   matching: '候选人',
@@ -130,7 +155,6 @@ export const workspaceSectionGroupsEn: Record<WorkspaceSection, string> = {
   imports: 'Jobs',
   jobs: 'Jobs',
   graphs: 'Jobs',
-  'emerging-jobs': 'Jobs',
   parse: 'Candidates',
   resumes: 'Candidates',
   matching: 'Candidates',
@@ -197,7 +221,7 @@ export const navigationGroups: NavigationGroup[] = [
         id: 'jobs',
         label: '岗位库',
         description: '查看、创建并更新岗位版本',
-        icon: 'insights',
+        icon: 'jobs',
         status: 'available',
         section: 'jobs',
       },
@@ -208,16 +232,6 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'graph',
         status: 'available',
         section: 'graphs',
-      },
-      {
-        id: 'emerging-jobs',
-        label: '新岗位发现',
-        description: '从已发布岗位聚类出萌芽中的新岗位候选并人工复核',
-        icon: 'insights',
-        status: 'available',
-        section: 'emerging-jobs',
-        // 读候选是 catalog.read；跑分析与复核是 catalog.edit，由页面自己再收敛。
-        permission: 'catalog.read',
       },
     ],
   },
@@ -298,7 +312,7 @@ export const navigationGroups: NavigationGroup[] = [
         id: 'extraction-runs',
         label: '抽取记录',
         description: '查看岗位结构化抽取的状态、耗时与模型信息',
-        icon: 'evaluation',
+        icon: 'extraction',
         status: 'available',
         section: 'extraction-runs',
         permission: 'catalog.read',

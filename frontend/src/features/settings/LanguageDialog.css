@@ -29,22 +29,11 @@
 
 .settings-language-dialog__header {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 30px;
+  grid-template-columns: minmax(0, 1fr) 30px;
   align-items: center;
   gap: 10px;
   padding-bottom: 15px;
   border-bottom: 1px solid var(--artifex-divider);
-}
-
-.settings-language-dialog__icon {
-  width: 34px;
-  height: 34px;
-  display: inline-grid;
-  place-items: center;
-  color: var(--artifex-brand-active);
-  background: var(--artifex-brand-light);
-  border: 1px solid var(--artifex-border);
-  border-radius: 9px;
 }
 
 .settings-language-dialog__header p,

@@ -1412,9 +1412,15 @@
 }
 
 .resource-page .rw-control--inline > span {
+  flex: none;
   color: var(--artifex-text-placeholder);
   font-size: 10px;
   white-space: nowrap;
+}
+
+.data-sources-page .rw-control--inline > .ui-select {
+  flex: 0 0 140px;
+  width: 140px;
 }
 
 .resource-page .rw-control--inline select {
@@ -1435,6 +1441,7 @@
 
   .resource-page .rw-directory__tools {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
   }
 
@@ -1867,32 +1874,26 @@
  */
 .app-shell--workbench {
   /*
-   * 资源工作台以主界面的黑白灰为唯一基础语言。公开登录页仍保留全局
-   * accent；这里只重映射工作台内的链接、页头、焦点、信息提示与选中态。
+   * 资源工作台仍以黑白灰为基础语言，但链接、焦点、选中边界和少量信息提示
+   * 使用用户选择的全局 accent。主按钮继续走中性按钮令牌，避免整页着色。
    */
-  --accent: var(--n-700);
-  --accent-hover: var(--n-800);
-  --accent-active: var(--n-900);
-  --accent-soft: var(--selected-face);
-  --accent-line: var(--selected-line);
-  --accent-rgb: var(--workbench-accent-rgb);
-  --artifex-brand: var(--n-700);
-  --artifex-brand-hover: var(--n-800);
-  --artifex-brand-active: var(--n-900);
-  --artifex-brand-light: var(--selected-face);
-  --artifex-info: var(--n-700);
-  --state-info: var(--n-700);
-  --state-info-soft: var(--selected-face);
-  --state-info-line: var(--selected-line);
-  --artifex-selection-text: var(--n-700);
-  --artifex-selection-hover: var(--n-800);
-  --artifex-selection-bg: var(--selected-face);
-  --artifex-selection-border: var(--selected-line);
-  --motion-blue: var(--n-700);
-  --motion-violet: var(--n-800);
-  --motion-info-soft: var(--selected-face);
-  --focus-ring: 2px solid var(--n-700);
-  --focus-glow: 0 0 0 3px rgb(var(--workbench-accent-rgb) / 0.18);
+  --artifex-brand: var(--accent);
+  --artifex-brand-hover: var(--accent-hover);
+  --artifex-brand-active: var(--accent-active);
+  --artifex-brand-light: var(--accent-soft);
+  --artifex-info: var(--accent);
+  --state-info: var(--accent);
+  --state-info-soft: var(--accent-soft);
+  --state-info-line: var(--accent-line);
+  --artifex-selection-text: var(--accent);
+  --artifex-selection-hover: var(--accent-hover);
+  --artifex-selection-bg: var(--accent-soft);
+  --artifex-selection-border: var(--accent-line);
+  --motion-blue: var(--accent);
+  --motion-violet: var(--accent-hover);
+  --motion-info-soft: var(--accent-soft);
+  --focus-ring: 2px solid var(--accent);
+  --focus-glow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18);
   --motion-focus: var(--focus-glow);
   --rw-canvas: var(--artifex-bg-page);
   --rw-surface: var(--artifex-bg-container);
@@ -1905,12 +1906,12 @@
   --rw-line-strong: var(--artifex-border);
   --rw-accent: var(--artifex-brand);
   --rw-accent-hover: var(--artifex-brand-hover);
-  --rw-accent-strong: var(--n-800);
+  --rw-accent-strong: var(--accent-active);
   --rw-accent-soft: var(--artifex-brand-light);
-  --rw-info: var(--n-700);
-  --rw-info-soft: var(--selected-face);
+  --rw-info: var(--accent);
+  --rw-info-soft: var(--accent-soft);
   --rw-shadow-float: 0 18px 48px rgb(var(--ink-rgb) / 0.12);
-  -webkit-tap-highlight-color: rgb(var(--workbench-accent-rgb) / 0.16);
+  -webkit-tap-highlight-color: rgb(var(--accent-rgb) / 0.16);
   background: var(--artifex-bg-page);
 }
 
@@ -1920,12 +1921,12 @@
   input[type='range'],
   progress
 ) {
-  accent-color: var(--n-700);
+  accent-color: var(--accent);
 }
 
 .app-shell--workbench ::selection {
   color: var(--n-0);
-  background: var(--n-700);
+  background: var(--accent);
 }
 
 .app-shell--workbench .workspace-content--with-rail {
@@ -3190,17 +3191,16 @@
 }
 
 .jobs-page .rw-commandbar__lead {
-  text-align: center;
-}
-
-@media (max-width: 767px) {
-  .jobs-page .rw-commandbar__lead {
-    text-align: left;
-  }
+  /* 岗位卡片有 1px 透明边框，索引补齐这 1px 后与卡片标题精确同线。 */
+  padding-inline-start: calc(var(--space-5) + 1px);
+  text-align: left;
 }
 
 .skills-page .rw-commandbar__lead {
-  text-align: center;
+  /* Skill cards use space-5 padding; anchor the catalog label to the same
+   * content edge as the first skill name. */
+  padding-inline-start: var(--space-5);
+  text-align: left;
 }
 
 @media (max-width: 767px) {
@@ -3484,10 +3484,10 @@
 /*
  * ── 选择表（rw-picker）──────────────────────────────────────────────
  *
- * 「先在一组同类对象里比较、再选一个看详情」这个形状在评测与新岗位发现里是同一件事，
- * 所以只写一份。之前两页各用「左列表 + 右详情」的两栏壳，代价是：
+ * 「先在一组同类对象里比较、再选一个看详情」用于评测集与评测结果的连续浏览。
+ * 之前使用「左列表 + 右详情」的两栏壳，代价是：
  *   1. 左栏内容少、右栏内容多，左栏被拉成一大片空灰；
- *   2. 最该列对列比较的数值（新颖度 / 内聚度 / 指标）被排成竖卡片，反而对不齐；
+ *   2. 最该列对列比较的指标被排成竖卡片，反而对不齐；
  *   3. 详情只剩 ~55% 宽度，指标表和 expected/actual 对照挤在一起。
  * 选择表把比较放进表格、把详情放到下方全宽，三个问题一起消掉。
  */
@@ -3700,5 +3700,93 @@
   .rw-picker thead th > button {
     padding-right: 10px;
     padding-left: 10px;
+  }
+}
+
+/* Cross-surface resilience for English copy, identifiers and narrow screens. */
+.app-shell--workbench :where(
+  .resource-page,
+  .rw-page,
+  .rw-drawer,
+  .workspace-admin,
+  .settings-page
+) :where(h1, h2, h3, h4, p, li, dd, dt, label, button, a, td, th, code, small, strong, span) {
+  min-width: 0;
+}
+
+.app-shell--workbench :where(
+  .rw-feedback__body,
+  .rw-empty p,
+  .rw-header__copy,
+  .rw-drawer__body,
+  .rw-source-row__identity,
+  .workspace-admin__result,
+  .settings-page__value
+) {
+  overflow-wrap: anywhere;
+}
+
+:root[data-artifex-language='en-US'] .resource-page .rw-header,
+:root[data-artifex-language='en-US'] .rw-page .rw-header {
+  align-items: flex-start;
+}
+
+:root[data-artifex-language='en-US'] .rw-header__actions,
+:root[data-artifex-language='en-US'] .rw-commandbar__actions,
+:root[data-artifex-language='en-US'] .rw-detail__head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .app-shell--workbench .workspace-content--with-rail {
+    padding: 8px 14px max(32px, env(safe-area-inset-bottom));
+  }
+
+  .resource-page .rw-header,
+  .rw-page .rw-header,
+  .rw-detail__head {
+    align-items: stretch;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .resource-page .rw-header__side,
+  .rw-page .rw-header__side,
+  .resource-page .rw-header__actions,
+  .rw-page .rw-header__actions {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .resource-page .rw-header__actions > *,
+  .rw-page .rw-header__actions > * {
+    min-height: 44px;
+  }
+
+  .rw-drawer__panel {
+    width: min(100vw, 100%);
+    max-width: 100vw;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .rw-commandbar,
+  .rw-commandbar__actions,
+  .rw-pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .rw-commandbar__actions > *,
+  .rw-commandbar__actions .ui-select,
+  .rw-pagination > div {
+    width: 100%;
+  }
+
+  .rw-pagination > div {
+    justify-content: space-between;
+  }
+
+  .rw-detail__columns {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

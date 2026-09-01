@@ -1,4 +1,5 @@
 import type { AuditJsonObject, AuditLogItem } from './types'
+import type { LanguagePreference } from '../settings/settingsPreferences'
 
 export type AuditOutcomeTone = 'success' | 'danger' | 'neutral'
 
@@ -48,7 +49,7 @@ function getTone(outcome: string): AuditOutcomeTone {
   return 'neutral'
 }
 
-function readOutcome(item: AuditLogItem): string {
+function readOutcome(item: AuditLogItem, english: boolean): string {
   const explicitOutcome =
     readString(item.after_data, 'status') ??
     readString(item.after_data, 'result')
@@ -61,9 +62,9 @@ function readOutcome(item: AuditLogItem): string {
     case 'extraction_revision.created':
       return 'created'
     case 'review_status.bulk_set':
-      return readString(item.after_data, 'target_status') ?? '已记录'
+      return readString(item.after_data, 'target_status') ?? (english ? 'recorded' : '已记录')
     default:
-      return '已记录'
+      return english ? 'recorded' : '已记录'
   }
 }
 
@@ -83,29 +84,42 @@ const authenticationResultLabels: Record<string, string> = {
   succeeded: '成功',
 }
 
-function formatStatus(value: string): string {
-  return statusLabels[value] ?? '已更新'
-}
-function readUnknownFieldSummary(item: AuditLogItem): string {
-  return item.before_data !== null || item.after_data !== null
-    ? '记录了一项系统变更'
-    : '记录了一项系统操作'
+const statusLabelsEnglish: Record<string, string> = {
+  approved: 'Approved',
+  archived: 'Archived',
+  draft: 'Draft',
+  needs_review: 'Needs review',
+  published: 'Published',
+  rejected: 'Rejected',
 }
 
-export function getAuditSummary(item: AuditLogItem): AuditSummary {
-  const outcome = readOutcome(item)
+function formatStatus(value: string, english: boolean): string {
+  return (english ? statusLabelsEnglish : statusLabels)[value] ?? (english ? 'Updated' : '已更新')
+}
+function readUnknownFieldSummary(item: AuditLogItem, english: boolean): string {
+  return item.before_data !== null || item.after_data !== null
+    ? english ? 'Recorded a system change' : '记录了一项系统变更'
+    : english ? 'Recorded a system action' : '记录了一项系统操作'
+}
+
+export function getAuditSummary(
+  item: AuditLogItem,
+  language: LanguagePreference = 'zh-CN',
+): AuditSummary {
+  const english = language === 'en-US'
+  const outcome = readOutcome(item, english)
 
   switch (item.action) {
     case 'skill.merge': {
       const mergedCount = readArrayLength(item.before_data, 'merged_skill_ids')
       const description =
         mergedCount === null
-          ? '合并技能'
-          : `合并 ${mergedCount} 个技能`
+          ? english ? 'Merged skills' : '合并技能'
+          : english ? `Merged ${mergedCount} skills` : `合并 ${mergedCount} 个技能`
       const reason = readString(item.after_data, 'reason')
 
       return {
-        label: '技能合并',
+        label: english ? 'Skill merge' : '技能合并',
         description,
         outcome,
         tone: getTone(outcome),
@@ -117,11 +131,13 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
       const toStatus = readString(item.after_data, 'status')
       const description =
         fromStatus && toStatus
-          ? `审核状态从${formatStatus(fromStatus)}更新为${formatStatus(toStatus)}`
-          : '审核通过'
+          ? english
+            ? `Review status changed from ${formatStatus(fromStatus, true)} to ${formatStatus(toStatus, true)}`
+            : `审核状态从${formatStatus(fromStatus, false)}更新为${formatStatus(toStatus, false)}`
+          : english ? 'Review approved' : '审核通过'
 
       return {
-        label: '审核通过',
+        label: english ? 'Review approved' : '审核通过',
         description,
         outcome,
         tone: getTone(outcome),
@@ -130,16 +146,16 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
     }
     case 'extraction_revision.created':
       return {
-        label: '创建提取修订',
-        description: '创建提取修订',
+        label: english ? 'Extraction revision created' : '创建提取修订',
+        description: english ? 'Created an extraction revision' : '创建提取修订',
         outcome,
         tone: getTone(outcome),
         reason: null,
       }
     case 'auth.sso.login.success':
       return {
-        label: '单点登录成功',
-        description: '完成一次单点登录',
+        label: english ? 'Single sign-on succeeded' : '单点登录成功',
+        description: english ? 'Completed a single sign-on' : '完成一次单点登录',
         outcome,
         tone: getTone(outcome),
         reason: null,
@@ -148,10 +164,12 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
       const targetStatus = readString(item.after_data, 'target_status')
 
       return {
-        label: '批量更新审核状态',
+        label: english ? 'Bulk review status update' : '批量更新审核状态',
         description: targetStatus
-          ? `批量设置审核状态为${formatStatus(targetStatus)}`
-          : '批量更新审核状态',
+          ? english
+            ? `Set review status to ${formatStatus(targetStatus, true)} in bulk`
+            : `批量设置审核状态为${formatStatus(targetStatus, false)}`
+          : english ? 'Updated review status in bulk' : '批量更新审核状态',
         outcome,
         tone: getTone(outcome),
         reason: null,
@@ -162,10 +180,12 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
         const result = readString(item.after_data, 'result')
 
         return {
-          label: '认证事件',
+          label: english ? 'Authentication event' : '认证事件',
           description: result
-            ? `认证${authenticationResultLabels[result.toLowerCase()] ?? '结果已记录'}`
-            : '记录一次认证事件',
+            ? english
+              ? `Authentication ${result.toLowerCase()}`
+              : `认证${authenticationResultLabels[result.toLowerCase()] ?? '结果已记录'}`
+            : english ? 'Recorded an authentication event' : '记录一次认证事件',
           outcome,
           tone: getTone(outcome),
           reason: null,
@@ -173,8 +193,8 @@ export function getAuditSummary(item: AuditLogItem): AuditSummary {
       }
 
       return {
-        label: '系统变更',
-        description: readUnknownFieldSummary(item),
+        label: english ? 'System change' : '系统变更',
+        description: readUnknownFieldSummary(item, english),
         outcome,
         tone: getTone(outcome),
         reason: null,

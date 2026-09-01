@@ -70,6 +70,8 @@ export const graphTokenNames: readonly string[] = [
 
 /** 连线与文字借用的中性 / 字体令牌，同样只在帧外读取。 */
 export const graphAuxiliaryTokenNames: readonly string[] = [
+  '--accent',
+  '--accent-active',
   '--n-150',
   '--n-200',
   '--n-300',
@@ -168,12 +170,12 @@ export function resolveGraphPalette(read: TokenReader): GraphPalette {
     onAccent: token('--graph-on-accent', fallbackPalette.onAccent),
     nodeByKind,
     muted: token('--graph-muted', fallbackPalette.muted),
-    highlight: token('--graph-highlight', fallbackPalette.highlight),
-    selected: token('--graph-selected', fallbackPalette.selected),
+    highlight: token('--accent', fallbackPalette.highlight),
+    selected: token('--accent-active', fallbackPalette.selected),
     axis,
     edge: token('--n-300', fallbackPalette.edge),
     edgeMuted: token('--n-200', fallbackPalette.edgeMuted),
-    edgeFocus: token('--graph-highlight', fallbackPalette.edgeFocus),
+    edgeFocus: token('--accent', fallbackPalette.edgeFocus),
     ring: token('--n-150', fallbackPalette.ring),
     ink: token('--n-800', fallbackPalette.ink),
     fontSans: token('--artifex-font-sans', fallbackPalette.fontSans),

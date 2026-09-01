@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiRequestError } from '../../api/client.ts'
 import { ResourceDrawer, ResourceFeedback } from '../../components/workspace/ResourceWorkspace.tsx'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 import { getEcosystemTrendEvidence, type EcosystemTrendEvidence } from './api.ts'
 
 type DrawerState =
@@ -14,19 +15,21 @@ export type EcosystemEvidenceDrawerProps = {
   onClose: () => void
 }
 
-function describeError(error: unknown): string {
+function describeError(error: unknown, english: boolean): string {
   if (error instanceof ApiRequestError) {
-    if (error.status === 404) return '这条证据已经不在库里，可能随采集轮换被清理。'
+    if (error.status === 404) return english
+      ? 'This evidence is no longer in the repository and may have been removed during source rotation.'
+      : '这条证据已经不在库里，可能随采集轮换被清理。'
     return error.message
   }
   if (error instanceof Error) return error.message
-  return '证据读取失败'
+  return english ? 'Could not load evidence' : '证据读取失败'
 }
 
-function formatDateTime(value: string | null): string {
-  if (!value) return '未记录'
+function formatDateTime(value: string | null, english: boolean): string {
+  if (!value) return english ? 'Not recorded' : '未记录'
   const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString('zh-CN')
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString(english ? 'en-US' : 'zh-CN')
 }
 
 /**
@@ -41,6 +44,7 @@ export function EcosystemEvidenceDrawer({
   topicName,
   onClose,
 }: EcosystemEvidenceDrawerProps) {
+  const { english, text } = useUiLanguage()
   const [state, setState] = useState<DrawerState>({ status: 'loading' })
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export function EcosystemEvidenceDrawer({
       },
       (error: unknown) => {
         if (cancelled || controller.signal.aborted) return
-        setState({ status: 'error', message: describeError(error) })
+        setState({ status: 'error', message: describeError(error, english) })
       },
     )
 
@@ -61,27 +65,27 @@ export function EcosystemEvidenceDrawer({
       cancelled = true
       controller.abort()
     }
-  }, [evidenceId])
+  }, [english, evidenceId])
 
   return (
-    <ResourceDrawer eyebrow="技术热点" title={`证据原文 · ${topicName}`} onClose={onClose}>
+    <ResourceDrawer eyebrow={text('技术热点', 'Technology trends')} title={text(`证据原文 · ${topicName}`, `Source evidence · ${topicName}`)} onClose={onClose}>
       {state.status === 'loading' && (
-        <ResourceFeedback tone="loading" title="正在读取证据">请稍候</ResourceFeedback>
+        <ResourceFeedback tone="loading" title={text('正在读取证据', 'Loading evidence')}>{text('请稍候', 'Please wait')}</ResourceFeedback>
       )}
       {state.status === 'error' && (
-        <ResourceFeedback tone="error" title="证据不可用">{state.message}</ResourceFeedback>
+        <ResourceFeedback tone="error" title={text('证据不可用', 'Evidence unavailable')}>{state.message}</ResourceFeedback>
       )}
       {state.status === 'success' && (
         <article className="jobs-evidence">
-          <h3>{state.data.title || '（无标题）'}</h3>
+          <h3>{state.data.title || text('（无标题）', '(Untitled)')}</h3>
 
           <dl className="jobs-evidence__facts">
-            <div><dt>来源类型</dt><dd>{state.data.source_type}</dd></div>
-            <div><dt>来源角色</dt><dd>{state.data.source_role}</dd></div>
-            <div><dt>发布时间</dt><dd>{formatDateTime(state.data.published_at)}</dd></div>
-            <div><dt>采集时间</dt><dd>{formatDateTime(state.data.collected_at)}</dd></div>
-            <div><dt>时间窗</dt><dd>{state.data.time_window}</dd></div>
-            <div><dt>来源权重</dt><dd>{state.data.source_weight.toFixed(2)}</dd></div>
+            <div><dt>{text('来源类型', 'Source type')}</dt><dd>{state.data.source_type}</dd></div>
+            <div><dt>{text('来源角色', 'Source role')}</dt><dd>{state.data.source_role}</dd></div>
+            <div><dt>{text('发布时间', 'Published')}</dt><dd>{formatDateTime(state.data.published_at, english)}</dd></div>
+            <div><dt>{text('采集时间', 'Collected')}</dt><dd>{formatDateTime(state.data.collected_at, english)}</dd></div>
+            <div><dt>{text('时间窗', 'Time window')}</dt><dd>{state.data.time_window}</dd></div>
+            <div><dt>{text('来源权重', 'Source weight')}</dt><dd>{state.data.source_weight.toFixed(2)}</dd></div>
           </dl>
 
           {state.data.tags.length > 0 && (
@@ -91,12 +95,12 @@ export function EcosystemEvidenceDrawer({
           )}
 
           <section>
-            <h4>原文</h4>
-            <p className="jobs-evidence__raw">{state.data.raw_text || '这条证据没有留存正文。'}</p>
+            <h4>{text('原文', 'Source text')}</h4>
+            <p className="jobs-evidence__raw">{state.data.raw_text || text('这条证据没有留存正文。', 'No source text was retained for this evidence.')}</p>
           </section>
 
           <section>
-            <h4>出处</h4>
+            <h4>{text('出处', 'Source')}</h4>
             {/*
               外链一律 noopener noreferrer：证据来自外部站点，不能让它拿到 window.opener，
               也不该把工作台地址当 referrer 送出去。
@@ -110,7 +114,7 @@ export function EcosystemEvidenceDrawer({
               {state.data.canonical_url || state.data.url}
             </a>
             <p className="jobs-evidence__digest">
-              内容摘要 <code>{state.data.content_digest.slice(0, 16)}…</code>
+              {text('内容摘要', 'Content digest')} <code>{state.data.content_digest.slice(0, 16)}…</code>
             </p>
           </section>
         </article>

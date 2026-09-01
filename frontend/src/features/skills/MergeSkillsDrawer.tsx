@@ -1,4 +1,5 @@
 import { ThemedSelect } from '../../components/forms/ThemedSelect'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { mergeSkills } from './api'
 import { getSkillRequestErrorMessage } from './skillErrors'
@@ -38,6 +39,7 @@ export function MergeSkillsDrawer({
   onMerged,
   onRequestError,
 }: MergeSkillsDrawerProps) {
+  const { language, text } = useUiLanguage()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const requestRef = useRef<AbortController | null>(null)
   const [values, setValues] = useState(initialValues)
@@ -107,7 +109,7 @@ export function MergeSkillsDrawer({
     const sameCategoryCount = duplicates.filter(
       (candidate) => candidate.category === skill.category,
     ).length
-    const category = getSkillCategoryLabel(skill.category)
+    const category = getSkillCategoryLabel(skill.category, language)
 
     return sameCategoryCount > 1
       ? `${skill.skill_name} · ${category} · ${skill.skill_id}`
@@ -117,7 +119,7 @@ export function MergeSkillsDrawer({
   function reviewMerge(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const validation = validateMergeSkillsForm(values)
+    const validation = validateMergeSkillsForm(values, language)
 
     if (!validation.valid) {
       setErrors(validation.errors)
@@ -147,7 +149,7 @@ export function MergeSkillsDrawer({
       }
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
-        setRequestError(getSkillRequestErrorMessage(error, 'merge'))
+        setRequestError(getSkillRequestErrorMessage(error, 'merge', language))
         onRequestError?.(error, 'merge')
       }
     } finally {
@@ -188,35 +190,35 @@ export function MergeSkillsDrawer({
       <article className="skill-drawer__panel">
         <header className="skill-drawer__header">
           <div>
-            <p>高影响操作</p>
-            <h2 id="merge-skills-heading">合并技能</h2>
-            <span>将重复技能迁移到一个保留技能，并归档原技能。</span>
+            <p>{text('高影响操作', 'High-impact action')}</p>
+            <h2 id="merge-skills-heading">{text('合并技能', 'Merge skills')}</h2>
+            <span>{text('将重复技能迁移到一个保留技能，并归档原技能。', 'Move duplicate skills into one retained skill and archive the originals.')}</span>
           </div>
           <button
             type="button"
             disabled={submitting}
             onClick={() => dialogRef.current?.close()}
           >
-            关闭
+            {text('关闭', 'Close')}
           </button>
         </header>
 
         <div className="skill-merge-warning" role="note">
-          <strong>合并会改变技能引用关系</strong>
-          <p>待合并技能会归档，别名、关系和证据将迁移到保留技能。</p>
+          <strong>{text('合并会改变技能引用关系', 'Merging changes skill references')}</strong>
+          <p>{text('待合并技能会归档，别名、关系和证据将迁移到保留技能。', 'Merged skills are archived; aliases, relations, and evidence move to the retained skill.')}</p>
         </div>
 
         <form className="skill-form" onSubmit={reviewMerge} noValidate>
           {requestError && (
             <div className="skill-form__request-error" role="alert">
-              <strong>合并失败</strong>
+              <strong>{text('合并失败', 'Merge failed')}</strong>
               <span>{requestError}</span>
             </div>
           )}
 
           <label className="skill-form__field">
             <span>
-              保留技能 <em>必填</em>
+              {text('保留技能', 'Retained skill')} <em>{text('必填', 'Required')}</em>
             </span>
             <ThemedSelect
               autoFocus
@@ -226,7 +228,7 @@ export function MergeSkillsDrawer({
                 selectTargetSkill(event.target.value)
               }}
             >
-              <option value="">请选择保留技能</option>
+              <option value="">{text('请选择保留技能', 'Select the retained skill')}</option>
               {skillOptions.map((skill) => (
                 <option key={skill.skill_id} value={skill.skill_id}>
                   {getVisibleSkillLabel(skill)}
@@ -242,14 +244,14 @@ export function MergeSkillsDrawer({
 
           <fieldset className="skill-form__field skill-merge-fieldset">
             <span>
-              待合并技能 <em>必填</em>
+              {text('待合并技能', 'Skills to merge')} <em>{text('必填', 'Required')}</em>
             </span>
             <div
               className="skill-merge-options"
               aria-invalid={Boolean(errors.mergedSkillIds)}
             >
               {skillOptions.length === 0 ? (
-                <p>当前页没有可合并的技能。</p>
+                <p>{text('当前页没有可合并的技能。', 'There are no mergeable skills on this page.')}</p>
               ) : skillOptions.map((skill) => {
                 const disabled = values.targetSkillId === skill.skill_id
                 const checked = selectedMergedSkillIds.includes(skill.skill_id)
@@ -266,7 +268,7 @@ export function MergeSkillsDrawer({
                     />
                     <span>
                       <strong>{getVisibleSkillLabel(skill)}</strong>
-                      <small>{getSkillStatusLabel(skill.status)}</small>
+                      <small>{getSkillStatusLabel(skill.status, language)}</small>
                     </span>
                   </label>
                 )
@@ -281,7 +283,7 @@ export function MergeSkillsDrawer({
 
           <label className="skill-form__field">
             <span>
-              合并原因 <em>必填</em>
+              {text('合并原因', 'Reason for merging')} <em>{text('必填', 'Required')}</em>
             </span>
             <textarea
               value={values.reason}
@@ -290,7 +292,7 @@ export function MergeSkillsDrawer({
               onChange={(event) => {
                 updateValue('reason', event.target.value)
               }}
-              placeholder="说明为什么这些技能应视为同一技能"
+              placeholder={text('说明为什么这些技能应视为同一技能', 'Explain why these should be treated as the same skill')}
             />
             {errors.reason && (
               <small className="skill-form__field-error" role="alert">
@@ -304,24 +306,26 @@ export function MergeSkillsDrawer({
               className="skill-merge-confirm"
               aria-labelledby="skill-merge-confirm-heading"
             >
-              <p>最终确认</p>
+              <p>{text('最终确认', 'Final confirmation')}</p>
               <h3 id="skill-merge-confirm-heading">
-                确认将 {confirmation.merged_skill_ids.length} 个技能合并到
-                “{targetSkill ? getVisibleSkillLabel(targetSkill) : '所选技能'}”？
+                {text(
+                  `确认将 ${confirmation.merged_skill_ids.length} 个技能合并到“${targetSkill ? getVisibleSkillLabel(targetSkill) : '所选技能'}”？`,
+                  `Merge ${confirmation.merged_skill_ids.length} skills into “${targetSkill ? getVisibleSkillLabel(targetSkill) : 'the selected skill'}”?`,
+                )}
               </h3>
               <dl>
                 <div>
-                  <dt>保留技能</dt>
+                  <dt>{text('保留技能', 'Retained skill')}</dt>
                   <dd>
                     {targetSkill && (
                       <span>
-                        {getVisibleSkillLabel(targetSkill)} · {getSkillStatusLabel(targetSkill.status)}
+                        {getVisibleSkillLabel(targetSkill)} · {getSkillStatusLabel(targetSkill.status, language)}
                       </span>
                     )}
                   </dd>
                 </div>
                 <div>
-                  <dt>归档并迁移</dt>
+                  <dt>{text('归档并迁移', 'Archive and migrate')}</dt>
                   <dd>
                     {confirmedMergedSkills.map((skill) => (
                       <span key={skill.skill_id}>{getVisibleSkillLabel(skill)}</span>
@@ -329,7 +333,7 @@ export function MergeSkillsDrawer({
                   </dd>
                 </div>
                 <div>
-                  <dt>操作原因</dt>
+                  <dt>{text('操作原因', 'Reason')}</dt>
                   <dd>{confirmation.reason}</dd>
                 </div>
               </dl>
@@ -340,7 +344,7 @@ export function MergeSkillsDrawer({
                   disabled={submitting}
                   onClick={() => setConfirmation(null)}
                 >
-                  返回修改
+                  {text('返回修改', 'Back to edit')}
                 </button>
                 <button
                   className="skill-button skill-button--danger"
@@ -348,7 +352,7 @@ export function MergeSkillsDrawer({
                   disabled={submitting}
                   onClick={() => void confirmMerge()}
                 >
-                  {submitting ? '正在合并……' : '确认合并技能'}
+                  {submitting ? text('正在合并……', 'Merging…') : text('确认合并技能', 'Merge skills')}
                 </button>
               </div>
             </section>
@@ -362,14 +366,14 @@ export function MergeSkillsDrawer({
                 disabled={submitting}
                 onClick={() => dialogRef.current?.close()}
               >
-                取消
+                {text('取消', 'Cancel')}
               </button>
               <button
                 className="skill-button skill-button--primary"
                 type="submit"
                 disabled={submitting}
               >
-                核对合并范围
+                {text('核对合并范围', 'Review merge scope')}
               </button>
             </footer>
           )}

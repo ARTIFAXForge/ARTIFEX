@@ -13,8 +13,13 @@ import type {
 export const emDash = '—'
 
 /** 快照可以不带标签；列表里必须给它一个名字，否则一整列都是空的。 */
-export function formatSnapshotLabel(label: string | null): string {
-  return label?.trim() || '未命名快照'
+export type GraphLocale = 'zh-CN' | 'en-US'
+
+export function formatSnapshotLabel(
+  label: string | null,
+  locale: GraphLocale = 'zh-CN',
+): string {
+  return label?.trim() || (locale === 'en-US' ? 'Untitled snapshot' : '未命名快照')
 }
 
 const minute = 60_000
@@ -30,6 +35,7 @@ const day = 24 * hour
 export function formatRelativeTime(
   value: string | null | undefined,
   now: Date = new Date(),
+  locale: GraphLocale = 'zh-CN',
 ): string {
   if (!value) return emDash
 
@@ -38,25 +44,37 @@ export function formatRelativeTime(
 
   const elapsed = now.getTime() - parsed.getTime()
   // 服务端时钟略快于客户端时，elapsed 会是个小负数；那不是「未来」，是对表误差。
-  if (elapsed < minute) return '刚刚'
-  if (elapsed < hour) return `${Math.floor(elapsed / minute)} 分钟前`
-  if (elapsed < day) return `${Math.floor(elapsed / hour)} 小时前`
-  if (elapsed < 30 * day) return `${Math.floor(elapsed / day)} 天前`
+  if (elapsed < minute) return locale === 'en-US' ? 'Just now' : '刚刚'
+  if (elapsed < hour) {
+    const count = Math.floor(elapsed / minute)
+    return locale === 'en-US' ? `${count} min ago` : `${count} 分钟前`
+  }
+  if (elapsed < day) {
+    const count = Math.floor(elapsed / hour)
+    return locale === 'en-US' ? `${count} hr ago` : `${count} 小时前`
+  }
+  if (elapsed < 30 * day) {
+    const count = Math.floor(elapsed / day)
+    return locale === 'en-US' ? `${count} d ago` : `${count} 天前`
+  }
 
-  return parsed.toLocaleDateString('zh-CN', {
+  return parsed.toLocaleDateString(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   })
 }
 
-export function formatAbsoluteTime(value: string | null | undefined): string {
+export function formatAbsoluteTime(
+  value: string | null | undefined,
+  locale: GraphLocale = 'zh-CN',
+): string {
   if (!value) return emDash
 
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return emDash
 
-  return parsed.toLocaleString('zh-CN', {
+  return parsed.toLocaleString(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -75,22 +93,23 @@ export type SnapshotCountEntry = {
 /** 六个计数固定顺序出现，扫视多行时同一列永远是同一个口径。 */
 export function getSnapshotCountEntries(
   summary: GraphSnapshotSummary,
+  locale: GraphLocale = 'zh-CN',
 ): SnapshotCountEntry[] {
   const { stats } = summary
 
   return [
-    { key: 'job', label: '岗位', value: stats.job_count },
-    { key: 'skill', label: '技能', value: stats.skill_count },
-    { key: 'field', label: '领域', value: stats.field_count },
-    { key: 'evidence', label: '证据', value: stats.evidence_count },
-    { key: 'source', label: '来源', value: stats.source_count },
-    { key: 'edge', label: '关系', value: stats.edge_count },
+    { key: 'job', label: locale === 'en-US' ? 'Jobs' : '岗位', value: stats.job_count },
+    { key: 'skill', label: locale === 'en-US' ? 'Skills' : '技能', value: stats.skill_count },
+    { key: 'field', label: locale === 'en-US' ? 'Fields' : '领域', value: stats.field_count },
+    { key: 'evidence', label: locale === 'en-US' ? 'Evidence' : '证据', value: stats.evidence_count },
+    { key: 'source', label: locale === 'en-US' ? 'Sources' : '来源', value: stats.source_count },
+    { key: 'edge', label: locale === 'en-US' ? 'Relations' : '关系', value: stats.edge_count },
   ]
 }
 
-export function formatCount(value: number | null): string {
+export function formatCount(value: number | null, locale: GraphLocale = 'zh-CN'): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return emDash
-  return value.toLocaleString('zh-CN')
+  return value.toLocaleString(locale)
 }
 
 export const snapshotStatusLabels: Record<GraphSnapshotStatus, string> = {
@@ -141,16 +160,24 @@ export function describeFreshness(freshness: {
   pending_count: number
   failed_count: number
   max_revision_lag: number
-}): string {
+}, locale: GraphLocale = 'zh-CN'): string {
   if (freshness.overall === 'degraded') {
+    if (locale === 'en-US') {
+      return `${formatCount(freshness.failed_count, locale)} jobs failed to sync; their latest content is missing from the graph`
+    }
     return `${formatCount(freshness.failed_count)} 个岗位同步失败，图上缺少它们的最新内容`
   }
 
   if (freshness.overall === 'lagging') {
+    if (locale === 'en-US') {
+      return `${formatCount(freshness.pending_count, locale)} jobs pending, up to ${formatCount(freshness.max_revision_lag, locale)} revisions behind`
+    }
     return `${formatCount(freshness.pending_count)} 个岗位待同步，最多落后 ${formatCount(freshness.max_revision_lag)} 个版本`
   }
 
-  return '图上的岗位与 PostgreSQL 中的记录同版本'
+  return locale === 'en-US'
+    ? 'Graph jobs match the PostgreSQL source revisions'
+    : '图上的岗位与 PostgreSQL 中的记录同版本'
 }
 
 export function formatByteSize(bytes: number | null | undefined): string {

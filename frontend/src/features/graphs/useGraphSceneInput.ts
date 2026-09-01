@@ -16,6 +16,12 @@ import type {
   SceneSelection,
 } from '../../components/graph/renderer'
 import type { StageNode } from '../../components/graph/ui'
+import { useUiLanguage } from '../../i18n/uiLanguage'
+import {
+  graphJobLevelLabel,
+  graphNodeKindLabel,
+  graphSkillCategoryLabel,
+} from './graphI18n'
 
 /** 超过这个节点数就只给枢纽节点保留标签预算。 */
 const hubLabelThreshold = 180
@@ -52,12 +58,23 @@ export type GraphSceneInput = {
 function axisDescription(
   node: GraphViewNode,
   colorMode: GraphExplorerView | 'kind',
+  english: boolean,
 ): string {
   if (colorMode === 'technology' && node.skillCategory !== null) {
-    return `，技术栈：${skillCategoryLabels[node.skillCategory] ?? node.skillCategory}`
+    const label = graphSkillCategoryLabel(
+      node.skillCategory,
+      skillCategoryLabels[node.skillCategory] ?? node.skillCategory,
+      english,
+    )
+    return english ? `, technology: ${label}` : `，技术栈：${label}`
   }
   if (colorMode === 'level' && node.jobLevel !== null) {
-    return `，岗位级别：${jobLevelLabels[node.jobLevel] ?? node.jobLevel}`
+    const label = graphJobLevelLabel(
+      node.jobLevel,
+      jobLevelLabels[node.jobLevel] ?? node.jobLevel,
+      english,
+    )
+    return english ? `, job level: ${label}` : `，岗位级别：${label}`
   }
   return ''
 }
@@ -65,6 +82,7 @@ function axisDescription(
 export function useGraphSceneInput(
   options: GraphSceneInputOptions,
 ): GraphSceneInput {
+  const { english } = useUiLanguage()
   const {
     stageNodes,
     filteredNodes,
@@ -109,13 +127,20 @@ export function useGraphSceneInput(
     const node = nodeById.get(nodeId)
     if (node === undefined) return ''
     const hop = ego?.hops.get(nodeId)
+    if (english) {
+      return `${graphNodeKindLabel(node.kind, true)}: ${node.label}`
+        + `${axisDescription(node, colorMode, true)}`
+        + `, ${degreeById.get(nodeId) ?? 0} relations`
+        + `${hop === undefined ? '' : `, ${hop} hops from pivot`}`
+        + `. Use arrow keys between neighbors, Enter for details, and Space to ${isProgressive ? 'expand or collapse the next level' : 'set as pivot'}.`
+    }
     return `${graphNodeKindLabels[node.kind]}：${node.label}`
-      + `${axisDescription(node, colorMode)}`
+      + `${axisDescription(node, colorMode, false)}`
       + `，${degreeById.get(nodeId) ?? 0} 条关系`
       + `${hop === undefined ? '' : `，距支点 ${hop} 跳`}`
       + `。方向键在相邻节点间移动，回车查看详情，`
       + `空格${isProgressive ? '展开或折叠下一层' : '设为支点'}。`
-  }, [colorMode, degreeById, ego, isProgressive, nodeById])
+  }, [colorMode, degreeById, ego, english, isProgressive, nodeById])
 
   const emphasis = useMemo(() => ({
     pivotId: activePivotId,

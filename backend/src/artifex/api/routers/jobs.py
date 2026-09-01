@@ -16,6 +16,10 @@ from artifex.api.schemas.archive import (
 )
 from artifex.api.schemas.data_source import ErrorResponse, ImportTaskItemQualityScores
 from artifex.api.schemas.field import FieldCode
+from artifex.api.schemas.evidence_quality import (
+    EvidenceQualityReport,
+    EvidenceQualityResponse,
+)
 from artifex.api.schemas.job import (
     CreateJobRequest,
     JobDetail,
@@ -57,6 +61,7 @@ from artifex.ontology.job_service import (
     SkillConflictError,
     SkillNotFoundError,
 )
+from artifex.ontology.evidence_quality import build_server_evidence_quality_report
 
 
 router = APIRouter(
@@ -398,6 +403,45 @@ async def get_job(
 
 
 @router.get(
+    "/{job_id}/evidence-quality",
+    operation_id="getJobEvidenceQuality",
+    response_model=EvidenceQualityResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "岗位不存在",
+        },
+    },
+)
+@require_workspace(Permission.CATALOG_READ)
+async def get_job_evidence_quality(
+    job_id: str,
+    service: FromDishka[JobService],
+    extraction_service: FromDishka[ExtractionRevisionService],
+) -> Any:
+    """返回服务端持有的岗位抽取证据审计，不把缺失台账解释成低风险。"""
+
+    try:
+        job = await service.get_detail(job_id)
+    except JobNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("JOB_NOT_FOUND", "岗位不存在"),
+        )
+
+    try:
+        claims = await extraction_service.get_current_evidence_claims(job_id)
+    except ExtractionNotFoundError:
+        claims = []
+
+    data = EvidenceQualityReport.model_validate(
+        build_server_evidence_quality_report(job, claims),
+        from_attributes=True,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
     "/{job_id}/quality-reasons",
     operation_id="getJobQualityReasons",
     response_model=JobQualityReasonsResponse,
@@ -498,6 +542,7 @@ __all__ = [
     "archive_job",
     "create_job",
     "get_job",
+    "get_job_evidence_quality",
     "get_job_quality_reasons",
     "list_jobs",
     "router",

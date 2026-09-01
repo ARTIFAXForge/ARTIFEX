@@ -3,6 +3,7 @@
  */
 
 import type { ReactNode } from 'react'
+import { useUiLanguage } from '../../../i18n/uiLanguage'
 
 export type GraphPivotBarProps = {
   label: string
@@ -21,22 +22,23 @@ export function GraphPivotBar({
   onClear,
   onChangeHops,
 }: GraphPivotBarProps): ReactNode {
+  const { text } = useUiLanguage()
   return (
     <div className="graph-canvas__pivot-bar">
       <span className="graph-canvas__pivot-chip">
         <span aria-hidden="true">◎</span>
-        {isProgressive ? '已展开：' : '支点：'}<strong>{label}</strong>
+        {isProgressive ? text('已展开：', 'Expanded: ') : text('支点：', 'Pivot: ')}<strong>{label}</strong>
         <button
           type="button"
-          aria-label={isProgressive ? '折叠全部，返回初始分层图' : '取消支点，返回总览'}
+          aria-label={isProgressive ? text('折叠全部，返回初始分层图', 'Collapse all and return to the initial graph') : text('取消支点，返回总览', 'Clear pivot and return to overview')}
           onClick={onClear}
         >
           <span aria-hidden="true">×</span>
         </button>
       </span>
       {!isProgressive && (
-        <span className="graph-canvas__hops" role="group" aria-label="展开跳数">
-          展开
+        <span className="graph-canvas__hops" role="group" aria-label={text('展开跳数', 'Expansion hops')}>
+          {text('展开', 'Expand')}
           {hopOptions.map((hop) => (
             <button
               key={hop}
@@ -44,7 +46,7 @@ export function GraphPivotBar({
               aria-pressed={maxHops === hop}
               className={maxHops === hop ? 'is-active' : undefined}
               onClick={() => onChangeHops(hop)}
-            >{hop} 跳</button>
+            >{hop} {text('跳', 'hops')}</button>
           ))}
         </span>
       )}

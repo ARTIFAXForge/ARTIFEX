@@ -6,6 +6,7 @@
  */
 
 import type { ReactNode } from 'react'
+import { useUiLanguage } from '../../../i18n/uiLanguage'
 
 export type GraphFilterMenuKey = 'kinds' | 'relations' | 'skills' | 'levels'
 
@@ -95,9 +96,10 @@ export function GraphFilterDock({
   onActiveMenuChange,
   onReset,
 }: GraphFilterDockProps): ReactNode {
+  const { text } = useUiLanguage()
   return (
-    <div className="graph-canvas__filter-dock" role="group" aria-label="图谱筛选">
-      <span className="graph-canvas__filter-label">筛选</span>
+    <div className="graph-canvas__filter-dock" role="group" aria-label={text('图谱筛选', 'Graph filters')}>
+      <span className="graph-canvas__filter-label">{text('筛选', 'Filters')}</span>
       {groups.map((group) => (
         <FilterMenu
           key={group.key}
@@ -114,7 +116,7 @@ export function GraphFilterDock({
           className="graph-canvas__filter-reset"
           onClick={onReset}
         >
-          <span aria-hidden="true">↺</span> 重置
+          <span aria-hidden="true">↺</span> {text('重置', 'Reset')}
         </button>
       )}
     </div>

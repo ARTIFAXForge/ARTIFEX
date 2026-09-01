@@ -19,6 +19,7 @@ import {
 import { GraphApiErrorNotice } from './GraphApiErrorNotice.tsx'
 import { jobMeta, jobTitle } from './jobLabels.ts'
 import type { JobPage, JobSummary } from '../jobs/api.ts'
+import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type GraphJobPickerProps = {
   /** 输入框里的原始文本（未防抖）。 */
@@ -45,18 +46,19 @@ function GraphJobPickerEmpty({
   page: JobPage
   onChangePage: (next: number) => void
 }) {
+  const { text } = useUiLanguage()
   if (page.total === 0) {
     return appliedQuery === '' ? (
       <ResourceEmpty
         headingLevel={4}
-        title="当前领域没有岗位"
-        description="该领域暂时没有可下钻的岗位节点。"
+        title={text('当前领域没有岗位', 'This field has no jobs')}
+        description={text('该领域暂时没有可下钻的岗位节点。', 'This field has no job nodes to explore.')}
       />
     ) : (
       <ResourceEmpty
         headingLevel={4}
-        title="没有匹配岗位"
-        description={`「${appliedQuery}」在该领域的全部岗位里都没有命中，换一个关键词试试。`}
+        title={text('没有匹配岗位', 'No matching jobs')}
+        description={`${text('该领域没有匹配', 'No jobs in this field match')} 「${appliedQuery}」.`}
       />
     )
   }
@@ -64,11 +66,11 @@ function GraphJobPickerEmpty({
   return (
     <ResourceEmpty
       headingLevel={4}
-      title="这一页没有岗位"
-      description="匹配结果不足以铺满当前页码，请回到第一页。"
+      title={text('这一页没有岗位', 'No jobs on this page')}
+      description={text('匹配结果不足以铺满当前页码，请回到第一页。', 'The matching results do not reach this page. Return to the first page.')}
       action={(
         <button type="button" onClick={() => onChangePage(1)}>
-          回到第一页
+          {text('回到第一页', 'Back to first page')}
         </button>
       )}
     />
@@ -88,12 +90,13 @@ export function GraphJobPicker({
   onSelectJob,
   onChangePage,
 }: GraphJobPickerProps) {
+  const { text } = useUiLanguage()
   const jobs = page?.items ?? []
 
   return (
     <div className="graph-explorer__source-content">
       <div className="graph-explorer__source-heading">
-        <span>岗位入口</span>
+        <span>{text('岗位入口', 'Job entry points')}</span>
         <span className="graph-explorer__source-heading-actions">
           {page !== null && (
             /*
@@ -101,20 +104,20 @@ export function GraphJobPicker({
              * 只写当前条数时，用户不知道翻页还剩多少。
              */
             <small className="graph-explorer__source-count">
-              显示 {jobs.length}
+              {text('显示', 'Showing')} {jobs.length}
               <span className="graph-explorer__source-count-total">
-                {' '}/ 共 {page.total}
+                {' '}/ {text('共', 'total')} {page.total}
               </span>
             </small>
           )}
           {/* 搜索框始终渲染：旧实现只在 total > 12 时才给入口，小领域根本搜不了。 */}
           <label className="graph-explorer__inline-search">
             <Search size={13} aria-hidden="true" />
-            <span className="sr-only">筛选岗位列表</span>
+            <span className="sr-only">{text('筛选岗位列表', 'Filter job list')}</span>
             <input
               type="search"
-              aria-label="筛选岗位列表"
-              placeholder="筛选岗位"
+              aria-label={text('筛选岗位列表', 'Filter job list')}
+              placeholder={text('筛选岗位', 'Filter jobs')}
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
             />
@@ -123,12 +126,12 @@ export function GraphJobPicker({
       </div>
 
       {isLoading && (
-        <ResourceFeedback tone="loading">正在读取岗位列表……</ResourceFeedback>
+        <ResourceFeedback tone="loading">{text('正在读取岗位列表……', 'Loading job list…')}</ResourceFeedback>
       )}
       {hasFailed && (
         <GraphApiErrorNotice
           error={error}
-          classifyOptions={{ resource: '岗位列表' }}
+          classifyOptions={{ resource: text('岗位列表', 'job list') }}
           onRetry={onRetry}
         />
       )}
@@ -161,7 +164,7 @@ export function GraphJobPicker({
           page={page.page}
           total={page.total}
           hasNext={page.has_next}
-          label="图谱岗位分页"
+          label={text('图谱岗位分页', 'Graph job pagination')}
           onPrevious={() => onChangePage(Math.max(1, page.page - 1))}
           onNext={() => onChangePage(page.page + 1)}
         />

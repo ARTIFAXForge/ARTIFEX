@@ -3,6 +3,7 @@ import type {
   SkillLibraryStatus,
   SkillReviewStatus,
 } from './types'
+import type { LanguagePreference } from '../settings/settingsPreferences'
 
 export const skillCategoryOrder: SkillCategory[] = [
   'software_development',
@@ -66,6 +67,19 @@ const categoryLabels: Record<SkillCategory, string> = {
   physical_practical: '体能与实操',
 }
 
+const categoryLabelsEnglish: Record<SkillCategory, string> = {
+  software_development: 'Software development', data_ai: 'Data and AI', digital_tools: 'Digital tools',
+  infrastructure_network: 'Infrastructure and networks', cybersecurity_privacy: 'Cybersecurity and privacy',
+  hardware_automation: 'Hardware and automation', science_engineering: 'Science and engineering',
+  quantitative_methods: 'Quantitative methods', business_finance: 'Business and finance',
+  sales_marketing: 'Sales and marketing', operations_supply_chain: 'Operations and supply chain',
+  service_customer: 'Service and customer', law_policy_compliance: 'Law, policy and compliance',
+  quality_safety: 'Quality and safety', domain_knowledge: 'Domain knowledge', design_creative: 'Design and creative',
+  education_training: 'Education and training', language_communication: 'Language and communication',
+  interpersonal: 'Interpersonal collaboration', management_leadership: 'Management and leadership',
+  physical_practical: 'Physical and practical',
+}
+
 const statusLabels: Record<SkillReviewStatus, string> = {
   draft: '草稿',
   needs_review: '待审核',
@@ -75,12 +89,19 @@ const statusLabels: Record<SkillReviewStatus, string> = {
   archived: '已归档',
 }
 
-export function getSkillCategoryLabel(category: string): string {
-  return categoryLabels[category as SkillCategory] ?? '未知分类'
+const statusLabelsEnglish: Record<SkillReviewStatus, string> = {
+  draft: 'Draft', needs_review: 'Needs review', approved: 'Approved', rejected: 'Rejected',
+  published: 'Published', archived: 'Archived',
 }
 
-export function getSkillStatusLabel(status: string): string {
-  return statusLabels[status as SkillReviewStatus] ?? '未知状态'
+export function getSkillCategoryLabel(category: string, language: LanguagePreference = 'zh-CN'): string {
+  return (language === 'en-US' ? categoryLabelsEnglish : categoryLabels)[category as SkillCategory]
+    ?? (language === 'en-US' ? 'Unknown category' : '未知分类')
+}
+
+export function getSkillStatusLabel(status: string, language: LanguagePreference = 'zh-CN'): string {
+  return (language === 'en-US' ? statusLabelsEnglish : statusLabels)[status as SkillReviewStatus]
+    ?? (language === 'en-US' ? 'Unknown status' : '未知状态')
 }
 
 export function getSkillStatusClassName(status: string): string {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 
 import { ApiRequestError } from '../../api/client'
+import { useUiLanguage } from '../../i18n/uiLanguage'
 import type { SSOProvider } from './api'
 import {
   authorizeSSOBinding,
@@ -50,11 +51,11 @@ function getSessionStorage(): AccountStorage | null {
   }
 }
 
-function formatBoundAt(value: string): string {
+function formatBoundAt(value: string, locale: 'zh-CN' | 'en-US'): string {
   const timestamp = Date.parse(value)
-  if (!Number.isFinite(timestamp)) return '绑定时间未知'
+  if (!Number.isFinite(timestamp)) return locale === 'en-US' ? 'Binding time unknown' : '绑定时间未知'
 
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -63,13 +64,15 @@ function formatBoundAt(value: string): string {
   }).format(timestamp)
 }
 
-function getRequestErrorMessage(error: unknown, fallback: string): string {
+function getRequestErrorMessage(error: unknown, fallback: string, english = false): string {
   if (error instanceof ApiRequestError) {
     if (
       error.status === 409 &&
       error.code === 'CANNOT_REMOVE_LAST_LOGIN_METHOD'
     ) {
-      return '无法解绑：这是当前账号最后一种可用登录方式。请先绑定其他方式，再进行解绑。'
+      return english
+        ? 'Cannot disconnect the last available sign-in method. Connect another method first.'
+        : '无法解绑：这是当前账号最后一种可用登录方式。请先绑定其他方式，再进行解绑。'
     }
 
     const message = error.message.trim()
@@ -88,6 +91,7 @@ export function AccountSecurityPanel({
   callbackVerificationProvider = null,
   onClose,
 }: AccountSecurityPanelProps) {
+  const { english, locale, text } = useUiLanguage()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const listRequestRef = useRef<AbortController | null>(null)
   const actionRequestRef = useRef<AbortController | null>(null)
@@ -128,8 +132,8 @@ export function AccountSecurityPanel({
           tone: verifiedIdentity?.bound ? 'success' : 'error',
           provider: callbackVerificationProvider,
           message: verifiedIdentity?.bound
-            ? `${providerName}账号已绑定。`
-            : `${providerName}账号尚未绑定，请刷新后重试。`,
+            ? text(`${providerName}账号已绑定。`, `${providerName} account connected.`)
+            : text(`${providerName}账号尚未绑定，请刷新后重试。`, `${providerName} account is not connected. Refresh and try again.`),
         })
       }
       setLoadState('ready')
@@ -138,10 +142,10 @@ export function AccountSecurityPanel({
 
       setLoadState('error')
       setRequestError(
-        getRequestErrorMessage(error, '暂时无法读取登录方式，请稍后重试。'),
+        getRequestErrorMessage(error, text('暂时无法读取登录方式，请稍后重试。', 'Could not load sign-in methods. Try again later.'), english),
       )
     }
-  }, [callbackVerificationProvider])
+  }, [callbackVerificationProvider, english, text])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -194,7 +198,7 @@ export function AccountSecurityPanel({
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
         setRequestError(
-          getRequestErrorMessage(error, '暂时无法发起账号绑定，请稍后重试。'),
+          getRequestErrorMessage(error, text('暂时无法发起账号绑定，请稍后重试。', 'Could not start account linking. Try again later.'), english),
         )
       }
     } finally {
@@ -237,13 +241,13 @@ export function AccountSecurityPanel({
         tone: 'success',
         provider: identity.provider,
         message: result.removed
-          ? `${providerName}已解绑。`
-          : `${providerName}当前未绑定。`,
+          ? text(`${providerName}已解绑。`, `${providerName} disconnected.`)
+          : text(`${providerName}当前未绑定。`, `${providerName} is not connected.`),
       })
     } catch (error: unknown) {
       if (!controller.signal.aborted) {
         setRequestError(
-          getRequestErrorMessage(error, '暂时无法解绑该登录方式，请稍后重试。'),
+          getRequestErrorMessage(error, text('暂时无法解绑该登录方式，请稍后重试。', 'Could not disconnect this sign-in method. Try again later.'), english),
         )
       }
     } finally {
@@ -278,16 +282,16 @@ export function AccountSecurityPanel({
             <ShieldCheck size={20} strokeWidth={1.8} />
           </span>
           <div>
-            <p>账号安全</p>
-            <h2 id={titleId}>账号与登录方式</h2>
+            <p>{text('账号安全', 'Account security')}</p>
+            <h2 id={titleId}>{text('账号与登录方式', 'Account and sign-in methods')}</h2>
             <span id={descriptionId}>
-              管理可用于登录当前 ARTIFEX 账号的第三方身份。
+              {text('管理可用于登录当前 ARTIFEX 账号的第三方身份。', 'Manage third-party identities that can sign in to this ARTIFEX account.')}
             </span>
           </div>
           <button
             className="account-security-panel__close"
             type="button"
-            aria-label="关闭账号与登录方式"
+            aria-label={text('关闭账号与登录方式', 'Close account and sign-in methods')}
             disabled={isActionPending}
             onClick={() => dialogRef.current?.close()}
           >
@@ -301,14 +305,14 @@ export function AccountSecurityPanel({
               className={`account-security-panel__notice account-security-panel__notice--${feedback.tone}`}
               role={feedback.tone === 'error' ? 'alert' : 'status'}
             >
-              <strong>{feedback.tone === 'success' ? '操作完成' : '绑定未完成'}</strong>
+              <strong>{feedback.tone === 'success' ? text('操作完成', 'Completed') : text('绑定未完成', 'Linking incomplete')}</strong>
               <span>{feedback.message}</span>
             </div>
           )}
 
           {requestError && (
             <div className="account-security-panel__notice account-security-panel__notice--error" role="alert">
-              <strong>操作失败</strong>
+              <strong>{text('操作失败', 'Action failed')}</strong>
               <span>{requestError}</span>
             </div>
           )}
@@ -317,10 +321,10 @@ export function AccountSecurityPanel({
             <div
               className="account-security-panel__notice account-security-panel__notice--error"
               role="alertdialog"
-              aria-label="确认解绑登录方式"
+              aria-label={text('确认解绑登录方式', 'Confirm disconnecting sign-in method')}
             >
-              <strong>确认解绑{identityToUnbind.display_name || getSSOProviderLabel(identityToUnbind.provider)}？</strong>
-              <span>解绑后将不能再用该第三方账号登录。</span>
+              <strong>{text(`确认解绑${identityToUnbind.display_name || getSSOProviderLabel(identityToUnbind.provider)}？`, `Disconnect ${identityToUnbind.display_name || getSSOProviderLabel(identityToUnbind.provider)}?`)}</strong>
+              <span>{text('解绑后将不能再用该第三方账号登录。', 'You will no longer be able to sign in with this third-party account.')}</span>
               <div className="account-security-panel__confirm-actions">
                 <button
                   className="account-security-panel__action account-security-panel__action--danger"
@@ -331,14 +335,14 @@ export function AccountSecurityPanel({
                     void executeUnbind(identity)
                   }}
                 >
-                  确认解绑
+                  {text('确认解绑', 'Disconnect')}
                 </button>
                 <button
                   className="account-security-panel__action"
                   type="button"
                   onClick={() => setIdentityToUnbind(null)}
                 >
-                  取消
+                  {text('取消', 'Cancel')}
                 </button>
               </div>
             </div>
@@ -347,8 +351,8 @@ export function AccountSecurityPanel({
           <section className="account-security-panel__section" aria-labelledby={`${titleId}-methods`}>
             <div className="account-security-panel__section-heading">
               <div>
-                <h3 id={`${titleId}-methods`}>第三方登录</h3>
-                <p>绑定后可直接使用对应组织账号进入工作台。</p>
+                <h3 id={`${titleId}-methods`}>{text('第三方登录', 'Third-party sign-in')}</h3>
+                <p>{text('绑定后可直接使用对应组织账号进入工作台。', 'Connect an organization account to sign in directly.')}</p>
               </div>
               {loadState === 'ready' && (
                 <button
@@ -358,7 +362,7 @@ export function AccountSecurityPanel({
                   onClick={() => void loadIdentities()}
                 >
                   <RefreshCw aria-hidden="true" size={14} strokeWidth={1.8} />
-                  刷新
+                  {text('刷新', 'Refresh')}
                 </button>
               )}
             </div>
@@ -366,7 +370,7 @@ export function AccountSecurityPanel({
             {loadState === 'loading' && (
               <div className="account-security-panel__loading" role="status">
                 <LoaderCircle aria-hidden="true" size={18} />
-                <span>正在读取登录方式…</span>
+                <span>{text('正在读取登录方式…', 'Loading sign-in methods…')}</span>
               </div>
             )}
 
@@ -377,13 +381,13 @@ export function AccountSecurityPanel({
                 onClick={() => void loadIdentities()}
               >
                 <RefreshCw aria-hidden="true" size={15} strokeWidth={1.8} />
-                重新加载
+                {text('重新加载', 'Reload')}
               </button>
             )}
 
             {loadState === 'ready' && identities.length === 0 && (
               <p className="account-security-panel__empty">
-                当前环境没有可管理的第三方登录方式。
+                {text('当前环境没有可管理的第三方登录方式。', 'No third-party sign-in methods are available in this environment.')}
               </p>
             )}
 
@@ -404,24 +408,24 @@ export function AccountSecurityPanel({
                           <strong>{providerName}</strong>
                           <small className={identity.bound ? 'is-bound' : undefined}>
                             {identity.bound
-                              ? '已绑定'
+                              ? text('已绑定', 'Connected')
                               : identity.enabled
-                                ? '未绑定'
-                                : '未启用'}
+                                ? text('未绑定', 'Not connected')
+                                : text('未启用', 'Disabled')}
                           </small>
                         </span>
                         {identity.bound && identity.identity ? (
                           <span className="account-security-panel__identity">
-                            <span>{identity.identity.display_name?.trim() || '已绑定账号'}</span>
+                            <span>{identity.identity.display_name?.trim() || text('已绑定账号', 'Connected account')}</span>
                             <time dateTime={identity.identity.bound_at}>
-                              {formatBoundAt(identity.identity.bound_at)}
+                              {formatBoundAt(identity.identity.bound_at, locale)}
                             </time>
                           </span>
                         ) : (
                           <span className="account-security-panel__identity">
                             {identity.enabled
-                              ? '尚未关联第三方身份'
-                              : '暂不可用'}
+                              ? text('尚未关联第三方身份', 'No third-party identity connected')
+                              : text('暂不可用', 'Unavailable')}
                           </span>
                         )}
                       </span>
@@ -437,7 +441,7 @@ export function AccountSecurityPanel({
                           ) : (
                             <Unlink aria-hidden="true" size={15} strokeWidth={1.8} />
                           )}
-                          {isPending && pendingAction.kind === 'unbind' ? '解绑中' : '解绑'}
+                          {isPending && pendingAction.kind === 'unbind' ? text('解绑中', 'Disconnecting') : text('解绑', 'Disconnect')}
                         </button>
                       ) : (
                         <button
@@ -451,7 +455,7 @@ export function AccountSecurityPanel({
                           ) : (
                             <Link2 aria-hidden="true" size={15} strokeWidth={1.8} />
                           )}
-                          {isPending && pendingAction.kind === 'bind' ? '跳转中' : '绑定'}
+                          {isPending && pendingAction.kind === 'bind' ? text('跳转中', 'Redirecting') : text('绑定', 'Connect')}
                         </button>
                       )}
                     </li>
@@ -462,7 +466,7 @@ export function AccountSecurityPanel({
           </section>
 
           <p className="account-security-panel__guardrail">
-            为避免账号被锁定，系统会阻止解绑最后一种可用登录方式。
+            {text('为避免账号被锁定，系统会阻止解绑最后一种可用登录方式。', 'To prevent account lockout, the last available sign-in method cannot be disconnected.')}
           </p>
         </div>
       </article>
