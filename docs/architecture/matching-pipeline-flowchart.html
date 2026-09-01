@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>ARTIFEX · 人岗匹配引擎 · 端到端处理流水线</title>
+<style>
+  :root{
+    --bg:#05080f; --panel:#0d1526; --line:#1e2a44;
+    --txt:#e8eefc; --sub:#8fa3c8; --dim:#5b6b8f;
+    --blue:#4c8dff; --cyan:#22d3ee; --violet:#a78bfa;
+    --amber:#f59e0b; --rose:#f43f5e; --green:#34d399;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:var(--bg);}
+  body{font-family:-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; color:var(--txt);}
+  #canvas{position:relative; width:2560px; height:1810px; margin:24px; overflow:hidden;
+    background:
+      radial-gradient(1200px 600px at 75% -5%, rgba(76,141,255,.07), transparent 60%),
+      radial-gradient(900px 500px at 10% 105%, rgba(52,211,153,.05), transparent 60%),
+      repeating-linear-gradient(0deg, rgba(90,120,180,.045) 0 1px, transparent 1px 48px),
+      repeating-linear-gradient(90deg, rgba(90,120,180,.045) 0 1px, transparent 1px 48px),
+      #070b14;
+    border:1px solid #14203a; border-radius:18px;}
+  /* ---------- header ---------- */
+  .hd{position:absolute; left:36px; top:24px; width:1540px;}
+  .hd .kicker{font:600 12px/1 "SF Mono",Menlo,monospace; letter-spacing:.32em; color:var(--violet); margin-bottom:10px;}
+  .hd h1{font-size:36px; font-weight:800; letter-spacing:.02em;}
+  .hd h1 em{font-style:normal; color:var(--blue);}
+  .hd .sub{margin-top:10px; font-size:14px; color:var(--sub);}
+  .hd .sub b{color:var(--txt); font-weight:600;}
+  .legend{position:absolute; right:36px; top:28px; width:900px; border:1px solid var(--line);
+    background:rgba(13,21,38,.72); border-radius:12px; padding:12px 16px 10px;}
+  .legend .lt{font:600 10.5px/1 "SF Mono",Menlo,monospace; letter-spacing:.28em; color:var(--dim); margin-bottom:9px;}
+  .lg-row{display:flex; gap:18px; margin-bottom:7px; flex-wrap:wrap;}
+  .lg-it{display:flex; align-items:center; gap:7px; font-size:11.5px; color:var(--sub);}
+  .sw{width:18px; height:12px; border-radius:3px; background:#101b33;}
+  .sw.blue{border:1px solid rgba(76,141,255,.75);}
+  .sw.violet{border:1px solid rgba(167,139,250,.8); background:rgba(167,139,250,.10);}
+  .sw.cyan{border:1px solid rgba(34,211,238,.75); background:rgba(34,211,238,.08);}
+  .sw.amber{border:1px solid rgba(245,158,11,.75); background:rgba(245,158,11,.10);}
+  .sw.rose{border:1px solid rgba(244,63,94,.8); background:rgba(244,63,94,.10); transform:skewX(-18deg);}
+  .sw.green{border:1px solid rgba(52,211,153,.8); background:rgba(52,211,153,.10);}
+  .ln{width:34px; height:0; border-top:2px solid #5b7bb8;}
+  .ln.dash{border-top:2px dashed #66788f;}
+  .ln.rose{border-top:2px solid var(--rose);}
+  /* ---------- phase bands ---------- */
+  .band{position:absolute; left:24px; width:2512px; border-radius:14px;
+    border:1px solid rgba(120,150,210,.13); background:rgba(120,150,210,.025);}
+  .band .bh{position:absolute; left:16px; top:12px; display:flex; align-items:center; gap:12px;}
+  .band .num{font:800 11px/20px "SF Mono",Menlo,monospace; color:#05080f; background:var(--pc);
+    border-radius:6px; padding:1px 8px; letter-spacing:.08em;}
+  .band .nm{font-size:15.5px; font-weight:700; color:var(--txt);}
+  .band .en{font:600 10.5px/1 "SF Mono",Menlo,monospace; letter-spacing:.22em; color:var(--pc); opacity:.9;}
+  .band .ds{position:absolute; right:18px; top:15px; font-size:12px; color:var(--dim);}
+  /* ---------- nodes ---------- */
+  .nd{position:absolute; border-radius:10px; padding:9px 11px 7px; z-index:3;
+    background:linear-gradient(180deg,#0e1730 0%,#0b1222 100%);
+    border:1px solid #2c3d63; box-shadow:0 4px 18px rgba(0,0,0,.45);}
+  .nd .t{font-size:14.5px; font-weight:700; margin-bottom:4px; letter-spacing:.01em;}
+  .nd .s{font-size:11px; line-height:1.5; color:var(--sub);}
+  .nd .m{font:10px/1.5 "SF Mono",Menlo,monospace; color:var(--dim); margin-top:3px;}
+  .nd.llm{border-color:rgba(167,139,250,.55); box-shadow:0 0 16px rgba(167,139,250,.13),0 4px 18px rgba(0,0,0,.45);}
+  .nd.llm .t{color:#d6c9ff;}
+  .nd.store{border-color:rgba(34,211,238,.5);}
+  .nd.store .t{color:#aef0fb;}
+  .nd.human{border-color:rgba(245,158,11,.55); background:linear-gradient(180deg,rgba(245,158,11,.08),#0b1222 70%);}
+  .nd.human .t{color:#ffd9a0;}
+  .nd.fail{border-style:dashed; border-color:rgba(244,63,94,.65); background:rgba(244,63,94,.05);}
+  .nd.fail .t{color:#ffb3c0; font-size:12.5px;}
+  .nd.fail .s{font-size:10.5px;}
+  .nd.out{border-color:rgba(52,211,153,.55); box-shadow:0 0 16px rgba(52,211,153,.10),0 4px 18px rgba(0,0,0,.45);}
+  .nd.out .t{color:#a9f2d3;}
+  .nd.note{background:rgba(13,21,38,.5); border:1px dashed #26355a; box-shadow:none;}
+  .nd.note .s{color:var(--dim);}
+  .nd .dot{position:absolute; top:9px; right:10px; font:700 8.5px/14px "SF Mono",Menlo,monospace;
+    color:#05080f; background:var(--pc,#4c8dff); border-radius:4px; padding:0 5px; letter-spacing:.06em;}
+  /* gate (hexagon) */
+  .gate{position:absolute; z-index:3;}
+  .gate .hex-out{position:absolute; inset:0; background:rgba(244,63,94,.75);
+    clip-path:polygon(12% 0,88% 0,100% 50%,88% 100%,12% 100%,0 50%);}
+  .gate .hex-in{position:absolute; inset:1.5px; background:linear-gradient(180deg,#180f22,#0b1222);
+    clip-path:polygon(12% 0,88% 0,100% 50%,88% 100%,12% 100%,0 50%);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:6px 14px;}
+  .gate .t{font-size:13.5px; font-weight:800; color:#ffb3c0;}
+  .gate .s{font-size:10px; color:var(--sub); text-align:center; line-height:1.35;}
+  .gate.amber .hex-out{background:rgba(245,158,11,.75);}
+  .gate.amber .t{color:#ffd9a0;}
+  /* panels & strips */
+  .panel{position:absolute; z-index:2; border-radius:14px; border:1px solid rgba(245,158,11,.28);
+    background:rgba(245,158,11,.035);}
+  .panel.match{border-color:rgba(52,211,153,.28); background:rgba(52,211,153,.035);}
+  .panel .ph{position:absolute; left:16px; top:10px; display:flex; align-items:center; gap:10px;}
+  .panel .ph .num{font:800 10px/18px "SF Mono",Menlo,monospace; color:#05080f; background:var(--pc);
+    border-radius:5px; padding:0 7px;}
+  .panel .ph .nm{font-size:14px; font-weight:700;}
+  .panel .ph .en{font:600 9.5px/1 "SF Mono",Menlo,monospace; letter-spacing:.18em; color:var(--pc); opacity:.85;}
+  .panel .ds{position:absolute; right:16px; top:13px; font-size:11.5px; color:var(--dim);}
+  .strip{position:absolute; z-index:3; border:1px dashed #24314f; border-radius:8px;
+    background:#0a1120; padding:6px 12px; font:10.5px/1.55 "SF Mono",Menlo,monospace; color:#7c8db5;}
+  .strip b{color:#b9c8ea; font-weight:600;}
+  .strip.cyan{border-color:rgba(34,211,238,.35);} .strip.cyan b{color:#8fe6f5;}
+  /* stage machine chips */
+  .stg{position:absolute; z-index:4; border-radius:6px; background:#141d3a; border:1px solid #35476f; padding:4px 7px;}
+  .stg .k{font:700 9.5px/1.3 "SF Mono",Menlo,monospace; color:#cfe0ff; letter-spacing:.02em;}
+  .stg .d{font-size:9px; line-height:1.3; color:#7c8db5; margin-top:1px;}
+  .stg.llm{border-color:rgba(167,139,250,.6);}
+  /* edges */
+  #wires{position:absolute; inset:0; z-index:1;}
+  .elab{position:absolute; z-index:4; transform:translate(-50%,-50%); white-space:nowrap;
+    font-size:10.5px; color:#aebadd; background:#0a0f1c; border:1px solid #24314f;
+    border-radius:5px; padding:1.5px 7px;}
+  .elab.rose{color:#ffb3c0; border-color:rgba(244,63,94,.5);}
+  .elab.green{color:#a9f2d3; border-color:rgba(52,211,153,.45);}
+  .elab.amber{color:#ffd9a0; border-color:rgba(245,158,11,.45);}
+  .elab.cyan{color:#8fe6f5; border-color:rgba(34,211,238,.4);}
+  .elab.violet{color:#d6c9ff; border-color:rgba(167,139,250,.45);}
+  /* footer */
+  .ft{position:absolute; left:36px; right:36px; top:1656px;}
+  .ft .l1{font-size:13px; color:var(--sub); margin-bottom:9px;}
+  .ft .l1 b{color:var(--txt);}
+  .chips{display:flex; gap:8px; flex-wrap:wrap;}
+  .chip{font:10.5px/1 "SF Mono",Menlo,monospace; color:#8fa3c8; border:1px solid #24314f;
+    border-radius:20px; padding:4px 10px; background:#0a1120;}
+</style>
+</head>
+<body>
+<div id="canvas">
+  <svg id="wires" width="2560" height="1810"></svg>
+
+  <!-- ================= HEADER ================= -->
+  <div class="hd">
+    <div class="kicker">ARTIFEX · MATCHING PIPELINE</div>
+    <h1>人岗匹配引擎 · <em>端到端处理流水线</em></h1>
+    <div class="sub"><b>五阶段证据驱动架构</b> — 岗位(JD)与简历双源接入 → 证据资产化与向量化 → 混合检索精排 → LangGraph Agent 编排 × 证据绑定评审 → 加权评分与证据链交付</div>
+  </div>
+  <div class="legend">
+    <div class="lt">LEGEND · 图例（所有节点均对应 backend/src/artifex 真实实现）</div>
+    <div class="lg-row">
+      <span class="lg-it"><span class="sw blue"></span>流程节点</span>
+      <span class="lg-it"><span class="sw violet"></span>LLM / 模型调用</span>
+      <span class="lg-it"><span class="sw cyan"></span>存储 / 数据资产</span>
+      <span class="lg-it"><span class="sw rose"></span>判定 / 质量门</span>
+      <span class="lg-it"><span class="sw amber"></span>人工介入</span>
+      <span class="lg-it"><span class="sw green"></span>输出 / 交付</span>
+    </div>
+    <div class="lg-row" style="margin-bottom:2px;">
+      <span class="lg-it"><span class="ln"></span>主流程</span>
+      <span class="lg-it"><span class="ln dash"></span>回环 / 降级 / 可选路径</span>
+      <span class="lg-it"><span class="ln rose"></span>审批门 / 失败路径</span>
+      <span class="lg-it" style="color:#5b6b8f;">▸ 等宽小字 = 代码级模块 / 关键参数</span>
+    </div>
+  </div>
+
+  <!-- ================= PHASE BANDS ================= -->
+  <div class="band" style="top:150px; height:440px; --pc:var(--blue);">
+    <div class="bh"><span class="num">PHASE 1</span><span class="nm">数据接入与结构化</span><span class="en">INGESTION &amp; STRUCTURING</span></div>
+    <div class="ds">岗位侧与候选人侧双源并行：接入 → 异步 Worker → 清洗 → LLM 结构化抽取 → 质量门 / 人工复核</div>
+  </div>
+  <div class="band" style="top:614px; height:156px; --pc:var(--violet);">
+    <div class="bh"><span class="num">PHASE 2</span><span class="nm">证据资产化 · 向量投影</span><span class="en">EVIDENCE PROJECTION</span></div>
+    <div class="ds">解析产物事件化 → 批量向量化 → 多模存储落底（向量 / 全文 / 图谱）</div>
+  </div>
+  <div class="band" style="top:794px; height:270px; --pc:var(--cyan);">
+    <div class="bh"><span class="num">PHASE 3</span><span class="nm">混合检索与精排</span><span class="en">HYBRID RETRIEVAL &amp; RERANK</span></div>
+    <div class="ds">稀疏 + 稠密双路召回 → RRF 融合 → 故障降级 → 可选 Cross-Encoder 重排 → 最终证据上下文</div>
+  </div>
+  <div class="band" style="top:1088px; height:336px; --pc:var(--amber);">
+    <div class="bh"><span class="num">PHASE 4</span><span class="nm">Agent 编排 × 证据绑定匹配评审</span><span class="en">AGENT ORCHESTRATION &amp; EVIDENCE REVIEW</span></div>
+    <div class="ds">LangGraph 显式 Agent 循环（审批门控 / 多轮追问 / 可取消）× 逐条要求证据评审与语义对齐</div>
+  </div>
+  <div class="band" style="top:1448px; height:172px; --pc:var(--green);">
+    <div class="bh"><span class="num">PHASE 5</span><span class="nm">评分、证据链与交付</span><span class="en">SCORING &amp; DELIVERY</span></div>
+    <div class="ds">加权维度评分 → match_level 分档 → 可追溯证据链 → 面试 / 准入建议 → 前端工作台</div>
+  </div>
+
+  <!-- ================= PHASE 1 · JD LANE ================= -->
+  <div class="nd" id="j1" style="left:40px; top:200px; width:220px; height:130px;">
+    <div class="dot" style="--pc:var(--blue)">IN</div>
+    <div class="t">JD 多源接入</div>
+    <div class="s">JSON 批量导入 / 手工建岗<br>爬虫发现 → 导入前人工确认</div>
+    <div class="m">▸ POST /imports/job-postings · POST /jobs</div>
+  </div>
+  <div class="nd" id="j2" style="left:300px; top:200px; width:200px; height:130px;">
+    <div class="t">导入服务</div>
+    <div class="s">create_job_postings_import<br>原文(raw_jd) 落库<br>Outbox 事件投递</div>
+    <div class="m">▸ ingestion/import_service</div>
+  </div>
+  <div class="nd llm" id="j3" style="left:540px; top:200px; width:200px; height:130px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">LLM</div>
+    <div class="t">异步抽取 Worker</div>
+    <div class="s">ImportWorker · 租约 900s<br>claim → LLM 抽取 → 重试</div>
+    <div class="m">▸ ingestion/import_worker</div>
+  </div>
+  <div class="nd llm" id="j4" style="left:780px; top:200px; width:240px; height:130px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">LLM</div>
+    <div class="t">JD 清洗 + 结构化抽取</div>
+    <div class="s">DocumentCleaningService 清洗<br>JobPostingExtractor 字段抽取<br>JSON Schema 校验 + 失败重试</div>
+    <div class="m">▸ extraction/job_posting · profile: job_extraction</div>
+  </div>
+  <div class="gate" id="j5" style="left:1062px; top:205px; width:124px; height:112px;">
+    <div class="hex-out"></div><div class="hex-in"><div class="t">质量门</div><div class="s">查重 / 质量校验</div></div>
+  </div>
+  <div class="nd store" id="j6" style="left:1222px; top:200px; width:250px; height:130px;">
+    <div class="dot" style="--pc:var(--cyan)">DATA</div>
+    <div class="t">岗位发布版本</div>
+    <div class="s">required / preferred 技能<br>要求条目绑定 evidence_ids<br>版本化 · workspace 租户隔离</div>
+    <div class="m">▸ JobPosting (published version)</div>
+  </div>
+  <div class="nd fail" id="jfail" style="left:1052px; top:345px; width:248px; height:48px; padding:6px 11px;">
+    <div class="t">未通过 → 去重合并 / 退回修正</div>
+    <div class="m">lexical 0.82 · trigram recall 0.30 · emb top30</div>
+  </div>
+
+  <!-- ================= PHASE 1 · RESUME LANE ================= -->
+  <div class="nd" id="r1" style="left:40px; top:410px; width:220px; height:140px;">
+    <div class="dot" style="--pc:var(--blue)">IN</div>
+    <div class="t">简历批量上传</div>
+    <div class="s">单次 ≤ 50 份 · 10MB/份<br>pdf / docx / 图片 / txt / md<br>sha256 指纹去重</div>
+    <div class="m">▸ POST /resumes/parse · ResumeParseRun(PENDING)</div>
+  </div>
+  <div class="nd" id="r2" style="left:300px; top:410px; width:200px; height:140px;">
+    <div class="t">解析执行调度</div>
+    <div class="s">ResumeWorker · 租约 300s<br>claim_next + 心跳续约<br>cancel / retry / reparse<br>人工录入兜底</div>
+    <div class="m">▸ ingestion/resume_worker</div>
+  </div>
+  <div class="nd llm" id="r3" style="left:540px; top:400px; width:520px; height:150px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">PIPELINE</div>
+    <div class="t" style="font-size:13.5px;">解析阶段机 · Stage Machine</div>
+    <div id="stgs"></div>
+    <div class="m">▸ resume-cleaner/1.3.0 · llm-resume-experience-evidence/3.0.0</div>
+  </div>
+  <div class="nd human" id="r4" style="left:1100px; top:400px; width:240px; height:150px;">
+    <div class="dot" style="--pc:var(--amber)">HUMAN</div>
+    <div class="t">人工复核闭环</div>
+    <div class="s">页面预览 + 证据框定位<br>patch_review / add_review_skill<br>逐条修正技能与经历证据</div>
+    <div class="m">▸ ResumeReview · auto_confirm_threshold = 0.9</div>
+  </div>
+  <div class="gate amber" id="r5" style="left:1382px; top:420px; width:128px; height:112px;">
+    <div class="hex-out"></div><div class="hex-in"><div class="t">低风险?</div><div class="s">抽取置信度<br>≥ 0.9 ?</div></div>
+  </div>
+  <div class="nd store" id="r6" style="left:1580px; top:400px; width:230px; height:150px;">
+    <div class="dot" style="--pc:var(--cyan)">DATA</div>
+    <div class="t">候选证据档案</div>
+    <div class="s">ExperienceEpisode / CapabilityClaim<br>ownership · usage_mode 推断<br>全部事实强制绑定证据段</div>
+    <div class="m">▸ _carry_reviewed_evidence 证据继承</div>
+  </div>
+
+  <!-- ================= PHASE 2 ================= -->
+  <div class="nd store" id="p1" style="left:40px; top:645px; width:220px; height:95px;">
+    <div class="dot" style="--pc:var(--cyan)">BUS</div>
+    <div class="t">PostgreSQL Outbox</div>
+    <div class="s">事件可靠投递总线<br>解析 / 抽取 / 匹配事件统一出口</div>
+  </div>
+  <div class="nd" id="p2" style="left:300px; top:645px; width:230px; height:95px;">
+    <div class="t">证据投影 Worker</div>
+    <div class="s">消费 Outbox · 批量 embedding (64)<br>幂等 upsert · 租约 + 重试</div>
+    <div class="m">▸ rag/evidence_projection_worker</div>
+  </div>
+  <div class="nd llm" id="p3" style="left:570px; top:645px; width:260px; height:95px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">EMB</div>
+    <div class="t">Embedding 向量服务</div>
+    <div class="s">text-embedding-v4 · dim 1024<br>SiliconFlow / DashScope / 本地 TEI · 熔断</div>
+    <div class="m">▸ llm/embeddings · OpenAI 兼容 /embeddings</div>
+  </div>
+  <div class="panel" id="p4" style="left:880px; top:633px; width:1620px; height:127px; --pc:var(--cyan); border-color:rgba(34,211,238,.28); background:rgba(34,211,238,.035);">
+    <div class="ph"><span class="num" style="--pc:var(--cyan)">STORE</span><span class="nm">多模存储层 · 证据资产</span><span class="en">VECTOR / FULLTEXT / GRAPH</span></div>
+  </div>
+  <div class="nd store" id="pg" style="left:910px; top:690px; width:260px; height:56px; padding:6px 11px;">
+    <div class="t" style="font-size:12.5px;">PostgreSQL 17 · tsvector 全文</div>
+    <div class="s" style="font-size:10px;">业务主存储 · 结构化事实 + Outbox + Agent Checkpoint</div>
+  </div>
+  <div class="nd store" id="qd" style="left:1210px; top:690px; width:260px; height:56px; padding:6px 11px;">
+    <div class="t" style="font-size:12.5px;">Qdrant · artifex_evidence</div>
+    <div class="s" style="font-size:10px;">COSINE · payload 过滤 · 另有 artifex_job_search</div>
+  </div>
+  <div class="nd store" id="neo" style="left:1510px; top:690px; width:260px; height:56px; padding:6px 11px;">
+    <div class="t" style="font-size:12.5px;">Neo4j 5.26 · 技能/职业图谱</div>
+    <div class="s" style="font-size:10px;">GraphRAG 只读检索 · 技能关系推理</div>
+  </div>
+  <div class="nd note" id="pnote" style="left:1810px; top:690px; width:660px; height:56px; padding:6px 11px;">
+    <div class="s" style="font-size:10.5px;">租户隔离 workspace_id · 版本化 version_id · embedding_model 绑定 · 状态过滤 · OpenTelemetry 全链路遥测 · 未见命中回 PostgreSQL hydrate（不信任向量库 payload）</div>
+  </div>
+
+  <!-- ================= PHASE 3 ================= -->
+  <div class="nd" id="q0" style="left:40px; top:880px; width:220px; height:110px;">
+    <div class="dot" style="--pc:var(--cyan)">ROUTER</div>
+    <div class="t">统一检索路由</div>
+    <div class="s">三路路由：SQL / EVIDENCE / GRAPH<br>evidence_policy 检索策略</div>
+    <div class="m">▸ rag/unified_retrieval · POST /evidence/search</div>
+  </div>
+  <div class="nd" id="q1" style="left:910px; top:820px; width:260px; height:100px;">
+    <div class="dot" style="--pc:var(--blue)">SPARSE</div>
+    <div class="t">稀疏召回 · 关键词</div>
+    <div class="s">tsvector + websearch_to_tsquery(OR)<br>ts_rank_cd 打分 · top 20 · 权重 3.0</div>
+    <div class="m">▸ storage/postgres/evidence_retrieval</div>
+  </div>
+  <div class="nd" id="q2" style="left:1210px; top:940px; width:260px; height:100px;">
+    <div class="dot" style="--pc:var(--blue)">DENSE</div>
+    <div class="t">稠密召回 · 语义</div>
+    <div class="s">Qdrant ANN · COSINE 相似度<br>payload 过滤 · 命中回 PG hydrate<br>top 20 · 权重 1.0</div>
+    <div class="m">▸ DenseEvidenceRetriever</div>
+  </div>
+  <div class="nd" id="q3" style="left:1530px; top:880px; width:210px; height:100px;">
+    <div class="t">RRF 倒数排名融合</div>
+    <div class="s">rrf_k = 60<br>sparse 3.0 / dense 1.0<br>sparse top-5 锚定置顶</div>
+    <div class="m">▸ rag/hybrid_retrieval</div>
+  </div>
+  <div class="gate" id="q4" style="left:1782px; top:882px; width:126px; height:96px;">
+    <div class="hex-out"></div><div class="hex-in"><div class="t">单路故障?</div><div class="s">熔断 / 超时</div></div>
+  </div>
+  <div class="nd fail" id="qdeg" style="left:1762px; top:1006px; width:250px; height:44px; padding:5px 11px;">
+    <div class="t">降级 sparse_only / dense_only</div>
+  </div>
+  <div class="nd llm" id="q5" style="left:1950px; top:880px; width:240px; height:100px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">RERANK</div>
+    <div class="t">Cross-Encoder 重排</div>
+    <div class="s">BAAI/bge-reranker-v2-m3<br>candidate 20 → output 10<br>TEI / SiliconFlow · 可开关</div>
+  </div>
+  <div class="nd out" id="q6" style="left:2230px; top:880px; width:260px; height:100px;">
+    <div class="dot" style="--pc:var(--green)">CTX</div>
+    <div class="t">最终证据上下文</div>
+    <div class="s">evidence_final_top_k = 8<br>去重 · 截断 · 证据 excerpt 组装</div>
+    <div class="m">▸ 供 Agent 工具 / 匹配评审消费</div>
+  </div>
+
+  <!-- ================= PHASE 4A · AGENT PANEL ================= -->
+  <div class="panel" id="pa" style="left:40px; top:1112px; width:1250px; height:300px; --pc:var(--amber);">
+    <div class="ph"><span class="num">4A</span><span class="nm">LangGraph Agent 编排循环</span><span class="en">agent-query-graph/1.4.0 · CLAUDE-CODE-STYLE EXPLICIT LOOP</span></div>
+    <div class="ds">StateGraph 四节点 + 条件边 · Postgres Checkpoint 持久化 · 可恢复</div>
+  </div>
+  <div class="nd llm" id="a1" style="left:70px; top:1180px; width:240px; height:92px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">LLM</div>
+    <div class="t" style="font-size:13px;">plan · AgentTurnPlanner</div>
+    <div class="s" style="font-size:10.5px;">LLM 路由 agent_planner · JSON 解析重试<br>bounded_context 裁剪 · budget 预算</div>
+  </div>
+  <div class="nd" id="a2" style="left:360px; top:1180px; width:330px; height:92px;">
+    <div class="t" style="font-size:13px;">execute_tools · ToolRegistry</div>
+    <div class="s" style="font-size:10.5px;">resumes.search · matching.create_match · job_postings.import<br>emerging.analyze · graph 只读 · web_search(DuckDuckGo)<br>ToolAdmissionService 权限准入 · 自动决策</div>
+  </div>
+  <div class="nd human" id="a3" style="left:740px; top:1180px; width:230px; height:92px;">
+    <div class="dot" style="--pc:var(--amber)">GATE</div>
+    <div class="t" style="font-size:13px;">wait_decision · 审批门</div>
+    <div class="s" style="font-size:10.5px;">LangGraph interrupt 挂起<br>POST /agent/actions/{id}/decide<br>决策摘要 · 幂等 · 权限快照</div>
+  </div>
+  <div class="nd human" id="a4" style="left:1020px; top:1180px; width:200px; height:92px;">
+    <div class="dot" style="--pc:var(--amber)">HUMAN</div>
+    <div class="t" style="font-size:13px;">wait_input · 多轮追问</div>
+    <div class="s" style="font-size:10.5px;">POST /agent/runs/{id}/messages<br>补充信息 → 新一轮规划</div>
+  </div>
+  <div class="strip" id="actl" style="left:70px; top:1300px; width:1150px; height:40px;">
+    <b>运行控制</b> — AgentWorker 租约 120s · Outbox 唤醒 · 恢复扫描 15s(≤10 次) · <b>pause / resume / cancel</b> · 权限预检 + budget 校验 · CancellationRequested 中断语义
+  </div>
+  <div class="strip cyan" id="astr" style="left:70px; top:1352px; width:1150px; height:44px;">
+    <b>事件流</b> — AgentRunEventType: message_delta / tool_called / tool_result / input_requested / action_requested ⤳ 事件持久化 ⤳ <b>WebSocket GET /agent/events</b> ⤳ 前端增量渲染（最终回答流式输出）
+  </div>
+
+  <!-- ================= PHASE 4B · MATCHING PANEL ================= -->
+  <div class="panel match" id="pm" style="left:1330px; top:1112px; width:1206px; height:300px; --pc:var(--green);">
+    <div class="ph"><span class="num">4B</span><span class="nm">证据绑定匹配评审</span><span class="en">EVIDENCE-MATCHING-ENGINE · GROUNDED, NO HALLUCINATION</span></div>
+    <div class="ds">岗位要求逐条 × 候选证据档案 · 语义对齐 + LLM 评审 · 事实强制溯源</div>
+  </div>
+  <div class="nd" id="m1" style="left:1360px; top:1175px; width:230px; height:105px;">
+    <div class="t" style="font-size:13px;">创建匹配 · create_match</div>
+    <div class="s" style="font-size:10.5px;">MatchingService._calculate_match<br>输入快照版本校验<br>变更 → 409 MATCH_INPUT_CHANGED</div>
+    <div class="m">▸ POST /matches</div>
+  </div>
+  <div class="nd" id="m2" style="left:1620px; top:1175px; width:240px; height:105px;">
+    <div class="t" style="font-size:13px;">候选快照装配</div>
+    <div class="s" style="font-size:10.5px;">解析 run 快照 · 剔除 removed 复核项<br>手工技能 _manual_candidate_snapshot<br>复核后证据档案继承</div>
+  </div>
+  <div class="nd llm" id="m3" style="left:1890px; top:1175px; width:240px; height:105px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">LLM</div>
+    <div class="t" style="font-size:13px;">岗位成功画像</div>
+    <div class="s" style="font-size:10.5px;">build_job_success_profile<br>技能分组 LLM 发现 skill_pair_review<br>失败回退 _fallback_assessment</div>
+  </div>
+  <div class="nd llm" id="m4" style="left:2160px; top:1175px; width:346px; height:105px; --pc:var(--violet)">
+    <div class="dot" style="--pc:var(--violet)">LLM</div>
+    <div class="t" style="font-size:13px;">逐条要求证据评审</div>
+    <div class="s" style="font-size:10.5px;">EvidenceMatchingEngine.evaluate · 语义 episode 余弦(shadow · min 0.45, 失败回退词面)<br>证据 excerpt 边界控制 · evidence_coverage 覆盖率</div>
+  </div>
+  <div class="nd out" id="m5" style="left:1360px; top:1305px; width:400px; height:80px; padding:7px 11px;">
+    <div class="t" style="font-size:12.5px;">维度评分 · Weighted Scoring</div>
+    <div class="s" style="font-size:10px;">required / preferred_skills · project · domain_experience<br>_score_skill_group 按技能 weight 加权 · 仅激活维度归一化</div>
+  </div>
+  <div class="nd out" id="m6" style="left:1800px; top:1305px; width:706px; height:80px; padding:7px 11px;">
+    <div class="t" style="font-size:12.5px;">匹配报告 · EvidenceMatchReport</div>
+    <div class="s" style="font-size:10px;">matched_skills（候选证据文本 + evidence_ids + match_type）· missing_skills · advantage_skills<br>interview_recommendation · eligibility_status · evidence_report 完整 JSON 全程可追溯</div>
+  </div>
+
+  <!-- ================= PHASE 5 ================= -->
+  <div class="nd out" id="o1" style="left:40px; top:1490px; width:560px; height:110px;">
+    <div class="dot" style="--pc:var(--green)">SCORE</div>
+    <div class="t">加权评分卡</div>
+    <div class="s">总分 = 0.50 × 项目经历 + 0.30 × 必备技能 + 0.20 × 领域经验（仅激活维度归一化）<br>match_level 分档 · 失败语义 502/503/504 + Retry-After 15 · 失败记录落库可重试</div>
+  </div>
+  <div class="nd out" id="o2" style="left:640px; top:1490px; width:500px; height:110px;">
+    <div class="dot" style="--pc:var(--green)">EVIDENCE</div>
+    <div class="t">证据链交付</div>
+    <div class="s">matched_skills：候选证据文本 + evidence_ids + match_type<br>missing_skills / advantage_skills · evidence_report JSON 逐条溯源</div>
+  </div>
+  <div class="nd out" id="o3" style="left:1180px; top:1490px; width:400px; height:110px;">
+    <div class="dot" style="--pc:var(--green)">ACTION</div>
+    <div class="t">面试与准入建议</div>
+    <div class="s">interview_recommendation 面试建议<br>eligibility_status 准入结论</div>
+  </div>
+  <div class="nd out" id="o4" style="left:1620px; top:1490px; width:520px; height:110px;">
+    <div class="dot" style="--pc:var(--green)">UI</div>
+    <div class="t">前端工作台交付</div>
+    <div class="s">MatchReportPage：总分 / 维度条 / 证据链可视化<br>candidate-workflow 端到端工作台 · agent-workbench 会话与轨迹回放</div>
+  </div>
+
+  <!-- ================= FOOTER ================= -->
+  <div class="ft">
+    <div class="l1"><b>ARTIFEX · 人岗匹配引擎端到端架构流程</b> — 依据 backend/src/artifex 真实实现绘制（feature/marketing-landing-page-polish · 2026-09）· 五阶段 × <b>双源并行 / 事件驱动 / 审批门控 / 证据可溯</b></div>
+    <div class="chips">
+      <span class="chip">React 19 + TypeScript + Vite + Tailwind 4</span>
+      <span class="chip">FastAPI + dishka DI + SQLAlchemy(async) + Pydantic v2</span>
+      <span class="chip">PostgreSQL 17 · Outbox + LangGraph Checkpoint</span>
+      <span class="chip">Qdrant v1.15 · COSINE</span>
+      <span class="chip">Neo4j 5.26 · GraphRAG</span>
+      <span class="chip">OpenAI 兼容 StructuredLLMRuntime · JSON Schema 校验重试</span>
+      <span class="chip">mimo-v2.5 / kimi · profile 按场景路由</span>
+      <span class="chip">TEI / SiliconFlow · Embedding + Rerank 可切换</span>
+      <span class="chip">OpenTelemetry · 多进程内嵌 Worker</span>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- stage machine chips (node r3) ---------- */
+const STAGES=[
+  {k:'SOURCE→TEXT_EXTRACTION', d:'MarkItDown · RapidOCR · 双栏检测', x:16,  y:38, w:158},
+  {k:'CLEANING',               d:'seg_ 证据段 · section 分类 · 版面框', x:182, y:38, w:158},
+  {k:'SKILL_RECALL',           d:'技能目录词面候选召回', x:348, y:38, w:152},
+  {k:'LLM_EXTRACTION',         d:'ResumeSkillDecision · mastered/used/… · 证据强制引用', x:100, y:88, w:200},
+  {k:'PERSISTING',             d:'落库 + Outbox 事件', x:308, y:88, w:152},
+];
+const stgHost=document.getElementById('stgs');
+STAGES.forEach(s=>{
+  const d=document.createElement('div');
+  d.className='stg'+(s.k.startsWith('LLM')?' llm':'');
+  d.style.left=s.x+'px'; d.style.top=s.y+'px'; d.style.width=s.w+'px';
+  d.innerHTML=`<div class="k">${s.k}</div><div class="d">${s.d}</div>`;
+  stgHost.appendChild(d);
+});
+
+/* ---------- node registry ---------- */
+function box(id){const el=document.getElementById(id);const r={x:el.offsetLeft,y:el.offsetTop,w:el.offsetWidth,h:el.offsetHeight};return r;}
+const B={};['j1','j2','j3','j4','j5','j6','jfail','r1','r2','r3','r4','r5','r6','p1','p2','p3','p4','pg','qd','neo','q0','q1','q2','q3','q4','qdeg','q5','q6','pa','a1','a2','a3','a4','actl','astr','pm','m1','m2','m3','m4','m5','m6','o1','o2','o3','o4'].forEach(id=>B[id]=box(id));
+
+function anchor(b,side,off){off=off||[0,0];switch(side){
+  case 'l':return[b.x+off[0],b.y+b.h/2+off[1]]; case 'r':return[b.x+b.w+off[0],b.y+b.h/2+off[1]];
+  case 't':return[b.x+b.w/2+off[0],b.y+off[1]]; case 'b':return[b.x+b.w/2+off[0],b.y+b.h+off[1]];}}
+
+const C={main:'#5b7bb8',dash:'#66788f',rose:'#f43f5e',green:'#34d399',amber:'#f59e0b',violet:'#a78bfa',cyan:'#22d3ee'};
+const EDGES=[
+  /* JD lane */
+  {a:'j1',as:'r',b:'j2',bs:'l'},
+  {a:'j2',as:'r',b:'j3',bs:'l'},
+  {a:'j3',as:'r',b:'j4',bs:'l'},
+  {a:'j4',as:'r',b:'j5',bs:'l'},
+  {a:'j5',as:'r',b:'j6',bs:'l',c:'green',label:'通过',lp:[1201,188]},
+  {a:'j5',as:'b',b:'jfail',bs:'t',c:'rose',d:1,label:'未通过',lp:[1262,331]},
+  /* resume lane */
+  {a:'r1',as:'r',b:'r2',bs:'l'},
+  {a:'r2',as:'r',b:'r3',bs:'l'},
+  {a:'r3',as:'r',b:'r4',bs:'l'},
+  {a:'r4',as:'r',b:'r5',bs:'l'},
+  {a:'r5',as:'r',b:'r6',bs:'l',label:'人工确认 · follow-up run',lp:[1545,565]},
+  {a:'r5',as:'t',b:'r6',bs:'t',c:'green',d:1,via:[[1446,383],[1695,383]],label:'置信度 ≥ 0.9 自动确认',lp:[1570,383]},
+  {a:'r5',as:'b',b:'r3',bs:'b',c:'rose',d:1,via:[[1446,574],[800,574]],label:'复核修改 → 重新解析 · _carry_reviewed_evidence 证据继承',lp:[1010,574]},
+  /* into projection */
+  {a:'j6',as:'r',aoff:[0,15],b:'p1',bs:'t',boff:[-40,0],c:'cyan',d:1,via:[[1850,280],[1850,634],[110,634]],label:'JD 证据事件',lp:[1450,634]},
+  {a:'r6',as:'b',b:'p1',bs:'t',boff:[40,0],c:'cyan',d:1,via:[[1695,616],[190,616]],label:'解析完成 · 证据段事件',lp:[700,616]},
+  /* phase 2 */
+  {a:'p1',as:'r',b:'p2',bs:'l'},
+  {a:'p2',as:'r',b:'p3',bs:'l'},
+  {a:'p3',as:'r',b:'p4',bs:'l'},
+  /* stores → recall */
+  {a:'pg',as:'b',b:'q1',bs:'t',c:'cyan'},
+  {a:'qd',as:'b',b:'q2',bs:'t',c:'cyan'},
+  {a:'neo',as:'b',b:'pa',bs:'t',boff:[215,0],c:'amber',d:1,via:[[1640,786],[880,786]],label:'GRAPH 路由 · GraphRAG 只读',lp:[1210,786]},
+  /* retrieval */
+  {a:'q0',as:'r',b:'q1',bs:'l',label:'EVIDENCE 路由',lp:[540,918]},
+  {a:'q0',as:'r',b:'q2',bs:'l'},
+  {a:'q1',as:'r',b:'q3',bs:'l',label:'top 20',lp:[1260,870]},
+  {a:'q2',as:'r',b:'q3',bs:'l'},
+  {a:'q3',as:'r',b:'q4',bs:'l'},
+  {a:'q4',as:'b',b:'qdeg',bs:'t',c:'rose',d:1,label:'是 · 降级',lp:[1878,995]},
+  {a:'q4',as:'r',b:'q5',bs:'l',c:'green',label:'否',lp:[1929,930]},
+  {a:'q5',as:'r',b:'q6',bs:'l',c:'green',label:'重排截断',lp:[2210,862]},
+  /* phase 4A internal */
+  {a:'a1',as:'r',b:'a2',bs:'l',label:'条件边 · 计划动作',lp:[335,1226]},
+  {a:'a2',as:'r',b:'a3',bs:'l',c:'rose',label:'approval-gated 工具',lp:[713,1226]},
+  {a:'a2',as:'b',b:'a1',bs:'b',c:'violet',d:1,via:[[525,1287],[190,1287]],label:'工具结果回注 · plan→tools→plan 迭代',lp:[357,1287]},
+  {a:'a4',as:'t',b:'a1',bs:'t',c:'amber',d:1,via:[[1120,1148],[190,1148]],label:'用户补充信息 → 重新规划',lp:[640,1148]},
+  /* agent → matching */
+  {a:'a3',as:'t',b:'m1',bs:'t',c:'rose',via:[[855,1164],[1475,1164]],label:'人工审批通过 → persist_bound_resume_match',lp:[1160,1164]},
+  /* ctx into phase 4 */
+  {a:'q6',as:'b',b:'a2',bs:'t',c:'green',via:[[2360,1056],[525,1056]],label:'证据上下文 · resumes.search 工具召回',lp:[1400,1056]},
+  {a:'q6',as:'b',boff:[20,0],b:'m4',bs:'t',c:'green',via:[[2380,1090],[2333,1090]],label:'final top-8',lp:[2410,1080]},
+  /* job version → matching */
+  {a:'j6',as:'r',aoff:[0,-15],b:'m4',bs:'r',c:'cyan',d:1,via:[[2552,250],[2552,1227]],label:'required/preferred 技能 + evidence_ids（岗位侧输入）',lp:[1990,232]},
+  /* matching internal */
+  {a:'m1',as:'r',b:'m2',bs:'l'},
+  {a:'m2',as:'r',b:'m3',bs:'l'},
+  {a:'m3',as:'r',b:'m4',bs:'l'},
+  {a:'m4',as:'b',boff:[20,0],b:'m6',bs:'t',c:'green',via:[[2353,1299],[2153,1299]]},
+  {a:'m4',as:'b',boff:[-20,0],b:'m5',bs:'t',c:'green',via:[[2313,1288],[1560,1288]]},
+  {a:'m5',as:'r',b:'m6',bs:'l',label:'总分',lp:[1780,1322]},
+  /* to delivery */
+  {a:'m5',as:'b',b:'o1',bs:'t',c:'green',via:[[1560,1434],[320,1434]],label:'维度分 / 总分 / match_level',lp:[940,1434]},
+  {a:'m6',as:'b',b:'o2',bs:'t',c:'green',via:[[2153,1452],[890,1452]],label:'EvidenceMatchReport',lp:[1520,1452]},
+  {a:'o1',as:'r',b:'o2',bs:'l'},
+  {a:'o2',as:'r',b:'o3',bs:'l'},
+  {a:'o3',as:'r',b:'o4',bs:'l'},
+];
+
+/* ---------- render wires ---------- */
+const svg=document.getElementById('wires');
+const NS='http://www.w3.org/2000/svg';
+let defs=`<defs>`;
+Object.entries(C).forEach(([k,v])=>{defs+=`<marker id="ar-${k}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${v}"/></marker>`;});
+defs+=`</defs>`;
+svg.innerHTML=defs;
+function roundedPath(pts,r=10){
+  if(pts.length<2)return '';
+  let d=`M ${pts[0][0]},${pts[0][1]}`;
+  for(let i=1;i<pts.length-1;i++){
+    const p0=pts[i-1],p1=pts[i],p2=pts[i+1];
+    const v1=[p1[0]-p0[0],p1[1]-p0[1]],v2=[p2[0]-p1[0],p2[1]-p1[1]];
+    const l1=Math.hypot(...v1),l2=Math.hypot(...v2);
+    const rr=Math.min(r,l1/2,l2/2);
+    const a=[p1[0]-v1[0]/l1*rr,p1[1]-v1[1]/l1*rr], b=[p1[0]+v2[0]/l2*rr,p1[1]+v2[1]/l2*rr];
+    d+=` L ${a[0]},${a[1]} Q ${p1[0]},${p1[1]} ${b[0]},${b[1]}`;
+  }
+  const e=pts[pts.length-1];
+  d+=` L ${e[0]},${e[1]}`;
+  return d;
+}
+EDGES.forEach(e=>{
+  const A=B[e.a],Bn=B[e.b];
+  const p0=anchor(A,e.as,e.aoff), p1=anchor(Bn,e.bs,e.boff);
+  let pts;
+  if(e.via){pts=[p0,...e.via,p1];}
+  else{
+    const col=e.c||'main';
+    if(e.as==='r'&&e.bs==='l'){
+      if(Math.abs(p0[1]-p1[1])<6)pts=[p0,p1];
+      else{const mx=(p0[0]+p1[0])/2;pts=[p0,[mx,p0[1]],[mx,p1[1]],p1];}
+    }else if(e.as==='b'&&e.bs==='t'){
+      if(Math.abs(p0[0]-p1[0])<6)pts=[p0,p1];
+      else{const my=(p0[1]+p1[1])/2;pts=[p0,[p0[0],my],[p1[0],my],p1];}
+    }else if(e.as==='r'&&e.bs==='t'){pts=[p0,[p1[0],p0[1]],p1];}
+    else if(e.as==='b'&&e.bs==='l'){pts=[p0,[p0[0],p1[1]],p1];}
+    else if(e.as==='t'&&e.bs==='t'){pts=[p0,[p0[0],Math.min(p0[1],p1[1])-4],p1];}
+    else pts=[p0,p1];
+  }
+  const col=e.c||'main';
+  const path=document.createElementNS(NS,'path');
+  path.setAttribute('d',roundedPath(pts));
+  path.setAttribute('fill','none');
+  path.setAttribute('stroke',C[col]);
+  path.setAttribute('stroke-width',col==='main'?1.8:2);
+  if(e.d)path.setAttribute('stroke-dasharray','7 5');
+  path.setAttribute('marker-end',`url(#ar-${col})`);
+  path.setAttribute('opacity','.92');
+  svg.appendChild(path);
+  if(e.label){
+    const el=document.createElement('div');
+    el.className='elab'+(e.c&&e.c!=='main'?' '+e.c:'');
+    el.textContent=e.label;
+    el.style.left=e.lp?e.lp[0]+'px':((pts[Math.floor(pts.length/2)][0])+'px');
+    el.style.top=e.lp?e.lp[1]+'px':((pts[Math.floor(pts.length/2)][1])+'px');
+    document.getElementById('canvas').appendChild(el);
+  }
+});
+</script>
+</body>
+</html>

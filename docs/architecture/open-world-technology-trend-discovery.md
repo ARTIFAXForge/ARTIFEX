@@ -123,6 +123,18 @@ total_score
 
 动态子主题继承已批准父主题的岗位关系。早期子主题若没有自身实体依据只保持观察；达到父关系要求的成熟度与跨来源门槛后，可以通过父能力发生迁移，不要求旧岗位提前写出这个新产品或协议。父主题与子主题映射到同一岗位能力时合并为一个候选并联合保留证据，避免重复能力或重复变更事件。这样即使下一轮主流技术不再是 AI，非 AI 主题也按相同开放世界与岗位族迁移规则处理。
 
+### 从生态主题到正式技能候选
+
+主题通过岗位族迁移后，还要经过统一的 `EcosystemSkillCandidate` 晋升门：至少有生态 Evidence，且满足
+独立事件、来源角色、实体、实践来源、生命周期和置信度阈值，才会写成 `verified` 候选；不足条件的记录只写成
+`observed`。候选以稳定 `capability_id` 归并并保留 Evidence、Topic、别名和验证原因，扫描重跑不会因为一次弱信号把
+已验证候选降级。
+
+正式岗位生成与岗位优化都消费 `verified` 候选。生成器可以在旧 JobVersion 没有该名称时从候选创建或复用当前工作区
+`Skill`，并在 `JobVersionSkillEcosystemEvidence` 保存候选—生态 Evidence 的精确绑定；数据库复合外键禁止绑定不属于
+候选的 Evidence。候选证据不能被普通岗位 Evidence 冒充，WebSearch 摘要也不会进入这条正式证据链。优化器对新增技能
+找不到唯一已验证候选时直接弃权，避免把热点词写成正式技能。
+
 ## PostgreSQL 数据模型
 
 迁移 `20260825_0072` 新增：
@@ -135,6 +147,10 @@ total_score
 | `ecosystem_trend_novelty_candidates` | 跨轮次候选、聚类、晋升和噪声历史 |
 
 原有 `ecosystem_trend_scan_runs` 新增 `novel_evidence_count`、`ambiguous_evidence_count`、`noise_evidence_count`、`discovered_topic_count`；计数仅针对本轮新采集证据，不会把为跨轮次聚类重新读取的旧证据重复算成新抓取记录。`ecosystem_trend_topic_snapshots.topic_id` 通过外键关联稳定注册表；旧快照在升级时回填为注册表种子。降级会先把新版生命周期规范化到旧约束允许的状态，再移除新增外键和表。
+
+迁移 `20260901_0086` 新增 `ecosystem_skill_candidates`、`ecosystem_skill_candidate_evidence`、
+`ecosystem_skill_candidate_topics` 和 `job_version_skill_ecosystem_evidence`。前三张表保存全局候选及其发现谱系，
+最后一张表只保存工作区正式岗位技能对已验证生态证据的绑定；它不是对 WebSearch 结果的直接信任层。
 
 抓取、Embedding 请求和 LLM 调用不持有数据库事务。读取注册表与待处理候选、写入响应缓存和最后的主题/证据/快照持久化分别使用短生命周期 Session；主题、别名、语义记录、候选状态和快照在最终事务中原子写入。
 

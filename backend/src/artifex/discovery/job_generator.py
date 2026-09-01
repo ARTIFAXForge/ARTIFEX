@@ -48,6 +48,10 @@ from artifex.evaluation.generated_job_quality import (
     summarize_generated_job_quality,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
+from artifex.evolution.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRecord,
+    build_ecosystem_skill_candidates,
+)
 from artifex.evolution.ecosystem_topics import TOPIC_DEFINITIONS
 from artifex.extraction.revisions import normalize_payload
 from artifex.ingestion.data_source_service import (
@@ -76,7 +80,11 @@ from artifex.ontology.extraction_revision import ExtractionRevisionService
 from artifex.ontology.job_service import JobService
 from artifex.storage.postgres.discovery import EmergingRoleDiscoveryRepository
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
+from artifex.storage.postgres.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRepository,
+)
 from artifex.storage.postgres.jobs import JobRepository
+from artifex.storage.postgres.job_skills import JobSkillRepository, SkillProposal
 from artifex.storage.postgres.job_quality import JobQualityEvaluationRepository
 from artifex.storage.postgres.workspace_scope import get_workspace_scope
 from artifex.websearch import WebSearchService
@@ -94,7 +102,7 @@ MAX_OUTPUT_TOKENS = 4000
 GENERATION_IDEMPOTENCY_PREFIX = "jobgen:"
 GENERATION_SOURCE_NAME = "AI 新岗位发现"
 GENERATION_SOURCE_DESCRIPTION = (
-    "自然语言定向生成与热点发现形成的已发布岗位；岗位能力仅使用已有可核验证据。"
+    "自然语言定向生成与热点发现形成的已发布岗位；岗位能力仅使用岗位证据或已验证生态证据。"
 )
 
 _LATIN_TOKEN = re.compile(r"[a-zA-Z][a-zA-Z0-9+#./-]{1,}")
@@ -242,7 +250,11 @@ class GeneratedSkillProposal(BaseModel):
     requirement_type: RequirementType
     weight: float = Field(ge=0.05, le=1)
     confidence: float = Field(ge=0.05, le=1)
-    source_job_version_ids: list[ShortText] = Field(min_length=1, max_length=4)
+    source_job_version_ids: list[ShortText] = Field(default_factory=list, max_length=4)
+    source_skill_candidate_ids: list[ShortText] = Field(
+        default_factory=list,
+        max_length=4,
+    )
     source_topic_ids: list[ShortText] = Field(default_factory=list, max_length=3)
     reason: SkillReasonText
 
@@ -250,6 +262,17 @@ class GeneratedSkillProposal(BaseModel):
     def _unique_sources(self) -> GeneratedSkillProposal:
         if len(set(self.source_job_version_ids)) != len(self.source_job_version_ids):
             raise ValueError("source_job_version_ids 不得重复")
+        if (
+            len(set(self.source_skill_candidate_ids))
+            != len(self.source_skill_candidate_ids)
+        ):
+            raise ValueError("source_skill_candidate_ids 不得重复")
+        if len(self.source_skill_candidate_ids) > 1:
+            raise ValueError("每项技能最多绑定一个生态技能候选")
+        if not self.source_job_version_ids and not self.source_skill_candidate_ids:
+            raise ValueError(
+                "每项技能至少需要一个岗位版本证据来源或已验证生态技能候选来源"
+            )
         if len(set(self.source_topic_ids)) != len(self.source_topic_ids):
             raise ValueError("source_topic_ids 不得重复")
         return self
@@ -302,6 +325,11 @@ class DirectedJobContext:
     topic_evidence: dict[str, tuple[EcosystemEvidence, ...]]
     web_sources: tuple[dict[str, str], ...]
     discovery: DiscoveryAnalysisResult
+    skill_candidates: tuple[EcosystemSkillCandidateRecord, ...] = ()
+
+
+AllowedSkillSource = GenerationReferenceSkill | EcosystemSkillCandidateRecord
+AllowedSkillCatalog = dict[str, tuple[tuple[str, AllowedSkillSource], ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,7 +413,10 @@ class DirectedJobGenerator:
         )
 
     async def propose(self, context: DirectedJobContext) -> DirectedJobProposalResult:
-        allowed_skills = _allowed_skill_catalog(context.references)
+        allowed_skills = _allowed_skill_catalog(
+            context.references,
+            context.skill_candidates,
+        )
         _ensure_catalog_quality_capacity(allowed_skills)
         skill_plan = _build_generation_skill_plan(context.direction, allowed_skills)
         package = _build_prompt_package(context, allowed_skills, skill_plan)
@@ -483,6 +514,8 @@ class DirectedJobGenerationService:
         generator: DirectedJobGenerator,
         web_search: WebSearchService,
         quality_evaluations: JobQualityEvaluationRepository,
+        skill_candidates: EcosystemSkillCandidateRepository | None = None,
+        job_skills: JobSkillRepository | None = None,
     ) -> None:
         self._session = session
         self._discovery = discovery
@@ -494,6 +527,8 @@ class DirectedJobGenerationService:
         self._generator = generator
         self._web_search = web_search
         self._quality_evaluations = quality_evaluations
+        self._skill_candidates = skill_candidates
+        self._job_skills = job_skills
 
     async def generate_and_publish(
         self,
@@ -560,22 +595,36 @@ class DirectedJobGenerationService:
             raise JobGenerationEvidenceInsufficientError(
                 "目标方向没有可核验的已发布岗位技能；禁止无证据生成"
             )
-        allowed_skill_catalog = _allowed_skill_catalog(references)
-        _ensure_catalog_quality_capacity(allowed_skill_catalog)
-        _ensure_requested_technology_evidence(
-            normalized_direction,
-            listings,
-            references,
-            field=resolved_field,
-        )
-        _build_generation_skill_plan(normalized_direction, allowed_skill_catalog)
-
         resolved_level = level or _infer_level(normalized_direction, references)
         topics_with_evidence = await self._load_grounded_topics(topics)
         filtered_topics = tuple(topic for topic, _ in topics_with_evidence)
         topic_evidence = {
             topic.topic_id: evidence for topic, evidence in topics_with_evidence
         }
+        grounded_topics_for_candidates = tuple(
+            replace(
+                topic,
+                evidence_ids=tuple(
+                    evidence.evidence_id
+                    for evidence in topic_evidence[topic.topic_id]
+                ),
+            )
+            for topic in filtered_topics
+        )
+        skill_candidates = _novel_ecosystem_skill_candidates(
+            grounded_topics_for_candidates,
+            references=references,
+        )
+        allowed_skill_catalog = _allowed_skill_catalog(references, skill_candidates)
+        _ensure_catalog_quality_capacity(allowed_skill_catalog)
+        _ensure_requested_technology_evidence(
+            normalized_direction,
+            listings,
+            references,
+            field=resolved_field,
+            skill_candidates=skill_candidates,
+        )
+        _build_generation_skill_plan(normalized_direction, allowed_skill_catalog)
 
         discovery_pool = tuple(field_ranked[:MAX_REFERENCE_POOL])
         # All inputs below are immutable DTO snapshots. Release the connection
@@ -598,6 +647,7 @@ class DirectedJobGenerationService:
             topic_evidence=topic_evidence,
             web_sources=web_sources,
             discovery=discovery_result,
+            skill_candidates=skill_candidates,
         )
         llm_result = await self._generator.propose(context)
 
@@ -717,7 +767,61 @@ class DirectedJobGenerationService:
         request_id: str | None,
     ) -> DirectedJobPublishResult:
         proposal = result.proposal
-        catalog = _allowed_skill_catalog(context.references)
+        catalog = _allowed_skill_catalog(context.references, context.skill_candidates)
+        candidate_by_id = {
+            item.candidate_id: item for item in context.skill_candidates
+        }
+        selected_candidate_ids = {
+            candidate_id
+            for item in proposal.skills
+            for candidate_id in item.source_skill_candidate_ids
+        }
+        if selected_candidate_ids:
+            missing_candidates = selected_candidate_ids - candidate_by_id.keys()
+            if missing_candidates:
+                raise JobGenerationEvidenceInsufficientError(
+                    "生成结果引用了当前候选包之外的生态技能候选: "
+                    + ", ".join(sorted(missing_candidates))
+                )
+            if self._skill_candidates is None or self._job_skills is None:
+                raise JobGenerationEvidenceInsufficientError(
+                    "生态技能候选无法绑定当前工作区技能目录；未创建岗位"
+                )
+            await self._skill_candidates.upsert(
+                candidate_by_id[candidate_id]
+                for candidate_id in sorted(selected_candidate_ids)
+            )
+
+        workspace_id = get_workspace_scope(self._session)
+        candidate_skill_ids: dict[str, str] = {}
+        if self._job_skills is not None:
+            skill_proposals: list[SkillProposal] = []
+            candidate_normalized_names: dict[str, str] = {}
+            for proposed in proposal.skills:
+                if proposed.skill_id not in candidate_by_id:
+                    continue
+                candidate = candidate_by_id[proposed.skill_id]
+                candidate_normalized_names[proposed.skill_id] = candidate.normalized_name
+                skill_proposals.append(
+                    SkillProposal(
+                        proposed_skill_id=_stable_generated_id(
+                            "skill",
+                            workspace_id,
+                            candidate.normalized_name,
+                        ),
+                        name=candidate.name,
+                        normalized_name=candidate.normalized_name,
+                        category=candidate.category,
+                    )
+                )
+            if skill_proposals:
+                resolved = await self._job_skills.ensure_skills(skill_proposals)
+                candidate_skill_ids.update(
+                    {
+                        candidate_id: resolved[normalized_name].skill_id
+                        for candidate_id, normalized_name in candidate_normalized_names.items()
+                    }
+                )
         decisions = []
         required_skills: list[dict[str, Any]] = []
         preferred_skills: list[dict[str, Any]] = []
@@ -731,16 +835,39 @@ class DirectedJobGenerationService:
                     for evidence_id in source_map[version_id].evidence_ids
                 )
             )[:8]
-            source_skill = source_map[proposed.source_job_version_ids[0]]
+            ecosystem_evidence_ids = tuple(
+                dict.fromkeys(
+                    evidence_id
+                    for candidate_id in proposed.source_skill_candidate_ids
+                    for evidence_id in source_map[candidate_id].ecosystem_evidence_ids
+                )
+            )[:8]
+            source_id = (
+                proposed.source_job_version_ids[0]
+                if proposed.source_job_version_ids
+                else proposed.source_skill_candidate_ids[0]
+            )
+            source_skill = source_map[source_id]
+            final_skill_id = candidate_skill_ids.get(
+                proposed.skill_id,
+                proposed.skill_id,
+            )
             item = {
-                "skill_id": proposed.skill_id,
+                "skill_id": final_skill_id,
                 "name": source_skill.name,
                 "category": source_skill.category,
                 "requirement_type": proposed.requirement_type.value,
                 "weight": proposed.weight,
                 "confidence": proposed.confidence,
                 "evidence_ids": list(evidence_ids),
+                "ecosystem_evidence_ids": list(ecosystem_evidence_ids),
+                "ecosystem_skill_candidate_ids": list(
+                    proposed.source_skill_candidate_ids
+                ),
                 "source_job_version_ids": list(proposed.source_job_version_ids),
+                "source_skill_candidate_ids": list(
+                    proposed.source_skill_candidate_ids
+                ),
                 "source_topic_ids": list(proposed.source_topic_ids),
                 "reason": proposed.reason,
             }
@@ -752,10 +879,14 @@ class DirectedJobGenerationService:
             )
             target.append(
                 {
-                    "skill_id": proposed.skill_id,
+                    "skill_id": final_skill_id,
                     "weight": proposed.weight,
                     "confidence": proposed.confidence,
                     "evidence_ids": list(evidence_ids),
+                    "ecosystem_evidence_ids": list(ecosystem_evidence_ids),
+                    "ecosystem_skill_candidate_ids": list(
+                        proposed.source_skill_candidate_ids
+                    ),
                 }
             )
 
@@ -803,6 +934,8 @@ class DirectedJobGenerationService:
             "generation_reference_versions="
             + ",".join(item.job_version_id for item in context.references),
             "generation_topics=" + ",".join(item.topic_id for item in context.topics),
+            "generation_skill_candidates="
+            + ",".join(sorted(selected_candidate_ids)),
             f"generation_web_sources={len(context.web_sources)}",
             f"generation_discovery_candidates={context.discovery.candidate_count}",
             f"generation_summary={proposal.generation_summary}",
@@ -841,6 +974,10 @@ class DirectedJobGenerationService:
                         "weight": item["weight"],
                         "confidence": item["confidence"],
                         "evidence_ids": item["evidence_ids"],
+                        "ecosystem_evidence_ids": item["ecosystem_evidence_ids"],
+                        "ecosystem_skill_candidate_ids": item[
+                            "ecosystem_skill_candidate_ids"
+                        ],
                     }
                     for item in decisions
                 ],
@@ -1066,7 +1203,11 @@ def _replay_result(
                 "weight": item["weight"],
                 "confidence": item["confidence"],
                 "evidence_ids": item.get("evidence_ids", []),
-                "source_job_version_ids": [],
+                "ecosystem_evidence_ids": item.get("ecosystem_evidence_ids", []),
+                "source_job_version_ids": item.get("source_job_version_ids", []),
+                "source_skill_candidate_ids": item.get(
+                    "ecosystem_skill_candidate_ids", []
+                ),
                 "source_topic_ids": [],
                 "reason": "幂等重放已发布岗位",
             }
@@ -1094,7 +1235,13 @@ def _replay_result(
 
 def _allowed_skill_catalog(
     references: tuple[GenerationReferenceJob, ...],
-) -> dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]]:
+    candidates: tuple[EcosystemSkillCandidateRecord, ...] = (),
+) -> dict[
+    str,
+    tuple[
+        tuple[str, GenerationReferenceSkill | EcosystemSkillCandidateRecord], ...
+    ],
+]:
     selected_ids: dict[str, None] = {}
     for position in range(MAX_SKILLS_PER_REFERENCE):
         for reference in references:
@@ -1108,8 +1255,17 @@ def _allowed_skill_catalog(
         if len(selected_ids) >= MAX_ALLOWED_SKILLS:
             break
 
-    grouped: dict[str, list[tuple[str, GenerationReferenceSkill]]] = {
+    grouped: dict[
+        str,
+        list[tuple[str, GenerationReferenceSkill | EcosystemSkillCandidateRecord]],
+    ] = {
         skill_id: [] for skill_id in selected_ids
+    }
+    skill_ids_by_name = {
+        _normalize(skill.name): skill.skill_id
+        for reference in references
+        for skill in reference.skills[:MAX_SKILLS_PER_REFERENCE]
+        if skill.skill_id in selected_ids
     }
     for reference in references:
         for skill in reference.skills[:MAX_SKILLS_PER_REFERENCE]:
@@ -1119,11 +1275,49 @@ def _allowed_skill_catalog(
                 and _is_atomic_generation_skill_name(skill.name)
             ):
                 grouped[skill.skill_id].append((reference.job_version_id, skill))
+    for candidate in candidates:
+        if candidate.status != "verified" or not candidate.evidence_ids:
+            continue
+        skill_id = skill_ids_by_name.get(candidate.normalized_name)
+        if skill_id is None:
+            if len(grouped) >= MAX_ALLOWED_SKILLS:
+                continue
+            skill_id = candidate.candidate_id
+            grouped.setdefault(skill_id, [])
+        grouped[skill_id].append((candidate.candidate_id, candidate))
     return {skill_id: tuple(values) for skill_id, values in grouped.items()}
 
 
+def _novel_ecosystem_skill_candidates(
+    topics: tuple[TrendTopicSignal, ...],
+    *,
+    references: tuple[GenerationReferenceJob, ...],
+) -> tuple[EcosystemSkillCandidateRecord, ...]:
+    """Keep verified ecosystem capabilities for the formal-skill catalog.
+
+    Whether a candidate is *new* is decided by the catalog: an exact
+    normalized-name match is merged into the existing canonical skill, while
+    every other verified candidate remains eligible as a new skill.  Do not
+    use token overlap here—shared words such as ``LLM`` or ``Agent`` are not
+    evidence that a newly named capability is already represented by an old
+    JD.
+    """
+
+    candidates = build_ecosystem_skill_candidates(topics)
+    return tuple(
+        candidate
+        for candidate in candidates
+        if candidate.status == "verified"
+    )
+
+
 def _ensure_catalog_quality_capacity(
-    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    catalog: dict[
+        str,
+        tuple[
+            tuple[str, GenerationReferenceSkill | EcosystemSkillCandidateRecord], ...
+        ],
+    ],
 ) -> None:
     if len(catalog) < MIN_GENERATED_SKILLS:
         raise JobGenerationEvidenceInsufficientError(
@@ -1138,7 +1332,12 @@ def _ensure_catalog_quality_capacity(
 
 def _build_prompt_package(
     context: DirectedJobContext,
-    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    catalog: dict[
+        str,
+        tuple[
+            tuple[str, GenerationReferenceSkill | EcosystemSkillCandidateRecord], ...
+        ],
+    ],
     skill_plan: _GenerationSkillPlan,
 ) -> dict[str, Any]:
     direction_aligned_skill_ids = skill_plan.direction_aligned_skill_ids
@@ -1178,7 +1377,41 @@ def _build_prompt_package(
                 "skill_id": skill_id,
                 "name": values[0][1].name,
                 "category": values[0][1].category,
-                "source_job_version_ids": [version_id for version_id, _ in values],
+                "source_job_version_ids": [
+                    source_id
+                    for source_id, source in values
+                    if isinstance(source, GenerationReferenceSkill)
+                ],
+                "source_skill_candidate_ids": [
+                    source_id
+                    for source_id, source in values
+                    if isinstance(source, EcosystemSkillCandidateRecord)
+                ],
+                "ecosystem_evidence_ids": sorted(
+                    {
+                        evidence_id
+                        for _, source in values
+                        if isinstance(source, EcosystemSkillCandidateRecord)
+                        for evidence_id in source.ecosystem_evidence_ids
+                    }
+                ),
+                "source_topic_ids": sorted(
+                    {
+                        topic_id
+                        for _, source in values
+                        if isinstance(source, EcosystemSkillCandidateRecord)
+                        for topic_id in source.topic_ids
+                    }
+                ),
+                "verification_metrics": _candidate_verification_metrics(values),
+                "source_types": sorted(
+                    {
+                        "job_version_evidence"
+                        if isinstance(source, GenerationReferenceSkill)
+                        else "verified_ecosystem_skill_candidate"
+                        for _, source in values
+                    }
+                ),
                 "direction_aligned": skill_id in direction_aligned_skill_ids,
             }
             for skill_id, values in catalog.items()
@@ -1240,11 +1473,40 @@ def _build_prompt_package(
     }
 
 
+def _candidate_verification_metrics(
+    values: tuple[tuple[str, AllowedSkillSource], ...],
+) -> dict[str, Any] | None:
+    candidate = next(
+        (
+            source
+            for _, source in values
+            if isinstance(source, EcosystemSkillCandidateRecord)
+        ),
+        None,
+    )
+    if candidate is None:
+        return None
+    return {
+        "confidence": candidate.confidence,
+        "independent_event_count": candidate.independent_event_count,
+        "source_count": candidate.source_count,
+        "source_role_count": candidate.source_role_count,
+        "entity_count": candidate.entity_count,
+        "practice_source_count": candidate.practice_source_count,
+        "lifecycle_state": candidate.lifecycle_state,
+    }
+
+
 def _validate_proposal(
     proposal: DirectedJobProposal,
     *,
     context: DirectedJobContext,
-    allowed_skills: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    allowed_skills: dict[
+        str,
+        tuple[
+            tuple[str, GenerationReferenceSkill | EcosystemSkillCandidateRecord], ...
+        ],
+    ],
     skill_plan: _GenerationSkillPlan,
 ) -> DirectedJobProposal:
     if proposal.field != context.field or proposal.level != context.level:
@@ -1274,13 +1536,38 @@ def _validate_proposal(
             raise StructuredOutputRetry(
                 f"技能 {skill.skill_id!r} 的名称必须逐字等于 {expected_name!r}"
             )
-        supported_versions = {version_id for version_id, _ in sources}
+        supported_versions = {
+            source_id
+            for source_id, source in sources
+            if isinstance(source, GenerationReferenceSkill)
+        }
         if not set(skill.source_job_version_ids).issubset(supported_versions):
             raise StructuredOutputRetry(
                 f"技能 {skill.name!r} 引用了不含该技能的岗位版本"
             )
+        supported_candidates = {
+            source_id
+            for source_id, source in sources
+            if isinstance(source, EcosystemSkillCandidateRecord)
+        }
+        if not set(skill.source_skill_candidate_ids).issubset(
+            supported_candidates
+        ):
+            raise StructuredOutputRetry(
+                f"技能 {skill.name!r} 引用了不在允许候选包中的生态技能候选"
+            )
         if not set(skill.source_topic_ids).issubset(topic_ids):
             raise StructuredOutputRetry(f"技能 {skill.name!r} 引用了不存在的热点主题")
+        for candidate_id in skill.source_skill_candidate_ids:
+            candidate = next(
+                source
+                for source_id, source in sources
+                if source_id == candidate_id
+            )
+            if not set(skill.source_topic_ids).intersection(candidate.topic_ids):
+                raise StructuredOutputRetry(
+                    f"技能 {skill.name!r} 的生态候选必须绑定其真实主题来源"
+                )
 
     selected_skills = {skill.skill_id for skill in proposal.skills}
     if not selected_skills.intersection(skill_plan.direction_aligned_skill_ids):
@@ -1324,7 +1611,7 @@ def _validate_proposal(
 
 def _direction_aligned_skill_ids(
     direction: str,
-    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    catalog: AllowedSkillCatalog,
 ) -> tuple[str, ...]:
     return tuple(
         skill_id
@@ -1338,7 +1625,7 @@ def _direction_aligned_skill_ids(
 
 def _build_generation_skill_plan(
     direction: str,
-    catalog: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    catalog: AllowedSkillCatalog,
 ) -> _GenerationSkillPlan:
     aligned_ids = _direction_aligned_skill_ids(direction, catalog)
     feasible_counts = tuple(
@@ -1374,7 +1661,7 @@ def _direction_alignment_repair_guidance(
     proposal: DirectedJobProposal,
     *,
     direction: str,
-    allowed_skills: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    allowed_skills: AllowedSkillCatalog,
 ) -> str | None:
     aligned_ids = _direction_aligned_skill_ids(direction, allowed_skills)
     selected_ids = {skill.skill_id for skill in proposal.skills}
@@ -1446,7 +1733,7 @@ def _evaluate_proposal_quality(
     proposal: DirectedJobProposal,
     *,
     context: DirectedJobContext,
-    allowed_skills: dict[str, tuple[tuple[str, GenerationReferenceSkill], ...]],
+    allowed_skills: AllowedSkillCatalog,
 ) -> GeneratedJobQualityAssessment:
     quality_skills = tuple(
         GeneratedJobQualitySkillInput(
@@ -1632,6 +1919,7 @@ def _ensure_requested_technology_evidence(
     references: tuple[GenerationReferenceJob, ...],
     *,
     field: str,
+    skill_candidates: tuple[EcosystemSkillCandidateRecord, ...] = (),
 ) -> None:
     requested = _explicit_technology_terms(direction)
     if not requested:
@@ -1642,8 +1930,19 @@ def _ensure_requested_technology_evidence(
     atomic_skill_names = tuple(
         name for name in all_skill_names if _is_atomic_generation_skill_name(name)
     )
-    mentioned_anywhere = requested & _technology_terms(" ".join(all_skill_names))
-    globally_supported = requested & _technology_terms(" ".join(atomic_skill_names))
+    verified_candidate_names = tuple(
+        candidate.name
+        for candidate in skill_candidates
+        if candidate.status == "verified"
+        and candidate.evidence_ids
+        and _is_atomic_generation_skill_name(candidate.name)
+    )
+    mentioned_anywhere = requested & _technology_terms(
+        " ".join((*all_skill_names, *verified_candidate_names))
+    )
+    globally_supported = requested & _technology_terms(
+        " ".join((*atomic_skill_names, *verified_candidate_names))
+    )
     composite_only = mentioned_anywhere - globally_supported
     if composite_only:
         raise JobGenerationEvidenceInsufficientError(
@@ -1653,12 +1952,13 @@ def _ensure_requested_technology_evidence(
     unsupported = requested - globally_supported
     if unsupported:
         raise JobGenerationEvidenceInsufficientError(
-            "岗位库缺少用户明确要求的原子技能证据: "
+            "岗位库或已验证生态技能候选缺少用户明确要求的原子技能证据: "
             + ", ".join(sorted(unsupported))
         )
     selected = _technology_terms(
         " ".join(
-            values[0][1].name for values in _allowed_skill_catalog(references).values()
+            values[0][1].name
+            for values in _allowed_skill_catalog(references, skill_candidates).values()
         )
     )
     missing = globally_supported - selected

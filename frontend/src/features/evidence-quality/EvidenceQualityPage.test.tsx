@@ -83,8 +83,7 @@ beforeEach(() => {
 })
 
 describe('EvidenceQualityPage', () => {
-  it('renders the five dimensions, atomic facts, safe source ledger and evidence excerpts', async () => {
-    const user = userEvent.setup()
+  it('renders the JD score without the evidence comparison', async () => {
     render(
       <EvidenceQualityPage
         jobId={evidenceQualityReportFixture.job_id}
@@ -107,47 +106,14 @@ describe('EvidenceQualityPage', () => {
     expect(screen.getByText('91 分')).toBeVisible()
     expect(screen.getByText('数据记录')).toBeVisible()
     expect(screen.getByText('内容独立性')).toBeVisible()
-    expect(screen.getByRole('heading', { name: '证据对照' })).toBeVisible()
-    expect(screen.getByText('68 分')).toBeVisible()
-    expect(screen.getByText(/策略质量分，不是真值概率或正确率/)).toBeVisible()
-    expect(screen.getByText('尚未进行语义核验')).toBeVisible()
-    expect(screen.getByText(/引用完整不等于事实正确/)).toBeVisible()
-    expect(screen.getByText(/boilerplate_ratio_high × 1（计分）/)).toBeVisible()
-
-    for (const heading of [
-      '交叉佐证',
-      '清洗噪声',
-      '时效',
-      '近重复与疑似转载',
-      '引用完整性',
-    ]) {
-      expect(screen.getByRole('heading', { name: heading })).toBeVisible()
-    }
-
-    expect(screen.getByText('岗位标题')).toBeVisible()
-    expect(screen.getByText('技能事实')).toBeVisible()
-    const sourceLedger = screen.getByRole('heading', { name: '来源台账' })
-      .closest('section')
-    expect(sourceLedger).not.toBeNull()
-    expect(within(sourceLedger as HTMLElement).queryByText(/raw_job_001/)).toBeNull()
-    expect(within(sourceLedger as HTMLElement).queryByText(/src_job_board_001/)).toBeNull()
-    expect(
-      within(sourceLedger as HTMLElement).getAllByText('配置等级：中'),
-    ).toHaveLength(2)
-    expect(within(sourceLedger as HTMLElement).queryByText('sha256:preview-source-one')).toBeNull()
-    expect(screen.getByRole('link', { name: '示例招聘网站' })).toHaveAttribute(
-      'href',
-      'https://jobs.example.com/positions/AI-001',
-    )
-    expect(screen.getByText('不安全来源文本')).toBeVisible()
-    expect(screen.queryByRole('link', { name: '不安全来源文本' })).toBeNull()
-
-    const evidenceDisclosures = screen.getAllByText(/查看证据原文/)
-    expect(evidenceDisclosures).toHaveLength(2)
-    await user.click(evidenceDisclosures[1] as HTMLElement)
-    expect(screen.getAllByText('熟悉 Python，有大模型应用开发经验。').length).toBeGreaterThanOrEqual(1)
-    expect(screen.queryByText(/seg_python_missing/)).toBeNull()
-    expect(screen.queryByText(/group_preview_a/)).toBeNull()
+    expect(screen.queryByRole('heading', { name: '证据对照' })).toBeNull()
+    expect(screen.queryByText('证据对照结论')).toBeNull()
+    expect(screen.queryByText('证据对照维度')).toBeNull()
+    expect(screen.queryByText('原子事实支持清单')).toBeNull()
+    expect(screen.queryByText('来源台账')).toBeNull()
+    expect(screen.queryByText('问题与行动建议')).toBeNull()
+    expect(screen.queryByText('示例招聘网站')).toBeNull()
+    expect(screen.queryByText('熟悉 Python，有大模型应用开发经验。')).toBeNull()
   })
 
   it('renders a concise generated-job score page with user-facing generation reasons', async () => {
@@ -293,7 +259,7 @@ describe('EvidenceQualityPage', () => {
     expect(mockedGetJobQualityReasons).not.toHaveBeenCalled()
   })
 
-  it('pairs fallback claims with original evidence without exposing source metadata or ids', async () => {
+  it('does not render fallback evidence comparison content', async () => {
     const fallbackEvidence = {
       ...evidenceQualityReportFixture.evidence_excerpts[0],
       evidence_id: 'ev_fallback_original',
@@ -339,10 +305,11 @@ describe('EvidenceQualityPage', () => {
     render(<EvidenceQualityPage jobId="job_fallback" onBack={() => undefined} />)
 
     expect(await screen.findByRole('heading', { name: '证据对应测试岗位的 JD 评分' })).toBeVisible()
-    expect(screen.getByRole('heading', { name: '证据原文' })).toBeVisible()
-    expect(screen.getByText('岗位标题')).toBeVisible()
-    expect(screen.getByText('技能事实')).toBeVisible()
-    expect(screen.getAllByText('这是需要展示的证据原文。')).toHaveLength(2)
+    expect(screen.queryByText('证据原文')).toBeNull()
+    expect(screen.queryByText('岗位标题')).toBeNull()
+    expect(screen.queryByText('技能事实')).toBeNull()
+    expect(screen.queryByText('这是需要展示的证据原文。')).toBeNull()
+    expect(screen.queryByText('证据对照')).toBeNull()
     expect(screen.queryByText('清洗后的片段不应单独展示')).toBeNull()
     expect(screen.queryByText('OfferIO JD XLSX sample 40 company 20260822')).toBeNull()
     expect(screen.queryByText('job_detail_fallback')).toBeNull()
@@ -539,6 +506,7 @@ describe('EvidenceQualityPage', () => {
   it('keeps no-source, no-claim and unassessed states explicit', async () => {
     const emptyReport: EvidenceQualityReport = {
       ...evidenceQualityReportFixture,
+      jd_quality: null,
       status: 'insufficient_evidence',
       overall_score: null,
       scope: {
@@ -592,11 +560,12 @@ describe('EvidenceQualityPage', () => {
 
     render(<EvidenceQualityPage jobId="job_empty" onBack={() => undefined} />)
 
-    expect(await screen.findByText('未评分')).toBeVisible()
-    expect(screen.getByText('暂无可检查的原子事实')).toBeVisible()
-    expect(screen.getByText('没有可展示的来源')).toBeVisible()
-    expect(screen.getByText('没有返回问题项')).toBeVisible()
-    expect(screen.getAllByText('尚未评估').length).toBeGreaterThanOrEqual(4)
+    expect((await screen.findAllByText('未评分')).length).toBeGreaterThan(0)
+    expect(screen.queryByText('证据对照')).toBeNull()
+    expect(screen.queryByText('暂无可检查的原子事实')).toBeNull()
+    expect(screen.queryByText('没有可展示的来源')).toBeNull()
+    expect(screen.queryByText('没有返回问题项')).toBeNull()
+    expect(screen.getByText('尚未评估')).toBeVisible()
   })
 
   it.each([

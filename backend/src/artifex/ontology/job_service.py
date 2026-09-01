@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Literal, cast
 from uuid import uuid4
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,6 +44,11 @@ from artifex.models.job import (
     JobVersion,
     JobVersionSkill,
 )
+from artifex.models.ecosystem_skill_candidate import (
+    EcosystemSkillCandidate,
+    EcosystemSkillCandidateEvidence,
+    JobVersionSkillEcosystemEvidence,
+)
 from artifex.ontology.job_limits import (
     MAX_JOB_DEFINITION_CHARS,
     MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL,
@@ -73,6 +78,7 @@ from artifex.storage.postgres.job_status import (
     status_observation_input,
 )
 from artifex.storage.postgres.outbox import OutboxRepository
+from artifex.storage.postgres.workspace_scope import get_workspace_scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +121,8 @@ class JobSkillResult:
     weight: float
     confidence: float
     evidence_ids: list[str]
+    ecosystem_evidence_ids: list[str] = field(default_factory=list)
+    ecosystem_skill_candidate_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +400,8 @@ class JobSkillInput:
     confidence: float
     evidence_ids: list[str]
     evidence_texts: list[str] = field(default_factory=list)
+    ecosystem_evidence_ids: list[str] = field(default_factory=list)
+    ecosystem_skill_candidate_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -520,6 +530,12 @@ class JobService:
             weight=float(row.weight),
             confidence=float(row.confidence),
             evidence_ids=row.evidence_ids,
+            ecosystem_evidence_ids=getattr(row, "ecosystem_evidence_ids", []),
+            ecosystem_skill_candidate_ids=getattr(
+                row,
+                "ecosystem_skill_candidate_ids",
+                [],
+            ),
         )
 
     @staticmethod
@@ -630,6 +646,18 @@ class JobService:
                 weight=float(jvs.weight),
                 confidence=float(jvs.confidence),
                 evidence_ids=evidence_ids,
+                ecosystem_evidence_ids=[
+                    link.evidence_id
+                    for link in getattr(jvs, "ecosystem_evidence_links", ())
+                ],
+                ecosystem_skill_candidate_ids=[
+                    candidate_id
+                    for candidate_id in dict.fromkeys(
+                        getattr(link, "candidate_id", "")
+                        for link in getattr(jvs, "ecosystem_evidence_links", ())
+                        if getattr(link, "candidate_id", "")
+                    )
+                ],
             )
             if jvs.requirement_type == RequirementType.REQUIRED.value:
                 required_skills.append(skill_result)
@@ -957,6 +985,9 @@ class JobService:
         await self._validate_field_is_active(field)
         await self._validate_skills_exist(req_skill_inputs + pref_skill_inputs)
         await self._validate_evidences_exist(req_skill_inputs + pref_skill_inputs)
+        await self._validate_ecosystem_skill_evidence(
+            req_skill_inputs + pref_skill_inputs
+        )
 
         # Job IDs are opaque technical identifiers.  User-facing names belong in
         # JobVersion.job_name and must never leak into URLs, logs, or foreign keys.
@@ -1204,6 +1235,10 @@ class JobService:
             confidence=float(data["confidence"]),
             evidence_ids=list(data.get("evidence_ids", [])),
             evidence_texts=list(data.get("evidence_texts", [])),
+            ecosystem_evidence_ids=list(data.get("ecosystem_evidence_ids", [])),
+            ecosystem_skill_candidate_ids=list(
+                data.get("ecosystem_skill_candidate_ids", [])
+            ),
         )
 
     @staticmethod
@@ -1245,6 +1280,61 @@ class JobService:
         if missing:
             raise EvidenceNotFoundError(f"证据不存在: {', '.join(sorted(missing))}")
 
+    async def _validate_ecosystem_skill_evidence(
+        self,
+        skills: list[JobSkillInput],
+    ) -> None:
+        pairs = {
+            (candidate_id, evidence_id)
+            for skill in skills
+            for candidate_id in skill.ecosystem_skill_candidate_ids
+            for evidence_id in skill.ecosystem_evidence_ids
+        }
+        if not pairs:
+            return
+        candidate_ids = {candidate_id for candidate_id, _ in pairs}
+        verified_ids = set(
+            (
+                await self._session.scalars(
+                    select(EcosystemSkillCandidate.candidate_id).where(
+                        EcosystemSkillCandidate.candidate_id.in_(candidate_ids),
+                        EcosystemSkillCandidate.status == "verified",
+                    )
+                )
+            ).all()
+        )
+        missing_candidates = sorted(candidate_ids - verified_ids)
+        if missing_candidates:
+            raise JobValidationError(
+                "生态技能候选不存在或未验证: " + ", ".join(missing_candidates)
+            )
+        linked_rows = (
+            await self._session.execute(
+                select(
+                    EcosystemSkillCandidateEvidence.candidate_id,
+                    EcosystemSkillCandidateEvidence.evidence_id,
+                ).where(
+                    EcosystemSkillCandidateEvidence.candidate_id.in_(candidate_ids),
+                    EcosystemSkillCandidateEvidence.evidence_id.in_(
+                        {evidence_id for _, evidence_id in pairs}
+                    ),
+                )
+            )
+        ).all()
+        linked_pairs = {
+            (str(candidate_id), str(evidence_id))
+            for candidate_id, evidence_id in linked_rows
+        }
+        missing_pairs = sorted(pairs - linked_pairs)
+        if missing_pairs:
+            raise JobValidationError(
+                "生态技能候选与生态证据没有可追溯绑定: "
+                + ", ".join(
+                    f"{candidate_id}/{evidence_id}"
+                    for candidate_id, evidence_id in missing_pairs
+                )
+            )
+
     @staticmethod
     def _calculate_confidence(
         required: list[JobSkillInput],
@@ -1281,6 +1371,16 @@ class JobService:
                         evidence_id=evidence_id,
                     )
                 )
+            for evidence_id in skill.ecosystem_evidence_ids:
+                for candidate_id in skill.ecosystem_skill_candidate_ids:
+                    self._session.add(
+                        JobVersionSkillEcosystemEvidence(
+                            workspace_id=get_workspace_scope(self._session),
+                            job_version_skill_id=jvs.job_version_skill_id,
+                            evidence_id=evidence_id,
+                            candidate_id=candidate_id,
+                        )
+                    )
 
         for idx, skill in enumerate(preferred):
             jvs = JobVersionSkill(
@@ -1299,6 +1399,16 @@ class JobService:
                         evidence_id=evidence_id,
                     )
                 )
+            for evidence_id in skill.ecosystem_evidence_ids:
+                for candidate_id in skill.ecosystem_skill_candidate_ids:
+                    self._session.add(
+                        JobVersionSkillEcosystemEvidence(
+                            workspace_id=get_workspace_scope(self._session),
+                            job_version_skill_id=jvs.job_version_skill_id,
+                            evidence_id=evidence_id,
+                            candidate_id=candidate_id,
+                        )
+                    )
 
         if flush:
             await self._repository.flush()
@@ -1380,7 +1490,11 @@ def _validate_create_job_collection_sizes(
         ("preferred_skills", preferred_skills),
     ):
         for index, skill in enumerate(skills):
-            for evidence_field in ("evidence_ids", "evidence_texts"):
+            for evidence_field in (
+                "evidence_ids",
+                "evidence_texts",
+                "ecosystem_evidence_ids",
+            ):
                 values = skill.get(evidence_field, [])
                 if len(values) > MAX_JOB_EVIDENCE_REFERENCES_PER_SKILL:
                     raise JobValidationError(
@@ -1462,11 +1576,56 @@ def _validate_create_job_inputs(
                 raise JobValidationError(
                     f"{group_name}[{index}].evidence_ids 不能包含重复值"
                 )
+            if len(skill.ecosystem_evidence_ids) != len(
+                set(skill.ecosystem_evidence_ids)
+            ):
+                raise JobValidationError(
+                    f"{group_name}[{index}].ecosystem_evidence_ids 不能包含重复值"
+                )
+            if len(skill.ecosystem_skill_candidate_ids) != len(
+                set(skill.ecosystem_skill_candidate_ids)
+            ):
+                raise JobValidationError(
+                    f"{group_name}[{index}].ecosystem_skill_candidate_ids "
+                    "不能包含重复值"
+                )
+            if skill.ecosystem_evidence_ids and not (
+                len(skill.ecosystem_skill_candidate_ids) == 1
+            ):
+                raise JobValidationError(
+                    f"{group_name}[{index}] 的生态证据必须绑定一个已验证技能候选"
+                )
+            if skill.ecosystem_skill_candidate_ids and not skill.ecosystem_evidence_ids:
+                raise JobValidationError(
+                    f"{group_name}[{index}] 的技能候选缺少生态证据"
+                )
             for evidence_index, evidence_id in enumerate(skill.evidence_ids):
                 _require_bounded_text(
                     evidence_id,
                     field_name=(
                         f"{group_name}[{index}].evidence_ids[{evidence_index}]"
+                    ),
+                    max_length=MAX_JOB_IDENTIFIER_CHARS,
+                )
+            for evidence_index, evidence_id in enumerate(
+                skill.ecosystem_evidence_ids
+            ):
+                _require_bounded_text(
+                    evidence_id,
+                    field_name=(
+                        f"{group_name}[{index}].ecosystem_evidence_ids"
+                        f"[{evidence_index}]"
+                    ),
+                    max_length=MAX_JOB_IDENTIFIER_CHARS,
+                )
+            for candidate_index, candidate_id in enumerate(
+                skill.ecosystem_skill_candidate_ids
+            ):
+                _require_bounded_text(
+                    candidate_id,
+                    field_name=(
+                        f"{group_name}[{index}].ecosystem_skill_candidate_ids"
+                        f"[{candidate_index}]"
                     ),
                     max_length=MAX_JOB_IDENTIFIER_CHARS,
                 )

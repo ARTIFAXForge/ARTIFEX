@@ -117,6 +117,14 @@ class ExtractionSkill(BaseModel):
         default_factory=list,
         max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
     )
+    ecosystem_evidence_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRACTION_EVIDENCE_REFERENCES,
+    )
+    ecosystem_skill_candidate_ids: list[ExtractionIdentifier] = Field(
+        default_factory=list,
+        max_length=4,
+    )
     category: ExtractionCategory | None = None
 
 

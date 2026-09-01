@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 import re
 
@@ -119,6 +119,8 @@ class JobSkillRow:
     weight: Decimal
     confidence: Decimal
     evidence_ids: list[str]
+    ecosystem_evidence_ids: list[str] = field(default_factory=list)
+    ecosystem_skill_candidate_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -799,6 +801,9 @@ class JobRepository:
         options = [
             selectinload(JobVersion.skills).selectinload(JobVersionSkill.skill),
             selectinload(JobVersion.skills).selectinload(JobVersionSkill.evidences),
+            selectinload(JobVersion.skills).selectinload(
+                JobVersionSkill.ecosystem_evidence_links
+            ),
             selectinload(JobVersion.responsibilities),
             selectinload(JobVersion.scenarios),
         ]
@@ -916,6 +921,7 @@ class JobRepository:
             .options(
                 selectinload(JobVersionSkill.skill),
                 selectinload(JobVersionSkill.evidences),
+                selectinload(JobVersionSkill.ecosystem_evidence_links),
             )
             .order_by(JobVersionSkill.created_at.asc())
         )
@@ -937,6 +943,18 @@ class JobRepository:
                     weight=jvs.weight,
                     confidence=jvs.confidence,
                     evidence_ids=evidence_ids,
+                    ecosystem_evidence_ids=[
+                        link.evidence_id
+                        for link in getattr(jvs, "ecosystem_evidence_links", ())
+                    ],
+                    ecosystem_skill_candidate_ids=[
+                        candidate_id
+                        for candidate_id in dict.fromkeys(
+                            getattr(link, "candidate_id", "")
+                            for link in getattr(jvs, "ecosystem_evidence_links", ())
+                            if getattr(link, "candidate_id", "")
+                        )
+                    ],
                 )
             )
         return rows

@@ -606,14 +606,45 @@
         },
         "evidence_ids": {
           "type": "array",
-          "minItems": 1,
           "uniqueItems": true,
           "items": {
             "type": "string",
             "minLength": 1
           }
+        },
+        "ecosystem_evidence_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "已验证生态技能候选直接支持该能力的生态证据"
+        },
+        "ecosystem_skill_candidate_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "将生态证据提升为正式技能前的已验证候选 ID"
         }
-      }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "evidence_ids": {"minItems": 1}
+          }
+        },
+        {
+          "required": ["ecosystem_evidence_ids", "ecosystem_skill_candidate_ids"],
+          "properties": {
+            "ecosystem_evidence_ids": {"minItems": 1},
+            "ecosystem_skill_candidate_ids": {"minItems": 1}
+          }
+        }
+      ]
     }
   }
 }

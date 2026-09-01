@@ -22,6 +22,9 @@ from sqlalchemy.orm import Mapped, foreign, mapped_column, relationship
 
 from artifex.models.base import WorkspaceScoped
 from artifex.models.data_source import Base
+from artifex.models.ecosystem_skill_candidate import (
+    JobVersionSkillEcosystemEvidence,
+)
 from artifex.models.occupation_field import OccupationField
 
 
@@ -348,6 +351,12 @@ class JobVersionSkill(WorkspaceScoped, Base):
     job_version: Mapped[JobVersion] = relationship(back_populates="skills")
     skill: Mapped["Skill"] = relationship()  # noqa: F821
     evidences: Mapped[list[JobSkillEvidence]] = relationship(
+        back_populates="job_version_skill",
+        cascade="all, delete-orphan",
+    )
+    ecosystem_evidence_links: Mapped[
+        list["JobVersionSkillEcosystemEvidence"]
+    ] = relationship(
         back_populates="job_version_skill",
         cascade="all, delete-orphan",
     )

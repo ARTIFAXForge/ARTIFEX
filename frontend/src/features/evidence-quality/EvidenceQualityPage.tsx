@@ -1,17 +1,14 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   BadgeCheck,
-  CircleAlert,
   CircleHelp,
-  FileCheck2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   TriangleAlert,
 } from 'lucide-react'
 import {
-  ResourceEmpty,
   ResourceFeedback,
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
@@ -24,31 +21,12 @@ import {
 } from '../jobs/api.ts'
 import { getJobEvidenceQuality, getJobQualityReasons } from './api'
 import {
-  citationStatusLabels,
-  citationStatusLabelsEn,
-  claimTypeLabels,
-  claimTypeLabelsEn,
-  duplicateClassificationLabels,
-  duplicateClassificationLabelsEn,
-  evidenceStatusLabels,
-  evidenceStatusLabelsEn,
-  evidenceStatusTones,
-  findingSeverityLabels,
-  findingSeverityLabelsEn,
   formatEvidenceDateTime,
   formatEvidenceField,
   formatEvidenceLevel,
   formatEvidenceRatio,
-  formatEvidenceScore,
   formatEvidenceSourceType,
-  formatRequirementType,
-  formatTrustLevel,
   formatJdScore,
-  freshnessLabels,
-  freshnessLabelsEn,
-  getFindingDimensionLabel,
-  getFindingGuidance,
-  getReportAssessmentCoverage,
   getSafeSourceUrl,
   jdQualityMissingDimensionLabels,
   jdQualityMissingDimensionLabelsEn,
@@ -56,12 +34,10 @@ import {
   jdQualityStatusLabelsEn,
   jdQualityStatusTones,
   presentJdQualityDimensions,
-  presentEvidenceDimensions,
   presentEvidenceQualityError,
   type EvidenceQualityErrorPresentation,
 } from './presentation'
 import type {
-  EvidenceAssessmentStatus,
   EvidenceQualityJobContext,
   EvidenceQualityReport,
   JobQualityContentRelation,
@@ -82,23 +58,6 @@ type PageState =
   | { status: 'success'; requestKey: string; data: EvidenceQualityReport }
   | { status: 'generated'; requestKey: string; data: JobDetail }
   | { status: 'error'; requestKey: string; error: EvidenceQualityErrorPresentation }
-
-function StatusIcon({ status }: { status: EvidenceAssessmentStatus }) {
-  if (status === 'reliable') return <BadgeCheck size={18} aria-hidden="true" />
-  if (status === 'review_required') return <TriangleAlert size={18} aria-hidden="true" />
-  if (status === 'insufficient_evidence') return <CircleAlert size={18} aria-hidden="true" />
-  return <CircleHelp size={18} aria-hidden="true" />
-}
-
-function AssessmentStatus({ status }: { status: EvidenceAssessmentStatus }) {
-  const { english } = useUiLanguage()
-  return (
-    <span className={`evidence-quality-status evidence-quality-status--${evidenceStatusTones[status]}`}>
-      <StatusIcon status={status} />
-      {(english ? evidenceStatusLabelsEn : evidenceStatusLabels)[status]}
-    </span>
-  )
-}
 
 function JdScoreStatus({
   status,
@@ -880,25 +839,6 @@ export function EvidenceQualityPage({
   const report = visibleState.status === 'success' ? visibleState.data : null
   const generatedJob = visibleState.status === 'generated' ? visibleState.data : null
   const isFallbackReport = report?.report_mode === 'job_detail_fallback'
-  const dimensions = report ? presentEvidenceDimensions(report, english) : []
-  const evidenceExcerpts = report
-    ? [...new Map(report.evidence_excerpts.map((excerpt) => [excerpt.evidence_id, excerpt])).values()]
-    : []
-  const evidenceBySegment = new Map(
-    evidenceExcerpts.map((excerpt) => [excerpt.segment_id, excerpt]),
-  )
-  const fallbackClaimEvidence = report && isFallbackReport
-    ? report.claim_support.map((claim) => ({
-      claim,
-      excerpts: [...new Map(
-        claim.valid_segment_ids
-          .map((segmentId) => evidenceBySegment.get(segmentId))
-          .filter((excerpt) => excerpt !== undefined)
-          .map((excerpt) => [excerpt.evidence_id, excerpt]),
-      ).values()],
-    }))
-    : []
-
   return (
     <section
       className="resource-page evidence-quality-page"
@@ -920,8 +860,8 @@ export function EvidenceQualityPage({
       />
 
       {visibleState.status === 'loading' && (
-        <ResourceFeedback tone="loading" title={text('正在读取 JD 评分与证据对照', 'Loading JD scores and evidence')}>
-          {text('正在读取岗位评分和证据原文。', 'Loading job scores and source excerpts.')}
+        <ResourceFeedback tone="loading" title={text('正在读取 JD 评分', 'Loading JD score')}>
+          {text('正在读取岗位评分。', 'Loading the job score.')}
         </ResourceFeedback>
       )}
 
@@ -950,357 +890,12 @@ export function EvidenceQualityPage({
       )}
 
       {report && (
-        <>
-          <JdScorePanel
-            jobId={jobId}
-            report={report}
-            scores={report.jd_quality}
-            compact={isFallbackReport}
-          />
-
-          {isFallbackReport ? (
-            <section className="evidence-quality-section" aria-labelledby="evidence-originals-heading">
-              <div className="evidence-quality-section-heading">
-                <div>
-                  <h2 id="evidence-originals-heading">{text('证据原文', 'Source excerpts')}</h2>
-                </div>
-                <span>{evidenceExcerpts.length} {text('个片段', 'excerpts')}</span>
-              </div>
-              {fallbackClaimEvidence.length === 0 ? (
-                <ResourceEmpty
-                  headingLevel={3}
-                  title={text('暂无证据原文', 'No source excerpts')}
-                  description={text('当前岗位没有返回可展示的证据原文。', 'This job returned no source excerpts that can be displayed.')}
-                />
-              ) : (
-                <div className="evidence-quality-claim-pairs" aria-label={text('事实与证据对应关系', 'Claim-to-evidence mapping')}>
-                  {fallbackClaimEvidence.map(({ claim, excerpts }) => (
-                    <article className="evidence-quality-claim-pair" key={claim.claim_id}>
-                      <div className="evidence-quality-claim-pair__claim">
-                        <span>{(english ? claimTypeLabelsEn : claimTypeLabels)[claim.claim_type]}</span>
-                        {claim.requirement_type && (
-                          <small>{formatRequirementType(claim.requirement_type, english)}</small>
-                        )}
-                        <strong>
-                          {claim.claim_type === 'field'
-                            ? formatEvidenceField(claim.text, english)
-                            : claim.claim_type === 'level'
-                              ? formatEvidenceLevel(claim.text, english)
-                              : claim.text || text('未提供文本', 'No text provided')}
-                        </strong>
-                      </div>
-                      <div className="evidence-quality-claim-pair__evidence">
-                        {excerpts.length === 0 ? (
-                          <span className="evidence-quality-claim-pair__empty">{text('暂无对应证据原文', 'No matching source excerpt')}</span>
-                        ) : (
-                          excerpts.map((excerpt) => (
-                            <blockquote key={excerpt.evidence_id}>
-                              {excerpt.source_text || excerpt.text_span}
-                            </blockquote>
-                          ))
-                        )}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-          ) : (
-            <>
-          <div className="evidence-quality-comparison-intro">
-            <h2>{text('证据对照', 'Evidence review')}</h2>
-          </div>
-
-          <div className="evidence-quality-workspace">
-            <section className="evidence-quality-overview" aria-labelledby="quality-overview-heading">
-              <div className="evidence-quality-overview__summary">
-                <div className="evidence-quality-section-heading">
-                  <div>
-                    <h2 id="quality-overview-heading">{text('证据对照结论', 'Evidence assessment')}</h2>
-                    <p>{report.summary.headline}</p>
-                    <p>{report.summary.source_statement}</p>
-                  </div>
-                  <AssessmentStatus status={report.status} />
-                </div>
-                <dl className="evidence-quality-scope">
-                  <div>
-                    <dt>{text('领域 / 层级', 'Field / level')}</dt>
-                    <dd>{formatEvidenceField(report.scope.field, english) || text('未提供', 'Not provided')} / {formatEvidenceLevel(report.scope.level, english) || text('未提供', 'Not provided')}</dd>
-                  </div>
-                  <div>
-                    <dt>{text('对照岗位（不含当前）', 'Peer jobs (excluding current)')}</dt>
-                    <dd>{report.scope.peer_job_count} {text('个岗位', 'jobs')}</dd>
-                  </div>
-                  <div>
-                    <dt>{text('评估文档', 'Documents assessed')}</dt>
-                    <dd>{report.scope.evaluated_document_count} / {report.scope.document_count}</dd>
-                  </div>
-                  <div>
-                    <dt>{text('评估来源 / 全部来源', 'Sources assessed / all sources')}</dt>
-                    <dd>{report.scope.evaluated_source_count} / {report.scope.source_count}</dd>
-                  </div>
-                  <div>
-                    <dt>{text('生成时间', 'Generated at')}</dt>
-                    <dd>{formatEvidenceDateTime(report.generated_at, english)}</dd>
-                  </div>
-                  <div>
-                    <dt>{text('评估覆盖', 'Assessment coverage')}</dt>
-                    <dd>{getReportAssessmentCoverage(report, english)}</dd>
-                  </div>
-                </dl>
-              </div>
-              <div
-                className="evidence-quality-score"
-                aria-label={text(`证据策略分 ${formatEvidenceScore(report.overall_score)}`, `Evidence policy score ${formatEvidenceScore(report.overall_score, true)}`)}
-              >
-                <span>{text('证据策略分', 'Evidence policy score')}</span>
-                <strong>{formatEvidenceScore(report.overall_score, english)}</strong>
-                <p>{english ? 'Measures evidence coverage and policy execution; it is not a factual accuracy score.' : report.policy.score_interpretation}</p>
-                <small>{text('该分数衡量证据覆盖与治理策略执行，不是事实正确率。', 'This score measures evidence coverage and policy execution, not factual accuracy.')}</small>
-              </div>
-            </section>
-
-            <aside className="evidence-quality-boundary" aria-label={text('核验边界', 'Verification boundary')}>
-                <FileCheck2 size={19} aria-hidden="true" />
-                <div>
-                  <strong>{text('尚未进行语义核验', 'Semantic verification not performed')}</strong>
-                  <p>{text('引用完整不等于事实正确，仍需结合原文复核。', 'Complete citations do not prove factual accuracy. Review the source text.')}</p>
-                </div>
-            </aside>
-
-            {dimensions.length > 0 && (
-              <section className="evidence-quality-section" aria-labelledby="quality-dimensions-heading">
-                <div className="evidence-quality-section-heading">
-                  <div>
-                    <h2 id="quality-dimensions-heading">{text('证据对照维度', 'Evidence dimensions')}</h2>
-                  </div>
-                </div>
-                <div className="evidence-quality-dimensions" role="list">
-                  {dimensions.map((dimension) => (
-                    <article className="evidence-quality-dimension" key={dimension.key} role="listitem">
-                      <div className="evidence-quality-dimension__name">
-                        <h3>{dimension.label}</h3>
-                        <AssessmentStatus status={dimension.status} />
-                      </div>
-                      <strong className="evidence-quality-dimension__score">
-                        {dimension.keyValue}
-                      </strong>
-                      <p>{dimension.summary}</p>
-                      <dl>
-                        {dimension.metrics.map((metric) => (
-                          <div key={metric.label}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
-                        ))}
-                      </dl>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )}
-
-          <section className="evidence-quality-section" aria-labelledby="claim-support-heading">
-            <div className="evidence-quality-section-heading">
-              <div>
-                <h2 id="claim-support-heading">{text('原子事实支持清单', 'Atomic claim support')}</h2>
-                <p>{text('覆盖标题、领域、层级、定义、职责、技能和场景。引用完整性不代表已完成事实核验。', 'Covers title, field, level, definition, responsibilities, skills, and scenarios. Citation completeness does not mean the claims have been verified.')}</p>
-              </div>
-              <span>{report.claim_support.length} {text('条', 'claims')} · {evidenceExcerpts.length} {text('个片段', 'excerpts')}</span>
-            </div>
-            {evidenceExcerpts.length > 0 && (
-              <div className="evidence-quality-originals" aria-label={text('证据原文', 'Source excerpts')}>
-                <div className="evidence-quality-originals__heading">
-                  <strong>{text('证据原文', 'Source excerpts')}</strong>
-                  <span>{evidenceExcerpts.length} {text('个片段', 'excerpts')}</span>
-                </div>
-                <ul>
-                  {evidenceExcerpts.map((excerpt) => (
-                    <li key={excerpt.evidence_id}>
-                      <blockquote>{excerpt.source_text || excerpt.text_span}</blockquote>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {report.claim_support.length === 0 ? (
-              <ResourceEmpty
-                headingLevel={3}
-                title={text('暂无可检查的原子事实', 'No atomic claims to inspect')}
-                description={text('当前岗位版本没有返回原子事实支持记录，引用完整性尚不可评估。', 'This job version returned no atomic claim support records, so citation completeness cannot be assessed.')}
-              />
-            ) : (
-              <div className="evidence-quality-table-wrap">
-                <table className="evidence-quality-table evidence-quality-table--claims">
-                  <thead>
-                    <tr>
-                      <th scope="col">{text('原子事实', 'Atomic claim')}</th>
-                      <th scope="col">{text('引用完整性', 'Citation completeness')}</th>
-                      <th scope="col">{text('引用计数', 'Citation count')}</th>
-                      <th scope="col">{text('独立支持', 'Independent support')}</th>
-                      <th scope="col">{text('技能要求', 'Skill requirement')}</th>
-                      <th scope="col">{text('语义核验', 'Semantic verification')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.claim_support.map((claim) => {
-                      const excerpts = report.evidence_excerpts.filter((excerpt) =>
-                        claim.valid_segment_ids.includes(excerpt.segment_id),
-                      )
-                      return (
-                        <Fragment key={claim.claim_id}>
-                          <tr>
-                            <th scope="row" data-label={text('原子事实', 'Atomic claim')}>
-                              <strong>{(english ? claimTypeLabelsEn : claimTypeLabels)[claim.claim_type]}</strong>
-                              <p>{claim.text || text('未提供文本', 'No text provided')}</p>
-                            </th>
-                            <td data-label={text('引用完整性', 'Citation completeness')}>
-                              <strong>{(english ? citationStatusLabelsEn : citationStatusLabels)[claim.citation_status]}</strong>
-                            </td>
-                            <td data-label={text('引用计数', 'Citation count')}>
-                              {claim.valid_evidence_count}/{claim.referenced_evidence_count} {text('条有效', 'valid')}
-                            </td>
-                            <td data-label={text('独立支持', 'Independent support')}>
-                              {claim.claim_type === 'skill'
-                                ? text(`${claim.independent_support_count} 个来源组`, `${claim.independent_support_count} source groups`)
-                                : text('仅技能事实计算', 'Calculated for skill claims only')}
-                            </td>
-                            <td data-label={text('技能要求', 'Skill requirement')}>
-                              {formatRequirementType(claim.requirement_type, english)}
-                              {claim.claim_type === 'skill' && (
-                                <small>
-                                  {text('必需', 'Required')} {claim.required_support_count} / {text('优选', 'Preferred')} {claim.preferred_support_count}
-                                  {claim.requirement_conflict ? text('，存在冲突', ', conflicting') : ''}
-                                </small>
-                              )}
-                            </td>
-                            <td data-label={text('语义核验', 'Semantic verification')}>{text('未核验', 'Not verified')}</td>
-                          </tr>
-                          <tr className="evidence-quality-table__detail-row">
-                            <td colSpan={6}>
-                              <details>
-                                <summary>
-                                  {text('查看证据原文', 'View source excerpts')} ({excerpts.length} {text('个有效片段', 'valid excerpts')})
-                                </summary>
-                                <div className="evidence-quality-claim-evidence">
-                                  <div className="evidence-quality-excerpts">
-                                    <strong>{text('引用原文', 'Cited text')}</strong>
-                                    {excerpts.length === 0 ? (
-                                      <p>{text('没有可回溯的有效证据片段。', 'No traceable valid evidence excerpts.')}</p>
-                                    ) : (
-                                      <ul>
-                                        {excerpts.map((excerpt) => (
-                                          <li key={excerpt.evidence_id}>
-                                            <blockquote>{excerpt.source_text || excerpt.text_span}</blockquote>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    )}
-                                  </div>
-                                </div>
-                              </details>
-                            </td>
-                          </tr>
-                        </Fragment>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section className="evidence-quality-section" aria-labelledby="source-ledger-heading">
-            <div className="evidence-quality-section-heading">
-              <div>
-                <h2 id="source-ledger-heading">{text('来源台账', 'Source ledger')}</h2>
-              </div>
-              <span>{report.sources.length} {text('份原始文档', 'source documents')}</span>
-            </div>
-            {report.sources.length === 0 ? (
-              <ResourceEmpty
-                headingLevel={3}
-                title={text('没有可展示的来源', 'No sources to display')}
-                description={text('当前成果没有返回来源台账，因此交叉佐证与时效不能判定为通过。', 'No source ledger was returned, so corroboration and freshness cannot be marked as passed.')}
-              />
-            ) : (
-              <div className="evidence-quality-table-wrap">
-                <table className="evidence-quality-table evidence-quality-table--sources">
-                  <thead>
-                    <tr>
-                      <th scope="col">{text('来源', 'Source')}</th>
-                      <th scope="col">{text('类型与配置等级', 'Type and configured trust')}</th>
-                      <th scope="col">{text('发布时间', 'Published at')}</th>
-                      <th scope="col">{text('时效', 'Freshness')}</th>
-                      <th scope="col">{text('重复判定', 'Duplicate assessment')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.sources.map((source) => {
-                      const safeSourceUrl = getSafeSourceUrl(source.source_url)
-                      return (
-                        <tr key={source.raw_posting_id}>
-                          <th scope="row" data-label={text('来源', 'Source')}>
-                            {safeSourceUrl ? (
-                              <a href={safeSourceUrl} target="_blank" rel="noopener noreferrer">{source.source_name}</a>
-                            ) : <strong>{source.source_name}</strong>}
-                            {source.company && <span>{source.company}</span>}
-                          </th>
-                          <td data-label={text('类型与配置等级', 'Type and configured trust')}>
-                            <span>{formatEvidenceSourceType(source.source_type, english)}</span>
-                            <strong>{formatTrustLevel(source.trust_level, english)}</strong>
-                          </td>
-                          <td data-label={text('发布时间', 'Published at')}>
-                            {formatEvidenceDateTime(source.published_at, english)}
-                            <small>{text('采集：', 'Collected: ')}{formatEvidenceDateTime(source.collected_at, english)}</small>
-                          </td>
-                          <td data-label={text('时效', 'Freshness')}>{(english ? freshnessLabelsEn : freshnessLabels)[source.freshness]}</td>
-                          <td data-label={text('重复判定', 'Duplicate assessment')}>
-                            {(english ? duplicateClassificationLabelsEn : duplicateClassificationLabels)[source.duplicate_classification]}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section className="evidence-quality-section" aria-labelledby="quality-findings-heading">
-            <div className="evidence-quality-section-heading">
-              <div>
-                <h2 id="quality-findings-heading">{text('问题与行动建议', 'Findings and actions')}</h2>
-              </div>
-              <span>{report.findings.length} {text('项', 'items')}</span>
-            </div>
-            {report.findings.length === 0 ? (
-              <ResourceEmpty
-                headingLevel={3}
-                title={text('没有返回问题项', 'No findings returned')}
-                description={text('没有问题项不等于事实已核验，请继续遵循本成果的策略边界。', 'No findings does not mean the facts were verified. Continue to follow the report policy boundary.')}
-              />
-            ) : (
-              <ol className="evidence-quality-findings">
-                {report.findings.map((finding, index) => (
-                  <li key={`${finding.code}-${index}`} className={`evidence-quality-finding evidence-quality-finding--${finding.severity}`}>
-                    <div>
-                      <span>{(english ? findingSeverityLabelsEn : findingSeverityLabels)[finding.severity]}</span>
-                      <h3>{finding.title}</h3>
-                      <p>{finding.detail}</p>
-                    </div>
-                    <dl>
-                      <div><dt>{text('检查维度', 'Dimension')}</dt><dd>{getFindingDimensionLabel(finding, english)}</dd></div>
-                      <div><dt>{text('关联对象', 'Related objects')}</dt><dd>{finding.claim_ids.length} {text('条事实', 'claims')} / {finding.raw_posting_ids.length} {text('文档', 'documents')}</dd></div>
-                      <div><dt>{text('建议', 'Guidance')}</dt><dd>{getFindingGuidance(finding, english)}</dd></div>
-                    </dl>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
-          </div>
-            </>
-          )}
-        </>
+        <JdScorePanel
+          jobId={jobId}
+          report={report}
+          scores={report.jd_quality}
+          compact={isFallbackReport}
+        />
       )}
 
       {generatedJob && <GeneratedJobScorePanel job={generatedJob} />}

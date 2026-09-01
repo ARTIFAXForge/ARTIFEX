@@ -364,6 +364,8 @@ async def get_job(
                 weight=s.weight,
                 confidence=s.confidence,
                 evidence_ids=s.evidence_ids,
+                ecosystem_evidence_ids=s.ecosystem_evidence_ids,
+                ecosystem_skill_candidate_ids=s.ecosystem_skill_candidate_ids,
             )
             for s in result.required_skills
         ],
@@ -376,6 +378,8 @@ async def get_job(
                 weight=s.weight,
                 confidence=s.confidence,
                 evidence_ids=s.evidence_ids,
+                ecosystem_evidence_ids=s.ecosystem_evidence_ids,
+                ecosystem_skill_candidate_ids=s.ecosystem_skill_candidate_ids,
             )
             for s in result.preferred_skills
         ],

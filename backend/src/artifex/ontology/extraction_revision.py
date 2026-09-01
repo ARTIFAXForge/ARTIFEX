@@ -8,6 +8,7 @@ from typing import Any, Mapping
 from uuid import uuid4
 
 from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.extraction.limits import MAX_EXTRACTION_MUTATION_REASON_CHARS
@@ -27,6 +28,11 @@ from artifex.models.extraction import (
     ExtractionRevisionIdempotency,
     ExtractionRevisionSource,
     ExtractionRun,
+)
+from artifex.models.ecosystem_skill_candidate import (
+    EcosystemSkillCandidate,
+    EcosystemSkillCandidateEvidence,
+    JobVersionSkillEcosystemEvidence,
 )
 from artifex.models.enums import ReviewStatus
 from artifex.models.job import (
@@ -698,6 +704,11 @@ class ExtractionRevisionService:
                 version.review_status = ReviewStatus.PUBLISHED.value
                 version.published_at = datetime.now(UTC)
                 version.change_reason = change_reason
+                await self._apply_linked_ecosystem_evidence(
+                    job_version_id=version.job_version_id,
+                    payload=canonical_payload,
+                    workspace_id=job.workspace_id,
+                )
         except (
             ExtractionRevisionConflictError,
             ExtractionRevisionIdempotencyConflictError,
@@ -912,6 +923,23 @@ class ExtractionRevisionService:
                         evidence_id=evidence_id,
                     )
                 )
+            ecosystem_evidence_ids = sorted(
+                set(item.get("ecosystem_evidence_ids", []))
+            )
+            candidate_ids = sorted(
+                set(item.get("ecosystem_skill_candidate_ids", []))
+            )
+            if ecosystem_evidence_ids:
+                candidate_id = candidate_ids[0]
+                for evidence_id in ecosystem_evidence_ids:
+                    self._session.add(
+                        JobVersionSkillEcosystemEvidence(
+                            workspace_id=job.workspace_id,
+                            job_version_skill_id=relation.job_version_skill_id,
+                            evidence_id=evidence_id,
+                            candidate_id=candidate_id,
+                        )
+                    )
 
         for index, item in enumerate(payload.get("responsibilities", [])):
             self._session.add(
@@ -934,6 +962,62 @@ class ExtractionRevisionService:
             )
         await self._repository.flush()
         return version.job_version_id
+
+    async def _apply_linked_ecosystem_evidence(
+        self,
+        *,
+        job_version_id: str,
+        payload: Mapping[str, Any],
+        workspace_id: str,
+    ) -> None:
+        values: list[dict[str, str]] = []
+        skill_ids = tuple(
+            dict.fromkeys(
+                str(item["skill_id"])
+                for item in payload.get("skills", [])
+                if item.get("ecosystem_evidence_ids")
+            )
+        )
+        if not skill_ids:
+            return
+        rows = (
+            await self._session.scalars(
+                select(JobVersionSkill).where(
+                    JobVersionSkill.job_version_id == job_version_id,
+                    JobVersionSkill.skill_id.in_(skill_ids),
+                )
+            )
+        ).all()
+        relation_by_skill_id = {row.skill_id: row for row in rows}
+        for item in payload.get("skills", []):
+            evidence_ids = tuple(
+                sorted(set(item.get("ecosystem_evidence_ids", [])))
+            )
+            if not evidence_ids:
+                continue
+            relation = relation_by_skill_id.get(str(item["skill_id"]))
+            candidate_ids = tuple(
+                sorted(set(item.get("ecosystem_skill_candidate_ids", [])))
+            )
+            if relation is None or len(candidate_ids) != 1:
+                raise ExtractionValidationError(
+                    "生态技能证据无法绑定到关联岗位版本的技能关系"
+                )
+            values.extend(
+                {
+                    "workspace_id": workspace_id,
+                    "job_version_skill_id": relation.job_version_skill_id,
+                    "evidence_id": evidence_id,
+                    "candidate_id": candidate_ids[0],
+                }
+                for evidence_id in evidence_ids
+            )
+        if values:
+            await self._session.execute(
+                postgres_insert(JobVersionSkillEcosystemEvidence)
+                .values(values)
+                .on_conflict_do_nothing()
+            )
 
     async def _archive_other_published_versions(
         self,
@@ -974,6 +1058,96 @@ class ExtractionRevisionService:
             for skill in payload.get("skills", [])
             for evidence_id in skill.get("evidence_ids", [])
         )
+        ecosystem_evidence_ids = {
+            str(evidence_id)
+            for skill in payload.get("skills", [])
+            for evidence_id in skill.get("ecosystem_evidence_ids", [])
+        }
+        ecosystem_candidate_ids = {
+            str(candidate_id)
+            for skill in payload.get("skills", [])
+            for candidate_id in skill.get("ecosystem_skill_candidate_ids", [])
+        }
+        for index, skill in enumerate(payload.get("skills", [])):
+            skill_ecosystem_evidence_ids = set(
+                str(evidence_id)
+                for evidence_id in skill.get("ecosystem_evidence_ids", [])
+            )
+            skill_candidate_ids = set(
+                str(candidate_id)
+                for candidate_id in skill.get("ecosystem_skill_candidate_ids", [])
+            )
+            if skill_ecosystem_evidence_ids and len(skill_candidate_ids) != 1:
+                raise ExtractionValidationError(
+                    f"skills[{index}] 的生态证据必须绑定一个已验证技能候选"
+                )
+            if skill_candidate_ids and not skill_ecosystem_evidence_ids:
+                raise ExtractionValidationError(
+                    f"skills[{index}] 的生态技能候选缺少生态证据"
+                )
+
+        if ecosystem_evidence_ids:
+            if not ecosystem_candidate_ids:
+                raise ExtractionValidationError(
+                    "生态技能证据缺少已验证技能候选来源"
+                )
+            candidate_rows = (
+                await self._session.scalars(
+                    select(EcosystemSkillCandidate.candidate_id).where(
+                        EcosystemSkillCandidate.candidate_id.in_(
+                            ecosystem_candidate_ids
+                        ),
+                        EcosystemSkillCandidate.status == "verified",
+                    )
+                )
+            ).all()
+            missing_candidates = sorted(
+                ecosystem_candidate_ids - set(candidate_rows)
+            )
+            if missing_candidates:
+                raise ExtractionValidationError(
+                    "生态技能候选不存在、未验证或不允许用于正式岗位: "
+                    + ", ".join(missing_candidates)
+                )
+            links = (
+                await self._session.execute(
+                    select(
+                        EcosystemSkillCandidateEvidence.candidate_id,
+                        EcosystemSkillCandidateEvidence.evidence_id,
+                    ).where(
+                        EcosystemSkillCandidateEvidence.candidate_id.in_(
+                            ecosystem_candidate_ids
+                        ),
+                        EcosystemSkillCandidateEvidence.evidence_id.in_(
+                            ecosystem_evidence_ids
+                        ),
+                    )
+                )
+            ).all()
+            linked_pairs = {
+                (str(candidate_id), str(evidence_id))
+                for candidate_id, evidence_id in links
+            }
+            missing_pairs = sorted(
+                {
+                    (str(candidate_id), str(evidence_id))
+                    for skill in payload.get("skills", [])
+                    for candidate_id in skill.get(
+                        "ecosystem_skill_candidate_ids", []
+                    )
+                    for evidence_id in skill.get("ecosystem_evidence_ids", [])
+                    if (str(candidate_id), str(evidence_id)) not in linked_pairs
+                }
+            )
+            if missing_pairs:
+                formatted = ", ".join(
+                    f"{candidate_id}/{evidence_id}"
+                    for candidate_id, evidence_id in missing_pairs
+                )
+                raise ExtractionValidationError(
+                    "生态技能候选与生态证据没有可追溯绑定: " + formatted
+                )
+
         if not evidence_ids:
             return
         source_evidence = (

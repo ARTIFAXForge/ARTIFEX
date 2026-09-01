@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 
-JOB_OPTIMIZATION_PROMPT_VERSION = "job-optimization/1.3.0"
+JOB_OPTIMIZATION_PROMPT_VERSION = "job-optimization/1.4.0"
 
 JOB_OPTIMIZATION_INSTRUCTIONS = """
 你是岗位本体的保守演化审核员。基于现有岗位的真实定义、职责、应用场景、技能和岗位证据，
@@ -28,6 +28,11 @@ matched_job_context 只是旧版本是否已经写出该技术的解释信息，
 你可以删除过时、职责不再需要或粒度失真的技能，也可以保留仍然必要的基础能力。新增项应是可被
 培训、评估和检索的稳定能力，避免把单一产品热度机械等同于能力。框架、协议或平台只有在该岗位的
 实际职责和应用场景需要时才应加入。
+
+新增技能必须能由 verified_ecosystem_skill_candidates 中的唯一候选解释；如果候选包中没有能够
+唯一支持该能力的候选，不得新增。可以填写该候选的 ecosystem_skill_candidate_ids 和
+ecosystem_evidence_ids，但不得编造 ID；服务端会以候选记录中的证据绑定为最终准入依据。保留的旧技能
+不得借热点候选替换其原有岗位证据。
 
 逐项检查自动召回趋势的 role_capability、role_relation 与 ecosystem_evidence。允许在旧版本尚未
 包含关键词时，为同一岗位族补充已成熟且场景明确的可迁移能力；现有定义、职责、场景和岗位证据

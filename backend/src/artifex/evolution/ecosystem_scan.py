@@ -390,7 +390,10 @@ def _ecosystem_catalog_document(item) -> CatalogDocument:
         text=text,
         content_hash=item.content_digest,
         metadata={
-            "source_type": item.source_type.value,
+            # ``EcosystemSourceType`` is a string Literal in the DTO contract,
+            # while a few adapters/tests may provide a compatible StrEnum.
+            # Normalize both forms before indexing the evidence document.
+            "source_type": getattr(item.source_type, "value", item.source_type),
             "published_at": item.published_at.isoformat()
             if item.published_at is not None
             else None,
