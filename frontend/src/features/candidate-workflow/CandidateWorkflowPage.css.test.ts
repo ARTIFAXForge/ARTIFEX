@@ -11,7 +11,11 @@ describe('CandidateWorkflowPage matching layout', () => {
 
     assert.match(
       css,
-      /\.match-workspace__content\s*\{[\s\S]*?grid-template-columns:\s*296px minmax\(0, 1fr\)/,
+      /:where\(\.cw-workbench, \.match-workspace\)\s*\{[\s\S]*?--cw-context-rail-width:\s*296px/,
+    )
+    assert.match(
+      css,
+      /\.match-workspace__content\s*\{[\s\S]*?grid-template-columns:\s*var\(--cw-context-rail-width\) minmax\(0, 1fr\)/,
     )
     assert.match(
       css,

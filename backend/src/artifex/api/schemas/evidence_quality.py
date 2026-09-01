@@ -198,7 +198,7 @@ class EvidenceQualityJobContext(BaseModel):
 class EvidenceQualityReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    report_mode: Literal["server_audit"] = "server_audit"
+    report_mode: Literal["server_audit"]
     jd_quality: ImportTaskItemQualityScores | None
     job_context: EvidenceQualityJobContext
     job_id: str
@@ -206,7 +206,7 @@ class EvidenceQualityReport(BaseModel):
     job_name: str
     generated_at: datetime
     status: Literal["reliable", "review_required", "insufficient_evidence"]
-    overall_score: float | None = Field(default=None, ge=0, le=1)
+    overall_score: float | None = Field(ge=0, le=1)
     summary: EvidenceQualitySummary
     scope: EvidenceQualityScope
     dimensions: EvidenceQualityDimensions
