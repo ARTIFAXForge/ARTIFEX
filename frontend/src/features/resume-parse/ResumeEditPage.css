@@ -1,0 +1,49 @@
+.resume-edit {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 28px 48px;
+}
+
+.resume-edit__header,
+.resume-edit__section-head,
+.resume-edit__footer,
+.resume-edit__row,
+.resume-edit__skill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.resume-edit__header { margin-bottom: 22px; }
+.resume-edit__header h1 { margin: 6px 0; font-size: 28px; }
+.resume-edit__header p { margin: 0; color: var(--rpx-muted); }
+.resume-edit__eyebrow { font: 11px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--rpx-muted); }
+.resume-edit__form { display: grid; gap: 16px; }
+.resume-edit__section { padding: 20px; border: 1px solid var(--rpx-border); border-radius: 12px; background: var(--rpx-surface-1); }
+.resume-edit__section-head { margin-bottom: 14px; }
+.resume-edit__section h2 { margin: 0; font-size: 16px; }
+.resume-edit__section label { display: grid; gap: 7px; color: var(--rpx-muted); font-size: 12px; }
+.resume-edit__section--basics { grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); }
+.resume-edit__section--basics .resume-edit__section-head { grid-column: 1 / -1; }
+.resume-edit input,
+.resume-edit textarea { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid var(--rpx-border); border-radius: 8px; background: var(--rpx-canvas); color: var(--rpx-ink); font: inherit; }
+.resume-edit textarea { resize: vertical; line-height: 1.55; }
+.resume-edit__row + .resume-edit__row { margin-top: 10px; }
+.resume-edit__row textarea { flex: 1; }
+.resume-edit__remove { border: 0; background: transparent; color: var(--rpx-red); cursor: pointer; }
+.resume-edit__skills { display: grid; gap: 9px; }
+.resume-edit__skill { justify-content: flex-start; }
+.resume-edit__skill input:first-child { flex: 2; }
+.resume-edit__skill input:nth-child(2) { flex: 1; }
+.resume-edit__empty { margin: 0; color: var(--rpx-muted); }
+.resume-edit__footer { justify-content: flex-end; padding-top: 4px; }
+
+@media (max-width: 720px) {
+  .resume-edit { padding: 18px 14px 36px; }
+  .resume-edit__header { align-items: flex-start; }
+  .resume-edit__section--basics { grid-template-columns: 1fr; }
+  .resume-edit__row,
+  .resume-edit__skill { align-items: stretch; flex-direction: column; }
+  .resume-edit__remove { align-self: flex-end; }
+}

@@ -188,6 +188,50 @@
   border-color: var(--dsw-alias-border-l2);
 }
 
+.dsh-workspace-dialog__organization-created {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 26px 16px 8px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+}
+
+.dsh-workspace-dialog__organization-created > strong {
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+}
+
+.dsh-workspace-dialog__organization-created > p {
+  max-width: 380px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.dsh-workspace-dialog__organization-created > div {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dsh-workspace-dialog__organization-created button {
+  min-height: 36px;
+  padding: 7px 12px;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dsh-workspace-dialog__organization-created button.is-primary {
+  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-button-primary-fill);
+  border-color: transparent;
+}
+
 /* 复用的账号表单原本使用全站按钮令牌；中性暗色主题下它的前景和近白填充会
    撞色。工作区弹窗统一回 Harness 的语义按钮对，包含可辨认的禁用态。 */
 .dsh-workspace-dialog__form .create-organization-form__button--secondary {

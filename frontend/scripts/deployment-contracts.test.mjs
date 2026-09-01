@@ -22,6 +22,7 @@ test('生产网关容纳 50 份 10 MiB 简历和 multipart 信封并保留安全
   assert.ok(report.reparseGatewayLimit > report.frontendLimit)
   assert.ok(report.reparseGatewayLimit < report.gatewayLimit)
   assert.equal(report.proxyConnectTimeout, '10s')
+  assert.equal(report.proxyHostHeader, '$http_host')
   assert.equal(report.proxySendTimeout, '600s')
   assert.equal(report.proxyReadTimeout, '600s')
 })

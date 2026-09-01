@@ -189,6 +189,81 @@ type ResourceDrawerProps = {
   className?: string
 }
 
+type ResourceModalProps = {
+  eyebrow: string
+  title: string
+  labelledBy?: string
+  description?: string
+  onClose: () => void
+  children: ReactNode
+  className?: string
+}
+
+/**
+ * A compact, centered task modal for short forms and confirmations.
+ *
+ * ResourceDrawer remains the right surface for long inspection flows. This
+ * modal follows the Agent settings interaction instead: it keeps the current
+ * page in context behind a blurred mask and puts one focused task in the
+ * center of the viewport.
+ */
+export function ResourceModal({
+  eyebrow,
+  title,
+  labelledBy = 'rw-modal-title',
+  description,
+  onClose,
+  children,
+  className = '',
+}: ResourceModalProps) {
+  const { text } = useUiLanguage()
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog && !dialog.open) dialog.showModal()
+
+    return () => {
+      if (dialog?.open) dialog.close()
+    }
+  }, [])
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`rw-modal ${className}`.trim()}
+      aria-labelledby={labelledBy}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <article className="rw-modal__panel">
+        <header className="rw-modal__header">
+          <div>
+            <span className="rw-eyebrow">{eyebrow}</span>
+            <h2 id={labelledBy}>{title}</h2>
+            {description && <p>{description}</p>}
+          </div>
+          <button
+            className="rw-icon-button"
+            type="button"
+            onClick={onClose}
+            aria-label={text('关闭', 'Close')}
+            title={text('关闭', 'Close')}
+          >
+            <X size={19} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="rw-modal__body">{children}</div>
+      </article>
+    </dialog>
+  )
+}
+
 export function ResourceDrawer({
   eyebrow,
   title,

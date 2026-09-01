@@ -10,6 +10,7 @@ const MAX_GATEWAY_HEADROOM_RATIO = 1.1
 const DEFAULT_GATEWAY_LIMIT_BYTES = MIB
 const REQUIRED_PROXY_CONNECT_TIMEOUT = '10s'
 const REQUIRED_PROXY_IO_TIMEOUT = '600s'
+const REQUIRED_PROXY_HOST_HEADER = '$http_host'
 
 export function parseNginxSize(value) {
   const match = /^(\d+)([kmg])?$/i.exec(value.trim())
@@ -126,6 +127,20 @@ function assertNginxDirective(contents, name, expected, description) {
     new RegExp(`^\\s*${escapedName}\\s+${escapedExpected}\\s*;`, 'm'),
     `${description} ${name}`,
   )
+}
+
+function assertProxyHostHeader(contents, description) {
+  const declarations = [...contents.matchAll(
+    /^\s*proxy_set_header\s+Host\s+([^;\s]+)\s*;/gm,
+  )].map((match) => match[1])
+  if (
+    declarations.length !== 1
+    || declarations[0] !== REQUIRED_PROXY_HOST_HEADER
+  ) {
+    throw new Error(
+      `${description}必须且只能用 Host ${REQUIRED_PROXY_HOST_HEADER} 保留浏览器可见端口`,
+    )
+  }
 }
 
 function parseDirectiveMap(value, description, separator) {
@@ -310,6 +325,7 @@ export function validateDeploymentContracts(frontendRoot = FRONTEND_ROOT, option
     if (!/proxy_set_header\s+X-Forwarded-Proto\s+\$artifex_forwarded_proto;/.test(block)) {
       throw new Error(`${description}代理必须透传外层 X-Forwarded-Proto`)
     }
+    assertProxyHostHeader(block, `${description}代理`)
   }
 
   return {
@@ -323,6 +339,7 @@ export function validateDeploymentContracts(frontendRoot = FRONTEND_ROOT, option
     gatewayLimit,
     reparseGatewayLimit,
     proxyConnectTimeout: REQUIRED_PROXY_CONNECT_TIMEOUT,
+    proxyHostHeader: REQUIRED_PROXY_HOST_HEADER,
     proxySendTimeout: REQUIRED_PROXY_IO_TIMEOUT,
     proxyReadTimeout: REQUIRED_PROXY_IO_TIMEOUT,
   }

@@ -6,17 +6,13 @@ import {
   useState,
 } from 'react'
 import {
-  Building2,
-  Check,
   ChevronDown,
-  ChevronRight,
   Languages,
-  LoaderCircle,
   LogOut,
   Settings2,
 } from 'lucide-react'
 
-import type { CurrentUser, SSOProvider, WorkspaceAccessItem } from './api'
+import type { CurrentUser, SSOProvider } from './api'
 import { AccountSecurityPanel } from './AccountSecurityPanel'
 import {
   consumeSSOBindingCallback,
@@ -30,42 +26,13 @@ import './UserMenu.css'
 
 export type UserMenuProps = {
   user: CurrentUser
-  currentWorkspace: WorkspaceAccessItem | null
-  switchingWorkspaceId: string | null
   isLogoutPending: boolean
-  onSwitchWorkspace: (workspaceId: string) => Promise<void>
   onLogout: () => Promise<void>
   placement?: 'topbar' | 'rail'
   /** 同一壳层可能同时挂载响应式菜单；只允许一个实例消费 SSO 回调。 */
   handleSSOBindingCallback?: boolean
   /** 打开当前用户的个人偏好，不承载工作区管理。 */
   onOpenSettings?: () => void
-}
-
-const workspaceRoleLabels: Partial<
-  Record<WorkspaceAccessItem['role'], string>
-> = {
-  owner: '所有者',
-  admin: '管理员',
-  data_manager: '数据管理员',
-  reviewer: '审核员',
-  analyst: '分析员',
-  viewer: '查看者',
-}
-
-const workspaceRoleLabelsEn: Partial<
-  Record<WorkspaceAccessItem['role'], string>
-> = {
-  owner: 'Owner',
-  admin: 'Administrator',
-  data_manager: 'Data manager',
-  reviewer: 'Reviewer',
-  analyst: 'Analyst',
-  viewer: 'Viewer',
-}
-
-function getRoleLabel(role: WorkspaceAccessItem['role'], english: boolean) {
-  return (english ? workspaceRoleLabelsEn : workspaceRoleLabels)[role] ?? role
 }
 
 function getDisplayName(user: CurrentUser, english: boolean) {
@@ -121,10 +88,7 @@ function MenuAction({
 
 export function UserMenu({
   user,
-  currentWorkspace,
-  switchingWorkspaceId,
   isLogoutPending,
-  onSwitchWorkspace,
   onLogout,
   placement = 'topbar',
   handleSSOBindingCallback = true,
@@ -133,7 +97,6 @@ export function UserMenu({
   const language = useLanguagePreference()
   const english = language === 'en-US'
   const [isOpen, setIsOpen] = useState(false)
-  const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false)
   const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
   const [isLanguageDialogOpen, setIsLanguageDialogOpen] = useState(false)
   const [bindingFeedback, setBindingFeedback] =
@@ -146,9 +109,8 @@ export function UserMenu({
   const popoverRef = useRef<HTMLDivElement>(null)
   const popoverId = useId()
   const titleId = useId()
-  const workspacePickerId = useId()
   const displayName = getDisplayName(user, english)
-  const isActionPending = switchingWorkspaceId !== null || isLogoutPending
+  const isActionPending = isLogoutPending
 
   useEffect(() => {
     if (!handleSSOBindingCallback) return
@@ -181,7 +143,6 @@ export function UserMenu({
 
   const closeAndRestoreFocus = useCallback(() => {
     setIsOpen(false)
-    setIsWorkspacePickerOpen(false)
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [])
 
@@ -201,7 +162,6 @@ export function UserMenu({
         !rootRef.current?.contains(event.target)
       ) {
         setIsOpen(false)
-        setIsWorkspacePickerOpen(false)
       }
     }
 
@@ -221,25 +181,6 @@ export function UserMenu({
     }
   }, [closeAndRestoreFocus, isOpen])
 
-  async function handleWorkspaceSwitch(workspaceId: string) {
-    if (
-      isActionPending ||
-      workspaceId === currentWorkspace?.workspace_id
-    ) {
-      return
-    }
-
-    setActionError(null)
-    try {
-      await onSwitchWorkspace(workspaceId)
-      closeAndRestoreFocus()
-    } catch {
-      setActionError(english
-        ? 'Unable to switch workspaces. Please try again.'
-        : '无法切换工作区，请稍后重试。')
-    }
-  }
-
   async function handleLogout() {
     if (isActionPending) return
 
@@ -256,13 +197,11 @@ export function UserMenu({
 
   function openSettings() {
     setIsOpen(false)
-    setIsWorkspacePickerOpen(false)
     onOpenSettings?.()
   }
 
   function openLanguageDialog() {
     setIsOpen(false)
-    setIsWorkspacePickerOpen(false)
     setIsLanguageDialogOpen(true)
   }
 
@@ -287,7 +226,6 @@ export function UserMenu({
           return
         }
         setIsOpen(false)
-        setIsWorkspacePickerOpen(false)
       }}
     >
       <div className="auth-user-menu__bar">
@@ -297,8 +235,8 @@ export function UserMenu({
           type="button"
           aria-label={
             english
-              ? `Account menu: ${displayName}; current workspace: ${currentWorkspace?.workspace_name ?? 'none selected'}`
-              : `账号菜单：${displayName}，当前工作区：${currentWorkspace?.workspace_name ?? '未选择'}`
+              ? `Account menu: ${displayName}`
+              : `账号菜单：${displayName}`
           }
           aria-haspopup="dialog"
           aria-expanded={isOpen}
@@ -311,8 +249,8 @@ export function UserMenu({
           <span className="auth-user-menu__trigger-copy">
             <strong>{displayName}</strong>
             <small>
-              {currentWorkspace?.workspace_name
-                ?? (english ? 'No workspace selected' : '未选择工作区')}
+              {user.email?.trim()
+                ?? (english ? 'Account' : '账号')}
             </small>
           </span>
           <ChevronDown
@@ -355,30 +293,6 @@ export function UserMenu({
             </span>
           </header>
 
-          <button
-            className="auth-user-menu__workspace-trigger"
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={isWorkspacePickerOpen}
-            aria-controls={workspacePickerId}
-            onClick={() => setIsWorkspacePickerOpen((current) => !current)}
-          >
-            <Building2 aria-hidden="true" size={15} strokeWidth={1.8} />
-            <span>
-              <small>{english ? 'Current workspace' : '当前工作区'}</small>
-              <strong>
-                {currentWorkspace?.workspace_name
-                  ?? (english ? 'No workspace selected' : '未选择工作区')}
-              </strong>
-            </span>
-            <ChevronRight
-              aria-hidden="true"
-              size={15}
-              strokeWidth={1.8}
-              className={isWorkspacePickerOpen ? 'is-open' : undefined}
-            />
-          </button>
-
           <div className="auth-user-menu__actions">
             {onOpenSettings && (
               <MenuAction
@@ -407,78 +321,6 @@ export function UserMenu({
               {actionError}
             </p>
           )}
-        </div>
-      )}
-
-      {isOpen && isWorkspacePickerOpen && (
-        <div
-          id={workspacePickerId}
-          className="auth-user-menu__workspace-popover"
-          role="dialog"
-          aria-label={english ? 'Switch workspace' : '切换工作区'}
-          tabIndex={-1}
-        >
-          <p className="auth-user-menu__workspace-heading">
-            {english ? 'Switch workspace' : '切换工作区'}
-          </p>
-          <div
-            className="auth-user-menu__workspace-list"
-            aria-label={english ? 'Accessible workspaces' : '可访问工作区'}
-          >
-            {user.workspaces.length > 0 ? (
-              user.workspaces.map((workspace) => {
-                const isCurrent =
-                  workspace.workspace_id === currentWorkspace?.workspace_id
-                const isSwitching =
-                  workspace.workspace_id === switchingWorkspaceId
-                return (
-                  <button
-                    key={workspace.workspace_id}
-                    className={
-                      'auth-user-menu__workspace' +
-                      (isCurrent ? ' is-current' : '')
-                    }
-                    type="button"
-                    aria-label={
-                      english
-                        ? `${workspace.workspace_name}, ${workspace.organization_name}, role: ${getRoleLabel(workspace.role, true)}${isCurrent ? ', current workspace' : ''}`
-                        : `${workspace.workspace_name}，${workspace.organization_name}，角色：${getRoleLabel(workspace.role, false)}${isCurrent ? '，当前工作区' : ''}`
-                    }
-                    aria-pressed={isCurrent}
-                    disabled={isCurrent || isActionPending}
-                    onClick={() => {
-                      void handleWorkspaceSwitch(workspace.workspace_id)
-                    }}
-                  >
-                    <span className="auth-user-menu__workspace-state" aria-hidden="true">
-                      {isSwitching ? (
-                        <LoaderCircle className="auth-user-menu__spinner" size={15} />
-                      ) : isCurrent ? (
-                        <Check size={15} strokeWidth={2} />
-                      ) : (
-                        <span />
-                      )}
-                    </span>
-                    <span className="auth-user-menu__workspace-copy">
-                      <strong>{workspace.workspace_name}</strong>
-                      <small>{workspace.organization_name}</small>
-                    </span>
-                    <small className="auth-user-menu__role">
-                      {isSwitching
-                        ? (english ? 'Switching' : '正在切换')
-                        : getRoleLabel(workspace.role, english)}
-                    </small>
-                  </button>
-                )
-              })
-            ) : (
-              <p className="auth-user-menu__workspace-empty">
-                {english
-                  ? 'This account has no accessible workspaces.'
-                  : '当前账号暂无可访问的工作区。'}
-              </p>
-            )}
-          </div>
         </div>
       )}
 

@@ -11,6 +11,7 @@ from artifex.identity.permissions import (
     ApiKeyRole,
     AssignableWorkspaceRole,
     InviteLinkRole,
+    OrganizationRole,
     WorkspaceRole,
 )
 from artifex.identity.workspaces import InvitationStatus, InviteLinkStatus
@@ -22,7 +23,26 @@ INVITE_BATCH_MAX_EMAILS = 50
 
 class CreateOrganizationRequest(StrictRequestModel):
     organization_name: RequiredName
-    workspace_name: RequiredName
+    workspace_name: RequiredName | None = Field(
+        default=None,
+        deprecated=True,
+        description=(
+            "兼容旧版客户端的首个 Workspace 名称；新客户端应在组织创建成功后"
+            "调用 Workspace 创建接口"
+        ),
+    )
+
+
+class UpdateOrganizationRequest(StrictRequestModel):
+    name: RequiredName
+
+
+class DeleteOrganizationRequest(StrictRequestModel):
+    confirmation_name: RequiredName
+
+
+class CreateWorkspaceRequest(StrictRequestModel):
+    name: RequiredName
 
 
 class UpdateWorkspaceRequest(StrictRequestModel):
@@ -97,6 +117,8 @@ class OrganizationData(BaseModel):
     organization_id: str
     name: str
     slug: str
+    role: OrganizationRole
+    can_create_workspace: bool
     workspaces: list[WorkspaceData]
 
 
@@ -114,6 +136,20 @@ class OrganizationCreatedData(BaseModel):
 class OrganizationCreatedResponse(BaseModel):
     success: Literal[True]
     data: OrganizationCreatedData
+    error: None
+    meta: ApiMeta
+
+
+class OrganizationResponse(BaseModel):
+    success: Literal[True]
+    data: OrganizationData
+    error: None
+    meta: ApiMeta
+
+
+class OrganizationWorkspaceListResponse(BaseModel):
+    success: Literal[True]
+    data: list[WorkspaceData]
     error: None
     meta: ApiMeta
 
@@ -269,12 +305,17 @@ __all__ = [
     "ChangeMemberRoleRequest",
     "CreateApiKeyRequest",
     "CreateOrganizationRequest",
+    "CreateWorkspaceRequest",
+    "DeleteOrganizationRequest",
     "InvitationResponse",
     "InviteMemberRequest",
     "MemberListResponse",
     "OrganizationCreatedResponse",
     "OrganizationListResponse",
+    "OrganizationResponse",
+    "OrganizationWorkspaceListResponse",
     "TransferWorkspaceRequest",
     "UpdateWorkspaceRequest",
+    "UpdateOrganizationRequest",
     "WorkspaceResponse",
 ]

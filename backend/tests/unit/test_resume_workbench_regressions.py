@@ -771,7 +771,8 @@ def test_start_manual_entry_creates_editable_succeeded_pending_draft() -> None:
     }
     assert isinstance(draft_review, ResumeReview)
     assert draft_review.parse_run_id == draft_run.parse_run_id
-    assert draft_review.status == ResumeReviewStatus.PENDING.value
+    assert draft_review.status == ResumeReviewStatus.CONFIRMED.value
+    assert draft_review.confirmation_source == "auto"
     assert draft_review.profile_overrides == {}
     assert result.talent_id == resume.resume_id
     assert result.parse_run_id == draft_run.parse_run_id

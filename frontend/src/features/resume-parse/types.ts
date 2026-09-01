@@ -3,7 +3,6 @@
 export type ParseQueueStatus =
   | 'waiting'
   | 'parsing'
-  | 'review'
   | 'confirmed'
   | 'failed'
 
@@ -48,7 +47,6 @@ export type ParseQueueItem = {
 export type ParseQueueCounts = {
   all: number
   parsing: number
-  review: number
   confirmed: number
   failed: number
 }
@@ -68,21 +66,19 @@ export type ParseQueuePage = {
 
 export type TodayStats = {
   parsed_count: number
+  /** 成功解析并直接写入人才库的版本数。 */
+  imported_count: number
   /** 0–1；今日无完成条目时为 null。 */
   success_rate: number | null
   /** 成功解析任务的平均耗时（秒）；无有效样本时为 null。 */
   avg_seconds: number | null
-  pending_review: number
   snapshot_limit: number
   snapshot_truncated: boolean
 }
 
 export type ParseSettings = {
-  target_job_id: string | null
-  target_job_name: string | null
   normalize_skills: boolean
   hallucination_guard: boolean
-  auto_confirm_threshold: number
 }
 
 export type UploadRejection = { file_name: string; reason: string }
@@ -365,12 +361,37 @@ export type TalentSkillGroup = { label: string; skills: TalentSkill[] }
 
 export type TalentVersion = {
   parse_run_id?: string
+  run_no?: number
   version: string
   date: string
   /** 该运行未产出整体置信度时为 null。 */
   confidence: number | null
   current: boolean
   status?: string
+  trigger?: 'upload' | 'retry' | 'reparse' | 'edit' | 'restore'
+  change_reason?: string | null
+}
+
+export type ResumeEditSkill = { name: string; level: string | null }
+
+export type ResumeEditInput = {
+  candidate_name: string
+  work_experience_years: number
+  education: string[]
+  work_experiences: string[]
+  project_experiences: string[]
+  skills: ResumeEditSkill[]
+  change_reason: string
+  expected_parse_run_id: string
+}
+
+export type ResumeVersionMutation = {
+  resume_id: string
+  parse_run_id: string
+  run_no: number
+  version: string
+  status: 'confirmed'
+  change_reason: string
 }
 
 export type ReparseResumeResult = {

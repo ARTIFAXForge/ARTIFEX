@@ -597,10 +597,16 @@ ARTIFEX_AUTH_DEV_ORGANIZATION_ID=org_default
 
 登录入口使用 PostgreSQL 共享限流状态：默认 5 分钟窗口内每个账号允许 5 次尝试、
 每个来源 IP 允许 30 次尝试，超限后锁定 15 分钟并返回 `429` 与 `Retry-After`。
-以上四个阈值可通过对应的 `ARTIFEX_AUTH_LOGIN_*` 环境变量调整。创建新的
-Organization 时，后端会在同一事务中把 `ws_default` 的已发布岗位领域复制到首个
-Workspace；因此首次创建 Organization 前应先运行
-`uv run python tools/seed_occupation_fields.py` 初始化默认目录。
+以上四个阈值可通过对应的 `ARTIFEX_AUTH_LOGIN_*` 环境变量调整。
+
+`POST /api/v1/organizations` 默认独立创建 Organization 和 owner 成员关系，Organization
+可以暂时没有 Workspace。旧客户端仍可提交已弃用的 `workspace_name`，兼容路径会原子
+创建首个 Workspace。后续统一通过
+`POST /api/v1/organizations/{organization_id}/workspaces` 创建 Workspace；只有此时后端
+才把 `ws_default` 的已发布岗位领域复制到新 Workspace，因此创建 Workspace 前应先运行
+`uv run python tools/seed_occupation_fields.py` 初始化默认目录。Organization 成员关系不会
+自动授予任意 Workspace 的数据权限。owner/admin 可以修改 Organization 和创建 Workspace；
+只有 owner 能在确认名称且清空活跃 Workspace 后软删除 Organization。
 
 | 权限组 | owner | admin | data_manager | reviewer | analyst | viewer |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |

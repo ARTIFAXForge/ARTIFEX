@@ -52,6 +52,7 @@ const user: CurrentUser = {
       workspace_id: 'ws_1',
       workspace_name: '岗位研究',
       role: 'owner',
+      reviewer_can_run_agent: false,
     },
     {
       organization_id: 'org_1',
@@ -59,6 +60,7 @@ const user: CurrentUser = {
       workspace_id: 'ws_2',
       workspace_name: '技能治理',
       role: 'reviewer',
+      reviewer_can_run_agent: true,
     },
   ],
 }

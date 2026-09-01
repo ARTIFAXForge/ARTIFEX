@@ -44,6 +44,7 @@ export type WorkspaceAccessItem = {
   workspace_id: string
   workspace_name: string
   role: WorkspaceRole
+  reviewer_can_run_agent: boolean
 }
 
 export type CurrentUser = {

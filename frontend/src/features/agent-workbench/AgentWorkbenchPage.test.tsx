@@ -602,7 +602,7 @@ describe('工作区入口', () => {
     })
   })
 
-  it('侧栏添加工作区直接进入现有组织创建表单', async () => {
+  it('侧栏添加入口先创建独立 Organization', async () => {
     const user = userEvent.setup()
     renderPage({
       workspaceName: '岗位研究',
@@ -617,10 +617,11 @@ describe('工作区入口', () => {
     expect(addWorkspace).toBeEnabled()
     await user.click(addWorkspace)
 
-    expect(screen.getByRole('heading', { name: '创建新组织' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '创建 Organization' })).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: '创建组织与工作区' }),
+      screen.getByRole('button', { name: '创建组织' }),
     ).toBeInTheDocument()
+    expect(screen.queryByLabelText(/首个工作区名称/)).toBeNull()
   })
 })
 

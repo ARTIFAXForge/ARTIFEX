@@ -37,7 +37,7 @@ database/postgres/
 | 业务层 | 审核后的岗位和技能 | `jobs`、`job_versions`、`skills` |
 | 关系层 | 岗位、技能、来源和证据关系 | `job_version_sources`、`job_version_skills`、`job_skill_evidences` |
 | 全局生态趋势层 | 公开技术证据、开放世界主题与跨轮次新颖候选 | `ecosystem_trend_evidence`、`ecosystem_trend_topics`、`ecosystem_trend_evidence_semantics`、`ecosystem_trend_novelty_candidates` |
-| 支撑层 | 审计、幂等与可靠同步 | `audit_logs`、`outbox_events`、`extraction_revision_idempotency`、`graph_projection_states` |
+| 支撑层 | 审计、幂等与可靠同步 | `audit_logs`、`organization_audit_logs`、`outbox_events`、`extraction_revision_idempotency`、`organization_creation_idempotency`、`workspace_creation_idempotency`、`graph_projection_states` |
 
 ## 账号与 Workspace 隔离
 
@@ -53,8 +53,12 @@ database/postgres/
 `sso_oauth_states` 保存短期 OAuth 上下文。表中只有 state 和授权码的 SHA-256 摘要、
 provider、`login`/`bind` 操作、可信绑定用户、服务端配置的跳转目标和消费时间；不保存
 access token、refresh token 或明文授权码。`organizations`、`workspaces`、成员表、邀请
-和 API Key 保存租户成员关系。`auth_login_throttles` 只保存账号/IP 的 SHA-256 bucket
-key、尝试窗口和锁定时间，使所有后端实例共享登录限流状态，不保存原始邮箱或 IP。
+和 API Key 保存租户成员关系。一个 Organization 可以包含多个 Workspace；
+`organization_memberships.role` 使用 `owner`、`admin`、`member` 三级组织角色，只有
+Organization owner/admin 可以在已有 Organization 下创建 Workspace。Workspace 角色仍
+独立保存于 `workspace_memberships`，创建者成为新 Workspace 的 owner，不把组织角色
+隐式扩散为所有 Workspace 的数据权限。`auth_login_throttles` 只保存账号/IP 的 SHA-256
+bucket key、尝试窗口和锁定时间，使所有后端实例共享登录限流状态，不保存原始邮箱或 IP。
 
 业务表统一带非空 `workspace_id` 并引用 `workspaces`。请求在授权完成后把 Workspace
 写入 SQLAlchemy Session；任何未设置 scope 的业务 ORM 读写都会 fail-closed。只有
@@ -63,8 +67,20 @@ Worker 跨 Workspace 领取任务和新 Workspace 克隆默认领域目录等受
 
 Workspace 邀请以 `(workspace_id, email_normalized)` 为唯一槽位，重新邀请会原子替换
 token、角色和过期时间；接受邀请前按规范化邮箱获取事务级 advisory lock，避免并发
-邀请在不同 Workspace 中重复创建 User。创建 Organization 时会把 `ws_default` 的
-已发布 `occupation_fields` 克隆到首个 Workspace，因此默认领域目录必须先完成 seed。
+邀请在不同 Workspace 中重复创建 User。`POST /organizations` 默认只创建 Organization
+和 owner 成员关系，允许 Organization 暂时没有 Workspace；旧客户端仍可提交已弃用的
+`workspace_name`，后端会兼容地在同一事务中创建首个 Workspace。只有实际创建 Workspace
+时才把 `ws_default` 的已发布 `occupation_fields` 克隆到新 Workspace，因此独立创建组织
+不依赖默认领域目录。组织创建的可选 `Idempotency-Key` 按创建账号持久化到
+`organization_creation_idempotency`；Workspace 创建的必填 key 按 Organization、创建账号
+和操作作用域持久化到 `workspace_creation_idempotency`。相同 key 与相同规范化请求返回
+原资源，不同请求返回 409；原资源已软删除时也不会暗中创建替代资源。
+
+Organization owner/admin 可以修改组织并创建 Workspace，只有 owner 可以删除组织。
+删除请求必须提交精确组织名称，且需先清空所有活跃 Workspace；删除采用
+`organizations.deleted_at` 软删除。软删除组织不会再出现在列表、Workspace 会话授权或
+API Key 授权中。组织生命周期和其下 Workspace 的创建/删除另写入
+`organization_audit_logs`，不借用要求非空 `workspace_id` 的业务审计表。
 
 ## 实体关系
 

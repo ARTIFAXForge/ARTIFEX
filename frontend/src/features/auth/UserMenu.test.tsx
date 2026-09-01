@@ -21,6 +21,7 @@ const workspace: WorkspaceAccessItem = {
   organization_id: 'org_1',
   organization_name: '示例组织',
   role: 'owner',
+  reviewer_can_run_agent: false,
 }
 
 const user: CurrentUser = {
@@ -45,10 +46,7 @@ describe('UserMenu SSO 回调所有权', () => {
   it('响应式壳层的两个菜单只由指定实例消费一次回调', async () => {
     const common = {
       user,
-      currentWorkspace: workspace,
-      switchingWorkspaceId: null,
       isLogoutPending: false,
-      onSwitchWorkspace: vi.fn().mockResolvedValue(undefined),
       onLogout: vi.fn().mockResolvedValue(undefined),
     }
 
@@ -63,5 +61,6 @@ describe('UserMenu SSO 回调所有权', () => {
       expect(consumeSSOBindingCallback).toHaveBeenCalledTimes(1)
     })
     expect(screen.getByRole('dialog', { name: '账号与登录方式' })).toBeVisible()
+    expect(screen.queryByText('切换工作区')).toBeNull()
   })
 })

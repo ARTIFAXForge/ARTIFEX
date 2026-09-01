@@ -10,6 +10,7 @@ const workspace: WorkspaceAccessItem = {
   workspace_id: 'ws_1',
   workspace_name: '岗位研究',
   role: 'owner',
+  reviewer_can_run_agent: false,
 }
 
 const user: CurrentUser = {

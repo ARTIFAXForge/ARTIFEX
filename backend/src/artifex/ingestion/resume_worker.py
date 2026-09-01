@@ -78,9 +78,7 @@ _RESUME_STAGE_PROGRESS = {
     ResumeParseStage.POST_PROCESSING: Decimal("0.8500"),
     ResumeParseStage.PERSISTING: Decimal("0.9500"),
 }
-_RESUME_FILE_DELETION_EVENT_TYPES = (
-    OutboxEventType.RESUME_FILE_DELETION_REQUESTED,
-)
+_RESUME_FILE_DELETION_EVENT_TYPES = (OutboxEventType.RESUME_FILE_DELETION_REQUESTED,)
 _RESUME_FILE_DELETION_MAX_RETRIES = 100
 _RESUME_FILE_DELETION_MAX_RETRY_DELAY_SECONDS = 300
 _RESUME_FILE_DELETION_MAX_OBJECT_KEYS = RESUME_FILE_DELETION_MAX_OBJECT_KEYS
@@ -172,8 +170,7 @@ class ResumeWorker:
                 retryable=True,
             )
             logger.opt(exception=error).error(
-                "Resume file deletion failed and was scheduled for retry: "
-                "event_id={}",
+                "Resume file deletion failed and was scheduled for retry: event_id={}",
                 claim.event_id,
             )
         else:
@@ -345,9 +342,7 @@ class ResumeWorker:
                 media_type=claim.media_type,
             )
         except Exception:
-            logger.exception(
-                "简历页面预览渲染失败 parse_run_id={}", claim.parse_run_id
-            )
+            logger.exception("简历页面预览渲染失败 parse_run_id={}", claim.parse_run_id)
             return
         for preview in previews:
             if preview.page_no not in wanted:
@@ -610,22 +605,15 @@ class ResumeWorker:
                     .with_for_update()
                 )
                 if isinstance(review, ResumeReview):
-                    threshold = float(review.auto_confirm_threshold)
-                    has_pending = any(
-                        float(row.confidence) < threshold
-                        or row.resolution_status != "resolved"
-                        for row in rows
-                    )
-                    if (
-                        not has_pending
-                        and float(outcome.result.overall_confidence) >= threshold
-                    ):
-                        review.status = ResumeReviewStatus.CONFIRMED.value
-                        review.confirmation_source = "auto"
-                        review.confirmed_by_actor_id = None
-                        review.confirmed_at = run.finished_at
-                        review.revision += 1
-                        review.updated_at = run.finished_at
+                    # A successful parse is the first published talent version.
+                    # Confidence and unresolved-skill markers remain visible in
+                    # the profile, but no longer form a separate admission gate.
+                    review.status = ResumeReviewStatus.CONFIRMED.value
+                    review.confirmation_source = "auto"
+                    review.confirmed_by_actor_id = None
+                    review.confirmed_at = run.finished_at
+                    review.revision += 1
+                    review.updated_at = run.finished_at
                 evidence_run_id = (
                     "cev_"
                     + sha256(
@@ -753,7 +741,9 @@ def _resume_file_deletion_object_keys(
     object_keys: list[str] = []
     for raw_key in raw_keys:
         if not isinstance(raw_key, str) or not raw_key.strip():
-            raise ValueError("Resume file deletion event contains an invalid object key")
+            raise ValueError(
+                "Resume file deletion event contains an invalid object key"
+            )
         pure_key = PurePosixPath(raw_key)
         if (
             pure_key.is_absolute()

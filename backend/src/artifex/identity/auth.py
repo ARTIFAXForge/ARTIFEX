@@ -545,6 +545,7 @@ class AuthService:
                 OrganizationMembership(
                     organization_id=workspace.organization_id,
                     user_id=user.user_id,
+                    role="member",
                 )
             )
         return granted

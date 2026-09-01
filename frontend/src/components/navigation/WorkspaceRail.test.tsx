@@ -14,6 +14,7 @@ function makeWorkspace(
     workspace_id: 'ws_1',
     workspace_name: '岗位研究',
     role: 'owner',
+    reviewer_can_run_agent: false,
     ...overrides,
   }
 }
@@ -43,6 +44,7 @@ function renderRail(
       isNavigationOpen={false}
       onSelectSection={onSelectSection}
       onSwitchWorkspace={() => Promise.resolve()}
+      onWorkspacesChanged={() => Promise.resolve()}
       onLogout={() => Promise.resolve()}
     />,
   )
@@ -96,6 +98,32 @@ describe('侧栏的工作区管理入口', () => {
     renderRail(makeWorkspace({ role: 'viewer' }))
 
     expect(screen.queryByRole('navigation', { name: '工作区配置' })).toBeNull()
+  })
+
+  it('仅在工作区授权后向审核员显示 Agent 入口', () => {
+    const { unmount } = render(
+      <WorkspaceRail
+        activeSection="dashboard"
+        user={makeUser(makeWorkspace({ role: 'reviewer' }))}
+        currentWorkspace={makeWorkspace({ role: 'reviewer' })}
+        switchingWorkspaceId={null}
+        isLogoutPending={false}
+        isNavigationOpen={false}
+        onSelectSection={vi.fn()}
+        onSwitchWorkspace={() => Promise.resolve()}
+        onWorkspacesChanged={() => Promise.resolve()}
+        onLogout={() => Promise.resolve()}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Agent 工作台' })).toBeNull()
+    unmount()
+
+    renderRail(makeWorkspace({
+      role: 'reviewer',
+      reviewer_can_run_agent: true,
+    }))
+    expect(screen.getByRole('button', { name: 'Agent 工作台' })).toBeVisible()
   })
 })
 

@@ -3,6 +3,7 @@ import type { WorkspaceRole } from '../../features/auth/api'
 import {
   roleHasPermission,
   type Permission,
+  type WorkspacePermissionOverrides,
 } from '../../features/auth/permissions.ts'
 import type { NavigationIconName } from './NavigationIcon'
 
@@ -242,7 +243,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'parse',
         label: '简历解析',
-        description: '入库前的操作台：批量上传、解析队列、人工校对与确认入库',
+        description: '批量上传并解析，成功后直接写入人才库',
         icon: 'resume',
         status: 'available',
         section: 'parse',
@@ -261,7 +262,7 @@ export const navigationGroups: NavigationGroup[] = [
       {
         id: 'talent',
         label: '人才库',
-        description: '检索画像可用的候选人、查看技能证据并发起匹配诊断',
+        description: '检索人才、编辑简历版本、查看技能证据并发起匹配诊断',
         icon: 'database',
         status: 'available',
         section: 'talent',
@@ -386,16 +387,20 @@ export const navigationItemBySection = Object.fromEntries(
 export function canRoleReachSection(
   role: WorkspaceRole | null | undefined,
   section: WorkspaceSection,
+  overrides: WorkspacePermissionOverrides = {},
 ): boolean {
   const permission = navigationItemBySection[section]?.permission
-  return permission ? roleHasPermission(role, permission) : true
+  return permission ? roleHasPermission(role, permission, overrides) : true
 }
 
 export function isNavigationItemVisible(
   item: NavigationItem,
   role: WorkspaceRole | null | undefined,
+  overrides: WorkspacePermissionOverrides = {},
 ): boolean {
-  return item.permission ? roleHasPermission(role, item.permission) : true
+  return item.permission
+    ? roleHasPermission(role, item.permission, overrides)
+    : true
 }
 
 /**
@@ -406,10 +411,11 @@ export function isNavigationItemVisible(
 export function getNavigationGroupsForRole(
   role: WorkspaceRole | null | undefined,
   groups: NavigationGroup[] = navigationGroups,
+  overrides: WorkspacePermissionOverrides = {},
 ): NavigationGroup[] {
   return groups.flatMap((group) => {
     const items = group.items.filter((item) =>
-      isNavigationItemVisible(item, role),
+      isNavigationItemVisible(item, role, overrides),
     )
     return items.length > 0 ? [{ ...group, items }] : []
   })

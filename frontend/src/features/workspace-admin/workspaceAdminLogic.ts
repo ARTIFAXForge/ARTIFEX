@@ -15,6 +15,12 @@ import type {
   WorkspaceInviteLink,
   WorkspaceMember,
 } from './types.ts'
+import {
+  createWorkspaceIdempotencyKey,
+  validateWorkspaceName as validateSharedWorkspaceName,
+} from '../organizations/workspaceCreation.ts'
+
+export { createWorkspaceIdempotencyKey }
 
 export const assignableWorkspaceRoles: AssignableWorkspaceRole[] = [
   'admin',
@@ -132,14 +138,14 @@ export function validateApiKeyForm(
 export function validateWorkspaceName(
   name: string,
 ): ValidationResult<{ name: string }> {
-  const trimmed = name.trim()
-  if (!trimmed) {
+  const result = validateSharedWorkspaceName(name)
+  if (!result.ok && result.reason === 'required') {
     return { ok: false, errors: { name: '工作区名称不能为空' } }
   }
-  if (trimmed.length > 200) {
+  if (!result.ok) {
     return { ok: false, errors: { name: '工作区名称不能超过 200 个字符' } }
   }
-  return { ok: true, value: { name: trimmed } }
+  return result
 }
 
 /** Deleting a workspace is irreversible, so require the exact name typed back. */

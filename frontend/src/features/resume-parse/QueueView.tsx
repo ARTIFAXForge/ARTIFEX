@@ -27,10 +27,7 @@ import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type QueueViewProps = {
   canManage: boolean
-  onOpenReview: (resumeId: string) => void
   onOpenTalent: (talentId: string) => void
-  /** 队列 counts.review 变化后同步 Tab 角标。 */
-  onReviewCountChange: (count: number) => void
 }
 
 const pageSize = 20
@@ -53,8 +50,7 @@ const statusChips: ReadonlyArray<{
 }> = [
   { value: 'all', label: '全部', countKey: 'all' },
   { value: 'parsing', label: '解析中', countKey: 'parsing' },
-  { value: 'review', label: '待校对', countKey: 'review' },
-  { value: 'confirmed', label: '画像可用', countKey: 'confirmed' },
+  { value: 'confirmed', label: '已入库', countKey: 'confirmed' },
   { value: 'failed', label: '失败', countKey: 'failed' },
 ]
 
@@ -62,8 +58,7 @@ const statusPresentation: Record<
   ParseQueueStatus,
   { label: string; badgeClass: string }
 > = {
-  confirmed: { label: '画像可用', badgeClass: 'rpx-badge--green' },
-  review: { label: '待校对', badgeClass: 'rpx-badge--amber' },
+  confirmed: { label: '已入库', badgeClass: 'rpx-badge--green' },
   parsing: { label: '解析中', badgeClass: 'rpx-badge--ink' },
   waiting: { label: '等待中', badgeClass: 'rpx-badge--gray' },
   failed: { label: '失败', badgeClass: 'rpx-badge--red' },
@@ -80,9 +75,7 @@ function toErrorMessage(error: unknown, fallback: string): string {
 /** UI-W2 解析队列：真实进度、失败处置、批量重试/删除与 2s 轮询。 */
 export function QueueView({
   canManage,
-  onOpenReview,
   onOpenTalent,
-  onReviewCountChange,
 }: QueueViewProps) {
   const { english, text } = useUiLanguage()
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -135,14 +128,13 @@ export function QueueView({
         // 成功后再清错误：失败提示保留到下一次成功加载。
         setLoadError('')
         setData(next)
-        onReviewCountChange(next.counts.review)
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setLoadError(toErrorMessage(error, loadErrorFallback))
       })
     return () => controller.abort()
-  }, [statusFilter, keyword, page, reloadToken, onReviewCountChange])
+  }, [statusFilter, keyword, page, reloadToken])
 
   // 页面被切到后台时停摆，回到前台再继续。
   useEffect(() => {
@@ -189,7 +181,6 @@ export function QueueView({
           if (stopped) return
           pollDelayRef.current = pollBaseIntervalMs
           setData(next)
-          onReviewCountChange(next.counts.review)
         })
         .catch(() => {
           // 轮询失败静默降速：指数退避到上限，后端故障时不会变成请求风暴。
@@ -211,7 +202,7 @@ export function QueueView({
       controller.abort()
       pollInFlightRef.current = false
     }
-  }, [shouldPoll, statusFilter, keyword, page, onReviewCountChange])
+  }, [shouldPoll, statusFilter, keyword, page])
 
   const refresh = useCallback(() => {
     setReloadToken((token) => token + 1)
@@ -281,7 +272,7 @@ export function QueueView({
   const handleManualEntry = (id: string) => {
     void runAction(async () => {
       const result = await createManualEntry(id)
-      onOpenReview(result.resume_id)
+      onOpenTalent(result.talent_id ?? result.resume_id)
     })
   }
 
@@ -359,7 +350,7 @@ export function QueueView({
               aria-pressed={statusFilter === chip.value}
               onClick={() => handleStatusFilter(chip.value)}
             >
-              {`${english ? ({ all: 'All', parsing: 'Parsing', waiting: 'Waiting', review: 'Awaiting review', confirmed: 'Profile ready', failed: 'Failed' } as const)[chip.value] : chip.label} ${counts[chip.countKey]}`}
+              {`${english ? ({ all: 'All', parsing: 'Parsing', waiting: 'Waiting', confirmed: 'Imported', failed: 'Failed' } as const)[chip.value] : chip.label} ${counts[chip.countKey]}`}
             </button>
           ))}
         </div>
@@ -433,7 +424,6 @@ export function QueueView({
                   onToggleSelect={toggleSelect}
                   onToggleExpand={toggleExpand}
                   onCancel={handleCancel}
-                  onOpenReview={onOpenReview}
                   onOpenTalent={onOpenTalent}
                 />
                 {item.status === 'failed' &&
@@ -493,7 +483,6 @@ type QueueRowProps = {
   onToggleSelect: (id: string) => void
   onToggleExpand: (id: string) => void
   onCancel: (id: string) => void
-  onOpenReview: (resumeId: string) => void
   onOpenTalent: (talentId: string) => void
 }
 
@@ -507,14 +496,12 @@ function QueueRow({
   onToggleSelect,
   onToggleExpand,
   onCancel,
-  onOpenReview,
   onOpenTalent,
 }: QueueRowProps) {
   const { english, text } = useUiLanguage()
   const presentation = statusPresentation[item.status]
   const rowClass = [
     'rpx-queue__row',
-    item.status === 'review' ? 'rpx-queue__row--review' : '',
     item.status === 'failed' ? 'rpx-queue__row--failed' : '',
   ]
     .filter(Boolean)
@@ -552,7 +539,7 @@ function QueueRow({
       </div>
       <div role="gridcell">
         <span className={`rpx-badge ${presentation.badgeClass}`}>
-          {english ? ({ confirmed: 'Profile ready', review: 'Awaiting review', parsing: 'Parsing', waiting: 'Waiting', failed: 'Failed' } as const)[item.status] : presentation.label}
+          {english ? ({ confirmed: 'Imported', parsing: 'Parsing', waiting: 'Waiting', failed: 'Failed' } as const)[item.status] : presentation.label}
         </span>
       </div>
       <div role="gridcell" className="rpx-queue__progress-cell">
@@ -574,7 +561,6 @@ function QueueRow({
           expanded={expanded}
           onToggleExpand={onToggleExpand}
           onCancel={onCancel}
-          onOpenReview={onOpenReview}
           onOpenTalent={onOpenTalent}
         />
       </div>
@@ -595,21 +581,6 @@ function ProgressCell({ item }: { item: ParseQueueItem }) {
         {item.confidence !== null
           ? formatPercent(item.confidence)
           : unknownValueText}
-      </span>
-    )
-  }
-  if (item.status === 'review') {
-    const percent =
-      item.confidence !== null
-        ? formatPercent(item.confidence)
-        : unknownValueText
-    const suffix =
-      item.low_confidence_count !== null
-        ? text(` · 低置信 ${item.low_confidence_count} 项`, ` · ${item.low_confidence_count} low-confidence items`)
-        : ''
-    return (
-      <span className="rpx-queue__conf rpx-queue__conf--amber rpx-mono">
-        {`${percent}${suffix}`}
       </span>
     )
   }
@@ -655,11 +626,10 @@ type OperationCellProps = {
   expanded: boolean
   onToggleExpand: (id: string) => void
   onCancel: (id: string) => void
-  onOpenReview: (resumeId: string) => void
   onOpenTalent: (talentId: string) => void
 }
 
-/** 操作列（按状态）：查看画像 / 去校对 → / 取消解析 / 展开收起。 */
+/** 操作列（按状态）：查看人才 / 取消解析 / 展开收起。 */
 function OperationCell({
   item,
   canManage,
@@ -667,7 +637,6 @@ function OperationCell({
   expanded,
   onToggleExpand,
   onCancel,
-  onOpenReview,
   onOpenTalent,
 }: OperationCellProps) {
   const { text } = useUiLanguage()
@@ -682,18 +651,7 @@ function OperationCell({
         className="rpx-link"
         onClick={() => onOpenTalent(talentId)}
       >
-        {text('查看画像', 'View profile')}
-      </button>
-    )
-  }
-  if (item.status === 'review') {
-    return (
-      <button
-        type="button"
-        className="rpx-link rpx-queue__op-strong"
-        onClick={() => onOpenReview(item.id)}
-      >
-        {text('去校对', 'Review')} →
+        {text('查看人才', 'View talent')}
       </button>
     )
   }

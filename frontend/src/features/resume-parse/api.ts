@@ -1,7 +1,7 @@
 import { apiRequest } from '../../api/client.ts'
 import { deleteResume, getResume } from '../candidate-workflow/api.ts'
+import type { ResumeDetail } from '../candidate-workflow/types.ts'
 import { toReviewResume } from './adapters.ts'
-import { defaultParseSettings } from './parseSettings.ts'
 import type {
   AddReviewSkillInput,
   AddReviewSkillResult,
@@ -15,6 +15,8 @@ import type {
   ParseQueueStatus,
   ParseSettings,
   ReparseResumeResult,
+  ResumeEditInput,
+  ResumeVersionMutation,
   ReviewPatchInput,
   ReviewPatchResult,
   ReviewResume,
@@ -24,16 +26,6 @@ import type {
   TodayStats,
   UploadReceipt,
 } from './types.ts'
-
-/** Page size used when walking the review queue for prev/next neighbours. */
-export const resumeSnapshotLimit = 100
-
-/**
- * 「上一份 / 下一份」最多翻多少页待校对队列。之前只读第一页 100 条，第 101 份
- * 之后的简历永远拿不到邻居，按钮却照样是可用状态。这里按页往后找到本份为止，
- * 超过上限就诚实地返回 null（按钮置灰），而不是给出错误的邻居。
- */
-export const reviewNeighbourPageLimit = 20
 
 export type GetParseQueueOptions = {
   status?: ParseQueueStatus | 'all'
@@ -96,10 +88,8 @@ export async function uploadParseFiles(
   const body = new FormData()
   for (const file of files) body.append('files', file, file.name)
   body.append('settings', JSON.stringify({
-    target_job_id: settings.target_job_id,
     normalize_skills: settings.normalize_skills,
     hallucination_guard: settings.hallucination_guard,
-    auto_confirm_threshold: settings.auto_confirm_threshold,
   }))
   const result = await apiRequest<BackendUploadReceipt>('/resumes/parse', {
     method: 'POST',
@@ -138,38 +128,14 @@ export async function uploadParseFiles(
 
 export type ReviewNeighbours = { prev_id: string | null; next_id: string | null }
 
-/**
- * 在待校对队列里定位这份简历，返回它的前后邻居。
- *
- * 队列是分页的，所以要一页页往后翻到本份出现为止，并且要多看一页才能知道
- * 下一份是谁。翻页数有上限；超出上限时返回 null 而不是给出错误的邻居。
- */
+/** @deprecated 旧校对页已从产品流程移除，仅供历史链接的只读兼容层调用。 */
 export async function getReviewNeighbours(
   resumeId: string,
   signal?: AbortSignal,
 ): Promise<ReviewNeighbours> {
-  let previous: string | null = null
-  let foundOnThisPage = false
-  for (let page = 1; page <= reviewNeighbourPageLimit; page += 1) {
-    const queue = await getParseQueue({
-      status: 'review',
-      page,
-      pageSize: resumeSnapshotLimit,
-      signal,
-    })
-    for (const item of queue.items) {
-      if (foundOnThisPage) return { prev_id: previous, next_id: item.id }
-      if (item.id === resumeId) {
-        foundOnThisPage = true
-        continue
-      }
-      previous = item.id
-    }
-    // 本份是这一页最后一条：下一份在下一页的开头。
-    if (foundOnThisPage && !queue.has_next) break
-    if (!queue.has_next) break
-  }
-  return { prev_id: foundOnThisPage ? previous : null, next_id: null }
+  void resumeId
+  void signal
+  return { prev_id: null, next_id: null }
 }
 
 export async function getReviewResume(
@@ -182,8 +148,7 @@ export async function getReviewResume(
   ])
   return toReviewResume(
     detail,
-    (detail.latest_run ?? detail.run)?.auto_confirm_threshold ??
-      defaultParseSettings.auto_confirm_threshold,
+    0,
     neighbours.prev_id,
     neighbours.next_id,
   )
@@ -393,6 +358,8 @@ type BackendResumeVersion = {
   current?: boolean
   status?: string
   parse_status?: string
+  trigger?: 'upload' | 'retry' | 'reparse' | 'edit' | 'restore'
+  change_reason?: string | null
 }
 
 type BackendVersionPage =
@@ -410,6 +377,7 @@ export async function getResumeVersions(
   const items = Array.isArray(result) ? result : result.items
   return items.map((item, index) => ({
     ...(item.parse_run_id ? { parse_run_id: item.parse_run_id } : {}),
+    ...(typeof item.run_no === 'number' ? { run_no: item.run_no } : {}),
     version: item.version ?? `v${item.run_no ?? index + 1}`,
     date: item.date ?? item.finished_at ?? item.created_at ?? '',
     // 解析没产出置信度时保持 null，不要落成 0 再渲染出「0.0%」。
@@ -418,7 +386,43 @@ export async function getResumeVersions(
     ...(item.status || item.parse_status
       ? { status: item.status ?? item.parse_status }
       : {}),
+    ...(item.trigger ? { trigger: item.trigger } : {}),
+    ...(item.change_reason !== undefined ? { change_reason: item.change_reason } : {}),
   }))
+}
+
+export function createResumeEditVersion(
+  resumeId: string,
+  input: ResumeEditInput,
+  signal?: AbortSignal,
+): Promise<ResumeVersionMutation> {
+  return apiRequest<ResumeVersionMutation>(
+    `/resumes/${encodeURIComponent(resumeId)}/versions`,
+    { method: 'POST', body: JSON.stringify(input), signal },
+  )
+}
+
+export function getResumeVersion(
+  resumeId: string,
+  runNo: number,
+  signal?: AbortSignal,
+): Promise<ResumeDetail> {
+  return apiRequest<ResumeDetail>(
+    `/resumes/${encodeURIComponent(resumeId)}/versions/${runNo}`,
+    { signal },
+  )
+}
+
+export function restoreResumeVersion(
+  resumeId: string,
+  runNo: number,
+  changeReason: string,
+  signal?: AbortSignal,
+): Promise<ResumeVersionMutation> {
+  return apiRequest<ResumeVersionMutation>(
+    `/resumes/${encodeURIComponent(resumeId)}/versions/${runNo}/restore`,
+    { method: 'POST', body: JSON.stringify({ change_reason: changeReason }), signal },
+  )
 }
 
 export async function reparseResume(
@@ -431,10 +435,8 @@ export async function reparseResume(
   if (file) body.append('file', file, file.name)
   if (settings) {
     body.append('settings', JSON.stringify({
-      target_job_id: settings.target_job_id,
       normalize_skills: settings.normalize_skills,
       hallucination_guard: settings.hallucination_guard,
-      auto_confirm_threshold: settings.auto_confirm_threshold,
     }))
   }
   const result = await apiRequest<{

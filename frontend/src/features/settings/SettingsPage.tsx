@@ -92,7 +92,8 @@ export type SettingsPageProps = {
   canTransfer: boolean
   canDelete: boolean
   onSelectTab: (tab: SettingsTab) => void
-  onWorkspaceChanged: () => void
+  onWorkspaceChanged: () => void | Promise<void>
+  onSwitchWorkspace?: (workspaceId: string) => Promise<void>
 }
 
 export function SettingsPage({
@@ -105,6 +106,7 @@ export function SettingsPage({
   canDelete,
   onSelectTab,
   onWorkspaceChanged,
+  onSwitchWorkspace,
 }: SettingsPageProps) {
   const language = useLanguagePreference()
   const english = language === 'en-US'
@@ -120,6 +122,8 @@ export function SettingsPage({
       >
         <WorkspaceAdminPage
           key={currentWorkspace.workspace_id}
+          organizationId={currentWorkspace.organization_id}
+          organizationName={currentWorkspace.organization_name}
           workspaceId={currentWorkspace.workspace_id}
           workspaceName={currentWorkspace.workspace_name}
           canManageMembers={canManageMembers}
@@ -127,6 +131,7 @@ export function SettingsPage({
           canTransfer={canTransfer}
           canDelete={canDelete}
           onWorkspaceChanged={onWorkspaceChanged}
+          onSwitchWorkspace={onSwitchWorkspace}
         />
       </Suspense>
     )

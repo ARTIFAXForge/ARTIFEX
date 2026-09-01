@@ -1,8 +1,12 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiRequestError } from '../../api/client'
+import { createWorkspace } from '../organizations/api'
 import {
+  deleteWorkspace,
+  getOrganizations,
   getWorkspaceApiKeys,
   getWorkspaceInvitations,
   getWorkspaceInviteLinks,
@@ -18,9 +22,11 @@ import type {
 
 vi.mock('./api', () => ({
   changeWorkspaceMemberRole: vi.fn(),
+  createWorkspace: vi.fn(),
   createWorkspaceApiKey: vi.fn(),
   createWorkspaceInviteLink: vi.fn(),
   deleteWorkspace: vi.fn(),
+  getOrganizations: vi.fn(),
   getWorkspace: vi.fn(),
   getWorkspaceApiKeys: vi.fn(),
   getWorkspaceInvitations: vi.fn(),
@@ -37,6 +43,52 @@ vi.mock('./api', () => ({
   transferWorkspace: vi.fn(),
   updateWorkspace: vi.fn(),
 }))
+
+vi.mock('../organizations/api', () => ({
+  createWorkspace: vi.fn(),
+  getOrganizations: vi.fn(),
+}))
+
+const showModalDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'showModal',
+)
+const closeDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLDialogElement.prototype,
+  'close',
+)
+
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    },
+  })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.removeAttribute('open')
+    },
+  })
+})
+
+afterAll(() => {
+  if (showModalDescriptor) {
+    Object.defineProperty(
+      HTMLDialogElement.prototype,
+      'showModal',
+      showModalDescriptor,
+    )
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  }
+  if (closeDescriptor) {
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', closeDescriptor)
+  } else {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  }
+})
 
 function makeInvitation(
   overrides: Partial<WorkspaceInvitationSummary> = {},
@@ -77,16 +129,18 @@ function makeInviteLink(
   }
 }
 
-function renderPage() {
+function renderPage(onWorkspaceChanged: () => void | Promise<void> = () => {}) {
   return render(
     <WorkspaceAdminPage
+      organizationId="org_1"
+      organizationName="ARTIFEX"
       workspaceId="ws_1"
       workspaceName="岗位研究"
       canManageMembers
       canManageApiKeys
       canTransfer
       canDelete
-      onWorkspaceChanged={() => {}}
+      onWorkspaceChanged={onWorkspaceChanged}
     />,
   )
 }
@@ -113,6 +167,18 @@ function funnelValue(board: HTMLElement, label: string): string {
 
 beforeEach(() => {
   window.localStorage.clear()
+  vi.mocked(createWorkspace).mockReset()
+  vi.mocked(deleteWorkspace).mockReset()
+  vi.mocked(getOrganizations).mockResolvedValue([
+    {
+      organization_id: 'org_1',
+      name: 'ARTIFEX',
+      slug: 'artifex',
+      role: 'owner',
+      can_create_workspace: true,
+      workspaces: [],
+    },
+  ])
   vi.mocked(getWorkspaceMembers).mockResolvedValue([])
   vi.mocked(getWorkspaceApiKeys).mockResolvedValue([])
   vi.mocked(getWorkspaceInvitations).mockResolvedValue([
@@ -154,6 +220,148 @@ describe('WorkspaceAdminPage language', () => {
     expect(
       within(inviteLinks).getByRole('button', { name: 'New invite link' }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('WorkspaceAdminPage 创建工作区', () => {
+  it('在已有 Organization 中创建第二个工作区并刷新身份列表', async () => {
+    const onWorkspaceChanged = vi.fn()
+    vi.mocked(createWorkspace).mockResolvedValue({
+      workspace_id: 'ws_2',
+      organization_id: 'org_1',
+      name: '校园招聘',
+      slug: 'campus-recruiting',
+      reviewer_can_run_agent: false,
+      role: 'owner',
+    })
+    render(
+      <WorkspaceAdminPage
+        organizationId="org_1"
+        organizationName="ARTIFEX"
+        workspaceId="ws_1"
+        workspaceName="岗位研究"
+        canManageMembers
+        canManageApiKeys
+        canTransfer
+        canDelete
+        onWorkspaceChanged={onWorkspaceChanged}
+      />,
+    )
+
+    const panel = await screen.findByRole('region', { name: '工作区' })
+    expect(within(panel).getByText(/ARTIFEX/)).toBeInTheDocument()
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: '新建工作区' }),
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '工作区名称' }),
+      '  校园招聘  ',
+    )
+    await userEvent.click(screen.getByRole('button', { name: '创建工作区' }))
+
+    await waitFor(() => expect(createWorkspace).toHaveBeenCalledTimes(1))
+    expect(createWorkspace).toHaveBeenCalledWith(
+      'org_1',
+      { name: '校园招聘' },
+      { idempotencyKey: expect.stringMatching(/^artifex-workspace-create-/) },
+    )
+    expect(onWorkspaceChanged).not.toHaveBeenCalled()
+    expect(screen.getByText('工作区「校园招聘」已创建')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '留在当前工作区' }))
+    expect(onWorkspaceChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('网络结果不明确时，相同名称重试会复用 Idempotency-Key', async () => {
+    vi.mocked(createWorkspace)
+      .mockRejectedValueOnce(
+        new ApiRequestError(0, 'NETWORK_ERROR', '无法连接服务，请检查网络后重试'),
+      )
+      .mockResolvedValueOnce({
+        workspace_id: 'ws_2',
+        organization_id: 'org_1',
+        name: '校园招聘',
+        slug: 'campus-recruiting',
+        reviewer_can_run_agent: false,
+        role: 'owner',
+      })
+    renderPage()
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: '新建工作区' }),
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '工作区名称' }),
+      '校园招聘',
+    )
+    await userEvent.click(screen.getByRole('button', { name: '创建工作区' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('创建结果尚不明确')
+
+    await userEvent.click(screen.getByRole('button', { name: '安全重试本次创建' }))
+    await waitFor(() => expect(createWorkspace).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(createWorkspace).mock.calls[1]?.[2].idempotencyKey).toBe(
+      vi.mocked(createWorkspace).mock.calls[0]?.[2].idempotencyKey,
+    )
+  })
+
+  it('Organization 权限被服务端拒绝时保留表单并说明权限层级', async () => {
+    vi.mocked(createWorkspace).mockRejectedValue(
+      new ApiRequestError(403, 'FORBIDDEN', '没有权限'),
+    )
+    renderPage()
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: '新建工作区' }),
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '工作区名称' }),
+      '校园招聘',
+    )
+    await userEvent.click(screen.getByRole('button', { name: '创建工作区' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Organization 角色已无法创建工作区',
+    )
+    expect(screen.getByRole('textbox', { name: '工作区名称' })).toHaveValue(
+      '校园招聘',
+    )
+  })
+
+  it('按 Organization 权限开放入口，不从 Workspace 管理权限推断', async () => {
+    render(
+      <WorkspaceAdminPage
+        organizationId="org_1"
+        organizationName="ARTIFEX"
+        workspaceId="ws_1"
+        workspaceName="岗位研究"
+        canManageMembers={false}
+        canManageApiKeys={false}
+        canTransfer={false}
+        canDelete={false}
+        onWorkspaceChanged={() => {}}
+      />,
+    )
+
+    expect(
+      await screen.findByRole('button', { name: '新建工作区' }),
+    ).toBeInTheDocument()
+    expect(getWorkspaceMembers).not.toHaveBeenCalled()
+  })
+})
+
+describe('WorkspaceAdminPage 删除工作区', () => {
+  it('使用居中确认弹窗并允许删除最后一个工作区', async () => {
+    vi.mocked(deleteWorkspace).mockResolvedValue(undefined)
+    const onWorkspaceChanged = vi.fn().mockResolvedValue(undefined)
+    renderPage(onWorkspaceChanged)
+
+    await userEvent.click(await screen.findByRole('button', { name: '删除工作区' }))
+    const modal = screen.getByRole('dialog', { name: '删除工作区' })
+    expect(modal).toHaveClass('rw-modal')
+    await userEvent.type(within(modal).getByRole('textbox'), '岗位研究')
+    await userEvent.click(within(modal).getByRole('button', { name: '删除工作区' }))
+
+    await waitFor(() => expect(deleteWorkspace).toHaveBeenCalledWith('ws_1'))
+    expect(onWorkspaceChanged).toHaveBeenCalledOnce()
   })
 })
 
@@ -281,8 +489,20 @@ describe('WorkspaceAdminPage 邀请码面板', () => {
 
 describe('WorkspaceAdminPage 权限边界', () => {
   it('没有成员管理权限时两块面板都不出现，也不去打接口', async () => {
+    vi.mocked(getOrganizations).mockResolvedValueOnce([
+      {
+        organization_id: 'org_1',
+        name: 'ARTIFEX',
+        slug: 'artifex',
+        role: 'member',
+        can_create_workspace: false,
+        workspaces: [],
+      },
+    ])
     render(
       <WorkspaceAdminPage
+        organizationId="org_1"
+        organizationName="ARTIFEX"
         workspaceId="ws_1"
         workspaceName="岗位研究"
         canManageMembers={false}
@@ -294,8 +514,12 @@ describe('WorkspaceAdminPage 权限边界', () => {
     )
     expect(screen.getByRole('region', { name: '工作区管理' })).toBeInTheDocument()
 
+    expect(
+      await screen.findByText('当前 Organization 角色不能创建工作区。'),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '邀请' })).toBeNull()
     expect(screen.queryByRole('region', { name: '邀请码' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '新建工作区' })).toBeNull()
     expect(getWorkspaceInvitations).not.toHaveBeenCalled()
     expect(getWorkspaceInviteLinks).not.toHaveBeenCalled()
   })

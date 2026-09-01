@@ -1,4 +1,9 @@
 import { apiRequest } from '../../api/client.ts'
+export {
+  buildOrganizationWorkspacesPath,
+  createWorkspace,
+  getOrganizations,
+} from '../organizations/api.ts'
 import type {
   BatchInvitationResult,
   ChangeMemberRoleInput,
@@ -291,10 +296,12 @@ export type {
   ChangeMemberRoleInput,
   CreateApiKeyInput,
   CreateInviteLinkInput,
+  CreateWorkspaceInput,
   InviteLinkRole,
   InviteLinkStatus,
   InviteMemberInput,
   InviteMembersBatchInput,
+  OrganizationSummary,
   TransferWorkspaceInput,
   UpdateWorkspaceInput,
   WorkspaceApiKey,

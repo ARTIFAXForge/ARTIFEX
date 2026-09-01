@@ -5,8 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from artifex.api.schemas.data_source import ApiMeta
 from artifex.api.schemas.common import StrictRequestModel
+from artifex.api.schemas.data_source import ApiMeta
 from artifex.extraction.candidate_evidence import CandidateEvidenceProfile
 from artifex.models.resume import (
     ResumeParseStage,
@@ -50,10 +50,8 @@ class ResumeUploadReceipt(BaseModel):
 
 
 class ResumeParseSettings(StrictRequestModel):
-    target_job_id: str | None = Field(default=None, max_length=200)
     normalize_skills: bool = True
     hallucination_guard: bool = True
-    auto_confirm_threshold: float = Field(default=0.9, gt=0, le=1)
 
 
 class ResumeParseAcceptedResponse(BaseModel):
@@ -82,11 +80,9 @@ class ResumeRunState(BaseModel):
     finished_at: datetime | None
     review_status: ResumeReviewStatus | None
     review_revision: int | None = Field(default=None, ge=0)
-    target_job_id: str | None
     normalize_skills: bool
     hallucination_guard: bool
-    auto_confirm_threshold: float = Field(ge=0, le=1)
-    trigger: Literal["upload", "retry", "reparse"]
+    trigger: Literal["upload", "retry", "reparse", "edit", "restore"]
 
 
 class ResumeSummary(BaseModel):
@@ -255,7 +251,7 @@ class ResumeVersion(BaseModel):
     parse_status: ResumeParseStatus
     stage: ResumeParseStage
     progress: float = Field(ge=0, le=1)
-    trigger: Literal["upload", "retry", "reparse"]
+    trigger: Literal["upload", "retry", "reparse", "edit", "restore"]
     parent_parse_run_id: str | None
     review_status: ResumeReviewStatus | None
     review_revision: int | None = Field(default=None, ge=0)
@@ -266,6 +262,43 @@ class ResumeVersion(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     current: bool
+    change_reason: str | None = None
+
+
+class ResumeEditSkill(StrictRequestModel):
+    name: str = Field(min_length=1, max_length=200)
+    level: str | None = Field(default=None, max_length=30)
+
+
+class ResumeEditRequest(StrictRequestModel):
+    candidate_name: str = Field(min_length=1, max_length=200)
+    work_experience_years: float = Field(ge=0, le=100)
+    education: list[str] = Field(default_factory=list, max_length=100)
+    work_experiences: list[str] = Field(default_factory=list, max_length=100)
+    project_experiences: list[str] = Field(default_factory=list, max_length=100)
+    skills: list[ResumeEditSkill] = Field(default_factory=list, max_length=300)
+    change_reason: str = Field(min_length=1, max_length=500)
+    expected_parse_run_id: str = Field(min_length=1, max_length=64)
+
+
+class ResumeRestoreRequest(StrictRequestModel):
+    change_reason: str = Field(min_length=1, max_length=500)
+
+
+class ResumeVersionMutation(BaseModel):
+    resume_id: str
+    parse_run_id: str
+    run_no: int = Field(ge=1)
+    version: str
+    status: Literal["confirmed"]
+    change_reason: str
+
+
+class ResumeVersionMutationResponse(BaseModel):
+    success: Literal[True]
+    data: ResumeVersionMutation
+    error: None
+    meta: ApiMeta
 
 
 class ResumeVersionsData(BaseModel):
@@ -377,14 +410,19 @@ __all__ = [
     "ResumePreviewPage",
     "ResumeSummary",
     "ResumeDetail",
+    "ResumeEditRequest",
+    "ResumeEditSkill",
     "ResumeProgressResponse",
     "ResumeProfileItemCreateRequest",
     "ResumeReviewMutation",
     "ResumeReviewMutationResponse",
     "ResumeReviewPatchRequest",
     "ResumeRunState",
+    "ResumeRestoreRequest",
     "ResumeSkillCreateRequest",
     "ResumeVersion",
+    "ResumeVersionMutation",
+    "ResumeVersionMutationResponse",
     "ResumeVersionsData",
     "ResumeVersionsResponse",
     "ResumeWorkflowResponse",

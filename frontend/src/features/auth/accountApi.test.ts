@@ -27,44 +27,36 @@ function memoryStorage() {
 }
 
 describe('organization creation validation', () => {
-  it('trims both required names into the exact API payload', () => {
+  it('trims the required name into the organization-only API payload', () => {
     assert.deepEqual(
       validateCreateOrganization({
         organizationName: '  智能制造研究院  ',
-        workspaceName: '  岗位研究  ',
       }),
       {
         valid: true,
         input: {
           organization_name: '智能制造研究院',
-          workspace_name: '岗位研究',
         },
         errors: {},
       },
     )
   })
 
-  it('rejects blank names and values longer than 200 characters', () => {
+  it('rejects a blank name and values longer than 200 characters', () => {
     const blank = validateCreateOrganization({
       organizationName: '  ',
-      workspaceName: '\n',
     })
     assert.equal(blank.valid, false)
     if (!blank.valid) {
-      assert.deepEqual(Object.keys(blank.errors).sort(), [
-        'organizationName',
-        'workspaceName',
-      ])
+      assert.deepEqual(Object.keys(blank.errors), ['organizationName'])
     }
 
     const tooLong = validateCreateOrganization({
       organizationName: '组'.repeat(201),
-      workspaceName: '工'.repeat(201),
     })
     assert.equal(tooLong.valid, false)
     if (!tooLong.valid) {
       assert.match(tooLong.errors.organizationName ?? '', /200/)
-      assert.match(tooLong.errors.workspaceName ?? '', /200/)
     }
   })
 })

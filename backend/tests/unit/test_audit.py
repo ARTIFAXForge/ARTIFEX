@@ -61,6 +61,56 @@ def test_auth_audit_event_reuses_shared_store_with_sanitized_metadata() -> None:
     session.add.assert_called_once_with(audit_log)
 
 
+def test_workspace_creation_audit_is_scoped_and_records_the_organization() -> None:
+    session = MagicMock()
+
+    audit_log = AuditLogRepository(session).record_workspace_created(
+        workspace_id="ws_research",
+        organization_id="org_example",
+        name="Research",
+        actor_id="usr_owner",
+        request_id="req_1",
+    )
+
+    assert audit_log.workspace_id == "ws_research"
+    assert audit_log.actor_type == "user"
+    assert audit_log.actor_id == "usr_owner"
+    assert audit_log.action == "workspace.created"
+    assert audit_log.resource_type == "workspace"
+    assert audit_log.resource_id == "ws_research"
+    assert audit_log.after_data == {
+        "organization_id": "org_example",
+        "name": "Research",
+    }
+    assert audit_log.request_id == "req_1"
+    session.add.assert_called_once_with(audit_log)
+
+
+def test_workspace_deletion_audit_keeps_the_tombstone_context() -> None:
+    session = MagicMock()
+    deleted_at = datetime(2026, 9, 1, 10, 30, tzinfo=UTC)
+
+    audit_log = AuditLogRepository(session).record_workspace_deleted(
+        workspace_id="ws_research",
+        organization_id="org_example",
+        name="Research",
+        actor_id="usr_owner",
+        deleted_at=deleted_at,
+        request_id="req_2",
+    )
+
+    assert audit_log.workspace_id == "ws_research"
+    assert audit_log.action == "workspace.deleted"
+    assert audit_log.before_data == {
+        "organization_id": "org_example",
+        "name": "Research",
+        "deleted_at": None,
+    }
+    assert audit_log.after_data == {"deleted_at": deleted_at.isoformat()}
+    assert audit_log.request_id == "req_2"
+    session.add.assert_called_once_with(audit_log)
+
+
 def test_repository_records_skill_merge_reason_and_stats_without_committing() -> None:
     session = MagicMock()
     repository = AuditLogRepository(session)

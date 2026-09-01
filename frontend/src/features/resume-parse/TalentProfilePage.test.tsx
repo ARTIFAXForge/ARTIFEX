@@ -163,8 +163,11 @@ const graphJobs: GraphJob[] = [
 function renderPage(overrides: Partial<TalentProfilePageProps> = {}) {
   const props: TalentProfilePageProps = {
     talentId: '1024',
+    canEdit: true,
     canAnalyze: true,
     onBack: vi.fn(),
+    onEdit: vi.fn(),
+    onOpenVersions: vi.fn(),
     onOpenReport: vi.fn(),
     ...overrides,
   }

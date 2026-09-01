@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
 import {
+  getOrganizations,
   getWorkspaceApiKeys,
   getWorkspaceInvitations,
   getWorkspaceInviteLinks,
@@ -13,9 +14,11 @@ import { SettingsPage } from './SettingsPage'
 
 vi.mock('../workspace-admin/api', () => ({
   changeWorkspaceMemberRole: vi.fn(),
+  createWorkspace: vi.fn(),
   createWorkspaceApiKey: vi.fn(),
   createWorkspaceInviteLink: vi.fn(),
   deleteWorkspace: vi.fn(),
+  getOrganizations: vi.fn(),
   getWorkspace: vi.fn(),
   getWorkspaceApiKeys: vi.fn(),
   getWorkspaceInvitations: vi.fn(),
@@ -38,6 +41,7 @@ const currentWorkspace: WorkspaceAccessItem = {
   organization_name: 'ARTIFEX',
   workspace_id: 'ws_1',
   workspace_name: '岗位研究',
+  reviewer_can_run_agent: false,
   role: 'owner',
 }
 
@@ -77,6 +81,16 @@ beforeEach(() => {
   document.documentElement.lang = 'zh-CN'
   document.documentElement.removeAttribute('data-artifex-language')
   document.documentElement.removeAttribute('data-artifex-accent')
+  vi.mocked(getOrganizations).mockResolvedValue([
+    {
+      organization_id: 'org_1',
+      name: 'ARTIFEX',
+      slug: 'artifex',
+      role: 'owner',
+      can_create_workspace: true,
+      workspaces: [],
+    },
+  ])
   vi.mocked(getWorkspaceMembers).mockResolvedValue([])
   vi.mocked(getWorkspaceApiKeys).mockResolvedValue([])
   vi.mocked(getWorkspaceInvitations).mockResolvedValue([])
@@ -185,6 +199,9 @@ describe('工作区栏', () => {
     expect(
       await screen.findByRole('region', { name: '邀请' }),
     ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: '新建工作区' }),
+    ).toBeInTheDocument()
     await waitFor(() => {
       expect(getWorkspaceMembers).toHaveBeenCalledWith('ws_1', expect.anything())
     })
@@ -196,16 +213,28 @@ describe('工作区栏', () => {
   })
 
   it('没有权限时不去打管理接口', async () => {
+    vi.mocked(getOrganizations).mockResolvedValueOnce([
+      {
+        organization_id: 'org_1',
+        name: 'ARTIFEX',
+        slug: 'artifex',
+        role: 'member',
+        can_create_workspace: false,
+        workspaces: [],
+      },
+    ])
     renderSettings('workspace', {
+      currentWorkspace: { ...currentWorkspace, role: 'viewer' },
       canManageMembers: false,
       canManageApiKeys: false,
       canTransfer: false,
       canDelete: false,
     })
 
-    await screen.findByRole('region', { name: '工作区管理' })
+    await screen.findByText('当前 Organization 角色不能创建工作区。')
     expect(getWorkspaceInvitations).not.toHaveBeenCalled()
     expect(getWorkspaceMembers).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '新建工作区' })).toBeNull()
   })
 })
 

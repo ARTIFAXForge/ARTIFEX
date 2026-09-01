@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from collections import OrderedDict
 from datetime import UTC, datetime
+from typing import Annotated
 
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Header, HTTPException, Request, Response, status
 
 from artifex.api.access import (
     AccessControlledRoute,
@@ -21,6 +21,8 @@ from artifex.api.schemas.workspace import (
     CreateApiKeyRequest,
     CreateInviteLinkRequest,
     CreateOrganizationRequest,
+    CreateWorkspaceRequest,
+    DeleteOrganizationRequest,
     InvitationListResponse,
     InvitationResponse,
     InviteLinkListResponse,
@@ -30,18 +32,31 @@ from artifex.api.schemas.workspace import (
     MemberListResponse,
     OrganizationCreatedResponse,
     OrganizationListResponse,
+    OrganizationResponse,
+    OrganizationWorkspaceListResponse,
     TransferWorkspaceRequest,
+    UpdateOrganizationRequest,
     UpdateWorkspaceRequest,
     WorkspaceResponse,
 )
+from artifex.core.middleware import request_id_var
 from artifex.identity.permissions import Permission, WorkspaceRole
 from artifex.identity.types import Principal, WorkspaceContext
 from artifex.identity.workspaces import (
     IssuedInvitation,
     IssuedInviteLink,
     MembershipNotFoundError,
+    OrganizationConflictError,
+    OrganizationIdempotencyConflictError,
+    OrganizationNotFoundError,
+    OrganizationPermissionDeniedError,
+    OrganizationRequestValidationError,
+    UserOrganizationAccess,
     WorkspaceConflictError,
+    WorkspaceIdempotencyConflictError,
     WorkspaceNotFoundError,
+    WorkspacePermissionDeniedError,
+    WorkspaceRequestValidationError,
     WorkspaceService,
     invitation_status,
     invite_link_status,
@@ -76,29 +91,10 @@ async def list_organizations(
     service: FromDishka[WorkspaceService],
 ) -> dict[str, object]:
     principal: Principal = request.state.principal
-    rows = await service.list_for_user(principal.user_id or "")
-    groups: OrderedDict[str, dict[str, object]] = OrderedDict()
-    for row in rows:
-        organization = groups.setdefault(
-            row.organization.organization_id,
-            {
-                "organization_id": row.organization.organization_id,
-                "name": row.organization.name,
-                "slug": row.organization.slug,
-                "workspaces": [],
-            },
-        )
-        organization["workspaces"].append(
-            {
-                "workspace_id": row.workspace.workspace_id,
-                "organization_id": row.organization.organization_id,
-                "name": row.workspace.name,
-                "slug": row.workspace.slug,
-                "reviewer_can_run_agent": row.workspace.reviewer_can_run_agent,
-                "role": row.role,
-            }
-        )
-    return api_success(list(groups.values()))
+    organizations = await service.list_organizations_for_user(principal.user_id or "")
+    return api_success(
+        [_organization_data(entry) for entry in organizations]
+    )
 
 
 @router.post(
@@ -106,13 +102,25 @@ async def list_organizations(
     operation_id="createOrganization",
     status_code=status.HTTP_201_CREATED,
     response_model=OrganizationCreatedResponse,
-    responses={status.HTTP_400_BAD_REQUEST: _bad_request_response},
+    responses={
+        status.HTTP_400_BAD_REQUEST: _bad_request_response,
+        status.HTTP_409_CONFLICT: _conflict_response,
+    },
 )
 @require_access()
 async def create_organization(
     payload: CreateOrganizationRequest,
     request: Request,
+    response: Response,
     service: FromDishka[WorkspaceService],
+    idempotency_key: Annotated[
+        str | None,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=200,
+        ),
+    ] = None,
 ) -> dict[str, object]:
     principal: Principal = request.state.principal
     try:
@@ -120,27 +128,225 @@ async def create_organization(
             user_id=principal.user_id or "",
             organization_name=payload.organization_name,
             workspace_name=payload.workspace_name,
+            idempotency_key=idempotency_key,
+            request_id=request_id_var.get() or None,
         )
-    except WorkspaceConflictError as error:
+        access = await service.get_organization_for_user(
+            result.organization.organization_id,
+            principal.user_id or "",
+        )
+    except OrganizationIdempotencyConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except OrganizationRequestValidationError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+    except OrganizationPermissionDeniedError as error:
+        raise HTTPException(status_code=403, detail="无权访问该 Organization") from error
+    except WorkspaceConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if idempotency_key is not None:
+        response.headers["Idempotency-Replayed"] = str(result.replayed).lower()
     return api_success(
         {
-            "organization": {
-                "organization_id": result.organization.organization_id,
-                "name": result.organization.name,
-                "slug": result.organization.slug,
-                "workspaces": [
-                    {
-                        "workspace_id": result.workspace.workspace_id,
-                        "organization_id": result.organization.organization_id,
-                        "name": result.workspace.name,
-                        "slug": result.workspace.slug,
-                        "reviewer_can_run_agent": False,
-                        "role": "owner",
-                    }
-                ],
-            }
+            "organization": _organization_data(access)
         }
+    )
+
+
+@router.get(
+    "/organizations/{organization_id}",
+    operation_id="getOrganization",
+    response_model=OrganizationResponse,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
+)
+@require_access()
+async def get_organization(
+    organization_id: str,
+    request: Request,
+    service: FromDishka[WorkspaceService],
+) -> dict[str, object]:
+    principal: Principal = request.state.principal
+    try:
+        access = await service.get_organization_for_user(
+            organization_id,
+            principal.user_id or "",
+        )
+    except OrganizationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Organization 不存在") from error
+    return api_success(_organization_data(access))
+
+
+@router.patch(
+    "/organizations/{organization_id}",
+    operation_id="updateOrganization",
+    response_model=OrganizationResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: _bad_request_response,
+        status.HTTP_403_FORBIDDEN: _bad_request_response,
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+    },
+)
+@require_access()
+async def update_organization(
+    organization_id: str,
+    payload: UpdateOrganizationRequest,
+    request: Request,
+    service: FromDishka[WorkspaceService],
+) -> dict[str, object]:
+    principal: Principal = request.state.principal
+    try:
+        access = await service.update_organization(
+            organization_id,
+            principal.user_id or "",
+            name=payload.name,
+            request_id=request_id_var.get() or None,
+        )
+    except OrganizationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Organization 不存在") from error
+    except OrganizationPermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403,
+            detail="只有 Organization owner 或 admin 可以修改 Organization",
+        ) from error
+    except WorkspaceConflictError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return api_success(_organization_data(access))
+
+
+@router.delete(
+    "/organizations/{organization_id}",
+    operation_id="deleteOrganization",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    response_model=None,
+    responses={
+        status.HTTP_403_FORBIDDEN: _bad_request_response,
+        status.HTTP_404_NOT_FOUND: _not_found_response,
+        status.HTTP_409_CONFLICT: _conflict_response,
+    },
+)
+@require_access()
+async def delete_organization(
+    organization_id: str,
+    payload: DeleteOrganizationRequest,
+    request: Request,
+    service: FromDishka[WorkspaceService],
+) -> Response:
+    principal: Principal = request.state.principal
+    try:
+        await service.delete_organization(
+            organization_id,
+            principal.user_id or "",
+            confirmation_name=payload.confirmation_name,
+            request_id=request_id_var.get() or None,
+        )
+    except OrganizationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Organization 不存在") from error
+    except OrganizationPermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403,
+            detail="只有 Organization owner 可以删除 Organization",
+        ) from error
+    except OrganizationConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/organizations/{organization_id}/workspaces",
+    operation_id="listOrganizationWorkspaces",
+    response_model=OrganizationWorkspaceListResponse,
+    responses={status.HTTP_404_NOT_FOUND: _not_found_response},
+)
+@require_access()
+async def list_organization_workspaces(
+    organization_id: str,
+    request: Request,
+    service: FromDishka[WorkspaceService],
+) -> dict[str, object]:
+    principal: Principal = request.state.principal
+    try:
+        access = await service.get_organization_for_user(
+            organization_id,
+            principal.user_id or "",
+        )
+    except OrganizationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Organization 不存在") from error
+    return api_success(
+        [
+            _workspace_data(item.workspace, role=item.role.value)
+            for item in access.workspaces
+        ]
+    )
+
+
+@router.post(
+    "/organizations/{organization_id}/workspaces",
+    operation_id="createWorkspace",
+    status_code=status.HTTP_201_CREATED,
+    response_model=WorkspaceResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: _bad_request_response,
+        status.HTTP_403_FORBIDDEN: {
+            "model": ErrorResponse,
+            "description": "当前账号没有在该 Organization 创建 Workspace 的权限",
+        },
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "Organization 不存在",
+        },
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "幂等键复用冲突或默认岗位领域目录未初始化",
+        },
+    },
+)
+@require_access()
+async def create_workspace(
+    organization_id: str,
+    payload: CreateWorkspaceRequest,
+    request: Request,
+    service: FromDishka[WorkspaceService],
+    idempotency_key: Annotated[
+        str,
+        Header(
+            alias="Idempotency-Key",
+            min_length=1,
+            max_length=200,
+        ),
+    ],
+) -> dict[str, object]:
+    principal: Principal = request.state.principal
+    try:
+        result = await service.create_workspace(
+            organization_id=organization_id,
+            user_id=principal.user_id or "",
+            name=payload.name,
+            idempotency_key=idempotency_key,
+            request_id=request_id_var.get() or None,
+        )
+    except OrganizationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Organization 不存在") from error
+    except OrganizationPermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403,
+            detail="没有在该 Organization 创建 Workspace 的权限",
+        ) from error
+    except WorkspacePermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403,
+            detail="当前账号无权访问该幂等请求对应的 Workspace",
+        ) from error
+    except WorkspaceIdempotencyConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except WorkspaceRequestValidationError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except WorkspaceConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return api_success(
+        _workspace_data(
+            result.workspace,
+            role=result.role.value,
+        )
     )
 
 
@@ -207,12 +413,23 @@ async def update_workspace(
 @require_workspace(Permission.WORKSPACE_DELETE, path=True, allow_api_key=False)
 async def delete_workspace(
     workspace_id: str,
+    request: Request,
     service: FromDishka[WorkspaceService],
 ) -> Response:
+    principal: Principal = request.state.principal
     try:
-        await service.delete_workspace(workspace_id)
+        await service.delete_workspace(
+            workspace_id,
+            user_id=principal.user_id or "",
+            request_id=request_id_var.get() or None,
+        )
     except WorkspaceNotFoundError as error:
         raise HTTPException(status_code=404, detail="Workspace 不存在") from error
+    except WorkspacePermissionDeniedError as error:
+        raise HTTPException(
+            status_code=403,
+            detail="只有当前 Workspace owner 可以删除 Workspace",
+        ) from error
     except WorkspaceConflictError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -655,6 +872,20 @@ async def _workspace_or_404(
         return await service.get_workspace(workspace_id)
     except WorkspaceNotFoundError as error:
         raise HTTPException(status_code=404, detail="Workspace 不存在") from error
+
+
+def _organization_data(access: UserOrganizationAccess) -> dict[str, object]:
+    return {
+        "organization_id": access.organization.organization_id,
+        "name": access.organization.name,
+        "slug": access.organization.slug,
+        "role": access.role.value,
+        "can_create_workspace": access.can_create_workspace,
+        "workspaces": [
+            _workspace_data(item.workspace, role=item.role.value)
+            for item in access.workspaces
+        ],
+    }
 
 
 def _workspace_data(workspace: object, *, role: str | None = None) -> dict[str, object]:

@@ -954,9 +954,15 @@ class AppProvider(Provider):
         self,
         repository: IdentityRepository,
         field_repository: OccupationFieldRepository,
+        audit_repository: AuditLogRepository,
         settings: Settings,
     ) -> WorkspaceService:
-        return WorkspaceService(repository, field_repository, settings)
+        return WorkspaceService(
+            repository,
+            field_repository,
+            settings,
+            audit_repository,
+        )
 
     @provide(scope=Scope.REQUEST)
     def provide_import_task_repository(

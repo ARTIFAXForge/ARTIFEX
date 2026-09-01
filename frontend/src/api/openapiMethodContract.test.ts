@@ -12,6 +12,96 @@ const supportedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
 // a new POST/PATCH on the same path cannot silently inherit this exception.
 const knownAbsentOperations = new Set<string>()
 
+function decidedOperations(
+  operations: string[],
+  reason: string,
+): [string, string][] {
+  return operations.map((operation) => [operation, reason])
+}
+
+/**
+ * OpenAPI operations that deliberately have no browser client. The key includes
+ * the method so a GET and POST on the same path cannot hide each other.
+ */
+const unwiredOperations = new Map<string, string>([
+  ...decidedOperations(
+    [
+      'GET /dev/evidence/{workspace_id}/{evidence_id}',
+      'GET /dev/graphrag/{workspace_id}/graph',
+      'GET /dev/graphrag/{workspace_id}/entities/{entity_id}',
+      'GET /dev/graphrag/{workspace_id}/entities/{entity_id}/provenance',
+      'GET /dev/graphrag/{workspace_id}/relationships/{relationship_id}',
+      'GET /dev/graphrag/{workspace_id}/relationships/{relationship_id}/provenance',
+      'POST /dev/graphrag/{workspace_id}/query',
+      'POST /internal/evidence/debug/search',
+    ],
+    '开发态与内部调试操作按路径传 workspace_id，不面向工作区产品用户。',
+  ),
+  ...decidedOperations(
+    ['POST /evidence/search', 'GET /evidence/{evidence_id}'],
+    '证据从 JD 质量、图谱节点和匹配报告等宿主就地下钻，不提供独立全局检索产品。',
+  ),
+  ...decidedOperations(
+    [
+      'POST /jobs/{job_id}/evolution/analyze',
+      'GET /jobs/{job_id}/evolution/latest',
+      'POST /jobs/{job_id}/evolution/{evolution_id}/approve',
+      'GET /jobs/{job_id}/evolution/supplements/{supplement_run_id}',
+    ],
+    '逐项岗位演化裁决需要岗位详情上下文；当前对话式 Agent 页面不承载这套多步界面。',
+  ),
+  ...decidedOperations(
+    [
+      'GET /dashboard/role-growth-by-source',
+      'GET /dashboard/posting-trend',
+    ],
+    '原「岗位动态」页已下线，且这两条操作与当前 Dashboard 的去重口径不同。',
+  ),
+  ...decidedOperations(
+    ['GET /auth/sso/{provider}/callback'],
+    '这是第三方提供方的浏览器重定向目标，由后端校验 state/nonce 并 302 回前端，不能 fetch。',
+  ),
+  ...decidedOperations(
+    [
+      'GET /job-source-bindings/{binding_id}/locators',
+      'POST /job-source-bindings/{binding_id}/resolve-locator',
+    ],
+    'Locator 排查属于采集管道内部实现；产品只暴露数据源配置、运行与结果。',
+  ),
+  ...decidedOperations(
+    ['GET /resumes/{resume_id}/progress'],
+    '解析工作台读取聚合队列及进度，逐份轮询会重复能力并放大请求数。',
+  ),
+  ...decidedOperations(
+    [
+      'GET /organizations/{organization_id}',
+      'GET /organizations/{organization_id}/workspaces',
+    ],
+    'Organization 列表已经按当前用户权限返回完整 OrganizationData 与同一组可访问工作区；设置弹窗复用刚加载的列表对象，避免重复请求。',
+  ),
+  ...decidedOperations(
+    [
+      'POST /resume-skills/{resume_skill_id}/archive',
+      'POST /resume-skills/{resume_skill_id}/unarchive',
+    ],
+    '当前产品只在简历粒度归档；技能条目由解析结果与人工确认共同管理。',
+  ),
+  ...decidedOperations(
+    [
+      'POST /learning-paths',
+      'GET /learning-paths/{learning_path_id}',
+      'GET /learning-paths/{learning_path_id}/progress',
+      'POST /learning-paths/{learning_path_id}/progress-events',
+      'GET /matches/{match_id}/learning-path',
+    ],
+    '当前范围到匹配报告内的三阶段学习路径规划；独立资源和进度打卡属于后续运营能力。',
+  ),
+  ...decidedOperations(
+    ['POST /evaluation/datasets'],
+    '不可变评测集由受控后端/离线注册流程写入；页面只选择已登记数据集并运行评测。',
+  ),
+])
+
 function collectSources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
@@ -73,79 +163,156 @@ function requestOperationKey(operation: Pick<RequestOperation, 'path' | 'method'
   return `${operation.method} ${operation.path}`
 }
 
-function collectRequestOperations(file: string): {
+function collectRequestOperations(
+  file: string,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+): {
   apiCallCount: number
   operations: RequestOperation[]
   invalidMethods: string[]
 } {
-  const source = readFileSync(file, 'utf8')
+  const source = sourceFile.text
   if (!/from\s+'[^']*api\/client(?:\.ts)?'/.test(source)) {
     return { apiCallCount: 0, operations: [], invalidMethods: [] }
   }
 
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  )
-  const values = new Map<string, ts.Expression>()
-  const functions = new Map<string, ts.FunctionLikeDeclaration>()
-
-  const indexDefinitions = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      values.set(node.name.text, node.initializer)
-      if (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer)) {
-        functions.set(node.name.text, node.initializer)
+  const resolveDeclaration = (
+    identifier: ts.Identifier,
+  ): ts.Declaration | null => {
+    let symbol = checker.getSymbolAtLocation(identifier)
+    if (!symbol) return null
+    if (symbol.flags & ts.SymbolFlags.Alias) {
+      try {
+        symbol = checker.getAliasedSymbol(symbol)
+      } catch {
+        return null
       }
     }
-    if (ts.isFunctionDeclaration(node) && node.name) functions.set(node.name.text, node)
-    ts.forEachChild(node, indexDefinitions)
+    return symbol.valueDeclaration ?? symbol.declarations?.[0] ?? null
   }
-  indexDefinitions(sourceFile)
 
-  const render = (expression: ts.Expression, depth = 0): string | null => {
-    if (depth > 8) return null
+  const render = (
+    expression: ts.Expression | undefined,
+    depth = 0,
+    seen = new Set<ts.Declaration>(),
+    bindings = new Map<ts.Declaration, string>(),
+  ): string | null => {
+    if (!expression || depth > 20) return null
     if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
       return expression.text
     }
     if (ts.isTemplateExpression(expression)) {
       let rendered = expression.head.text
       for (const span of expression.templateSpans) {
-        rendered += render(span.expression, depth + 1) ?? '{p}'
+        rendered += render(
+          span.expression,
+          depth + 1,
+          seen,
+          bindings,
+        ) ?? '{p}'
         rendered += span.literal.text
       }
       return rendered
     }
-    if (ts.isParenthesizedExpression(expression)) return render(expression.expression, depth + 1)
+    if (ts.isParenthesizedExpression(expression)) {
+      return render(expression.expression, depth + 1, seen, bindings)
+    }
     if (ts.isAsExpression(expression) || ts.isSatisfiesExpression(expression)) {
-      return render(expression.expression, depth + 1)
+      return render(expression.expression, depth + 1, seen, bindings)
     }
     if (ts.isIdentifier(expression)) {
-      const value = values.get(expression.text)
-      return value ? render(value, depth + 1) : '{p}'
+      const declaration = resolveDeclaration(expression)
+      if (declaration && bindings.has(declaration)) {
+        return bindings.get(declaration) ?? '{p}'
+      }
+      if (
+        !declaration
+        || seen.has(declaration)
+        || !ts.isVariableDeclaration(declaration)
+        || !declaration.initializer
+      ) {
+        return '{p}'
+      }
+      seen.add(declaration)
+      const rendered = render(
+        declaration.initializer,
+        depth + 1,
+        seen,
+        bindings,
+      )
+      seen.delete(declaration)
+      return rendered
     }
     if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-      const left = render(expression.left, depth + 1)
-      const right = render(expression.right, depth + 1)
+      const left = render(expression.left, depth + 1, seen, bindings)
+      const right = render(expression.right, depth + 1, seen, bindings)
       return left === null || right === null ? null : left + right
     }
     if (ts.isCallExpression(expression)) {
       if (ts.isIdentifier(expression.expression)) {
         if (expression.expression.text === 'encodeURIComponent') return '{p}'
-        const fn = functions.get(expression.expression.text)
+        const declaration = resolveDeclaration(expression.expression)
+        if (!declaration || seen.has(declaration)) return '{p}'
+
+        let fn: ts.FunctionLikeDeclaration | null = null
+        if (
+          ts.isFunctionDeclaration(declaration)
+          || ts.isMethodDeclaration(declaration)
+          || ts.isFunctionExpression(declaration)
+          || ts.isArrowFunction(declaration)
+        ) {
+          fn = declaration
+        } else if (
+          ts.isVariableDeclaration(declaration)
+          && declaration.initializer
+          && (
+            ts.isFunctionExpression(declaration.initializer)
+            || ts.isArrowFunction(declaration.initializer)
+          )
+        ) {
+          fn = declaration.initializer
+        }
+
         if (fn) {
-          if (ts.isArrowFunction(fn) && !ts.isBlock(fn.body)) return render(fn.body, depth + 1)
-          if (fn.body && ts.isBlock(fn.body)) {
-            const returned = fn.body.statements.find(ts.isReturnStatement)?.expression
-            if (returned) return render(returned, depth + 1)
+          const returned = ts.isArrowFunction(fn) && !ts.isBlock(fn.body)
+            ? fn.body
+            : fn.body && ts.isBlock(fn.body)
+              ? fn.body.statements.find(ts.isReturnStatement)?.expression
+              : undefined
+          if (returned) {
+            const nextBindings = new Map(bindings)
+            fn.parameters.forEach((parameter, index) => {
+              const parameterDeclaration = ts.isIdentifier(parameter.name)
+                ? resolveDeclaration(parameter.name) ?? parameter
+                : parameter
+              nextBindings.set(
+                parameterDeclaration,
+                render(
+                  expression.arguments[index],
+                  depth + 1,
+                  seen,
+                  bindings,
+                ) ?? '{p}',
+              )
+            })
+            seen.add(declaration)
+            const rendered = render(
+              returned,
+              depth + 1,
+              seen,
+              nextBindings,
+            )
+            seen.delete(declaration)
+            return rendered
           }
         }
       }
       return '{p}'
     }
-    if (ts.isConditionalExpression(expression)) return render(expression.whenTrue, depth + 1)
+    if (ts.isConditionalExpression(expression)) {
+      return render(expression.whenTrue, depth + 1, seen, bindings)
+    }
     return '{p}'
   }
 
@@ -193,7 +360,21 @@ function collectRequestOperations(file: string): {
 
 describe('frontend HTTP methods and the published OpenAPI contract', () => {
   const sources = collectSources(join(frontendRoot, 'src'))
-  const collected = sources.map(collectRequestOperations)
+  const program = ts.createProgram(sources, {
+    allowImportingTsExtensions: true,
+    jsx: ts.JsxEmit.ReactJSX,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noEmit: true,
+    skipLibCheck: true,
+    target: ts.ScriptTarget.Latest,
+  })
+  const checker = program.getTypeChecker()
+  const collected = sources.map((file) => {
+    const sourceFile = program.getSourceFile(file)
+    assert.ok(sourceFile, `TypeScript Program 未载入 ${file}`)
+    return collectRequestOperations(file, sourceFile, checker)
+  })
   const apiCallCount = collected.reduce((sum, item) => sum + item.apiCallCount, 0)
   const operations = collected.flatMap((item) => item.operations)
   const invalidMethods = collected.flatMap((item) => item.invalidMethods)
@@ -229,6 +410,53 @@ describe('frontend HTTP methods and the published OpenAPI contract', () => {
           `  ${item.method} ${item.path} ← ${item.file}:${item.line}`,
         ).join('\n'),
     )
+  })
+
+  it('assigns every OpenAPI operation to a frontend call or an exact unwired decision', () => {
+    const undecided: string[] = []
+
+    for (const [specPathValue, methods] of spec) {
+      for (const method of methods) {
+        const key = `${method} ${specPathValue}`
+        const isCalled = operations.some((operation) =>
+          operation.method === method
+          && pathsMatch(operation.path, specPathValue),
+        )
+        if (!isCalled && !unwiredOperations.has(key)) undecided.push(key)
+      }
+    }
+
+    assert.deepEqual(
+      undecided,
+      [],
+      '以下 OpenAPI operation 前端既没有调用，也没有登记为刻意不接：\n'
+        + undecided.map((operation) => `  ${operation}`).join('\n')
+        + '\n新增后端方法时必须接入或写明不接原因；同一路径的其他方法不能替它过关。',
+    )
+  })
+
+  it('keeps every unwired operation exact, explained, present, and stale-proof', () => {
+    const malformed = [...unwiredOperations.entries()]
+      .filter(([key, reason]) => !/^(GET|POST|PUT|PATCH|DELETE) \/\S+$/.test(key) || !reason.trim())
+      .map(([key]) => key)
+    const absent = [...unwiredOperations.keys()].filter((key) => {
+      const separator = key.indexOf(' ')
+      const method = key.slice(0, separator)
+      const path = key.slice(separator + 1)
+      return !spec.get(path)?.has(method)
+    })
+    const stale = [...unwiredOperations.keys()].filter((key) => {
+      const separator = key.indexOf(' ')
+      const method = key.slice(0, separator)
+      const path = key.slice(separator + 1)
+      return operations.some((operation) =>
+        operation.method === method && pathsMatch(operation.path, path),
+      )
+    })
+
+    assert.deepEqual(malformed, [], `未接 operation 缺少精确键或原因：${malformed.join(', ')}`)
+    assert.deepEqual(absent, [], `未接 operation 已不在 OpenAPI：${absent.join(', ')}`)
+    assert.deepEqual(stale, [], `以下 operation 已接入，应移除未接登记：${stale.join(', ')}`)
   })
 
   it('keeps every documented contract-debt exception live, exact and stale-proof', () => {

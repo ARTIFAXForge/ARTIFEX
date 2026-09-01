@@ -23,6 +23,8 @@ import {
   getResumeHref,
   getSettingsHref,
   getTalentProfileHref,
+  getTalentEditHref,
+  getTalentVersionsHref,
   getWorkspaceHref,
   getWorkspaceRouteHref,
   getWorkspaceRoute,
@@ -129,15 +131,15 @@ describe('workspace location helpers', () => {
     assert.equal(getParseReviewHref('简历/01'), '/app/parse/review/%E7%AE%80%E5%8E%86%2F01')
     assert.deepEqual(
       getWorkspaceRoute('/app/parse/review/%E7%AE%80%E5%8E%86%2F01'),
-      { section: 'parse', parseView: 'review', reviewResumeId: '简历/01' },
+      { section: 'talent', talentId: '简历/01', talentEdit: true },
     )
     assert.equal(
       getWorkspaceRouteHref({
-        section: 'parse',
-        parseView: 'review',
-        reviewResumeId: '简历/01',
+        section: 'talent',
+        talentId: '简历/01',
+        talentEdit: true,
       }),
-      '/app/parse/review/%E7%AE%80%E5%8E%86%2F01',
+      '/app/talent/%E7%AE%80%E5%8E%86%2F01/edit',
     )
     assert.deepEqual(getWorkspaceRoute('/app/parse/unknown'), {
       section: 'dashboard',
@@ -149,6 +151,8 @@ describe('workspace location helpers', () => {
     assert.equal(getWorkspaceHref('talent'), '/app/talent')
     assert.deepEqual(getWorkspaceRoute('/app/talent'), { section: 'talent' })
     assert.equal(getTalentProfileHref('1024'), '/app/talent/1024/profile')
+    assert.equal(getTalentEditHref('1024'), '/app/talent/1024/edit')
+    assert.equal(getTalentVersionsHref('1024'), '/app/talent/1024/versions')
     assert.deepEqual(
       getWorkspaceRoute('/app/talent/1024/profile'),
       { section: 'talent', talentId: '1024' },

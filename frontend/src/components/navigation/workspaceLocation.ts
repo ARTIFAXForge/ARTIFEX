@@ -9,7 +9,7 @@ export type { GraphViewQuery } from './graphRouteQuery.ts'
 
 export type DevelopmentPlanView = 'recommendations'
 
-export type ResumeParseView = 'import' | 'queue' | 'review' | 'mobile'
+export type ResumeParseView = 'import' | 'queue' | 'mobile'
 
 /** 设置区的三个可寻址页签。 */
 export const settingsTabs = ['account', 'workspace', 'about'] as const
@@ -79,8 +79,9 @@ export type WorkspaceRoute = {
   recommendationId?: string | undefined
   parseView?: ResumeParseView | undefined
   settingsTab?: SettingsTab | undefined
-  reviewResumeId?: string | undefined
   talentId?: string | undefined
+  talentEdit?: boolean | undefined
+  talentVersions?: boolean | undefined
   matchReportId?: string | undefined
   graphField?: string | undefined
   graphJobId?: string | undefined
@@ -216,7 +217,7 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     if (segments.length === 4 && segments[2] === 'review') {
       const reviewResumeId = decodePathSegment(segments[3])
       return reviewResumeId
-        ? { section: 'parse', parseView: 'review', reviewResumeId }
+        ? { section: 'talent', talentId: reviewResumeId, talentEdit: true }
         : notFound()
     }
     return notFound()
@@ -227,6 +228,14 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     if (segments.length === 4 && segments[3] === 'profile') {
       const talentId = decodePathSegment(segments[2])
       return talentId ? { section: 'talent', talentId } : notFound()
+    }
+    if (segments.length === 4 && segments[3] === 'edit') {
+      const talentId = decodePathSegment(segments[2])
+      return talentId ? { section: 'talent', talentId, talentEdit: true } : notFound()
+    }
+    if (segments.length === 4 && segments[3] === 'versions') {
+      const talentId = decodePathSegment(segments[2])
+      return talentId ? { section: 'talent', talentId, talentVersions: true } : notFound()
     }
     return notFound()
   }
@@ -485,9 +494,7 @@ export function getWorkspaceRouteHref(
   if (route.section === 'agent' && route.agentRunId) {
     pathname = getAgentRunHref(route.agentRunId)
   } else if (route.section === 'parse') {
-    if (route.parseView === 'review' && route.reviewResumeId) {
-      pathname = getParseReviewHref(route.reviewResumeId)
-    } else if (route.parseView === 'queue') {
+    if (route.parseView === 'queue') {
       pathname = getParseQueueHref()
     } else if (route.parseView === 'mobile') {
       pathname = getParseMobileHref()
@@ -500,7 +507,9 @@ export function getWorkspaceRouteHref(
   } else if (route.section === 'talent' && route.matchReportId) {
     pathname = getMatchReportHref(route.matchReportId)
   } else if (route.section === 'talent' && route.talentId) {
-    pathname = getTalentProfileHref(route.talentId)
+    if (route.talentEdit) pathname = getTalentEditHref(route.talentId)
+    else if (route.talentVersions) pathname = getTalentVersionsHref(route.talentId)
+    else pathname = getTalentProfileHref(route.talentId)
   } else if (route.section === 'data-sources' && route.sourceId) {
     pathname = route.importTaskId
       ? getDataSourceImportTaskHref(route.sourceId, route.importTaskId)
@@ -687,6 +696,14 @@ export function getParseReviewHref(resumeId: string): string {
 
 export function getTalentProfileHref(talentId: string): string {
   return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/profile`
+}
+
+export function getTalentEditHref(talentId: string): string {
+  return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/edit`
+}
+
+export function getTalentVersionsHref(talentId: string): string {
+  return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/versions`
 }
 
 export function getMatchReportHref(reportId: string): string {

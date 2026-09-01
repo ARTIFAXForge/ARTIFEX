@@ -201,6 +201,7 @@ def test_normalization_rejects_oversized_payload_collections(
             [f"ev_{index}" for index in range(MAX_EXTRACTION_EVIDENCE_REFERENCES + 1)],
         ),
     ],
+    ids=("oversized_text", "too_many_evidence_ids"),
 )
 def test_normalization_rejects_oversized_nested_evidence_inputs(
     field_name: str,

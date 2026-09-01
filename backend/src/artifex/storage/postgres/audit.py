@@ -87,6 +87,60 @@ class AuditLogRepository:
         self._session.add(audit_log)
         return audit_log
 
+    def record_workspace_created(
+        self,
+        *,
+        workspace_id: str,
+        organization_id: str,
+        name: str,
+        actor_id: str,
+        request_id: str | None,
+    ) -> AuditLog:
+        audit_log = AuditLog(
+            workspace_id=workspace_id,
+            actor_type="user",
+            actor_id=actor_id,
+            action="workspace.created",
+            resource_type="workspace",
+            resource_id=workspace_id,
+            before_data=None,
+            after_data={
+                "organization_id": organization_id,
+                "name": name,
+            },
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
+    def record_workspace_deleted(
+        self,
+        *,
+        workspace_id: str,
+        organization_id: str,
+        name: str,
+        actor_id: str,
+        deleted_at: datetime,
+        request_id: str | None,
+    ) -> AuditLog:
+        audit_log = AuditLog(
+            workspace_id=workspace_id,
+            actor_type="user",
+            actor_id=actor_id,
+            action="workspace.deleted",
+            resource_type="workspace",
+            resource_id=workspace_id,
+            before_data={
+                "organization_id": organization_id,
+                "name": name,
+                "deleted_at": None,
+            },
+            after_data={"deleted_at": deleted_at.isoformat()},
+            request_id=request_id,
+        )
+        self._session.add(audit_log)
+        return audit_log
+
     def record_bulk_review_status_change(
         self,
         *,

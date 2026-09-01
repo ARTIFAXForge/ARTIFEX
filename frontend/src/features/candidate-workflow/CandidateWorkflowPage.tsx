@@ -85,7 +85,7 @@ type CandidateWorkflowPageProps = {
   canAnalyze?: boolean
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
-  /** 解析记录只读；上传与校对都在「简历解析」，这里只提供跳转。 */
+  /** 解析记录只读；新文件上传在「简历解析」，这里只提供跳转。 */
   onOpenParse?: () => void
   onMatchSelected: (matchId: string) => void
   onMatchClosed: () => void
@@ -197,16 +197,20 @@ function getJobLabel(job: JobSummary, options: JobSummary[]): string {
     : `${job.job_name} · ${job.level}`
 }
 
-const versionTriggerLabels: Record<'upload' | 'retry' | 'reparse', string> = {
+const versionTriggerLabels: Record<'upload' | 'retry' | 'reparse' | 'edit' | 'restore', string> = {
   upload: '首次上传',
   retry: '失败重试',
   reparse: '重新解析',
+  edit: '人工编辑',
+  restore: '版本恢复',
 }
 
 const versionTriggerLabelsEn: typeof versionTriggerLabels = {
   upload: 'Initial upload',
   retry: 'Retry after failure',
   reparse: 'Reparse',
+  edit: 'Manual edit',
+  restore: 'Version restore',
 }
 
 const resolutionStatusLabels: Record<CandidateResumeSkill['resolution_status'], string> = {
@@ -527,7 +531,7 @@ function ResumeWorkspace({
   canManageResumes: boolean
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
-  /** 上传与校对都属于「简历解析」，这里只负责把人送过去。 */
+  /** 上传属于「简历解析」，这里只负责把人送过去。 */
   onOpenParse: () => void
 }) {
   const { english, text } = useUiLanguage()
@@ -747,7 +751,7 @@ function ResumeWorkspace({
       <EmptyPanel
         icon={<FileSearch size={19} />}
         title={text('选择一条解析记录', 'Select a parsed resume')}
-        description={text('这里是已入库简历的档案：查看历史版本、证据链，以及归档与恢复。要上传新简历或校对解析结果，请到「简历解析」。', 'This archive contains parsed resumes, version history, and evidence chains. Use Resume Parsing to upload or review parsing results.')}
+        description={text('这里是已入库简历的档案：查看历史版本、证据链，以及归档与恢复。上传新简历请到「简历解析」；内容修改请从人才详情进入编辑器。', 'This archive contains parsed resumes, version history, and evidence chains. Use Resume Parsing for uploads and the talent detail editor for changes.')}
         action={<Button variant="primary" onClick={onOpenParse}><ArrowRight size={14} />{text('前往简历解析', 'Open Resume Parsing')}</Button>}
       />
     </div>
@@ -800,7 +804,7 @@ function ResumeDetailCanvas({
     <div className="cw-detail-canvas">
       <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} />{disposition !== 'unknown' ? <span>{disposition === 'archived' ? text('已归档', 'Archived') : text('活跃', 'Active')}</span> : null}</div><h1>{detail.file_name}</h1></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />{text('刷新', 'Refresh')}</Button><Button variant="primary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? text('归档中', 'Archiving') : text('归档', 'Archive')}</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition !== 'archived'} onClick={onRestore}><RotateCcw size={14} />{mutation === 'restore' ? text('恢复中', 'Restoring') : text('恢复', 'Restore')}</Button></div></header>
       {error ? <Notice tone="danger">{errorText(error, english)}</Notice> : null}
-      {detail.archived_at ? <Notice tone="warning">{text(`这条记录已于 ${formatDate(detail.archived_at)} 归档，为只读档案。恢复后才会重新出现在「简历解析」队列里，也才能继续校对。`, `This record was archived at ${formatDate(detail.archived_at, true)} and is read-only. Restore it to return it to Resume Parsing and continue review.`)}</Notice> : null}
+      {detail.archived_at ? <Notice tone="warning">{text(`这条记录已于 ${formatDate(detail.archived_at)} 归档，为只读档案。恢复后才能继续编辑并发布新版本。`, `This record was archived at ${formatDate(detail.archived_at, true)} and is read-only. Restore it before editing and publishing a new version.`)}</Notice> : null}
       {confirmDelete ? <Notice tone="danger" action={<div className="cw-inline-actions"><button type="button" onClick={onCancelDelete}>{text('取消', 'Cancel')}</button><button type="button" onClick={onDelete} disabled={mutation === 'delete'}>{mutation === 'delete' ? text('删除中', 'Deleting') : text('确认删除', 'Delete')}</button></div>}>{text(`删除后这条解析记录无法从当前界面恢复。确认删除“${detail.file_name}”？`, `This parsed resume cannot be recovered from this screen after deletion. Delete “${detail.file_name}”?`)}</Notice> : null}
       <section className="cw-metric-row" aria-label={text('解析摘要', 'Parsing summary')}><div><span>{text('技能', 'Skills')}</span><strong>{skills.length}</strong><small>{text('已提取', 'Extracted')}</small></div><div><span>{text('工作年限', 'Experience')}</span><strong>{profile ? profile.work_experience_years.toFixed(1) : text('暂无', 'N/A')}</strong><small>{text('年', 'years')}</small></div><div><span>{text('项目', 'Projects')}</span><strong>{profile?.project_experiences.length ?? text('暂无', 'N/A')}</strong><small>{text('条经历', 'entries')}</small></div><div><span>{text('整体置信度', 'Overall confidence')}</span><strong>{formatScore(profile?.overall_confidence, english)}</strong><small>{text('结构化提取', 'Structured extraction')}</small></div><div><span>{text('警告', 'Warnings')}</span><strong>{warnings.length}</strong><small>{text('需关注', 'Needs attention')}</small></div></section>
       <section className="cw-process-band">
@@ -810,7 +814,7 @@ function ResumeDetailCanvas({
       <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('技能与证据', 'Skills and evidence')}</span><h2>{text('解析技能表', 'Parsed skills')}</h2></div><small>{text('点击一行查看右侧证据', 'Select a row to inspect evidence')}</small></div>
         {skills.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>{text('技能', 'Skill')}</th><th>{text('分类', 'Category')}</th><th>{text('水平', 'Level')}</th><th>{text('经验', 'Experience')}</th><th>{text('解析状态', 'Resolution')}</th><th>{text('置信度', 'Confidence')}</th></tr></thead><tbody>{skills.map((skill) => { const key = skill.resume_skill_id ?? skill.skill_name; return <tr key={key} className={selectedSkillId === key ? 'is-selected' : undefined} onClick={() => onSelectSkill(key)}><td><button type="button" onClick={() => onSelectSkill(key)}><strong>{skill.skill_name}</strong></button></td><td>{skill.category ? getSkillCategoryLabel(skill.category, language) : text('未分类', 'Uncategorized')}</td><td>{skill.level ?? text('未提供', 'Not provided')}</td><td>{formatMonths(skill.experience_months, english)}</td><td><span className={`cw-resolution cw-resolution--${skill.resolution_status}`}>{(english ? resolutionStatusLabelsEn : resolutionStatusLabels)[skill.resolution_status]}</span></td><td><strong>{formatScore(skill.confidence, english)}</strong></td></tr>})}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={detail.parse_status === 'succeeded' ? text('没有提取到技能', 'No skills extracted') : text('等待解析结果', 'Waiting for parsing result')} description={detail.parse_status === 'succeeded' ? text('解析完成，但没有发现技能。', 'Parsing completed but found no skills.') : text('解析完成后显示在这里。', 'Results will appear after parsing completes.')} />}
       </section>
-      <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('解析历史', 'Parsing history')}</span><h2>{text('历史版本', 'Versions')}</h2></div><small>{text('每次上传、重试与重新解析都会留下一个版本', 'Each upload, retry, and reparse creates a version')}</small></div>
+      <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('解析历史', 'Parsing history')}</span><h2>{text('历史版本', 'Versions')}</h2></div><small>{text('解析、编辑与恢复都会留下不可覆盖的版本', 'Parsing, editing, and restoring create immutable versions')}</small></div>
         {versions.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>{text('版本', 'Version')}</th><th>{text('触发方式', 'Trigger')}</th><th>{text('状态', 'Status')}</th><th>{text('整体置信度', 'Overall confidence')}</th><th>{text('完成时间', 'Completed at')}</th></tr></thead><tbody>{versions.map((version) => <tr key={version.parse_run_id}><td><strong>v{version.run_no}</strong></td><td>{(english ? versionTriggerLabelsEn : versionTriggerLabels)[version.trigger ?? 'upload']}</td><td><StatusBadge status={version.parse_status} /></td><td>{formatScore(version.overall_confidence, english)}</td><td>{version.finished_at ? formatDate(version.finished_at, english) : text('未完成', 'Not completed')}</td></tr>)}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={text('没有可显示的版本', 'No versions to display')} description={text('解析版本读取失败或这条记录尚未产生解析运行。', 'Version history is unavailable or this record has not produced a parsing run.')} />}
       </section>
       {profile?.evidence_profile?.episodes.length ? <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('项目、实习与工作经历', 'Project, internship, and work experience')}</span><h2>{text('真实交付经历与能力声明', 'Delivery experience and capability claims')}</h2></div><small>{profile.evidence_profile.capability_claims.length} {text('条证据支持的能力声明', 'evidence-backed capability claims')}</small></div><div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>{text('经历', 'Experience')}</th><th>{text('个人动作与责任', 'Actions and responsibility')}</th><th>{text('技术使用方式', 'Technology usage')}</th><th>{text('证据', 'Evidence')}</th></tr></thead><tbody>{profile.evidence_profile.episodes.map((episode) => <tr key={episode.episode_id}><td><strong>{episode.title}</strong><small>{(english ? episodeTypeLabelsEn : episodeTypeLabels)[episode.episode_type] ?? text('其他经历', 'Other experience')}</small></td><td>{episode.actions.length ? episode.actions.join(text('；', '; ')) : text('材料未明确说明个人动作', 'The material does not clearly state individual actions')}</td><td>{episode.technology_usage.length ? episode.technology_usage.map((item) => item.technology).join(text('、', ', ')) : text('未识别到可核实的技术使用方式', 'No verifiable technology usage identified')}</td><td>{episode.evidence_segment_ids.length} {text('段原文', 'excerpts')}</td></tr>)}</tbody></table></div></section> : null}

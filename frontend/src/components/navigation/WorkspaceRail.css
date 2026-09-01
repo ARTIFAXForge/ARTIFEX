@@ -24,13 +24,30 @@
 
 .workspace-navigation__identity {
   min-width: 0;
+  width: 100%;
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-columns: 38px minmax(0, 1fr) 16px;
   align-items: center;
   gap: 8px;
   margin: 0 0 10px;
   padding: 2px 6px 12px;
+  color: inherit;
+  background: transparent;
+  border: 0;
   border-bottom: 1px solid var(--artifex-sidebar-border);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.workspace-navigation__identity:hover,
+.workspace-navigation__identity[aria-expanded='true'] {
+  background: var(--artifex-sidebar-item-bg);
+}
+
+.workspace-navigation__identity:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .workspace-navigation__mark {

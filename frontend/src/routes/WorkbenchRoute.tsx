@@ -36,6 +36,7 @@ import { buildLoginHref } from '../features/auth/authState'
 import type { CurrentUser, WorkspaceAccessItem } from '../features/auth/api'
 import { useAuth } from '../features/auth/authContext'
 import { UserMenu } from '../features/auth/UserMenu'
+import { OrganizationWorkspaceSwitcher } from '../features/organizations/OrganizationWorkspaceSwitcher.tsx'
 import type { DataSource } from '../features/data-sources/api'
 import { describeMissingPermission, roleHasPermission } from '../features/auth/permissions'
 import { useLanguagePreference } from '../features/settings/useLanguagePreference'
@@ -57,6 +58,8 @@ const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/
 const ResumeParsePage = lazy(() => import('../features/resume-parse/ResumeParsePage').then((module) => ({ default: module.ResumeParsePage })))
 const TalentLibraryPage = lazy(() => import('../features/resume-parse/TalentLibraryPage').then((module) => ({ default: module.TalentLibraryPage })))
 const TalentProfilePage = lazy(() => import('../features/resume-parse/TalentProfilePage').then((module) => ({ default: module.TalentProfilePage })))
+const ResumeEditPage = lazy(() => import('../features/resume-parse/ResumeEditPage').then((module) => ({ default: module.ResumeEditPage })))
+const ResumeVersionManagementPage = lazy(() => import('../features/resume-parse/ResumeVersionManagementPage').then((module) => ({ default: module.ResumeVersionManagementPage })))
 const MatchReportPage = lazy(() => import('../features/resume-parse/MatchReportPage').then((module) => ({ default: module.MatchReportPage })))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 const SkillsPage = lazy(() => import('../features/skills').then((module) => ({ default: module.SkillsPage })))
@@ -145,8 +148,10 @@ function WorkbenchApp({
   const role = currentWorkspace.role
   const can = useCallback(
     (permission: Parameters<typeof roleHasPermission>[1]) =>
-      roleHasPermission(role, permission),
-    [role],
+      roleHasPermission(role, permission, {
+        reviewerCanRunAgent: currentWorkspace.reviewer_can_run_agent,
+      }),
+    [currentWorkspace.reviewer_can_run_agent, role],
   )
 
   const closeGlobalNavigation = useCallback(() => setIsGlobalNavigationOpen(false), [])
@@ -393,7 +398,9 @@ function WorkbenchApp({
     // A deep link can still point at a section this role cannot read. The
     // server would answer 403; say so here instead of rendering a page whose
     // every request fails.
-    if (!canRoleReachSection(role, route.section)) {
+    if (!canRoleReachSection(role, route.section, {
+      reviewerCanRunAgent: currentWorkspace.reviewer_can_run_agent,
+    })) {
       return (
         <SectionPermissionNotice
           section={route.section}
@@ -486,13 +493,9 @@ function WorkbenchApp({
         return (
           <ResumeParsePage
             view={route.parseView ?? 'import'}
-            reviewResumeId={route.reviewResumeId}
             canManage={can('data.manage')}
             onViewChange={(parseView) =>
               commitRoute({ section: 'parse', parseView })
-            }
-            onOpenReview={(reviewResumeId) =>
-              commitRoute({ section: 'parse', parseView: 'review', reviewResumeId })
             }
             onOpenTalent={(talentId) =>
               commitRoute({ section: 'talent', talentId })
@@ -512,12 +515,38 @@ function WorkbenchApp({
             />
           )
         }
+        if (route.talentId && route.talentEdit) {
+          return (
+            <ResumeEditPage
+              key={`${route.talentId}-edit`}
+              talentId={route.talentId}
+              canEdit={can('data.manage')}
+              onBack={() => commitRoute({ section: 'talent', talentId: route.talentId })}
+              onSaved={() => commitRoute({ section: 'talent', talentId: route.talentId })}
+              onOpenVersions={() => commitRoute({ section: 'talent', talentId: route.talentId, talentVersions: true })}
+            />
+          )
+        }
+        if (route.talentId && route.talentVersions) {
+          return (
+            <ResumeVersionManagementPage
+              key={`${route.talentId}-versions`}
+              talentId={route.talentId}
+              canEdit={can('data.manage')}
+              onBack={() => commitRoute({ section: 'talent', talentId: route.talentId })}
+              onEdit={() => commitRoute({ section: 'talent', talentId: route.talentId, talentEdit: true })}
+            />
+          )
+        }
         return route.talentId ? (
           <TalentProfilePage
             key={route.talentId}
             talentId={route.talentId}
+            canEdit={can('data.manage')}
             canAnalyze={can('analysis.run')}
             onBack={() => commitRoute({ section: 'talent' })}
+            onEdit={() => commitRoute({ section: 'talent', talentId: route.talentId, talentEdit: true })}
+            onOpenVersions={() => commitRoute({ section: 'talent', talentId: route.talentId, talentVersions: true })}
             onOpenReport={(matchReportId) =>
               commitRoute({ section: 'talent', matchReportId })
             }
@@ -699,7 +728,8 @@ function WorkbenchApp({
               section: nextSettingsTab === 'workspace' ? 'settings' : 'preferences',
               settingsTab: nextSettingsTab,
             })}
-            onWorkspaceChanged={() => void onWorkspaceChanged()}
+            onWorkspaceChanged={onWorkspaceChanged}
+            onSwitchWorkspace={handleWorkspaceSwitch}
           />
         )
       }
@@ -767,14 +797,18 @@ function WorkbenchApp({
             <strong>{english ? workspaceSectionLabelsEn[activeSection] : workspaceSectionLabels[activeSection]}</strong>
           </span>
           <ThemeToggle />
+          <OrganizationWorkspaceSwitcher
+            placement="topbar"
+            currentWorkspace={currentWorkspace}
+            switchingWorkspaceId={switchingWorkspaceId}
+            onSwitchWorkspace={handleWorkspaceSwitch}
+            onWorkspacesChanged={onWorkspaceChanged}
+          />
           <div className="app-topbar__workbench-user">
             <UserMenu
               handleSSOBindingCallback={false}
               user={user}
-              currentWorkspace={currentWorkspace}
-              switchingWorkspaceId={switchingWorkspaceId}
               isLogoutPending={isLogoutPending}
-              onSwitchWorkspace={handleWorkspaceSwitch}
               onLogout={handleLogout}
               onOpenSettings={() => {
                 commitRoute({ section: 'preferences', settingsTab: 'account' })
@@ -789,6 +823,7 @@ function WorkbenchApp({
           <GlobalNavigationPanel
             activeSection={activeSection}
             role={role}
+            reviewerCanRunAgent={currentWorkspace.reviewer_can_run_agent}
             onClose={closeGlobalNavigation}
             onOpenRecent={() => openNavigationPanel('recent')}
             onSelectSection={selectSection}
@@ -828,6 +863,7 @@ function WorkbenchApp({
           isNavigationOpen={isNavigationOpen}
           onSelectSection={selectSection}
           onSwitchWorkspace={handleWorkspaceSwitch}
+          onWorkspacesChanged={onWorkspaceChanged}
           onLogout={handleLogout}
         />
 

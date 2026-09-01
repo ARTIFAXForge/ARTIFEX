@@ -3,10 +3,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+import json
 from typing import Literal
 
 from artifex.core.settings import Settings
-from artifex.identity.permissions import WorkspaceRole
+from artifex.identity.permissions import (
+    OrganizationPermission,
+    OrganizationRole,
+    WorkspaceRole,
+    organization_role_has_permission,
+)
 from artifex.identity.security import (
     hash_secret,
     new_identifier,
@@ -18,14 +25,18 @@ from artifex.models.identity import (
     API_KEY_ROLES,
     INVITE_LINK_ROLES,
     Organization,
+    OrganizationAuditLog,
+    OrganizationCreationIdempotency,
     OrganizationMembership,
     Workspace,
     WorkspaceApiKey,
+    WorkspaceCreationIdempotency,
     WorkspaceInvitation,
     WorkspaceInviteLink,
     WorkspaceMembership,
 )
-from artifex.models.base import DEFAULT_WORKSPACE_ID
+from artifex.models.base import DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
+from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.fields import OccupationFieldRepository
 from artifex.storage.postgres.identity import (
     IdentityRepository,
@@ -77,6 +88,30 @@ class WorkspaceNotFoundError(LookupError):
     pass
 
 
+class OrganizationNotFoundError(LookupError):
+    pass
+
+
+class OrganizationPermissionDeniedError(PermissionError):
+    pass
+
+
+class OrganizationConflictError(ValueError):
+    pass
+
+
+class OrganizationIdempotencyConflictError(OrganizationConflictError):
+    pass
+
+
+class OrganizationRequestValidationError(ValueError):
+    pass
+
+
+class WorkspacePermissionDeniedError(PermissionError):
+    pass
+
+
 class MembershipNotFoundError(LookupError):
     pass
 
@@ -85,10 +120,41 @@ class WorkspaceConflictError(ValueError):
     pass
 
 
+class WorkspaceIdempotencyConflictError(WorkspaceConflictError):
+    pass
+
+
+class WorkspaceRequestValidationError(ValueError):
+    pass
+
+
 @dataclass(frozen=True, slots=True)
 class CreatedOrganization:
     organization: Organization
+    workspace: Workspace | None
+    replayed: bool
+    role: OrganizationRole
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedWorkspace:
     workspace: Workspace
+    replayed: bool
+    role: WorkspaceRole
+
+
+@dataclass(frozen=True, slots=True)
+class OrganizationWorkspaceAccess:
+    workspace: Workspace
+    role: WorkspaceRole
+
+
+@dataclass(frozen=True, slots=True)
+class UserOrganizationAccess:
+    organization: Organization
+    role: OrganizationRole
+    can_create_workspace: bool
+    workspaces: tuple[OrganizationWorkspaceAccess, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,10 +199,12 @@ class WorkspaceService:
         repository: IdentityRepository,
         field_repository: OccupationFieldRepository,
         settings: Settings,
+        audit_repository: AuditLogRepository | None = None,
     ) -> None:
         self._repository = repository
         self._field_repository = field_repository
         self._settings = settings
+        self._audit_repository = audit_repository
 
     async def list_for_user(
         self,
@@ -144,21 +212,398 @@ class WorkspaceService:
     ) -> tuple[OrganizationWorkspaceRow, ...]:
         return await self._repository.list_user_workspaces(user_id)
 
+    async def list_organizations_for_user(
+        self,
+        user_id: str,
+    ) -> tuple[UserOrganizationAccess, ...]:
+        organizations = await self._repository.list_user_organizations(user_id)
+        workspace_rows = await self._repository.list_user_workspaces(user_id)
+        workspaces_by_organization: dict[str, list[OrganizationWorkspaceAccess]] = {}
+        for row in workspace_rows:
+            workspaces_by_organization.setdefault(
+                row.organization.organization_id, []
+            ).append(
+                OrganizationWorkspaceAccess(
+                    workspace=row.workspace,
+                    role=WorkspaceRole(row.role),
+                )
+            )
+
+        result: list[UserOrganizationAccess] = []
+        for access in organizations:
+            role = OrganizationRole(access.membership.role)
+            result.append(
+                UserOrganizationAccess(
+                    organization=access.organization,
+                    role=role,
+                    can_create_workspace=organization_role_has_permission(
+                        role,
+                        OrganizationPermission.WORKSPACE_CREATE,
+                    ),
+                    workspaces=tuple(
+                        workspaces_by_organization.get(
+                            access.organization.organization_id,
+                            (),
+                        )
+                    ),
+                )
+            )
+        return tuple(result)
+
     async def create_organization(
         self,
         *,
         user_id: str,
         organization_name: str,
-        workspace_name: str,
+        workspace_name: str | None = None,
+        idempotency_key: str | None = None,
+        request_id: str | None = None,
     ) -> CreatedOrganization:
         organization_name = self._required_name(organization_name)
-        workspace_name = self._required_name(workspace_name)
+        normalized_workspace_name = (
+            self._required_name(workspace_name) if workspace_name is not None else None
+        )
+        normalized_idempotency_key = self._optional_idempotency_key(idempotency_key)
+        request_digest = self._organization_creation_digest(
+            organization_name,
+            normalized_workspace_name,
+        )
+
+        if normalized_idempotency_key is not None:
+            await self._repository.lock_organization_creation(
+                user_id,
+                normalized_idempotency_key,
+            )
+            existing = (
+                await self._repository.get_organization_creation_idempotency(
+                    user_id,
+                    normalized_idempotency_key,
+                )
+            )
+            if existing is not None:
+                if existing.request_digest != request_digest:
+                    raise OrganizationIdempotencyConflictError(
+                        "同一 Idempotency-Key 已用于不同的组织创建请求"
+                    )
+                organization = await self._repository.get_organization(
+                    existing.organization_id,
+                    include_deleted=True,
+                )
+                if organization is None or organization.deleted_at is not None:
+                    raise OrganizationIdempotencyConflictError(
+                        "该幂等请求创建的 Organization 已被删除"
+                    )
+                membership = await self._repository.get_organization_membership(
+                    organization.organization_id,
+                    user_id,
+                )
+                if membership is None:
+                    raise OrganizationPermissionDeniedError(
+                        organization.organization_id
+                    )
+                return CreatedOrganization(
+                    organization=organization,
+                    # The receipt deliberately identifies the Organization only.
+                    # API callers load the current Workspace collection separately,
+                    # so a renamed/deleted legacy first Workspace cannot break replay.
+                    workspace=None,
+                    replayed=True,
+                    role=OrganizationRole(membership.role),
+                )
+
         organization = Organization(
             organization_id=new_identifier("org"),
             name=organization_name,
             slug=new_slug("org"),
             created_by_user_id=user_id,
         )
+        workspace = (
+            Workspace(
+                workspace_id=new_identifier("ws"),
+                organization_id=organization.organization_id,
+                name=normalized_workspace_name,
+                slug=new_slug("workspace"),
+            )
+            if normalized_workspace_name is not None
+            else None
+        )
+        instances: list[object] = [
+            organization,
+            OrganizationMembership(
+                organization_id=organization.organization_id,
+                user_id=user_id,
+                role=OrganizationRole.OWNER.value,
+            ),
+        ]
+        if workspace is not None:
+            instances.extend(
+                [
+                    workspace,
+                    WorkspaceMembership(
+                        workspace_id=workspace.workspace_id,
+                        user_id=user_id,
+                        role=WorkspaceRole.OWNER.value,
+                    ),
+                ]
+            )
+        self._repository.add(*instances)
+        await self._repository.flush()
+
+        if workspace is not None:
+            cloned_fields = await self._field_repository.clone_published_catalog(
+                source_workspace_id=DEFAULT_WORKSPACE_ID,
+                target_workspace_id=workspace.workspace_id,
+            )
+            if cloned_fields == 0:
+                raise WorkspaceConflictError(
+                    "默认 Workspace 尚未初始化已发布岗位领域目录"
+                )
+
+        if normalized_idempotency_key is not None:
+            self._repository.add(
+                OrganizationCreationIdempotency(
+                    idempotency_id=new_identifier("oci"),
+                    created_by_user_id=user_id,
+                    idempotency_key=normalized_idempotency_key,
+                    request_digest=request_digest,
+                    organization_id=organization.organization_id,
+                )
+            )
+        self._record_organization_audit(
+            organization_id=organization.organization_id,
+            actor_id=user_id,
+            action="organization.created",
+            before_data=None,
+            after_data=self._organization_snapshot(organization),
+            request_id=request_id,
+        )
+        if workspace is not None:
+            self._record_organization_audit(
+                organization_id=organization.organization_id,
+                actor_id=user_id,
+                action="workspace.created",
+                before_data=None,
+                after_data=self._workspace_snapshot(workspace),
+                request_id=request_id,
+            )
+            if self._audit_repository is not None:
+                self._repository.set_workspace_scope(workspace.workspace_id)
+                self._audit_repository.record_workspace_created(
+                    workspace_id=workspace.workspace_id,
+                    organization_id=organization.organization_id,
+                    name=workspace.name,
+                    actor_id=user_id,
+                    request_id=request_id,
+                )
+        await self._repository.flush()
+        return CreatedOrganization(
+            organization=organization,
+            workspace=workspace,
+            replayed=False,
+            role=OrganizationRole.OWNER,
+        )
+
+    async def get_organization_for_user(
+        self,
+        organization_id: str,
+        user_id: str,
+    ) -> UserOrganizationAccess:
+        organization = await self._repository.get_organization(organization_id)
+        if organization is None:
+            raise OrganizationNotFoundError(organization_id)
+        membership = await self._repository.get_organization_membership(
+            organization_id,
+            user_id,
+        )
+        if membership is None:
+            raise OrganizationNotFoundError(organization_id)
+        role = OrganizationRole(membership.role)
+        rows = await self._repository.list_organization_workspaces_for_user(
+            organization_id,
+            user_id,
+        )
+        return UserOrganizationAccess(
+            organization=organization,
+            role=role,
+            can_create_workspace=organization_role_has_permission(
+                role,
+                OrganizationPermission.WORKSPACE_CREATE,
+            ),
+            workspaces=tuple(
+                OrganizationWorkspaceAccess(
+                    workspace=row.workspace,
+                    role=WorkspaceRole(row.role),
+                )
+                for row in rows
+            ),
+        )
+
+    async def update_organization(
+        self,
+        organization_id: str,
+        user_id: str,
+        *,
+        name: str,
+        request_id: str | None = None,
+    ) -> UserOrganizationAccess:
+        organization, membership = await self._locked_organization_access(
+            organization_id,
+            user_id,
+        )
+        role = OrganizationRole(membership.role)
+        if not organization_role_has_permission(
+            role,
+            OrganizationPermission.ORGANIZATION_CONFIGURE,
+        ):
+            raise OrganizationPermissionDeniedError(organization_id)
+        before_data = self._organization_snapshot(organization)
+        organization.name = self._required_name(name)
+        self._record_organization_audit(
+            organization_id=organization_id,
+            actor_id=user_id,
+            action="organization.updated",
+            before_data=before_data,
+            after_data=self._organization_snapshot(organization),
+            request_id=request_id,
+        )
+        await self._repository.flush()
+        rows = await self._repository.list_organization_workspaces_for_user(
+            organization_id,
+            user_id,
+        )
+        return UserOrganizationAccess(
+            organization=organization,
+            role=role,
+            can_create_workspace=organization_role_has_permission(
+                role,
+                OrganizationPermission.WORKSPACE_CREATE,
+            ),
+            workspaces=tuple(
+                OrganizationWorkspaceAccess(row.workspace, WorkspaceRole(row.role))
+                for row in rows
+            ),
+        )
+
+    async def delete_organization(
+        self,
+        organization_id: str,
+        user_id: str,
+        *,
+        confirmation_name: str,
+        request_id: str | None = None,
+    ) -> None:
+        organization, membership = await self._locked_organization_access(
+            organization_id,
+            user_id,
+        )
+        role = OrganizationRole(membership.role)
+        if not organization_role_has_permission(
+            role,
+            OrganizationPermission.ORGANIZATION_DELETE,
+        ):
+            raise OrganizationPermissionDeniedError(organization_id)
+        if organization_id == DEFAULT_ORGANIZATION_ID:
+            raise OrganizationConflictError("默认 Organization 不能删除")
+        if confirmation_name.strip() != organization.name:
+            raise OrganizationConflictError("确认名称与 Organization 名称不一致")
+        active_workspaces = (
+            await self._repository.count_active_organization_workspaces(
+                organization_id
+            )
+        )
+        if active_workspaces:
+            raise OrganizationConflictError(
+                "请先删除 Organization 下的所有有效 Workspace"
+            )
+        before_data = self._organization_snapshot(organization)
+        organization.deleted_at = datetime.now(UTC)
+        self._record_organization_audit(
+            organization_id=organization_id,
+            actor_id=user_id,
+            action="organization.deleted",
+            before_data=before_data,
+            after_data=self._organization_snapshot(organization),
+            request_id=request_id,
+        )
+        await self._repository.flush()
+
+    async def create_workspace(
+        self,
+        *,
+        organization_id: str,
+        user_id: str,
+        name: str,
+        idempotency_key: str,
+        request_id: str | None = None,
+    ) -> CreatedWorkspace:
+        workspace_name = self._required_name(name)
+        normalized_idempotency_key = idempotency_key.strip()
+        if not normalized_idempotency_key:
+            raise WorkspaceRequestValidationError("Idempotency-Key 不能为空")
+        if len(normalized_idempotency_key) > 200:
+            raise WorkspaceRequestValidationError("Idempotency-Key 不能超过 200 个字符")
+
+        organization = await self._repository.get_organization(
+            organization_id,
+            for_update=True,
+        )
+        if organization is None:
+            raise OrganizationNotFoundError(organization_id)
+        membership = await self._repository.get_organization_membership(
+            organization_id,
+            user_id,
+            for_update=True,
+        )
+        if membership is None:
+            # Do not let authenticated users distinguish a missing Organization
+            # from one that exists in another tenant.
+            raise OrganizationNotFoundError(organization_id)
+        organization_role = OrganizationRole(membership.role)
+        if not organization_role_has_permission(
+            organization_role,
+            OrganizationPermission.WORKSPACE_CREATE,
+        ):
+            raise OrganizationPermissionDeniedError(organization_id)
+
+        request_digest = self._workspace_creation_digest(workspace_name)
+        await self._repository.lock_workspace_creation(
+            organization_id,
+            user_id,
+            normalized_idempotency_key,
+        )
+        existing = await self._repository.get_workspace_creation_idempotency(
+            organization_id,
+            user_id,
+            normalized_idempotency_key,
+        )
+        if existing is not None:
+            if existing.request_digest != request_digest:
+                raise WorkspaceIdempotencyConflictError(
+                    "同一 Idempotency-Key 已用于不同的创建请求"
+                )
+            workspace = await self._repository.get_workspace(
+                existing.workspace_id,
+                include_deleted=True,
+            )
+            if workspace is None or workspace.deleted_at is not None:
+                raise WorkspaceIdempotencyConflictError(
+                    "该幂等请求创建的 Workspace 已被删除"
+                )
+            current_membership = await self._repository.get_membership(
+                workspace.workspace_id,
+                user_id,
+                for_update=True,
+            )
+            if current_membership is None:
+                # The receipt remains durable after membership changes, but it
+                # must not become a side channel for Workspace metadata.
+                raise WorkspacePermissionDeniedError(workspace.workspace_id)
+            return CreatedWorkspace(
+                workspace=workspace,
+                replayed=True,
+                role=WorkspaceRole(current_membership.role),
+            )
+
         workspace = Workspace(
             workspace_id=new_identifier("ws"),
             organization_id=organization.organization_id,
@@ -166,12 +611,7 @@ class WorkspaceService:
             slug=new_slug("workspace"),
         )
         self._repository.add(
-            organization,
             workspace,
-            OrganizationMembership(
-                organization_id=organization.organization_id,
-                user_id=user_id,
-            ),
             WorkspaceMembership(
                 workspace_id=workspace.workspace_id,
                 user_id=user_id,
@@ -184,10 +624,40 @@ class WorkspaceService:
             target_workspace_id=workspace.workspace_id,
         )
         if cloned_fields == 0:
-            raise WorkspaceConflictError(
-                "默认 Workspace 尚未初始化已发布岗位领域目录"
+            raise WorkspaceConflictError("默认 Workspace 尚未初始化已发布岗位领域目录")
+        self._repository.add(
+            WorkspaceCreationIdempotency(
+                idempotency_id=new_identifier("wci"),
+                organization_id=organization.organization_id,
+                created_by_user_id=user_id,
+                idempotency_key=normalized_idempotency_key,
+                request_digest=request_digest,
+                workspace_id=workspace.workspace_id,
             )
-        return CreatedOrganization(organization, workspace)
+        )
+        self._record_organization_audit(
+            organization_id=organization.organization_id,
+            actor_id=user_id,
+            action="workspace.created",
+            before_data=None,
+            after_data=self._workspace_snapshot(workspace),
+            request_id=request_id,
+        )
+        if self._audit_repository is not None:
+            self._repository.set_workspace_scope(workspace.workspace_id)
+            self._audit_repository.record_workspace_created(
+                workspace_id=workspace.workspace_id,
+                organization_id=organization.organization_id,
+                name=workspace.name,
+                actor_id=user_id,
+                request_id=request_id,
+            )
+        await self._repository.flush()
+        return CreatedWorkspace(
+            workspace=workspace,
+            replayed=False,
+            role=WorkspaceRole.OWNER,
+        )
 
     async def get_workspace(self, workspace_id: str) -> Workspace:
         workspace = await self._repository.get_workspace(workspace_id)
@@ -214,16 +684,58 @@ class WorkspaceService:
             workspace.reviewer_can_run_agent = reviewer_can_run_agent
         return workspace
 
-    async def delete_workspace(self, workspace_id: str) -> None:
+    async def delete_workspace(
+        self,
+        workspace_id: str,
+        *,
+        user_id: str,
+        request_id: str | None = None,
+    ) -> None:
         if workspace_id == DEFAULT_WORKSPACE_ID:
             raise WorkspaceConflictError("默认 Workspace 不能删除")
+        candidate = await self._repository.get_workspace(workspace_id)
+        if candidate is None:
+            raise WorkspaceNotFoundError(workspace_id)
+        organization = await self._repository.get_organization(
+            candidate.organization_id,
+            for_update=True,
+        )
+        if organization is None:
+            raise OrganizationNotFoundError(candidate.organization_id)
         workspace = await self._repository.get_workspace(
             workspace_id,
             for_update=True,
         )
         if workspace is None:
             raise WorkspaceNotFoundError(workspace_id)
-        workspace.deleted_at = datetime.now(UTC)
+        membership = await self._repository.get_membership(
+            workspace_id,
+            user_id,
+            for_update=True,
+        )
+        if membership is None or membership.role != WorkspaceRole.OWNER.value:
+            raise WorkspacePermissionDeniedError(workspace_id)
+        deleted_at = datetime.now(UTC)
+        workspace.deleted_at = deleted_at
+        self._record_organization_audit(
+            organization_id=workspace.organization_id,
+            actor_id=user_id,
+            action="workspace.deleted",
+            before_data={**self._workspace_snapshot(workspace), "deleted_at": None},
+            after_data=self._workspace_snapshot(workspace),
+            request_id=request_id,
+        )
+        if self._audit_repository is not None:
+            self._repository.set_workspace_scope(workspace.workspace_id)
+            self._audit_repository.record_workspace_deleted(
+                workspace_id=workspace.workspace_id,
+                organization_id=workspace.organization_id,
+                name=workspace.name,
+                actor_id=user_id,
+                deleted_at=deleted_at,
+                request_id=request_id,
+            )
+        await self._repository.flush()
 
     async def list_members(
         self,
@@ -572,12 +1084,123 @@ class WorkspaceService:
         if api_key.revoked_at is None:
             api_key.revoked_at = datetime.now(UTC)
 
+    async def _locked_organization_access(
+        self,
+        organization_id: str,
+        user_id: str,
+    ) -> tuple[Organization, OrganizationMembership]:
+        organization = await self._repository.get_organization(
+            organization_id,
+            for_update=True,
+        )
+        if organization is None:
+            raise OrganizationNotFoundError(organization_id)
+        membership = await self._repository.get_organization_membership(
+            organization_id,
+            user_id,
+            for_update=True,
+        )
+        if membership is None:
+            # Organization IDs are not a tenant discovery mechanism.
+            raise OrganizationNotFoundError(organization_id)
+        return organization, membership
+
+    def _record_organization_audit(
+        self,
+        *,
+        organization_id: str,
+        actor_id: str,
+        action: str,
+        before_data: dict[str, object] | None,
+        after_data: dict[str, object] | None,
+        request_id: str | None,
+    ) -> None:
+        self._repository.add(
+            OrganizationAuditLog(
+                audit_id=new_identifier("oaud"),
+                organization_id=organization_id,
+                actor_id=actor_id,
+                action=action,
+                before_data=before_data,
+                after_data=after_data,
+                request_id=request_id,
+            )
+        )
+
+    @staticmethod
+    def _organization_snapshot(organization: Organization) -> dict[str, object]:
+        return {
+            "organization_id": organization.organization_id,
+            "name": organization.name,
+            "slug": organization.slug,
+            "deleted_at": (
+                organization.deleted_at.isoformat()
+                if organization.deleted_at is not None
+                else None
+            ),
+        }
+
+    @staticmethod
+    def _workspace_snapshot(workspace: Workspace) -> dict[str, object]:
+        return {
+            "workspace_id": workspace.workspace_id,
+            "organization_id": workspace.organization_id,
+            "name": workspace.name,
+            "slug": workspace.slug,
+            "deleted_at": (
+                workspace.deleted_at.isoformat()
+                if workspace.deleted_at is not None
+                else None
+            ),
+        }
+
+    @staticmethod
+    def _optional_idempotency_key(value: str | None) -> str | None:
+        if value is None:
+            return None
+        result = value.strip()
+        if not result:
+            raise OrganizationRequestValidationError("Idempotency-Key 不能为空")
+        if len(result) > 200:
+            raise OrganizationRequestValidationError(
+                "Idempotency-Key 不能超过 200 个字符"
+            )
+        return result
+
     @staticmethod
     def _required_name(value: str) -> str:
         result = value.strip()
         if not result:
             raise WorkspaceConflictError("名称不能为空")
+        if len(result) > 200:
+            raise WorkspaceConflictError("名称不能超过 200 个字符")
         return result
+
+    @staticmethod
+    def _organization_creation_digest(
+        organization_name: str,
+        workspace_name: str | None,
+    ) -> str:
+        payload = json.dumps(
+            {
+                "organization_name": organization_name,
+                "workspace_name": workspace_name,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        return sha256(payload.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _workspace_creation_digest(name: str) -> str:
+        payload = json.dumps(
+            {"name": name},
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        return sha256(payload.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _required_invite_link_role(role: WorkspaceRole) -> str:
@@ -607,14 +1230,25 @@ class WorkspaceService:
 __all__ = [
     "BatchInviteOutcome",
     "CreatedOrganization",
+    "CreatedWorkspace",
     "InvitationStatus",
     "InviteLinkStatus",
     "IssuedApiKey",
     "IssuedInvitation",
     "IssuedInviteLink",
     "MembershipNotFoundError",
+    "OrganizationConflictError",
+    "OrganizationIdempotencyConflictError",
+    "OrganizationNotFoundError",
+    "OrganizationPermissionDeniedError",
+    "OrganizationRequestValidationError",
+    "OrganizationWorkspaceAccess",
+    "UserOrganizationAccess",
     "WorkspaceConflictError",
+    "WorkspaceIdempotencyConflictError",
     "WorkspaceNotFoundError",
+    "WorkspacePermissionDeniedError",
+    "WorkspaceRequestValidationError",
     "WorkspaceService",
     "invitation_status",
     "invite_link_status",
