@@ -1092,15 +1092,19 @@ def test_settings_support_remote_reranker_provider() -> None:
         evidence_rerank_provider="remote",
         evidence_rerank_base_url="http://reranker:80",
         evidence_rerank_api_key="reranker-secret",
+        evidence_rerank_protocol="siliconflow",
     )
 
     assert settings.evidence_rerank_provider == "remote"
+    assert settings.evidence_rerank_protocol == "siliconflow"
     assert settings.evidence_rerank_base_url == "http://reranker:80"
     assert settings.evidence_rerank_api_key is not None
     assert settings.evidence_rerank_api_key.get_secret_value() == "reranker-secret"
 
     with pytest.raises(ValidationError):
         _settings_for_auth(evidence_rerank_provider="unsupported")
+    with pytest.raises(ValidationError):
+        _settings_for_auth(evidence_rerank_protocol="unsupported")
 
 
 def test_retrieval_corpora_require_distinct_qdrant_collections() -> None:

@@ -93,6 +93,55 @@ def test_remote_provider_calls_tei_rerank_and_maps_original_indices() -> None:
     }
 
 
+def test_remote_provider_calls_siliconflow_rerank() -> None:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            json={
+                "results": [
+                    {"index": 1, "relevance_score": 0.91},
+                    {"index": 0, "relevance_score": 0.13},
+                ]
+            },
+            request=request,
+        )
+
+    async def run() -> list[RerankResult]:
+        async with httpx2.AsyncClient(
+            base_url="https://api.siliconflow.cn/v1",
+            transport=httpx2.MockTransport(handler),
+        ) as client:
+            provider = RemoteRerankerProvider(
+                base_url="https://api.siliconflow.cn/v1",
+                api_key="test-secret",
+                model_name="BAAI/bge-reranker-v2-m3",
+                protocol="siliconflow",
+                timeout_ms=3000,
+                client=client,
+            )
+            return await provider.rerank(
+                query="query",
+                documents=[RerankDocument("a", "A"), RerankDocument("b", "B")],
+                top_k=2,
+            )
+
+    result = asyncio.run(run())
+
+    assert [item.evidence_id for item in result] == ["b", "a"]
+    assert [item.rank for item in result] == [1, 2]
+    assert requests[0].url.path == "/v1/rerank"
+    assert json.loads(requests[0].content) == {
+        "model": "BAAI/bge-reranker-v2-m3",
+        "query": "query",
+        "documents": ["A", "B"],
+        "return_documents": False,
+        "top_n": 2,
+    }
+
+
 def test_remote_provider_rejects_duplicate_rank_indices() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(

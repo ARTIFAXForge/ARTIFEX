@@ -141,6 +141,21 @@ ARTIFEX_EVIDENCE_RERANK_ENABLED=true
 docker compose --env-file .env up -d --force-recreate backend frontend
 ```
 
+如果使用 SiliconFlow 的远程 Rerank，应用节点只填写 API 的版本根地址，协议和模型单独配置；
+客户端会自动请求 `/rerank`：
+
+```dotenv
+ARTIFEX_EVIDENCE_RERANK_ENABLED=true
+ARTIFEX_EVIDENCE_RERANK_PROTOCOL=siliconflow
+ARTIFEX_EVIDENCE_RERANK_BASE_URL=https://api.siliconflow.cn/v1
+ARTIFEX_EVIDENCE_RERANK_API_KEY=replace-with-siliconflow-key
+ARTIFEX_RERANK_MODEL_ID=BAAI/bge-reranker-v2-m3
+```
+
+远程 Embedding 同理，`ARTIFEX_EMBEDDING_BASE_URL` 填 `https://api.siliconflow.cn/v1`，
+模型填 `BAAI/bge-m3`；客户端会自动请求 `/embeddings`。开启远程 Embedding 后，若要让
+人岗匹配使用语义召回，还需将 `ARTIFEX_MATCHING_SEMANTIC_RETRIEVAL_MODE` 设为 `active`。
+
 ## 停止与恢复
 
 正常停止顺序为应用、模型、数据节点，且不删除命名卷：

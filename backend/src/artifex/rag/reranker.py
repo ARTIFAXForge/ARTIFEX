@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from math import isfinite
 from time import perf_counter
-from typing import Protocol, Sequence
+from typing import Literal, Protocol, Sequence
 
 import httpx2
 from loguru import logger
@@ -47,7 +47,7 @@ class RerankerProvider(Protocol):
 
 
 class RemoteRerankerProvider:
-    """Async client for the Text Embeddings Inference ``/rerank`` API."""
+    """Async client for TEI and SiliconFlow-compatible ``/rerank`` APIs."""
 
     def __init__(
         self,
@@ -56,6 +56,7 @@ class RemoteRerankerProvider:
         api_key: str | None,
         model_name: str,
         timeout_ms: int,
+        protocol: Literal["tei", "siliconflow"] = "tei",
         client: httpx2.AsyncClient | None = None,
     ) -> None:
         if not base_url.strip():
@@ -64,7 +65,10 @@ class RemoteRerankerProvider:
             raise ValueError("remote reranker model cannot be empty")
         if timeout_ms < 1:
             raise ValueError("reranker timeout must be positive")
+        if protocol not in {"tei", "siliconflow"}:
+            raise ValueError("reranker protocol must be tei or siliconflow")
         self.model_name = model_name
+        self.protocol = protocol
         self.timeout_ms = timeout_ms
         self.device = "remote"
         self.fp16_effective: bool | None = None
@@ -91,6 +95,7 @@ class RemoteRerankerProvider:
     def diagnostics(self) -> dict[str, object]:
         return {
             "provider": "remote",
+            "protocol": self.protocol,
             "model": self.model_name,
             "device": self.device,
             "fp16_effective": self.fp16_effective,
@@ -116,14 +121,25 @@ class RemoteRerankerProvider:
 
         started = perf_counter()
         try:
-            response = await self._client.post(
-                "/rerank",
-                json={
+            request_body: dict[str, object]
+            if self.protocol == "siliconflow":
+                request_body = {
+                    "model": self.model_name,
+                    "query": query,
+                    "documents": [document.text for document in documents],
+                    "return_documents": False,
+                    "top_n": min(top_k, len(documents)),
+                }
+            else:
+                request_body = {
                     "query": query,
                     "texts": [document.text for document in documents],
                     "raw_scores": False,
                     "return_text": False,
-                },
+                }
+            response = await self._client.post(
+                "/rerank",
+                json=request_body,
             )
             response.raise_for_status()
             payload: object = response.json()
@@ -138,16 +154,28 @@ class RemoteRerankerProvider:
                 f"error_type={type(error).__name__}"
             ) from error
 
-        if not isinstance(payload, list) or len(payload) != len(documents):
-            raise RuntimeError("remote reranker returned an invalid batch")
+        if self.protocol == "siliconflow":
+            if not isinstance(payload, dict):
+                raise RuntimeError("remote reranker returned an invalid batch")
+            payload_items: object = payload.get("results")
+            if not isinstance(payload_items, list) or not payload_items:
+                raise RuntimeError("remote reranker returned an invalid batch")
+            if len(payload_items) > len(documents):
+                raise RuntimeError("remote reranker returned an invalid batch")
+            score_key = "relevance_score"
+        else:
+            if not isinstance(payload, list) or len(payload) != len(documents):
+                raise RuntimeError("remote reranker returned an invalid batch")
+            payload_items = payload
+            score_key = "score"
         seen_indices: set[int] = set()
         parsed: list[RerankResult] = []
         try:
-            for item in payload:
+            for item in payload_items:
                 if not isinstance(item, dict):
                     raise TypeError("rank must be an object")
                 index = item["index"]
-                score = item["score"]
+                score = item[score_key]
                 if isinstance(index, bool) or not isinstance(index, int):
                     raise TypeError("rank index must be an integer")
                 if index < 0 or index >= len(documents) or index in seen_indices:

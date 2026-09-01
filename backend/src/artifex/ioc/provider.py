@@ -349,6 +349,7 @@ class AppProvider(Provider):
                     else None
                 ),
                 model_name=settings.evidence_rerank_model,
+                protocol=settings.evidence_rerank_protocol,
                 timeout_ms=settings.evidence_rerank_timeout_ms,
             )
         try:
@@ -1492,7 +1493,7 @@ class AppProvider(Provider):
             settings,
             embedding_provider=(
                 embedding_provider
-                if settings.embedding_enabled and settings.embedding_backend == "local"
+                if settings.embedding_enabled
                 else None
             ),
         )
