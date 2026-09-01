@@ -18,6 +18,7 @@ import {
   canCancelTask,
   canRerunTask,
   canRetryFailedItems,
+  shouldUseReviewStatusLabel,
 } from './taskActions'
 import {
   canContinueTaskPolling,
@@ -45,7 +46,7 @@ const discoveryReviewStatusLabels = {
 
 type ImportTaskDetailProps = {
   taskId: string
-  /** Mirrors the server's data.manage guard on review, rerun, and retry. */
+  /** Mirrors the server's data.manage guard on review and task controls. */
   canManage?: boolean
   onClose: () => void
   onTaskCreated: (task: ImportTaskAccepted) => void
@@ -316,15 +317,26 @@ export function ImportTaskDetail({
                 )
               : action === 'approve-all'
                 ? `${text('已提交全部', 'Submitted all')} ${result.selected_count} ${text('条待确认岗位。', 'pending jobs.')}`
-                : `${text('已放弃全部', 'Declined all')} ${result.rejected_count} ${text('条待确认岗位。', 'pending jobs.')}`,
+              : `${text('已放弃全部', 'Declined all')} ${result.rejected_count} ${text('条待确认岗位。', 'pending jobs.')}`,
         })
         setSelectedItemIds(new Set())
         setPendingAction(null)
         setActionState({ status: 'idle' })
+        onTaskUpdated?.()
+
+        if (result.import_task_id && result.import_task_id !== taskId) {
+          onTaskCreated({
+            task_id: result.import_task_id,
+            status: 'pending',
+            accepted_count: result.selected_count,
+            rejected_count: 0,
+          })
+          return
+        }
+
         setState({ status: 'loading' })
         setDetailRequestVersion((version) => version + 1)
         setItemsRefreshVersion((version) => version + 1)
-        onTaskUpdated?.()
         return
       }
 
@@ -431,10 +443,12 @@ export function ImportTaskDetail({
             task.origin,
             task.review_status,
           )
-          const statusLabel = isDiscoveryTask
-            ? task.review_status === 'approved'
-              ? taskStatusLabel(task.status)
-              : reviewStatusLabel(task.review_status)
+          const statusLabel = shouldUseReviewStatusLabel(
+            task.status,
+            task.origin,
+            task.review_status,
+          )
+            ? reviewStatusLabel(task.review_status)
             : taskStatusLabel(task.status)
           const remainingAfterSelection =
             reviewableTotalCount === null
@@ -501,7 +515,16 @@ export function ImportTaskDetail({
 
               <dl className="import-task-detail-dialog__metadata">
                 {isDiscoveryTask ? (
-                  <div><dt>{text('人工确认', 'Manual review')}</dt><dd>{reviewStatusLabel(task.review_status)}</dd></div>
+                  <div>
+                    <dt>{text('人工确认', 'Manual review')}</dt>
+                    <dd>
+                      {task.review_status === 'preparing' && task.status === 'cancelled'
+                        ? text('已确认，任务已取消', 'Approved, task cancelled')
+                        : task.review_status === 'preparing' && task.status === 'failed'
+                          ? text('已确认，准备失败', 'Approved, preparation failed')
+                          : reviewStatusLabel(task.review_status)}
+                    </dd>
+                  </div>
                 ) : (
                   <div><dt>{text('处理方式', 'Processing method')}</dt><dd>{text('提交后直接抽取', 'Extract immediately after submission')}</dd></div>
                 )}

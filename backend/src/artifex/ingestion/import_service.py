@@ -750,7 +750,7 @@ class ImportService:
         )
         if not cancelled_ids:
             raise ImportTaskNotCancellableError(
-                "只有等待处理或处理中的实际导入任务可以取消"
+                "只有正在准备、等待处理或处理中的实际导入任务可以取消"
             )
         return ImportTaskCancelResult(
             task_id=task_id,

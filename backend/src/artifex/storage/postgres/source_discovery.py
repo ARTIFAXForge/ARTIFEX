@@ -9,7 +9,17 @@ import json
 from typing import Any, Sequence
 from uuid import uuid4
 
-from sqlalchemy import and_, false, func, literal, or_, select, true, update
+from sqlalchemy import (
+    and_,
+    case,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -2248,6 +2258,14 @@ class SourceDiscoveryRepository:
                     ),
                 )
                 .order_by(
+                    case(
+                        (
+                            ImportTask.review_status
+                            == ImportReviewStatus.PREPARING.value,
+                            0,
+                        ),
+                        else_=1,
+                    ).asc(),
                     JobCandidate.next_retry_at.asc().nullsfirst(),
                     JobCandidate.first_discovered_at.asc(),
                     JobCandidate.candidate_id.asc(),

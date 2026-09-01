@@ -5,7 +5,18 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import String, and_, column, func, or_, select, true, update, values
+from sqlalchemy import (
+    String,
+    and_,
+    case,
+    column,
+    func,
+    or_,
+    select,
+    true,
+    update,
+    values,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from artifex.evaluation.job_comprehensive_quality import (
@@ -28,7 +39,7 @@ from artifex.models.import_task import (
 from artifex.models.job_quality import JobQualityEvaluation
 from artifex.models.job_comprehensive_quality import JobStatusObservation
 from artifex.models.base import DEFAULT_WORKSPACE_ID
-from artifex.models.source_discovery import JobCandidate
+from artifex.models.source_discovery import CandidateStatus, JobCandidate
 
 
 _TERMINAL_TASK_STATUSES = {
@@ -45,6 +56,12 @@ _CANCELLABLE_ITEM_STATUSES = {
     ImportItemStatus.ACCEPTED.value,
     ImportItemStatus.PROCESSING.value,
 }
+_CANCELLABLE_CANDIDATE_STATUSES = (
+    CandidateStatus.APPROVED.value,
+    CandidateStatus.QUEUED.value,
+    CandidateStatus.FETCHING.value,
+    CandidateStatus.RETRYABLE_FAILED.value,
+)
 _CONTENT_HASH_LOCK_BATCH_SIZE = 1000
 
 
@@ -57,6 +74,24 @@ def _review_ready_clause():
         and_(
             ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
             ImportTask.review_status == ImportReviewStatus.APPROVED.value,
+        ),
+    )
+
+
+def _cancellable_task_clause():
+    return or_(
+        and_(
+            ImportTask.origin == ImportTaskOrigin.MANUAL.value,
+            ImportTask.review_status == ImportReviewStatus.NOT_REQUIRED.value,
+        ),
+        and_(
+            ImportTask.origin == ImportTaskOrigin.DISCOVERY.value,
+            ImportTask.review_status.in_(
+                (
+                    ImportReviewStatus.PREPARING.value,
+                    ImportReviewStatus.APPROVED.value,
+                )
+            ),
         ),
     )
 
@@ -283,7 +318,7 @@ class ImportTaskRepository:
                         ImportTask.task_id.in_(normalized_ids),
                         ImportTask.deleted_at.is_(None),
                         ImportTask.status.in_(_ACTIVE_TASK_STATUSES),
-                        _review_ready_clause(),
+                        _cancellable_task_clause(),
                     )
                     .order_by(ImportTask.task_id.asc())
                     .with_for_update()
@@ -328,6 +363,49 @@ class ImportTaskRepository:
             item.locked_until = None
             item.finished_at = now
             item.updated_at = now
+
+        raw_posting_ids = [
+            item.raw_posting_id
+            for item in items
+            if item.raw_posting_id is not None
+        ]
+        if raw_posting_ids:
+            await self._session.execute(
+                update(RawJobPosting)
+                .where(
+                    RawJobPosting.raw_posting_id.in_(raw_posting_ids),
+                    RawJobPosting.processing_status.in_(
+                        (
+                            TaskStatus.PENDING.value,
+                            TaskStatus.RUNNING.value,
+                        )
+                    ),
+                )
+                .values(
+                    processing_status=TaskStatus.CANCELLED.value,
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+
+        await self._session.execute(
+            update(JobCandidate)
+            .where(
+                JobCandidate.import_task_id.in_(cancelled_ids),
+                JobCandidate.candidate_status.in_(
+                    _CANCELLABLE_CANDIDATE_STATUSES
+                ),
+            )
+            .values(
+                candidate_status=CandidateStatus.DISMISSED.value,
+                next_retry_at=None,
+                last_error="导入任务已取消，岗位未导入",
+                locked_by=None,
+                locked_until=None,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
         return cancelled_ids
 
     async def get_discovery_item_for_update(
@@ -574,7 +652,24 @@ class ImportTaskRepository:
                     ),
                 )
             )
-            .order_by(ImportTask.created_at.asc(), ImportTask.task_id.asc())
+            # Human-approved discovery work has already crossed an explicit
+            # decision boundary, so finish that path before ordinary FIFO work.
+            .order_by(
+                case(
+                    (
+                        and_(
+                            ImportTask.origin
+                            == ImportTaskOrigin.DISCOVERY.value,
+                            ImportTask.review_status
+                            == ImportReviewStatus.APPROVED.value,
+                        ),
+                        0,
+                    ),
+                    else_=1,
+                ).asc(),
+                ImportTask.created_at.asc(),
+                ImportTask.task_id.asc(),
+            )
             .with_for_update(skip_locked=True)
             .limit(1)
         )
@@ -1152,10 +1247,21 @@ class ImportTaskRepository:
         result = await self._session.scalars(
             select(ImportTask)
             .where(*filters)
-            # Import history doubles as the work queue. Keep the oldest
-            # visible task first so a newly-created task is appended at the
-            # tail rather than jumping ahead of existing work.
-            .order_by(ImportTask.created_at.asc(), ImportTask.task_id.asc())
+            # Pending human decisions are actionable inbox work and must stay
+            # ahead of ordinary run history on every page. Preserve FIFO order
+            # inside both priority tiers.
+            .order_by(
+                case(
+                    (
+                        ImportTask.review_status
+                        == ImportReviewStatus.PENDING.value,
+                        0,
+                    ),
+                    else_=1,
+                ).asc(),
+                ImportTask.created_at.asc(),
+                ImportTask.task_id.asc(),
+            )
             .offset((page - 1) * page_size)
             .limit(page_size)
         )

@@ -720,7 +720,7 @@ def test_repository_soft_deletes_only_visible_import_tasks() -> None:
     assert "deleted_at='2026-08-24 09:30:00+00:00'" in compiled
 
 
-def test_repository_lists_import_tasks_in_queue_order() -> None:
+def test_repository_lists_review_pending_import_tasks_before_fifo_history() -> None:
     session = MagicMock(spec=AsyncSession)
     session.scalar = AsyncMock(return_value=0)
     scalar_result = MagicMock()
@@ -736,7 +736,12 @@ def test_repository_lists_import_tasks_in_queue_order() -> None:
         )
     )
 
-    query = str(session.scalars.await_args.args[0])
+    statement = session.scalars.await_args.args[0]
+    query = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert (
+        "CASE WHEN (import_tasks.review_status = 'pending') THEN 0 ELSE 1 END ASC"
+        in query
+    )
     assert "import_tasks.created_at ASC" in query
     assert "import_tasks.task_id ASC" in query
 
@@ -753,6 +758,7 @@ def test_repository_cancels_active_tasks_and_pending_items() -> None:
     pending_item = ImportTaskItem(
         item_id=31,
         task_id=task.task_id,
+        raw_posting_id="raw_job_31",
         external_id="job_pending",
         status=ImportItemStatus.ACCEPTED.value,
         locked_by="worker-1",
@@ -778,6 +784,17 @@ def test_repository_cancels_active_tasks_and_pending_items() -> None:
     assert pending_item.status == ImportItemStatus.REJECTED.value
     assert pending_item.error_code == "IMPORT_TASK_CANCELLED"
     assert pending_item.finished_at == now
+    cancellation_query = session.scalars.await_args_list[0].args[0]
+    cancellation_sql = str(
+        cancellation_query.compile(compile_kwargs={"literal_binds": True})
+    )
+    assert "import_tasks.review_status IN ('preparing', 'approved')" in cancellation_sql
+    raw_posting_update = session.execute.await_args_list[0].args[0]
+    candidate_update = session.execute.await_args_list[1].args[0]
+    assert "UPDATE raw_job_postings" in str(raw_posting_update)
+    assert TaskStatus.CANCELLED.value in raw_posting_update.compile().params.values()
+    assert "UPDATE job_candidates" in str(candidate_update)
+    assert "import_task_id" in str(candidate_update)
 
 
 def test_repository_skips_terminal_or_review_pending_tasks_when_cancelling() -> None:
@@ -839,6 +856,11 @@ def test_import_worker_claim_excludes_tasks_waiting_for_review() -> None:
     assert "import_tasks.review_status = 'not_required'" in sql
     assert "import_tasks.origin = 'discovery'" in sql
     assert "import_tasks.review_status = 'approved'" in sql
+    assert (
+        "CASE WHEN (import_tasks.origin = 'discovery' AND "
+        "import_tasks.review_status = 'approved') THEN 0 ELSE 1 END ASC"
+        in sql
+    )
 
 
 def test_repository_lists_failed_import_items_with_error_details() -> None:

@@ -32,5 +32,18 @@ export function canCancelTask(
 
   return origin === 'manual'
     ? reviewStatus === 'not_required'
-    : reviewStatus === 'approved'
+    : reviewStatus === 'preparing' || reviewStatus === 'approved'
+}
+
+export function shouldUseReviewStatusLabel(
+  status: TaskStatus,
+  origin: ImportTaskOrigin,
+  reviewStatus: ImportReviewStatus,
+): boolean {
+  return (
+    origin === 'discovery' &&
+    status !== 'failed' &&
+    status !== 'cancelled' &&
+    reviewStatus !== 'approved'
+  )
 }

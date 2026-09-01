@@ -197,12 +197,13 @@ describe('ImportTaskDetail discovery review', () => {
   it('imports only explicitly selected items after confirmation', async () => {
     const user = userEvent.setup()
     const onTaskUpdated = vi.fn()
+    const onTaskCreated = vi.fn()
 
     render(
       <ImportTaskDetail
         taskId={task.task_id}
         onClose={vi.fn()}
-        onTaskCreated={vi.fn()}
+        onTaskCreated={onTaskCreated}
         onTaskUpdated={onTaskUpdated}
       />,
     )
@@ -251,9 +252,12 @@ describe('ImportTaskDetail discovery review', () => {
       )
     })
     expect(onTaskUpdated).toHaveBeenCalledTimes(1)
-    expect(
-      await screen.findByText('已提交 1 条岗位导入，剩余 1 条继续待确认。'),
-    ).toBeVisible()
+    expect(onTaskCreated).toHaveBeenCalledWith({
+      task_id: 'task_import_selected_1',
+      status: 'pending',
+      accepted_count: 1,
+      rejected_count: 0,
+    })
   })
 
   it('keeps selections while paging through a batch larger than one page', async () => {
@@ -434,6 +438,57 @@ describe('ImportTaskDetail discovery review', () => {
         expect.any(AbortSignal),
       )
     })
+    expect(onTaskUpdated).toHaveBeenCalledTimes(1)
+  })
+
+  it('can cancel a newly selected discovery task while it is preparing', async () => {
+    const user = userEvent.setup()
+    const onTaskUpdated = vi.fn()
+    const preparingTask: ImportTaskDetailData = {
+      ...task,
+      task_id: 'task_import_selected_1',
+      review_status: 'preparing',
+      reviewed_by_actor_id: 'actor_admin',
+      reviewed_at: '2026-08-24T03:05:00Z',
+      message: '人工已选择 1 条岗位，正在准备详情与导入数据',
+    }
+    vi.mocked(getImportTask)
+      .mockResolvedValueOnce(preparingTask)
+      .mockResolvedValue({
+        ...preparingTask,
+        status: 'cancelled',
+        progress: 1,
+        message: '导入任务已取消，未处理的岗位不会继续导入',
+      })
+    vi.mocked(cancelImportTask).mockResolvedValue({
+      task_id: 'task_import_selected_1',
+      status: 'cancelled',
+    })
+
+    render(
+      <ImportTaskDetail
+        taskId="task_import_selected_1"
+        onClose={vi.fn()}
+        onTaskCreated={vi.fn()}
+        onTaskUpdated={onTaskUpdated}
+      />,
+    )
+
+    const cancelButton = await screen.findByRole('button', {
+      name: '取消任务',
+    })
+    expect(cancelButton).toBeEnabled()
+    await user.click(cancelButton)
+    await user.click(screen.getByRole('button', { name: '确认取消任务' }))
+
+    await waitFor(() => {
+      expect(cancelImportTask).toHaveBeenCalledWith(
+        'task_import_selected_1',
+        expect.any(AbortSignal),
+      )
+    })
+    expect(await screen.findByText('已取消')).toBeVisible()
+    expect(screen.getByText('已确认，任务已取消')).toBeVisible()
     expect(onTaskUpdated).toHaveBeenCalledTimes(1)
   })
 })

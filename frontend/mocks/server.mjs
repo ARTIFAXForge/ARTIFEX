@@ -663,7 +663,10 @@ const importTaskSummaryView = (task) => ({
 const isCancellableImportTask = (task) => (
   ['pending', 'running'].includes(task.status) && (
     (task.origin === 'manual' && task.review_status === 'not_required') ||
-    (task.origin === 'discovery' && task.review_status === 'approved')
+    (
+      task.origin === 'discovery' &&
+      ['preparing', 'approved'].includes(task.review_status)
+    )
   )
 )
 const cancelPreviewImportTask = (task) => {
@@ -4993,10 +4996,15 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const sourceId = requestUrl.searchParams.get('source_id')
       if (status) filtered = filtered.filter((item) => item.status === status)
       if (sourceId) filtered = filtered.filter((item) => item.source_id === sourceId)
-      filtered.sort((left, right) => (
-        String(left.created_at).localeCompare(String(right.created_at)) ||
-        String(left.task_id).localeCompare(String(right.task_id))
-      ))
+      filtered.sort((left, right) => {
+        const leftReviewPriority = left.review_status === 'pending' ? 0 : 1
+        const rightReviewPriority = right.review_status === 'pending' ? 0 : 1
+        return (
+          leftReviewPriority - rightReviewPriority ||
+          String(left.created_at).localeCompare(String(right.created_at)) ||
+          String(left.task_id).localeCompare(String(right.task_id))
+        )
+      })
       return {
         status: 200,
         body: ok(
@@ -5188,8 +5196,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         importTaskId = nextId('task_import')
         const importedItems = selectedItems.map((item) => ({
           ...item,
-          raw_posting_id: nextId('raw_job'),
-          status: 'succeeded',
+          raw_posting_id: null,
+          status: 'pending_review',
           error_code: null,
           error_message: null,
           updated_at: timestamp,
@@ -5197,16 +5205,16 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         const selectedTask = {
           ...task,
           task_id: importTaskId,
-          status: 'succeeded',
-          progress: 1,
-          review_status: 'approved',
+          status: 'pending',
+          progress: 0,
+          review_status: 'preparing',
           reviewed_by_actor_id: access.user.user_id,
           reviewed_at: timestamp,
           accepted_count: selectedItems.length,
           rejected_count: 0,
-          processed_count: selectedItems.length,
+          processed_count: 0,
           failed_count: 0,
-          message: `本地演示已导入 ${selectedItems.length} 条岗位`,
+          message: `人工已选择 ${selectedItems.length} 条岗位，正在准备详情与导入数据`,
           created_at: timestamp,
           updated_at: timestamp,
           deleted_at: null,

@@ -41,7 +41,7 @@ import {
   type ImportTaskPage,
   type TaskStatus,
 } from './api'
-import { canCancelTask } from './taskActions'
+import { canCancelTask, shouldUseReviewStatusLabel } from './taskActions'
 import {
   canContinueTaskPolling,
   getTaskPollingDelay,
@@ -790,10 +790,12 @@ export function ImportsPage({
                     </div>
                     <div className="rw-run-card__state">
                       <span className={`rw-pill rw-pill--${task.status}`}>
-                        {isDiscoveryTask
-                          ? task.review_status === 'approved'
-                            ? visibleTaskStatusLabels[task.status]
-                            : visibleReviewStatusLabels[task.review_status]
+                        {shouldUseReviewStatusLabel(
+                          task.status,
+                          task.origin,
+                          task.review_status,
+                        )
+                          ? visibleReviewStatusLabels[task.review_status]
                           : visibleTaskStatusLabels[task.status]}
                       </span>
                       {isAwaitingReview ? (

@@ -1155,6 +1155,7 @@ test('preview discovery source review defaults to zero and imports all server-si
     (task) => task.origin === 'discovery' && task.review_status === 'pending',
   )
   assert.ok(batch)
+  assert.equal(list.payload.data.items[0]?.task_id, batch.task_id)
   assert.equal(batch.accepted_count, 0)
   assert.equal(batch.pending_count, 3)
   assert.equal(batch.discovery_run_count, 2)
@@ -1255,8 +1256,32 @@ test('preview discovery review imports a selection and keeps the remainder pendi
   }>(baseUrl, `/imports/${reviewed.payload.data.import_task_id}/items`, auth)
   assert.deepEqual(
     imported.payload.data.items.map((item) => item.status),
-    ['succeeded'],
+    ['pending_review'],
   )
+
+  const selectedTask = await businessRequest<{
+    status: string
+    review_status: string
+  }>(baseUrl, `/imports/${reviewed.payload.data.import_task_id}`, auth)
+  assert.equal(selectedTask.payload.data.status, 'pending')
+  assert.equal(selectedTask.payload.data.review_status, 'preparing')
+
+  const cancelled = await businessRequest<{
+    requested_count: number
+    cancelled_count: number
+    cancelled_task_ids: string[]
+  }>(baseUrl, '/imports/cancel', auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      task_ids: [reviewed.payload.data.import_task_id],
+    }),
+  })
+  assert.equal(cancelled.response.status, 200)
+  assert.equal(cancelled.payload.data.requested_count, 1)
+  assert.equal(cancelled.payload.data.cancelled_count, 1)
+  assert.deepEqual(cancelled.payload.data.cancelled_task_ids, [
+    reviewed.payload.data.import_task_id,
+  ])
 })
 
 test('preview job evidence quality is workspace scoped and preserves auditable evidence', async (context) => {

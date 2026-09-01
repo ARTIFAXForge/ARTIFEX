@@ -22,6 +22,7 @@ from artifex.models.import_task import (
     ImportTask,
     ImportTaskItem,
     ImportTaskOrigin,
+    TaskStatus,
 )
 from artifex.models.job import Job
 from artifex.models.job_comprehensive_quality import (
@@ -41,6 +42,7 @@ from artifex.models.source_discovery import (
     JobSourceBinding,
 )
 from artifex.storage.postgres import create_postgres_engine
+from artifex.storage.postgres.import_tasks import ImportTaskRepository
 from artifex.storage.postgres.job_status import (
     DISCOVERY_LISTING_MONITORED_REASON,
     DISCOVERY_LISTING_STATUS_POLICY_VERSION,
@@ -555,13 +557,34 @@ def test_discovered_candidates_share_one_source_review_across_runs() -> None:
                         candidate_claim,
                         now=now + timedelta(seconds=7),
                     )
+                    cancelled_task_ids = await ImportTaskRepository(
+                        session
+                    ).cancel_tasks(
+                        [str(review.import_task_id)],
+                        now=now + timedelta(seconds=8),
+                    )
+                    assert cancelled_task_ids == [review.import_task_id]
+                    await session.flush()
+                    assert selected_task.status == TaskStatus.CANCELLED.value
+                    selected_item_status = await session.scalar(
+                        select(ImportTaskItem.status).where(
+                            ImportTaskItem.task_id == review.import_task_id
+                        )
+                    )
+                    selected_candidate_status = await session.scalar(
+                        select(JobCandidate.candidate_status).where(
+                            JobCandidate.import_task_id == review.import_task_id
+                        )
+                    )
+                    assert selected_item_status == ImportItemStatus.REJECTED.value
+                    assert selected_candidate_status == CandidateStatus.DISMISSED.value
                     remaining_review = await repository.review_candidate_import_task(
                         task_id=task_ids[0],
                         approve=True,
                         select_all=True,
                         selected_item_ids=(),
                         actor_id="actor_integration_admin",
-                        now=now + timedelta(seconds=8),
+                        now=now + timedelta(seconds=9),
                     )
                     assert remaining_review is not None
                     assert remaining_review.import_task_id == task_ids[0]
@@ -574,7 +597,7 @@ def test_discovered_candidates_share_one_source_review_across_runs() -> None:
                     assert record.new_candidates == 51
                     assert (
                         record.candidate_status_counts[CandidateStatus.APPROVED.value]
-                        == 51
+                        == 50
                     )
                     assert (
                         record.candidate_status_counts[
@@ -585,7 +608,7 @@ def test_discovered_candidates_share_one_source_review_across_runs() -> None:
                     assert record.candidate_status_counts.get(
                         CandidateStatus.DISMISSED.value,
                         0,
-                    ) == 0
+                    ) == 1
                     assert record.candidate_processing_complete is False
 
                     scheduled_now = now + timedelta(seconds=10)
