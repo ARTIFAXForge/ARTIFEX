@@ -3550,6 +3550,10 @@ def test_candidate_claim_requires_a_human_preparing_discovery_task() -> None:
     sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
     assert "import_tasks.review_status = 'preparing'" in sql
     assert "job_candidates.candidate_status IN ('approved'" in sql
+    assert (
+        "CASE WHEN (import_tasks.review_status = 'preparing') THEN 0 ELSE 1 END ASC"
+        in sql
+    )
 
 
 @pytest.mark.parametrize(

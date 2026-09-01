@@ -2678,7 +2678,7 @@ paths:
     get:
       tags: [data-sources]
       summary: 查询导入任务列表
-      description: 按任务创建时间从早到晚返回；新建任务会追加到队列末尾。
+      description: 待人工确认的任务始终优先返回；待确认任务内部及其余运行历史分别按创建时间从早到晚稳定排序。
       operationId: listImportTasks
       parameters:
         - $ref: "#/components/parameters/Page"
@@ -2720,7 +2720,7 @@ paths:
     post:
       tags: [data-sources]
       summary: 批量取消导入任务
-      description: 取消当前工作区中仍在等待处理或正在处理的实际导入任务；已结束任务和待人工确认任务会返回 skipped_task_ids。
+      description: 取消当前工作区中正在准备、等待处理或正在处理的实际导入任务；已结束任务和尚未提交人工决定的任务会返回 skipped_task_ids。
       operationId: cancelImportTasks
       requestBody:
         required: true
@@ -2967,7 +2967,7 @@ paths:
     post:
       tags: [data-sources]
       summary: 取消导入任务
-      description: 取消一个仍在等待处理或正在处理的实际导入任务；人工确认中的发现任务不属于可取消的导入任务。
+      description: 取消一个正在准备、等待处理或正在处理的实际导入任务；尚未提交人工决定的发现任务不属于可取消的导入任务。
       operationId: cancelImportTask
       parameters:
         - $ref: "#/components/parameters/TaskId"
@@ -3023,7 +3023,8 @@ paths:
       description: >-
         岗位发现结果默认不导入。同一 Workspace、同一数据源尚未决定的多次发现结果合并为一个待确认任务；
         数据管理员可跨页分批导入已选岗位，未选岗位继续保留待确认，也可由服务端一次导入全部待确认岗位，
-        或明确放弃全部剩余岗位。只有全部导入或全部不导入会结束当前待确认任务。
+        或明确放弃全部剩余岗位。分批导入会从原任务移走已选条目、创建新的导入任务并自动进入准备和执行队列；
+        客户端应打开返回的 import_task_id 以展示运行状态和取消入口。只有全部导入或全部不导入会结束当前待确认任务。
       operationId: reviewDiscoveryImportTask
       parameters:
         - $ref: "#/components/parameters/TaskId"
@@ -10730,7 +10731,7 @@ components:
           description: 本次操作针对的待确认任务。
         import_task_id:
           type: [string, "null"]
-          description: 本次导入所使用的任务；全部不导入时为空。部分导入时是新任务，全部导入时与 task_id 相同。
+          description: 本次自动进入准备和执行队列的任务；全部不导入时为空。部分导入时是新任务，全部导入时与 task_id 相同。
         status:
           $ref: "#/components/schemas/TaskStatus"
           description: 待确认任务在本次操作后的状态。

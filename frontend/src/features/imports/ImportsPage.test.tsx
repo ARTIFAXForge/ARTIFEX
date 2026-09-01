@@ -262,16 +262,30 @@ describe('ImportsPage', () => {
           processed_count: 1,
           message: '处理中',
         },
+        {
+          ...taskPage.items[0],
+          task_id: 'task_import_selected_003',
+          status: 'pending',
+          progress: 0,
+          origin: 'discovery',
+          review_status: 'preparing',
+          discovery_run_id: 'crawl_selected_003',
+          discovery_run_count: 1,
+          pending_count: 1,
+          processed_count: 0,
+          message: '正在准备详情与导入数据',
+        },
       ],
-      total: 2,
+      total: 3,
     })
     vi.mocked(cancelImportTasks).mockResolvedValue({
-      requested_count: 2,
-      cancelled_count: 2,
+      requested_count: 3,
+      cancelled_count: 3,
       skipped_count: 0,
       cancelled_task_ids: [
         'task_import_pending_001',
         'task_import_pending_002',
+        'task_import_selected_003',
       ],
       skipped_task_ids: [],
     })
@@ -280,10 +294,10 @@ describe('ImportsPage', () => {
 
     expect((await screen.findAllByText('等待处理'))[0]).toBeVisible()
     await user.click(screen.getByRole('checkbox', { name: '全选当前页可取消任务' }))
-    expect(screen.getByText('已选 2 个')).toBeVisible()
+    expect(screen.getByText('已选 3 个')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '批量取消' }))
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText('取消 2 个导入任务')).toBeVisible()
+    expect(within(dialog).getByText('取消 3 个导入任务')).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: '确认取消' }))
 
     await waitFor(() => {
@@ -291,9 +305,10 @@ describe('ImportsPage', () => {
         task_ids: [
           'task_import_pending_001',
           'task_import_pending_002',
+          'task_import_selected_003',
         ],
       })
     })
-    expect(await screen.findByText('已取消 2 个导入任务。')).toBeVisible()
+    expect(await screen.findByText('已取消 3 个导入任务。')).toBeVisible()
   })
 })

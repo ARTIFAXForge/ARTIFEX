@@ -474,7 +474,17 @@ class RunControlService:
                 now=now,
             )
             await self._repository.flush()
-        return _session_result(session, configuration=configuration)
+        # ``updated_at`` is explicitly assigned above, but SQLAlchemy may mark
+        # an ``onupdate`` column as expired during a flush.  Reading the ORM
+        # attribute here would then trigger an implicit async SELECT while the
+        # response is being assembled, which raises ``MissingGreenlet``.  Keep
+        # the request-owned timestamp and pass it through instead of relying on
+        # an implicit lazy refresh.
+        return _session_result(
+            session,
+            configuration=configuration,
+            updated_at=now,
+        )
 
     def configuration_capabilities(self) -> AgentConfigurationCapabilitiesResult:
         return AgentConfigurationCapabilitiesResult(
@@ -1703,6 +1713,7 @@ def _session_result(
     session: AgentSession,
     *,
     configuration: AgentConfiguration | None = None,
+    updated_at: datetime,
 ) -> AgentSessionResult:
     return AgentSessionResult(
         session_id=session.session_id,
@@ -1710,7 +1721,7 @@ def _session_result(
         created_by_actor_id=session.owner_actor_id,
         title=session.title,
         created_at=session.created_at,
-        updated_at=session.updated_at,
+        updated_at=updated_at,
         configuration=configuration,
     )
 
