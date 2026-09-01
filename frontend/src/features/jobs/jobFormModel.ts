@@ -25,6 +25,9 @@ export type JobFormSkillItem = {
   /** Resolved from evidence_ids for read-only context; never persisted as manual evidence. */
   linked_evidence_texts: string[]
   evidence_texts: string[]
+  /** Preserved when a published skill is edited so ecosystem lineage is not dropped. */
+  ecosystem_evidence_ids: string[]
+  ecosystem_skill_candidate_ids: string[]
   category?: string | null
 }
 
@@ -109,6 +112,8 @@ function makeSkillItem(
     evidence_ids: evidenceIds,
     linked_evidence_texts: linkedEvidenceTexts,
     evidence_texts: manualEvidenceTexts(extractionEvidenceTexts, linkedEvidenceTexts),
+    ecosystem_evidence_ids: [...(skill.ecosystem_evidence_ids ?? [])],
+    ecosystem_skill_candidate_ids: [...(skill.ecosystem_skill_candidate_ids ?? [])],
     category: skill.category,
   }
 }
@@ -221,6 +226,12 @@ export function toExtractionPayload(draft: JobFormDraft): ExtractionPayload {
       confidence: skill.confidence,
       evidence_ids: [...skill.evidence_ids],
       evidence_texts: skill.evidence_texts.map((text) => text.trim()).filter(Boolean),
+      ...(skill.ecosystem_evidence_ids.length > 0
+        ? { ecosystem_evidence_ids: [...skill.ecosystem_evidence_ids] }
+        : {}),
+      ...(skill.ecosystem_skill_candidate_ids.length > 0
+        ? { ecosystem_skill_candidate_ids: [...skill.ecosystem_skill_candidate_ids] }
+        : {}),
       category: skill.category ?? null,
     })),
     overall_confidence: draft.overall_confidence,
@@ -278,12 +289,16 @@ export function cloneDraft(value: JobFormDraft): JobFormDraft {
       evidence_ids: [...item.evidence_ids],
       linked_evidence_texts: [...item.linked_evidence_texts],
       evidence_texts: [...item.evidence_texts],
+      ecosystem_evidence_ids: [...item.ecosystem_evidence_ids],
+      ecosystem_skill_candidate_ids: [...item.ecosystem_skill_candidate_ids],
     })),
     preferred_skills: value.preferred_skills.map((item) => ({
       ...item,
       evidence_ids: [...item.evidence_ids],
       linked_evidence_texts: [...item.linked_evidence_texts],
       evidence_texts: [...item.evidence_texts],
+      ecosystem_evidence_ids: [...item.ecosystem_evidence_ids],
+      ecosystem_skill_candidate_ids: [...item.ecosystem_skill_candidate_ids],
     })),
     warnings: [...value.warnings],
   }

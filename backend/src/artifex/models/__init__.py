@@ -224,6 +224,12 @@ from artifex.models.ecosystem_trend import (
     EcosystemTrendTopicEvidence,
     EcosystemTrendTopicSnapshot,
 )
+from artifex.models.ecosystem_skill_candidate import (
+    EcosystemSkillCandidate,
+    EcosystemSkillCandidateEvidence,
+    EcosystemSkillCandidateTopic,
+    JobVersionSkillEcosystemEvidence,
+)
 
 __all__ = [
     "AgentActionDecision",
@@ -282,6 +288,7 @@ __all__ = [
     "JobSkillEvidence",
     "JobVersion",
     "JobVersionSkill",
+    "JobVersionSkillEcosystemEvidence",
     "JobContentCorpusMember",
     "JobContentCorpusSnapshot",
     "JobContentLexicalIndexState",
@@ -411,6 +418,9 @@ __all__ = [
     "EcosystemTrendTopicAlias",
     "EcosystemTrendTopicEvidence",
     "EcosystemTrendTopicSnapshot",
+    "EcosystemSkillCandidate",
+    "EcosystemSkillCandidateEvidence",
+    "EcosystemSkillCandidateTopic",
     "JobEvolutionChange",
     "JobEvolutionRun",
     "RoleCapabilityCandidate",

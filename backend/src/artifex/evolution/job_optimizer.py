@@ -24,6 +24,10 @@ from artifex.evolution.errors import (
     JobOptimizationNotFoundError,
 )
 from artifex.evolution.ecosystem_schema import EcosystemEvidence, TrendTopicSignal
+from artifex.evolution.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRecord,
+    build_ecosystem_skill_candidates,
+)
 from artifex.evolution.ecosystem_topics import (
     TOPIC_DEFINITIONS,
     RoleImpactRule,
@@ -48,6 +52,9 @@ from artifex.ontology.extraction_revision import (
     ExtractionRevisionService,
 )
 from artifex.storage.postgres.ecosystem_trends import EcosystemTrendRepository
+from artifex.storage.postgres.ecosystem_skill_candidates import (
+    EcosystemSkillCandidateRepository,
+)
 from artifex.storage.postgres.jobs import JobRepository
 
 
@@ -295,6 +302,11 @@ class JobOptimizationSkillDecision(BaseModel):
     confidence: float = Field(ge=0, le=1)
     action: Literal["retain", "add"]
     reason: ShortText
+    ecosystem_evidence_ids: list[ShortText] = Field(default_factory=list, max_length=8)
+    ecosystem_skill_candidate_ids: list[ShortText] = Field(
+        default_factory=list,
+        max_length=1,
+    )
 
 
 class JobOptimizationRemovalDecision(BaseModel):
@@ -421,8 +433,12 @@ class JobRelevantTrend:
             "evidence": list(self.evidence),
         }
 
-    def optimization_payload(self) -> dict[str, Any]:
-        return {
+    def optimization_payload(
+        self,
+        *,
+        skill_candidate: EcosystemSkillCandidateRecord | None = None,
+    ) -> dict[str, Any]:
+        payload = {
             "topic_id": self.signal.topic_id,
             "topic_name": self.signal.topic_name,
             "global_capability_name": self.signal.capability_name,
@@ -455,6 +471,23 @@ class JobRelevantTrend:
             "reason_codes": list(self.signal.reason_codes),
             "ecosystem_evidence": list(self.evidence),
         }
+        if skill_candidate is not None:
+            payload["ecosystem_skill_candidate"] = {
+                "candidate_id": skill_candidate.candidate_id,
+                "name": skill_candidate.name,
+                "category": skill_candidate.category,
+                "confidence": skill_candidate.confidence,
+                "independent_event_count": skill_candidate.independent_event_count,
+                "source_count": skill_candidate.source_count,
+                "source_role_count": skill_candidate.source_role_count,
+                "entity_count": skill_candidate.entity_count,
+                "practice_source_count": skill_candidate.practice_source_count,
+                "lifecycle_state": skill_candidate.lifecycle_state,
+                "ecosystem_evidence_ids": list(skill_candidate.evidence_ids),
+                "source_topic_ids": list(skill_candidate.topic_ids),
+                "verification_reasons": list(skill_candidate.verification_reasons),
+            }
+        return payload
 
 
 JobTrendMatchStatus = Literal[
@@ -490,6 +523,7 @@ class _JobSnapshot:
     workspace_id: str = DEFAULT_WORKSPACE_ID
     job_evidence: tuple[dict[str, str], ...] = ()
     relevant_trends: tuple[JobRelevantTrend, ...] = ()
+    skill_candidates: tuple[EcosystemSkillCandidateRecord, ...] = ()
 
 
 class JobOptimizer:
@@ -562,6 +596,24 @@ class JobOptimizer:
                 "evidence": list(snapshot.job_evidence),
             },
             "latest_ecosystem_signals": list(snapshot.ecosystem_signals),
+            "verified_ecosystem_skill_candidates": [
+                {
+                    "candidate_id": item.candidate_id,
+                    "name": item.name,
+                    "category": item.category,
+                    "confidence": item.confidence,
+                    "independent_event_count": item.independent_event_count,
+                    "source_count": item.source_count,
+                    "source_role_count": item.source_role_count,
+                    "entity_count": item.entity_count,
+                    "practice_source_count": item.practice_source_count,
+                    "lifecycle_state": item.lifecycle_state,
+                    "ecosystem_evidence_ids": list(item.evidence_ids),
+                    "source_topic_ids": list(item.topic_ids),
+                    "verification_reasons": list(item.verification_reasons),
+                }
+                for item in snapshot.skill_candidates
+            ],
             "allowed_skill_categories": [item.value for item in SkillCategory],
         }
         prompt = render_job_optimization_prompt(package)
@@ -571,6 +623,7 @@ class JobOptimizer:
                 output,
                 current_skills=current_skills,
                 relevant_trends=snapshot.relevant_trends,
+                skill_candidates=snapshot.skill_candidates,
             )
 
         async def invoke():
@@ -620,12 +673,14 @@ class JobOptimizationService:
         ecosystem: EcosystemTrendRepository,
         revisions: ExtractionRevisionService,
         optimizer: JobOptimizer,
+        skill_candidates: EcosystemSkillCandidateRepository | None = None,
     ) -> None:
         self._session = session
         self._jobs = jobs
         self._ecosystem = ecosystem
         self._revisions = revisions
         self._optimizer = optimizer
+        self._skill_candidates = skill_candidates
 
     async def optimize_and_publish(
         self,
@@ -651,6 +706,30 @@ class JobOptimizationService:
             model_name=llm_result.model_name,
             direction=direction,
         )
+        selected_candidate_ids = tuple(
+            dict.fromkeys(
+                str(candidate_id)
+                for skill in payload.get("skills", [])
+                for candidate_id in skill.get(
+                    "ecosystem_skill_candidate_ids", []
+                )
+            )
+        )
+        if selected_candidate_ids:
+            if self._skill_candidates is None:
+                raise JobOptimizationLLMUnavailableError(
+                    "生态技能候选无法绑定正式岗位；未发布任何变更"
+                )
+            candidates_by_id = {
+                item.candidate_id: item for item in snapshot.skill_candidates
+            }
+            materialized = tuple(
+                candidates_by_id[candidate_id]
+                for candidate_id in selected_candidate_ids
+                if candidate_id in candidates_by_id
+            )
+            if materialized:
+                await self._skill_candidates.upsert(materialized)
         change_reason = (
             "LLM 岗位优化直接发布 "
             f"[{llm_result.prompt_version}; model={llm_result.model_name}]: "
@@ -696,6 +775,8 @@ class JobOptimizationService:
                     "confidence": float(row.confidence),
                     "action": decision.get("action", "retain"),
                     "reason": decision.get("reason", "保留当前岗位能力"),
+                    "ecosystem_evidence_ids": row.ecosystem_evidence_ids,
+                    "ecosystem_skill_candidate_ids": row.ecosystem_skill_candidate_ids,
                 }
             )
 
@@ -824,6 +905,12 @@ class JobOptimizationService:
                             "weight": float(item.weight),
                             "confidence": float(item.confidence),
                             "evidence_ids": list(item.evidence_ids),
+                            "ecosystem_evidence_ids": list(
+                                getattr(item, "ecosystem_evidence_ids", ())
+                            ),
+                            "ecosystem_skill_candidate_ids": list(
+                                getattr(item, "ecosystem_skill_candidate_ids", ())
+                            ),
                             "category": item.category,
                         }
                         for item in relational_skills
@@ -850,6 +937,15 @@ class JobOptimizationService:
                 "evidence_texts": list(
                     payload_skills.get(_normalize(item.skill_name), {}).get(
                         "evidence_texts", []
+                    )
+                ),
+                "ecosystem_evidence_ids": list(
+                    getattr(item, "ecosystem_evidence_ids", ())
+                ),
+                "ecosystem_skill_candidate_ids": list(
+                    getattr(item, "ecosystem_skill_candidate_ids", ())
+                    or payload_skills.get(_normalize(item.skill_name), {}).get(
+                        "ecosystem_skill_candidate_ids", []
                     )
                 ),
                 "category": item.category,
@@ -894,13 +990,42 @@ class JobOptimizationService:
             for item in relevant
         )
         relevant = tuple(item for item in candidates_with_evidence if item.evidence)
+        built_candidates = build_ecosystem_skill_candidates(
+            (item.signal for item in relevant),
+            definitions=available_definitions,
+        )
+        if self._skill_candidates is not None and built_candidates:
+            candidate_statuses = await self._skill_candidates.get_statuses(
+                item.candidate_id for item in built_candidates
+            )
+            skill_candidates = tuple(
+                item
+                for item in built_candidates
+                if item.status == "verified"
+                and candidate_statuses.get(item.candidate_id, "verified")
+                not in {"rejected", "merged"}
+            )
+        else:
+            skill_candidates = tuple(
+                item for item in built_candidates if item.status == "verified"
+            )
+        candidate_by_topic = {
+            topic_id: candidate
+            for candidate in skill_candidates
+            for topic_id in candidate.topic_ids
+        }
         job_evidence_ids = _job_evidence_ids(payload)
         job_evidence = (
             await self._ecosystem.get_job_evidence_batch(job_evidence_ids)
             if job_evidence_ids
             else {}
         )
-        signal_payloads = tuple(item.optimization_payload() for item in relevant)
+        signal_payloads = tuple(
+            item.optimization_payload(
+                skill_candidate=candidate_by_topic.get(item.signal.topic_id)
+            )
+            for item in relevant
+        )
         return _JobSnapshot(
             job_id=job_id,
             workspace_id=(
@@ -929,6 +1054,7 @@ class JobOptimizationService:
                 for evidence_id, text in job_evidence.items()
             ),
             relevant_trends=relevant,
+            skill_candidates=skill_candidates,
         )
 
     async def _build_payload(
@@ -962,6 +1088,39 @@ class JobOptimizationService:
             category = (
                 resolved.category if resolved is not None else item.category.value
             )
+            if current is not None:
+                ecosystem_evidence_ids = tuple(
+                    dict.fromkeys(
+                        str(evidence_id)
+                        for evidence_id in current.get("ecosystem_evidence_ids", [])
+                    )
+                )
+                ecosystem_candidate_ids = tuple(
+                    dict.fromkeys(
+                        str(candidate_id)
+                        for candidate_id in current.get(
+                            "ecosystem_skill_candidate_ids", []
+                        )
+                    )
+                )
+            else:
+                candidate = _resolve_optimization_candidate(
+                    item.name,
+                    snapshot.skill_candidates,
+                    explicit_candidate_ids=item.ecosystem_skill_candidate_ids,
+                )
+                if candidate is None:
+                    raise JobOptimizationLLMUnavailableError(
+                        f"岗位优化新增技能 {item.name!r} 没有唯一、已验证的生态技能候选；未发布任何变更"
+                    )
+                if item.ecosystem_evidence_ids and not set(
+                    item.ecosystem_evidence_ids
+                ).issubset(candidate.evidence_ids):
+                    raise JobOptimizationLLMUnavailableError(
+                        f"岗位优化新增技能 {item.name!r} 引用了候选之外的生态证据；未发布任何变更"
+                    )
+                ecosystem_evidence_ids = tuple(candidate.evidence_ids[:8])
+                ecosystem_candidate_ids = (candidate.candidate_id,)
             skills.append(
                 {
                     "skill_id": skill_id,
@@ -975,6 +1134,8 @@ class JobOptimizationService:
                     "evidence_texts": list(current.get("evidence_texts", []))
                     if current is not None
                     else [],
+                    "ecosystem_evidence_ids": list(ecosystem_evidence_ids),
+                    "ecosystem_skill_candidate_ids": list(ecosystem_candidate_ids),
                     "category": category,
                 }
             )
@@ -983,6 +1144,8 @@ class JobOptimizationService:
                     "skill_id": skill_id,
                     "action": item.action,
                     "reason": item.reason,
+                    "ecosystem_evidence_ids": list(ecosystem_evidence_ids),
+                    "ecosystem_skill_candidate_ids": list(ecosystem_candidate_ids),
                 }
             )
 
@@ -1197,10 +1360,7 @@ def _role_transfer_ready(
     return bool(
         lifecycle_at_least(signal.lifecycle_state, impact.minimum_publish_state)
         and signal.robust_cross_source
-        and (
-            not impact.requires_practice_signal
-            or signal.practice_source_count > 0
-        )
+        and (not impact.requires_practice_signal or signal.practice_source_count > 0)
         and signal.confidence >= 0.65
     )
 
@@ -1311,6 +1471,7 @@ def _validate_proposal(
     *,
     current_skills: Mapping[str, str],
     relevant_trends: tuple[JobRelevantTrend, ...] = (),
+    skill_candidates: tuple[EcosystemSkillCandidateRecord, ...] = (),
 ) -> JobOptimizationProposal:
     proposed = {_normalize(item.name): item for item in proposal.skills}
     removed = {_normalize(item.name): item for item in proposal.removed_skills}
@@ -1331,6 +1492,7 @@ def _validate_proposal(
         for topic_id in (trend.signal.topic_id, trend.signal.parent_topic_id)
         if topic_id is not None
     }
+    candidate_by_id = {item.candidate_id: item for item in skill_candidates}
     for normalized_name, item in proposed.items():
         expected = "retain" if normalized_name in current else "add"
         if item.action != expected:
@@ -1347,7 +1509,96 @@ def _validate_proposal(
                     f"新增技能 {item.name!r} 缺少与当前岗位匹配的趋势证据，"
                     "不得引入其他职业的热门技术"
                 )
+        if item.ecosystem_skill_candidate_ids:
+            if len(item.ecosystem_skill_candidate_ids) != 1:
+                raise StructuredOutputRetry(
+                    f"技能 {item.name!r} 最多绑定一个生态技能候选"
+                )
+            candidate = candidate_by_id.get(item.ecosystem_skill_candidate_ids[0])
+            if candidate is None or candidate.status != "verified":
+                raise StructuredOutputRetry(
+                    f"技能 {item.name!r} 引用了不存在或未验证的生态技能候选"
+                )
+            if item.ecosystem_evidence_ids and not set(
+                item.ecosystem_evidence_ids
+            ).issubset(candidate.evidence_ids):
+                raise StructuredOutputRetry(
+                    f"技能 {item.name!r} 引用了不属于候选的生态证据"
+                )
     return proposal
+
+
+def _resolve_optimization_candidate(
+    skill_name: str,
+    candidates: tuple[EcosystemSkillCandidateRecord, ...],
+    *,
+    explicit_candidate_ids: list[str],
+) -> EcosystemSkillCandidateRecord | None:
+    candidate_ids = tuple(dict.fromkeys(explicit_candidate_ids))
+    if len(candidate_ids) > 1:
+        return None
+    by_id = {item.candidate_id: item for item in candidates}
+    if candidate_ids:
+        candidate = by_id.get(candidate_ids[0])
+        return (
+            candidate
+            if candidate is not None and candidate.status == "verified"
+            else None
+        )
+
+    normalized_name = _normalize(skill_name)
+    exact = [
+        candidate
+        for candidate in candidates
+        if candidate.status == "verified"
+        and normalized_name
+        in {
+            _normalize(candidate.name),
+            *(_normalize(alias) for alias in candidate.aliases),
+        }
+    ]
+    if len(exact) == 1:
+        return exact[0]
+
+    scored = sorted(
+        (
+            (
+                _shared_capability_phrase_score(normalized_name, _normalize(value)),
+                candidate,
+            )
+            for candidate in candidates
+            if candidate.status == "verified"
+            for value in (candidate.name, *candidate.aliases)
+        ),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    if not scored or scored[0][0] < 4:
+        return None
+    top_score = scored[0][0]
+    top_candidates = {
+        candidate.candidate_id for score, candidate in scored if score == top_score
+    }
+    if len(top_candidates) != 1:
+        return None
+    return by_id[next(iter(top_candidates))]
+
+
+def _shared_capability_phrase_score(left: str, right: str) -> int:
+    """Score a non-trivial shared phrase without treating generic Agent as proof."""
+
+    if not left or not right:
+        return 0
+    best = 0
+    for start in range(len(left)):
+        for end in range(start + 4, len(left) + 1):
+            phrase = left[start:end]
+            if phrase in right:
+                cjk_count = len(re.findall(r"[\u3400-\u9fff]", phrase))
+                ascii_tokens = re.findall(r"[a-z0-9]{4,}", phrase)
+                if cjk_count >= 2 or ascii_tokens:
+                    best = max(best, len(phrase))
+    return best
 
 
 def _text_payload(

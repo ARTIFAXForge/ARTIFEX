@@ -1,0 +1,124 @@
+%% ARTIFEX 人岗匹配引擎 · 端到端流程（与 docs/architecture/matching-pipeline-flowchart.html 同源）
+%% 渲染: 任何支持 Mermaid 的环境（GitHub / VSCode / mermaid.live）
+flowchart TB
+  classDef process fill:#ffffff,stroke:#64748b,color:#0f172a
+  classDef llm fill:#faf8ff,stroke:#7c3aed,color:#0f172a
+  classDef store fill:#f7feff,stroke:#0e7490,color:#0f172a
+  classDef human fill:#fffdf5,stroke:#b45309,color:#0f172a
+  classDef gate fill:#fff7f7,stroke:#dc2626,color:#b91c1c
+  classDef outn fill:#f6fffb,stroke:#047857,color:#0f172a
+  classDef failn fill:#fff7f7,stroke:#dc2626,color:#b91c1c,stroke-dasharray:5 4
+
+  subgraph P1["PHASE 1 · 数据接入与结构化（双源并行）"]
+    direction LR
+    subgraph JD["岗位侧"]
+      J1["JD 多源接入<br/>JSON 批量导入 / 手工建岗 / 爬虫发现+人工确认"]
+      J2["ImportService<br/>原文落库 · Outbox 事件"]
+      J3["ImportWorker · 租约 900s"]
+      J4["JD 清洗 + JobPostingExtractor<br/>LLM 结构化抽取 · Schema 校验重试"]
+      JG{"质量门<br/>查重 / 质量校验"}
+      JF["去重合并 / 退回修正<br/>lexical 0.82 · trigram 0.30"]
+      J6[("岗位发布版本<br/>required/preferred 技能 + evidence_ids")]
+      J1 --> J2 --> J3 --> J4 --> JG
+      JG -->|通过| J6
+      JG -->|未通过| JF
+    end
+    subgraph RS["候选人侧"]
+      R1["简历批量上传 /resumes/parse<br/>≤50 份 · 10MB · sha256 指纹"]
+      R2["ResumeWorker · 租约 300s<br/>cancel / retry / reparse"]
+      R3["解析阶段机: TEXT_EXTRACTION(RapidOCR 双栏检测) → CLEANING(seg_ 证据段 · section 分类) → SKILL_RECALL → LLM_EXTRACTION(ResumeSkillDecision · 证据强制引用) → PERSISTING"]
+      R4["人工复核闭环<br/>页面预览 + 证据框"]
+      RG{"低风险?<br/>置信度 ≥ 0.9"}
+      R6[("候选证据档案<br/>ExperienceEpisode / CapabilityClaim")]
+      R1 --> R2 --> R3 --> R4 --> RG
+      RG -->|人工确认 · follow-up run| R6
+      RG -->|自动确认| R6
+      RG -.->|复核修改 → 重新解析<br/>证据继承| R3
+    end
+  end
+
+  subgraph P2["PHASE 2 · 证据资产化 · 向量投影"]
+    OB[("PostgreSQL Outbox 事件总线")]
+    PW["EvidenceProjectionWorker<br/>批量 embedding 64 · 幂等 upsert"]
+    EMB["Embedding 服务<br/>text-embedding-v4 · dim 1024<br/>SiliconFlow / DashScope / 本地 TEI · 熔断"]
+    QD[("Qdrant · artifex_evidence<br/>COSINE · payload 过滤")]
+    PG[("PostgreSQL 17 · tsvector 全文<br/>业务主存储 + Agent Checkpoint")]
+    NEO[("Neo4j 5.26 · 技能/职业图谱<br/>GraphRAG 只读")]
+    OB --> PW --> EMB
+    EMB --> QD
+    EMB --> PG
+    EMB --> NEO
+  end
+
+  subgraph P3["PHASE 3 · 混合检索与精排"]
+    QR["统一检索路由 unified_retrieval<br/>SQL / EVIDENCE / GRAPH 三路"]
+    QS["Sparse 稀疏召回<br/>tsvector · ts_rank_cd · top20 · 权重 3.0"]
+    QDn["Dense 稠密召回<br/>Qdrant ANN · 回 PG hydrate · top20 · 权重 1.0"]
+    RRF["RRF 融合<br/>rrf_k=60 · sparse top-5 锚定"]
+    FG{"单路故障?"}
+    DEG["降级 sparse_only / dense_only"]
+    RR["Cross-Encoder 重排<br/>bge-reranker-v2-m3 · 20→10 · 可开关"]
+    CTX["最终证据上下文<br/>evidence_final_top_k = 8"]
+    QR --> QS
+    QR --> QDn
+    QS --> RRF
+    QDn --> RRF
+    RRF --> FG
+    FG -->|是| DEG
+    FG -->|否| RR --> CTX
+  end
+
+  subgraph P4A["PHASE 4A · LangGraph Agent 编排循环（agent-query-graph/1.4.0）"]
+    PL["plan · AgentTurnPlanner<br/>bounded_context · budget 预算"]
+    TL["execute_tools · ToolRegistry<br/>resumes.search · matching.create_match · job_postings.import<br/>emerging.analyze · graph 只读 · web_search"]
+    WD["wait_decision · 审批门<br/>LangGraph interrupt · POST /agent/actions/{id}/decide"]
+    WI["wait_input · 多轮追问<br/>POST /agent/runs/{id}/messages"]
+    EV["事件流: message_delta / tool_called / action_requested<br/>WebSocket GET /agent/events · pause / resume / cancel"]
+    PL -->|条件边| TL
+    TL -->|approval-gated| WD
+    TL -.->|工具结果回注 · 迭代规划| PL
+    WI -.->|用户补充 → 重新规划| PL
+  end
+
+  subgraph P4B["PHASE 4B · 证据绑定匹配评审（EvidenceMatchingEngine）"]
+    M1["create_match<br/>输入快照校验 · 409 MATCH_INPUT_CHANGED"]
+    M2["候选快照装配<br/>剔除 removed 复核项 · 手工技能"]
+    M3["build_job_success_profile<br/>技能分组 LLM 发现 · 失败回退"]
+    M4["逐 requirement 证据评审<br/>语义 episode 余弦 shadow 0.45 · 失败回退词面<br/>evidence_coverage 覆盖率"]
+    M5["维度评分<br/>0.50 项目 / 0.30 必备技能 / 0.20 领域经验"]
+    M6["EvidenceMatchReport<br/>matched / missing / advantage_skills + evidence_report JSON"]
+    M1 --> M2 --> M3 --> M4
+    M4 --> M5 --> M6
+    M4 --> M6
+  end
+
+  subgraph P5["PHASE 5 · 评分、证据链与交付"]
+    O1["加权评分卡<br/>总分 = 0.50×项目 + 0.30×必备 + 0.20×领域<br/>match_level 分档 · 失败 502/503/504 + Retry-After"]
+    O2["证据链交付<br/>matched_skills: 证据文本 + evidence_ids + match_type"]
+    O3["interview_recommendation 面试建议<br/>eligibility_status 准入结论"]
+    O4["前端工作台<br/>MatchReportPage · candidate-workflow · agent-workbench"]
+    O1 --> O2 --> O3 --> O4
+  end
+
+  %% 跨阶段主流程
+  J6 -.->|JD 证据事件| OB
+  R6 -.->|解析完成 · 证据段事件| OB
+  PG --> QS
+  QD --> QDn
+  NEO -.->|GRAPH 路由 · GraphRAG 只读| PL
+  QR -.->|EVIDENCE 路由| QS
+  CTX -->|工具召回| TL
+  CTX -->|final top-8| M4
+  J6 -.->|岗位技能 + evidence_ids| M3
+  WD -->|人工审批通过 → persist_bound_resume_match| M1
+  EV -.->|流式渲染| O4
+  M5 -->|维度分 / 总分 / match_level| O1
+  M6 -->|EvidenceMatchReport| O2
+
+  class J1,J2,QR,QS,QDn,RRF,TL,PW,M1,M2 process
+  class J3,J4,R3,EMB,RR,PL,M3,M4 llm
+  class J6,R6,OB,QD,PG,NEO store
+  class R4,WD,WI human
+  class JG,RG,FG gate
+  class CTX,M5,M6,O1,O2,O3,O4 outn
+  class JF,DEG failn

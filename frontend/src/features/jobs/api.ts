@@ -43,6 +43,8 @@ export type JobSkill = {
   weight: number
   confidence: number
   evidence_ids: string[]
+  ecosystem_evidence_ids?: string[]
+  ecosystem_skill_candidate_ids?: string[]
 }
 
 export type JobSource = {
@@ -192,6 +194,8 @@ export type JobOptimizationSkill = {
   confidence: number
   action: 'retain' | 'add'
   reason: string
+  ecosystem_evidence_ids?: string[]
+  ecosystem_skill_candidate_ids?: string[]
 }
 
 export type JobOptimizationRemovedSkill = {
@@ -242,7 +246,9 @@ export type GeneratedJobSkill = {
   weight: number
   confidence: number
   evidence_ids: string[]
+  ecosystem_evidence_ids?: string[]
   source_job_version_ids: string[]
+  source_skill_candidate_ids?: string[]
   source_topic_ids: string[]
   reason: string
 }
