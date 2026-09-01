@@ -244,6 +244,14 @@ export function GraphWorkbench({
             snapshotId={graphRoute.snapshotId || undefined}
             graphField={graphRoute.field || undefined}
             graphJobId={graphRoute.jobId || undefined}
+            graphView={graphRoute.query.view}
+            graphColor={graphRoute.query.color}
+            graphHops={graphRoute.query.hops}
+            graphSearch={graphRoute.query.q}
+            onGraphViewChange={(view) => graphRoute.patchQuery({ view })}
+            onGraphColorChange={(color) => graphRoute.patchQuery({ color })}
+            onGraphHopsChange={(hops) => graphRoute.patchQuery({ hops })}
+            onGraphSearchChange={(query) => graphRoute.patchQuery({ q: query })}
             showBreadcrumb={false}
             autoRestoreSnapshot={false}
             onOpenOverview={graphRoute.openDirectory}

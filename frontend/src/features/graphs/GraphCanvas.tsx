@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import type { GraphViewMode } from '../../components/graph/ui'
 import type { GraphViewNode } from './graphModel'
 import type { GraphExplorerView } from './graphAxis'
 import type { GraphSnapshotExport } from './types'
@@ -13,6 +14,16 @@ import './GraphCanvas.css'
 export type GraphCanvasProps = {
   snapshot: GraphSnapshotExport
   colorMode?: GraphExplorerView | 'kind'
+  /** 外壳工作台的 URL 视图；未提供时保留画布自身的会话态。 */
+  viewMode?: GraphViewMode | undefined
+  /** 外壳工作台的 URL 跳数；未提供时保留画布自身的支点态。 */
+  hops?: number | undefined
+  /** 外壳工作台的 URL 节点搜索词；未提供时保留画布自身的筛选态。 */
+  searchQuery?: string | undefined
+  onViewModeChange?: ((mode: GraphViewMode) => void) | undefined
+  onColorModeChange?: ((mode: GraphExplorerView | 'kind') => void) | undefined
+  onHopsChange?: ((hops: number) => void) | undefined
+  onSearchQueryChange?: ((query: string) => void) | undefined
   /** 外部下钻列表请求画布定位并高亮的节点；不自动打开详情面板。 */
   focusNodeId?: string | null
   progressiveDisclosure?: boolean

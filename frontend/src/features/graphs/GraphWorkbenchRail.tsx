@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { GripVertical } from 'lucide-react'
 
 import {
@@ -29,6 +30,63 @@ type GraphWorkbenchRailProps = {
   recentSnapshots: string[]
   railWidth: number
   onRailWidthChange: (width: number) => void
+}
+
+function GraphWorkbenchRailResizer({
+  railWidth,
+  onRailWidthChange,
+}: Pick<GraphWorkbenchRailProps, 'railWidth' | 'onRailWidthChange'>) {
+  const { text } = useUiLanguage()
+  const railResizerRef = useRef<HTMLButtonElement>(null)
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
+
+  return (
+    <button
+      type="button"
+      className="graph-workbench__rail-resizer"
+      role="separator"
+      aria-label={text('调整上下文栏宽度', 'Resize context rail')}
+      aria-orientation="vertical"
+      aria-valuemin={graphRailMinWidth}
+      aria-valuemax={graphRailMaxWidth}
+      aria-valuenow={railWidth}
+      onPointerDown={(event) => {
+        event.preventDefault()
+        dragRef.current = { startX: event.clientX, startWidth: railWidth }
+        railResizerRef.current?.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={(event) => {
+        const drag = dragRef.current
+        if (!drag) return
+        onRailWidthChange(drag.startWidth + event.clientX - drag.startX)
+      }}
+      onPointerUp={(event) => {
+        dragRef.current = null
+        if (railResizerRef.current?.hasPointerCapture(event.pointerId)) {
+          railResizerRef.current.releasePointerCapture(event.pointerId)
+        }
+      }}
+      onPointerCancel={() => { dragRef.current = null }}
+      ref={railResizerRef}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          onRailWidthChange(railWidth - 24)
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          onRailWidthChange(railWidth + 24)
+        } else if (event.key === 'Home') {
+          event.preventDefault()
+          onRailWidthChange(graphRailMinWidth)
+        } else if (event.key === 'End') {
+          event.preventDefault()
+          onRailWidthChange(graphRailMaxWidth)
+        }
+      }}
+    >
+      <GripVertical size={13} aria-hidden="true" />
+    </button>
+  )
 }
 
 /**
@@ -135,33 +193,10 @@ export function GraphWorkbenchRail({
         宽度是会话态：它只属于这台设备上的这个人，进 URL 只会污染分享出去的链接。
         所以拖宽走 useGraphPreferences 的 localStorage，不走 history。
       */}
-      <button
-        type="button"
-        className="graph-workbench__rail-resizer"
-        role="separator"
-        aria-label={text('调整上下文栏宽度', 'Resize context rail')}
-        aria-orientation="vertical"
-        aria-valuemin={graphRailMinWidth}
-        aria-valuemax={graphRailMaxWidth}
-        aria-valuenow={railWidth}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft') {
-            event.preventDefault()
-            onRailWidthChange(railWidth - 24)
-          } else if (event.key === 'ArrowRight') {
-            event.preventDefault()
-            onRailWidthChange(railWidth + 24)
-          } else if (event.key === 'Home') {
-            event.preventDefault()
-            onRailWidthChange(graphRailMinWidth)
-          } else if (event.key === 'End') {
-            event.preventDefault()
-            onRailWidthChange(graphRailMaxWidth)
-          }
-        }}
-      >
-        <GripVertical size={13} aria-hidden="true" />
-      </button>
+      <GraphWorkbenchRailResizer
+        railWidth={railWidth}
+        onRailWidthChange={onRailWidthChange}
+      />
     </aside>
   )
 }

@@ -179,6 +179,54 @@ export function getGraphSnapshotExport(
   )
 }
 
+/**
+ * 读取完整快照。导出端点按游标分页返回节点和关系；调用方若只取首包，
+ * 大快照会被静默截断。这里集中消费后续页，保持页面和下载共用同一口径。
+ */
+export async function getCompleteGraphSnapshotExport(
+  snapshotId: string,
+  signal?: AbortSignal,
+  fetchPage: typeof getGraphSnapshotExport = getGraphSnapshotExport,
+): Promise<GraphSnapshotExportResult> {
+  const first = signal === undefined
+    ? await fetchPage(snapshotId)
+    : await fetchPage(snapshotId, signal)
+  if (!first.page.has_more || !first.page.next_cursor) return first
+
+  const nodes = [...first.nodes]
+  const edges = [...first.edges]
+  let current = first
+  let cursor: string | null = first.page.next_cursor
+  const seenCursors = new Set<string>()
+
+  while (current.page.has_more && cursor) {
+    if (seenCursors.has(cursor)) {
+      throw new Error('快照导出分页游标重复，无法安全拼接完整数据')
+    }
+    seenCursors.add(cursor)
+
+    current = signal === undefined
+      ? await fetchPage(snapshotId, { cursor, limit: 5000 })
+      : await fetchPage(snapshotId, { cursor, limit: 5000 }, signal)
+    nodes.push(...current.nodes)
+    edges.push(...current.edges)
+    cursor = current.page.next_cursor
+  }
+
+  return {
+    ...first,
+    nodes,
+    edges,
+    page: {
+      ...first.page,
+      returned_node_count: nodes.length,
+      returned_edge_count: edges.length,
+      next_cursor: null,
+      has_more: false,
+    },
+  }
+}
+
 export type {
   CreateGraphSnapshotInput,
   FieldGraphData,

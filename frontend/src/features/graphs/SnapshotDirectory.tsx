@@ -27,7 +27,12 @@ import {
   rolesWithPermission,
   workspaceRoleLabels,
 } from '../auth/permissions.ts'
-import { deleteGraphSnapshot, getGraphSnapshotExport, listGraphSnapshots } from './api'
+import {
+  deleteGraphSnapshot,
+  getCompleteGraphSnapshotExport,
+  getGraphSnapshotExport,
+  listGraphSnapshots,
+} from './api'
 import { GraphApiErrorNotice } from './GraphApiErrorNotice.tsx'
 import {
   getSnapshotDownloadFileName,
@@ -80,6 +85,55 @@ function triggerSnapshotDownload(fileName: string, content: string): void {
   window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1_000)
 }
 
+function useSnapshotDirectoryActions(
+  onSnapshotDeleted: SnapshotDirectoryProps['onSnapshotDeleted'],
+  refetch: () => void,
+) {
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const download = useMutation({
+    mutationFn: async (snapshotId: string) => {
+      const snapshot = await getCompleteGraphSnapshotExport(
+        snapshotId,
+        undefined,
+        getGraphSnapshotExport,
+      )
+      triggerSnapshotDownload(
+        getSnapshotDownloadFileName(snapshotId),
+        serializeSnapshotExport(snapshot),
+      )
+      return snapshot
+    },
+  })
+  const remove = useMutation({
+    mutationFn: (snapshotId: string) => deleteGraphSnapshot(snapshotId),
+    onSuccess: (_result, snapshotId) => {
+      setConfirmingId(null)
+      onSnapshotDeleted?.(snapshotId)
+      refetch()
+    },
+  })
+
+  function runDownload(snapshotId: string) {
+    setBusyId(snapshotId)
+    download.mutate(snapshotId).catch(() => {})
+  }
+  function runDelete(snapshotId: string) {
+    setBusyId(snapshotId)
+    remove.mutate(snapshotId).catch(() => {})
+  }
+
+  return {
+    busyId,
+    confirmingId,
+    download,
+    remove,
+    runDelete,
+    runDownload,
+    setConfirmingId,
+  }
+}
+
 export function SnapshotDirectory({
   canRebuild = false,
   pageSize = 20,
@@ -95,8 +149,6 @@ export function SnapshotDirectory({
   // 回车或点「筛选」才生效，同时也让「当前生效的关键词」有一个明确的取值。
   const [labelInput, setLabelInput] = useState('')
   const [labelFilter, setLabelFilter] = useState('')
-  const [confirmingId, setConfirmingId] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
 
   const snapshots = useResource(
     ['graphs', 'snapshots', page, pageSize, labelFilter],
@@ -111,39 +163,10 @@ export function SnapshotDirectory({
     { staleTime: 15_000 },
   )
 
-  const download = useMutation({
-    mutationFn: async (snapshotId: string) => {
-      const snapshot = await getGraphSnapshotExport(snapshotId)
-      triggerSnapshotDownload(
-        getSnapshotDownloadFileName(snapshotId),
-        serializeSnapshotExport(snapshot),
-      )
-      return snapshot
-    },
-  })
-
-  const remove = useMutation({
-    mutationFn: (snapshotId: string) => deleteGraphSnapshot(snapshotId),
-    onSuccess: (_result, snapshotId) => {
-      setConfirmingId(null)
-      // 先让宿主处理路由与本地记忆，再刷新列表：顺序反过来的话，用户会先看到
-      // 一份少了一行的列表，然后才被弹回目录层，中间那一帧解释不清。
-      onSnapshotDeleted?.(snapshotId)
-      void snapshots.refetch()
-    },
-  })
-
-  function runDownload(snapshotId: string) {
-    setBusyId(snapshotId)
-    download.mutate(snapshotId).catch(() => {
-      // 失败态已经进了 mutation，这里只是避免未处理的 rejection。
-    })
-  }
-
-  function runDelete(snapshotId: string) {
-    setBusyId(snapshotId)
-    remove.mutate(snapshotId).catch(() => {})
-  }
+  const actions = useSnapshotDirectoryActions(
+    onSnapshotDeleted,
+    () => { void snapshots.refetch() },
+  )
 
   const listing = snapshots.data
   const isFirstLoad = listing === undefined && snapshots.error === undefined
@@ -176,8 +199,8 @@ export function SnapshotDirectory({
 
       <SnapshotDirectoryErrors
         listError={snapshots.error}
-        downloadError={download.error}
-        deleteError={remove.error}
+        downloadError={actions.download.error}
+        deleteError={actions.remove.error}
         onRetry={() => void snapshots.refetch()}
       />
 
@@ -202,14 +225,14 @@ export function SnapshotDirectory({
           canRebuild={canRebuild}
           onOpenSnapshot={onOpenSnapshot}
           recentSnapshotIds={recentSnapshotIds}
-          busyId={busyId}
-          downloadPending={download.isPending}
-          deletePending={remove.isPending}
-          confirmingId={confirmingId}
-          onDownload={runDownload}
-          onRequestDelete={setConfirmingId}
-          onCancelDelete={() => setConfirmingId(null)}
-          onConfirmDelete={runDelete}
+          busyId={actions.busyId}
+          downloadPending={actions.download.isPending}
+          deletePending={actions.remove.isPending}
+          confirmingId={actions.confirmingId}
+          onDownload={actions.runDownload}
+          onRequestDelete={actions.setConfirmingId}
+          onCancelDelete={() => actions.setConfirmingId(null)}
+          onConfirmDelete={actions.runDelete}
           onPageChange={setPage}
           now={now}
         />

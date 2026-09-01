@@ -105,7 +105,13 @@ function GraphSnapshotResult({ controller }: { controller: GraphExplorerControll
         <GraphCanvas
           key={graph.snapshot.snapshot_id}
           snapshot={graph.snapshot}
-          colorMode={activeView}
+          colorMode={controller.props?.colorMode === 'kind' ? 'kind' : activeView}
+          viewMode={controller.props?.viewMode}
+          hops={controller.props?.hops}
+          searchQuery={controller.props?.searchQuery}
+          onViewModeChange={controller.props?.onViewModeChange}
+          onHopsChange={controller.props?.onHopsChange}
+          onSearchQueryChange={controller.props?.onSearchQueryChange}
           allowDisclosureModeSwitch
           focusNodeId={base.graphSource === 'job' ? actions.focusedNodeId : null}
           onActiveNodeChange={actions.handleActiveNodeChange}

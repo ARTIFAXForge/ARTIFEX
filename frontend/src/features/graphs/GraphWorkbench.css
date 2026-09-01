@@ -199,6 +199,7 @@
   border: 0;
   background: transparent;
   cursor: col-resize;
+  touch-action: none;
 }
 
 .graph-workbench__stage {

@@ -53,7 +53,7 @@ function GraphCanvasToolbar({
   controller,
 }: Omit<GraphCanvasViewProps, 'immersiveHint' | 'onDrillDownNode'>) {
   const { text } = useUiLanguage()
-  const { display, engine, interaction, layout, model } = controller
+  const { controls, display, engine, interaction, layout, model } = controller
   const { ego, filtered, pivotNode, progressiveGraph } = getLayoutContext(controller)
 
   function changeDisclosureMode(next: GraphDisclosureMode): void {
@@ -91,14 +91,29 @@ function GraphCanvasToolbar({
           ? { value: display.disclosureMode, onChange: changeDisclosureMode }
           : null}
         colorAxis={allowColorModeSwitch && display.effectiveColorMode !== 'kind'
-          ? { value: display.effectiveColorMode, onChange: display.setSelectedColorMode }
+          ? {
+              value: display.effectiveColorMode,
+              onChange: (next) => {
+                display.setSelectedColorMode(next)
+                controls.onColorModeChange?.(next)
+              },
+            }
           : null}
         search={{
           value: interaction.filters.search,
-          onChange: (value) => interaction.changeFilters({ ...interaction.filters, search: value }),
+          onChange: (value) => {
+            interaction.changeFilters({ ...interaction.filters, search: value })
+            controls.onSearchQueryChange?.(value)
+          },
           onLocate: locateFirstSearchResult,
         }}
-        view={{ value: display.view, onChange: display.setView }}
+        view={{
+          value: display.effectiveView,
+          onChange: (next) => {
+            display.setView(next)
+            controls.onViewModeChange?.(next)
+          },
+        }}
         zoom={{
           store: engine.viewport,
           onZoomIn: () => engine.zoomStep(1),
@@ -116,14 +131,17 @@ function GraphCanvasToolbar({
           onToggleLabels: () => display.setShowAllLabels((current) => !current),
         }}
       />
-      {display.view === 'graph' && pivotNode !== null && (
+      {display.effectiveView === 'graph' && pivotNode !== null && (
         <GraphPivotBar
           label={pivotNode.label}
           isProgressive={display.isProgressive}
           maxHops={interaction.maxHops}
           hopOptions={hopOptions}
           onClear={interaction.clearSelection}
-          onChangeHops={interaction.setMaxHops}
+          onChangeHops={(next) => {
+            interaction.setMaxHops(next)
+            controls.onHopsChange?.(next)
+          }}
         />
       )}
     </>
@@ -177,7 +195,7 @@ function GraphPlot({
         : graphJobLevelLabel(item.key, item.label, english),
     }))
 
-  if (display.view === 'table') {
+  if (display.effectiveView === 'table') {
     return (
       <GraphTableView
         edges={filtered.edges}
@@ -251,8 +269,8 @@ function GraphCanvasBody({
   const detailEdge = interaction.selectedEdgeId === null
     ? null
     : model.edges.find((edge) => edge.id === interaction.selectedEdgeId) ?? null
-  const stageClassName = `graph-canvas__stage${display.view === 'graph' ? ' is-graph' : ' is-table'}`
-    + `${display.isProgressive && display.view === 'graph' ? ' is-progressive' : ''}`
+  const stageClassName = `graph-canvas__stage${display.effectiveView === 'graph' ? ' is-graph' : ' is-table'}`
+    + `${display.isProgressive && display.effectiveView === 'graph' ? ' is-progressive' : ''}`
     + `${detailNode !== null || detailEdge !== null ? ' has-inspector' : ''}`
 
   return (

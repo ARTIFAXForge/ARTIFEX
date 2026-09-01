@@ -1,3 +1,8 @@
+import type {
+  GraphColorMode,
+  GraphHops,
+  GraphViewMode,
+} from '../../components/navigation/graphRouteQuery'
 import { CreateSnapshotDialog } from './CreateSnapshotDialog'
 import { GraphsPageWorkspace } from './GraphsPageWorkspace'
 import { JobDirectDialog } from './JobDirectDialog'
@@ -11,6 +16,14 @@ export type GraphsPageProps = {
   snapshotId?: string | undefined
   graphField?: string | undefined
   graphJobId?: string | undefined
+  graphView?: GraphViewMode | undefined
+  graphColor?: GraphColorMode | undefined
+  graphHops?: GraphHops | undefined
+  graphSearch?: string | undefined
+  onGraphViewChange?: ((mode: GraphViewMode) => void) | undefined
+  onGraphColorChange?: ((mode: GraphColorMode) => void) | undefined
+  onGraphHopsChange?: ((hops: GraphHops) => void) | undefined
+  onGraphSearchChange?: ((query: string) => void) | undefined
   /** 外壳接管层级路径时关闭页内重复的 navigation。 */
   showBreadcrumb?: boolean | undefined
   /** 外壳接管路由后，本地记忆必须先写入 URL 才能生效。 */

@@ -275,6 +275,19 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
+async function loadAllSucceededResumes(signal: AbortSignal): Promise<ResumeSummary[]> {
+  const items: ResumeSummary[] = []
+  let page = await getResumes({ pageSize: 100, status: 'succeeded', signal })
+  items.push(...page.items)
+  let pageNo = page.page
+  while (page.has_next && pageNo < 1_000) {
+    pageNo += 1
+    page = await getResumes({ page: pageNo, pageSize: 100, status: 'succeeded', signal })
+    items.push(...page.items)
+  }
+  return items
+}
+
 function statusTone(status: ResumeParseStatus | MatchStatus): string {
   if (status === 'succeeded') return 'success'
   if (status === 'failed') return 'danger'
@@ -1281,7 +1294,7 @@ function NewMatchCanvas({ initialResumeId, canManageResumes, canAnalyze, onCance
       setLoading(true)
       void Promise.all([
         getPublishedJobs(controller.signal).then((result) => setJobs(result.items)),
-        canManageResumes ? getResumes({ page: 1, pageSize: 50, status: 'succeeded', signal: controller.signal }).then((result) => setResumes(result.items)).catch((nextError) => { if (!isAbortError(nextError)) setResumeError(nextError) }) : Promise.resolve(),
+        canManageResumes ? loadAllSucceededResumes(controller.signal).then(setResumes).catch((nextError) => { if (!isAbortError(nextError)) setResumeError(nextError) }) : Promise.resolve(),
         initialResumeId ? getResume(initialResumeId, controller.signal).then(setInitialResume).catch((nextError) => { if (!isAbortError(nextError)) setResumeError(nextError) }) : Promise.resolve(),
       ]).catch((nextError) => { if (!isAbortError(nextError)) setError(nextError) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     }, 0)

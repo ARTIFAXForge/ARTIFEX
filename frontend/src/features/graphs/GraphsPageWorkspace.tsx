@@ -16,6 +16,7 @@ import {
   ResourcePageHeader,
 } from '../../components/workspace/ResourceWorkspace'
 import { getWorkspaceHref } from '../../components/navigation/workspaceLocation'
+import type { GraphHops } from '../../components/navigation/graphRouteQuery'
 import { GraphApiErrorNotice } from './GraphApiErrorNotice'
 import { GraphCanvas } from './GraphCanvas'
 import { GraphExplorer } from './GraphExplorer'
@@ -181,6 +182,16 @@ function GraphsPrimaryPanel({ controller }: { controller: GraphsPageController }
             <GraphExplorer
               graphField={props.graphField}
               graphJobId={props.graphJobId}
+              colorMode={props.graphColor}
+              viewMode={props.graphView}
+              hops={props.graphHops}
+              searchQuery={props.graphSearch}
+              onColorModeChange={(mode) => props.onGraphColorChange?.(
+                mode === 'technology' ? 'tech' : 'level',
+              )}
+              onViewModeChange={props.onGraphViewChange}
+              onHopsChange={(hops) => props.onGraphHopsChange?.(hops as GraphHops)}
+              onSearchQueryChange={props.onGraphSearchChange}
               showBreadcrumb={props.showBreadcrumb}
               onOpenOverview={props.onOpenOverview}
               onOpenField={props.onOpenField}
@@ -316,6 +327,18 @@ function GraphCanvasPanel({ controller }: { controller: GraphsPageController }) 
           snapshot={snapshot.state.data}
           allowDisclosureModeSwitch
           allowColorModeSwitch
+          colorMode={controller.props.graphColor === 'kind'
+            ? 'kind'
+            : controller.props.graphColor === 'level' ? 'level' : 'technology'}
+          viewMode={controller.props.graphView}
+          hops={controller.props.graphHops}
+          searchQuery={controller.props.graphSearch}
+          onViewModeChange={controller.props.onGraphViewChange}
+          onColorModeChange={(mode) => controller.props.onGraphColorChange?.(
+            mode === 'kind' ? 'kind' : mode === 'level' ? 'level' : 'tech',
+          )}
+          onHopsChange={(hops) => controller.props.onGraphHopsChange?.(hops as GraphHops)}
+          onSearchQueryChange={controller.props.onGraphSearchChange}
           immersiveHint={text('按 Esc 收起图谱栏。', 'Press Esc to collapse the graph panel.')}
           onDrillDownNode={controller.handleCanvasDrillDown}
         />

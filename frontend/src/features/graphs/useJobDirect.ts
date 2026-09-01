@@ -52,13 +52,25 @@ export function useJobDirect(onOpenJob?: (jobId: string) => void) {
     controllerRef.current = controller
     setState({ status: 'loading' })
     try {
-      const page = await getJobs({
-        page: 1,
+      let pageNo = 1
+      let page = await getJobs({
+        page: pageNo,
         pageSize: 20,
         keyword,
         signal: controller.signal,
       })
-      if (!controller.signal.aborted) setState({ status: 'success', items: page.items })
+      const items = [...page.items]
+      while (page.has_next && pageNo < 1_000) {
+        pageNo += 1
+        page = await getJobs({
+          page: pageNo,
+          pageSize: 20,
+          keyword,
+          signal: controller.signal,
+        })
+        items.push(...page.items)
+      }
+      if (!controller.signal.aborted) setState({ status: 'success', items })
     } catch (error: unknown) {
       if (!controller.signal.aborted) setState({ status: 'error', error })
     }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiRequestError } from '../../api/client.ts'
+import { ResourcePagination } from '../../components/workspace/ResourceWorkspace.tsx'
 import { getTalentProfile, getTalents, reparseResume } from './api.ts'
 import {
   formatConfidence,
@@ -52,6 +53,34 @@ function isAbortError(error: unknown): boolean {
   )
 }
 
+/**
+ * 岗位筛选菜单不能只看当前 20 行：岗位值来自人才记录本身，因此在不带岗位
+ * 条件的同一查询口径下消费完分页，确保跨页岗位也能被选择。
+ */
+async function loadAllTalentRows(
+  keyword: string,
+  skill: string | null,
+  signal: AbortSignal,
+): Promise<TalentRow[]> {
+  const rows: TalentRow[] = []
+  let page = 1
+
+  while (page <= 1_000) {
+    const result = await getTalents({
+      keyword: keyword || undefined,
+      skill: skill ?? undefined,
+      page,
+      pageSize: 100,
+      signal,
+    })
+    rows.push(...result.items)
+    if (!result.has_next || result.items.length === 0) break
+    page += 1
+  }
+
+  return rows
+}
+
 /** 「3 年经验」→「3 年」（抽屉副行的紧凑写法，对齐设计稿）。 */
 function shortYears(label: string): string {
   return label.replace(/经验$/, '').trim()
@@ -100,8 +129,10 @@ export function TalentLibraryPage({
   const [keyword, setKeyword] = useState('')
   const [skillFilter, setSkillFilter] = useState<string | null>(null)
   const [jobFilter, setJobFilter] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null)
   const [data, setData] = useState<TalentPage | null>(null)
+  const [availableJobOptions, setAvailableJobOptions] = useState<string[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
   const [reloadToken, setReloadToken] = useState(0)
@@ -114,6 +145,7 @@ export function TalentLibraryPage({
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setKeyword(keywordInput)
+      setPage(1)
     }, searchDebounceMs)
     return () => window.clearTimeout(timer)
   }, [keywordInput])
@@ -125,7 +157,7 @@ export function TalentLibraryPage({
       keyword,
       skill: skillFilter ?? undefined,
       job: jobFilter ?? undefined,
-      page: 1,
+      page,
       signal: controller.signal,
     })
       .then((next) => {
@@ -138,7 +170,36 @@ export function TalentLibraryPage({
         setLoadError(toErrorMessage(error, loadErrorFallback))
       })
     return () => controller.abort()
-  }, [keyword, skillFilter, jobFilter, reloadToken])
+  }, [keyword, skillFilter, jobFilter, page, reloadToken])
+
+  // 岗位下拉独立于当前表格页加载，避免跨页岗位静默丢失。岗位筛选本身不参与
+  // 这次分面查询，否则选中某岗位后菜单会只剩当前岗位。
+  useEffect(() => {
+    if (!data) return
+
+    // 首页已经是完整结果集时无需再发一笔同口径请求；这也让空岗位值不会被
+    // 另一份延迟响应误认为存在岗位选项。
+    if (data.page === 1 && !data.has_next && !jobFilter) return
+
+    const controller = new AbortController()
+    loadAllTalentRows(keyword, skillFilter, controller.signal)
+      .then((allRows) => {
+        if (controller.signal.aborted) return
+        setAvailableJobOptions([
+          ...new Set(
+            allRows.flatMap((row) => {
+              const job = row.target_job?.trim()
+              return job ? [job] : []
+            }),
+          ),
+        ])
+      })
+      .catch((error: unknown) => {
+        // 主表已有独立错误态；分面失败时保留当前页岗位，避免把可用菜单清空。
+        if (controller.signal.aborted || isAbortError(error)) return
+      })
+    return () => controller.abort()
+  }, [data, keyword, skillFilter, jobFilter, reloadToken])
 
   // 快览抽屉：行选中后加载画像（版本历史 + 最近诊断）。
   // drawerProfile/drawerError 的清空由 selectRow 触发方完成，effect 只做取数。
@@ -165,7 +226,7 @@ export function TalentLibraryPage({
 
   const rows = data?.items ?? []
   const selectedRow = rows.find((row) => row.id === selectedId) ?? null
-  const jobOptions = [
+  const currentPageJobOptions = [
     ...new Set(
       rows.flatMap((row) => {
         const job = row.target_job?.trim()
@@ -173,11 +234,47 @@ export function TalentLibraryPage({
       }),
     ),
   ]
+  const jobOptions = !jobFilter && data?.page === 1 && !data.has_next
+    ? currentPageJobOptions
+    : availableJobOptions ?? currentPageJobOptions
 
-  const handleExportCsv = () => {
-    const lines = [
-      tableHeaders.slice(0, 6).map(csvCell).join(','),
-      ...rows.map((row) =>
+  const [exporting, setExporting] = useState(false)
+
+  const handleExportCsv = async () => {
+    if (exporting) return
+    setActionError('')
+    setExporting(true)
+    try {
+      let pageNo = 1
+      let exportRows: TalentRow[]
+      let next: TalentPage | null = null
+      if (data && data.page === 1 && !data.has_next && data.total <= rows.length) {
+        exportRows = [...rows]
+      } else {
+        next = await getTalents({
+          keyword,
+          skill: skillFilter ?? undefined,
+          job: jobFilter ?? undefined,
+          page: pageNo,
+          pageSize: 100,
+        })
+        exportRows = [...next.items]
+      }
+      while (next?.has_next && pageNo < 1_000) {
+        pageNo += 1
+        next = await getTalents({
+          keyword,
+          skill: skillFilter ?? undefined,
+          job: jobFilter ?? undefined,
+          page: pageNo,
+          pageSize: 100,
+        })
+        exportRows.push(...next.items)
+      }
+
+      const lines = [
+        tableHeaders.slice(0, 6).map(csvCell).join(','),
+        ...exportRows.map((row) =>
         [
           row.name,
           row.target_job ?? '',
@@ -188,15 +285,20 @@ export function TalentLibraryPage({
         ]
           .map(csvCell)
           .join(','),
-      ),
-    ]
-    downloadBlob(
-      '人才库_筛选结果.csv',
-      // \uFEFF：UTF-8 BOM，Excel 打开中文不乱码。
-      new Blob(['\uFEFF' + lines.join('\r\n')], {
-        type: 'text/csv;charset=utf-8',
-      }),
-    )
+        ),
+      ]
+      downloadBlob(
+        '人才库_筛选结果.csv',
+        // \uFEFF：UTF-8 BOM，Excel 打开中文不乱码。
+        new Blob(['\uFEFF' + lines.join('\r\n')], {
+          type: 'text/csv;charset=utf-8',
+        }),
+      )
+    } catch (error) {
+      if (!isAbortError(error)) setActionError(toErrorMessage(error, actionErrorFallback))
+    } finally {
+      setExporting(false)
+    }
   }
 
   // 「报告」链接：先取画像拿 latest_report.report_id 再打开报告。
@@ -256,8 +358,10 @@ export function TalentLibraryPage({
           value={keywordInput}
           onChange={(event) => setKeywordInput(event.target.value)}
         />
-        <button type="button" className="rpx-talent__export" onClick={handleExportCsv}>
-          {text('导出筛选结果', 'Export filtered results')}
+        <button type="button" className="rpx-talent__export" onClick={() => void handleExportCsv()} disabled={exporting}>
+          {exporting
+            ? text('导出中…', 'Exporting…')
+            : text('导出筛选结果', 'Export filtered results')}
         </button>
       </header>
 
@@ -266,7 +370,10 @@ export function TalentLibraryPage({
           <button
             type="button"
             className="rpx-talent__chip rpx-talent__chip--active"
-            onClick={() => setJobFilter(null)}
+            onClick={() => {
+              setJobFilter(null)
+              setPage(1)
+            }}
           >
             {`${text('岗位', 'Job')}: ${jobFilter} ✕`}
           </button>
@@ -295,6 +402,7 @@ export function TalentLibraryPage({
                       className="rpx-talent__menu-item"
                       onClick={() => {
                         setJobFilter(job)
+                        setPage(1)
                         setOpenMenu(null)
                       }}
                     >
@@ -338,7 +446,10 @@ export function TalentLibraryPage({
           <button
             type="button"
             className="rpx-talent__chip rpx-talent__chip--active"
-            onClick={() => setSkillFilter(null)}
+            onClick={() => {
+              setSkillFilter(null)
+              setPage(1)
+            }}
           >
             {`${text('技能', 'Skill')}: ${skillFilter} ✕`}
           </button>
@@ -425,6 +536,7 @@ export function TalentLibraryPage({
                         onClick={(event) => {
                           event.stopPropagation()
                           setSkillFilter(skill)
+                          setPage(1)
                         }}
                       >
                         {skill}
@@ -498,6 +610,17 @@ export function TalentLibraryPage({
             })
           )}
         </div>
+      )}
+
+      {data && (data.page > 1 || data.has_next) && (
+        <ResourcePagination
+          label="人才库分页"
+          page={data.page}
+          total={data.total}
+          hasNext={data.has_next}
+          onPrevious={() => setPage((current) => Math.max(1, current - 1))}
+          onNext={() => setPage((current) => current + 1)}
+        />
       )}
 
       {selectedRow && (

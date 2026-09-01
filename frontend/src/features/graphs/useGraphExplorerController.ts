@@ -282,11 +282,19 @@ function useExplorerActions(
 }
 
 export function useGraphExplorerController(props: GraphExplorerProps) {
-  const [activeView, setActiveView] = useState<GraphExplorerView>('technology')
+  const [localActiveView, setLocalActiveView] = useState<GraphExplorerView>('technology')
+  const activeView: GraphExplorerView = props.colorMode === 'tech'
+    ? 'technology'
+    : props.colorMode === 'level' ? 'level' : localActiveView
   const base = useExplorerBase(props)
   const jobs = useExplorerJobs(base)
   const graph = useExplorerGraph(base, activeView)
   const actions = useExplorerActions(props, base, jobs)
+
+  function setActiveView(next: GraphExplorerView): void {
+    setLocalActiveView(next)
+    props.onColorModeChange?.(next)
+  }
 
   return { actions, activeView, base, graph, jobs, props, setActiveView }
 }

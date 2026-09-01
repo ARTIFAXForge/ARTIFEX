@@ -65,6 +65,35 @@ const emptyFilters: SkillFilters = {
   status: '',
 }
 
+async function loadAllMergeSkills(
+  filters: SkillFilters,
+  signal: AbortSignal,
+): Promise<SkillItem[]> {
+  const items: SkillItem[] = []
+  let page = await getSkills({
+    pageSize: 100,
+    keyword: filters.keyword || undefined,
+    category: filters.category || undefined,
+    status: filters.status || undefined,
+    signal,
+  })
+  items.push(...page.items)
+  let pageNo = page.page
+  while (page.has_next && pageNo < 1_000) {
+    pageNo += 1
+    page = await getSkills({
+      page: pageNo,
+      pageSize: 100,
+      keyword: filters.keyword || undefined,
+      category: filters.category || undefined,
+      status: filters.status || undefined,
+      signal,
+    })
+    items.push(...page.items)
+  }
+  return items
+}
+
 export type SkillsPageProps = {
   /** Mirrors the server's catalog.edit guard on POST /skills and /skills/merge. */
   canEdit?: boolean
@@ -82,6 +111,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
   const [state, setState] = useState<SkillsPageState>({ status: 'loading' })
   const [createOpen, setCreateOpen] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [mergeSkills, setMergeSkills] = useState<SkillItem[] | null>(null)
   const [createdSkill, setCreatedSkill] =
     useState<SkillMutationResult | null>(null)
   const [mergeResult, setMergeResult] =
@@ -139,6 +169,26 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
     return () => archiveControllerRef.current?.abort()
   }, [])
 
+  useEffect(() => {
+    if (!mergeOpen) return
+
+    const controller = new AbortController()
+    void loadAllMergeSkills(activeFilters, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setMergeSkills(items.filter((skill) => (
+            skill.status !== 'rejected'
+            && skill.status !== 'archived'
+            && skill.merged_into_skill_id === null
+          )))
+        }
+      })
+      .catch(() => {
+        // 抽屉先用当前页选项保持可操作；列表请求失败不会覆盖主页面错误态。
+      })
+    return () => controller.abort()
+  }, [activeFilters, mergeOpen])
+
   function startReload({ fromFirstPage = false } = {}) {
     setState({ status: 'loading' })
 
@@ -173,6 +223,7 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
 
   function handleMerged(result: MergeSkillsResult) {
     setMergeOpen(false)
+    setMergeSkills(null)
     setMergeResult(result)
     setCreatedSkill(null)
     startReload({ fromFirstPage: true })
@@ -263,7 +314,10 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
             <button
               className="rw-button"
               type="button"
-              onClick={() => setMergeOpen(true)}
+              onClick={() => {
+                setMergeSkills(null)
+                setMergeOpen(true)
+              }}
             >
               <Merge size={15} aria-hidden="true" />{text('合并技能', 'Merge skills')}
             </button>
@@ -515,8 +569,11 @@ export function SkillsPage({ canEdit = true, onRequestError }: SkillsPageProps) 
 
       {mergeOpen && (
         <MergeSkillsDrawer
-          skillOptions={mergeEligibleSkills}
-          onClose={() => setMergeOpen(false)}
+          skillOptions={mergeSkills ?? mergeEligibleSkills}
+          onClose={() => {
+            setMergeSkills(null)
+            setMergeOpen(false)
+          }}
           onMerged={handleMerged}
           onRequestError={onRequestError}
         />

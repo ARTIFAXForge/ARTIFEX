@@ -106,6 +106,32 @@ type ArchiveTarget = {
 
 type JobSummaryLike = Pick<JobSummary, 'job_id' | 'job_name' | 'status'>
 
+async function loadAllOccupationFields(signal: AbortSignal): Promise<OccupationField[]> {
+  const items: OccupationField[] = []
+  let page = await getOccupationFields({ pageSize: 100, signal })
+  items.push(...page.items)
+  let pageNo = page.page
+  while (page.has_next && pageNo < 1_000) {
+    pageNo += 1
+    page = await getOccupationFields({ page: pageNo, pageSize: 100, signal })
+    items.push(...page.items)
+  }
+  return items
+}
+
+async function loadAllPublishedSkills(signal: AbortSignal): Promise<SkillItem[]> {
+  const items: SkillItem[] = []
+  let page = await getSkills({ pageSize: 100, status: 'published', signal })
+  items.push(...page.items)
+  let pageNo = page.page
+  while (page.has_next && pageNo < 1_000) {
+    pageNo += 1
+    page = await getSkills({ page: pageNo, pageSize: 100, status: 'published', signal })
+    items.push(...page.items)
+  }
+  return items
+}
+
 const levelLabels: Record<JobLevel, string> = {
   intern: '实习',
   junior: '初级',
@@ -768,9 +794,9 @@ export function JobsPage({
 
   useEffect(() => {
     const controller = new AbortController()
-    void getOccupationFields({ pageSize: 100, signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) setFields(data.items)
+    void loadAllOccupationFields(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setFields(items)
       })
       .catch(() => {
         if (!controller.signal.aborted) setFields([])
@@ -780,9 +806,9 @@ export function JobsPage({
 
   useEffect(() => {
     const controller = new AbortController()
-    void getSkills({ pageSize: 100, status: 'published', signal: controller.signal })
-      .then((data) => {
-        if (!controller.signal.aborted) setSkillOptions(data.items)
+    void loadAllPublishedSkills(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setSkillOptions(items)
       })
       .catch(() => {
         if (!controller.signal.aborted) setSkillOptions([])

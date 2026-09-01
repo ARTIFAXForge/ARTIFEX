@@ -1,4 +1,9 @@
+import type {
+  GraphColorMode,
+  GraphViewMode,
+} from '../../components/navigation/graphRouteQuery'
 import type { GraphExplorerQueryKind } from './graphExplorerLogic'
+import type { GraphExplorerView } from './graphAxis'
 import { GraphExplorerGraphPanel } from './GraphExplorerGraphPanel'
 import {
   GraphExplorerBreadcrumb,
@@ -14,6 +19,14 @@ import { useUiLanguage } from '../../i18n/uiLanguage'
 export type GraphExplorerProps = {
   graphField?: string | undefined
   graphJobId?: string | undefined
+  colorMode?: GraphColorMode | undefined
+  viewMode?: GraphViewMode | undefined
+  hops?: number | undefined
+  searchQuery?: string | undefined
+  onColorModeChange?: ((mode: GraphExplorerView) => void) | undefined
+  onViewModeChange?: ((mode: GraphViewMode) => void) | undefined
+  onHopsChange?: ((hops: number) => void) | undefined
+  onSearchQueryChange?: ((query: string) => void) | undefined
   onOpenOverview?: (() => void) | undefined
   onOpenField?: ((field: string) => void) | undefined
   onOpenJob?: ((jobId: string) => void) | undefined

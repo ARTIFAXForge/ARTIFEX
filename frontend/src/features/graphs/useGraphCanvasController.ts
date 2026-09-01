@@ -32,7 +32,8 @@ function createCanvasEngine() {
 }
 
 function useCanvasDisplayState(
-  colorMode: NonNullable<GraphCanvasProps['colorMode']>,
+  colorMode: GraphCanvasProps['colorMode'],
+  viewMode: GraphCanvasProps['viewMode'],
   progressiveDisclosure: boolean,
   allowDisclosureModeSwitch: boolean,
   allowColorModeSwitch: boolean,
@@ -40,8 +41,8 @@ function useCanvasDisplayState(
   const [disclosureMode, setDisclosureMode] = useState<GraphDisclosureMode>(
     progressiveDisclosure ? 'progressive' : 'overview',
   )
-  const [selectedColorMode, setSelectedColorMode] = useState<GraphExplorerView>(
-    colorMode === 'kind' ? 'technology' : colorMode,
+  const [selectedColorMode, setSelectedColorMode] = useState<GraphExplorerView | 'kind'>(
+    colorMode ?? 'technology',
   )
   const [view, setView] = useState<GraphViewMode>('graph')
   const [showAllLabels, setShowAllLabels] = useState(false)
@@ -49,11 +50,14 @@ function useCanvasDisplayState(
   const isProgressive = allowDisclosureModeSwitch
     ? disclosureMode === 'progressive'
     : progressiveDisclosure
-  const effectiveColorMode = allowColorModeSwitch ? selectedColorMode : colorMode
+  const effectiveColorMode = colorMode
+    ?? (allowColorModeSwitch ? selectedColorMode : 'kind')
+  const effectiveView = viewMode ?? view
 
   return {
     disclosureMode,
     effectiveColorMode,
+    effectiveView,
     isProgressive,
     isSimulationPaused,
     selectedColorMode,
@@ -91,7 +95,14 @@ function useExternalGraphFocus(
 
 export function useGraphCanvasController({
   snapshot,
-  colorMode = 'kind',
+  colorMode,
+  viewMode,
+  hops,
+  searchQuery,
+  onViewModeChange,
+  onColorModeChange,
+  onHopsChange,
+  onSearchQueryChange,
   focusNodeId = null,
   progressiveDisclosure = false,
   allowDisclosureModeSwitch = false,
@@ -100,6 +111,7 @@ export function useGraphCanvasController({
 }: GraphCanvasProps) {
   const display = useCanvasDisplayState(
     colorMode,
+    viewMode,
     progressiveDisclosure,
     allowDisclosureModeSwitch,
     allowColorModeSwitch,
@@ -175,6 +187,14 @@ export function useGraphCanvasController({
   )
 
   return {
+    controls: {
+      hops,
+      onColorModeChange,
+      onHopsChange,
+      onSearchQueryChange,
+      onViewModeChange,
+      searchQuery,
+    },
     display,
     engine,
     inspectorRef,
@@ -190,7 +210,7 @@ export function useGraphCanvasController({
 export function useGraphCanvasEffects(
   controller: ReturnType<typeof useGraphCanvasController>,
 ) {
-  const { display, engine, inspectorRef, interaction, stageNodes } = controller
+  const { controls, display, engine, inspectorRef, interaction, stageNodes } = controller
   const prefersReducedMotion = useMemo(() => (
     typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'
@@ -202,6 +222,22 @@ export function useGraphCanvasEffects(
   useEffect(() => {
     engine.setSimulationEnabled(!display.isSimulationPaused && !prefersReducedMotion)
   }, [display.isSimulationPaused, engine, prefersReducedMotion])
+  useEffect(() => {
+    if (controls.hops !== undefined && interaction.maxHops !== controls.hops) {
+      interaction.setMaxHops(controls.hops)
+    }
+  }, [controls.hops, interaction])
+  useEffect(() => {
+    if (
+      controls.searchQuery !== undefined
+      && interaction.filters.search !== controls.searchQuery
+    ) {
+      interaction.changeFilters({
+        ...interaction.filters,
+        search: controls.searchQuery,
+      })
+    }
+  }, [controls.searchQuery, interaction])
   useEffect(() => {
     if (interaction.detailId !== null || interaction.selectedEdgeId !== null) {
       inspectorRef.current?.focus()
