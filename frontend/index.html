@@ -70,11 +70,17 @@
       (() => {
         try {
           const stored = window.localStorage.getItem('artifex:theme')
-          if (stored === 'light' || stored === 'dark') {
+          if (stored === 'system') {
+            document.documentElement.removeAttribute('data-theme')
+          } else if (stored === 'light') {
             document.documentElement.dataset.theme = stored
+          } else {
+            /* 首次访问、旧的无效值以及显式 dark 都使用产品默认深灰主题。 */
+            document.documentElement.dataset.theme = 'dark'
           }
         } catch {
-          // 隐私模式下读不到存储；退回跟随系统即可。
+          // 隐私模式下读不到存储；仍使用产品默认深灰主题。
+          document.documentElement.dataset.theme = 'dark'
         }
       })()
     </script>

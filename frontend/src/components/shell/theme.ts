@@ -6,6 +6,8 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 
 /** 与 index.html 首帧脚本共用同一个键，改这里必须同步改那边。 */
 export const themeStorageKey = 'artifex:theme'
+/** 新用户默认进入深灰工作区，与登录页和产品介绍页的视觉基调保持一致。 */
+export const defaultThemePreference: ThemePreference = 'dark'
 
 const order: ThemePreference[] = ['system', 'light', 'dark']
 
@@ -34,19 +36,16 @@ export function nextThemePreference(
 export function readStoredTheme(): ThemePreference {
   try {
     const stored = window.localStorage.getItem(themeStorageKey)
-    return isThemePreference(stored) ? stored : 'system'
+    return isThemePreference(stored) ? stored : defaultThemePreference
   } catch {
-    // 隐私模式下读不到存储；跟随系统是安全的退路。
-    return 'system'
+    // 隐私模式下读不到存储；仍使用产品默认的深灰主题。
+    return defaultThemePreference
   }
 }
 
 export function writeStoredTheme(preference: ThemePreference): void {
   try {
-    if (preference === 'system') {
-      window.localStorage.removeItem(themeStorageKey)
-      return
-    }
+    // `system` 也必须显式保存，否则无法区分用户选择与首次访问。
     window.localStorage.setItem(themeStorageKey, preference)
   } catch {
     // 存不下只影响下次打开时的记忆，不影响本次切换。

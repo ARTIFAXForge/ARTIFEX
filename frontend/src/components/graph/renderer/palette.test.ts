@@ -11,8 +11,8 @@ import {
   resolveGraphPalette,
 } from './palette.ts'
 
-test('令牌清单覆盖全部 --graph-* 令牌，含八条着色轴', () => {
-  assert.equal(graphTokenNames.length, 23)
+test('令牌清单覆盖全部 --graph-* 令牌，含八条着色轴和关系线', () => {
+  assert.equal(graphTokenNames.length, 25)
   assert.equal(
     graphTokenNames.every((name) => name.startsWith('--graph-')),
     true,
@@ -41,6 +41,8 @@ test('调色板解析是纯函数：读取器被每个令牌恰好问一次', ()
     ['--graph-skill', '#0a0a0a'],
     ['--graph-axis-3', '#030303'],
     ['--graph-surface-canvas', '#f0f0f0'],
+    ['--graph-edge', '#707070'],
+    ['--graph-edge-muted', '#a0a0a0'],
   ])
 
   const palette = resolveGraphPalette((name) => {
@@ -51,6 +53,8 @@ test('调色板解析是纯函数：读取器被每个令牌恰好问一次', ()
   assert.equal(palette.nodeByKind.Skill, '#0a0a0a')
   assert.equal(palette.axis[2], '#030303')
   assert.equal(palette.surfaceCanvas, '#f0f0f0')
+  assert.equal(palette.edge, '#707070')
+  assert.equal(palette.edgeMuted, '#a0a0a0')
   // 未定义的令牌落回兜底而不是空串，否则 fillStyle 会被静默忽略。
   assert.notEqual(palette.nodeByKind.Job, '')
   assert.equal(palette.axis.length, graphAxisTokenCount)

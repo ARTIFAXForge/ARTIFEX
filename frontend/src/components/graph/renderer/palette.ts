@@ -41,7 +41,7 @@ export type TokenReader = (name: string) => string | null | undefined
 
 export const graphAxisTokenCount = 8
 
-/** 23 个 `--graph-*` 令牌，与 src/styles/tokens.css 一一对应。 */
+/** 25 个 `--graph-*` 令牌，与 src/styles/tokens.css 一一对应。 */
 export const graphTokenNames: readonly string[] = [
   '--graph-surface-page',
   '--graph-surface-canvas',
@@ -58,6 +58,8 @@ export const graphTokenNames: readonly string[] = [
   '--graph-muted',
   '--graph-highlight',
   '--graph-selected',
+  '--graph-edge',
+  '--graph-edge-muted',
   '--graph-axis-1',
   '--graph-axis-2',
   '--graph-axis-3',
@@ -73,8 +75,6 @@ export const graphAuxiliaryTokenNames: readonly string[] = [
   '--accent',
   '--accent-active',
   '--n-150',
-  '--n-200',
-  '--n-300',
   '--n-800',
   '--artifex-font-sans',
   '--artifex-font-mono',
@@ -173,8 +173,8 @@ export function resolveGraphPalette(read: TokenReader): GraphPalette {
     highlight: token('--accent', fallbackPalette.highlight),
     selected: token('--accent-active', fallbackPalette.selected),
     axis,
-    edge: token('--n-300', fallbackPalette.edge),
-    edgeMuted: token('--n-200', fallbackPalette.edgeMuted),
+    edge: token('--graph-edge', fallbackPalette.edge),
+    edgeMuted: token('--graph-edge-muted', fallbackPalette.edgeMuted),
     edgeFocus: token('--accent', fallbackPalette.edgeFocus),
     ring: token('--n-150', fallbackPalette.ring),
     ink: token('--n-800', fallbackPalette.ink),

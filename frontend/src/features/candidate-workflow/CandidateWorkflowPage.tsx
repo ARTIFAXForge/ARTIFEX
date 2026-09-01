@@ -453,11 +453,6 @@ function CandidateWorkspaceFrame({
         >
           {inspector}
         </div>
-        {inspectorCollapsed ? (
-          <span className="cw-inspector-collapsed-label" aria-hidden="true">
-            {text('检查器', 'Inspector')}
-          </span>
-        ) : null}
       </aside>
       <footer className="cw-statusbar">{status}</footer>
     </div>

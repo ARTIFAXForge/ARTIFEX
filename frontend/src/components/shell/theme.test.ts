@@ -1,15 +1,46 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { afterEach, describe, it } from 'node:test'
 
 import {
+  defaultThemePreference,
   getThemeLabel,
   isThemePreference,
   nextThemePreference,
+  readStoredTheme,
   themeStorageKey,
+  writeStoredTheme,
   type ThemePreference,
 } from './theme.ts'
 
+function withStorage(seed: Record<string, string> = {}): Map<string, string> {
+  const values = new Map(Object.entries(seed))
+  ;(globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, String(value)),
+    },
+  }
+  return values
+}
+
+afterEach(() => {
+  delete (globalThis as { window?: unknown }).window
+})
+
 describe('theme preference', () => {
+  it('defaults new users to the dark gray workspace theme', () => {
+    withStorage()
+    assert.equal(readStoredTheme(), 'dark')
+    assert.equal(defaultThemePreference, 'dark')
+  })
+
+  it('persists an explicit system preference instead of treating it as new user state', () => {
+    const values = withStorage()
+    writeStoredTheme('system')
+    assert.equal(values.get(themeStorageKey), 'system')
+    assert.equal(readStoredTheme(), 'system')
+  })
+
   it('cycles system → light → dark → system', () => {
     assert.equal(nextThemePreference('system'), 'light')
     assert.equal(nextThemePreference('light'), 'dark')

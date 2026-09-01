@@ -173,6 +173,9 @@
   --graph-muted: #a1a1a1;
   --graph-highlight: #315f9d;
   --graph-selected: #1f714b;
+  /* 低透明度绘制后仍要在浅色画布上留下一条可辨识的灰色发丝线。 */
+  --graph-edge: #8a8a8a;
+  --graph-edge-muted: #b3b3b3;
   --graph-axis-1: #4f83c2;
   --graph-axis-2: #2d8f89;
   --graph-axis-3: #936cbd;
@@ -300,6 +303,9 @@
     --graph-muted: #919191;
     --graph-highlight: #9fc2ff;
     --graph-selected: #69c592;
+    /* 保持暗色模式原有的低对比白灰关系线。 */
+    --graph-edge: #4c4c4c;
+    --graph-edge-muted: #3d3d3d;
     /* 八档分类轴同样要有暗色版：亮色值落在 #202020 画布上对比度不足 3:1。 */
     --graph-axis-1: #82a6e2;
     --graph-axis-2: #5ac2bc;
@@ -420,6 +426,8 @@
   --graph-muted: #919191;
   --graph-highlight: #9fc2ff;
   --graph-selected: #69c592;
+  --graph-edge: #4c4c4c;
+  --graph-edge-muted: #3d3d3d;
   /* 八档分类轴同样要有暗色版：亮色值落在 #202020 画布上对比度不足 3:1。 */
   --graph-axis-1: #82a6e2;
   --graph-axis-2: #5ac2bc;
