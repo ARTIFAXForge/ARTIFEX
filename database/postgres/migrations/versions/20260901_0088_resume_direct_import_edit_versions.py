@@ -1,7 +1,7 @@
 """Make successful resume parses directly available and version resume edits.
 
-Revision ID: 20260901_0087
-Revises: 20260901_0086
+Revision ID: 20260901_0088
+Revises: 20260901_0087
 """
 
 from collections.abc import Sequence
@@ -9,8 +9,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "20260901_0087"
-down_revision: str | Sequence[str] | None = "20260901_0086"
+revision: str = "20260901_0088"
+down_revision: str | Sequence[str] | None = "20260901_0087"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

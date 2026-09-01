@@ -1150,7 +1150,7 @@ const agentAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_AUTOPLAY === '1'
 const agentActionAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_ACTIONS === '1'
 const agentRunRequestFields = new Set([
   'workflow_name', 'workflow_version', 'purpose', 'mode', 'model',
-  'reasoning_effort', 'approval_policy', 'user_message', 'budget',
+  'reasoning_effort', 'approval_policy', 'user_message',
 ])
 const agentConfigurationFields = new Set([
   'model', 'reasoning_effort', 'permission_mode', 'approval_policy',
@@ -1300,7 +1300,6 @@ function agentRunRequestSignature(sessionId, body) {
     reasoning_effort: body.reasoning_effort ?? null,
     approval_policy: body.approval_policy ?? null,
     user_message: body.user_message.trim(),
-    budget: { ...defaultAgentBudget, ...(body.budget ?? {}) },
   })
 }
 
@@ -4057,6 +4056,9 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         user_id: identity.user.user_id,
         email: identity.user.email,
         display_name: identity.user.display_name,
+        avatar_url: identity.user.avatar
+          ? `/api/v1/auth/me/avatar?v=${identity.user.avatar.version}`
+          : null,
         bootstrap_restricted: identity.session.bootstrap_restricted,
         workspaces: identity.user.workspaces.map((workspace) => ({
           ...workspace,
@@ -4065,6 +4067,68 @@ function handleRoute(method, pathname, requestUrl, body, request) {
             ?? false,
         })),
       }, 'req_preview_auth_me'),
+    }
+  }
+
+  if (parts.join('/') === 'auth/me/avatar') {
+    const identity = currentSession(request)
+    if (identity.status) return identity
+
+    if (method === 'GET') {
+      if (!identity.user.avatar) {
+        return fail(404, 'HTTP_404', '尚未设置头像', 'req_preview_avatar_missing')
+      }
+      const etag = `"${identity.user.avatar.version}"`
+      if (request.headers['if-none-match'] === etag) {
+        return {
+          status: 304,
+          headers: { ETag: etag, 'Cache-Control': 'private, max-age=31536000, immutable' },
+        }
+      }
+      return {
+        status: 200,
+        binary: identity.user.avatar.content,
+        headers: {
+          'Content-Type': identity.user.avatar.content_type,
+          'Cache-Control': 'private, max-age=31536000, immutable',
+          ETag: etag,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }
+    }
+
+    const csrfError = requireCsrf(request, identity.session)
+    if (csrfError) return csrfError
+    if (method === 'DELETE') {
+      delete identity.user.avatar
+      return { status: 204 }
+    }
+    if (method === 'PUT') {
+      const file = body?.file
+      if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        return fail(415, 'HTTP_415', '头像仅支持 PNG、JPEG 或 WebP', 'req_preview_avatar_type')
+      }
+      if (!file.size || file.size > 1024 * 1024) {
+        return fail(413, 'HTTP_413', '头像大小不能超过 1 MB', 'req_preview_avatar_size')
+      }
+      const updatedAt = now()
+      const version = Date.parse(updatedAt)
+      identity.user.avatar = {
+        content: file.content,
+        content_type: file.type,
+        size_bytes: file.size,
+        updated_at: updatedAt,
+        version,
+      }
+      return {
+        status: 200,
+        body: ok({
+          avatar_url: `/api/v1/auth/me/avatar?v=${version}`,
+          content_type: file.type,
+          size_bytes: file.size,
+          updated_at: updatedAt,
+        }, 'req_preview_avatar_upload'),
+      }
     }
   }
 
@@ -6432,7 +6496,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         pending_action_id: null,
         pending_action_version: null,
         checkpoint_version: null,
-        budget_limits: { ...defaultAgentBudget, ...(body.budget ?? {}) },
+        budget_limits: { ...defaultAgentBudget },
         budget_usage: { turns: 0, llm_requests: 0, input_tokens: 0, output_tokens: 0, tool_calls: 0 },
         terminal_reason: null,
         error_code: null,
@@ -7375,6 +7439,11 @@ function sendEmpty(response, statusCode, headers = {}) {
   response.end()
 }
 
+function sendBinary(response, statusCode, payload, headers = {}) {
+  response.writeHead(statusCode, { 'Cache-Control': 'no-store', ...headers })
+  response.end(payload)
+}
+
 const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url ?? '/', `http://${host}:${port}`)
   let body = {}
@@ -7386,7 +7455,8 @@ const server = createServer(async (request, response) => {
         ...result.headers,
         Location: result.redirect,
       })
-    } else if (result.body === undefined) sendEmpty(response, result.status ?? 204, result.headers)
+    } else if (result.binary !== undefined) sendBinary(response, result.status ?? 200, result.binary, result.headers)
+    else if (result.body === undefined) sendEmpty(response, result.status ?? 204, result.headers)
     else sendJson(response, result.status ?? 200, result.body, result.headers)
   } catch (error) {
     console.error(error)

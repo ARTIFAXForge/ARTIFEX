@@ -33,8 +33,16 @@ type CurrentUserData = {
   user_id: string
   email: string | null
   display_name: string
+  avatar_url: string | null
   bootstrap_restricted: boolean
   workspaces: WorkspaceAccess[]
+}
+
+type UserAvatarData = {
+  avatar_url: string
+  content_type: 'image/jpeg' | 'image/png' | 'image/webp'
+  size_bytes: number
+  updated_at: string
 }
 
 type OrganizationListItem = {
@@ -489,6 +497,52 @@ test('preview auth uses a real cookie, restores the session, scopes workspaces a
     },
   })
   assert.equal(afterLogoutBusiness.response.status, 401)
+})
+
+test('preview persists the account avatar and exposes it through current user', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+  const formData = new FormData()
+  formData.append(
+    'file',
+    new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }),
+    'avatar.png',
+  )
+
+  const uploaded = await request<UserAvatarData>(
+    baseUrl,
+    '/auth/me/avatar',
+    authenticatedInit(auth, { method: 'PUT', body: formData }),
+  )
+
+  assert.equal(uploaded.response.status, 200)
+  assert.equal(uploaded.payload.data.content_type, 'image/png')
+  assert.match(uploaded.payload.data.avatar_url, /^\/api\/v1\/auth\/me\/avatar\?v=/)
+
+  const me = await request<CurrentUserData>(
+    baseUrl,
+    '/auth/me',
+    authenticatedInit(auth),
+  )
+  assert.equal(me.payload.data.avatar_url, uploaded.payload.data.avatar_url)
+
+  const image = await fetch(`${baseUrl}/auth/me/avatar`, authenticatedInit(auth))
+  assert.equal(image.status, 200)
+  assert.equal(image.headers.get('content-type'), 'image/png')
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), new Uint8Array([137, 80, 78, 71]))
+
+  const removed = await fetch(
+    `${baseUrl}/auth/me/avatar`,
+    authenticatedInit(auth, { method: 'DELETE' }),
+  )
+  assert.equal(removed.status, 204)
+  const afterDelete = await request<CurrentUserData>(
+    baseUrl,
+    '/auth/me',
+    authenticatedInit(auth),
+  )
+  assert.equal(afterDelete.payload.data.avatar_url, null)
 })
 
 test('preview login returns Retry-After on the sixth failed attempt', async (context) => {
@@ -3503,6 +3557,24 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
     },
   )
   assert.equal(rejectedMode.response.status, 400)
+
+  const rejectedBudgetOverride = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-budget-override' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: 'x',
+        user_message: 'x',
+        budget: { max_turns: 1 },
+      }),
+    },
+  )
+  assert.equal(rejectedBudgetOverride.response.status, 400)
 
   const created = await businessRequest<AgentRunData>(
     baseUrl,

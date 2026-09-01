@@ -714,7 +714,7 @@ function WorkbenchApp({
       case 'settings': {
         const settingsTab = route.section === 'settings'
           ? 'workspace'
-          : route.settingsTab === 'about' ? 'about' : 'account'
+          : route.settingsTab ?? 'account'
         return (
           <SettingsPage
             tab={settingsTab}
@@ -830,7 +830,12 @@ function WorkbenchApp({
             railFooter={
               <div className="global-navigation-panel__rail-footer">
                 <div className="app-sidebar__user" aria-label={`${english ? 'Current user' : '当前用户'}：${user.display_name || user.email || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')}`}>
-                  <span className="app-sidebar__user-avatar"><UserAvatarIcon /></span>
+                  <span className="app-sidebar__user-avatar">
+                    <UserAvatarIcon
+                      userId={user.user_id}
+                      serverAvatarUrl={user.avatar_url}
+                    />
+                  </span>
                   <span className="app-sidebar__user-identity"><strong>{user.display_name || user.email || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')}</strong><small>{currentWorkspace.workspace_name}</small></span>
                 </div>
                 <div className="app-sidebar__footer"><span aria-hidden="true">◆</span><span className="app-sidebar__version"><small>{versionTimestampLabel}</small><time dateTime={versionTimestamp} title={versionTimestamp}>{formatVersionTimestamp(versionTimestamp)}</time></span></div>

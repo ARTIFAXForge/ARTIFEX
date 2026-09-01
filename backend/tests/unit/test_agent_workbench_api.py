@@ -521,7 +521,16 @@ def test_readiness_route_reports_a_fully_probed_runtime_as_accepting() -> None:
 
     result = asyncio.run(get_agent_runtime_readiness(_request(), readiness))
 
-    assert result["data"] == {"accepts_runs": True, "missing_components": []}
+    assert result["data"]["accepts_runs"] is True
+    assert result["data"]["missing_components"] == []
+    assert result["data"]["backend_version"]
+    assert result["data"]["node"]
+    assert {item["component"] for item in result["data"]["components"]} == {
+        "agent_worker",
+        "postgres_checkpointer",
+        "run_lease",
+    }
+    assert all(item["ready"] for item in result["data"]["components"])
 
 
 def test_readiness_route_names_every_component_still_missing() -> None:
@@ -536,10 +545,14 @@ def test_readiness_route_names_every_component_still_missing() -> None:
 
     result = asyncio.run(get_agent_runtime_readiness(_request(), readiness))
 
-    assert result["data"] == {
-        "accepts_runs": False,
-        "missing_components": ["agent_worker", "run_lease"],
+    assert result["data"]["accepts_runs"] is False
+    assert result["data"]["missing_components"] == ["agent_worker", "run_lease"]
+    components = {
+        item["component"]: item for item in result["data"]["components"]
     }
+    assert components["postgres_checkpointer"]["ready"] is True
+    assert components["agent_worker"]["ready"] is False
+    assert components["run_lease"]["ready"] is False
 
 
 def test_readiness_route_starts_closed_before_any_probe() -> None:

@@ -149,7 +149,7 @@ export function WorkspaceRail({
   const mainGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement !== 'utility',
   )
-  /* 工作区管理是团队作用域，放在主导航底部；个人偏好只留在账号菜单。 */
+  /* 工作区管理是团队作用域，放在主导航底部；个人设置只留在账号菜单。 */
   const utilityGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement === 'utility',
   )

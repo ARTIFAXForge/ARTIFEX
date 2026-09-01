@@ -21,6 +21,7 @@ import {
 } from './accountApi'
 import { LanguageDialog } from '../settings/LanguageDialog'
 import { writeLanguagePreference } from '../settings/settingsPreferences'
+import { useUserAvatar } from '../settings/userAvatarPreference'
 import { useLanguagePreference } from '../settings/useLanguagePreference'
 import './UserMenu.css'
 
@@ -31,7 +32,7 @@ export type UserMenuProps = {
   placement?: 'topbar' | 'rail'
   /** 同一壳层可能同时挂载响应式菜单；只允许一个实例消费 SSO 回调。 */
   handleSSOBindingCallback?: boolean
-  /** 打开当前用户的个人偏好，不承载工作区管理。 */
+  /** 打开当前用户设置，不承载工作区管理。 */
   onOpenSettings?: () => void
 }
 
@@ -110,6 +111,7 @@ export function UserMenu({
   const popoverId = useId()
   const titleId = useId()
   const displayName = getDisplayName(user, english)
+  const avatarUrl = useUserAvatar(user.user_id, user.avatar_url)
   const isActionPending = isLogoutPending
 
   useEffect(() => {
@@ -242,10 +244,14 @@ export function UserMenu({
           aria-expanded={isOpen}
           aria-controls={popoverId}
           onClick={toggleMenu}
-        >
-          <span className="auth-user-menu__avatar" aria-hidden="true">
-            {getUserInitial(user, english)}
-          </span>
+          >
+            <span className="auth-user-menu__avatar" aria-hidden="true">
+              {avatarUrl ? (
+                <img src={avatarUrl} alt="" />
+              ) : (
+                getUserInitial(user, english)
+              )}
+            </span>
           <span className="auth-user-menu__trigger-copy">
             <strong>{displayName}</strong>
             <small>
@@ -297,7 +303,7 @@ export function UserMenu({
             {onOpenSettings && (
               <MenuAction
                 icon={Settings2}
-                label={english ? 'Preferences' : '个人偏好'}
+                label={english ? 'Settings' : '设置'}
                 hint="Ctrl + ,"
                 disabled={isActionPending}
                 onClick={openSettings}

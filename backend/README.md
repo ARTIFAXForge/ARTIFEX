@@ -578,6 +578,19 @@ owner 时，应用才会创建一次性 owner 账号，并把邮箱、随机密�
 CSRF，且不能访问账号管理接口。明文邀请 token 和 API Key 都只返回一次，数据库只
 保存 SHA-256 摘要；本地密码使用 Argon2id 保存。
 
+账号头像由 PostgreSQL 独立表持久保存，不跟随 Workspace，也不会在普通用户查询中
+加载图片二进制。`GET /api/v1/auth/me` 只返回带版本号的 `avatar_url`；前端通过以下
+会话接口上传、读取或删除头像，因此同一账号在不同浏览器和设备上会看到相同头像：
+
+```text
+GET     /api/v1/auth/me/avatar
+PUT     /api/v1/auth/me/avatar     # multipart file，PNG/JPEG/WebP，最大 1 MB
+DELETE  /api/v1/auth/me/avatar
+```
+
+上传内容会校验真实图片格式和像素尺寸，去除元数据并归一化到最长边 512 像素；读取
+响应带私有缓存、版本 URL、ETag 和 `nosniff`。修改与删除请求必须携带 CSRF token。
+
 严格本机开发时，可以显式设置 `ARTIFEX_AUTH_MODE=dev_auto_login`。该模式仅在
 `ARTIFEX_ENV=development` 且请求来自 `127.0.0.1` 或 `::1` 时生效：未携带会话
 Cookie 或 API Key 的 Workspace 业务请求会直接使用配置的开发 Workspace 和 owner

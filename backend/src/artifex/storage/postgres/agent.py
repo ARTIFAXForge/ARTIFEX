@@ -17,6 +17,9 @@ from artifex.models.agent import (
     AgentMessage,
     AgentMessageRole,
     AgentMessageType,
+    AgentNotification,
+    AgentNotificationKind,
+    AgentPushSubscription,
     AgentRun,
     AgentRunControlReceipt,
     AgentRunEvent,
@@ -27,6 +30,7 @@ from artifex.models.agent import (
     AgentSupervisionSession,
     AgentSupervisionStatus,
     AgentWorkspaceEventStream,
+    AgentWorkbenchPreference,
 )
 from artifex.models.agent_action import AgentActionRequest, AgentActionStatus
 
@@ -245,6 +249,134 @@ class AgentControlRepository:
 
     async def flush(self) -> None:
         await self._session.flush()
+
+    def add_workbench_preference(self, preference: AgentWorkbenchPreference) -> None:
+        self._session.add(preference)
+
+    async def get_workbench_preference(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        for_update: bool = False,
+    ) -> AgentWorkbenchPreference | None:
+        statement = select(AgentWorkbenchPreference).where(
+            AgentWorkbenchPreference.workspace_id == workspace_id,
+            AgentWorkbenchPreference.actor_type == actor_type,
+            AgentWorkbenchPreference.actor_id == actor_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def list_notifications(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        unread_only: bool,
+        limit: int,
+    ) -> tuple[AgentNotification, ...]:
+        statement = select(AgentNotification).where(
+            AgentNotification.workspace_id == workspace_id,
+            AgentNotification.actor_type == actor_type,
+            AgentNotification.actor_id == actor_id,
+        )
+        if unread_only:
+            statement = statement.where(AgentNotification.read_at.is_(None))
+        rows = await self._session.scalars(
+            statement.order_by(
+                AgentNotification.created_at.desc(),
+                AgentNotification.notification_id.desc(),
+            ).limit(limit)
+        )
+        return tuple(rows.all())
+
+    async def count_unread_notifications(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+    ) -> int:
+        value = await self._session.scalar(
+            select(func.count(AgentNotification.notification_id)).where(
+                AgentNotification.workspace_id == workspace_id,
+                AgentNotification.actor_type == actor_type,
+                AgentNotification.actor_id == actor_id,
+                AgentNotification.read_at.is_(None),
+            )
+        )
+        return int(value or 0)
+
+    async def mark_notification_read(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        notification_id: str,
+        read_at: datetime,
+    ) -> AgentNotification | None:
+        row = await self._session.scalar(
+            select(AgentNotification)
+            .where(
+                AgentNotification.workspace_id == workspace_id,
+                AgentNotification.actor_type == actor_type,
+                AgentNotification.actor_id == actor_id,
+                AgentNotification.notification_id == notification_id,
+            )
+            .with_for_update()
+        )
+        if row is not None and row.read_at is None:
+            row.read_at = read_at
+        return row
+
+    async def get_push_subscription(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        endpoint_hash: str,
+        for_update: bool = False,
+    ) -> AgentPushSubscription | None:
+        statement = select(AgentPushSubscription).where(
+            AgentPushSubscription.workspace_id == workspace_id,
+            AgentPushSubscription.actor_type == actor_type,
+            AgentPushSubscription.actor_id == actor_id,
+            AgentPushSubscription.endpoint_hash == endpoint_hash,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    def add_push_subscription(self, subscription: AgentPushSubscription) -> None:
+        self._session.add(subscription)
+
+    async def disable_push_subscription(
+        self,
+        *,
+        workspace_id: str,
+        actor_type: str,
+        actor_id: str,
+        endpoint_hash: str,
+        disabled_at: datetime,
+    ) -> bool:
+        row = await self.get_push_subscription(
+            workspace_id=workspace_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            endpoint_hash=endpoint_hash,
+            for_update=True,
+        )
+        if row is None:
+            return False
+        row.disabled_at = disabled_at
+        row.updated_at = disabled_at
+        return True
 
     async def get_session_for_owner(
         self,
@@ -1215,6 +1347,10 @@ class AgentRunLeaseRepository:
             final_response=final_response,
             invalidated_action_ids=invalidated_action_ids,
         )
+        await self._append_notification_for_boundary(
+            locked,
+            outcome=actual_outcome,
+        )
         _clear_run_lease(locked.lease)
         return AgentAttemptSettlementResult(
             workspace_id=workspace_id,
@@ -1299,6 +1435,10 @@ class AgentRunLeaseRepository:
                 "error_code": error_code,
                 "terminal_reason": terminal_reason,
             },
+        )
+        await self._append_notification_for_boundary(
+            locked,
+            outcome=AgentAttemptOutcome.MANUAL_REPAIR,
         )
         _clear_run_lease(lease)
         return AgentAttemptSettlementResult(
@@ -1732,6 +1872,76 @@ class AgentRunLeaseRepository:
             event_type=event_type_by_outcome[outcome].value,
             node="runtime",
             payload=payload,
+        )
+
+    async def _append_notification_for_boundary(
+        self,
+        locked: _LockedRunLease,
+        *,
+        outcome: AgentAttemptOutcome,
+    ) -> None:
+        mapping = {
+            AgentAttemptOutcome.WAITING_INPUT: (
+                AgentNotificationKind.WAITING_INPUT,
+                "waiting_input",
+                "Agent 需要你的回答",
+                "运行已暂停，等待你补充信息。",
+            ),
+            AgentAttemptOutcome.WAITING_DECISION: (
+                AgentNotificationKind.WAITING_APPROVAL,
+                "waiting_approval",
+                "Agent 等待审批",
+                "运行已暂停，等待你确认下一步操作。",
+            ),
+            AgentAttemptOutcome.COMPLETED: (
+                AgentNotificationKind.COMPLETED,
+                "completed",
+                "Agent 运行完成",
+                "运行已完成，可以查看结果。",
+            ),
+            AgentAttemptOutcome.FAILED: (
+                AgentNotificationKind.FAILED,
+                "failed",
+                "Agent 运行失败",
+                "运行未能完成，请查看故障详情。",
+            ),
+            AgentAttemptOutcome.MANUAL_REPAIR: (
+                AgentNotificationKind.FAILED,
+                "failed",
+                "Agent 需要人工处理",
+                "运行无法自动恢复，请查看诊断信息。",
+            ),
+        }
+        entry = mapping.get(outcome)
+        if entry is None:
+            return
+        kind, preference_key, title, body = entry
+        preference = await self._session.scalar(
+            select(AgentWorkbenchPreference).where(
+                AgentWorkbenchPreference.workspace_id == locked.run.workspace_id,
+                AgentWorkbenchPreference.actor_type
+                == locked.run.created_by_actor_type,
+                AgentWorkbenchPreference.actor_id == locked.run.created_by_actor_id,
+            )
+        )
+        if preference is not None:
+            enabled = preference.notifications.get(preference_key, True)
+            if not isinstance(enabled, bool) or not enabled:
+                return
+        self._session.add(
+            AgentNotification(
+                notification_id=f"agnot_{uuid4().hex}",
+                workspace_id=locked.run.workspace_id,
+                run_id=locked.run.run_id,
+                session_id=locked.run.session_id,
+                actor_type=locked.run.created_by_actor_type,
+                actor_id=locked.run.created_by_actor_id,
+                kind=kind.value,
+                source_event_sequence=locked.run.event_sequence,
+                title=title,
+                body=body,
+                created_at=locked.database_now,
+            )
         )
 
     async def _append_action_request_boundary(

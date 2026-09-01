@@ -378,6 +378,18 @@ class Settings(BaseSettings):
     agent_run_max_recoveries: int = Field(default=10, ge=1, le=100)
     agent_retry_base_seconds: float = Field(default=2.0, gt=0)
     agent_retry_max_seconds: float = Field(default=60.0, gt=0)
+    agent_notification_delivery_enabled: bool = True
+    agent_notification_poll_interval_seconds: float = Field(default=2.0, gt=0)
+    agent_notification_max_delivery_attempts: int = Field(default=5, ge=1, le=20)
+    agent_notification_webpush_gateway_url: str | None = None
+    agent_notification_webpush_gateway_token: SecretStr | None = None
+    agent_notification_webpush_public_key: str | None = None
+    agent_notification_smtp_host: str | None = None
+    agent_notification_smtp_port: int = Field(default=587, ge=1, le=65535)
+    agent_notification_smtp_username: str | None = None
+    agent_notification_smtp_password: SecretStr | None = None
+    agent_notification_smtp_from: str | None = None
+    agent_notification_smtp_starttls: bool = True
     agent_checkpoint_pool_min_size: int = Field(default=1, ge=1)
     agent_checkpoint_pool_max_size: int = Field(default=4, ge=1)
     agent_checkpoint_connect_timeout_seconds: float = Field(default=30.0, gt=0)

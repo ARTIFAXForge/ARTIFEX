@@ -1,7 +1,7 @@
 """Add Organization lifecycle, creation idempotency, and audit storage.
 
-Revision ID: 20260901_0088
-Revises: 20260901_0087
+Revision ID: 20260901_0089
+Revises: 20260901_0088
 Create Date: 2026-09-01
 """
 
@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "20260901_0088"
-down_revision: str | Sequence[str] | None = "20260901_0087"
+revision: str = "20260901_0089"
+down_revision: str | Sequence[str] | None = "20260901_0088"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

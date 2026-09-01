@@ -82,7 +82,7 @@ export type AgentRunEventType =
   | 'run.manual_repair'
   | 'run.manual_repair_summary'
 
-/** Mirrors AgentBudget; the server applies these defaults when omitted. */
+/** System-owned safety limits returned with each Run. */
 export type AgentBudget = {
   max_turns: number
   max_llm_requests: number
@@ -96,6 +96,74 @@ export type AgentBudgetUsage = {
   input_tokens: number
   output_tokens: number
   tool_calls: number
+}
+
+export type AgentNotificationPreferences = {
+  desktop: boolean
+  web_push: boolean
+  email: boolean
+  sound: boolean
+  tab_badge: boolean
+  waiting_input: boolean
+  waiting_approval: boolean
+  completed: boolean
+  failed: boolean
+}
+
+export type AgentContextPreferences = {
+  history_enabled: boolean
+  history_retention_days: number
+}
+
+export type AgentWorkbenchPreferences = {
+  revision: number
+  notifications: AgentNotificationPreferences
+  context: AgentContextPreferences
+  updated_at: string | null
+}
+
+export type UpdateAgentWorkbenchPreferencesInput = Omit<
+  AgentWorkbenchPreferences,
+  'revision' | 'updated_at'
+> & { expected_revision: number }
+
+export type AgentNotificationKind =
+  | 'waiting_input'
+  | 'waiting_approval'
+  | 'completed'
+  | 'failed'
+
+export type AgentNotification = {
+  notification_id: string
+  run_id: string
+  session_id: string
+  kind: AgentNotificationKind
+  source_event_sequence: number
+  title: string
+  body: string
+  read_at: string | null
+  created_at: string
+}
+
+export type AgentNotificationPage = {
+  items: AgentNotification[]
+  unread_count: number
+}
+
+export type AgentNotificationDeliveryCapabilities = {
+  web_push_enabled: boolean
+  web_push_public_key: string | null
+  email_enabled: boolean
+}
+
+export type AgentPushSubscriptionInput = {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+}
+
+export type AgentPushSubscriptionState = {
+  subscription_id: string | null
+  active: boolean
 }
 
 export type AgentSession = {
@@ -352,7 +420,6 @@ export type CreateAgentRunInput = {
   reasoning_effort?: AgentReasoningEffort | null
   approval_policy?: AgentApprovalPolicy
   user_message: string
-  budget?: Partial<AgentBudget>
 }
 
 export type SubmitAgentAnswersInput = {
@@ -450,6 +517,19 @@ export type AgentRuntimeComponent =
 export type AgentRuntimeReadiness = {
   accepts_runs: boolean
   missing_components: AgentRuntimeComponent[]
+  checked_at: string
+  backend_version: string
+  node: string
+  components: AgentRuntimeComponentStatus[]
+}
+
+export type AgentRuntimeComponentStatus = {
+  component: AgentRuntimeComponent
+  ready: boolean
+  checked_at: string
+  version: string | null
+  reason_code: string | null
+  detail: string | null
 }
 
 export type AgentLatency = {

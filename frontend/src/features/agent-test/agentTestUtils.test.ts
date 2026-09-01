@@ -16,12 +16,6 @@ describe('agent test utilities', () => {
       workflowVersion: '1',
       purpose: '测试思考强度',
       userMessage: '分析候选人',
-      budget: {
-        max_turns: 8,
-        max_llm_requests: 12,
-        max_tool_calls: 16,
-        max_repeated_action: 2,
-      },
     }
 
     assert.deepEqual(
@@ -32,7 +26,6 @@ describe('agent test utilities', () => {
         purpose: '测试思考强度',
         mode: 'ask_me',
         user_message: '分析候选人',
-        budget: base.budget,
       },
     )
     assert.equal(

@@ -8,7 +8,7 @@ small lease/head transactions while LangGraph is executing.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -151,6 +151,7 @@ from artifex.models.agent import (
     AgentMessageType,
     AgentRun,
     AgentRunStatus,
+    AgentWorkbenchPreference,
 )
 from artifex.models.agent_action import (
     AgentActionDecision,
@@ -568,19 +569,42 @@ class DurableAgentGraphRunner(GraphAttemptRunner):
                     )
                 run, message, user, workspace, membership = row
                 request = _run_request(run, message, claim)
-                history_rows = (
-                    await session.scalars(
-                        select(AgentMessage)
-                        .where(
-                            AgentMessage.workspace_id == claim.workspace_id,
-                            AgentMessage.session_id == claim.session_id,
-                            AgentMessage.sequence < message.sequence,
-                            AgentMessage.content_schema_version
-                            == _AGENT_MESSAGE_SCHEMA_VERSION,
-                        )
-                        .order_by(AgentMessage.sequence.asc())
+                preference = await session.scalar(
+                    select(AgentWorkbenchPreference).where(
+                        AgentWorkbenchPreference.workspace_id == claim.workspace_id,
+                        AgentWorkbenchPreference.actor_type
+                        == run.created_by_actor_type,
+                        AgentWorkbenchPreference.actor_id == run.created_by_actor_id,
                     )
-                ).all()
+                )
+                history_enabled = (
+                    preference.history_enabled if preference is not None else True
+                )
+                retention_days = (
+                    preference.history_retention_days
+                    if preference is not None
+                    else 90
+                )
+                history_rows = []
+                if history_enabled:
+                    history_rows = list(
+                        (
+                            await session.scalars(
+                                select(AgentMessage)
+                                .where(
+                                    AgentMessage.workspace_id == claim.workspace_id,
+                                    AgentMessage.session_id == claim.session_id,
+                                    AgentMessage.sequence < message.sequence,
+                                    AgentMessage.created_at
+                                    >= datetime.now(UTC)
+                                    - timedelta(days=retention_days),
+                                    AgentMessage.content_schema_version
+                                    == _AGENT_MESSAGE_SCHEMA_VERSION,
+                                )
+                                .order_by(AgentMessage.sequence.asc())
+                            )
+                        ).all()
+                    )
                 context_history = tuple(
                     _context_message(item)
                     for item in history_rows

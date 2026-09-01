@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiRequestError } from '../../api/client'
-import { readStoredTheme, type ThemePreference } from '../../components/shell/theme'
 import type { WorkspaceAccessItem } from '../auth/api'
 import {
   canPauseAgentRun,
@@ -10,9 +9,17 @@ import {
   getAgentStreamStatusLabel,
   isAgentStreamDegraded,
 } from '../agent/agentLogic'
-import { getAgentRuntimeReadiness, listAgentSessions } from '../agent/api'
+import {
+  getAgentRuntimeReadiness,
+  getAgentNotificationDeliveryCapabilities,
+  listAgentNotifications,
+  listAgentSessions,
+  markAgentNotificationRead,
+} from '../agent/api'
 import type {
   AgentReasoningEffort,
+  AgentNotificationDeliveryCapabilities,
+  AgentRunStatus,
   AgentRuntimeComponent,
   AgentRuntimeReadiness,
   AgentSessionSummary,
@@ -29,6 +36,12 @@ import { InputBar } from './conversation/InputBar'
 import { QuestionCard } from './conversation/QuestionCard'
 import { ApprovalPanel } from './conversation/ApprovalPanel'
 import { DetailsPanel } from './details/DetailsPanel'
+import {
+  attentionKindForStatus,
+  playAgentNotificationTone,
+  requestBrowserNotificationPermission,
+  showAgentDesktopNotification,
+} from './notifications'
 import { AppFrame } from './shell/AppFrame'
 import { SIDEBAR_AUTO_COLLAPSE } from './shell/columns'
 import {
@@ -46,13 +59,11 @@ import { SettingsPanel } from './settings/SettingsPanel'
 import {
   effortDescriptions,
   effortLabels,
-  readWorkbenchSettings,
-  writeWorkbenchSettings,
-  type WorkbenchSettings,
 } from './settings/workbenchSettings'
+import { useAgentWorkbenchPreferences } from './settings/useAgentWorkbenchPreferences'
 import { useWorkbenchSession } from './state/useWorkbenchSession'
 import { TrajectoryView } from './trajectory/TrajectoryView'
-import { StateDot } from './ui/atoms'
+import { StateDot, Toast } from './ui/atoms'
 import { useElapsed } from './ui/useElapsed'
 import {
   deriveAgentToolCalls,
@@ -212,16 +223,41 @@ function AgentWorkbenchPageContent({
   const [tab, setTab] = useState<ConversationTab>('chat')
   const [panels, setPanels] = useState<PanelState>(defaultPanelState)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [notificationToast, setNotificationToast] = useState<{
+    sequence: number
+    text: string
+  } | null>(null)
+  const notificationToastSequenceRef = useRef(0)
+  const deliveredNotificationIdsRef = useRef(new Set<string>())
+  const locallyDeliveredBoundaryRef = useRef<string | null>(null)
   const [workspaceDialogMode, setWorkspaceDialogMode] =
     useState<WorkspaceDialogMode | null>(null)
-  const [settings, setSettings] = useState<WorkbenchSettings>(() =>
-    readWorkbenchSettings(),
-  )
-  const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme())
+  const workspaceStamp = workspaceId ?? 'workspace-context'
+  const {
+    settings,
+    setSettings,
+    sync: preferenceSync,
+    refresh: refreshPreferences,
+  } = useAgentWorkbenchPreferences(workspaceStamp)
+  const [notificationCapabilities, setNotificationCapabilities] = useState<
+    AgentNotificationDeliveryCapabilities | null
+  >(null)
 
   useEffect(() => {
-    writeWorkbenchSettings(settings)
-  }, [settings])
+    const controller = new AbortController()
+    void getAgentNotificationDeliveryCapabilities(controller.signal)
+      .then(setNotificationCapabilities)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setNotificationCapabilities({
+            web_push_enabled: false,
+            web_push_public_key: null,
+            email_enabled: false,
+          })
+        }
+      })
+    return () => controller.abort()
+  }, [workspaceStamp])
 
   const workbench = useWorkbenchSession({
     workflowName: chatWorkflowName,
@@ -238,7 +274,6 @@ function AgentWorkbenchPageContent({
    */
   const runStatus = agent.run?.status ?? null
   const [sessionsToken, setSessionsToken] = useState(0)
-  const workspaceStamp = workspaceId ?? 'workspace-context'
   const sessionsStamp = [
     workspaceStamp,
     runStatus ?? '',
@@ -368,7 +403,14 @@ function AgentWorkbenchPageContent({
     stamp: string | null
     value: AgentRuntimeReadiness | null
     error: string | null
-  }>({ workspaceStamp: null, stamp: null, value: null, error: null })
+    checkedAt: string | null
+  }>({
+    workspaceStamp: null,
+    stamp: null,
+    value: null,
+    error: null,
+    checkedAt: null,
+  })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -380,6 +422,7 @@ function AgentWorkbenchPageContent({
           stamp: readinessStamp,
           value,
           error: null,
+          checkedAt: new Date().toISOString(),
         })
       })
       .catch((error: unknown) => {
@@ -389,6 +432,7 @@ function AgentWorkbenchPageContent({
           stamp: readinessStamp,
           value: null,
           error: messageOf(error, language),
+          checkedAt: new Date().toISOString(),
         })
       })
     return () => controller.abort()
@@ -401,6 +445,9 @@ function AgentWorkbenchPageContent({
     : null
   const readinessError = hasCurrentWorkspaceReadiness
     ? readinessState.error
+    : null
+  const readinessCheckedAt = hasCurrentWorkspaceReadiness
+    ? readinessState.checkedAt
     : null
   const runtimeBlockedReason =
     readiness !== null && !readiness.accepts_runs
@@ -443,6 +490,147 @@ function AgentWorkbenchPageContent({
     ? getAgentSessionTitle(activeSession, language)
     : (run?.purpose ?? text('新对话', 'New chat'))
 
+  const previousRunStatusRef = useRef<{
+    runId: string
+    status: AgentRunStatus
+  } | null>(null)
+  const baseDocumentTitleRef = useRef(document.title.replace(/^●\s*/, ''))
+
+  useEffect(() => {
+    const baseTitle = baseDocumentTitleRef.current
+    const clearAttention = (): void => {
+      if (document.visibilityState === 'visible') {
+        document.title = baseTitle
+      }
+    }
+    document.addEventListener('visibilitychange', clearAttention)
+    return () => {
+      document.removeEventListener('visibilitychange', clearAttention)
+      document.title = baseTitle
+    }
+  }, [])
+
+  useEffect(() => {
+    if (run === null) {
+      previousRunStatusRef.current = null
+      return
+    }
+    const previous = previousRunStatusRef.current
+    previousRunStatusRef.current = { runId: run.run_id, status: run.status }
+    if (
+      previous === null
+      || previous.runId !== run.run_id
+      || previous.status === run.status
+    ) return
+
+    const kind = attentionKindForStatus(run.status)
+    if (kind === null) return
+    const notificationEnabled = {
+      waiting_input: settings.notifications.waitingInput,
+      waiting_approval: settings.notifications.waitingApproval,
+      completed: settings.notifications.completed,
+      failed: settings.notifications.failed,
+    }[kind]
+    if (!notificationEnabled) return
+
+    const copy = {
+      waiting_input: {
+        title: text('Agent 需要你的回答', 'Agent needs your input'),
+        body: text(`“${title}”正在等待补充信息。`, `“${title}” is waiting for more information.`),
+      },
+      waiting_approval: {
+        title: text('Agent 等待审批', 'Agent is waiting for approval'),
+        body: text(`“${title}”有一项操作需要确认。`, `“${title}” has an action to review.`),
+      },
+      completed: {
+        title: text('Agent 运行完成', 'Agent run completed'),
+        body: text(`“${title}”已经完成。`, `“${title}” has completed.`),
+      },
+      failed: {
+        title: text('Agent 运行需要处理', 'Agent run needs attention'),
+        body: text(`“${title}”运行失败或需要人工修复。`, `“${title}” failed or needs manual repair.`),
+      },
+    }[kind]
+
+    locallyDeliveredBoundaryRef.current = `${run.run_id}:${kind}`
+    notificationToastSequenceRef.current += 1
+    setNotificationToast({
+      sequence: notificationToastSequenceRef.current,
+      text: `${copy.title}：${copy.body}`,
+    })
+    if (settings.notifications.sound) playAgentNotificationTone()
+    if (document.visibilityState !== 'visible') {
+      if (settings.notifications.tabBadge) {
+        document.title = `● ${baseDocumentTitleRef.current}`
+      }
+      if (settings.notifications.desktop) {
+        showAgentDesktopNotification(copy.title, copy.body)
+      }
+    }
+  }, [language, run, settings.notifications, text, title])
+
+  useEffect(() => {
+    let disposed = false
+    let timer: number | null = null
+
+    const poll = async (): Promise<void> => {
+      try {
+        const page = await listAgentNotifications({ unreadOnly: true, limit: 50 })
+        if (disposed) return
+        const unseen = page.items.filter(
+          (item) => !deliveredNotificationIdsRef.current.has(item.notification_id),
+        )
+        for (const item of page.items) {
+          deliveredNotificationIdsRef.current.add(item.notification_id)
+          void markAgentNotificationRead(item.notification_id).catch(() => undefined)
+        }
+        const latest = unseen[0]
+        if (latest) {
+          const boundary = `${latest.run_id}:${latest.kind}`
+          if (boundary !== locallyDeliveredBoundaryRef.current) {
+            const enabled = {
+              waiting_input: settings.notifications.waitingInput,
+              waiting_approval: settings.notifications.waitingApproval,
+              completed: settings.notifications.completed,
+              failed: settings.notifications.failed,
+            }[latest.kind]
+            if (enabled) {
+              notificationToastSequenceRef.current += 1
+              setNotificationToast({
+                sequence: notificationToastSequenceRef.current,
+                text: `${latest.title}：${latest.body}`,
+              })
+              if (settings.notifications.sound) playAgentNotificationTone()
+              if (document.visibilityState !== 'visible') {
+                if (settings.notifications.tabBadge) {
+                  document.title = `● ${baseDocumentTitleRef.current}`
+                }
+                if (settings.notifications.desktop) {
+                  showAgentDesktopNotification(latest.title, latest.body)
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Notification delivery is best-effort and must never block the workbench.
+      } finally {
+        if (!disposed) timer = window.setTimeout(() => void poll(), 30_000)
+      }
+    }
+
+    const pollWhenVisible = (): void => {
+      if (document.visibilityState === 'visible') void poll()
+    }
+    void poll()
+    document.addEventListener('visibilitychange', pollWhenVisible)
+    return () => {
+      disposed = true
+      if (timer !== null) window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', pollWhenVisible)
+    }
+  }, [settings.notifications, workspaceStamp])
+
   const configurationBlockedReason = configuration.isLoading
     ? text('正在读取 Agent 模型配置。', 'Loading Agent model configuration.')
     : configuration.value === null
@@ -470,7 +658,10 @@ function AgentWorkbenchPageContent({
     const text = draft.trim()
     if (!text) return
     void workbench
-      .send(text, configuration.value ?? undefined)
+      .send(
+        text,
+        configuration.value ?? undefined,
+      )
       .then((created) => {
         // 被拒的那一刻正是就绪位重要的时候：重读一次证明，而不是等下次挂载
         // 才发现 worker 已经死了。这是一次性重读，不是轮询。
@@ -498,7 +689,8 @@ function AgentWorkbenchPageContent({
   }
 
   const hasTranscript = workbench.transcript.length > 0
-  const phase: 'hero' | 'active' = hasTranscript || live ? 'active' : 'hero'
+  const conversationStarted = hasTranscript || run !== null || workbench.isSending
+  const phase: 'hero' | 'active' = conversationStarted ? 'active' : 'hero'
 
   // 输入座位上同一时刻只有一个东西等着你回应：追问 > 审批 > 输入卡。
   const pendingInput = agent.pendingInput
@@ -833,20 +1025,29 @@ function AgentWorkbenchPageContent({
           <SettingsPanel
             settings={settings}
             onChange={setSettings}
-            theme={theme}
-            onThemeChange={setTheme}
             readiness={readiness}
             readinessError={readinessError}
+            readinessCheckedAt={readinessCheckedAt}
             streamStatus={agent.streamStatus}
             run={run}
             configuration={configuration.value}
             availableModels={configuration.availableModels}
+            preferenceSync={preferenceSync}
+            onRefreshPreferences={refreshPreferences}
             isConfigurationLoading={configuration.isLoading}
             isConfigurationSaving={configuration.isSaving}
             configurationError={configuration.error}
             configurationPersisted={activeSessionId !== null}
             canEditConfiguration={!live && canRunAgent}
             onSaveConfiguration={configuration.save}
+            onRefreshReadiness={() => setReadinessToken((value) => value + 1)}
+            onRequestNotificationPermission={requestBrowserNotificationPermission}
+            notificationCapabilities={notificationCapabilities}
+            canStartFreshSession={!live}
+            onStartFreshSession={() => {
+              handleNewSession()
+              setSettingsOpen(false)
+            }}
             onResetLayout={() => setPanels(defaultPanelState)}
             onClose={() => setSettingsOpen(false)}
           />
@@ -865,6 +1066,14 @@ function AgentWorkbenchPageContent({
               onClose={() => setWorkspaceDialogMode(null)}
             />
           )}
+        {notificationToast && (
+          <Toast
+            key={notificationToast.sequence}
+            text={notificationToast.text}
+            holdMs={5_000}
+            onDone={() => setNotificationToast(null)}
+          />
+        )}
       </div>
     </div>
   )

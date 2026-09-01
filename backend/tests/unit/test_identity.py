@@ -249,6 +249,9 @@ def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
     )
     repository = MagicMock(spec=IdentityRepository)
     repository.get_user = AsyncMock(return_value=user)
+    repository.get_user_avatar_updated_at = AsyncMock(
+        return_value=datetime(2026, 9, 2, 1, 2, 3, tzinfo=UTC)
+    )
     workspace_service = MagicMock(spec=WorkspaceService)
     workspace_service.list_for_user = AsyncMock(
         return_value=(
@@ -279,6 +282,7 @@ def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
 
     assert response.data.workspaces[0].role is WorkspaceRole.REVIEWER
     assert response.data.workspaces[0].reviewer_can_run_agent is True
+    assert response.data.avatar_url == "/api/v1/auth/me/avatar?v=1788310923000000"
 
 
 def test_passwords_use_argon2id_and_email_is_normalized() -> None:

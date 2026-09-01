@@ -136,6 +136,16 @@ def _run_payload() -> CreateAgentRunRequest:
     )
 
 
+def test_create_run_request_rejects_user_budget_override() -> None:
+    with pytest.raises(ValidationError):
+        CreateAgentRunRequest.model_validate(
+            {
+                **_run_payload().model_dump(mode="json"),
+                "budget": {"max_turns": 1},
+            }
+        )
+
+
 def _message_payload() -> SubmitAgentMessageRequest:
     return SubmitAgentMessageRequest(
         pending_input_id="input_001",
@@ -1137,6 +1147,13 @@ def test_static_and_runtime_agent_operation_boundaries_match() -> None:
     )["paths"]
     operations = (
         ("/agent/configuration", "get"),
+        ("/agent/preferences", "get"),
+        ("/agent/preferences", "put"),
+        ("/agent/notifications", "get"),
+        ("/agent/notifications/{notification_id}/read", "patch"),
+        ("/agent/notification-delivery-capabilities", "get"),
+        ("/agent/push-subscription", "put"),
+        ("/agent/push-subscription/disable", "post"),
         ("/agent/sessions", "post"),
         ("/agent/sessions/{session_id}/configuration", "get"),
         ("/agent/sessions/{session_id}/configuration", "patch"),

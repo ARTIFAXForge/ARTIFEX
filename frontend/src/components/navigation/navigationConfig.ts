@@ -74,7 +74,7 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'discovery-records': '发现岗位记录',
   graphs: '能力图谱',
   audit: '审计记录',
-  preferences: '个人偏好',
+  preferences: '设置',
   settings: '工作区管理',
 }
 
@@ -95,7 +95,7 @@ export const workspaceSectionLabelsEn: Record<WorkspaceSection, string> = {
   evaluation: 'Evaluation',
   graphs: 'Capability graphs',
   audit: 'Audit log',
-  preferences: 'Preferences',
+  preferences: 'Settings',
   settings: 'Workspace admin',
 }
 

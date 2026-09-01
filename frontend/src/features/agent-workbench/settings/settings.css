@@ -355,6 +355,39 @@
   line-height: 18px;
 }
 
+.dsh-settings__alert--info {
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dsh-settings__number {
+  width: 92px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  outline: none;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: right;
+}
+
+.dsh-settings__number:hover,
+.dsh-settings__number:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-settings__number:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(
+    in srgb,
+    var(--dsw-alias-state-business-primary) 14%,
+    transparent
+  );
+}
+
 .dsh-settings__actions {
   display: flex;
   align-items: center;
@@ -390,6 +423,11 @@
 
 .dsh-settings__switch[aria-checked='true'] {
   background: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-settings__switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
 }
 
 .dsh-settings__switch::after {
@@ -461,6 +499,10 @@
   .dsh-settings__control,
   .dsh-settings__select,
   .dsh-settings-select {
+    width: 100%;
+  }
+
+  .dsh-settings__number {
     width: 100%;
   }
 

@@ -208,6 +208,177 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /agent/preferences:
+    get:
+      tags: [agent]
+      summary: 查询当前用户在工作区内的 Agent 默认设置
+      operationId: getAgentWorkbenchPreferences
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      responses:
+        "200":
+          description: Agent 工作台默认设置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWorkbenchPreferencesResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    put:
+      tags: [agent]
+      summary: 更新当前用户在工作区内的 Agent 默认设置
+      operationId: updateAgentWorkbenchPreferences
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentWorkbenchPreferencesRequest"
+      responses:
+        "200":
+          description: Agent 工作台默认设置已更新
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWorkbenchPreferencesResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+
+  /agent/notifications:
+    get:
+      tags: [agent]
+      summary: 查询当前用户的跨设备 Agent 通知
+      operationId: listAgentNotifications
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - name: unread_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Agent 通知列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNotificationPageResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /agent/notifications/{notification_id}/read:
+    patch:
+      tags: [agent]
+      summary: 将一条 Agent 通知标记为已读
+      operationId: markAgentNotificationRead
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 已读 Agent 通知
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNotificationResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /agent/notification-delivery-capabilities:
+    get:
+      tags: [agent]
+      summary: 查询 Agent 离线通知投递能力
+      operationId: getAgentNotificationDeliveryCapabilities
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      responses:
+        "200":
+          description: Agent 离线通知投递能力
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNotificationDeliveryCapabilitiesResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /agent/push-subscription:
+    put:
+      tags: [agent]
+      summary: 保存当前浏览器的 Agent Web Push 订阅
+      operationId: upsertAgentPushSubscription
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentPushSubscriptionRequest"
+      responses:
+        "200":
+          description: Agent Web Push 订阅已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPushSubscriptionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /agent/push-subscription/disable:
+    post:
+      tags: [agent]
+      summary: 停用当前浏览器的 Agent Web Push 订阅
+      operationId: disableAgentPushSubscription
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisableAgentPushSubscriptionRequest"
+      responses:
+        "200":
+          description: Agent Web Push 订阅已停用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPushSubscriptionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /agent/sessions:
     post:
       tags: [agent]
@@ -1255,6 +1426,94 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CurrentUserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/me/avatar:
+    get:
+      tags: [authentication]
+      summary: 读取当前账号头像
+      operationId: getCurrentUserAvatar
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 当前账号头像
+          headers:
+            ETag:
+              schema: {type: string}
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+        "304":
+          description: 头像内容未变化
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [authentication]
+      summary: 上传或替换当前账号头像
+      description: 仅接受 PNG、JPEG 或 WebP；上传体最大 1 MB。
+      operationId: uploadCurrentUserAvatar
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: 头像已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserAvatarResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: 头像超过 1 MB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "415":
+          description: 头像类型不受支持或与内容不匹配
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: 头像内容无法读取
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [authentication]
+      summary: 删除当前账号头像
+      operationId: deleteCurrentUserAvatar
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: 头像已删除或原本不存在
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -7802,6 +8061,10 @@ components:
         - run.manual_repair
         - run.manual_repair_summary
 
+    AgentNotificationKind:
+      type: string
+      enum: [waiting_input, waiting_approval, completed, failed]
+
     AgentBudget:
       type: object
       additionalProperties: false
@@ -7826,6 +8089,202 @@ components:
           minimum: 1
           maximum: 20
           default: 2
+
+    AgentNotificationPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - desktop
+        - web_push
+        - email
+        - sound
+        - tab_badge
+        - waiting_input
+        - waiting_approval
+        - completed
+        - failed
+      properties:
+        desktop: {type: boolean}
+        web_push: {type: boolean}
+        email: {type: boolean}
+        sound: {type: boolean}
+        tab_badge: {type: boolean}
+        waiting_input: {type: boolean}
+        waiting_approval: {type: boolean}
+        completed: {type: boolean}
+        failed: {type: boolean}
+
+    AgentContextPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required: [history_enabled, history_retention_days]
+      properties:
+        history_enabled: {type: boolean}
+        history_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+
+    UpdateAgentWorkbenchPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, notifications, context]
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+        notifications:
+          $ref: "#/components/schemas/AgentNotificationPreferencesRequest"
+        context:
+          $ref: "#/components/schemas/AgentContextPreferencesRequest"
+
+    AgentNotificationPreferencesData:
+      type: object
+      additionalProperties: false
+      required:
+        - desktop
+        - web_push
+        - email
+        - sound
+        - tab_badge
+        - waiting_input
+        - waiting_approval
+        - completed
+        - failed
+      properties:
+        desktop: {type: boolean}
+        web_push: {type: boolean}
+        email: {type: boolean}
+        sound: {type: boolean}
+        tab_badge: {type: boolean}
+        waiting_input: {type: boolean}
+        waiting_approval: {type: boolean}
+        completed: {type: boolean}
+        failed: {type: boolean}
+
+    AgentContextPreferencesData:
+      type: object
+      additionalProperties: false
+      required: [history_enabled, history_retention_days]
+      properties:
+        history_enabled: {type: boolean}
+        history_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+
+    AgentWorkbenchPreferencesData:
+      type: object
+      additionalProperties: false
+      required: [revision, notifications, context, updated_at]
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+        notifications:
+          $ref: "#/components/schemas/AgentNotificationPreferencesData"
+        context:
+          $ref: "#/components/schemas/AgentContextPreferencesData"
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+
+    AgentNotificationData:
+      type: object
+      additionalProperties: false
+      required:
+        - notification_id
+        - run_id
+        - session_id
+        - kind
+        - source_event_sequence
+        - title
+        - body
+        - read_at
+        - created_at
+      properties:
+        notification_id: {type: string}
+        run_id: {type: string}
+        session_id: {type: string}
+        kind:
+          $ref: "#/components/schemas/AgentNotificationKind"
+        source_event_sequence:
+          type: integer
+          minimum: 1
+        title: {type: string}
+        body: {type: string}
+        read_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    AgentNotificationPageData:
+      type: object
+      additionalProperties: false
+      required: [items, unread_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentNotificationData"
+        unread_count:
+          type: integer
+          minimum: 0
+
+    AgentNotificationDeliveryCapabilitiesData:
+      type: object
+      additionalProperties: false
+      required: [web_push_enabled, web_push_public_key, email_enabled]
+      properties:
+        web_push_enabled: {type: boolean}
+        web_push_public_key: {type: [string, "null"]}
+        email_enabled: {type: boolean}
+
+    AgentPushSubscriptionKeysRequest:
+      type: object
+      additionalProperties: false
+      required: [p256dh, auth]
+      properties:
+        p256dh:
+          type: string
+          minLength: 1
+          maxLength: 500
+        auth:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    AgentPushSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        keys:
+          $ref: "#/components/schemas/AgentPushSubscriptionKeysRequest"
+
+    DisableAgentPushSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          minLength: 1
+          maxLength: 4096
+
+    AgentPushSubscriptionData:
+      type: object
+      additionalProperties: false
+      required: [subscription_id, active]
+      properties:
+        subscription_id: {type: [string, "null"]}
+        active: {type: boolean}
 
     AgentBudgetUsage:
       type: object
@@ -7934,8 +8393,6 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
-        budget:
-          $ref: "#/components/schemas/AgentBudget"
 
     AgentRunControlRequest:
       type: object
@@ -8789,7 +9246,13 @@ components:
     AgentRuntimeReadinessData:
       type: object
       additionalProperties: false
-      required: [accepts_runs, missing_components]
+      required:
+        - accepts_runs
+        - missing_components
+        - checked_at
+        - backend_version
+        - node
+        - components
       properties:
         accepts_runs:
           type: boolean
@@ -8802,6 +9265,40 @@ components:
           items:
             type: string
             enum: [agent_worker, postgres_checkpointer, run_lease]
+        checked_at:
+          type: string
+          format: date-time
+        backend_version:
+          type: string
+        node:
+          type: string
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRuntimeComponentData"
+
+    AgentRuntimeComponentData:
+      type: object
+      additionalProperties: false
+      required:
+        - component
+        - ready
+        - checked_at
+        - version
+        - reason_code
+        - detail
+      properties:
+        component:
+          type: string
+          enum: [agent_worker, postgres_checkpointer, run_lease]
+        ready:
+          type: boolean
+        checked_at:
+          type: string
+          format: date-time
+        version: {type: [string, "null"]}
+        reason_code: {type: [string, "null"]}
+        detail: {type: [string, "null"]}
 
     AgentRuntimeReadinessResponse:
       allOf:
@@ -8810,6 +9307,46 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentRuntimeReadinessData"
+
+    AgentWorkbenchPreferencesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentWorkbenchPreferencesData"
+
+    AgentNotificationPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentNotificationPageData"
+
+    AgentNotificationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentNotificationData"
+
+    AgentNotificationDeliveryCapabilitiesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentNotificationDeliveryCapabilitiesData"
+
+    AgentPushSubscriptionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentPushSubscriptionData"
 
     AgentRolloutStateData:
       type: object
@@ -9321,7 +9858,7 @@ components:
           properties:
             data:
               type: object
-              required: [auth_kind, user_id, email, display_name, bootstrap_restricted, workspaces]
+              required: [auth_kind, user_id, email, display_name, avatar_url, bootstrap_restricted, workspaces]
               properties:
                 auth_kind:
                   type: string
@@ -9335,12 +9872,38 @@ components:
                   description: SSO 账号尚未设置真实本地邮箱时为 null
                 display_name:
                   type: string
+                avatar_url:
+                  type: [string, "null"]
+                  description: 带版本号的当前账号头像读取地址；尚未设置时为 null
                 bootstrap_restricted:
                   type: boolean
                 workspaces:
                   type: array
                   items:
                     $ref: "#/components/schemas/WorkspaceAccessItem"
+
+    UserAvatarResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              additionalProperties: false
+              required: [avatar_url, content_type, size_bytes, updated_at]
+              properties:
+                avatar_url:
+                  type: string
+                content_type:
+                  type: string
+                  enum: [image/jpeg, image/png, image/webp]
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 1048576
+                updated_at:
+                  type: string
+                  format: date-time
 
     CreateOrganizationRequest:
       type: object

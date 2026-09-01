@@ -4,11 +4,5 @@
   "purpose": "分析候选人与岗位的匹配情况",
   "mode": "ask_me",
   "reasoning_effort": "high",
-  "user_message": "请分析这位候选人是否适合目标岗位",
-  "budget": {
-    "max_turns": 8,
-    "max_llm_requests": 12,
-    "max_tool_calls": 16,
-    "max_repeated_action": 2
-  }
+  "user_message": "请分析这位候选人是否适合目标岗位"
 }

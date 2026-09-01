@@ -110,7 +110,10 @@ def _repository(
     *scalar_results: object,
 ) -> tuple[AgentRunLeaseRepository, MagicMock]:
     session = MagicMock()
-    session.scalar = AsyncMock(side_effect=scalar_results)
+    # Boundary settlement performs one final optional preference lookup before
+    # it appends the durable notification. Existing cases omit a preference,
+    # so the shared fake supplies that explicit None after control rows.
+    session.scalar = AsyncMock(side_effect=(*scalar_results, None))
     action_result = MagicMock()
     action_result.all.return_value = ()
     session.scalars = AsyncMock(return_value=action_result)

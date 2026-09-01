@@ -246,7 +246,7 @@ def test_organization_role_fallback_only_promotes_seeded_workspace_owner() -> No
         / "postgres"
         / "migrations"
         / "versions"
-        / "20260901_0085_add_organization_membership_roles.py"
+        / "20260901_0086_add_organization_membership_roles.py"
     )
     source = path.read_text(encoding="utf-8")
     fallback = source[source.index("# Only the seeded bootstrap") :]
@@ -259,7 +259,10 @@ def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260901_0088"]
+    assert script.get_heads() == ["20260902_0092"]
+    assert script.get_revision("20260902_0092").down_revision == "20260902_0091"
+    assert script.get_revision("20260902_0091").down_revision == "20260901_0090"
+    assert script.get_revision("20260901_0089").down_revision == "20260901_0088"
     assert script.get_revision("20260901_0088").down_revision == "20260901_0087"
     assert script.get_revision("20260901_0087").down_revision == "20260901_0086"
     assert script.get_revision("20260901_0086").down_revision == "20260901_0085"
@@ -349,6 +352,24 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_agent_preference_budget_removal_is_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260902_0091_remove_agent_preference_budget.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.drop_column("agent_workbench_preferences", "default_budget")' in upgrade
+    assert '"default_budget"' in downgrade
+    assert "postgresql.JSONB" in downgrade
 
 
 def test_resume_workbench_migration_preserves_reconciled_trigger_state() -> None:
@@ -1138,7 +1159,7 @@ def test_organization_lifecycle_migration_is_reversible_and_audited() -> None:
         / "postgres"
         / "migrations"
         / "versions"
-        / "20260901_0088_add_organization_lifecycle.py"
+        / "20260901_0089_add_organization_lifecycle.py"
     )
     source = path.read_text(encoding="utf-8")
     upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]

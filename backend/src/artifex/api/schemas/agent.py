@@ -19,6 +19,7 @@ from artifex.core.reasoning import ReasoningEffort
 from artifex.models.agent import (
     AgentMessageRole,
     AgentMessageType,
+    AgentNotificationKind,
     AgentRunStatus,
     AgentRunEventType,
 )
@@ -98,7 +99,43 @@ class CreateAgentRunRequest(StrictAgentRequest):
     reasoning_effort: ReasoningEffort | None = None
     approval_policy: Literal[ApprovalPolicy.ALWAYS_ASK] | None = None
     user_message: NonEmptyText
-    budget: AgentBudget = Field(default_factory=AgentBudget)
+
+
+class AgentNotificationPreferencesRequest(StrictAgentRequest):
+    desktop: bool
+    web_push: bool
+    email: bool
+    sound: bool
+    tab_badge: bool
+    waiting_input: bool
+    waiting_approval: bool
+    completed: bool
+    failed: bool
+
+
+class AgentContextPreferencesRequest(StrictAgentRequest):
+    history_enabled: bool
+    history_retention_days: int = Field(ge=1, le=365, strict=True)
+
+
+class UpdateAgentWorkbenchPreferencesRequest(StrictAgentRequest):
+    expected_revision: int = Field(ge=0, strict=True)
+    notifications: AgentNotificationPreferencesRequest
+    context: AgentContextPreferencesRequest
+
+
+class AgentPushSubscriptionKeysRequest(StrictAgentRequest):
+    p256dh: str = Field(min_length=1, max_length=500)
+    auth: str = Field(min_length=1, max_length=500)
+
+
+class AgentPushSubscriptionRequest(StrictAgentRequest):
+    endpoint: str = Field(min_length=1, max_length=4096)
+    keys: AgentPushSubscriptionKeysRequest
+
+
+class DisableAgentPushSubscriptionRequest(StrictAgentRequest):
+    endpoint: str = Field(min_length=1, max_length=4096)
 
 
 class AgentRunControlRequest(StrictAgentRequest):
@@ -171,6 +208,58 @@ class AgentSessionConfigurationData(BaseModel):
     permission_modes: list[Literal[SupervisionMode.ASK_ME]]
     approval_policies: list[Literal[ApprovalPolicy.ALWAYS_ASK]]
     updated_at: datetime
+
+
+class AgentNotificationPreferencesData(BaseModel):
+    desktop: bool
+    web_push: bool
+    email: bool
+    sound: bool
+    tab_badge: bool
+    waiting_input: bool
+    waiting_approval: bool
+    completed: bool
+    failed: bool
+
+
+class AgentContextPreferencesData(BaseModel):
+    history_enabled: bool
+    history_retention_days: int = Field(ge=1, le=365)
+
+
+class AgentWorkbenchPreferencesData(BaseModel):
+    revision: int = Field(ge=0)
+    notifications: AgentNotificationPreferencesData
+    context: AgentContextPreferencesData
+    updated_at: datetime | None
+
+
+class AgentNotificationData(BaseModel):
+    notification_id: str
+    run_id: str
+    session_id: str
+    kind: AgentNotificationKind
+    source_event_sequence: int = Field(ge=1)
+    title: str
+    body: str
+    read_at: datetime | None
+    created_at: datetime
+
+
+class AgentNotificationPageData(BaseModel):
+    items: list[AgentNotificationData]
+    unread_count: int = Field(ge=0)
+
+
+class AgentNotificationDeliveryCapabilitiesData(BaseModel):
+    web_push_enabled: bool
+    web_push_public_key: str | None
+    email_enabled: bool
+
+
+class AgentPushSubscriptionData(BaseModel):
+    subscription_id: str | None
+    active: bool
 
 
 class AgentSessionData(BaseModel):
@@ -586,11 +675,59 @@ class AgentRuntimeReadinessData(BaseModel):
     missing_components: list[
         Literal["agent_worker", "postgres_checkpointer", "run_lease"]
     ]
+    checked_at: datetime
+    backend_version: str
+    node: str
+    components: list["AgentRuntimeComponentData"]
+
+
+class AgentRuntimeComponentData(BaseModel):
+    component: Literal["agent_worker", "postgres_checkpointer", "run_lease"]
+    ready: bool
+    checked_at: datetime
+    version: str | None
+    reason_code: str | None
+    detail: str | None
 
 
 class AgentRuntimeReadinessResponse(BaseModel):
     success: Literal[True]
     data: AgentRuntimeReadinessData
+    error: None
+    meta: ApiMeta
+
+
+class AgentWorkbenchPreferencesResponse(BaseModel):
+    success: Literal[True]
+    data: AgentWorkbenchPreferencesData
+    error: None
+    meta: ApiMeta
+
+
+class AgentNotificationPageResponse(BaseModel):
+    success: Literal[True]
+    data: AgentNotificationPageData
+    error: None
+    meta: ApiMeta
+
+
+class AgentNotificationResponse(BaseModel):
+    success: Literal[True]
+    data: AgentNotificationData
+    error: None
+    meta: ApiMeta
+
+
+class AgentNotificationDeliveryCapabilitiesResponse(BaseModel):
+    success: Literal[True]
+    data: AgentNotificationDeliveryCapabilitiesData
+    error: None
+    meta: ApiMeta
+
+
+class AgentPushSubscriptionResponse(BaseModel):
+    success: Literal[True]
+    data: AgentPushSubscriptionData
     error: None
     meta: ApiMeta
 
@@ -627,6 +764,18 @@ __all__ = [
     "AgentMessagePageData",
     "AgentMessagePageResponse",
     "AgentModelOptionData",
+    "AgentNotificationData",
+    "AgentNotificationDeliveryCapabilitiesData",
+    "AgentNotificationDeliveryCapabilitiesResponse",
+    "AgentNotificationPageData",
+    "AgentNotificationPageResponse",
+    "AgentNotificationResponse",
+    "AgentNotificationPreferencesData",
+    "AgentNotificationPreferencesRequest",
+    "AgentPushSubscriptionData",
+    "AgentPushSubscriptionKeysRequest",
+    "AgentPushSubscriptionRequest",
+    "AgentPushSubscriptionResponse",
     "AgentConnectionReadyFrame",
     "AgentEventFrame",
     "AgentHeartbeatFrame",
@@ -650,6 +799,7 @@ __all__ = [
     "AgentRunStatus",
     "AgentRunSummaryData",
     "AgentRuntimeReadinessData",
+    "AgentRuntimeComponentData",
     "AgentRuntimeReadinessResponse",
     "AgentStreamRunData",
     "AgentSessionData",
@@ -662,9 +812,15 @@ __all__ = [
     "AgentWorkspaceEventData",
     "AgentWorkspaceEventPageData",
     "AgentWorkspaceEventPageResponse",
+    "AgentWorkbenchPreferencesData",
+    "AgentWorkbenchPreferencesResponse",
+    "AgentContextPreferencesData",
+    "AgentContextPreferencesRequest",
     "CreateAgentRunRequest",
+    "DisableAgentPushSubscriptionRequest",
     "CreateAgentSessionRequest",
     "HumanActionDecisionRequest",
     "SubmitAgentMessageRequest",
     "UpdateAgentSessionConfigurationRequest",
+    "UpdateAgentWorkbenchPreferencesRequest",
 ]

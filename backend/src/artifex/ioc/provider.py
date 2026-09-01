@@ -40,6 +40,8 @@ from artifex.agent.control import (
     AgentRuntimeReadiness,
     RunControlService,
 )
+from artifex.agent.preferences import AgentWorkbenchPreferenceService
+from artifex.agent.notification_delivery import AgentNotificationDeliveryWorker
 from artifex.agent.action_service import AgentActionService
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.failure_summary import (
@@ -1050,6 +1052,13 @@ class AppProvider(Provider):
         return AgentControlRepository(session)
 
     @provide(scope=Scope.REQUEST)
+    def provide_agent_workbench_preference_service(
+        self,
+        repository: AgentControlRepository,
+    ) -> AgentWorkbenchPreferenceService:
+        return AgentWorkbenchPreferenceService(repository)
+
+    @provide(scope=Scope.REQUEST)
     def provide_agent_action_repository(
         self,
         session: AsyncSession,
@@ -1815,6 +1824,14 @@ class AppProvider(Provider):
             retry_max_seconds=settings.agent_retry_max_seconds,
             failure_summary_generator=failure_summary_generator,
         )
+
+    @provide(scope=Scope.APP)
+    def provide_agent_notification_delivery_worker(
+        self,
+        session_factory: AsyncSessionFactory,
+        settings: Settings,
+    ) -> AgentNotificationDeliveryWorker:
+        return AgentNotificationDeliveryWorker(session_factory, settings)
 
     @provide(
         scope=Scope.APP,

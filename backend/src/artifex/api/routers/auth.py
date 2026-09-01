@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from dishka.integrations.fastapi import FromDishka
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 
 from artifex.api.access import AccessControlledRoute, require_access
 from artifex.api.auth_http import (
@@ -22,6 +24,7 @@ from artifex.api.schemas.auth import (
     InviteLinkPreviewResponse,
     LoginRequest,
     SessionResponse,
+    UserAvatarResponse,
 )
 from artifex.core.auth_methods import (
     AuthMethodDisabledError,
@@ -39,6 +42,7 @@ from artifex.identity.auth import (
     public_user_email,
 )
 from artifex.identity.security import InvalidEmailError
+from artifex.identity.avatar import AvatarValidationError, normalize_avatar
 from artifex.identity.types import Principal
 from artifex.identity.workspaces import WorkspaceService
 from artifex.storage.postgres.identity import IdentityRepository
@@ -49,6 +53,14 @@ router = APIRouter(
     tags=["authentication"],
     route_class=AccessControlledRoute,
 )
+
+
+def _user_avatar_url(updated_at: object) -> str:
+    timestamp = getattr(updated_at, "timestamp", None)
+    if not callable(timestamp):
+        raise TypeError("头像更新时间无效")
+    version = int(timestamp() * 1_000_000)
+    return f"/api/v1/auth/me/avatar?v={version}"
 
 
 @router.get(
@@ -194,6 +206,7 @@ async def get_current_user(
                 "user_id": principal.actor_id,
                 "email": None,
                 "display_name": "本地开发者",
+                "avatar_url": None,
                 "bootstrap_restricted": False,
                 "workspaces": [
                     {
@@ -211,6 +224,7 @@ async def get_current_user(
     user = await repository.get_user(principal.user_id or "")
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在")
+    avatar_updated_at = await repository.get_user_avatar_updated_at(user.user_id)
     workspaces = await workspace_service.list_for_user(user.user_id)
     return api_success(
         {
@@ -218,6 +232,11 @@ async def get_current_user(
             "user_id": user.user_id,
             "email": public_user_email(user),
             "display_name": user.display_name,
+            "avatar_url": (
+                _user_avatar_url(avatar_updated_at)
+                if avatar_updated_at is not None
+                else None
+            ),
             "bootstrap_restricted": principal.bootstrap_restricted,
             "workspaces": [
                 {
@@ -234,6 +253,126 @@ async def get_current_user(
             ],
         }
     )
+
+
+@router.get(
+    "/me/avatar",
+    operation_id="getCurrentUserAvatar",
+    response_class=Response,
+    response_model=None,
+    responses={
+        status.HTTP_200_OK: {
+            "description": "当前账号头像",
+            "content": {
+                "image/png": {},
+                "image/jpeg": {},
+                "image/webp": {},
+            },
+        },
+        status.HTTP_304_NOT_MODIFIED: {"description": "头像内容未变化"},
+        status.HTTP_404_NOT_FOUND: {
+            "description": "当前账号尚未设置头像",
+            "model": ErrorResponse,
+        },
+    },
+)
+@require_access(bootstrap_allowed=True)
+async def get_current_user_avatar(
+    request: Request,
+    repository: FromDishka[IdentityRepository],
+) -> Response:
+    principal: Principal = request.state.principal
+    avatar = await repository.get_user_avatar(principal.user_id or "")
+    if avatar is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="尚未设置头像")
+
+    etag = f'"{avatar.checksum_sha256}"'
+    headers = {
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Content-Disposition": "inline",
+        "ETag": etag,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(
+        content=avatar.content,
+        media_type=avatar.content_type,
+        headers=headers,
+    )
+
+
+@router.put(
+    "/me/avatar",
+    operation_id="uploadCurrentUserAvatar",
+    response_model=UserAvatarResponse,
+    responses={
+        status.HTTP_413_CONTENT_TOO_LARGE: {
+            "description": "头像超过 1 MB",
+            "model": ErrorResponse,
+        },
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE: {
+            "description": "头像类型不受支持或与内容不匹配",
+            "model": ErrorResponse,
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "头像内容无法读取",
+            "model": ErrorResponse,
+        },
+    },
+)
+@require_access(bootstrap_allowed=True)
+async def upload_current_user_avatar(
+    request: Request,
+    file: Annotated[UploadFile, File(description="PNG、JPEG 或 WebP，最大 1 MB")],
+    repository: FromDishka[IdentityRepository],
+) -> dict[str, object]:
+    content = await file.read(1024 * 1024 + 1)
+    await file.close()
+    try:
+        normalized = normalize_avatar(content, file.content_type)
+    except AvatarValidationError as error:
+        error_status = {
+            "file_too_large": status.HTTP_413_CONTENT_TOO_LARGE,
+            "unsupported_type": status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        }.get(error.code, status.HTTP_422_UNPROCESSABLE_CONTENT)
+        raise HTTPException(status_code=error_status, detail=str(error)) from error
+
+    principal: Principal = request.state.principal
+    user = await repository.get_user(principal.user_id or "")
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在")
+    avatar = await repository.upsert_user_avatar(
+        user_id=user.user_id,
+        content_type=normalized.content_type,
+        content=normalized.content,
+        checksum_sha256=normalized.checksum_sha256,
+    )
+    return api_success(
+        {
+            "avatar_url": _user_avatar_url(avatar.updated_at),
+            "content_type": avatar.content_type,
+            "size_bytes": avatar.size_bytes,
+            "updated_at": avatar.updated_at,
+        }
+    )
+
+
+@router.delete(
+    "/me/avatar",
+    operation_id="deleteCurrentUserAvatar",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    response_model=None,
+)
+@require_access(bootstrap_allowed=True)
+async def delete_current_user_avatar(
+    request: Request,
+    repository: FromDishka[IdentityRepository],
+) -> Response:
+    principal: Principal = request.state.principal
+    await repository.delete_user_avatar(principal.user_id or "")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

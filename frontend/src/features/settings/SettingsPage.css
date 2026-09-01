@@ -125,36 +125,113 @@
 .settings-panel__profile {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .settings-panel__avatar {
-  width: 40px;
-  height: 40px;
+  position: relative;
+  width: 52px;
+  height: 52px;
   display: inline-grid;
   place-items: center;
+  flex: 0 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
   border-radius: 50%;
   background: var(--rw-accent-soft);
   color: var(--rw-ink);
-  font-size: 15px;
+  font: inherit;
+  font-size: 16px;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.settings-panel__profile div {
+.settings-panel__avatar:focus-visible {
+  outline: 2px solid var(--rw-accent);
+  outline-offset: 2px;
+}
+
+.settings-panel__avatar:disabled {
+  cursor: progress;
+}
+
+.settings-panel__avatar-media {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.settings-panel__avatar-media img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.settings-panel__avatar-edit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--rw-ink);
+  background: var(--rw-surface-strong);
+  border: 1px solid var(--rw-line);
+  border-radius: 50%;
+  opacity: 0.84;
+  transform: translate(-50%, -50%);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.settings-panel__avatar:hover .settings-panel__avatar-edit,
+.settings-panel__avatar:focus-visible .settings-panel__avatar-edit,
+.settings-panel__avatar:disabled .settings-panel__avatar-edit {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.settings-panel__profile-copy {
+  min-width: 0;
   display: grid;
   gap: 2px;
 }
 
-.settings-panel__profile strong {
+.settings-panel__profile-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   line-height: 22px;
   color: var(--rw-ink);
 }
 
-.settings-panel__profile span {
+.settings-panel__profile-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--rw-ink-soft);
   font-size: 12px;
   line-height: 20px;
+}
+
+.settings-panel__profile-error {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: var(--rw-radius-sm);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.settings-panel__profile-error {
+  color: var(--danger-text, #b42318);
+  background: var(--danger-bg, rgb(180 35 24 / 0.08));
+  border: 1px solid var(--danger-border, rgb(180 35 24 / 0.2));
 }
 
 .settings-panel__row {
@@ -353,12 +430,14 @@
 
   .settings-page__nav {
     position: static;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    display: flex;
     gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
   }
 
   .settings-page__nav a {
+    flex: 0 0 auto;
     justify-content: center;
   }
 }

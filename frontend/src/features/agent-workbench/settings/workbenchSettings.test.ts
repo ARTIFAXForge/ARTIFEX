@@ -39,10 +39,40 @@ describe('workbench settings', () => {
     withStorage()
     writeWorkbenchSettings({
       keepRunPill: false,
+      notifications: {
+        desktop: true,
+        webPush: true,
+        email: true,
+        sound: true,
+        tabBadge: false,
+        waitingInput: false,
+        waitingApproval: true,
+        completed: false,
+        failed: true,
+      },
+      context: {
+        historyEnabled: false,
+        historyRetentionDays: 30,
+      },
     })
 
     assert.deepEqual(readWorkbenchSettings(), {
       keepRunPill: false,
+      notifications: {
+        desktop: true,
+        webPush: true,
+        email: true,
+        sound: true,
+        tabBadge: false,
+        waitingInput: false,
+        waitingApproval: true,
+        completed: false,
+        failed: true,
+      },
+      context: {
+        historyEnabled: false,
+        historyRetentionDays: 30,
+      },
     })
   })
 
@@ -58,7 +88,37 @@ describe('workbench settings', () => {
     })
 
     assert.deepEqual(readWorkbenchSettings(), {
+      ...defaultWorkbenchSettings,
       keepRunPill: false,
+    })
+  })
+
+  it('drops removed budget values and repairs notification fields', () => {
+    withStorage({
+      [storageKey]: JSON.stringify({
+        keepRunPill: true,
+        defaultBudget: {
+          max_turns: 101,
+          max_llm_requests: 20,
+          max_tool_calls: -1,
+          max_repeated_action: 4,
+        },
+        notifications: {
+          desktop: 'yes',
+          sound: true,
+          completed: false,
+        },
+      }),
+    })
+
+    assert.deepEqual(readWorkbenchSettings(), {
+      keepRunPill: true,
+      notifications: {
+        ...defaultWorkbenchSettings.notifications,
+        sound: true,
+        completed: false,
+      },
+      context: defaultWorkbenchSettings.context,
     })
   })
 

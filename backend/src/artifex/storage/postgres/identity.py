@@ -16,6 +16,7 @@ from artifex.models.identity import (
     OrganizationCreationIdempotency,
     OrganizationMembership,
     User,
+    UserAvatar,
     Workspace,
     WorkspaceApiKey,
     WorkspaceCreationIdempotency,
@@ -108,6 +109,62 @@ class IdentityRepository:
         if for_update:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
+
+    async def get_user_avatar(
+        self,
+        user_id: str,
+        *,
+        for_update: bool = False,
+    ) -> UserAvatar | None:
+        statement = select(UserAvatar).where(UserAvatar.user_id == user_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_user_avatar_updated_at(self, user_id: str) -> datetime | None:
+        return await self._session.scalar(
+            select(UserAvatar.updated_at).where(UserAvatar.user_id == user_id)
+        )
+
+    async def upsert_user_avatar(
+        self,
+        *,
+        user_id: str,
+        content_type: str,
+        content: bytes,
+        checksum_sha256: str,
+    ) -> UserAvatar:
+        statement = (
+            insert(UserAvatar)
+            .values(
+                user_id=user_id,
+                content_type=content_type,
+                content=content,
+                size_bytes=len(content),
+                checksum_sha256=checksum_sha256,
+            )
+            .on_conflict_do_update(
+                index_elements=[UserAvatar.user_id],
+                set_={
+                    "content_type": content_type,
+                    "content": content,
+                    "size_bytes": len(content),
+                    "checksum_sha256": checksum_sha256,
+                    "updated_at": func.now(),
+                },
+            )
+            .returning(UserAvatar)
+        )
+        avatar = await self._session.scalar(statement)
+        if avatar is None:  # pragma: no cover - PostgreSQL RETURNING is authoritative.
+            raise RuntimeError("头像保存后未返回记录")
+        return avatar
+
+    async def delete_user_avatar(self, user_id: str) -> bool:
+        result = await self._session.execute(
+            delete(UserAvatar).where(UserAvatar.user_id == user_id)
+        )
+        return bool(result.rowcount)
 
     async def lock_email_identity(self, email_normalized: str) -> None:
         await self._session.execute(

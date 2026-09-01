@@ -256,6 +256,7 @@ def test_local_dev_auto_login_exposes_frontend_identity_only(
         "user_id": "dev:local",
         "email": None,
         "display_name": "本地开发者",
+        "avatar_url": None,
         "bootstrap_restricted": False,
         "workspaces": [
             {
@@ -430,6 +431,7 @@ def test_lifespan_starts_and_stops_background_workers() -> None:
     runtime_settings = MagicMock(spec=Settings)
     runtime_settings.embedded_workers_enabled = True
     runtime_settings.agent_worker_enabled = False
+    runtime_settings.agent_notification_delivery_enabled = False
     agent_readiness = AgentRuntimeReadiness()
     container = MagicMock()
     container.get = AsyncMock(
@@ -515,6 +517,7 @@ def test_lifespan_can_run_as_api_only_without_resolving_workers() -> None:
     runtime_settings = MagicMock(spec=Settings)
     runtime_settings.embedded_workers_enabled = False
     runtime_settings.agent_worker_enabled = False
+    runtime_settings.agent_notification_delivery_enabled = False
     agent_readiness = AgentRuntimeReadiness()
     container = MagicMock()
     container.get = AsyncMock(
@@ -572,6 +575,7 @@ def test_lifespan_enables_agent_runs_only_after_all_live_probes() -> None:
     settings = MagicMock(spec=Settings)
     settings.agent_worker_enabled = True
     settings.embedded_workers_enabled = False
+    settings.agent_notification_delivery_enabled = False
     readiness = AgentRuntimeReadiness()
     checkpoint = MagicMock(spec=AgentCheckpointSaverResource)
     checkpoint.start = AsyncMock()
@@ -636,6 +640,7 @@ def test_lifespan_closes_app_resources_after_agent_worker_crash() -> None:
     settings = MagicMock(spec=Settings)
     settings.agent_worker_enabled = True
     settings.embedded_workers_enabled = False
+    settings.agent_notification_delivery_enabled = False
     readiness = AgentRuntimeReadiness()
     checkpoint = MagicMock(spec=AgentCheckpointSaverResource)
     checkpoint.start = AsyncMock()
@@ -686,11 +691,17 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
     assert sorted(response.json()["paths"]) == [
         "/api/v1/agent/actions/{action_id}",
         "/api/v1/agent/actions/{action_id}/decision",
-        "/api/v1/agent/configuration",
-        "/api/v1/agent/events",
-        "/api/v1/agent/operations/observation",
-        "/api/v1/agent/operations/readiness",
-        "/api/v1/agent/operations/rollout",
+            "/api/v1/agent/configuration",
+            "/api/v1/agent/events",
+            "/api/v1/agent/notification-delivery-capabilities",
+            "/api/v1/agent/notifications",
+            "/api/v1/agent/notifications/{notification_id}/read",
+            "/api/v1/agent/operations/observation",
+            "/api/v1/agent/operations/readiness",
+            "/api/v1/agent/operations/rollout",
+            "/api/v1/agent/preferences",
+            "/api/v1/agent/push-subscription",
+            "/api/v1/agent/push-subscription/disable",
         "/api/v1/agent/runs/{run_id}",
         "/api/v1/agent/runs/{run_id}/artifacts",
         "/api/v1/agent/runs/{run_id}/cancel",
@@ -710,6 +721,7 @@ def test_generated_openapi_uses_versioned_api_paths() -> None:
         "/api/v1/auth/login",
         "/api/v1/auth/logout",
         "/api/v1/auth/me",
+        "/api/v1/auth/me/avatar",
         "/api/v1/auth/methods",
         "/api/v1/auth/sso/{provider}/authorize",
         "/api/v1/auth/sso/{provider}/callback",

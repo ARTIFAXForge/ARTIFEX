@@ -1,8 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
+import type { SettingsTab } from '../../components/navigation/workspaceLocation'
+import {
+  uploadCurrentUserAvatar,
+  type CurrentUser,
+  type WorkspaceAccessItem,
+} from '../auth/api'
 import {
   getOrganizations,
   getWorkspaceApiKeys,
@@ -11,6 +16,18 @@ import {
   getWorkspaceMembers,
 } from '../workspace-admin/api'
 import { SettingsPage } from './SettingsPage'
+import {
+  clearUserAvatarOverride,
+  readUserAvatar,
+} from './userAvatarPreference'
+
+vi.mock('../auth/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/api')>()
+  return {
+    ...actual,
+    uploadCurrentUserAvatar: vi.fn(),
+  }
+})
 
 vi.mock('../workspace-admin/api', () => ({
   changeWorkspaceMemberRole: vi.fn(),
@@ -50,12 +67,13 @@ const user: CurrentUser = {
   user_id: 'usr_1',
   email: 'owner@example.com',
   display_name: '预览管理员',
+  avatar_url: null,
   bootstrap_restricted: false,
   workspaces: [currentWorkspace],
 }
 
 function renderSettings(
-  tab: 'account' | 'workspace' | 'about',
+  tab: SettingsTab,
   overrides: Partial<Parameters<typeof SettingsPage>[0]> = {},
 ) {
   const onSelectTab = vi.fn()
@@ -77,7 +95,15 @@ function renderSettings(
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   window.localStorage.clear()
+  clearUserAvatarOverride(user.user_id)
+  vi.mocked(uploadCurrentUserAvatar).mockResolvedValue({
+    avatar_url: '/api/v1/auth/me/avatar?v=4',
+    content_type: 'image/png',
+    size_bytes: 128,
+    updated_at: '2026-09-02T01:02:03Z',
+  })
   document.documentElement.lang = 'zh-CN'
   document.documentElement.removeAttribute('data-artifex-language')
   document.documentElement.removeAttribute('data-artifex-accent')
@@ -97,15 +123,18 @@ beforeEach(() => {
   vi.mocked(getWorkspaceInviteLinks).mockResolvedValue([])
 })
 
-describe('个人偏好的分栏', () => {
+describe('设置页的分栏', () => {
   it('只保留个人作用域，不混入工作区管理', () => {
     renderSettings('account')
 
-    const nav = screen.getByRole('navigation', { name: '个人偏好分区' })
-    expect(within(nav).getByRole('link', { name: '通用' })).toHaveAttribute(
+    const nav = screen.getByRole('navigation', { name: '设置分区' })
+    expect(within(nav).getByRole('link', { name: '个人资料' })).toHaveAttribute(
       'aria-current',
       'page',
     )
+    expect(within(nav).getByRole('link', { name: '外观' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: '语言' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: '账号安全' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: '关于' })).toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: '工作区' })).toBeNull()
   })
@@ -113,42 +142,122 @@ describe('个人偏好的分栏', () => {
   it('分栏是真链接：可以中键新开，也能被复制走', () => {
     renderSettings('account')
 
-    const nav = screen.getByRole('navigation', { name: '个人偏好分区' })
-    expect(within(nav).getByRole('link', { name: '关于' })).toHaveAttribute(
-      'href',
-      '/app/settings/about',
-    )
+    const nav = screen.getByRole('navigation', { name: '设置分区' })
+    expect(within(nav).getByRole('link', { name: '外观' }))
+      .toHaveAttribute('href', '/app/settings/appearance')
+    expect(within(nav).getByRole('link', { name: '账号安全' }))
+      .toHaveAttribute('href', '/app/settings/security')
   })
 
   it('左键点击走前端路由而不是整页跳转', async () => {
     const onSelectTab = renderSettings('account')
 
     await userEvent.click(
-      within(screen.getByRole('navigation', { name: '个人偏好分区' })).getByRole(
+      within(screen.getByRole('navigation', { name: '设置分区' })).getByRole(
         'link',
-        { name: '关于' },
+        { name: '语言' },
       ),
     )
 
-    expect(onSelectTab).toHaveBeenCalledWith('about')
+    expect(onSelectTab).toHaveBeenCalledWith('language')
   })
 })
 
-describe('账户栏', () => {
-  it('把只影响本机的偏好摆在一起', () => {
+describe('个人资料栏', () => {
+  it('展示登录身份与头像保存范围', () => {
     renderSettings('account')
+
+    expect(screen.getByText('预览管理员')).toBeInTheDocument()
+    expect(screen.getByText('owner@example.com')).toBeInTheDocument()
+    expect(screen.getByText('显示名称与邮箱跟随登录身份；头像会保存到账号并跨设备同步。'))
+      .toBeInTheDocument()
+    expect(screen.queryByText('这里不开放改名，避免登录身份、成员列表与审计记录出现不同名称。'))
+      .toBeNull()
+    expect(screen.queryByRole('group', { name: '主题' })).toBeNull()
+  })
+
+  it('可直接点击头像上传并更换显示', async () => {
+    renderSettings('account')
+    const avatar = new File(['avatar-bytes'], 'avatar.png', { type: 'image/png' })
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(input).not.toBeNull()
+    if (!input) throw new Error('头像文件输入框未渲染')
+    const inputClick = vi.spyOn(input, 'click')
+
+    await userEvent.click(screen.getByRole('button', { name: '上传头像' }))
+
+    expect(inputClick).toHaveBeenCalledOnce()
+    expect(screen.queryByText('支持 PNG、JPEG、WebP，最大 1 MB；只保存在当前浏览器。'))
+      .toBeNull()
+
+    fireEvent.change(input, {
+      target: { files: [avatar] },
+    })
+
+    await waitFor(() => {
+      expect(uploadCurrentUserAvatar).toHaveBeenCalledWith(avatar)
+      expect(readUserAvatar(user.user_id)).toBe('/api/v1/auth/me/avatar?v=4')
+    })
+    const avatarButton = screen.getByRole('button', { name: '更换头像' })
+    expect(avatarButton).toBeInTheDocument()
+    expect(avatarButton.querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/v1/auth/me/avatar?v=4',
+    )
+    expect(screen.queryByRole('button', { name: '移除头像' })).toBeNull()
+  })
+
+  it('拒绝可能执行脚本的 SVG 头像', async () => {
+    renderSettings('account')
+    const avatar = new File(['<svg></svg>'], 'avatar.svg', {
+      type: 'image/svg+xml',
+    })
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(input).not.toBeNull()
+    if (!input) throw new Error('头像文件输入框未渲染')
+
+    fireEvent.change(input, {
+      target: { files: [avatar] },
+    })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '请选择 PNG、JPEG 或 WebP 图片。',
+    )
+    expect(readUserAvatar(user.user_id)).toBeNull()
+    expect(uploadCurrentUserAvatar).not.toHaveBeenCalled()
+  })
+
+  it('首次打开时把旧的浏览器头像迁移到账号', async () => {
+    window.localStorage.setItem(
+      'artifex:user-avatar:v1:usr_1',
+      'data:image/png;base64,YXZhdGFy',
+    )
+
+    renderSettings('account')
+
+    await waitFor(() => {
+      expect(uploadCurrentUserAvatar).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'avatar.png', type: 'image/png' }),
+      )
+    })
+    expect(window.localStorage.getItem('artifex:user-avatar:v1:usr_1')).toBeNull()
+    expect(readUserAvatar(user.user_id)).toBe('/api/v1/auth/me/avatar?v=4')
+  })
+})
+
+describe('外观栏', () => {
+  it('集中展示只影响本机的视觉偏好', () => {
+    renderSettings('appearance')
 
     expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '强调色' })).toBeInTheDocument()
-    expect(screen.getByText('界面语言')).toBeInTheDocument()
-    expect(screen.getByText('账号与登录方式')).toBeInTheDocument()
     expect(
       screen.queryByText('用于链接、焦点环和少量交互提示。'),
     ).toBeNull()
   })
 
   it('切换主题会写进偏好，而不是只改一个高亮', async () => {
-    renderSettings('account')
+    renderSettings('appearance')
 
     const dark = within(screen.getByRole('group', { name: '主题' })).getByRole(
       'button',
@@ -161,7 +270,7 @@ describe('账户栏', () => {
   })
 
   it('切换强调色会立即更新全局令牌并持久化', async () => {
-    renderSettings('account')
+    renderSettings('appearance')
 
     await userEvent.click(
       within(screen.getByRole('group', { name: '强调色' })).getByRole(
@@ -174,18 +283,33 @@ describe('账户栏', () => {
     expect(window.localStorage.getItem('artifex:accent')).toBe('forest')
     expect(screen.getByText('当前：森林')).toBeInTheDocument()
   })
+})
 
+describe('语言栏', () => {
   it('语言选择会实时切换设置区并更新文档语言', async () => {
-    renderSettings('account')
+    renderSettings('language')
 
     await userEvent.click(screen.getByText('界面语言'))
     await userEvent.click(screen.getByRole('button', { name: /English/ }))
 
-    expect(screen.getByRole('heading', { name: 'Preferences' })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: 'Preference sections' })).toBeInTheDocument()
-    expect(screen.getByText('Accent color')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Language' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
     expect(document.documentElement.lang).toBe('en-US')
     expect(window.localStorage.getItem('artifex:language')).toBe('en-US')
+  })
+})
+
+describe('账号安全栏', () => {
+  it('复用已有登录方式管理，不生成另一套安全设置', () => {
+    renderSettings('security')
+
+    expect(screen.getByText('账号与登录方式')).toBeInTheDocument()
+    expect(screen.getByText('绑定或解绑飞书、钉钉、微信等第三方身份'))
+      .toBeInTheDocument()
   })
 })
 
@@ -193,8 +317,8 @@ describe('工作区栏', () => {
   it('装的就是工作区管理页本身，不是另一份复制品', async () => {
     renderSettings('workspace')
 
-    expect(screen.queryByRole('navigation', { name: '个人偏好分区' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '个人偏好' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: '设置分区' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '设置' })).toBeNull()
 
     expect(
       await screen.findByRole('region', { name: '邀请' }),

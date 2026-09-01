@@ -4,6 +4,11 @@ import type {
   AgentConfigurationCapabilities,
   AgentMessagePage,
   AgentObservationSummary,
+  AgentNotification,
+  AgentNotificationDeliveryCapabilities,
+  AgentNotificationPage,
+  AgentPushSubscriptionInput,
+  AgentPushSubscriptionState,
   AgentRun,
   AgentRunArtifactList,
   AgentRunEventPage,
@@ -15,6 +20,7 @@ import type {
   AgentSession,
   AgentSessionPage,
   AgentWorkspaceEventPage,
+  AgentWorkbenchPreferences,
   CreateAgentRunInput,
   CreateAgentSessionInput,
   ListAgentMessagesOptions,
@@ -25,6 +31,7 @@ import type {
   ListAgentWorkspaceEventsOptions,
   SubmitAgentAnswersInput,
   SubmitAgentActionDecisionInput,
+  UpdateAgentWorkbenchPreferencesInput,
 } from './types.ts'
 
 const sessionsPath = '/agent/sessions'
@@ -35,6 +42,10 @@ const runsPath = '/agent/runs'
 const workspaceEventsPath = '/agent/events'
 const actionsPath = '/agent/actions'
 const configurationPath = '/agent/configuration'
+const preferencesPath = '/agent/preferences'
+const notificationsPath = '/agent/notifications'
+const notificationCapabilitiesPath = '/agent/notification-delivery-capabilities'
+const pushSubscriptionPath = '/agent/push-subscription'
 
 function buildCursorQuery(
   afterSequence: number | undefined,
@@ -187,6 +198,77 @@ export function getAgentRun(
   signal?: AbortSignal,
 ): Promise<AgentRun> {
   return apiRequest<AgentRun>(`${runsPath}/${encodeURIComponent(runId)}`, {
+    signal,
+  })
+}
+
+export function getAgentWorkbenchPreferences(
+  signal?: AbortSignal,
+): Promise<AgentWorkbenchPreferences> {
+  return apiRequest<AgentWorkbenchPreferences>(preferencesPath, { signal })
+}
+
+export function updateAgentWorkbenchPreferences(
+  input: UpdateAgentWorkbenchPreferencesInput,
+  signal?: AbortSignal,
+): Promise<AgentWorkbenchPreferences> {
+  return apiRequest<AgentWorkbenchPreferences>(preferencesPath, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+    signal,
+  })
+}
+
+export function listAgentNotifications(
+  options: { unreadOnly?: boolean; limit?: number; signal?: AbortSignal } = {},
+): Promise<AgentNotificationPage> {
+  const query = new URLSearchParams({
+    unread_only: String(options.unreadOnly ?? true),
+    limit: String(options.limit ?? 50),
+  })
+  return apiRequest<AgentNotificationPage>(
+    `${notificationsPath}?${query.toString()}`,
+    { signal: options.signal },
+  )
+}
+
+export function markAgentNotificationRead(
+  notificationId: string,
+  signal?: AbortSignal,
+): Promise<AgentNotification> {
+  return apiRequest<AgentNotification>(
+    `${notificationsPath}/${encodeURIComponent(notificationId)}/read`,
+    { method: 'PATCH', signal },
+  )
+}
+
+export function getAgentNotificationDeliveryCapabilities(
+  signal?: AbortSignal,
+): Promise<AgentNotificationDeliveryCapabilities> {
+  return apiRequest<AgentNotificationDeliveryCapabilities>(
+    notificationCapabilitiesPath,
+    { signal },
+  )
+}
+
+export function upsertAgentPushSubscription(
+  input: AgentPushSubscriptionInput,
+  signal?: AbortSignal,
+): Promise<AgentPushSubscriptionState> {
+  return apiRequest<AgentPushSubscriptionState>(pushSubscriptionPath, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+    signal,
+  })
+}
+
+export function disableAgentPushSubscription(
+  endpoint: string,
+  signal?: AbortSignal,
+): Promise<AgentPushSubscriptionState> {
+  return apiRequest<AgentPushSubscriptionState>(`${pushSubscriptionPath}/disable`, {
+    method: 'POST',
+    body: JSON.stringify({ endpoint }),
     signal,
   })
 }

@@ -11,8 +11,15 @@ export type DevelopmentPlanView = 'recommendations'
 
 export type ResumeParseView = 'import' | 'queue' | 'mobile'
 
-/** 设置区的三个可寻址页签。 */
-export const settingsTabs = ['account', 'workspace', 'about'] as const
+/** 设置区的可寻址页签；workspace 属于团队作用域，其余都是当前用户设置。 */
+export const settingsTabs = [
+  'account',
+  'appearance',
+  'language',
+  'security',
+  'workspace',
+  'about',
+] as const
 
 export type SettingsTab = (typeof settingsTabs)[number]
 

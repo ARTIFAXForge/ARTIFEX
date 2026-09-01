@@ -44,6 +44,7 @@ const user: CurrentUser = {
   user_id: 'user_1',
   email: 'owner@example.com',
   display_name: 'Owner',
+  avatar_url: null,
   bootstrap_restricted: false,
   workspaces: [
     {

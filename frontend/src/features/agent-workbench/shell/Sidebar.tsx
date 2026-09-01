@@ -226,13 +226,23 @@ export function Sidebar({
             className={cx('dsh-sidebar__brand', 'dsh-sidebar__wide')}
             /* 和下面那颗「新建对话」是同一个动作，但可访问名必须不同：
                同名的两颗按钮在读屏里是分不开的。 */
-            aria-label={`${text('岗位能力大脑', 'Role Intelligence')}, ${newSessionLabel}`}
+            aria-label={`${text('岗位智能体', 'Job Agent')}, ${newSessionLabel}`}
             onClick={onNewSession}
           >
-            <span className="dsh-sidebar__brand-name">{text('岗位能力大脑', 'Role Intelligence')}</span>
+            <img
+              className="dsh-sidebar__brand-mark"
+              src="/artifex-agent-mark.png"
+              alt=""
+              aria-hidden="true"
+            />
+            <span className="dsh-sidebar__brand-name">{text('岗位智能体', 'Job Agent')}</span>
           </button>
         )}
-        <Tooltip label={collapsed ? text('展开侧栏', 'Expand sidebar') : text('收起侧栏', 'Collapse sidebar')} delayMs={500}>
+        <Tooltip
+          label={collapsed ? text('展开侧栏', 'Expand sidebar') : text('收起侧栏', 'Collapse sidebar')}
+          delayMs={500}
+          dismissOnClick
+        >
           <button
             type="button"
             className="dsh-sidebar__icon-btn dsh-sidebar__toggle"
@@ -453,17 +463,17 @@ export function Sidebar({
             </button>
           </Tooltip>
         )}
-        <Tooltip label={text('设置', 'Settings')} delayMs={500} disabled={wide}>
+        <Tooltip label={text('Agent 设置', 'Agent settings')} delayMs={500} disabled={wide}>
           <button
             type="button"
             className="dsh-sidebar__foot-item"
-            aria-label={text('设置', 'Settings')}
+            aria-label={text('Agent 设置', 'Agent settings')}
             onClick={onOpenSettings}
           >
             <span className="dsh-sidebar__foot-icon" aria-hidden="true">
               <Settings size={16} strokeWidth={1.7} />
             </span>
-            {wide && <span className="dsh-sidebar__foot-label">{text('设置', 'Settings')}</span>}
+            {wide && <span className="dsh-sidebar__foot-label">{text('Agent 设置', 'Agent settings')}</span>}
           </button>
         </Tooltip>
       </div>

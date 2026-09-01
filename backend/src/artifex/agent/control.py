@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as BinasciiError
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from collections.abc import Mapping
+from importlib.metadata import PackageNotFoundError, version as package_version
+import socket
 from typing import Any
 from uuid import uuid4
 
@@ -106,6 +108,29 @@ class AgentControlCommand(StrEnum):
     CANCEL = "cancel"
 
 
+@dataclass(frozen=True, slots=True)
+class AgentRuntimeComponentStatus:
+    component: str
+    ready: bool
+    checked_at: datetime
+    version: str | None
+    reason_code: str | None
+    detail: str | None
+
+
+def _runtime_versions() -> dict[str, str]:
+    versions = {"agent_worker": "0.1.0", "run_lease": "schema-1.0"}
+    for component, package in (
+        ("agent_worker", "artifex-backend"),
+        ("postgres_checkpointer", "langgraph-checkpoint-postgres"),
+    ):
+        try:
+            versions[component] = package_version(package)
+        except PackageNotFoundError:
+            versions.setdefault(component, "unknown")
+    return versions
+
+
 @dataclass(slots=True)
 class AgentRuntimeReadiness:
     """Server-owned readiness proof for durable Run processing.
@@ -118,15 +143,34 @@ class AgentRuntimeReadiness:
     worker_ready: bool = False
     checkpointer_ready: bool = False
     run_lease_ready: bool = False
+    backend_version: str = field(
+        default_factory=lambda: _runtime_versions()["agent_worker"]
+    )
+    node: str = field(default_factory=socket.gethostname)
+    _checked_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    _versions: dict[str, str] = field(default_factory=_runtime_versions)
+    _reasons: dict[str, tuple[str | None, str | None]] = field(
+        default_factory=lambda: {
+            "agent_worker": ("not_started", "Agent worker 尚未通过活体检测"),
+            "postgres_checkpointer": (
+                "not_started",
+                "Postgres Checkpointer 尚未通过活体检测",
+            ),
+            "run_lease": ("not_started", "Run 租约尚未通过活体检测"),
+        }
+    )
 
     def mark_checkpointer_ready(self) -> None:
         self.checkpointer_ready = True
+        self._mark_component_ready("postgres_checkpointer")
 
     def mark_run_lease_ready(self) -> None:
         self.run_lease_ready = True
+        self._mark_component_ready("run_lease")
 
     def mark_worker_ready(self) -> None:
         self.worker_ready = True
+        self._mark_component_ready("agent_worker")
 
     def mark_runtime_ready(self) -> None:
         """Compatibility helper for tests after all live probes succeed."""
@@ -135,12 +179,30 @@ class AgentRuntimeReadiness:
         self.mark_run_lease_ready()
         self.mark_worker_ready()
 
-    def mark_not_ready(self) -> None:
+    def mark_not_ready(
+        self,
+        *,
+        reason_code: str = "runtime_unavailable",
+        detail: str = "Agent 运行时当前不可用",
+    ) -> None:
         """Fail closed before shutdown or after a runtime component fails."""
 
         self.worker_ready = False
         self.checkpointer_ready = False
         self.run_lease_ready = False
+        self._checked_at = datetime.now(UTC)
+        self._reasons = {
+            component: (reason_code, detail)
+            for component in (
+                "agent_worker",
+                "postgres_checkpointer",
+                "run_lease",
+            )
+        }
+
+    def _mark_component_ready(self, component: str) -> None:
+        self._checked_at = datetime.now(UTC)
+        self._reasons[component] = (None, None)
 
     @property
     def accepts_runs(self) -> bool:
@@ -154,6 +216,29 @@ class AgentRuntimeReadiness:
             ("run_lease", self.run_lease_ready),
         )
         return tuple(name for name, ready in components if not ready)
+
+    @property
+    def checked_at(self) -> datetime:
+        return self._checked_at
+
+    @property
+    def components(self) -> tuple[AgentRuntimeComponentStatus, ...]:
+        ready_by_component = {
+            "agent_worker": self.worker_ready,
+            "postgres_checkpointer": self.checkpointer_ready,
+            "run_lease": self.run_lease_ready,
+        }
+        return tuple(
+            AgentRuntimeComponentStatus(
+                component=component,
+                ready=ready,
+                checked_at=self._checked_at,
+                version=self._versions.get(component),
+                reason_code=self._reasons[component][0],
+                detail=self._reasons[component][1],
+            )
+            for component, ready in ready_by_component.items()
+        )
 
 
 # Kept for focused service tests and non-container callers. The application IoC
@@ -187,6 +272,7 @@ class CreateAgentRunCommand:
     reasoning_effort: ReasoningEffort | None = None
     approval_policy: ApprovalPolicy | None = None
     request_id: str | None = None
+    # A system-owned safety limit. Public API callers cannot override it.
     budget: AgentBudget = AgentBudget()
 
 
@@ -2114,6 +2200,7 @@ __all__ = [
     "AgentMessagePageResult",
     "AgentMessageResult",
     "AgentRuntimeReadiness",
+    "AgentRuntimeComponentStatus",
     "AgentRunsUnavailableError",
     "AgentSessionNotFoundError",
     "AgentSessionConfigurationRevisionConflictError",

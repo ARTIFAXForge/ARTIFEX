@@ -1,10 +1,12 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   ChevronRight,
   CircleHelp,
   Languages,
   Monitor,
   Moon,
+  Palette,
+  Pencil,
   ShieldCheck,
   Sun,
   UserRound,
@@ -14,6 +16,7 @@ import {
   getSettingsHref,
   type SettingsTab,
 } from '../../components/navigation/workspaceLocation'
+import { ApiRequestError } from '../../api/client'
 import {
   applyThemePreference,
   readStoredTheme,
@@ -22,7 +25,11 @@ import {
 } from '../../components/shell/theme'
 import { formatVersionTimestamp } from '../../buildInfo'
 import { AccountSecurityPanel } from '../auth/AccountSecurityPanel'
-import type { CurrentUser, WorkspaceAccessItem } from '../auth/api'
+import {
+  uploadCurrentUserAvatar,
+  type CurrentUser,
+  type WorkspaceAccessItem,
+} from '../auth/api'
 import { workspaceRoleLabels } from '../auth/permissions'
 import { LanguageDialog } from './LanguageDialog'
 import {
@@ -34,6 +41,16 @@ import {
   type LanguagePreference,
 } from './settingsPreferences'
 import { useLanguagePreference } from './useLanguagePreference'
+import {
+  clearUserAvatarOverride,
+  legacyUserAvatarToFile,
+  readLegacyUserAvatar,
+  removeLegacyUserAvatar,
+  setUserAvatarOverride,
+  useUserAvatar,
+  UserAvatarPreferenceError,
+  validateUserAvatarFile,
+} from './userAvatarPreference'
 import './SettingsPage.css'
 
 const WorkspaceAdminPage = lazy(() =>
@@ -42,16 +59,37 @@ const WorkspaceAdminPage = lazy(() =>
   })),
 )
 
-const preferenceTabs = ['account', 'about'] as const
+const preferenceTabs = [
+  'account',
+  'appearance',
+  'language',
+  'security',
+  'about',
+] as const
 
 const tabMeta: Record<
   (typeof preferenceTabs)[number],
   { label: string; labelEn: string; icon: typeof UserRound }
 > = {
   account: {
-    label: '通用',
-    labelEn: 'General',
+    label: '个人资料',
+    labelEn: 'Profile',
     icon: UserRound,
+  },
+  appearance: {
+    label: '外观',
+    labelEn: 'Appearance',
+    icon: Palette,
+  },
+  language: {
+    label: '语言',
+    labelEn: 'Language',
+    icon: Languages,
+  },
+  security: {
+    label: '账号安全',
+    labelEn: 'Account security',
+    icon: ShieldCheck,
   },
   about: {
     label: '关于',
@@ -144,14 +182,14 @@ export function SettingsPage({
     >
       <header className="settings-page__header">
         <h1 id="settings-page-title">
-          {english ? 'Preferences' : '个人偏好'}
+          {english ? 'Settings' : '设置'}
         </h1>
       </header>
 
       <div className="settings-page__body">
         <nav
           className="settings-page__nav"
-          aria-label={english ? 'Preference sections' : '个人偏好分区'}
+          aria-label={english ? 'Settings sections' : '设置分区'}
         >
           {preferenceTabs.map((candidate) => {
             const Icon = tabMeta[candidate].icon
@@ -181,9 +219,10 @@ export function SettingsPage({
         </nav>
 
         <div className="settings-page__content">
-          {tab === 'account' && (
-            <AccountSettings user={user} language={language} />
-          )}
+          {tab === 'account' && <ProfileSettings user={user} language={language} />}
+          {tab === 'appearance' && <AppearanceSettings language={language} />}
+          {tab === 'language' && <LanguageSettings language={language} />}
+          {tab === 'security' && <SecuritySettings language={language} />}
           {tab === 'about' && (
             <AboutSettings
               user={user}
@@ -217,7 +256,7 @@ function SettingsPanel({
   )
 }
 
-function AccountSettings({
+function ProfileSettings({
   user,
   language,
 }: {
@@ -225,17 +264,187 @@ function AccountSettings({
   language: LanguagePreference
 }) {
   const english = language === 'en-US'
-  const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme())
-  const [accent, setAccent] = useState<AccentPreference>(() =>
-    readAccentPreference(),
-  )
-  const [isLanguageDialogOpen, setIsLanguageDialogOpen] = useState(false)
-  const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
-
   const displayName = user.display_name.trim()
     || user.email?.trim()
     || (english ? 'ARTIFEX user' : 'ARTIFEX 用户')
   const [initial] = Array.from(displayName)
+  const avatarUrl = useUserAvatar(user.user_id, user.avatar_url)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
+  const [avatarError, setAvatarError] = useState<string | null>(null)
+  const [isReadingAvatar, setIsReadingAvatar] = useState(false)
+
+  function avatarErrorMessage(error: unknown): string {
+    if (error instanceof UserAvatarPreferenceError) {
+      if (error.code === 'unsupported_type') {
+        return english
+          ? 'Choose a PNG, JPEG, or WebP image.'
+          : '请选择 PNG、JPEG 或 WebP 图片。'
+      }
+      if (error.code === 'file_too_large') {
+        return english
+          ? 'The image must be no larger than 1 MB.'
+          : '图片大小不能超过 1 MB。'
+      }
+      if (error.code === 'upload_failed') {
+        return english
+          ? 'The profile picture could not be saved to your account.'
+          : '头像无法保存到当前账号。'
+      }
+    }
+    if (error instanceof ApiRequestError) {
+      if (error.status === 413) {
+        return english
+          ? 'The image must be no larger than 1 MB.'
+          : '图片大小不能超过 1 MB。'
+      }
+      if (error.status === 415) {
+        return english
+          ? 'Choose a PNG, JPEG, or WebP image.'
+          : '请选择 PNG、JPEG 或 WebP 图片。'
+      }
+      if (error.status === 422) {
+        return english ? 'The image could not be read.' : '无法读取这张图片。'
+      }
+      return english
+        ? 'The profile picture could not be saved. Try again.'
+        : '头像保存失败，请稍后重试。'
+    }
+    return english ? 'The image could not be read.' : '无法读取这张图片。'
+  }
+
+  async function selectAvatar(file: File | undefined): Promise<void> {
+    if (!file) return
+    setAvatarError(null)
+    setIsReadingAvatar(true)
+    let previewUrl: string | null = null
+    try {
+      validateUserAvatarFile(file)
+      if (typeof URL.createObjectURL === 'function') {
+        previewUrl = URL.createObjectURL(file)
+        setUserAvatarOverride(user.user_id, previewUrl)
+      }
+      const saved = await uploadCurrentUserAvatar(file)
+      setUserAvatarOverride(user.user_id, saved.avatar_url)
+      removeLegacyUserAvatar(user.user_id)
+    } catch (error) {
+      if (avatarUrl) {
+        setUserAvatarOverride(user.user_id, avatarUrl)
+      } else {
+        clearUserAvatarOverride(user.user_id)
+      }
+      setAvatarError(avatarErrorMessage(error))
+    } finally {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      setIsReadingAvatar(false)
+    }
+  }
+
+  useEffect(() => {
+    if (user.auth_kind !== 'session' || user.avatar_url) return
+    const legacyAvatar = readLegacyUserAvatar(user.user_id)
+    if (!legacyAvatar) return
+
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      let legacyFile: File
+      try {
+        legacyFile = legacyUserAvatarToFile(legacyAvatar)
+      } catch {
+        removeLegacyUserAvatar(user.user_id)
+        return
+      }
+      setIsReadingAvatar(true)
+      void uploadCurrentUserAvatar(legacyFile)
+        .then((saved) => {
+          if (cancelled) return
+          setUserAvatarOverride(user.user_id, saved.avatar_url)
+          removeLegacyUserAvatar(user.user_id)
+        })
+        .catch(() => {
+          if (cancelled) return
+          setAvatarError(english
+            ? 'The existing browser profile picture could not be synced.'
+            : '当前浏览器中的旧头像暂时无法同步到账号。')
+        })
+        .finally(() => {
+          if (!cancelled) setIsReadingAvatar(false)
+        })
+    }, 0)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [english, user.auth_kind, user.avatar_url, user.user_id])
+
+  return (
+    <SettingsPanel
+      title={english ? 'Profile' : '个人资料'}
+      description={english
+        ? 'Your name and email follow your sign-in identity. Your profile picture is saved to your account and synced across devices.'
+        : '显示名称与邮箱跟随登录身份；头像会保存到账号并跨设备同步。'}
+    >
+      <div className="settings-panel__profile">
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            void selectAvatar(file)
+          }}
+        />
+        <button
+          className="settings-panel__avatar"
+          type="button"
+          aria-label={isReadingAvatar
+            ? (english ? 'Reading profile picture' : '正在读取头像')
+            : avatarUrl
+              ? (english ? 'Change profile picture' : '更换头像')
+              : (english ? 'Upload profile picture' : '上传头像')}
+          title={english ? 'Click to change profile picture' : '点击更换头像'}
+          disabled={isReadingAvatar}
+          onClick={() => avatarInputRef.current?.click()}
+        >
+          <span className="settings-panel__avatar-media" aria-hidden="true">
+            {avatarUrl ? (
+              <img src={avatarUrl} alt="" />
+            ) : (
+              initial?.toLocaleUpperCase(language) ?? (english ? 'U' : '用')
+            )}
+          </span>
+          <span className="settings-panel__avatar-edit" aria-hidden="true">
+            <Pencil size={16} strokeWidth={1.8} />
+          </span>
+        </button>
+        <div className="settings-panel__profile-copy">
+          <strong>{displayName}</strong>
+          {user.email?.trim() && <span>{user.email}</span>}
+        </div>
+      </div>
+
+      {avatarError && (
+        <p className="settings-panel__profile-error" role="alert">
+          {avatarError}
+        </p>
+      )}
+    </SettingsPanel>
+  )
+}
+
+function AppearanceSettings({
+  language,
+}: {
+  language: LanguagePreference
+}) {
+  const english = language === 'en-US'
+  const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme())
+  const [accent, setAccent] = useState<AccentPreference>(() =>
+    readAccentPreference(),
+  )
 
   function selectTheme(next: ThemePreference) {
     setTheme(next)
@@ -250,31 +459,13 @@ function AccountSettings({
   }
 
   return (
-    <>
-      <SettingsPanel
-        title={english ? 'Profile' : '个人资料'}
-        description={english
-          ? 'Your display name and email come from your sign-in identity.'
-          : '显示名称与邮箱来自登录身份，改名请联系工作区所有者。'}
-      >
-        <div className="settings-panel__profile">
-          <span className="settings-panel__avatar" aria-hidden="true">
-            {initial?.toLocaleUpperCase(language) ?? (english ? 'U' : '用')}
-          </span>
-          <div>
-            <strong>{displayName}</strong>
-            {user.email?.trim() && <span>{user.email}</span>}
-          </div>
-        </div>
-      </SettingsPanel>
-
-      <SettingsPanel
-        title={english ? 'Appearance' : '外观'}
-        description={english
-          ? 'These choices are saved only in this browser.'
-          : '只存在这台设备的浏览器里，不会同步给其他成员。'}
-      >
-        <div className="settings-panel__row">
+    <SettingsPanel
+      title={english ? 'Appearance' : '外观'}
+      description={english
+        ? 'These choices are saved only in this browser.'
+        : '只存在这台设备的浏览器里，不会同步给其他成员。'}
+    >
+      <div className="settings-panel__row">
           <div className="settings-panel__copy">
             <strong>{english ? 'Theme' : '主题'}</strong>
             <span>
@@ -305,9 +496,9 @@ function AccountSettings({
               )
             })}
           </div>
-        </div>
+      </div>
 
-        <div className="settings-panel__row">
+      <div className="settings-panel__row">
           <div className="settings-panel__copy">
             <strong>{english ? 'Accent color' : '强调色'}</strong>
             <span className="settings-panel__accent-current">
@@ -348,8 +539,27 @@ function AccountSettings({
               )
             })}
           </div>
-        </div>
+      </div>
+    </SettingsPanel>
+  )
+}
 
+function LanguageSettings({
+  language,
+}: {
+  language: LanguagePreference
+}) {
+  const english = language === 'en-US'
+  const [isLanguageDialogOpen, setIsLanguageDialogOpen] = useState(false)
+
+  return (
+    <>
+      <SettingsPanel
+        title={english ? 'Language' : '语言'}
+        description={english
+          ? 'Choose the language used across the workspace interface.'
+          : '选择整个工作区界面使用的语言。'}
+      >
         <button
           className="settings-panel__action"
           type="button"
@@ -364,6 +574,29 @@ function AccountSettings({
         </button>
       </SettingsPanel>
 
+      {isLanguageDialogOpen && (
+        <LanguageDialog
+          value={language}
+          onChange={(next) => {
+            writeLanguagePreference(next)
+          }}
+          onClose={() => setIsLanguageDialogOpen(false)}
+        />
+      )}
+    </>
+  )
+}
+
+function SecuritySettings({
+  language,
+}: {
+  language: LanguagePreference
+}) {
+  const english = language === 'en-US'
+  const [isSecurityPanelOpen, setIsSecurityPanelOpen] = useState(false)
+
+  return (
+    <>
       <SettingsPanel
         title={english ? 'Account and sign-in' : '账号与登录'}
         description={english
@@ -387,16 +620,6 @@ function AccountSettings({
           <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} />
         </button>
       </SettingsPanel>
-
-      {isLanguageDialogOpen && (
-        <LanguageDialog
-          value={language}
-          onChange={(next) => {
-            writeLanguagePreference(next)
-          }}
-          onClose={() => setIsLanguageDialogOpen(false)}
-        />
-      )}
 
       {isSecurityPanelOpen && (
         <AccountSecurityPanel

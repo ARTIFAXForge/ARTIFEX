@@ -62,6 +62,10 @@ const unwiredOperations = new Map<string, string>([
     '这是第三方提供方的浏览器重定向目标，由后端校验 state/nonce 并 302 回前端，不能 fetch。',
   ),
   ...decidedOperations(
+    ['GET /auth/me/avatar'],
+    '头像地址由 /auth/me 返回并直接交给同源 img 加载；浏览器负责 Cookie、缓存和 ETag，不另包一层 fetch 客户端。',
+  ),
+  ...decidedOperations(
     [
       'GET /job-source-bindings/{binding_id}/locators',
       'POST /job-source-bindings/{binding_id}/resolve-locator',

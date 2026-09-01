@@ -125,6 +125,16 @@ describe('AccountSecurityPanel', () => {
     expect(dingtalkRow).not.toBeNull()
     expect(wechatRow).not.toBeNull()
 
+    expect(feishuRow?.querySelector('.account-security-panel__method-icon img')).toHaveAttribute('src', expect.stringContaining('auth-feishu'))
+    expect(dingtalkRow?.querySelector('.account-security-panel__method-icon img')).toHaveAttribute('src', expect.stringContaining('auth-dingtalk'))
+    const wechatIconSource = wechatRow
+      ?.querySelector('.account-security-panel__method-icon img')
+      ?.getAttribute('src') ?? ''
+    expect(
+      wechatIconSource.includes('auth-wechat') ||
+      wechatIconSource.startsWith('data:image/svg+xml'),
+    ).toBe(true)
+
     expect(within(feishuRow as HTMLElement).getByText('已绑定')).toBeVisible()
     expect(within(feishuRow as HTMLElement).getByText(/2026/)).toBeVisible()
     expect(within(dingtalkRow as HTMLElement).getByText('未绑定')).toBeVisible()
