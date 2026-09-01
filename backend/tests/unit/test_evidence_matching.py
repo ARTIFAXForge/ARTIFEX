@@ -568,6 +568,254 @@ def test_internship_remains_distinct_from_professional_work() -> None:
     assert candidate.capability_claims
 
 
+_SEGMENT_A = "seg_000000000000000a"
+_SEGMENT_B = "seg_000000000000000b"
+
+
+def _profile_with_delivered_project(
+    *,
+    parse_run_id: str,
+    project_name: str,
+    segment_id: str,
+    section: str = "project_experience",
+) -> CandidateEvidenceProfile:
+    text = (
+        f"{project_name}：本人实现 Celery 异步任务队列与故障恢复，生产环境支持 3000 QPS"
+    )
+    return build_candidate_evidence_profile(
+        parse_run_id=parse_run_id,
+        cleaning_result={
+            "segments": [{"segment_id": segment_id, "section": section, "text": text}]
+        },
+        work_experiences=[],
+        project_experiences=[
+            {
+                "project_name": project_name,
+                "description": text,
+                "evidence_segment_ids": [segment_id],
+            }
+        ],
+        skills=[{"name": "Celery", "evidence_segment_ids": [segment_id]}],
+    )
+
+
+def test_reviewed_project_without_segment_ids_keeps_original_evidence() -> None:
+    """复核后的经历只剩标题和时间，必须继承原始 episode 而不是重建成 0 条。"""
+
+    previous = _profile_with_delivered_project(
+        parse_run_id="parse_review",
+        project_name="订单异步处理项目",
+        segment_id=_SEGMENT_A,
+    )
+    assert previous.episodes and previous.capability_claims
+
+    reviewed = build_candidate_evidence_profile(
+        parse_run_id="parse_review",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": _SEGMENT_A,
+                    "section": "project_experience",
+                    "text": "订单异步处理项目：本人实现 Celery 异步任务队列与故障恢复",
+                }
+            ]
+        },
+        work_experiences=[],
+        project_experiences=[
+            {
+                "project_name": "订单异步处理项目",
+                "start_date": "2024-01",
+                "end_date": "2025-01",
+                "role": "后端开发",
+            }
+        ],
+        skills=[{"name": "Celery", "evidence_segment_ids": [_SEGMENT_A]}],
+        previous_profile=previous,
+    )
+
+    assert reviewed.episodes, "复核未改动的经历必须保留原始 episode"
+    assert reviewed.episodes[0].evidence_segment_ids == [_SEGMENT_A]
+    assert reviewed.capability_claims
+    assert all(
+        claim.evidence_segment_ids == [_SEGMENT_A]
+        for claim in reviewed.capability_claims
+    )
+
+
+def test_renamed_project_carries_evidence_with_refreshed_title() -> None:
+    previous = _profile_with_delivered_project(
+        parse_run_id="parse_rename",
+        project_name="订单异步处理项目",
+        segment_id=_SEGMENT_A,
+    )
+
+    reviewed = build_candidate_evidence_profile(
+        parse_run_id="parse_rename",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": _SEGMENT_A,
+                    "section": "project_experience",
+                    "text": "订单异步处理项目：本人实现 Celery 异步任务队列与故障恢复",
+                }
+            ]
+        },
+        work_experiences=[],
+        project_experiences=[
+            {"project_name": "订单异步处理项目二期", "role": "后端开发"}
+        ],
+        skills=[{"name": "Celery", "evidence_segment_ids": [_SEGMENT_A]}],
+        previous_profile=previous,
+    )
+
+    assert [episode.title for episode in reviewed.episodes] == ["订单异步处理项目二期"]
+    assert reviewed.episodes[0].evidence_segment_ids == [_SEGMENT_A]
+    assert reviewed.capability_claims
+
+
+def test_removed_project_is_dropped_from_carried_profile() -> None:
+    previous = build_candidate_evidence_profile(
+        parse_run_id="parse_remove",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": _SEGMENT_A,
+                    "section": "project_experience",
+                    "text": "订单异步处理项目：本人实现 Celery 异步任务队列与故障恢复",
+                },
+                {
+                    "segment_id": _SEGMENT_B,
+                    "section": "project_experience",
+                    "text": "技能图谱平台：本人开发 PostgreSQL 数据处理与索引",
+                },
+            ]
+        },
+        work_experiences=[],
+        project_experiences=[
+            {
+                "project_name": "订单异步处理项目",
+                "description": "本人实现 Celery 异步任务队列与故障恢复",
+                "evidence_segment_ids": [_SEGMENT_A],
+            },
+            {
+                "project_name": "技能图谱平台",
+                "description": "本人开发 PostgreSQL 数据处理与索引",
+                "evidence_segment_ids": [_SEGMENT_B],
+            },
+        ],
+        skills=[],
+    )
+    assert len(previous.episodes) == 2
+
+    reviewed = build_candidate_evidence_profile(
+        parse_run_id="parse_remove",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": _SEGMENT_A,
+                    "section": "project_experience",
+                    "text": "订单异步处理项目：本人实现 Celery 异步任务队列与故障恢复",
+                },
+                {
+                    "segment_id": _SEGMENT_B,
+                    "section": "project_experience",
+                    "text": "技能图谱平台：本人开发 PostgreSQL 数据处理与索引",
+                },
+            ]
+        },
+        work_experiences=[],
+        project_experiences=[{"project_name": "订单异步处理项目"}],
+        skills=[],
+        previous_profile=previous,
+    )
+
+    assert [episode.title for episode in reviewed.episodes] == ["订单异步处理项目"]
+    assert all(
+        _SEGMENT_B not in episode.evidence_segment_ids for episode in reviewed.episodes
+    )
+    assert all(
+        claim.episode_id == reviewed.episodes[0].episode_id
+        for claim in reviewed.capability_claims
+    )
+
+
+def test_new_manual_project_finds_evidence_beyond_mislabelled_section() -> None:
+    """清洗把项目段落标成 education 时，新增经历仍应全段落兜底检索到证据。"""
+
+    previous = _profile_with_delivered_project(
+        parse_run_id="parse_manual",
+        project_name="订单异步处理项目",
+        segment_id=_SEGMENT_A,
+    )
+    mislabelled = "seg_000000000000000c"
+
+    reviewed = build_candidate_evidence_profile(
+        parse_run_id="parse_manual",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": _SEGMENT_A,
+                    "section": "project_experience",
+                    "text": "订单异步处理项目：本人实现 Celery 异步任务队列与故障恢复",
+                },
+                {
+                    "segment_id": mislabelled,
+                    # 清洗结果错把项目段落归入 education。
+                    "section": "education",
+                    "text": "技能图谱平台：本人实现 FastAPI 后端接口，生产环境上线",
+                },
+            ]
+        },
+        work_experiences=[],
+        project_experiences=[
+            {"project_name": "订单异步处理项目"},
+            {"project_name": "技能图谱平台", "source": "manual_review"},
+        ],
+        skills=[],
+        previous_profile=previous,
+    )
+
+    assert {episode.title for episode in reviewed.episodes} == {
+        "订单异步处理项目",
+        "技能图谱平台",
+    }
+    manual_episode = next(
+        episode for episode in reviewed.episodes if episode.title == "技能图谱平台"
+    )
+    assert manual_episode.evidence_segment_ids == [mislabelled]
+
+
+def test_unmatched_experience_without_evidence_warns_instead_of_inventing() -> None:
+    previous = _profile_with_delivered_project(
+        parse_run_id="parse_unmatched",
+        project_name="订单异步处理项目",
+        segment_id=_SEGMENT_A,
+    )
+
+    reviewed = build_candidate_evidence_profile(
+        parse_run_id="parse_unmatched",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": _SEGMENT_A,
+                    "section": "project_experience",
+                    "text": "订单异步处理项目：本人实现 Celery 异步任务队列与故障恢复",
+                }
+            ]
+        },
+        work_experiences=[],
+        project_experiences=[
+            {"project_name": "订单异步处理项目"},
+            {"project_name": "完全无证据关联的新项目"},
+        ],
+        skills=[],
+        previous_profile=previous,
+    )
+
+    assert [episode.title for episode in reviewed.episodes] == ["订单异步处理项目"]
+    assert any("没有可绑定" in item for item in reviewed.warnings)
+
+
 def test_senior_ownership_without_personal_actions_is_rejected() -> None:
     with pytest.raises(ValidationError, match="实际动作"):
         ExperienceEpisodeDraft.model_validate(

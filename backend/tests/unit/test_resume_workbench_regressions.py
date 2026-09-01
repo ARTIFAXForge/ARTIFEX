@@ -16,6 +16,10 @@ from artifex.ingestion.resume_service import (
     ResumeInvalidStateError,
     ResumeService,
 )
+from artifex.extraction.candidate_evidence import (
+    CANDIDATE_EVIDENCE_BUILDER_VERSION,
+    build_candidate_evidence_profile,
+)
 from artifex.matching.service import (
     CreateMatchCommand,
     MatchInputChangedError,
@@ -23,6 +27,7 @@ from artifex.matching.service import (
     ResumeNotFoundError as MatchResumeNotFoundError,
 )
 from artifex.models.job import JobVersion
+from artifex.models.matching_evidence import CandidateEvidenceBuildRun
 from artifex.models.resume import (
     Resume,
     ResumeParseRun,
@@ -103,6 +108,7 @@ def _parse_run(
     parse_run_id: str = "rprun_confirmed",
     run_no: int = 2,
     parsed_result: dict | None = None,
+    cleaning_result: dict | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         parse_run_id=parse_run_id,
@@ -115,7 +121,8 @@ def _parse_run(
         prompt_version="1.0.0",
         schema_version="1.0.0",
         extractor_version="llm-resume-extractor/1.0.0",
-        cleaning_result={
+        cleaning_result=cleaning_result
+        or {
             "segments": [
                 {"segment_id": "seg_python", "text": "使用 Python 开发 API"},
                 {"segment_id": "seg_java", "text": "使用 Java 开发服务"},
@@ -211,9 +218,9 @@ def test_latest_confirmed_run_sql_requires_confirmed_review_and_active_resume() 
     assert ResumeReviewStatus.CONFIRMED.value in compiled.params.values()
     # 被忽略的简历必须挡在外面；手工录入的属于工作台里仍在处理的简历，
     # 确认后同样可以被匹配引用，所以两个可见状态都在白名单里。
-    assert list(compiled.params.values()).count(
-        list(WORKBENCH_VISIBLE_DISPOSITIONS)
-    ) == 1
+    assert (
+        list(compiled.params.values()).count(list(WORKBENCH_VISIBLE_DISPOSITIONS)) == 1
+    )
     assert ResumeWorkflowDisposition.IGNORED.value not in [
         value
         for values in compiled.params.values()
@@ -559,6 +566,140 @@ def test_experience_override_rebuilds_evidence_with_reviewed_experience() -> Non
     assert snapshot.evidence_run_id is None
 
 
+def _parsed_evidence_profile() -> dict:
+    profile = build_candidate_evidence_profile(
+        parse_run_id="rprun_confirmed",
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": "seg_0000000000000001",
+                    "section": "work_experience",
+                    "text": "后端工程师：使用 Python 开发 API，生产环境上线",
+                },
+                {"segment_id": "seg_0000000000000002", "text": "使用 Java 开发服务"},
+            ]
+        },
+        work_experiences=[
+            {
+                "name": "后端工程师",
+                "evidence_segment_ids": ["seg_0000000000000001"],
+            }
+        ],
+        project_experiences=[],
+        skills=[{"name": "Python", "evidence_segment_ids": ["seg_0000000000000001"]}],
+    )
+    assert profile.episodes and profile.capability_claims
+    return profile.model_dump(mode="json")
+
+
+def _evidence_parse_run() -> SimpleNamespace:
+    return _parse_run(
+        parsed_result={
+            "work_experiences": [
+                {
+                    "name": "后端工程师",
+                    "evidence_segment_ids": ["seg_0000000000000001"],
+                }
+            ],
+            "project_experiences": [],
+            "evidence_profile": _parsed_evidence_profile(),
+        },
+        cleaning_result={
+            "segments": [
+                {
+                    "segment_id": "seg_0000000000000001",
+                    "section": "work_experience",
+                    "text": "后端工程师：使用 Python 开发 API，生产环境上线",
+                },
+                {"segment_id": "seg_0000000000000002", "text": "使用 Java 开发服务"},
+            ]
+        },
+    )
+
+
+def test_confirmation_only_review_reuses_parsed_evidence_profile() -> None:
+    """纯确认没有实际修改经历时，必须复用解析阶段已成功的证据档案。"""
+
+    active = _run_skill(
+        row_id="active",
+        name="Python",
+        canonical_skill_id="skill_python",
+    )
+    review = SimpleNamespace(
+        profile_overrides={
+            # 纯确认也会留下 confirm 补丁，但没有改动任何经历内容。
+            "projects": {"proj_0": {"action": "confirm", "value": ""}},
+            "fields": {"candidate_name": {"action": "confirm", "value": ""}},
+        },
+        status=ResumeReviewStatus.CONFIRMED.value,
+        revision=6,
+    )
+    service, resume_repository, _ = _snapshot_service(skills=[active], review=review)
+    resume_repository.get_candidate_evidence_run = AsyncMock(
+        return_value=CandidateEvidenceBuildRun(
+            evidence_run_id="evidence_original",
+            resume_parse_run_id="rprun_confirmed",
+            status="succeeded",
+            builder_version=CANDIDATE_EVIDENCE_BUILDER_VERSION,
+            warnings=[],
+        )
+    )
+    parsed_profile = _parsed_evidence_profile()
+    parse_run = _evidence_parse_run()
+
+    with patch("artifex.matching.service.build_candidate_evidence_profile") as rebuild:
+        snapshot = asyncio.run(
+            service._load_resume_candidate_snapshot(
+                parse_run,
+                all_job_skill_ids={"skill_python"},
+            )
+        )
+
+    rebuild.assert_not_called()
+    assert snapshot.evidence_run_id == "evidence_original"
+    assert [item.episode_id for item in snapshot.evidence_profile.episodes] == [
+        item["episode_id"] for item in parsed_profile["episodes"]
+    ]
+    assert snapshot.evidence_profile.capability_claims
+
+
+def test_zero_episode_rebuild_falls_back_to_parsed_evidence_profile() -> None:
+    """复核后重建把成功证据归零时必须回退，而不是静默显示证据不足。"""
+
+    active = _run_skill(
+        row_id="active",
+        name="Python",
+        canonical_skill_id="skill_python",
+    )
+    review = SimpleNamespace(
+        profile_overrides={
+            "projects": {"proj_0": {"action": "update", "value": "订单平台"}}
+        },
+        status=ResumeReviewStatus.CONFIRMED.value,
+        revision=7,
+    )
+    service, _, _ = _snapshot_service(skills=[active], review=review)
+    parse_run = _evidence_parse_run()
+
+    with patch(
+        "artifex.matching.service.build_candidate_evidence_profile",
+        return_value=_rebuilt_profile(),
+    ) as rebuild:
+        snapshot = asyncio.run(
+            service._load_resume_candidate_snapshot(
+                parse_run,
+                all_job_skill_ids={"skill_python"},
+            )
+        )
+
+    rebuild.assert_called_once()
+    previous = rebuild.call_args.kwargs["previous_profile"]
+    assert previous is not None and previous.episodes
+    assert snapshot.evidence_profile.episodes == previous.episodes
+    assert any("回退" in item for item in snapshot.evidence_profile.warnings)
+    assert snapshot.evidence_run_id is None
+
+
 def test_start_manual_entry_creates_editable_succeeded_pending_draft() -> None:
     service, repository, _, session = _resume_service()
     resume = Resume(
@@ -685,9 +826,7 @@ def test_review_field_overrides_materialize_effective_profile() -> None:
     }
     assert effective["work_experience_years"] == 3.5
     assert effective["highest_degree"] == "硕士"
-    assert effective["work_experiences"][0]["review_value"] == (
-        "甲公司 · 后端工程师"
-    )
+    assert effective["work_experiences"][0]["review_value"] == ("甲公司 · 后端工程师")
     assert effective["education"][0]["degree"] == "清华大学 · 计算机 · 硕士"
     assert effective["project_experiences"][0]["project_name"] == "技能图谱平台"
 
@@ -796,9 +935,7 @@ def test_manual_entry_can_be_confirmed_with_name_and_education() -> None:
     )
     review = SimpleNamespace(
         profile_overrides={
-            "fields": {
-                "candidate_name": {"action": "update", "value": "张三"}
-            },
+            "fields": {"candidate_name": {"action": "update", "value": "张三"}},
             "educations": {
                 "manual_edu_1": {
                     "action": "add",

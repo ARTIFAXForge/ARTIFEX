@@ -48,8 +48,11 @@ _SECTION_HEADINGS: dict[str, ResumeSection] = {
     "实习经历": "work_experience",
     "projectexperience": "project_experience",
     "projects": "project_experience",
+    "project": "project_experience",
     "项目经历": "project_experience",
     "项目经验": "project_experience",
+    "项目实践": "project_experience",
+    "internship": "work_experience",
     "skills": "skills",
     "technicalskills": "skills",
     "专业技能": "skills",
@@ -59,6 +62,7 @@ _SECTION_HEADINGS: dict[str, ResumeSection] = {
     "certifications": "certificate",
     "证书": "certificate",
     "证书资质": "certificate",
+    "学历": "education",
     "summary": "summary",
     "profile": "summary",
     "个人简介": "summary",
@@ -320,13 +324,29 @@ def _attach_boxes(
     return attached
 
 
+_HEADING_DECORATION = re.compile(r"^[#>*_\-\s•·]+|\s+$")
+#: 简历标题常带序号，如 "一、项目经历"、"2. 教育背景"。
+_HEADING_NUMBERING = re.compile(
+    r"^(?:[一二三四五六七八九十百]+|\d{1,3})\s*[、.．)）：:]?\s*"
+)
+_HEADING_TRAILING_LATIN = re.compile(r"[a-z0-9]+$")
+
+
 def _detect_section(paragraph: str) -> ResumeSection | None:
     first_line = paragraph.splitlines()[0]
     heading = unicodedata.normalize("NFKC", first_line).strip().casefold()
-    heading = re.sub(r"^[#>*\-\s]+|\s+$", "", heading)
-    heading_prefix = re.split(r"[:：]", heading, maxsplit=1)[0]
-    compact = re.sub(r"[\s_\-/]+", "", heading_prefix)
-    return _SECTION_HEADINGS.get(compact)
+    heading = _HEADING_DECORATION.sub("", heading)
+    heading = _HEADING_NUMBERING.sub("", heading, count=1)
+    heading_prefix = re.split(r"[:：|]", heading, maxsplit=1)[0]
+    compact = re.sub(r"[\s_\-/*•·]+", "", heading_prefix)
+    section = _SECTION_HEADINGS.get(compact)
+    if section is not None:
+        return section
+    # 双语标题折叠成中文前缀，如 "项目经历Project Experience"。
+    cjk_prefix = _HEADING_TRAILING_LATIN.sub("", compact)
+    if cjk_prefix and cjk_prefix != compact:
+        return _SECTION_HEADINGS.get(cjk_prefix)
+    return None
 
 
 __all__ = [

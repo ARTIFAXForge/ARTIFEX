@@ -449,6 +449,25 @@ def _usage_mode(text: str, technology: str) -> TechnologyUsageMode:
     return TechnologyUsageMode.MENTIONED
 
 
+def _segments_mentioning_experience(
+    experience_text: str,
+    segments: list[Mapping[str, Any]],
+) -> list[str]:
+    if not experience_text:
+        return []
+    tokens = re.findall(
+        r"[A-Za-z][A-Za-z0-9+#.-]{2,}|[\u4e00-\u9fff]{2,}", experience_text
+    )
+    return [
+        str(segment["segment_id"])
+        for segment in segments
+        if any(
+            token.casefold() in str(segment.get("text", "")).casefold()
+            for token in tokens
+        )
+    ]
+
+
 def _build_fallback_episode(
     *,
     index: int,
@@ -456,6 +475,7 @@ def _build_fallback_episode(
     experience: Mapping[str, Any],
     segments: list[Mapping[str, Any]],
     skills: list[Mapping[str, Any]],
+    reserved_segment_ids: frozenset[str] = frozenset(),
 ) -> ExperienceEpisodeDraft | None:
     explicit_ids = experience.get("evidence_segment_ids")
     valid_by_id = {
@@ -474,27 +494,28 @@ def _build_fallback_episode(
         if episode_type == ExperienceEpisodeType.PROJECT
         else "work_experience"
     )
+    # 已被其他经历（携带的原始 episode）占用的段落不能再绑定给新经历。
+    available = [
+        segment
+        for segment in segments
+        if str(segment.get("segment_id")) not in reserved_segment_ids
+    ]
     experience_text = _experience_text(experience)
     if not evidence_ids:
         section_segments = [
             segment
-            for segment in segments
+            for segment in available
             if segment.get("section") == expected_section
         ]
-        if experience_text:
-            evidence_ids = [
-                str(segment["segment_id"])
-                for segment in section_segments
-                if any(
-                    token.casefold() in str(segment.get("text", "")).casefold()
-                    for token in re.findall(
-                        r"[A-Za-z][A-Za-z0-9+#.-]{2,}|[\u4e00-\u9fff]{2,}",
-                        experience_text,
-                    )
-                )
-            ]
+        evidence_ids = _segments_mentioning_experience(
+            experience_text, section_segments
+        )
         if not evidence_ids and len(section_segments) == 1:
             evidence_ids = [str(section_segments[0]["segment_id"])]
+        if not evidence_ids:
+            # 清洗结果可能把段落标错 section（例如项目段落在 education 下），
+            # 全段落兜底检索仍好于丢弃这条经历。
+            evidence_ids = _segments_mentioning_experience(experience_text, available)
     evidence_ids = list(dict.fromkeys(evidence_ids))
     if not evidence_ids:
         return None
@@ -673,6 +694,98 @@ def _derive_claims(
     return claims
 
 
+_TITLE_SEPARATOR = re.compile(r"[\s_\-—–·、，,。.（）()【】\[\]:：；;]+")
+_EXPERIENCE_NAME_KEYS = ("project_name", "name", "title")
+
+
+def _title_key(value: str) -> str:
+    return _TITLE_SEPARATOR.sub("", value).casefold()
+
+
+def _experience_title_keys(experience: Mapping[str, Any]) -> list[str]:
+    keys = []
+    for key in _EXPERIENCE_NAME_KEYS:
+        value = _text(experience.get(key), maximum=300)
+        if value:
+            keys.append(_title_key(value))
+    return keys
+
+
+def _carry_reviewed_evidence(
+    previous_profile: CandidateEvidenceProfile,
+    work_experiences: list[Mapping[str, Any]],
+    project_experiences: list[Mapping[str, Any]],
+) -> tuple[
+    list[ExperienceEpisodeDraft], list[tuple[ExperienceEpisodeType, Mapping[str, Any]]]
+]:
+    """Keep reviewed experiences bound to their original episodes and claims.
+
+    复核可能只改了名称或删除条目；重新猜证据会丢掉已成功构建的证据绑定，
+    所以按标题把复核后的经历对回原始 episode，沿用其 evidence_segment_ids。
+    """
+
+    remaining: list[tuple[ExperienceEpisodeType, Mapping[str, Any]]] = [
+        *(
+            (ExperienceEpisodeType.WORK, item)
+            for item in work_experiences
+            if isinstance(item, Mapping)
+        ),
+        *(
+            (ExperienceEpisodeType.PROJECT, item)
+            for item in project_experiences
+            if isinstance(item, Mapping)
+        ),
+    ]
+    carried: list[ExperienceEpisodeDraft] = []
+    matched: set[int] = set()
+    for episode in previous_profile.episodes:
+        episode_key = _title_key(episode.title)
+        if not episode_key:
+            continue
+        exact = next(
+            (
+                index
+                for index, (_, experience) in enumerate(remaining)
+                if episode_key in _experience_title_keys(experience)
+            ),
+            None,
+        )
+        partial = (
+            next(
+                (
+                    index
+                    for index, (_, experience) in enumerate(remaining)
+                    if any(
+                        len(episode_key) >= 4
+                        and len(key) >= 4
+                        and (episode_key in key or key in episode_key)
+                        for key in _experience_title_keys(experience)
+                    )
+                ),
+                None,
+            )
+            if exact is None
+            else None
+        )
+        match_index = exact if exact is not None else partial
+        if match_index is None:
+            continue
+        matched.add(match_index)
+        draft = ExperienceEpisodeDraft.model_validate(
+            episode.model_dump(mode="json", exclude={"episode_id"})
+        )
+        _, experience = remaining[match_index]
+        for key in _EXPERIENCE_NAME_KEYS:
+            refreshed = _text(experience.get(key), maximum=300)
+            if refreshed:
+                if refreshed != episode.title:
+                    draft = draft.model_copy(update={"title": refreshed})
+                break
+        carried.append(draft)
+    leftover = [item for index, item in enumerate(remaining) if index not in matched]
+    return carried, leftover
+
+
 def build_candidate_evidence_profile(
     *,
     parse_run_id: str,
@@ -682,8 +795,14 @@ def build_candidate_evidence_profile(
     skills: list[Mapping[str, Any]],
     episode_drafts: list[ExperienceEpisodeDraft] | None = None,
     claim_drafts: list[CapabilityClaimDraft] | None = None,
+    previous_profile: CandidateEvidenceProfile | None = None,
 ) -> CandidateEvidenceProfile:
-    """Bind every persisted fact to source segments without inventing facts."""
+    """Bind every persisted fact to source segments without inventing facts.
+
+    ``previous_profile`` 是复核前的成功证据档案：复核只改名称/删除条目时，
+    按标题对回原始 episode，保留其与 claim 的 evidence_segment_ids，
+    而不是仅凭标题重新猜证据。没有对上的经历走兜底重建。
+    """
 
     raw_segments = (cleaning_result or {}).get("segments", [])
     segments = [item for item in raw_segments if isinstance(item, Mapping)]
@@ -692,9 +811,23 @@ def build_candidate_evidence_profile(
         for item in segments
         if isinstance(item.get("segment_id"), str)
     }
-    drafts = list(episode_drafts or [])
-    if not drafts:
-        experiences: list[tuple[ExperienceEpisodeType, Mapping[str, Any]]] = [
+    drafts: list[ExperienceEpisodeDraft] = []
+    heuristic_drafts: list[ExperienceEpisodeDraft] = []
+    reserved: frozenset[str] = frozenset()
+    if previous_profile is not None:
+        carried, leftover = _carry_reviewed_evidence(
+            previous_profile, work_experiences, project_experiences
+        )
+        drafts.extend(carried)
+        reserved = frozenset(
+            segment_id for draft in carried for segment_id in draft.evidence_segment_ids
+        )
+        sources: list[tuple[ExperienceEpisodeType, Mapping[str, Any]]] = leftover
+    elif episode_drafts:
+        drafts.extend(episode_drafts)
+        sources = []
+    else:
+        sources = [
             *(
                 (ExperienceEpisodeType.WORK, item)
                 for item in work_experiences
@@ -706,16 +839,26 @@ def build_candidate_evidence_profile(
                 if isinstance(item, Mapping)
             ),
         ]
-        for index, (episode_type, experience) in enumerate(experiences):
-            draft = _build_fallback_episode(
-                index=index,
-                episode_type=episode_type,
-                experience=experience,
-                segments=segments,
-                skills=skills,
+    unmatched_experiences = 0
+    for index, (episode_type, experience) in enumerate(sources):
+        draft = _build_fallback_episode(
+            index=index,
+            episode_type=episode_type,
+            experience=experience,
+            segments=segments,
+            skills=skills,
+            reserved_segment_ids=reserved,
+        )
+        if draft is None:
+            unmatched_experiences += 1
+            continue
+        if previous_profile is not None:
+            # 兜底重建的 key 与携带的原始 episode key 可能撞名。
+            draft = draft.model_copy(
+                update={"episode_key": f"{draft.episode_key}_r{index}"}
             )
-            if draft is not None:
-                drafts.append(draft)
+        drafts.append(draft)
+        heuristic_drafts.append(draft)
     usable_drafts = [
         draft for draft in drafts if set(draft.evidence_segment_ids) <= valid_ids
     ]
@@ -735,7 +878,18 @@ def build_candidate_evidence_profile(
         episodes.append(episode)
         episode_by_key[episode.episode_key] = episode
 
-    selected_claims = list(claim_drafts or []) or _derive_claims(usable_drafts)
+    selected_claims = list(claim_drafts or [])
+    if previous_profile is not None:
+        selected_claims = [
+            CapabilityClaimDraft.model_validate(
+                claim.model_dump(mode="json", exclude={"claim_id", "episode_id"})
+            )
+            for claim in previous_profile.capability_claims
+        ]
+        if heuristic_drafts:
+            selected_claims.extend(_derive_claims(heuristic_drafts))
+    if not selected_claims:
+        selected_claims = _derive_claims(usable_drafts)
     claims: list[CapabilityClaim] = []
     seen: set[str] = set()
     for draft in selected_claims:
@@ -762,6 +916,8 @@ def build_candidate_evidence_profile(
         seen.add(claim_id)
 
     warnings = []
+    if unmatched_experiences:
+        warnings.append("部分经历没有可绑定的原文证据，已跳过对应能力声明")
     if not episodes and (work_experiences or project_experiences):
         warnings.append("现有经历没有可绑定的原文证据，不能生成正式能力声明")
     return CandidateEvidenceProfile(

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -11,6 +11,8 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from loguru import logger
+from pydantic import ValidationError
 
 from artifex.extraction.candidate_evidence import (
     CANDIDATE_EVIDENCE_BUILDER_VERSION,
@@ -396,9 +398,7 @@ class MatchingService:
             if latest_run is None:
                 raise ResumeNotFoundError(command.resume_id)
 
-            all_job_skill_ids = {
-                item.skill_id for item in job_detail.version.skills
-            }
+            all_job_skill_ids = {item.skill_id for item in job_detail.version.skills}
             candidate_snapshot = await self._load_resume_candidate_snapshot(
                 latest_run,
                 all_job_skill_ids=all_job_skill_ids,
@@ -533,10 +533,7 @@ class MatchingService:
             resume_id,
             for_update=True,
         )
-        if (
-            current_run is None
-            or current_run.parse_run_id != resume_parse_run_id
-        ):
+        if current_run is None or current_run.parse_run_id != resume_parse_run_id:
             raise MatchInputChangedError(match_id)
         current_candidate = await self._load_resume_candidate_snapshot(
             current_run,
@@ -1394,7 +1391,9 @@ class MatchingService:
             item_prefix="proj_",
             value_key="project_name",
         )
-        requires_reviewed_profile = bool(profile_overrides) or any(
+        requires_reviewed_profile = _review_mutated_candidate_profile(
+            profile_overrides
+        ) or any(
             name_was_changed(item)
             or getattr(item, "review_status", None)
             == ResumeRunSkillReviewStatus.REMOVED.value
@@ -1408,7 +1407,8 @@ class MatchingService:
                 context={"evidence_segment_ids": set(source_segments)},
             )
         else:
-            evidence_profile = build_candidate_evidence_profile(
+            previous_profile = _validated_previous_profile(raw_profile, source_segments)
+            rebuilt_profile = build_candidate_evidence_profile(
                 parse_run_id=parse_run.parse_run_id,
                 cleaning_result=cleaning,
                 work_experiences=work_experiences,
@@ -1420,7 +1420,33 @@ class MatchingService:
                     }
                     for item in run_skills
                 ],
+                previous_profile=previous_profile,
             )
+            if (
+                previous_profile is not None
+                and previous_profile.episodes
+                and not rebuilt_profile.episodes
+            ):
+                # 曾经成功构建的证据被重建成 0 条，说明复核后的重建丢了全部
+                # 证据绑定；报警并回退，而不是静默给出"证据不足"。
+                logger.error(
+                    "Candidate evidence rebuild lost all episodes: "
+                    "parse_run={} previous_episodes={} work={} projects={}",
+                    parse_run.parse_run_id,
+                    len(previous_profile.episodes),
+                    len(work_experiences),
+                    len(project_experiences),
+                )
+                evidence_profile = previous_profile.model_copy(
+                    update={
+                        "warnings": [
+                            *previous_profile.warnings,
+                            "复核后重建候选证据失败，已回退到解析阶段的证据档案",
+                        ]
+                    }
+                )
+            else:
+                evidence_profile = rebuilt_profile
         evidence_run = await self._resume_repository.get_candidate_evidence_run(
             parse_run.parse_run_id,
             builder_version=CANDIDATE_EVIDENCE_BUILDER_VERSION,
@@ -1853,6 +1879,45 @@ def _mapping_list(value: object) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, dict)]
+
+
+_PROFILE_OVERRIDE_EVIDENCE_SECTIONS = ("experiences", "projects")
+_REVIEW_MUTATING_ACTIONS = frozenset({"update", "remove", "add"})
+
+
+def _review_mutated_candidate_profile(overrides: dict[str, Any]) -> bool:
+    """Whether the review actually edited work or project experiences.
+
+    一次纯确认也会在 profile_overrides 里留下 ``confirm`` 补丁，但它没有
+    改动任何内容；字段和教育经历编辑同样不参与证据档案，二者都应继续
+    复用解析阶段已成功构建的证据档案与 evidence run。
+    """
+
+    for section_name in _PROFILE_OVERRIDE_EVIDENCE_SECTIONS:
+        section = overrides.get(section_name)
+        if not isinstance(section, dict):
+            continue
+        if any(
+            isinstance(patch, dict) and patch.get("action") in _REVIEW_MUTATING_ACTIONS
+            for patch in section.values()
+        ):
+            return True
+    return False
+
+
+def _validated_previous_profile(
+    raw_profile: object,
+    source_segments: Mapping[str, str],
+) -> CandidateEvidenceProfile | None:
+    if not isinstance(raw_profile, dict):
+        return None
+    try:
+        return CandidateEvidenceProfile.model_validate(
+            raw_profile,
+            context={"evidence_segment_ids": set(source_segments)},
+        )
+    except ValidationError:
+        return None
 
 
 def _reviewed_profile_collection(

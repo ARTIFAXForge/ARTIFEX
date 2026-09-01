@@ -1657,7 +1657,8 @@ class EvidenceMatchingEngine:
         runtime_retries = getattr(runtime, "max_retries", 0)
         self._retries = (
             runtime_retries
-            if isinstance(runtime_retries, int) and not isinstance(runtime_retries, bool)
+            if isinstance(runtime_retries, int)
+            and not isinstance(runtime_retries, bool)
             else 0
         )
         runtime_timeout_value = getattr(runtime, "timeout_seconds", 60.0)
@@ -1798,6 +1799,14 @@ class EvidenceMatchingEngine:
             for group in job_profile.skill_groups
             for requirement_id in group.member_requirement_ids
         }
+        if not candidate_profile.episodes:
+            # 没有候选 episode 时 LLM 检索列表为空，所有需求都会走保守兜底并
+            # 显示"证据不足"；这里必须显式报警，避免静默降级。
+            logger.warning(
+                "Candidate evidence profile has no episodes; "
+                "every requirement degrades to conservative assessment: job={}",
+                job_profile.job_id,
+            )
         for requirement in job_profile.requirements:
             payload, allowed = _retrieve_requirement_evidence(
                 requirement,

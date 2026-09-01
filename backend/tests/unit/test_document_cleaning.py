@@ -269,6 +269,51 @@ def test_rapidocr_layout_keeps_two_columns_in_column_reading_order() -> None:
     ]
 
 
+def test_numbered_and_bilingual_headings_are_detected_as_sections() -> None:
+    markdown = (
+        "一、教育背景\n\n"
+        "吉林大学 计算机科学\n\n"
+        "2. 项目经历 Project Experience\n\n"
+        "订单平台：使用 FastAPI 交付接口\n\n"
+        "**工作经历**\n\n"
+        "ARTIFEX 后端工程师"
+    )
+
+    assert [segment.section for segment in _build_segments(markdown)] == [
+        "education",
+        "education",
+        "project_experience",
+        "project_experience",
+        "work_experience",
+        "work_experience",
+    ]
+
+
+def test_colon_suffix_and_pipe_suffix_headings_are_detected() -> None:
+    markdown = (
+        "项目经历：\n\n订单平台\n\n工作经历 | Work Experience\n\nARTIFEX 后端工程师"
+    )
+
+    assert [segment.section for segment in _build_segments(markdown)] == [
+        "project_experience",
+        "project_experience",
+        "work_experience",
+        "work_experience",
+    ]
+
+
+def test_non_heading_paragraphs_do_not_switch_section() -> None:
+    markdown = "技能\n\nPython\n\n熟悉各类工程实践与团队协作方法\n\n证书\n\nPMP"
+
+    assert [segment.section for segment in _build_segments(markdown)] == [
+        "skills",
+        "skills",
+        "skills",
+        "certificate",
+        "certificate",
+    ]
+
+
 def test_rapidocr_layout_keeps_right_aligned_dates_in_single_column_rows() -> None:
     markdown = _ocr_result_to_markdown(
         SimpleNamespace(
