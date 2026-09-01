@@ -478,7 +478,7 @@ class _FakePlanner:
     def __init__(self, *, fail: bool = False) -> None:
         self._fail = fail
 
-    async def plan(self, request):
+    async def plan(self, request, **_kwargs: object):
         from artifex.agent.contracts import PlannerTurn, PlannerTurnKind
         from artifex.agent.planner import PlannedTurn
         from artifex.llm import LLMUsage

@@ -433,6 +433,7 @@ const eventLabels: Record<string, string> = {
   'run.created': '运行已创建',
   'run.started': '运行已开始',
   'run.progress': '运行进度更新',
+  'run.message_delta': '回复内容生成中',
   'run.tool_called': '开始调用工具',
   'run.tool_result': '收到工具结果',
   'run.retry_scheduled': '已安排重试',
@@ -455,7 +456,7 @@ const eventLabels: Record<string, string> = {
 }
 const eventLabelsEn: Record<string, string> = {
   'run.created': 'Run created', 'run.started': 'Run started', 'run.progress': 'Progress updated',
-  'run.tool_called': 'Tool call started', 'run.tool_result': 'Tool result received',
+  'run.message_delta': 'Response streaming', 'run.tool_called': 'Tool call started', 'run.tool_result': 'Tool result received',
   'run.retry_scheduled': 'Retry scheduled', 'run.input_requested': 'Additional input requested',
   'run.input_received': 'Additional input received', 'run.action_requested': 'Execution approval required',
   'run.action_decided': 'Execution approval decided', 'run.tool_succeeded': 'Tool succeeded',

@@ -524,6 +524,24 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * 流式生成中的回答：光标钉在最后一个块级元素的行尾。markdown 渲染出的
+ * 末节点可能是 p/li/表格，用 ::after 追加呼吸方块，不参与文本复制。
+ */
+.dsh-answer--streaming > :last-child::after {
+  content: '▍';
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--dsw-alias-label-tertiary);
+  animation: dsh-stream-caret 1s steps(2, start) infinite;
+}
+
+@keyframes dsh-stream-caret {
+  to {
+    visibility: hidden;
+  }
+}
+
 .dsh-answer p {
   margin: 0 0 12px;
 }

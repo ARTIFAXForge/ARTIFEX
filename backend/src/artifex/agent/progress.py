@@ -79,6 +79,21 @@ class AgentProgressPayload(BaseModel):
     result_keys: list[SafeIdentifier] | None = Field(default=None, max_length=50)
 
 
+class AgentMessageDeltaPayload(BaseModel):
+    """One incremental slice of the streaming final response.
+
+    ``delta_index`` restarts at zero whenever the provider stream restarts
+    (structured-output retry or repair), and consumers replace their buffer on
+    index zero instead of appending. The final durable ASSISTANT_MESSAGE always
+    supersedes whatever the deltas accumulated.
+    """
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    text: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+    delta_index: int = Field(ge=0, le=100_000)
+
+
 _PRIVATE_REFERENCE = re.compile(
     r"https?://|"
     r"(?<![A-Za-z0-9])(?:job|resume|candidate|source|src|workspace|ws|"
@@ -700,6 +715,7 @@ class PostgresAgentProgressSink:
             AgentRunEventType.RUN_PROGRESS,
             AgentRunEventType.RUN_TOOL_CALLED,
             AgentRunEventType.RUN_TOOL_RESULT,
+            AgentRunEventType.RUN_MESSAGE_DELTA,
         }
     )
 
@@ -726,10 +742,18 @@ class PostgresAgentProgressSink:
             ) from exc
         if event_type not in self._EVENT_TYPES:
             raise ValueError("Agent progress sink only accepts progress/tool events")
-        normalized = AgentProgressPayload.model_validate(dict(payload)).model_dump(
-            mode="json",
-            exclude_none=True,
-        )
+        if event_type is AgentRunEventType.RUN_MESSAGE_DELTA:
+            normalized = AgentMessageDeltaPayload.model_validate(
+                dict(payload)
+            ).model_dump(
+                mode="json",
+                exclude_none=True,
+            )
+        else:
+            normalized = AgentProgressPayload.model_validate(dict(payload)).model_dump(
+                mode="json",
+                exclude_none=True,
+            )
         async with self._session_factory() as session:
             set_workspace_scope(session, self._claim.workspace_id)
             try:
@@ -754,6 +778,7 @@ class PostgresAgentProgressSink:
 
 
 __all__ = [
+    "AgentMessageDeltaPayload",
     "AgentProgressLeaseLostError",
     "AgentProgressNarrator",
     "AgentProgressPayload",

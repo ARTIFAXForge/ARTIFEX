@@ -61,6 +61,21 @@ import { readLanguagePreference } from '../settings/settingsPreferences'
 /** Guards cursor loops against a server that never clears `has_more`. */
 const maxRecoveryPages = 50
 const pageLimit = 200
+/** The streaming buffer is cosmetic; a runaway frame must not grow forever. */
+const maxStreamingTextLength = 200_000
+
+/**
+ * Text of the final answer still streaming in for one Run, assembled from
+ * `run.message_delta` events. The durable ASSISTANT_MESSAGE written at
+ * settlement supersedes it, so this is display state only.
+ */
+type StreamingResponse = {
+  runId: string
+  text: string
+  /** Index the next delta must carry; a gap marks the buffer desynced. */
+  nextIndex: number
+  desynced: boolean
+}
 
 /**
  * Boundaries that can change a sidebar Session's status dot or active-run
@@ -104,6 +119,8 @@ export type AgentRunControllerState = {
   error: string | null
   /** Advances when any Session crosses a lifecycle boundary in this Workspace. */
   sessionIndexRevision: number
+  /** Text still streaming in for the visible Run; null when idle. */
+  streamingText: string | null
 }
 
 function localText(chinese: string, english: string): string {
@@ -207,6 +224,7 @@ export function useAgentRun({
   const [run, setRun] = useState<AgentRun | null>(null)
   const [events, setEvents] = useState<AgentTimelineEvent[]>([])
   const [messages, setMessages] = useState<AgentMessage[]>([])
+  const [streaming, setStreaming] = useState<StreamingResponse | null>(null)
   const [action, setAction] = useState<AgentAction | null>(null)
   const [streamStatus, setStreamStatus] = useState<AgentStreamStatus>('idle')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -329,10 +347,65 @@ export function useAgentRun({
   const applyEvents = useCallback((incoming: AgentTimelineEvent[]) => {
     if (incoming.length === 0) return
     setEvents((current) => {
-      const merged = mergeAgentTimelineEvents(current, incoming)
-      runEventCursorRef.current = getNextRunEventCursor(merged)
+      const merged = mergeAgentTimelineEvents(
+        current,
+        incoming.filter((event) => event.event_type !== 'run.message_delta'),
+      )
+      /*
+       * Deltas never join the visible timeline (they are streaming slices of
+       * the final answer, not process rows), but their sequences still advance
+       * the run-event cursor so recovery does not re-read them forever.
+       */
+      runEventCursorRef.current = incoming.reduce(
+        (highest, event) => (event.sequence > highest ? event.sequence : highest),
+        getNextRunEventCursor(merged),
+      )
       return merged
     })
+  }, [])
+
+  /**
+   * Applies one streaming slice to the visible Run's buffer. Index zero
+   * replaces whatever was there before — the provider stream restarted, so a
+   * structured-output retry repairs the visible text instead of appending.
+   */
+  const applyMessageDelta = useCallback((event: AgentWorkspaceEvent) => {
+    const text = event.payload.text
+    const index = event.payload.delta_index
+    if (
+      typeof text !== 'string'
+      || !text
+      || typeof index !== 'number'
+      || !Number.isInteger(index)
+      || index < 0
+    ) return
+    setStreaming((current) => {
+      if (current && current.runId !== event.run_id) return current
+      if (!current || index === 0) {
+        return { runId: event.run_id, text, nextIndex: index + 1, desynced: false }
+      }
+      if (current.desynced) return current
+      if (index !== current.nextIndex || current.text.length + text.length > maxStreamingTextLength) {
+        // A gap or an overrun means the buffer no longer matches the server's
+        // stream; stop painting until the next index-zero restart.
+        return { ...current, text: '', desynced: true }
+      }
+      return {
+        runId: event.run_id,
+        text: current.text + text,
+        nextIndex: index + 1,
+        desynced: false,
+      }
+    })
+  }, [])
+
+  /** The durable answer or a terminal status supersedes the streaming buffer. */
+  const clearSupersededStreaming = useCallback((event: AgentWorkspaceEvent) => {
+    const superseded =
+      (event.message !== null && event.message.message_type === 'assistant_message')
+      || (event.run !== null && isAgentRunTerminal(event.run.status))
+    if (!superseded) return
+    setStreaming((current) => (current?.runId === event.run_id ? null : current))
   }, [])
 
   /** Every valid Workspace event advances the global cursor, even if hidden. */
@@ -343,6 +416,11 @@ export function useAgentRun({
       setSessionIndexRevision((revision) => revision + 1)
     }
     if (!sessionIdRef.current || event.session_id !== sessionIdRef.current) return
+
+    if (event.event_type === 'run.message_delta') {
+      applyMessageDelta(event)
+      return
+    }
 
     if (submitInFlightRef.current && event.run_id !== runIdRef.current) {
       const buffered = unboundRunEventsRef.current.get(event.run_id) ?? []
@@ -357,6 +435,7 @@ export function useAgentRun({
     if (event.run_id === runIdRef.current) {
       applyEvents([toTimelineEventFromWorkspace(event)])
     }
+    clearSupersededStreaming(event)
     if (
       event.run_id === runIdRef.current
       && (
@@ -406,7 +485,14 @@ export function useAgentRun({
         })
       }
     }
-  }, [applyEvents, applyMessages, isCurrentWorkspace, workspaceId])
+  }, [
+    applyEvents,
+    applyMessageDelta,
+    applyMessages,
+    clearSupersededStreaming,
+    isCurrentWorkspace,
+    workspaceId,
+  ])
 
   const hydrateRun = useCallback(async (target: AgentRun, signal?: AbortSignal) => {
     const generation = workspaceGenerationRef.current
@@ -517,6 +603,7 @@ export function useAgentRun({
     setRun(null)
     setEvents([])
     setMessages([])
+    setStreaming(null)
     setAction(null)
     setAnswerErrors({})
     setActionError(null)
@@ -562,6 +649,7 @@ export function useAgentRun({
       setRun(null)
       setMessages([])
       setEvents([])
+      setStreaming(null)
       setAction(null)
       setAnswerErrors({})
       setActionError(null)
@@ -583,6 +671,7 @@ export function useAgentRun({
       setSession(null)
       setMessages([])
       setEvents([])
+      setStreaming(null)
       setAction(null)
       setAnswerErrors({})
       setActionError(null)
@@ -644,6 +733,9 @@ export function useAgentRun({
     submitInFlightRef.current = true
     setIsSubmitting(true)
     setError(null)
+    // Any leftover buffer belongs to the finished previous Run; drop it before
+    // frames for the new Run can arrive, never after.
+    setStreaming(null)
     try {
       let activeSession = session
       let activeSessionId = session?.session_id ?? run?.session_id ?? null
@@ -832,6 +924,17 @@ export function useAgentRun({
     () => selectRunMessages(messages, run?.run_id ?? null),
     [messages, run],
   )
+  /**
+   * The streaming buffer only paints while its Run is the visible one and
+   * still active; a terminal status means the durable answer already exists.
+   */
+  const streamingText = useMemo(() => {
+    if (!streaming || streaming.desynced) return null
+    if (!run || run.run_id !== streaming.runId || isAgentRunTerminal(run.status)) {
+      return null
+    }
+    return streaming.text.length > 0 ? streaming.text : null
+  }, [run, streaming])
   const pendingInput = useMemo(
     () => derivePendingInput(run, runMessages),
     [run, runMessages],
@@ -1125,6 +1228,7 @@ export function useAgentRun({
     setRun(null)
     setEvents([])
     setMessages([])
+    setStreaming(null)
     setAction(null)
     setAnswerErrors({})
     setActionError(null)
@@ -1193,6 +1297,7 @@ export function useAgentRun({
     setRun(null)
     setEvents([])
     setMessages([])
+    setStreaming(null)
     setAction(null)
     setAnswerErrors({})
     setActionError(null)
@@ -1221,6 +1326,7 @@ export function useAgentRun({
         isDecidingAction,
         error,
         sessionIndexRevision,
+        streamingText,
       }
     : {
         session: null,
@@ -1240,6 +1346,7 @@ export function useAgentRun({
         isDecidingAction: false,
         error: null,
         sessionIndexRevision: 0,
+        streamingText: null,
       }
 
   return {

@@ -20,7 +20,12 @@ from typing import Any
 import uuid
 
 from artifex.agent.observability.records import UsageRecord, UsageRecordSink
-from artifex.agent.planner import AgentTurnPlanner, PlannedTurn, PlannerExecutionError
+from artifex.agent.planner import (
+    AgentResponseDeltaListener,
+    AgentTurnPlanner,
+    PlannedTurn,
+    PlannerExecutionError,
+)
 from artifex.agent.contracts import PlannerRequest
 from artifex.llm import LLMUsage
 
@@ -100,10 +105,18 @@ class PlannerUsageRecorder:
     def planner(self) -> AgentTurnPlanner:
         return self._planner
 
-    async def plan(self, request: PlannerRequest) -> PlannedTurn:
+    async def plan(
+        self,
+        request: PlannerRequest,
+        *,
+        on_response_delta: AgentResponseDeltaListener | None = None,
+    ) -> PlannedTurn:
         start = self._clock.monotonic()
         try:
-            turn = await self._planner.plan(request)
+            turn = await self._planner.plan(
+                request,
+                on_response_delta=on_response_delta,
+            )
         except PlannerExecutionError as error:
             self._write(
                 request=request,

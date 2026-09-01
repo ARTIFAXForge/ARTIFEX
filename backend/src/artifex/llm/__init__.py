@@ -34,6 +34,7 @@ from artifex.llm.model import (
 from artifex.llm.runtime import (
     GRAPH_VERSION,
     RUNTIME_VERSION,
+    ContentDelta,
     LLMToolCall,
     LLMToolDefinition,
     LLMUsage,
@@ -49,6 +50,7 @@ from artifex.llm.runtime import (
 
 __all__ = [
     "LLMCapacityLimiter",
+    "ContentDelta",
     "LLM_AGENT_PLANNER_COMPONENT",
     "LLM_EVOLUTION_CONTEXT_COMPONENT",
     "LLM_JOB_EXTRACTION_COMPONENT",

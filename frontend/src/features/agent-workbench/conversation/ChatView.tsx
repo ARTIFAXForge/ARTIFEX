@@ -19,6 +19,7 @@ import {
   AnswerTurn,
   AssistantTurn,
   QuestionTurn,
+  StreamingTurn,
   SystemTurn,
   UserTurn,
 } from './MessageItem'
@@ -31,6 +32,8 @@ export type ChatViewProps = {
   messages: AgentMessage[]
   events: AgentTimelineEvent[]
   error: string | null
+  /** 正在流式生成的回答文本；null 表示当前没有在打字。 */
+  streamingText?: string | null
   onDismissError: () => void
   onInspectCall?: (call: AgentToolCall) => void
 }
@@ -46,6 +49,7 @@ export function ChatView({
   messages,
   events,
   error,
+  streamingText = null,
   onDismissError,
   onInspectCall,
 }: ChatViewProps) {
@@ -134,6 +138,13 @@ export function ChatView({
               </div>
             )
           })}
+
+          {/* 流式生成中的回答：真正的消息落库后由 AssistantTurn 取代它。 */}
+          {streamingText !== null && (
+            <div className="dsh-chat__flow-item">
+              <StreamingTurn text={streamingText} />
+            </div>
+          )}
 
           {/* 回合状态行：运行中占一行的扫光文字，跑完就消失。 */}
           {live && (

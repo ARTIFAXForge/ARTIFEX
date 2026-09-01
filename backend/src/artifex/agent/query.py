@@ -307,7 +307,10 @@ class AgentQueryGraph:
             request_id=request.request_id,
         )
         try:
-            planned = await self._planner.plan(planner_request)
+            planned = await self._planner.plan(
+                planner_request,
+                on_response_delta=self._emit_response_delta,
+            )
         except asyncio.CancelledError:
             raise
         except PlannerExecutionError as error:
@@ -703,6 +706,22 @@ class AgentQueryGraph:
             "terminal_reason": None,
             "error_code": None,
         }
+
+    async def _emit_response_delta(self, text: str, delta_index: int) -> None:
+        """Publish one streaming slice of the final response to the log.
+
+        Deltas are plain ``run.message_delta`` events: they ride the same
+        append-only Workspace stream as every other runtime event, so the
+        WebSocket downlink and HTTP replay both carry them without a second
+        transport. The durable ASSISTANT_MESSAGE written at settlement stays
+        the only authoritative text; deltas only make it visible earlier.
+        """
+
+        await self._progress_sink.emit(
+            event_type=AgentRunEventType.RUN_MESSAGE_DELTA,
+            payload={"text": text, "delta_index": delta_index},
+            node="plan",
+        )
 
     async def _emit_progress(
         self,

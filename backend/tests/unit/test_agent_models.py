@@ -116,6 +116,7 @@ def test_agent_enums_are_fail_closed_to_f1a_protocol_values() -> None:
         "run.created",
         "run.started",
         "run.progress",
+        "run.message_delta",
         "run.tool_called",
         "run.tool_result",
         "run.retry_scheduled",

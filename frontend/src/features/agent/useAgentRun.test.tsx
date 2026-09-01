@@ -802,3 +802,117 @@ describe('useAgentRun Workspace identity', () => {
     expect(view.result.current.action).toBeNull()
   })
 })
+
+describe('useAgentRun streaming response', () => {
+  function deltaEvent(
+    eventId: string,
+    deltaIndex: number,
+    text: string,
+    streamSequence: number,
+  ): AgentWorkspaceEvent {
+    return {
+      event_id: eventId,
+      stream_sequence: streamSequence,
+      session_id: 'sess_1',
+      run_id: 'run_1',
+      run_sequence: streamSequence,
+      event_type: 'run.message_delta',
+      run: null,
+      message: null,
+      payload: { text, delta_index: deltaIndex },
+      occurred_at: '2026-08-31T00:00:02Z',
+    }
+  }
+
+  async function submitRunningRun(): Promise<void> {
+    mocked(createAgentSession).mockResolvedValue(session())
+    mocked(createAgentRun).mockResolvedValue(
+      run({ status: 'running', revision: 2, terminal_reason: null }),
+    )
+    mocked(getAgentRun).mockResolvedValue(
+      run({ status: 'running', revision: 2, terminal_reason: null }),
+    )
+  }
+
+  it('paints deltas for the live run and clears them once the answer lands', async () => {
+    await submitRunningRun()
+    const { result } = renderHook(() => useAgentRun({
+      workflowName: 'agent_chat',
+      workflowVersion: '1',
+      workspaceId: 'ws_1',
+    }))
+
+    await act(async () => {
+      await result.current.submit('开始流式', undefined, configuration)
+    })
+
+    act(() => {
+      streamHarness.onEvent?.(deltaEvent('evt_delta_0', 0, '你好，', 10))
+      streamHarness.onEvent?.(deltaEvent('evt_delta_1', 1, '正在流式。', 11))
+    })
+    expect(result.current.streamingText).toBe('你好，正在流式。')
+    // 增量不进入时间线，避免轨迹被逐段刷屏。
+    expect(result.current.events).toEqual([])
+
+    const completedEvent: AgentWorkspaceEvent = {
+      event_id: 'evt_completed',
+      stream_sequence: 12,
+      session_id: 'sess_1',
+      run_id: 'run_1',
+      run_sequence: 12,
+      event_type: 'run.completed',
+      run: {
+        run_id: 'run_1',
+        session_id: 'sess_1',
+        status: 'completed',
+        revision: 3,
+        last_event_sequence: 12,
+      },
+      message: {
+        ...message('你好，正在流式。', 'sess_1', 'run_1'),
+        message_id: 'msg_assistant_1',
+        sequence: 2,
+        role: 'assistant',
+        message_type: 'assistant_message',
+      },
+      payload: {},
+      occurred_at: '2026-08-31T00:00:03Z',
+    }
+    act(() => {
+      streamHarness.onEvent?.(completedEvent)
+    })
+
+    expect(result.current.streamingText).toBeNull()
+    expect(result.current.messages.some((item) => (
+      item.message_id === 'msg_assistant_1'
+    ))).toBe(true)
+  })
+
+  it('replaces the buffer after a restart and stops painting on a gap', async () => {
+    await submitRunningRun()
+    const { result } = renderHook(() => useAgentRun({
+      workflowName: 'agent_chat',
+      workflowVersion: '1',
+      workspaceId: 'ws_1',
+    }))
+
+    await act(async () => {
+      await result.current.submit('开始流式', undefined, configuration)
+    })
+
+    act(() => {
+      // 第一段尝试的部分文本 → index 0 重启替换 → 序号缺口失联。
+      streamHarness.onEvent?.(deltaEvent('evt_stale_0', 0, '作废文本', 10))
+      streamHarness.onEvent?.(deltaEvent('evt_stale_1', 1, '继续作废', 11))
+      streamHarness.onEvent?.(deltaEvent('evt_retry_0', 0, '重试后的', 12))
+      streamHarness.onEvent?.(deltaEvent('evt_retry_2', 2, '缺口', 13))
+    })
+    expect(result.current.streamingText).toBeNull()
+
+    act(() => {
+      // 下一次 index 0 的重启重新接管缓冲。
+      streamHarness.onEvent?.(deltaEvent('evt_retry_3', 0, '恢复回答', 14))
+    })
+    expect(result.current.streamingText).toBe('恢复回答')
+  })
+})

@@ -1090,6 +1090,7 @@ class AgentRunLeaseRepository:
             AgentRunEventType.RUN_PROGRESS,
             AgentRunEventType.RUN_TOOL_CALLED,
             AgentRunEventType.RUN_TOOL_RESULT,
+            AgentRunEventType.RUN_MESSAGE_DELTA,
         }
         if event_type not in allowed:
             raise ValueError("runtime event is not a progress/tool event")

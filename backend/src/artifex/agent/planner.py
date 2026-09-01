@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 import math
 import re
+import time
 import unicodedata
 from typing import Any, Literal, Protocol
 
@@ -42,6 +43,7 @@ from artifex.agent.permissions import explicit_tool_intent, requested_governed_t
 from artifex.agent.tools.registry import ToolRegistry
 from artifex.core.reasoning import ReasoningEffort
 from artifex.llm import (
+    ContentDelta,
     LLMCapacityLimiter,
     LLMToolCall,
     LLMToolDefinition,
@@ -60,6 +62,14 @@ from artifex.llm.prompts.agent import (
 from artifex.llm.runtime import MODEL_OVERRIDE_SETTING
 
 
+AgentResponseDeltaListener = Callable[[str, int], Awaitable[None]]
+"""Receives ``(text, delta_index)`` slices of the streaming final response.
+
+``delta_index`` restarts at zero whenever the provider stream restarts, so a
+consumer replaces its buffer on index zero instead of appending.
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class PlannedTurn:
     turn: PlannerTurn
@@ -69,7 +79,12 @@ class PlannedTurn:
 
 
 class AgentTurnPlanner(Protocol):
-    async def plan(self, request: PlannerRequest) -> PlannedTurn: ...
+    async def plan(
+        self,
+        request: PlannerRequest,
+        *,
+        on_response_delta: AgentResponseDeltaListener | None = None,
+    ) -> PlannedTurn: ...
 
 
 class PlannerExecutionError(RuntimeError):
@@ -173,6 +188,259 @@ class _ProviderPlannerTurn(StrictContract):
 _ProviderPlannerTurn.__name__ = "PlannerTurn"
 
 
+_SIMPLE_JSON_ESCAPES = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    "b": "\b",
+    "f": "\f",
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+}
+_DELTA_FLUSH_CHARACTERS = 48
+_DELTA_FLUSH_INTERVAL_SECONDS = 0.25
+_DELTA_MAX_SLICE_CHARACTERS = 1000
+
+
+def _decode_json_string(body: str) -> str:
+    if "\\" not in body:
+        return body
+    try:
+        return json.loads(f'"{body}"')
+    except ValueError:
+        return body
+
+
+class _FinalResponseStreamExtractor:
+    """Incrementally decode the ``final_response`` string of a streaming turn.
+
+    The provider turn is one JSON object.  Text is only emitted while the
+    scanner is *certain* the cursor sits inside that exact value: the top-level
+    ``kind`` string must already have decoded to ``"final"``, and the cursor
+    must be inside the top-level ``final_response`` string.  Everything
+    ambiguous stays silent — streaming is a liveliness improvement, and the
+    strict validation of the complete response re-establishes correctness.
+    """
+
+    __slots__ = (
+        "_current_key",
+        "_depth",
+        "_done",
+        "_escaped",
+        "_expect_value",
+        "_kind",
+        "_pending_surrogate",
+        "_state",
+        "_string_parts",
+        "_unicode_digits",
+    )
+
+    _SCAN = "scan"
+    _STRING = "string"
+    _AFTER_STRING = "after_string"
+    _CAPTURE = "capture"
+
+    def __init__(self) -> None:
+        self._depth = 0
+        self._state = self._SCAN
+        self._escaped = False
+        self._string_parts: list[str] = []
+        self._expect_value = False
+        self._current_key: str | None = None
+        self._kind: str | None = None
+        self._done = False
+        self._unicode_digits: str | None = None
+        self._pending_surrogate: str | None = None
+
+    def feed(self, chunk: str) -> str:
+        """Consume one raw content chunk, returning decoded response text."""
+        if self._done or not chunk:
+            return ""
+        if self._state == self._CAPTURE:
+            return self._feed_capture(chunk)
+        emitted: list[str] = []
+        index = 0
+        length = len(chunk)
+        while index < length:
+            char = chunk[index]
+            index += 1
+            if self._state == self._SCAN:
+                self._scan_char(char)
+            elif self._state == self._STRING:
+                self._string_char(char)
+            elif self._state == self._AFTER_STRING:
+                self._after_string_char(char, emitted)
+            if self._state == self._CAPTURE:
+                # The capture opened mid-chunk; hand the rest of this chunk
+                # straight to the capture decoder.
+                emitted.append(self._feed_capture(chunk[index:]))
+                break
+        return "".join(emitted)
+
+    def finish(self) -> str:
+        """Drop a trailing incomplete escape; nothing decodable is lost."""
+        self._pending_surrogate = None
+        return ""
+
+    def _scan_char(self, char: str) -> None:
+        if char == '"':
+            if (
+                self._expect_value
+                and self._depth == 1
+                and self._current_key == "final_response"
+                and self._kind == "final"
+            ):
+                self._state = self._CAPTURE
+                self._expect_value = False
+                return
+            self._state = self._STRING
+            self._string_parts = []
+            self._escaped = False
+            return
+        if char in "{[":
+            self._depth += 1
+        elif char in "}]":
+            self._depth = max(0, self._depth - 1)
+
+    def _string_char(self, char: str) -> None:
+        if self._escaped:
+            self._string_parts.append("\\" + char)
+            self._escaped = False
+            return
+        if char == "\\":
+            self._escaped = True
+            self._string_parts.append(char)
+            return
+        if char == '"':
+            self._state = self._AFTER_STRING
+            return
+        self._string_parts.append(char)
+
+    def _after_string_char(self, char: str, emitted: list[str]) -> None:
+        if char.isspace():
+            return
+        body = "".join(self._string_parts)
+        self._string_parts = []
+        self._state = self._SCAN
+        if char == ":":
+            if self._depth == 1:
+                self._current_key = _decode_json_string(body)
+                self._expect_value = True
+            return
+        if self._expect_value and self._depth == 1:
+            self._expect_value = False
+            if self._current_key == "kind":
+                self._kind = _decode_json_string(body)
+
+    def _feed_capture(self, chunk: str) -> str:
+        emitted: list[str] = []
+        index = 0
+        length = len(chunk)
+        while index < length:
+            if self._unicode_digits is not None:
+                needed = 4 - len(self._unicode_digits)
+                take = chunk[index:index + needed]
+                index += len(take)
+                self._unicode_digits += take
+                if len(self._unicode_digits) < 4:
+                    break
+                code_point = int(self._unicode_digits, 16)
+                self._unicode_digits = None
+                self._emit_code_point(code_point, emitted)
+                continue
+            char = chunk[index]
+            index += 1
+            if self._escaped:
+                self._escaped = False
+                if char == "u":
+                    self._unicode_digits = ""
+                else:
+                    emitted.append(_SIMPLE_JSON_ESCAPES.get(char, char))
+                continue
+            if char == "\\":
+                self._escaped = True
+                continue
+            if char == '"':
+                self._state = self._SCAN
+                self._done = True
+                break
+            emitted.append(char)
+        return "".join(emitted)
+
+    def _emit_code_point(self, code_point: int, emitted: list[str]) -> None:
+        char = chr(code_point)
+        if 0xD800 <= code_point <= 0xDBFF:
+            # High surrogate: hold it for the following low surrogate. A lone
+            # one is dropped — it cannot be encoded into the durable log.
+            self._pending_surrogate = char
+            return
+        if self._pending_surrogate is not None:
+            held = self._pending_surrogate
+            self._pending_surrogate = None
+            if 0xDC00 <= code_point <= 0xDFFF:
+                combined = 0x10000 + ((ord(held) - 0xD800) << 10) + (
+                    code_point - 0xDC00
+                )
+                emitted.append(chr(combined))
+                return
+        emitted.append(char)
+
+
+class _ResponseDeltaForwarder:
+    """Batch extractor output into bounded, ordered delta callbacks.
+
+    The runtime delivers one callback per raw content chunk; this forwarder
+    decodes the ``final_response`` string, buffers it, and forwards slices to
+    the listener either every 250 ms or every 48 characters, whichever comes
+    first.  Every slice stays far below the durable payload cap.
+    """
+
+    def __init__(self, listener: AgentResponseDeltaListener) -> None:
+        self._listener = listener
+        self._extractor = _FinalResponseStreamExtractor()
+        self._buffer: list[str] = []
+        self._buffer_length = 0
+        self._index = 0
+        self._last_flush = time.monotonic()
+
+    async def __call__(self, delta: ContentDelta) -> None:
+        if delta.reset:
+            # Buffered text belongs to the discarded attempt; drop it so a
+            # retry never paints stale content. The listener learns about the
+            # restart implicitly through the next index-zero slice.
+            self._extractor = _FinalResponseStreamExtractor()
+            self._buffer.clear()
+            self._buffer_length = 0
+            self._index = 0
+            return
+        text = self._extractor.feed(delta.text)
+        if not text:
+            return
+        self._buffer.append(text)
+        self._buffer_length += len(text)
+        if self._buffer_length >= _DELTA_FLUSH_CHARACTERS:
+            await self._flush()
+        elif (
+            time.monotonic() - self._last_flush >= _DELTA_FLUSH_INTERVAL_SECONDS
+        ):
+            await self._flush()
+
+    async def flush(self) -> None:
+        await self._flush()
+
+    async def _flush(self) -> None:
+        text = "".join(self._buffer)
+        self._buffer.clear()
+        self._buffer_length = 0
+        self._last_flush = time.monotonic()
+        for start in range(0, len(text), _DELTA_MAX_SLICE_CHARACTERS):
+            slice_text = text[start:start + _DELTA_MAX_SLICE_CHARACTERS]
+            index = self._index
+            self._index += 1
+            await self._listener(slice_text, index)
+
+
 class StructuredAgentTurnPlanner:
     """Run one bounded planning turn without exposing Provider SDK types."""
 
@@ -224,7 +492,17 @@ class StructuredAgentTurnPlanner:
         self._reasoning_settings_factory = reasoning_settings_factory
         self._tool_registry = tool_registry
 
-    async def plan(self, request: PlannerRequest) -> PlannedTurn:
+    async def plan(
+        self,
+        request: PlannerRequest,
+        *,
+        on_response_delta: AgentResponseDeltaListener | None = None,
+    ) -> PlannedTurn:
+        forwarder = (
+            _ResponseDeltaForwarder(on_response_delta)
+            if on_response_delta is not None
+            else None
+        )
         unavailable_writes = _unavailable_requested_writes(request)
         if unavailable_writes:
             logger.info(
@@ -642,7 +920,10 @@ class StructuredAgentTurnPlanner:
                             tool_call_adapter=(
                                 adapt_native_calls if native_tools else None
                             ),
+                            on_content_delta=forwarder,
                         )
+                        if forwarder is not None:
+                            await forwarder.flush()
                     except APIError as error:
                         if not (
                             native_tools
@@ -672,7 +953,10 @@ class StructuredAgentTurnPlanner:
                             retries=fallback_retries,
                             model_settings=model_settings,
                             usage=usage,
+                            on_content_delta=forwarder,
                         )
+                        if forwarder is not None:
+                            await forwarder.flush()
         except asyncio.CancelledError:
             raise
         except StructuredOutputError as error:
@@ -1593,6 +1877,7 @@ def _redact_provider_text(value: str) -> str:
 
 
 __all__ = [
+    "AgentResponseDeltaListener",
     "AgentTurnPlanner",
     "PlannedTurn",
     "PlannerExecutionError",

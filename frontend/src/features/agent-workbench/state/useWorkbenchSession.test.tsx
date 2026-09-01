@@ -58,6 +58,7 @@ function controller() {
     isDecidingAction: false,
     error: null,
     sessionIndexRevision: 0,
+    streamingText: null,
     submit,
     restoreRun,
     selectSession,

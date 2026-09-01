@@ -18,7 +18,7 @@ class RecordingPlanner:
         self.request = None
         self.turn = turn
 
-    async def plan(self, request):  # type: ignore[no-untyped-def]
+    async def plan(self, request, **_kwargs: object):  # type: ignore[no-untyped-def]
         self.request = request
         if self.turn is None:
             raise RuntimeError("provider unavailable")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
@@ -10,7 +10,7 @@ import re
 from typing import Any, Generic, Literal, Protocol, TypeVar, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, BadRequestError
 from pydantic import BaseModel, ValidationError
 
 
@@ -32,6 +32,19 @@ _REPETITION_SCAN_TOKENS = 4096
 
 OutputStrategy = Literal["json_object", "prompted_json"]
 TModel = TypeVar("TModel", bound=BaseModel)
+
+
+@dataclass(frozen=True, slots=True)
+class ContentDelta:
+    """One incremental content chunk from a streaming model response."""
+
+    text: str
+    reset: bool = False
+    """True when every previously delivered delta must be discarded.
+
+    The runtime emits a reset before each fresh model attempt so consumers
+    never mix text from a failed attempt into the current one.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +201,7 @@ class StructuredLLMRuntime(Protocol):
         tool_call_adapter: (
             Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
         ) = None,
+        on_content_delta: Callable[[ContentDelta], Awaitable[None]] | None = None,
     ) -> StructuredLLMResult[TModel]: ...
 
     async def complete_text(
@@ -218,6 +232,40 @@ class _StructuredRequest(Generic[TModel]):
     tools: tuple[LLMToolDefinition, ...]
     tool_choice: Literal["auto", "required"] | None
     tool_call_adapter: Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
+    on_content_delta: Callable[[ContentDelta], Awaitable[None]] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ModelCallResult:
+    """Provider-neutral projection of one completed model call.
+
+    Both the streaming and the non-streaming path funnel through this shape so
+    validation, tool adaptation, and the response envelope stay identical.
+    """
+
+    content: str
+    tool_calls: tuple[dict[str, Any], ...]
+    finish_reason: str | None
+    raw_message: dict[str, Any]
+    raw_completion: dict[str, Any]
+    model_name: str
+
+    @classmethod
+    def from_completion(cls, completion: Any) -> _ModelCallResult:
+        raw_completion = completion.model_dump(mode="json")
+        choice = completion.choices[0]
+        message = choice.message
+        return cls(
+            content=_message_content(message.content),
+            tool_calls=tuple(
+                call.model_dump(mode="json")
+                for call in (message.tool_calls or ())
+            ),
+            finish_reason=str(choice.finish_reason or "") or None,
+            raw_message=message.model_dump(mode="json", exclude_none=True),
+            raw_completion=raw_completion,
+            model_name=str(completion.model),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,6 +375,7 @@ class OpenAICompatibleRuntime:
         tool_call_adapter: (
             Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
         ) = None,
+        on_content_delta: Callable[[ContentDelta], Awaitable[None]] | None = None,
     ) -> StructuredLLMResult[TModel]:
         effective_retries = self.max_retries if retries is None else retries
         if effective_retries < 0:
@@ -364,6 +413,7 @@ class OpenAICompatibleRuntime:
             tools=configured_tools,
             tool_choice=tool_choice,
             tool_call_adapter=tool_call_adapter,
+            on_content_delta=on_content_delta,
         )
         schema_text = _render_schema(output_type)
         system_prompt = (
@@ -488,26 +538,34 @@ class OpenAICompatibleRuntime:
                 for tool in request.tools
             ]
             request_options["tool_choice"] = request.tool_choice or "auto"
-        completion = await self._client.chat.completions.create(
-            model=request.requested_model,
-            messages=cast(Any, state["messages"]),
-            **request_options,
-        )
-        raw_completion = completion.model_dump(mode="json")
+        if request.on_content_delta is not None:
+            # Every attempt restarts the delta sequence: a consumer that already
+            # rendered partial text from a failed attempt must discard it.
+            await request.on_content_delta(ContentDelta(text="", reset=True))
+            call = await self._streaming_model_call(
+                request,
+                state["messages"],
+                request_options,
+            )
+        else:
+            completion = await self._client.chat.completions.create(
+                model=request.requested_model,
+                messages=cast(Any, state["messages"]),
+                **request_options,
+            )
+            call = _ModelCallResult.from_completion(completion)
+        raw_completion = call.raw_completion
         request.usage.record_response(_raw_usage(raw_completion))
-        choice = completion.choices[0]
-        message = choice.message
-        content = _message_content(message.content)
-        finish_reason = str(choice.finish_reason or "") or None
+        content = call.content
+        finish_reason = call.finish_reason
         native_tool_error: str | None = None
-        if message.tool_calls:
+        if call.tool_calls:
             if request.tool_call_adapter is None:
                 native_tool_error = "Provider 返回了本次请求未声明的原生 Tool 调用"
             else:
                 try:
                     native_calls = tuple(
-                        _native_tool_call(call.model_dump(mode="json"))
-                        for call in message.tool_calls
+                        _native_tool_call(raw_call) for raw_call in call.tool_calls
                     )
                     adapted = request.tool_call_adapter(native_calls)
                     if not isinstance(adapted, Mapping):
@@ -525,10 +583,7 @@ class OpenAICompatibleRuntime:
                     ensure_ascii=False,
                 )
         assistant_message = _assistant_message(
-            message.model_dump(
-                mode="json",
-                exclude_none=True,
-            ),
+            call.raw_message,
             content,
         )
         return {
@@ -545,11 +600,164 @@ class OpenAICompatibleRuntime:
                 retry_mode=retry_mode,
                 retry_reason=retry_reason,
             ),
-            "actual_model_name": str(completion.model),
+            "actual_model_name": call.model_name,
             "validation_error": None,
             "finish_reason": finish_reason,
             "native_tool_error": native_tool_error,
         }
+
+    async def _streaming_model_call(
+        self,
+        request: _StructuredRequest[Any],
+        messages: list[dict[str, Any]],
+        request_options: dict[str, Any],
+    ) -> _ModelCallResult:
+        """Stream one completion, falling back to non-streaming on rejection.
+
+        ``stream_options`` is attempted first because it restores the usage
+        accounting the budget relies on; a gateway that rejects it is retried
+        without the parameter, and a gateway that rejects streaming entirely
+        falls back to one non-streaming call. Any already-delivered deltas are
+        re-published through the reset marker so partial text is replaced.
+        """
+
+        listener = request.on_content_delta
+        assert listener is not None
+        emitted = [False]
+        for extra_options in (
+            {"stream_options": {"include_usage": True}},
+            {},
+        ):
+            emitted[0] = False
+            try:
+                return await self._stream_model_call_once(
+                    request,
+                    messages,
+                    request_options,
+                    listener,
+                    emitted,
+                    extra_options,
+                )
+            except BadRequestError:
+                if emitted[0]:
+                    break
+        completion = await self._client.chat.completions.create(
+            model=request.requested_model,
+            messages=cast(Any, messages),
+            **request_options,
+        )
+        result = _ModelCallResult.from_completion(completion)
+        if emitted[0]:
+            await listener(ContentDelta(text=result.content, reset=True))
+        return result
+
+    async def _stream_model_call_once(
+        self,
+        request: _StructuredRequest[Any],
+        messages: list[dict[str, Any]],
+        request_options: dict[str, Any],
+        listener: Callable[[ContentDelta], Awaitable[None]],
+        emitted: list[bool],
+        extra_options: dict[str, Any],
+    ) -> _ModelCallResult:
+        options: dict[str, Any] = {
+            **request_options,
+            "stream": True,
+            **extra_options,
+        }
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls: dict[int, dict[str, Any]] = {}
+        finish_reason: str | None = None
+        completion_id: str | None = None
+        actual_model: str | None = None
+        usage: Mapping[str, Any] | None = None
+        stream = await self._client.chat.completions.create(
+            model=request.requested_model,
+            messages=cast(Any, messages),
+            **options,
+        )
+        try:
+            async for chunk in stream:
+                chunk_usage = getattr(chunk, "usage", None)
+                if chunk_usage is not None:
+                    usage = chunk_usage.model_dump(mode="json")
+                choices = getattr(chunk, "choices", None) or ()
+                if not choices:
+                    continue
+                choice = choices[0]
+                if completion_id is None and getattr(chunk, "id", None):
+                    completion_id = str(chunk.id)
+                if getattr(chunk, "model", None):
+                    actual_model = str(chunk.model)
+                delta = choice.delta
+                piece = _message_content(getattr(delta, "content", None))
+                if piece:
+                    content_parts.append(piece)
+                    emitted[0] = True
+                    await listener(ContentDelta(text=piece))
+                for reasoning_key in ("reasoning_content", "reasoning"):
+                    reasoning_piece = getattr(delta, reasoning_key, None)
+                    if isinstance(reasoning_piece, str) and reasoning_piece:
+                        reasoning_parts.append(reasoning_piece)
+                for raw_call in getattr(delta, "tool_calls", None) or ():
+                    index = (
+                        raw_call.index
+                        if isinstance(raw_call.index, int)
+                        else len(tool_calls)
+                    )
+                    merged = tool_calls.setdefault(
+                        index,
+                        {
+                            "id": "",
+                            "type": "function",
+                            "function": {"name": "", "arguments": ""},
+                        },
+                    )
+                    if isinstance(raw_call.id, str) and raw_call.id:
+                        merged["id"] = raw_call.id
+                    function = getattr(raw_call, "function", None)
+                    if function is not None:
+                        if isinstance(function.name, str) and function.name:
+                            merged["function"]["name"] = (
+                                merged["function"]["name"] or function.name
+                            )
+                        if isinstance(function.arguments, str):
+                            merged["function"]["arguments"] += function.arguments
+                if choice.finish_reason:
+                    finish_reason = str(choice.finish_reason)
+        finally:
+            close = getattr(stream, "close", None)
+            if close is not None:
+                await close()
+        content = "".join(content_parts)
+        raw_message: dict[str, Any] = {"role": "assistant", "content": content}
+        reasoning = "".join(reasoning_parts)
+        if reasoning:
+            raw_message["reasoning_content"] = reasoning
+        ordered_calls = [tool_calls[key] for key in sorted(tool_calls)]
+        raw_completion = {
+            "id": completion_id,
+            "model": actual_model or request.requested_model,
+            "object": "chat.completion",
+            "usage": usage,
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": finish_reason,
+                    "message": raw_message,
+                    "tool_calls": ordered_calls or None,
+                }
+            ],
+        }
+        return _ModelCallResult(
+            content=content,
+            tool_calls=tuple(ordered_calls),
+            finish_reason=finish_reason,
+            raw_message=raw_message,
+            raw_completion=raw_completion,
+            model_name=actual_model or request.requested_model,
+        )
 
     def _validate_output_node(self, state: _GraphState) -> _GraphState:
         request = state["request"]
@@ -1051,6 +1259,7 @@ def _apply_thinking_setting(
 
 __all__ = [
     "GRAPH_VERSION",
+    "ContentDelta",
     "LLMUsage",
     "LLMUsageAccumulator",
     "MODEL_OVERRIDE_SETTING",

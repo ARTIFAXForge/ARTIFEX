@@ -105,6 +105,22 @@ export function AssistantTurn({
   )
 }
 
+/**
+ * Agent 正在生成的这一轮：与 AssistantTurn 同一套正文版式，但只读、不落
+ * 动作行——这条文本还不是持久消息，完成时会被真正的 AssistantTurn 替换。
+ * 呼吸光标挂在最后一个段落上，由 CSS 动画驱动。
+ */
+export function StreamingTurn({ text }: { text: string }) {
+  if (!text) return null
+  return (
+    <div aria-live="polite">
+      <div className="dsh-answer dsh-answer--streaming">
+        {renderMarkdown(text)}
+      </div>
+    </div>
+  )
+}
+
 /** 系统消息：一行提示语气的次级文本，不进气泡也不给动作。 */
 export function SystemTurn({ message }: { message: AgentMessage }) {
   const text = getAgentMessageText(message)

@@ -736,8 +736,8 @@ function AgentWorkbenchPageContent({
       </span>
     ) : null
 
-  // 转录、事件与运行状态任一变化都可能长出新内容，贴底判定跟着它们走。
-  const stickToken = `${workbench.transcript.length}:${agent.events.length}:${runStatus ?? ''}:${tab}`
+  // 转录、事件、流式回答与运行状态任一变化都可能长出新内容，贴底判定跟着它们走。
+  const stickToken = `${workbench.transcript.length}:${agent.events.length}:${runStatus ?? ''}:${tab}:${(workbench.streamingText ?? '').length}`
 
   return (
     <div className="agent-workbench dsh-root">
@@ -812,6 +812,7 @@ function AgentWorkbenchPageContent({
                   run={run}
                   messages={workbench.transcript}
                   events={agent.events}
+                  streamingText={workbench.streamingText}
                   error={agentErrorText(agent.error, language, 'The Agent request failed.')}
                   onDismissError={agent.dismissError}
                   onInspectCall={() => setTab('trajectory')}

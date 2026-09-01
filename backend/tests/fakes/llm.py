@@ -62,6 +62,7 @@ class FakeStructuredLLMRuntime:
         tool_call_adapter: (
             Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
         ) = None,
+        on_content_delta: Callable[[Any], Any] | None = None,
     ) -> StructuredLLMResult[TModel]:
         self.calls.append(
             {
@@ -75,6 +76,7 @@ class FakeStructuredLLMRuntime:
                 "tools": tuple(tools),
                 "tool_choice": tool_choice,
                 "tool_call_adapter": tool_call_adapter,
+                "on_content_delta": on_content_delta,
             }
         )
         accumulator = usage or LLMUsageAccumulator()

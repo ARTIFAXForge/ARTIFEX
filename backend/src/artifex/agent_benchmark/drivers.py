@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from artifex.agent.contracts import PlannerRequest, RiskLevel
 from artifex.agent.planner import (
+    AgentResponseDeltaListener,
     AgentTurnPlanner,
     PlannedTurn,
     StructuredAgentTurnPlanner,
@@ -41,6 +42,7 @@ from artifex.agent.tools.spec import RegisteredTool
 from artifex.agent.worker import AttemptOutcome, AttemptOutcomeStatus, RunLeaseClaim
 from artifex.agent_benchmark.live import AgentLiveBenchmarkCase, MatchContext
 from artifex.llm import (
+    ContentDelta,
     LLMCapacityLimiter,
     LLMToolCall,
     LLMToolDefinition,
@@ -117,6 +119,7 @@ class ScriptedStructuredLLMRuntime:
         tool_call_adapter: (
             Callable[[tuple[LLMToolCall, ...]], Mapping[str, Any]] | None
         ) = None,
+        on_content_delta: Callable[[ContentDelta], Any] | None = None,
     ) -> StructuredLLMResult[TModel]:
         del (
             instructions,
@@ -213,7 +216,12 @@ class ScenarioPlanner(AgentTurnPlanner):
         self._barrier = barrier
         self._tool_registry = tool_registry
 
-    async def plan(self, request: PlannerRequest) -> PlannedTurn:
+    async def plan(
+        self,
+        request: PlannerRequest,
+        *,
+        on_response_delta: AgentResponseDeltaListener | None = None,
+    ) -> PlannedTurn:
         if self._barrier is not None and request.observations:
             self._barrier.reached.set()
             await self._barrier.release.wait()
@@ -227,7 +235,10 @@ class ScenarioPlanner(AgentTurnPlanner):
             retries=retries,
             tool_registry=self._tool_registry,
         )
-        return await planner.plan(request)
+        return await planner.plan(
+            request,
+            on_response_delta=on_response_delta,
+        )
 
     def _responses(self, request: PlannerRequest) -> tuple[list[object], int]:
         scenario = driver_scenario(self._case)

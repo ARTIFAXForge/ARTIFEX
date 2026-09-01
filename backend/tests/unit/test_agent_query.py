@@ -91,7 +91,7 @@ class SequencePlanner:
         self._usages = deque(usages or [LLMUsage(requests=1)] * len(turns))
         self.requests = []
 
-    async def plan(self, request):
+    async def plan(self, request, **_kwargs: object):
         self.requests.append(request)
         return PlannedTurn(
             turn=self._turns.popleft(),
@@ -104,7 +104,7 @@ class FailingPlanner:
     def __init__(self, error: Exception) -> None:
         self.error = error
 
-    async def plan(self, request):
+    async def plan(self, request, **_kwargs: object):
         del request
         raise self.error
 

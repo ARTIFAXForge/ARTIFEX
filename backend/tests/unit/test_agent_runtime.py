@@ -198,7 +198,7 @@ class _NeverPlanner:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def plan(self, _request: object) -> object:
+    async def plan(self, _request: object, **_kwargs: object) -> object:
         self.calls += 1
         raise AssertionError("revoked authorization must not reach the planner")
 
@@ -884,7 +884,7 @@ def test_persisted_response_projection_resumes_real_langgraph_interrupt() -> Non
         def __init__(self) -> None:
             self.calls = 0
 
-        async def plan(self, _request: object) -> PlannedTurn:
+        async def plan(self, _request: object, **_kwargs: object) -> PlannedTurn:
             self.calls += 1
             if self.calls == 1:
                 turn = PlannerTurn(

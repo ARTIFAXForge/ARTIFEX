@@ -81,5 +81,7 @@ export function useWorkbenchSession({
     send,
     openSession,
     startNewSession,
+    /** 正在流式生成的回答文本；null 表示当前没有在打字。 */
+    streamingText: agent.streamingText,
   }
 }

@@ -61,6 +61,7 @@ export type AgentRunEventType =
   | 'run.created'
   | 'run.started'
   | 'run.progress'
+  | 'run.message_delta'
   | 'run.tool_called'
   | 'run.tool_result'
   | 'run.retry_scheduled'
