@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 import os
 from types import SimpleNamespace
 from uuid import uuid4
@@ -67,6 +68,7 @@ from artifex.matching.evidence_engine import MATCHING_ALGORITHM_VERSION
 from artifex.matching.service import CreateMatchCommand, MatchingService
 from artifex.models.agent import (
     AgentMessage,
+    AgentNotification,
     AgentRun,
     AgentRunControlReceipt,
     AgentRunEvent,
@@ -74,6 +76,7 @@ from artifex.models.agent import (
     AgentRunStatus,
     AgentSession,
     AgentSupervisionSession,
+    AgentWorkbenchPreference,
     AgentWorkspaceEventStream,
 )
 from artifex.models.agent_action import (
@@ -90,6 +93,12 @@ from artifex.models.base import (
     DEFAULT_WORKSPACE_ID,
 )
 from artifex.models.data_source import DataSource
+from artifex.models.ecosystem_skill_candidate import (
+    EcosystemSkillCandidate,
+    EcosystemSkillCandidateEvidence,
+    JobVersionSkillEcosystemEvidence,
+)
+from artifex.models.ecosystem_trend import EcosystemTrendEvidence
 from artifex.models.extraction import Evidence, ExtractionRevision, ExtractionRun
 from artifex.models.identity import Organization, User, Workspace
 from artifex.models.import_task import (
@@ -123,6 +132,7 @@ from artifex.models.resume import (
     Resume,
     ResumeJobSkillMapping,
     ResumeParseRun,
+    ResumeReview,
     ResumeRunSkill,
     ResumeSkill,
     ResumeSkillReviewCandidate,
@@ -186,8 +196,13 @@ _TEST_TABLES = (
     JobScenario.__table__,
     JobVersionSkill.__table__,
     JobSkillEvidence.__table__,
+    EcosystemTrendEvidence.__table__,
+    EcosystemSkillCandidate.__table__,
+    EcosystemSkillCandidateEvidence.__table__,
+    JobVersionSkillEcosystemEvidence.__table__,
     Resume.__table__,
     ResumeParseRun.__table__,
+    ResumeReview.__table__,
     ResumeSkill.__table__,
     ResumeSkillReviewCandidate.__table__,
     ResumeRunSkill.__table__,
@@ -202,6 +217,8 @@ _TEST_TABLES = (
     AgentMessage.__table__,
     AgentRunEvent.__table__,
     AgentRunControlReceipt.__table__,
+    AgentWorkbenchPreference.__table__,
+    AgentNotification.__table__,
     OutboxEvent.__table__,
 )
 _TEST_READINESS = AgentRuntimeReadiness(
@@ -1594,6 +1611,22 @@ def test_resume_worker_and_match_persist_evidence_chain_in_postgres() -> None:
                         locked_until=datetime.now(UTC) + timedelta(minutes=1),
                     )
                 )
+                await setup.flush()
+                # Worker 成功落盘时只会把「已存在」的 pending 校对行自动确认，
+                # 不会凭空新建；上传链路负责建行，这里补上这一步。
+                setup.add(
+                    ResumeReview(
+                        workspace_id=DEFAULT_WORKSPACE_ID,
+                        review_id="review_agent_match_2",
+                        resume_id="resume_agent_match",
+                        parse_run_id="parse_agent_match_2",
+                        status="pending",
+                        auto_confirm_threshold=Decimal("0.9"),
+                        profile_overrides={},
+                        confirmed_target_ids=[],
+                        revision=0,
+                    )
+                )
                 await setup.commit()
 
             @asynccontextmanager
@@ -2026,6 +2059,8 @@ async def _add_matching_resources(session: AsyncSession) -> None:
                 resume_id="resume_agent_match",
                 run_no=1,
                 status="succeeded",
+                stage="completed",
+                progress=1,
                 attempt_count=1,
                 skill_review_mode="auto",
                 source_object_key="agent-tests/candidate.pdf",
@@ -2049,6 +2084,25 @@ async def _add_matching_resources(session: AsyncSession) -> None:
                 },
             ),
         ]
+    )
+    await session.flush()
+    # 匹配只认「已确认校对」的成功解析：MatchingService.create_match 走
+    # get_latest_confirmed_run，要求 resume_reviews 里有该 parse_run 的 confirmed 行。
+    # 生产链路在上传时建 pending 行、Worker 成功后自动确认；这里直接给终态。
+    session.add(
+        ResumeReview(
+            workspace_id=DEFAULT_WORKSPACE_ID,
+            review_id="review_agent_match_1",
+            resume_id="resume_agent_match",
+            parse_run_id="parse_agent_match_1",
+            status="confirmed",
+            auto_confirm_threshold=Decimal("0.9"),
+            profile_overrides={},
+            confirmed_target_ids=[],
+            revision=1,
+            confirmation_source="auto",
+            confirmed_at=datetime.now(UTC),
+        )
     )
     await session.flush()
     evidence_run = CandidateEvidenceBuildRun(
