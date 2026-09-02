@@ -687,16 +687,6 @@ def _reasoning_effort_model_settings(
             "thinking": True,
             "reasoning_effort": effort.value,
         }
-    if backend == "zai":
-        return {
-            "extra_body": {
-                "thinking": {
-                    "type": "enabled" if enabled else "disabled",
-                    "clear_thinking": False,
-                }
-            },
-            "reasoning_effort": wire_effort,
-        }
     if backend == "alibaba":
         body: dict[str, Any] = {"enable_thinking": enabled}
         if enabled and (
