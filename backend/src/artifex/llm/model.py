@@ -155,6 +155,12 @@ _DEEPSEEK_REASONING_EFFORTS = (
     ReasoningEffort.HIGH,
     ReasoningEffort.MAX,
 )
+_MIMO_REASONING_EFFORTS = (
+    ReasoningEffort.OFF,
+    ReasoningEffort.LOW,
+    ReasoningEffort.MEDIUM,
+    ReasoningEffort.HIGH,
+)
 _ZAI_GLM53_REASONING_EFFORTS = (
     ReasoningEffort.LOW,
     ReasoningEffort.HIGH,
@@ -426,6 +432,12 @@ def _supported_reasoning_efforts(
             ReasoningEffort.HIGH,
         )
         return (ReasoningEffort.OFF, *efforts) if can_disable else efforts
+    if (
+        backend == "openai"
+        and _is_mimo_hostname(endpoint_hostname)
+        and normalized_name.startswith("mimo-v2.5")
+    ):
+        return _MIMO_REASONING_EFFORTS
     if backend == "ollama":
         return (
             _STANDARD_REASONING_EFFORTS
@@ -632,6 +644,7 @@ def _reasoning_effort_model_settings(
     model_name: str,
     effort: ReasoningEffort,
     *,
+    endpoint_hostname: str | None = None,
     supported_efforts: tuple[ReasoningEffort, ...],
 ) -> dict[str, Any]:
     if effort not in supported_efforts:
@@ -647,6 +660,15 @@ def _reasoning_effort_model_settings(
     normalized_name = model_name.rsplit("/", maxsplit=1)[-1].lower()
     normalized_model = model_name.lower()
 
+    if (
+        backend == "openai"
+        and _is_mimo_hostname(endpoint_hostname or "")
+        and normalized_name.startswith("mimo-v2.5")
+    ):
+        # MiMo's OpenAI-compatible Chat Completions API exposes thinking as a
+        # provider-specific object.  The project-level low/medium/high values
+        # all mean enabled for MiMo v2.5; ``off`` is translated to disabled.
+        return {"thinking": enabled}
     if backend == "openai":
         return {"reasoning_effort": wire_effort}
     if backend == "deepseek":
@@ -765,6 +787,7 @@ def build_llm_model_settings(
                 backend,
                 config.model,
                 effective_reasoning_effort,
+                endpoint_hostname=endpoint_hostname,
                 supported_efforts=supported_reasoning_efforts,
             ),
         )

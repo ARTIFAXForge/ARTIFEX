@@ -6,7 +6,7 @@
 | 评测对象 | ARTIFEX Agent Runtime 固定 Harness 快照 |
 | 最终模型 | 智谱 `zai / glm-5.3-flash` |
 | 最终批次 | `combined200-glm53-low-final-20260830a` |
-| 方法参考 | [SEAGym 论文（arXiv:2606.17546v1）](https://arxiv.org/abs/2606.17546v1)；[SEAGym 官方实现（`main@9e61e14`）](https://github.com/antropy-research/SEAGym/tree/9e61e14db1f1355de944cd7c5b10c244fc74e82d) |
+| 方法参考 | [SEAGym 论文（arXiv:2606.17546v1）](https://arxiv.org/abs/2606.17546v1)；官方固定版本的 [concepts](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/docs/concepts.md)、[metrics](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/docs/metrics.md) 与 [evaluation views](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/docs/evaluation.md) |
 
 本次 200 条合并测试集在同一批次、同一模型和同一 Harness 配置下完整执行。按 SEAGym 的任务成功率口径，本轮固定快照在合并集上的严格成功率为 **184/200，SR=92.0%**；其中最终保留集为 **87/100，SR=87.0%**。报告保留 92.0% 作为本次 200 条整批结果，同时将 87.0% 单列为更接近 held-out ID 视角的泛化证据。
 
@@ -28,19 +28,19 @@
 
 ## 2. 评测方法与 SEAGym 对齐关系
 
-SEAGym 将 Agent 的 prompt、memory、tools、middleware、runtime state 和 model-tool interaction loop 统称为 Agent Harness，并强调不能只报告单次总分，还应区分冻结验证、held-out ID/OOD、replay、成本以及各评测点的持久化记录。本报告采用其中可适用于 ARTIFEX 当前固定快照评测的原则，但不是对 SEAGym 官方任务集或完整自演化实验的复现。
+SEAGym 将 Agent 的 prompt、memory、tools、middleware、runtime state 和 model-tool interaction loop 统称为 Agent Harness；其官方说明同时明确 SEAGym 是评测框架，不是自演化算法，并要求把训练暴露、冻结 update-validation、held-out ID/OOD、replay 和成本视图分开记录。本报告只采用其中适用于 ARTIFEX 当前固定快照的 verifier、成功率、持久化记录和视图拆分原则，不是对 SEAGym 官方任务集或完整自演化实验的复现。
 
 | SEAGym 方法要素 | ARTIFEX 本轮实现 | 对齐状态 |
 | --- | --- | --- |
-| 可执行环境与任务 verifier | 真实 Provider、生产 Worker、Tool/Action/Checkpoint/PostgreSQL 链路；严格 Gold 核对终态和执行证据 | 已对齐 |
-| Success Rate `SR(A,D)` | 每条 Case 采用二元严格得分 `r(A,x)∈{0,1}`，通过记 1，否则记 0 | 已对齐 |
-| Held-out final assessment | 最终保留集在首次正式运行前冻结，独立报告 87/100 | 部分对齐；最接近 held-out ID，不等同于 SEAGym 官方 ID 基准 |
-| Saved records 与离线重算 | immutable run manifest、逐 Case JSON、PostgreSQL Durable 证据重建及逐条差异比较 | 已对齐 |
+| 可执行环境与任务 verifier | 真实 Provider、生产 Worker、Tool/Action/Checkpoint/PostgreSQL 链路；严格 Gold 核对终态和执行证据 | 概念对应；不是 SEAGym/Harbor 运行时 |
+| Success Rate `SR(A,D)` | 每条 Case 以严格 `passed` 映射为二元结果 `r_binary(A,x)∈{0,1}`，通过记 1，否则记 0 | 主指标口径对齐 |
+| Held-out final assessment | 最终保留集在首次正式运行前冻结，独立报告 87/100 | 部分对齐；是 held-out ID-like 原始 SR，不等同于 SEAGym 官方 ID 基准或 IDG |
+| Saved records 与离线重算 | immutable run manifest、逐 Case JSON、PostgreSQL Durable 证据重建及逐条差异比较 | 部分对齐；没有 SEAGym evaluation-point/normalized-record 体系 |
 | Process、reliability 与 cost diagnostics | 记录失败归因、checkpoint/Worker/lease 场景、延迟、LLM 请求、Tool 调用和已知 token 用量 | 部分对齐；没有可信 `cost_usd` |
 | `A_0 → E_i → A_T` 快照与 frozen update-validation | 本轮只测一个固定 Harness 快照，没有发生 Harness 更新 | 未评测 |
 | ID/OOD gain、replay 与 forgetting | 没有初始/最终快照对照、OOD 集或已见任务重放序列 | 未评测 |
 
-按 SEAGym 定义，本轮可直接计算的主指标为：
+按 SEAGym 定义，本轮只有固定快照上的任务成功率可以直接计算为主指标：
 
 ```text
 SR(A, D) = successful tasks / total tasks
@@ -50,7 +50,29 @@ SR_dev     =  97 / 100 = 97.0%
 SR_holdout =  87 / 100 = 87.0%
 ```
 
-由于本轮得分是二元严格 Gold，`Perf(A,D)` 与 `SR(A,D)` 数值相同。`UVG_prev`、`UVG_base`、`IDG`、`OODG` 和 forgetting rate `FR` 均缺少必要快照或数据视图，应记为“未评测”，不能记为 0。
+SEAGym 在论文 §3.5 中定义 `Perf(A,D)`、`SR(A,D)`、`UVG_prev`、`UVG_base`、`IDG`、`OODG` 和 forgetting rate `FR`；本轮仅把严格 `passed` 映射为二元 `r_binary`，因此可以报告 `SR`。Runner 另外保存的每 Case 小数 `score` 是通过的 Gold 检查项占比，不是 SEAGym 的 verifier reward，也没有被用于下面的 `SR` 汇总。
+
+| 指标或视图 | SEAGym 所需输入 | 当前实现与证据 | 本轮状态 |
+| --- | --- | --- | --- |
+| `SR(A,D)` | 固定数据集上逐任务 verifier 结果 | `evaluate_live_case` 以全部严格 Gold 检查通过生成 `passed`；`build_report` 按 `passed` 汇总 | 已测：`SR_all=92.0%`、`SR_dev=97.0%`、`SR_holdout=87.0%` |
+| `Perf(A,D)` | 可复算的归一化 verifier reward `r(A,x)∈[0,1]` | 未单独输出 SEAGym reward；只能把严格结果定义成 `r_binary` 后得到与 SR 相同的数值，不能把小数 `score` 当作 Perf | 未单独测量 |
+| `UVG_prev`、`UVG_base` | `A_0`、连续 evaluation points、冻结 update-validation 视图 | 没有 train-batch update、初始/中间快照或 update-validation 结果 | 未评测 |
+| 自演化收益 | 训练暴露、Harness update rule、持久化快照和后续评测 | 本轮只运行一个固定 Harness 快照，没有 Harness 自更新 | 未评测 |
+| `IDG` | `A_0` 与 `A_T` 在 held-out ID 视图上的可比 `Perf` | 只有最终保留集原始 SR=87.0%，没有 `A_0` 基线及增益计算 | 未评测；87.0% 不等于 IDG |
+| `OODG` | `A_0` 与 `A_T` 在 OOD/transfer 视图上的可比 `Perf` | 没有 OOD/transfer 数据视图 | 未评测；不能记为 0 |
+| `FR` | 已见任务 replay 视图，以及 `A_0`/`A_T` 的可比表现 | 没有 replay 序列或 retention 对照 | 未评测；不能由 checkpoint/runtime 16/16 推出 |
+
+为避免符号误读，本报告所对应的未执行计算均保持为空：`UVG_prev`、`UVG_base`、`IDG`、`OODG` 和 `FR` 没有数值，也不以 0 代替。SEAGym 的公式为：
+
+```text
+UVG_prev_i = Perf(E_i, V) - Perf(E_{i-1}, V)
+UVG_base_i = Perf(E_i, V) - Perf(E_0, V)
+IDG        = Perf(A_T, D_I) - Perf(A_0, D_I)
+OODG       = Perf(A_T, D_O) - Perf(A_0, D_O)
+FR         = max(0, Perf(A_0, D_R) - Perf(A_T, D_R))
+```
+
+实现核对也限定了本报告的 `SR` 口径：[`live.py`](../../backend/src/artifex/agent_benchmark/live.py) 负责逐 Case Gold matcher；[`run_agent_benchmark_v2.py`](../../backend/tools/run_agent_benchmark_v2.py) 的 `build_report` 只对 `passed` 做成功率汇总；[`rebuild_parallel_benchmark_report.py`](../../backend/tools/rebuild_parallel_benchmark_report.py) 和 [`compare_agent_benchmark_reports.py`](../../backend/tools/compare_agent_benchmark_reports.py) 只证明同一固定批次的持久化证据可重建、可比较，不实现 evaluation points、update-validation、OOD 或 replay/forgetting 指标。
 
 ## 3. 数据集、Verifier 与证据
 
@@ -202,4 +224,7 @@ checkpoint 暂停与恢复、等待审批恢复、Worker 重启、租约过期�
 ## 参考资料
 
 1. Congjie Zheng 等，[《SEAGym: An Evaluation Environment for Self-Evolving LLM Agents》](https://arxiv.org/abs/2606.17546v1)，arXiv:2606.17546v1，2026-06-16。
-2. antropy-research，[`SEAGym` 官方实现](https://github.com/antropy-research/SEAGym/tree/9e61e14db1f1355de944cd7c5b10c244fc74e82d)，核对版本 `9e61e14db1f1355de944cd7c5b10c244fc74e82d`。
+2. antropy-research，[`SEAGym` 官方实现 README](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/README.md)，核对版本 `9e61e14db1f1355de944cd7c5b10c244fc74e82d`。
+3. antropy-research，[SEAGym concepts：生命周期、evaluation points 与 split/view 边界](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/docs/concepts.md)。
+4. antropy-research，[SEAGym metrics：SR、成本缺失处理与 replay/forgetting 边界](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/docs/metrics.md)。
+5. antropy-research，[SEAGym evaluation：update-validation、ID/OOD 与 replay 视图](https://github.com/antropy-research/SEAGym/blob/9e61e14db1f1355de944cd7c5b10c244fc74e82d/docs/evaluation.md)。

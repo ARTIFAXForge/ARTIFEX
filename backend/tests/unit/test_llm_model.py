@@ -151,6 +151,44 @@ def test_mimo_uses_documented_structured_output_contract() -> None:
     ).max_tokens_parameter == "max_completion_tokens"
 
 
+def test_mimo_v25_advertises_documented_reasoning_efforts() -> None:
+    profile = model_reasoning_profile(
+        make_settings("https://api.xiaomimimo.com/v1", "mimo-v2.5")
+    )
+
+    assert profile.supported_efforts == (
+        ReasoningEffort.OFF,
+        ReasoningEffort.LOW,
+        ReasoningEffort.MEDIUM,
+        ReasoningEffort.HIGH,
+    )
+
+
+@pytest.mark.parametrize(
+    ("effort", "expected_thinking"),
+    [
+        (ReasoningEffort.OFF, False),
+        (ReasoningEffort.LOW, True),
+        (ReasoningEffort.MEDIUM, True),
+        (ReasoningEffort.HIGH, True),
+    ],
+)
+def test_mimo_v25_maps_reasoning_effort_to_thinking(
+    effort: ReasoningEffort,
+    expected_thinking: bool,
+) -> None:
+    settings = make_settings(
+        "https://api.xiaomimimo.com/v1",
+        "mimo-v2.5",
+        llm_reasoning_effort=effort,
+    )
+
+    assert build_llm_model_settings(settings) == {
+        "temperature": 0.0,
+        "thinking": expected_thinking,
+    }
+
+
 def test_mimo_runtime_sends_json_mode_and_completion_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -195,6 +233,50 @@ def test_mimo_runtime_sends_json_mode_and_completion_limit(
     assert request_payload["max_completion_tokens"] == 32768
     assert "max_tokens" not in request_payload
     assert request_payload["response_format"] == {"type": "json_object"}
+
+
+def test_mimo_runtime_sends_thinking_object_for_reasoning_effort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_payload: dict[str, object] = {}
+
+    def handle_request(request: httpx.Request) -> httpx.Response:
+        request_payload.update(json.loads(request.content))
+        return _completion_response("mimo-v2.5", {"value": "ok"})
+
+    async def run_scenario() -> None:
+        base_url = "https://api.xiaomimimo.com/v1"
+        client = AsyncOpenAI(
+            api_key="secret-key",
+            base_url=base_url,
+            http_client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handle_request),
+            ),
+        )
+        monkeypatch.setattr(
+            "artifex.llm.model.AsyncOpenAI",
+            MagicMock(return_value=client),
+        )
+        settings = make_settings(
+            base_url,
+            "mimo-v2.5",
+            llm_reasoning_effort=ReasoningEffort.MEDIUM,
+        )
+        runtime = create_llm_runtime(settings)
+        try:
+            await runtime.run(
+                output_type=SampleOutput,
+                instructions="Return the requested value.",
+                prompt="value=ok",
+                model_settings=build_llm_model_settings(settings),
+            )
+        finally:
+            await runtime.close()
+
+    asyncio.run(run_scenario())
+
+    assert request_payload["thinking"] == {"type": "enabled"}
+    assert "reasoning_effort" not in request_payload
 
 
 def test_create_llm_runtime_exposes_project_owned_boundary() -> None:

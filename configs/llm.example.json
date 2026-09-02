@@ -69,7 +69,11 @@
       "model": "kimi/kimi-k2.7-code#thinking"
     },
     "job-quality": {
-      "model": "kimi/kimi-k3"
+      "model": "kimi/kimi-k3",
+      "settings": {
+        "timeoutSeconds": 180,
+        "maxRetries": 2
+      }
     },
     "resume-extraction": {
       "model": "kimi/kimi-k2.7-code#thinking",
@@ -80,7 +84,11 @@
       }
     },
     "skill-pair-review": {
-      "model": "kimi/kimi-k2.7-code#thinking"
+      "model": "kimi/kimi-k2.7-code#thinking",
+      "settings": {
+        "timeoutSeconds": 200,
+        "maxRetries": 2
+      }
     },
     "agent-planner": {
       "model": "kimi/kimi-k3"
