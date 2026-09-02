@@ -17,6 +17,7 @@ import {
   buildScene,
   createCanvas2DRenderer,
   createGraphPaletteSource,
+  fitLabelBudgetToViewport,
   resolveLodPlan,
   type GraphPaletteSource,
   type GraphRenderer,
@@ -126,14 +127,18 @@ export type GraphStageEngine = {
 }
 
 const alphaFloor = 0.008
-const alphaDecay = 0.986
+const alphaDecay = 0.94
+// 只限制布局模拟；拖拽、缩放的重绘仍由 requestAnimationFrame 合并调度。
+const simulationFrameInterval = 1000 / 60
 const labelFont = 11
 
-function planFor(input: StageInput, scale: number): LodPlan {
+function planFor(input: StageInput, scale: number, size: ViewportSize): LodPlan {
   const plan = resolveLodPlan({ nodeCount: input.nodes.length, scale })
   // 「始终显示标签」是用户的显式请求，但 XL 档不给：那一档连标签排版本身
   // 都会超出帧预算，硬画只会让画面糊成一片还掉帧。
-  if (!input.showAllLabels || plan.tier === 'XL') return plan
+  if (!input.showAllLabels || plan.tier === 'XL') {
+    return fitLabelBudgetToViewport(plan, size.width, size.height)
+  }
   return { ...plan, labelPolicy: 'all', labelBudget: Number.POSITIVE_INFINITY }
 }
 
@@ -151,6 +156,8 @@ class DefaultGraphStageEngine implements GraphStageEngine {
   private viewportSize: ViewportSize = { width: 0, height: 0 }
   private ratio = 1
   private frame: number | null = null
+  private simulationTimer: ReturnType<typeof setTimeout> | null = null
+  private nextSimulationStepAt = 0
   private alpha = 0
   private simulationEnabled = true
   private pinnedNodeId: string | null = null
@@ -175,7 +182,15 @@ class DefaultGraphStageEngine implements GraphStageEngine {
     this.frame = requestAnimationFrame(this.draw)
   }
 
-  private readonly draw = (): void => {
+  private readonly scheduleSimulationDraw = (delay: number): void => {
+    if (this.simulationTimer !== null) return
+    this.simulationTimer = setTimeout(() => {
+      this.simulationTimer = null
+      this.requestDraw()
+    }, Math.max(0, delay))
+  }
+
+  private readonly draw = (timestamp = 0): void => {
     this.frame = null
     const current = this.input
     if (
@@ -185,12 +200,15 @@ class DefaultGraphStageEngine implements GraphStageEngine {
     ) return
 
     const palette = this.paletteSource.get()
-    const plan = planFor(current, this.viewport.get().scale)
-    if (this.shouldStep(plan)) {
+    const plan = planFor(current, this.viewport.get().scale, this.viewportSize)
+    if (this.shouldStep(plan) && timestamp >= this.nextSimulationStepAt) {
       this.options.step?.(current.nodes, current.edges, this.alpha, this.pinnedNodeId)
       this.alpha *= alphaDecay
       this.positionVersion += 1
-      this.requestDraw()
+      this.nextSimulationStepAt = timestamp + simulationFrameInterval
+    }
+    if (this.shouldStep(plan)) {
+      this.scheduleSimulationDraw(this.nextSimulationStepAt - timestamp)
     }
 
     if (this.measureContext !== null) {
@@ -304,7 +322,12 @@ class DefaultGraphStageEngine implements GraphStageEngine {
 
   setSimulationEnabled(enabled: boolean): void {
     this.simulationEnabled = enabled
-    if (!enabled) this.alpha = 0
+    if (!enabled) {
+      this.alpha = 0
+      if (this.simulationTimer !== null) clearTimeout(this.simulationTimer)
+      this.simulationTimer = null
+    }
+    this.nextSimulationStepAt = 0
     this.requestDraw()
   }
 
@@ -312,9 +335,10 @@ class DefaultGraphStageEngine implements GraphStageEngine {
     // 环境预热只在力导向常驻的档位生效；否则换一次筛选就会让 M/L 档整图重排。
     if (
       this.input !== null
-      && planFor(this.input, this.viewport.get().scale).simulation !== 'always-on'
+      && planFor(this.input, this.viewport.get().scale, this.viewportSize).simulation !== 'always-on'
     ) return
     this.alpha = Math.max(this.alpha, next)
+    this.nextSimulationStepAt = 0
     this.requestDraw()
   }
 
@@ -322,9 +346,10 @@ class DefaultGraphStageEngine implements GraphStageEngine {
     // 直接操作可以在冻结档位升温，只有 XL（力导向关闭）例外。
     if (
       this.input !== null
-      && planFor(this.input, this.viewport.get().scale).simulation === 'off'
+      && planFor(this.input, this.viewport.get().scale, this.viewportSize).simulation === 'off'
     ) return
     this.alpha = Math.max(this.alpha, next)
+    this.nextSimulationStepAt = 0
     this.requestDraw()
   }
 
@@ -440,6 +465,8 @@ class DefaultGraphStageEngine implements GraphStageEngine {
       cancelAnimationFrame(this.frame)
     }
     this.frame = null
+    if (this.simulationTimer !== null) clearTimeout(this.simulationTimer)
+    this.simulationTimer = null
     this.frameListeners.clear()
     this.surface = null
     this.paletteSource.dispose()

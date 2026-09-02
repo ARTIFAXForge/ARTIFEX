@@ -35,14 +35,17 @@ from artifex.agent.control import (
     AgentRunNotFoundError,
     AgentRuntimeReadiness,
     AgentSessionCursorError,
+    AgentSessionStateConflictError,
     RunControlService,
     _decode_session_cursor,
     _encode_session_cursor,
 )
 from artifex.api.routers.agent import (
+    archive_agent_session,
     get_agent_runtime_readiness,
     list_agent_run_artifacts,
     list_agent_sessions,
+    pin_agent_session,
 )
 from artifex.api.schemas.agent import AgentRuntimeReadinessData
 from artifex.identity.permissions import WorkspaceRole
@@ -74,13 +77,21 @@ def _request() -> MagicMock:
     return request
 
 
-def _session_row(session_id: str, *, updated_at: datetime) -> SimpleNamespace:
+def _session_row(
+    session_id: str,
+    *,
+    updated_at: datetime,
+    pinned_at: datetime | None = None,
+    archived_at: datetime | None = None,
+) -> SimpleNamespace:
     return SimpleNamespace(
         session_id=session_id,
         workspace_id="ws_default",
         owner_actor_type="user",
         owner_actor_id="user_001",
         title=f"任务 {session_id}",
+        pinned_at=pinned_at,
+        archived_at=archived_at,
         created_at=NOW,
         updated_at=updated_at,
     )
@@ -241,6 +252,8 @@ def test_session_page_scopes_query_to_caller_and_over_fetches_by_one() -> None:
         workspace_id="ws_default",
         actor_type="user",
         actor_id="user_001",
+        include_archived=False,
+        before_pinned=None,
         before_updated_at=None,
         before_session_id=None,
         # limit + 1 is what lets has_more be answered without a count query.
@@ -273,7 +286,7 @@ def test_session_page_emits_cursor_only_when_more_pages_remain() -> None:
     assert len(page.items) == 1
     assert page.next_cursor is not None
     # The cursor must point at the last returned row, not the peeked one.
-    assert _decode_session_cursor(page.next_cursor) == (NOW, "agsess_1")
+    assert _decode_session_cursor(page.next_cursor) == (False, NOW, "agsess_1")
 
 
 def test_session_page_cursor_is_forwarded_as_a_keyset_bound() -> None:
@@ -293,6 +306,7 @@ def test_session_page_cursor_is_forwarded_as_a_keyset_bound() -> None:
     )
 
     call = repository.list_sessions_for_owner.await_args.kwargs
+    assert call["before_pinned"] is False
     assert call["before_updated_at"] == NOW
     assert call["before_session_id"] == "agsess_1"
 
@@ -316,9 +330,105 @@ def test_session_cursor_rejects_payloads_it_did_not_produce(cursor: str) -> None
 
 def test_session_cursor_round_trips() -> None:
     assert _decode_session_cursor(_encode_session_cursor(NOW, "agsess_1")) == (
+        False,
         NOW,
         "agsess_1",
     )
+    assert _decode_session_cursor(
+        _encode_session_cursor(NOW, "agsess_1", pinned=True)
+    ) == (True, NOW, "agsess_1")
+
+
+# --------------------------------------------------------------------------
+# Agent Session pin/archive lifecycle
+# --------------------------------------------------------------------------
+
+
+def test_pin_session_is_owner_scoped_and_preserves_activity_time() -> None:
+    repository = MagicMock(spec=AgentControlRepository)
+    row = _session_row("agsess_1", updated_at=NOW)
+    repository.get_session_for_owner = AsyncMock(return_value=row)
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        _service(repository).set_session_pinned(
+            workspace_id="ws_default",
+            actor_type="user",
+            actor_id="user_001",
+            session_id="agsess_1",
+            pinned=True,
+        )
+    )
+
+    repository.get_session_for_owner.assert_awaited_once_with(
+        workspace_id="ws_default",
+        session_id="agsess_1",
+        actor_type="user",
+        actor_id="user_001",
+        for_update=True,
+    )
+    assert result.pinned_at is not None
+    assert result.updated_at == NOW
+    assert row.updated_at == NOW
+
+
+def test_archiving_session_clears_pin_without_deleting_history() -> None:
+    repository = MagicMock(spec=AgentControlRepository)
+    row = _session_row("agsess_1", updated_at=NOW, pinned_at=NOW)
+    repository.get_session_for_owner = AsyncMock(return_value=row)
+    repository.get_nonterminal_run_for_session = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+
+    result = asyncio.run(
+        _service(repository).set_session_archived(
+            workspace_id="ws_default",
+            actor_type="user",
+            actor_id="user_001",
+            session_id="agsess_1",
+            archived=True,
+        )
+    )
+
+    assert result.archived_at is not None
+    assert result.pinned_at is None
+    assert row.updated_at == NOW
+
+
+def test_running_session_cannot_be_archived() -> None:
+    repository = MagicMock(spec=AgentControlRepository)
+    row = _session_row("agsess_1", updated_at=NOW)
+    repository.get_session_for_owner = AsyncMock(return_value=row)
+    repository.get_nonterminal_run_for_session = AsyncMock(
+        return_value=_run_row("run_1", "agsess_1")
+    )
+
+    with pytest.raises(AgentSessionStateConflictError):
+        asyncio.run(
+            _service(repository).set_session_archived(
+                workspace_id="ws_default",
+                actor_type="user",
+                actor_id="user_001",
+                session_id="agsess_1",
+                archived=True,
+            )
+        )
+
+
+def test_archived_session_cannot_be_pinned() -> None:
+    repository = MagicMock(spec=AgentControlRepository)
+    row = _session_row("agsess_1", updated_at=NOW, archived_at=NOW)
+    repository.get_session_for_owner = AsyncMock(return_value=row)
+
+    with pytest.raises(AgentSessionStateConflictError):
+        asyncio.run(
+            _service(repository).set_session_pinned(
+                workspace_id="ws_default",
+                actor_type="user",
+                actor_id="user_001",
+                session_id="agsess_1",
+                pinned=True,
+            )
+        )
 
 
 # --------------------------------------------------------------------------
@@ -450,6 +560,8 @@ def test_list_sessions_route_uses_server_owned_identity() -> None:
                     workspace_id="ws_default",
                     created_by_actor_id="user_001",
                     title="发现新兴岗位 · AI 方向",
+                    pinned_at=NOW,
+                    archived_at=None,
                     run_count=1,
                     active_run_count=1,
                     latest_run=SimpleNamespace(
@@ -487,6 +599,7 @@ def test_list_sessions_route_uses_server_owned_identity() -> None:
         actor_id="user_001",
         cursor=None,
         limit=30,
+        archived=False,
     )
     item = result["data"]["items"][0]
     assert item["session_id"] == "agsess_1"
@@ -508,6 +621,47 @@ def test_list_sessions_route_maps_bad_cursor_to_400() -> None:
     assert isinstance(result, JSONResponse)
     assert result.status_code == 400
     assert json.loads(result.body)["error"]["code"] == "AGENT_SESSION_CURSOR_INVALID"
+
+
+def test_pin_session_route_uses_server_owned_identity() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.set_session_pinned = AsyncMock(
+        return_value=SimpleNamespace(
+            session_id="agsess_1",
+            workspace_id="ws_default",
+            created_by_actor_id="user_001",
+            title="置顶任务",
+            created_at=NOW,
+            updated_at=NOW,
+            pinned_at=NOW,
+            archived_at=None,
+            configuration=None,
+        )
+    )
+
+    result = asyncio.run(pin_agent_session("agsess_1", _request(), service))
+
+    service.set_session_pinned.assert_awaited_once_with(
+        workspace_id="ws_default",
+        actor_type="user",
+        actor_id="user_001",
+        session_id="agsess_1",
+        pinned=True,
+    )
+    assert result["data"]["pinned_at"] == "2026-08-13T08:00:00Z"
+
+
+def test_archive_session_route_maps_running_conflict_to_409() -> None:
+    service = MagicMock(spec=RunControlService)
+    service.set_session_archived = AsyncMock(
+        side_effect=AgentSessionStateConflictError("运行中的 Agent 会话不能归档")
+    )
+
+    result = asyncio.run(archive_agent_session("agsess_1", _request(), service))
+
+    assert isinstance(result, JSONResponse)
+    assert result.status_code == 409
+    assert json.loads(result.body)["error"]["code"] == "AGENT_SESSION_STATE_CONFLICT"
 
 
 # --------------------------------------------------------------------------

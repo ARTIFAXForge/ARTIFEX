@@ -444,6 +444,13 @@ paths:
             minimum: 1
             maximum: 100
             default: 30
+        - name: archived
+          in: query
+          required: false
+          description: 为 true 时仅返回已归档会话；默认仅返回当前会话。
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Agent 会话页
@@ -460,6 +467,97 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /agent/sessions/{session_id}/pin:
+    post:
+      tags: [agent]
+      summary: 置顶本人 Agent 会话
+      operationId: pinAgentSession
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 会话已置顶
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+
+  /agent/sessions/{session_id}/unpin:
+    post:
+      tags: [agent]
+      summary: 取消置顶本人 Agent 会话
+      operationId: unpinAgentSession
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 会话已取消置顶
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /agent/sessions/{session_id}/archive:
+    post:
+      tags: [agent]
+      summary: 归档本人 Agent 会话
+      description: 仅改变会话可见性并自动取消置顶；消息、Run、事件和工件全部保留。运行中的会话不能归档。
+      operationId: archiveAgentSession
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 会话已归档
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+
+  /agent/sessions/{session_id}/unarchive:
+    post:
+      tags: [agent]
+      summary: 恢复本人已归档 Agent 会话
+      operationId: unarchiveAgentSession
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/AgentSessionId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 会话已恢复
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /agent/sessions/{session_id}/runs:
     get:
@@ -8567,6 +8665,8 @@ components:
         - title
         - created_at
         - updated_at
+        - pinned_at
+        - archived_at
       properties:
         session_id:
           type: string
@@ -8581,6 +8681,12 @@ components:
           format: date-time
         updated_at:
           type: string
+          format: date-time
+        pinned_at:
+          type: [string, "null"]
+          format: date-time
+        archived_at:
+          type: [string, "null"]
           format: date-time
         configuration:
           oneOf:
@@ -8885,6 +8991,8 @@ components:
         - latest_run
         - created_at
         - updated_at
+        - pinned_at
+        - archived_at
       properties:
         session_id:
           type: string
@@ -8910,6 +9018,12 @@ components:
           format: date-time
         updated_at:
           type: string
+          format: date-time
+        pinned_at:
+          type: [string, "null"]
+          format: date-time
+        archived_at:
+          type: [string, "null"]
           format: date-time
 
     AgentSessionPageData:

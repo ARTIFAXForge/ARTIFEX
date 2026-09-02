@@ -106,7 +106,15 @@ export function buildSessionsPath(
   const query = new URLSearchParams({ limit: String(options.limit ?? 30) })
   // The server rejects a cursor it did not mint, so only forward a real one.
   if (options.cursor) query.set('cursor', options.cursor)
+  if (options.archived) query.set('archived', 'true')
   return `${sessionsPath}?${query.toString()}`
+}
+
+export function buildSessionLifecyclePath(
+  sessionId: string,
+  action: 'pin' | 'unpin' | 'archive' | 'unarchive',
+): string {
+  return `${sessionsPath}/${encodeURIComponent(sessionId)}/${action}`
 }
 
 export function buildRunControlPath(
@@ -343,6 +351,45 @@ export function listAgentSessions(
   return apiRequest<AgentSessionPage>(buildSessionsPath(options), {
     signal: options.signal,
   })
+}
+
+function changeAgentSessionLifecycle(
+  sessionId: string,
+  action: 'pin' | 'unpin' | 'archive' | 'unarchive',
+  signal?: AbortSignal,
+): Promise<AgentSession> {
+  return apiRequest<AgentSession>(buildSessionLifecyclePath(sessionId, action), {
+    method: 'POST',
+    signal,
+  })
+}
+
+export function pinAgentSession(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<AgentSession> {
+  return changeAgentSessionLifecycle(sessionId, 'pin', signal)
+}
+
+export function unpinAgentSession(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<AgentSession> {
+  return changeAgentSessionLifecycle(sessionId, 'unpin', signal)
+}
+
+export function archiveAgentSession(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<AgentSession> {
+  return changeAgentSessionLifecycle(sessionId, 'archive', signal)
+}
+
+export function unarchiveAgentSession(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<AgentSession> {
+  return changeAgentSessionLifecycle(sessionId, 'unarchive', signal)
 }
 
 export function listAgentSessionRuns(

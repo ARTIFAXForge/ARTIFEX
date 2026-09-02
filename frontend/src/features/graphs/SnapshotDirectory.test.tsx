@@ -137,8 +137,8 @@ describe('SnapshotDirectory 目录', () => {
     render(<SnapshotDirectory canRebuild now={now} onCreateSnapshot={() => {}} />)
 
     await screen.findByText('尚无图谱快照')
-    // 页头一个、空态一个：空态的「下一步」必须自带按钮，不能让用户自己去页头找。
-    expect(screen.getAllByRole('button', { name: '新建快照' })).toHaveLength(2)
+    // 主操作只保留页头一个，避免空状态与页头重复争抢注意力。
+    expect(screen.getAllByRole('button', { name: '新建快照' })).toHaveLength(1)
   })
 
   it('按标签筛选时带上 label_contains，并回到第一页', async () => {

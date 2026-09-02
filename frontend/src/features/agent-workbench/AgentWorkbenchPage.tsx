@@ -10,11 +10,15 @@ import {
   isAgentStreamDegraded,
 } from '../agent/agentLogic'
 import {
+  archiveAgentSession,
   getAgentRuntimeReadiness,
   getAgentNotificationDeliveryCapabilities,
   listAgentNotifications,
   listAgentSessions,
   markAgentNotificationRead,
+  pinAgentSession,
+  unarchiveAgentSession,
+  unpinAgentSession,
 } from '../agent/api'
 import type {
   AgentReasoningEffort,
@@ -52,10 +56,7 @@ import {
   type PanelState,
 } from './shell/panels'
 import { Sidebar } from './shell/Sidebar'
-import {
-  WorkspaceDialog,
-  type WorkspaceDialogMode,
-} from './shell/WorkspaceDialog'
+import { WorkspaceDialog } from './shell/WorkspaceDialog'
 import { SettingsPanel } from './settings/SettingsPanel'
 import {
   effortDescriptions,
@@ -96,7 +97,7 @@ export type AgentWorkbenchPageProps = {
   workspaces?: WorkspaceAccessItem[]
   switchingWorkspaceId?: string | null
   onSwitchWorkspace?: (workspaceId: string) => Promise<void>
-  /** 创建组织后重读 /auth/me，让新工作区进入现有账号上下文。 */
+  /** 创建工作区后重读 /auth/me，让它进入现有账号上下文。 */
   onWorkspacesChanged?: () => Promise<void>
   initialRunId?: string | null
   onRunChange?: (runId: string | null, options?: { replace?: boolean }) => void
@@ -186,7 +187,7 @@ function TakeoverRecovery({
  * Agent 工作台。
  *
  * 三栏：对话列表 / 对话 / 运行详情。视觉与交互复刻 DeepSeek Harness 的 Web 客户端
- * （MIT），数据面完全走本仓库既有的 Agent 契约，一个后端接口都没有改。
+ * （MIT），数据面完全走本仓库的 Agent 契约。
  *
  * 这一层只做三件事：把服务端的事实取回来（会话列表、运行时就绪）、把 Run 深链
  * 同步到地址栏、把状态分给三栏。真正的交互都在各自的组件里。
@@ -231,8 +232,7 @@ function AgentWorkbenchPageContent({
   const notificationToastSequenceRef = useRef(0)
   const deliveredNotificationIdsRef = useRef(new Set<string>())
   const locallyDeliveredBoundaryRef = useRef<string | null>(null)
-  const [workspaceDialogMode, setWorkspaceDialogMode] =
-    useState<WorkspaceDialogMode | null>(null)
+  const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false)
   const workspaceStamp = workspaceId ?? 'workspace-context'
   const {
     settings,
@@ -277,8 +277,11 @@ function AgentWorkbenchPageContent({
    */
   const runStatus = agent.run?.status ?? null
   const [sessionsToken, setSessionsToken] = useState(0)
+  const [showArchivedSessions, setShowArchivedSessions] = useState(false)
+  const [sessionMutationId, setSessionMutationId] = useState<string | null>(null)
   const sessionsStamp = [
     workspaceStamp,
+    showArchivedSessions ? 'archived' : 'active',
     runStatus ?? '',
     agent.sessionIndexRevision,
     sessionsToken,
@@ -304,7 +307,11 @@ function AgentWorkbenchPageContent({
     loadMoreControllerRef.current?.abort()
     loadMoreControllerRef.current = null
     const controller = new AbortController()
-    listAgentSessions({ limit: 30, signal: controller.signal })
+    listAgentSessions({
+      limit: 30,
+      archived: showArchivedSessions,
+      signal: controller.signal,
+    })
       .then((page) => {
         if (controller.signal.aborted) return
         setSessionsState({
@@ -326,7 +333,7 @@ function AgentWorkbenchPageContent({
         })
       })
     return () => controller.abort()
-  }, [language, sessionsStamp, workspaceStamp])
+  }, [language, sessionsStamp, showArchivedSessions, workspaceStamp])
 
   const hasCurrentWorkspaceSessions =
     sessionsState.workspaceStamp === workspaceStamp
@@ -353,6 +360,7 @@ function AgentWorkbenchPageContent({
     listAgentSessions({
       cursor: requestCursor,
       limit: 30,
+      archived: showArchivedSessions,
       signal: controller.signal,
     })
       .then((page) => {
@@ -386,7 +394,7 @@ function AgentWorkbenchPageContent({
           loadMoreControllerRef.current = null
         }
       })
-  }, [isLoadingMore, language, nextCursor, sessionsStamp, workspaceStamp])
+  }, [isLoadingMore, language, nextCursor, sessionsStamp, showArchivedSessions, workspaceStamp])
 
   useEffect(() => () => loadMoreControllerRef.current?.abort(), [])
 
@@ -639,6 +647,9 @@ function AgentWorkbenchPageContent({
     : configuration.value === null
       ? configuration.error ?? text('Agent 模型配置暂不可用。', 'Agent model configuration is unavailable.')
       : null
+  const archivedSessionBlockedReason = activeSession?.archived_at
+    ? text('该对话已归档，恢复后才能继续发送。', 'This chat is archived. Restore it to continue.')
+    : null
   const canStart =
     canRunAgent &&
     runtimeBlockedReason === null &&
@@ -646,6 +657,7 @@ function AgentWorkbenchPageContent({
   const blockedReason = !canRunAgent
     ? text('当前角色没有 Agent 运行权限。', 'Your role does not have permission to run Agent tasks.')
     : runtimeBlockedReason ?? configurationBlockedReason
+  const composerBlockedReason = archivedSessionBlockedReason ?? blockedReason
   const configuredEffort = configuration.value?.reasoning_effort ?? ''
   const configuredModel = configuration.availableModels.find(
     (model) => model.id === configuration.value?.model,
@@ -658,6 +670,7 @@ function AgentWorkbenchPageContent({
     onSwitchWorkspace !== undefined && onWorkspacesChanged !== undefined
 
   function handleSend(): void {
+    if (archivedSessionBlockedReason !== null) return
     const text = draft.trim()
     if (!text) return
     void workbench
@@ -689,6 +702,84 @@ function AgentWorkbenchPageContent({
     void workbench.openSession(session).then((ok) => {
       if (ok) onRunChange?.(session.latest_run?.run_id ?? null)
     })
+  }
+
+  function showSessionActionToast(message: string): void {
+    notificationToastSequenceRef.current += 1
+    setNotificationToast({
+      sequence: notificationToastSequenceRef.current,
+      text: message,
+    })
+  }
+
+  function handleToggleArchivedSessions(): void {
+    if (showArchivedSessions && activeSession?.archived_at) {
+      handleNewSession()
+    }
+    setShowArchivedSessions((current) => !current)
+  }
+
+  async function handleToggleSessionPin(
+    session: AgentSessionSummary,
+  ): Promise<void> {
+    if (sessionMutationId !== null || session.archived_at) return
+    setSessionMutationId(session.session_id)
+    try {
+      const updated = session.pinned_at
+        ? await unpinAgentSession(session.session_id)
+        : await pinAgentSession(session.session_id)
+      setSessionsState((current) => ({
+        ...current,
+        items: current.items
+          .map((item) => item.session_id === session.session_id
+            ? {
+                ...item,
+                pinned_at: updated.pinned_at,
+                archived_at: updated.archived_at,
+              }
+            : item)
+          .sort((left, right) => {
+            const pinOrder = Number(Boolean(right.pinned_at)) - Number(Boolean(left.pinned_at))
+            if (pinOrder !== 0) return pinOrder
+            return Date.parse(right.updated_at) - Date.parse(left.updated_at)
+          }),
+      }))
+      showSessionActionToast(updated.pinned_at
+        ? text('对话已置顶', 'Chat pinned')
+        : text('已取消置顶', 'Chat unpinned'))
+    } catch (error) {
+      showSessionActionToast(messageOf(error, language))
+    } finally {
+      setSessionMutationId(null)
+    }
+  }
+
+  async function handleToggleSessionArchive(
+    session: AgentSessionSummary,
+  ): Promise<void> {
+    if (sessionMutationId !== null) return
+    setSessionMutationId(session.session_id)
+    const restoring = Boolean(session.archived_at)
+    try {
+      if (restoring) await unarchiveAgentSession(session.session_id)
+      else await archiveAgentSession(session.session_id)
+      setSessionsState((current) => ({
+        ...current,
+        items: current.items.filter(
+          (item) => item.session_id !== session.session_id,
+        ),
+      }))
+      if (!restoring && session.session_id === activeSessionId) {
+        handleNewSession()
+      }
+      showSessionActionToast(restoring
+        ? text('对话已恢复', 'Chat restored')
+        : text('对话已归档', 'Chat archived'))
+    } catch (error) {
+      showSessionActionToast(messageOf(error, language))
+    } finally {
+      setSessionMutationId(null)
+    }
   }
 
   const hasTranscript = workbench.transcript.length > 0
@@ -871,7 +962,7 @@ function AgentWorkbenchPageContent({
             modelControl={effortPicker}
             onOpenWorkspacePicker={
               workspaceManagementAvailable
-                ? () => setWorkspaceDialogMode('pick')
+                ? () => setWorkspaceDialogOpen(true)
                 : undefined
             }
           />
@@ -884,7 +975,7 @@ function AgentWorkbenchPageContent({
           errorText={agentErrorText(workbench.sendError, language, 'Could not send the message.')}
           onErrorShown={workbench.dismissSendError}
           placeholder={
-            blockedReason ??
+            composerBlockedReason ??
             (live
               ? text('任务运行中。可以先停止，或等它结束再发下一条。', 'A task is running. Stop it or wait for it to finish before sending another message.')
               : phase === 'hero'
@@ -893,7 +984,7 @@ function AgentWorkbenchPageContent({
           }
           running={live}
           busy={workbench.isSending || agent.isRestoring}
-          disabled={!canStart || agent.isRestoring}
+          disabled={!canStart || archivedSessionBlockedReason !== null || agent.isRestoring}
           variant={phase === 'hero' ? 'hero' : 'docked'}
           notice={notice}
           rightItems={phase === 'active' ? effortPicker : undefined}
@@ -953,6 +1044,8 @@ function AgentWorkbenchPageContent({
               workspaceName={workspaceName}
               sessions={sessions}
               activeSessionId={activeSessionId}
+              showingArchived={showArchivedSessions}
+              mutationSessionId={sessionMutationId}
               isLoading={isLoadingSessions}
               error={sessionsError}
               hasMore={nextCursor !== null}
@@ -969,13 +1062,11 @@ function AgentWorkbenchPageContent({
               }
               onNewSession={handleNewSession}
               onSelectSession={handleSelectSession}
+              onToggleArchived={handleToggleArchivedSessions}
+              onToggleSessionPin={(session) => void handleToggleSessionPin(session)}
+              onToggleSessionArchive={(session) => void handleToggleSessionArchive(session)}
               onLoadMore={loadMoreSessions}
               onRetry={() => setSessionsToken((value) => value + 1)}
-              onManageWorkspaces={
-                workspaceManagementAvailable
-                  ? () => setWorkspaceDialogMode('create')
-                  : undefined
-              }
               onOpenSettings={() => setSettingsOpen(true)}
               onExit={onExit}
             />
@@ -1041,7 +1132,7 @@ function AgentWorkbenchPageContent({
             isConfigurationSaving={configuration.isSaving}
             configurationError={configuration.error}
             configurationPersisted={activeSessionId !== null}
-            canEditConfiguration={!live && canRunAgent}
+            canEditConfiguration={!live && canRunAgent && archivedSessionBlockedReason === null}
             onSaveConfiguration={configuration.save}
             onRefreshReadiness={() => setReadinessToken((value) => value + 1)}
             onRequestNotificationPermission={requestBrowserNotificationPermission}
@@ -1056,17 +1147,16 @@ function AgentWorkbenchPageContent({
           />
         )}
 
-        {workspaceDialogMode !== null &&
+        {workspaceDialogOpen &&
           onSwitchWorkspace !== undefined &&
           onWorkspacesChanged !== undefined && (
             <WorkspaceDialog
-              initialMode={workspaceDialogMode}
               workspaces={workspaces}
               currentWorkspaceId={workspaceId ?? null}
               switchingWorkspaceId={switchingWorkspaceId}
               onSwitchWorkspace={onSwitchWorkspace}
               onWorkspacesChanged={onWorkspacesChanged}
-              onClose={() => setWorkspaceDialogMode(null)}
+              onClose={() => setWorkspaceDialogOpen(false)}
             />
           )}
         {notificationToast && (

@@ -226,6 +226,8 @@ def test_create_session_uses_server_owned_identity() -> None:
             title="人岗匹配",
             created_at=NOW,
             updated_at=NOW,
+            pinned_at=None,
+            archived_at=None,
         )
     )
 

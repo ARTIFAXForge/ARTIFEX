@@ -3,7 +3,7 @@
  * 一切（类型、着色轴取值、度数、邻居）在这里都以文本给出。
  */
 
-import { Network, Target, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 
 import type {
@@ -12,6 +12,8 @@ import type {
   GraphViewNode,
 } from '../model/index.ts'
 import { useUiLanguage } from '../../../i18n/uiLanguage'
+import { GraphInspectorActions } from './GraphInspectorActions'
+import { GraphInspectorRelations } from './GraphInspectorRelations'
 
 export type GraphNodeInspectorProps = {
   node: GraphViewNode
@@ -41,146 +43,78 @@ export type GraphNodeInspectorProps = {
   panelRef: Ref<HTMLElement>
 }
 
-/**
- * 图谱内下钻。它和出站链接必须在文案与图标上分得开：这里是 Network 图标 +
- * 「在图谱中下钻」，点完仍然在图谱里；出站是 ExternalLink 图标 + aria-label
- * 后缀「（离开图谱）」。旧实现把这条下钻链接标成「打开岗位详情」，用户点完
- * 还在图谱里，而通往真正岗位详情页的路整个不存在。
- */
-function DrillDownLink({
-  href,
-  label,
-  onDrillDown,
-}: {
-  href: string
-  label: string
-  onDrillDown: (() => boolean) | null
-}): ReactNode {
+/** 标题及头部已显示的事实不重复，其他类型的原始属性全部保留。 */
+function InspectorFacts({ detail }: { detail: GraphNodeDetail }): ReactNode {
+  const { text } = useUiLanguage()
+  const entries = detail.entries.filter((entry) => (
+    !(entry.key === 'name' && entry.value === detail.title)
+    && !(detail.kind === 'Job' && ['level', 'confidence'].includes(entry.key))
+  ))
+  if (entries.length === 0) return null
   return (
-    <a
-      className="graph-canvas__detail-link"
-      href={href}
-      onClick={(event) => {
-        if (onDrillDown?.()) event.preventDefault()
-      }}
-    >
-      <Network size={13} aria-hidden="true" /> {label}
-    </a>
+    <section aria-label={text('基本信息', 'Basic information')}>
+      <dl className="graph-node-inspector__facts">
+        {entries.map((entry) => (
+          <div key={entry.key}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
-export function GraphNodeInspector({
-  node,
-  detail,
-  kindLabel,
-  edges,
-  nodeById,
-  relationLabel,
-  neighborsActionLabel,
-  pivotAction,
-  onLocate,
-  onShowOnlyNeighbors,
-  onTogglePivot,
-  onOpenNode,
-  onDrillDown,
-  outboundLink,
-  onClose,
-  panelRef,
-}: GraphNodeInspectorProps): ReactNode {
+export function GraphNodeInspector(props: GraphNodeInspectorProps): ReactNode {
+  const { node, detail, kindLabel, edges, nodeById, relationLabel, onOpenNode,
+    outboundLink, onClose, panelRef } = props
   const { text } = useUiLanguage()
+  const headlineFacts = detail.kind === 'Job'
+    ? detail.entries.filter((entry) => ['level', 'confidence'].includes(entry.key))
+    : []
   return (
     <aside
-      className="graph-canvas__inspector"
+      className="graph-canvas__inspector graph-node-inspector"
       aria-labelledby="graph-node-inspector-title"
       ref={panelRef}
       tabIndex={-1}
     >
-      <header>
-        <div>
-          <p>{kindLabel}</p>
-          <h4 id="graph-node-inspector-title">
-            {detail.kind === 'Evidence' ? text('证据详情', 'Evidence details') : detail.title}
-          </h4>
-        </div>
-        <button type="button" aria-label={text('关闭节点详情', 'Close node details')} onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-        </button>
-      </header>
-
-      <div className="graph-canvas__detail-actions">
-        <button type="button" onClick={onLocate}>{text('定位节点', 'Locate node')}</button>
-        <button type="button" onClick={onShowOnlyNeighbors}>
-          {neighborsActionLabel}
-        </button>
-      </div>
-
-      {pivotAction !== null && (
-        <button
-          type="button"
-          className="graph-canvas__pivot-action"
-          aria-expanded={pivotAction.isExpanded}
-          onClick={onTogglePivot}
-        >
-          <Target size={13} aria-hidden="true" /> {pivotAction.label}
-        </button>
-      )}
-
-      {detail.kind === 'Job' && detail.jobHref !== null && (
-        <DrillDownLink
-          href={detail.jobHref}
-          label={text('在图谱中下钻', 'Explore in graph')}
-          onDrillDown={onDrillDown}
-        />
-      )}
-
-      {detail.kind === 'Field' && detail.fieldHref !== null && (
-        <DrillDownLink
-          href={detail.fieldHref}
-          label={text('下钻到该领域', 'Explore this field')}
-          onDrillDown={onDrillDown}
-        />
-      )}
-
-      {outboundLink}
-
-      {detail.kind === 'Evidence' && (
-        <section className="graph-canvas__evidence-detail">
-          <h5>{text('完整证据', 'Full evidence')}</h5>
-          <p>{detail.text}</p>
-        </section>
-      )}
-
-      <dl>
-        {detail.entries.map((item) => (
-          <div key={item.key}>
-            <dt>{item.label}</dt>
-            <dd>{item.value}</dd>
+      <div className="graph-node-inspector__top">
+        <header>
+          <div>
+            <p>{kindLabel}</p>
+            <h4 id="graph-node-inspector-title">
+              {detail.kind === 'Evidence' ? text('证据详情', 'Evidence details') : detail.title}
+            </h4>
           </div>
-        ))}
-      </dl>
-
-      <section>
-        <h5>{text('关系', 'Relations')} ({edges.length})</h5>
-        {edges.length > 0 ? (
-          <ul>
-            {edges.map((edge) => {
-              const isOutgoing = edge.source === node.id
-              const otherId = isOutgoing ? edge.target : edge.source
-              return (
-                <li key={edge.id}>
-                  <span aria-hidden="true">{isOutgoing ? '→' : '←'}</span>
-                  <strong>{relationLabel(edge.relType)}</strong>
-                  <button type="button" onClick={() => onOpenNode(otherId)}>
-                    {nodeById.get(otherId)?.label ?? otherId}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <p>{text('当前节点没有关联关系。', 'This node has no relations.')}</p>
+          <button type="button" aria-label={text('关闭节点详情', 'Close node details')} onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </header>
+        {headlineFacts.length > 0 && (
+          <div className="graph-node-inspector__meta">
+            {headlineFacts.map((entry) => (
+              <span key={entry.key}><span>{entry.label}</span><strong>{entry.value}</strong></span>
+            ))}
+          </div>
         )}
-      </section>
+        <GraphInspectorActions key={node.id} {...props} />
+      </div>
+      <div className="graph-node-inspector__body" key={node.id}>
+        <InspectorFacts detail={detail} />
+        {detail.kind === 'Evidence' && (
+          <section className="graph-canvas__evidence-detail">
+            <h5>{text('完整证据', 'Full evidence')}</h5>
+            <p>{detail.text}</p>
+          </section>
+        )}
+        <GraphInspectorRelations
+          nodeId={node.id} edges={edges} nodeById={nodeById}
+          relationLabel={relationLabel} onOpenNode={onOpenNode}
+        />
+      </div>
+      {outboundLink && (
+        <footer className="graph-node-inspector__footer">
+          {outboundLink}<span>{text('离开图谱', 'Leaves graph')}</span>
+        </footer>
+      )}
     </aside>
   )
 }

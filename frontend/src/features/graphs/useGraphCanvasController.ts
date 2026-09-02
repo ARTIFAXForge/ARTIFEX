@@ -220,7 +220,14 @@ export function useGraphCanvasEffects(
   useEffect(() => () => engine.dispose(), [engine])
   useEffect(() => engine.warm(0.9), [engine, stageNodes])
   useEffect(() => {
-    engine.setSimulationEnabled(!display.isSimulationPaused && !prefersReducedMotion)
+    const syncSimulation = () => engine.setSimulationEnabled(
+      !display.isSimulationPaused
+      && !prefersReducedMotion
+      && (typeof document === 'undefined' || !document.hidden),
+    )
+    syncSimulation()
+    document.addEventListener('visibilitychange', syncSimulation)
+    return () => document.removeEventListener('visibilitychange', syncSimulation)
   }, [display.isSimulationPaused, engine, prefersReducedMotion])
   useEffect(() => {
     if (controls.hops !== undefined && interaction.maxHops !== controls.hops) {

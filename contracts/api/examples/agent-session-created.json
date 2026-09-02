@@ -6,7 +6,9 @@
     "created_by_actor_id": "user_001",
     "title": "候选人与岗位匹配分析",
     "created_at": "2026-08-13T08:00:00Z",
-    "updated_at": "2026-08-13T08:00:00Z"
+    "updated_at": "2026-08-13T08:00:00Z",
+    "pinned_at": null,
+    "archived_at": null
   },
   "error": null,
   "meta": {

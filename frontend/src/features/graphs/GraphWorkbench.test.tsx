@@ -1,15 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { WorkspaceRoute } from '../../components/navigation/workspaceLocation'
 import { resourceClient } from '../../api/resource.ts'
@@ -96,9 +87,17 @@ vi.mock('./GraphExplorer', async () => {
     GraphExplorer: ({
       graphField,
       graphJobId,
+      viewMode,
+      hops,
+      onViewModeChange,
+      onHopsChange,
     }: {
       graphField?: string
       graphJobId?: string
+      viewMode?: 'graph' | 'table'
+      hops?: number
+      onViewModeChange?: (view: 'graph' | 'table') => void
+      onHopsChange?: (hops: 1 | 2 | 3) => void
     }) => {
       const instanceRef = useRef<number | null>(null)
       // 挂载时才递增；重渲染不会走这里。
@@ -117,6 +116,8 @@ vi.mock('./GraphExplorer', async () => {
           <span data-testid="explorer-instance">{instanceRef.current}</span>
           <span data-testid="explorer-slice">{graphJobId ?? graphField ?? ''}</span>
           <span data-testid="explorer-canvas-state">{canvasState}</span>
+          <button type="button" aria-pressed={viewMode === 'table'} onClick={() => onViewModeChange?.('table')}>表格</button>
+          <button type="button" aria-pressed={hops === 2} onClick={() => onHopsChange?.(2)}>2 跳</button>
         </div>
       )
     },
@@ -441,9 +442,9 @@ describe('GraphWorkbench snapshot lifecycle', () => {
       'workspace-recent',
     )
 
-    const rail = screen.getByRole('complementary', { name: '图谱上下文' })
     expect(
-      within(rail).getByRole('button', { name: 'snap_remembered' }),
+      within(screen.getByRole('navigation', { name: '图谱层级路径' }))
+        .getByRole('button', { name: '快照 snap_remembered' }),
     ).toBeInTheDocument()
 
     // 从快照层退回目录层，再删掉刚才看的那一份。
@@ -463,10 +464,6 @@ describe('GraphWorkbench snapshot lifecycle', () => {
         ),
       ).toBeNull()
     })
-    expect(
-      within(screen.getByRole('complementary', { name: '图谱上下文' }))
-        .queryByRole('button', { name: 'snap_remembered' }),
-    ).toBeNull()
   })
 
   it('顶栏说出这张图落后事实源多少', async () => {

@@ -201,8 +201,8 @@ def test_expected_migration_head_is_defined() -> None:
     heads = tool.expected_migration_heads()
     assert isinstance(heads, frozenset)
     assert heads, "Alembic 必须至少有一个 migration head"
-    # 工作区拉新迁移继续沿用唯一的顺序迁移线。
-    assert heads == frozenset({"20260902_0093"})
+    # 会话生命周期迁移继续沿用唯一的顺序迁移线。
+    assert heads == frozenset({"20260902_0094"})
 
 
 def test_assert_existing_database_ready_accepts_head() -> None:

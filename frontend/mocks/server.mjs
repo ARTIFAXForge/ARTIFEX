@@ -1380,6 +1380,8 @@ function agentSessionSummary(session) {
     latest_run: runs[0] ? agentRunSummary(runs[0]) : null,
     created_at: session.created_at,
     updated_at: runs[0]?.updated_at ?? session.updated_at,
+    pinned_at: session.pinned_at ?? null,
+    archived_at: session.archived_at ?? null,
   }
 }
 
@@ -6279,14 +6281,18 @@ function handleRoute(method, pathname, requestUrl, body, request) {
 
     if (method === 'GET' && parts[1] === 'sessions' && parts.length === 2) {
       const limit = Math.max(1, Math.min(Number(requestUrl.searchParams.get('limit') ?? 30), 100))
+      const includeArchived = requestUrl.searchParams.get('archived') === 'true'
       const items = [...agentSessions.values()]
         .filter((session) => ownsAgentSession(
           session,
           workspaceId,
           access.user.user_id,
-        ))
+        ) && Boolean(session.archived_at) === includeArchived)
         .map(agentSessionSummary)
-        .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+        .sort((left, right) => {
+          const pinOrder = Number(Boolean(right.pinned_at)) - Number(Boolean(left.pinned_at))
+          return pinOrder || right.updated_at.localeCompare(left.updated_at)
+        })
         .slice(0, limit)
       return {
         status: 200,
@@ -6321,6 +6327,8 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         title: typeof body?.title === 'string' && body.title.trim() ? body.title.trim() : null,
         created_at: createdAt,
         updated_at: createdAt,
+        pinned_at: null,
+        archived_at: null,
         configuration: configured ? cloneAgentConfiguration(configured.value) : null,
       }
       agentSessions.set(session.session_id, session)
@@ -6332,6 +6340,30 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         })
       }
       return { status: 201, body: ok(session, 'req_preview_agent_session') }
+    }
+
+    if (method === 'POST' && parts[1] === 'sessions' && parts[2] &&
+      ['pin', 'unpin', 'archive', 'unarchive'].includes(parts[3]) &&
+      parts.length === 4) {
+      const session = agentSessions.get(decodeURIComponent(parts[2]))
+      if (!ownsAgentSession(session, workspaceId, access.user.user_id)) {
+        return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
+      }
+      const action = parts[3]
+      if (action === 'pin' && session.archived_at) {
+        return fail(409, 'AGENT_SESSION_STATE_CONFLICT', '已归档的 Agent 会话不能置顶')
+      }
+      if (action === 'archive' && activeAgentRunForSession(session.session_id)) {
+        return fail(409, 'AGENT_SESSION_STATE_CONFLICT', '运行中的 Agent 会话不能归档')
+      }
+      if (action === 'pin') session.pinned_at = now()
+      if (action === 'unpin') session.pinned_at = null
+      if (action === 'archive') {
+        session.archived_at = now()
+        session.pinned_at = null
+      }
+      if (action === 'unarchive') session.archived_at = null
+      return { status: 200, body: ok(session, `req_preview_agent_session_${action}`) }
     }
 
     if (parts[1] === 'sessions' && parts[2] &&
@@ -6401,6 +6433,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const session = agentSessions.get(decodeURIComponent(parts[2]))
       if (!ownsAgentSession(session, workspaceId, access.user.user_id)) {
         return fail(404, 'AGENT_SESSION_NOT_FOUND', 'Agent Session 不存在')
+      }
+      if (session.archived_at) {
+        return fail(
+          409,
+          'AGENT_RUN_STATE_CONFLICT',
+          '已归档的 Agent 会话不能创建新 Run；请先恢复会话',
+        )
       }
       const idempotencyKey = request.headers['idempotency-key']
       if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200) {

@@ -109,6 +109,95 @@ export function stableUnit(value: string): number {
 
 type NebulaPoint = GraphPoint & { id: string }
 
+function keepNebulaPointInside(
+  point: NebulaPoint,
+  centerX: number,
+  centerY: number,
+  radiusX: number,
+  radiusY: number,
+): void {
+  const dx = point.x - centerX
+  const dy = point.y - centerY
+  if (radiusX <= 0 || radiusY <= 0) {
+    point.x = radiusX > 0
+      ? Math.max(centerX - radiusX, Math.min(centerX + radiusX, point.x))
+      : centerX
+    point.y = radiusY > 0
+      ? Math.max(centerY - radiusY, Math.min(centerY + radiusY, point.y))
+      : centerY
+    return
+  }
+  const normalizedDistance = Math.hypot(dx / radiusX, dy / radiusY)
+  if (normalizedDistance <= 1 || normalizedDistance === 0) return
+  const factor = 0.999999 / normalizedDistance
+  point.x = centerX + dx * factor
+  point.y = centerY + dy * factor
+}
+
+function nebulaCellKey(point: GraphPoint, cellSize: number): string {
+  return `${Math.floor(point.x / cellSize)}:${Math.floor(point.y / cellSize)}`
+}
+
+function buildNebulaBuckets(
+  points: readonly NebulaPoint[],
+  cellSize: number,
+): Map<string, number[]> {
+  const buckets = new Map<string, number[]>()
+  for (let index = 0; index < points.length; index += 1) {
+    const key = nebulaCellKey(points[index]!, cellSize)
+    const bucket = buckets.get(key) ?? []
+    bucket.push(index)
+    buckets.set(key, bucket)
+  }
+  return buckets
+}
+
+function nearbyNebulaIndices(
+  point: NebulaPoint,
+  buckets: ReadonlyMap<string, readonly number[]>,
+  cellSize: number,
+): number[] {
+  const cellX = Math.floor(point.x / cellSize)
+  const cellY = Math.floor(point.y / cellSize)
+  const nearby: number[] = []
+  for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+    for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+      nearby.push(...(buckets.get(`${cellX + offsetX}:${cellY + offsetY}`) ?? []))
+    }
+  }
+  return nearby
+}
+
+function separateNebulaPair(
+  left: NebulaPoint,
+  right: NebulaPoint,
+  minDistance: number,
+  radiusX: number,
+  radiusY: number,
+): boolean {
+  let dx = right.x - left.x
+  let dy = right.y - left.y
+  let distance = Math.hypot(dx, dy)
+  if (distance >= minDistance) return false
+  if (distance < 0.001) {
+    const angle = stableUnit(`${left.id}:${right.id}:collision`) * Math.PI * 2
+    const ellipseX = Math.cos(angle) * radiusX
+    const ellipseY = Math.sin(angle) * radiusY
+    const ellipseDistance = Math.hypot(ellipseX, ellipseY) || 1
+    dx = ellipseX / ellipseDistance
+    dy = ellipseY / ellipseDistance
+    distance = 1
+  }
+  const push = (minDistance - distance) * 0.6
+  const unitX = dx / distance
+  const unitY = dy / distance
+  left.x -= unitX * push
+  left.y -= unitY * push
+  right.x += unitX * push
+  right.y += unitY * push
+  return true
+}
+
 /**
  * 给总览节点留出最小可辨识间距。它不是力导向布局：只处理相互碰撞的
  * 点并把点留在近圆星云边界里，因此不会形成外围环。
@@ -129,25 +218,9 @@ function separateNebulaPoints(
     ),
   )
 
-  function keepInside(point: NebulaPoint) {
-    const dx = point.x - centerX
-    const dy = point.y - centerY
-    if (radiusX <= 0 || radiusY <= 0) {
-      point.x = radiusX > 0
-        ? Math.max(centerX - radiusX, Math.min(centerX + radiusX, point.x))
-        : centerX
-      point.y = radiusY > 0
-        ? Math.max(centerY - radiusY, Math.min(centerY + radiusY, point.y))
-        : centerY
-      return
-    }
-    const normalizedDistance = Math.hypot(dx / radiusX, dy / radiusY)
-    if (normalizedDistance <= 1 || normalizedDistance === 0) return
-    const factor = 0.999999 / normalizedDistance
-    point.x = centerX + dx * factor
-    point.y = centerY + dy * factor
-  }
-
+  const keepInside = (point: NebulaPoint) => keepNebulaPointInside(
+    point, centerX, centerY, radiusX, radiusY,
+  )
   for (const point of points) keepInside(point)
 
   // 小图多轮消除碰撞；高密度星云的节点本身会缩小，减少迭代可把 764 节点
@@ -157,30 +230,13 @@ function separateNebulaPoints(
     : points.length >= 260 ? 12 : 40
   for (let iteration = 0; iteration < maxIterations; iteration += 1) {
     let moved = false
+    const buckets = buildNebulaBuckets(points, minDistance)
     for (let first = 0; first < points.length; first += 1) {
       const left = points[first]!
-      for (let second = first + 1; second < points.length; second += 1) {
+      for (const second of nearbyNebulaIndices(left, buckets, minDistance)) {
+        if (second <= first) continue
         const right = points[second]!
-        let dx = right.x - left.x
-        let dy = right.y - left.y
-        let distance = Math.hypot(dx, dy)
-        if (distance >= minDistance) continue
-        if (distance < 0.001) {
-          const angle = stableUnit(`${left.id}:${right.id}:collision`) * Math.PI * 2
-          const ellipseX = Math.cos(angle) * radiusX
-          const ellipseY = Math.sin(angle) * radiusY
-          const ellipseDistance = Math.hypot(ellipseX, ellipseY) || 1
-          dx = ellipseX / ellipseDistance
-          dy = ellipseY / ellipseDistance
-          distance = 1
-        }
-        const push = (minDistance - distance) * 0.6
-        const unitX = dx / distance
-        const unitY = dy / distance
-        left.x -= unitX * push
-        left.y -= unitY * push
-        right.x += unitX * push
-        right.y += unitY * push
+        if (!separateNebulaPair(left, right, minDistance, radiusX, radiusY)) continue
         keepInside(left)
         keepInside(right)
         moved = true

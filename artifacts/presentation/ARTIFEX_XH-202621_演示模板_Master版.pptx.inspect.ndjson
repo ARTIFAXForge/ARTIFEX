@@ -1,0 +1,241 @@
+{"kind":"deck","id":"pr/hgz8fs","name":"Deck"}
+{"kind":"layout","layoutId":"cbb4ff9b-0906-4c15-807b-e77f7a4e43ff","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"090d9028-e6bf-4177-aaee-23d81d4e138c","name":"Title Slide","type":"title"}
+{"kind":"layout","layoutId":"bfb9dbda-523e-4e9f-9bea-614cc5b3fde5","name":"01｜封面 Cover","placeholders":[{"name":"title","type":"title","textPreview":"[项目名称]"},{"name":"subtitle","type":"subtitle","textPreview":"[一句话定位：问题 × 方法 × 可验证价值]"},{"name":"body","type":"body","textPreview":"[赛事 / 团队 / 日期]"}]}
+{"kind":"layout","layoutId":"8cb1658f-a049-4457-85c2-dcc23e7e641f","name":"02｜核心判断 Statement","placeholders":[{"name":"title","type":"title","textPreview":"[一句话说清：谁的什么问题，为什么现在必须解决]"},{"name":"subtitle","type":"subtitle","textPreview":"[只保留一条补充解释，支撑主张，不重复标题]"}]}
+{"kind":"layout","layoutId":"4be922e1-61b8-490f-a9ff-de6b9b9f4f4d","name":"03｜章节页 Section Divider","placeholders":[{"name":"title","type":"title","textPreview":"01  [章节名称]"},{"name":"subtitle","type":"subtitle","textPreview":"[这一章要回答的唯一问题]"}]}
+{"kind":"layout","layoutId":"1ed5dbdc-e1e8-4221-ab93-c0cbc3b0456f","name":"04｜证据窗口 Evidence","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"body","type":"body","textPreview":"[三条信号：每条不超过两行，先证据后解释]"},{"name":"picture","type":"picture","textPreview":"[放入趋势图 / 语料样例 / 关键证据截图]"}]}
+{"kind":"layout","layoutId":"a35a3128-7409-4f0d-aec7-6f56ba7682fc","name":"05｜技术流程 Architecture Flow","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"subtitle","type":"subtitle","textPreview":"[用一条主链解释输入、处理、图谱与分析；技术名词放在链路下方]"}]}
+{"kind":"layout","layoutId":"924c998c-1227-4ef2-a333-746078bc9c8d","name":"06｜图谱空间 Knowledge Graph","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"picture","type":"picture","textPreview":"[替换为岗位—能力—证据图谱截图或关系图]"},{"name":"body","type":"body","textPreview":"[右侧三条注释：关系、证据、可解释性]"}]}
+{"kind":"layout","layoutId":"7d924c23-0604-4ccc-bcd8-698c26ae8d76","name":"07｜动态演化 Before / After","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"body","type":"body","textPreview":"[用同一岗位或能力在两个时点的变化讲清演化逻辑]"}]}
+{"kind":"layout","layoutId":"5b4caf44-ee1f-4cf5-8d23-96a28400307d","name":"08｜双侧匹配 Matching","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"subtitle","type":"subtitle","textPreview":"[岗位侧]  ×  [人才侧]  →  [匹配结论与证据]"}]}
+{"kind":"layout","layoutId":"337d0963-c0d7-4cc5-89a0-9512dc3c23ce","name":"09｜演示主线 Demo Storyboard","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"body","type":"body","textPreview":"[四步以内：输入 → 处理 → 结果 → 证据；每步只给一个动作]"}]}
+{"kind":"layout","layoutId":"479d96f8-12e5-4880-bc16-69bb30eb4eba","name":"10｜产品大图 Full Visual","placeholders":[{"name":"title","type":"title","textPreview":"[先让评委看见产品，再解释细节]"},{"name":"picture","type":"picture","textPreview":"[替换为核心产品截图 / 演示定格帧]"},{"name":"body","type":"body","textPreview":"[侧边最多三条标注] |  | [标注 01] | [标注 02] | [标注 03]"}]}
+{"kind":"layout","layoutId":"d63487b7-1f34-4311-b344-e02b0fed5b57","name":"11｜验证闭环 Validation","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"body","type":"body","textPreview":"[只呈现正式锁定结果；每个结论必须能回到数据、截图或测试记录]"}]}
+{"kind":"layout","layoutId":"606e5507-5bf2-41ca-8396-45d785f57341","name":"12｜评分对照 Scorecard","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"body","type":"body","textPreview":"[每个评分维度只绑定最强证据，不重复堆同一结果]"}]}
+{"kind":"layout","layoutId":"26294deb-9a7a-4653-a79d-94cd02181ee0","name":"13｜应用价值 Roadmap","placeholders":[{"name":"title","type":"title","textPreview":"[本页只讲一个核心结论]"},{"name":"body","type":"body","textPreview":"[从当前可用能力，过渡到研究深化与真实应用场景]"}]}
+{"kind":"layout","layoutId":"68062b4c-6a04-40dd-b54f-fb539f8a711a","name":"14｜结尾 Closing","placeholders":[{"name":"title","type":"title","textPreview":"[最后只留一句可复述的话]"},{"name":"subtitle","type":"subtitle","textPreview":"[下一步行动 / 联系方式 / Q&A]"}]}
+{"kind":"slide","id":"sl/2ya6r6","slide":1,"title":"ARTIFEX","textShapes":4}
+{"kind":"textbox","id":"sh/kjydc7ex","slide":1,"name":"placeholder_1","placeholder":"title","text":"ARTIFEX\n项目演示模板","textPreview":"ARTIFEX | 项目演示模板","textChars":14,"textLines":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/jipc32dc","slide":1,"name":"placeholder_2","placeholder":"subtitle","text":"[一句话定位：岗位与能力图谱 × 动态演化 × 可解释应用]","textPreview":"[一句话定位：岗位与能力图谱 × 动态演化 × 可解释应用]","textChars":30,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/ihgvaxwr","slide":1,"name":"placeholder_3","placeholder":"body","text":"[赛事 / 团队 / 日期]","textPreview":"[赛事 / 团队 / 日期]","textChars":14,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/s7ydg7et","slide":1,"text":"PPT MASTER EDITION","textPreview":"PPT MASTER EDITION","textChars":18,"textLines":1,"bbox":[896,510,304,26]}
+{"kind":"image","id":"im/8jehgzi1","slide":1,"name":"","alt":"ARTIFEX 品牌图形","bbox":[896,172,304,304]}
+{"kind":"notes","id":"nt/2ya6r6","slide":1,"text":"模板提示：封面只写项目名、定位和必要元信息；右侧品牌图形不要替换为复杂海报。\n[Sources]\n- https://www.ycombinator.com/blog/guide-to-demo-day-pitches/\n- https://sequoiacap.com/article/writing-a-business-plan\n- https://gamma.app/templates/demo-day-presentation-cevg9d4kn2op15i\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/84rsyp","slide":2,"title":"[一句话说清：谁的什么问题，为什么现在必须解决]","textShapes":7}
+{"kind":"textbox","id":"sh/ofmlsrid","slide":2,"name":"placeholder_1","placeholder":"title","text":"[一句话说清：谁的什么问题，为什么现在必须解决]","textPreview":"[一句话说清：谁的什么问题，为什么现在必须解决]","textChars":24,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/ned4z61s","slide":2,"name":"placeholder_2","placeholder":"subtitle","text":"[补充一句：当前做法在哪个关键环节失真或失效]","textPreview":"[补充一句：当前做法在哪个关键环节失真或失效]","textChars":23,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/mt43q107","slide":2,"name":"section-2","text":"OPENING","textPreview":"OPENING","textChars":7,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/1svmxwjm","slide":2,"name":"page-2","text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/0r2lorih","slide":2,"bbox":[940,242,80,64]}
+{"kind":"shape","id":"sh/zqt4vm1w","slide":2,"bbox":[940,392,78,74]}
+{"kind":"shape","id":"sh/epk3mh0b","slide":2,"bbox":[890,256,0,148]}
+{"kind":"textbox","id":"sh/dobmtcjq","slide":2,"text":"多源\n数据","textPreview":"多源 | 数据","textChars":5,"textLines":2,"bbox":[870,160,94,94]}
+{"kind":"textbox","id":"sh/cn2lk7i5","slide":2,"text":"岗位 × 能力\n图谱","textPreview":"岗位 × 能力 | 图谱","textChars":10,"textLines":2,"bbox":[1046,302,110,110]}
+{"kind":"textbox","id":"sh/ytwjytgv","slide":2,"text":"证据与\n演化","textPreview":"证据与 | 演化","textChars":6,"textLines":2,"bbox":[866,462,98,98]}
+{"kind":"notes","id":"nt/84rsyp","slide":2,"text":"模板提示：这一页采用 Demo Day 的“一页一主张”，右侧只保留一个可记忆关系图。\n[Sources]\n- https://www.ycombinator.com/blog/guide-to-demo-day-pitches/\n- https://sequoiacap.com/article/writing-a-business-plan\n- https://gamma.app/templates/demo-day-presentation-cevg9d4kn2op15i\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/jf1k96","slide":3,"title":"01  问题与机会","textShapes":3}
+{"kind":"textbox","id":"sh/nadk76ps","slide":3,"name":"placeholder_1","placeholder":"title","text":"01  问题与机会","textPreview":"01  问题与机会","textChars":9,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/8bm10b6d","slide":3,"name":"placeholder_2","placeholder":"subtitle","text":"[先证明问题真实、重要、正在变化]","textPreview":"[先证明问题真实、重要、正在变化]","textChars":17,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/9cv29g7y","slide":3,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[1110,646,98,28]}
+{"kind":"notes","id":"nt/jf1k96","slide":3,"text":"模板提示：章节页只负责换气和提问，不承载具体数据。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/adaxdq","slide":4,"title":"[用一个证据窗口锁定真实痛点]","textShapes":6}
+{"kind":"textbox","id":"sh/raxszil0","slide":4,"name":"placeholder_1","placeholder":"title","text":"[用一个证据窗口锁定真实痛点]","textPreview":"[用一个证据窗口锁定真实痛点]","textChars":15,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/sb6t8nml","slide":4,"name":"placeholder_2","placeholder":"body","text":"01  [关键现象]\n\n02  [为什么会造成决策偏差]\n\n03  [为什么现有方法难以持续应对]","textPreview":"01  [关键现象] |  | 02  [为什么会造成决策偏差] |  | 03  [为什么现有方法难以持续应对]","textChars":49,"textLines":5,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/dcfa1s36","slide":4,"name":"section-4","text":"问题与机会","textPreview":"问题与机会","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/i54r2d4j","slide":4,"name":"page-4","text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"textbox","id":"sh/36dsvil4","slide":4,"name":"placeholder_3","placeholder":"picture","text":"[放入一张最强证据图]\n趋势 / 样例 / 语料 / 现场截图","textPreview":"[放入一张最强证据图] | 趋势 / 样例 / 语料 / 现场截图","textChars":31,"textLines":2,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/47m94nmp","slide":4,"text":"证据来源","textPreview":"证据来源","textChars":4,"textLines":1,"bbox":[534,246,116,32]}
+{"kind":"shape","id":"sh/58vaxs3a","slide":4,"bbox":[548,320,604,0]}
+{"kind":"shape","id":"sh/218byh4n","slide":4,"bbox":[548,392,604,0]}
+{"kind":"shape","id":"sh/n2hs72l8","slide":4,"bbox":[548,464,604,0]}
+{"kind":"notes","id":"nt/adaxdq","slide":4,"text":"模板提示：用最强证据支撑一条判断；不要把问题页做成背景综述。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf\n- https://www.ycombinator.com/blog/guide-to-demo-day-pitches/\n- https://sequoiacap.com/article/writing-a-business-plan"}
+{"kind":"slide","id":"sl/jsr3pj","slide":5,"title":"02  方案与技术","textShapes":3}
+{"kind":"textbox","id":"sh/ojedovyl","slide":5,"name":"placeholder_1","placeholder":"title","text":"02  方案与技术","textPreview":"02  方案与技术","textChars":9,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/nilcvqx0","slide":5,"name":"placeholder_2","placeholder":"subtitle","text":"[把复杂技术压缩为一条可解释主链]","textPreview":"[把复杂技术压缩为一条可解释主链]","textChars":17,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/mhcvmlgf","slide":5,"text":"05","textPreview":"05","textChars":2,"textLines":1,"bbox":[1110,646,98,28]}
+{"kind":"notes","id":"nt/jsr3pj","slide":5,"text":"模板提示：进入技术章节前，先告诉评委这一章要回答什么。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/iy5hw4","slide":6,"title":"[让多源数据进入一条可解释的图谱流水线]","textShapes":17}
+{"kind":"textbox","id":"sh/ix03ydsr","slide":6,"name":"placeholder_1","placeholder":"title","text":"[让多源数据进入一条可解释的图谱流水线]","textPreview":"[让多源数据进入一条可解释的图谱流水线]","textChars":20,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/50b2tsbi","slide":6,"name":"placeholder_2","placeholder":"subtitle","text":"[主链保持四步；算法、模型和组件放在每步下方作为可替换注释]","textPreview":"[主链保持四步；算法、模型和组件放在每步下方作为可替换注释]","textChars":30,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/4z2l0nax","slide":6,"name":"section-6","text":"方案与技术","textPreview":"方案与技术","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/r2tkvit8","slide":6,"name":"page-6","text":"06","textPreview":"06","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/q1k32xs3","slide":6,"name":"flow-stage-1","bbox":[72,300,228,166]}
+{"kind":"textbox","id":"sh/dobmxsbe","slide":6,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[92,322,50,32]}
+{"kind":"textbox","id":"sh/s32l4nat","slide":6,"text":"[多源采集]","textPreview":"[多源采集]","textChars":6,"textLines":1,"bbox":[92,382,188,38]}
+{"kind":"textbox","id":"sh/76pkjyt4","slide":6,"text":"[关键方法 / 证据]","textPreview":"[关键方法 / 证据]","textChars":11,"textLines":1,"bbox":[92,436,188,24]}
+{"kind":"shape","id":"sh/65gjqtsj","slide":6,"name":"flow-stage-2","bbox":[358,300,228,166]}
+{"kind":"textbox","id":"sh/4vqhgze5","slide":6,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[378,322,50,32]}
+{"kind":"textbox","id":"sh/5wzip4fa","slide":6,"text":"[清洗对齐]","textPreview":"[清洗对齐]","textChars":6,"textLines":1,"bbox":[378,382,188,38]}
+{"kind":"textbox","id":"sh/i98zepwz","slide":6,"text":"[关键方法 / 证据]","textPreview":"[关键方法 / 证据]","textChars":11,"textLines":1,"bbox":[378,436,188,24]}
+{"kind":"shape","id":"sh/3ah0nuxk","slide":6,"name":"flow-stage-3","bbox":[644,300,228,166]}
+{"kind":"textbox","id":"sh/szqhkje1","slide":6,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[664,322,50,32]}
+{"kind":"textbox","id":"sh/d0jit4fm","slide":6,"text":"[图谱构建]","textPreview":"[图谱构建]","textChars":6,"textLines":1,"bbox":[664,382,188,38]}
+{"kind":"textbox","id":"sh/qx8zi9wv","slide":6,"text":"[关键方法 / 证据]","textPreview":"[关键方法 / 证据]","textChars":11,"textLines":1,"bbox":[664,436,188,24]}
+{"kind":"shape","id":"sh/ryh0rexg","slide":6,"name":"flow-stage-4","bbox":[930,300,228,166]}
+{"kind":"textbox","id":"sh/836h8fex","slide":6,"text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[950,322,50,32]}
+{"kind":"textbox","id":"sh/94fyhkf2","slide":6,"text":"[演化分析]","textPreview":"[演化分析]","textChars":6,"textLines":1,"bbox":[950,382,188,38]}
+{"kind":"textbox","id":"sh/907ylg76","slide":6,"text":"[关键方法 / 证据]","textPreview":"[关键方法 / 证据]","textChars":11,"textLines":1,"bbox":[950,436,188,24]}
+{"kind":"shape","id":"sh/ozyxcb6l","slide":6,"bbox":[300,383,58,0]}
+{"kind":"shape","id":"sh/nypwj6p0","slide":6,"bbox":[586,383,58,0]}
+{"kind":"shape","id":"sh/mxgfa18f","slide":6,"bbox":[872,383,58,0]}
+{"kind":"textbox","id":"sh/xo7ypg72","slide":6,"text":"[贯穿全链路：质量控制 / 来源追踪 / 可解释证据]","textPreview":"[贯穿全链路：质量控制 / 来源追踪 / 可解释证据]","textChars":27,"textLines":1,"bbox":[210,522,860,42]}
+{"kind":"shape","id":"sh/w3yxgb6h","slide":6,"bbox":[214,570,852,0]}
+{"kind":"notes","id":"nt/iy5hw4","slide":6,"text":"模板提示：技术页只画主干。正式版本把具体模型名放在节点下方，不让模型名抢走故事主线。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf\n- https://www.ycombinator.com/blog/guide-to-demo-day-pitches/\n- https://sequoiacap.com/article/writing-a-business-plan"}
+{"kind":"slide","id":"sl/nc7d22","slide":7,"title":"[把岗位—能力—证据关系放进一个可探索空间]","textShapes":11}
+{"kind":"textbox","id":"sh/ehcb614v","slide":7,"name":"placeholder_1","placeholder":"title","text":"[把岗位—能力—证据关系放进一个可探索空间]","textPreview":"[把岗位—能力—证据关系放进一个可探索空间]","textChars":22,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/1knahg36","slide":7,"name":"placeholder_3","placeholder":"body","text":"01  [关系]\n从节点到边的含义\n\n02  [证据]\n每条关系如何追溯\n\n03  [解释]\n如何支持结论复核","textPreview":"01  [关系] | 从节点到边的含义 |  | 02  [证据] | 每条关系如何追溯 |  | 03  [解释] | 如何支持结论复核","textChars":55,"textLines":8,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/gjet8bm1","slide":7,"name":"section-7","text":"方案与技术","textPreview":"方案与技术","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/relsbml4","slide":7,"name":"page-7","text":"07","textPreview":"07","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/6dcr2h4j","slide":7,"name":"placeholder_2","placeholder":"picture","bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/tg3adw3a","slide":7,"bbox":[252,309,197,29]}
+{"kind":"shape","id":"sh/sfut4rmp","slide":7,"bbox":[252,338,120,156]}
+{"kind":"shape","id":"sh/bapsnqlo","slide":7,"bbox":[449,309,219,75]}
+{"kind":"shape","id":"sh/q9gbel43","slide":7,"bbox":[372,384,296,110]}
+{"kind":"shape","id":"sh/0vix0f6x","slide":7,"bbox":[668,384,60,146]}
+{"kind":"shape","id":"sh/1wret0ni","slide":7,"bbox":[668,313,125,71]}
+{"kind":"shape","id":"sh/et0vy5or","slide":7,"bbox":[728,313,65,217]}
+{"kind":"textbox","id":"sh/zu9wra5c","slide":7,"text":"岗位","textPreview":"岗位","textChars":2,"textLines":1,"bbox":[206,292,92,92]}
+{"kind":"textbox","id":"sh/crydwv6l","slide":7,"text":"领域","textPreview":"领域","textChars":2,"textLines":1,"bbox":[408,268,82,82]}
+{"kind":"textbox","id":"sh/ds7ep0n6","slide":7,"text":"能力","textPreview":"能力","textChars":2,"textLines":1,"bbox":[614,330,108,108]}
+{"kind":"textbox","id":"sh/qpgvulof","slide":7,"text":"证据","textPreview":"证据","textChars":2,"textLines":1,"bbox":[336,458,72,72]}
+{"kind":"textbox","id":"sh/rqpwnq50","slide":7,"text":"演化","textPreview":"演化","textChars":2,"textLines":1,"bbox":[690,492,76,76]}
+{"kind":"textbox","id":"sh/4nydsb6p","slide":7,"text":"节点","textPreview":"节点","textChars":2,"textLines":1,"bbox":[764,284,58,58]}
+{"kind":"textbox","id":"sh/po7elgna","slide":7,"text":"[用正式截图替换该示意图；保留右侧解释结构]","textPreview":"[用正式截图替换该示意图；保留右侧解释结构]","textChars":22,"textLines":1,"bbox":[258,556,462,24]}
+{"kind":"notes","id":"nt/nc7d22","slide":7,"text":"模板提示：大图优先，右侧注释只帮助评委读图，不复述界面全部信息。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/2m2xw4","slide":8,"title":"[用前后对比讲清动态演化，不堆功能]","textShapes":7}
+{"kind":"textbox","id":"sh/q98f2xs3","slide":8,"name":"placeholder_1","placeholder":"title","text":"[用前后对比讲清动态演化，不堆功能]","textPreview":"[用前后对比讲清动态演化，不堆功能]","textChars":18,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/dczyxsru","slide":8,"name":"placeholder_2","placeholder":"body","text":"[用同一对象、同一尺度、两个时点对比；只标出最重要的变化]","textPreview":"[用同一对象、同一尺度、两个时点对比；只标出最重要的变化]","textChars":29,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/cbqx4na9","slide":8,"name":"section-8","text":"方案与技术","textPreview":"方案与技术","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/ze1gz29k","slide":8,"name":"page-8","text":"08","textPreview":"08","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"textbox","id":"sh/ydsf6xsz","slide":8,"text":"[T₀ 状态截图 / 图谱切片]","textPreview":"[T₀ 状态截图 / 图谱切片]","textChars":16,"textLines":1,"bbox":[118,396,400,34]}
+{"kind":"textbox","id":"sh/lgjy1crq","slide":8,"text":"[T₁ 状态截图 / 图谱切片]","textPreview":"[T₁ 状态截图 / 图谱切片]","textChars":16,"textLines":1,"bbox":[762,396,400,34]}
+{"kind":"shape","id":"sh/0fax87a5","slide":8,"bbox":[596,380,86,54]}
+{"kind":"textbox","id":"sh/fixwnitg","slide":8,"text":"[变化原因 / 证据]","textPreview":"[变化原因 / 证据]","textChars":11,"textLines":1,"bbox":[548,456,182,26]}
+{"kind":"notes","id":"nt/2m2xw4","slide":8,"text":"模板提示：同一尺度前后对比比两张无关截图更有说服力；变化原因放在箭头附近。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/vpd8bv","slide":9,"title":"[把岗位侧和人才侧汇合为可解释匹配]","textShapes":8}
+{"kind":"textbox","id":"sh/4vmt47y1","slide":9,"name":"placeholder_1","placeholder":"title","text":"[把岗位侧和人才侧汇合为可解释匹配]","textPreview":"[把岗位侧和人才侧汇合为可解释匹配]","textChars":18,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/3udsb2hg","slide":9,"name":"placeholder_2","placeholder":"subtitle","text":"[两个输入、一个结论、三类证据；不要把算法细节摊成参数表]","textPreview":"[两个输入、一个结论、三类证据；不要把算法细节摊成参数表]","textChars":29,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/294r2xgb","slide":9,"name":"section-9","text":"方案与技术","textPreview":"方案与技术","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/h8va9szq","slide":9,"name":"page-9","text":"09","textPreview":"09","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/g72907y5","slide":9,"name":"match-left","bbox":[72,282,330,248]}
+{"kind":"shape","id":"sh/f6ts72hk","slide":9,"name":"match-center","bbox":[486,242,308,328]}
+{"kind":"shape","id":"sh/u5kryxgz","slide":9,"name":"match-right","bbox":[878,282,330,248]}
+{"kind":"textbox","id":"sh/t4ba5sze","slide":9,"text":"岗位侧\n[JD / 岗位图谱]","textPreview":"岗位侧 | [JD / 岗位图谱]","textChars":15,"textLines":2,"bbox":[116,338,242,88]}
+{"kind":"textbox","id":"sh/s329wnyt","slide":9,"text":"人才侧\n[简历 / 能力图谱]","textPreview":"人才侧 | [简历 / 能力图谱]","textChars":15,"textLines":2,"bbox":[922,338,242,88]}
+{"kind":"textbox","id":"sh/qlkrit4f","slide":9,"text":"[匹配结论]","textPreview":"[匹配结论]","textChars":6,"textLines":1,"bbox":[530,306,220,46]}
+{"kind":"textbox","id":"sh/bmtsbyl0","slide":9,"text":"[分数]\n[差距]\n[证据]","textPreview":"[分数] | [差距] | [证据]","textChars":14,"textLines":3,"bbox":[548,390,184,106]}
+{"kind":"shape","id":"sh/cn2tk3ml","slide":9,"bbox":[402,406,84,0]}
+{"kind":"shape","id":"sh/dobad83q","slide":9,"bbox":[794,406,84,0]}
+{"kind":"notes","id":"nt/vpd8bv","slide":9,"text":"模板提示：把匹配讲成两侧信息如何汇合，以及结论如何解释；不要先讲相似度公式。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/1txadx","slide":10,"title":"03  演示与验证","textShapes":3}
+{"kind":"textbox","id":"sh/87edoze5","slide":10,"name":"placeholder_1","placeholder":"title","text":"03  演示与验证","textPreview":"03  演示与验证","textChars":9,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/765cfexk","slide":10,"name":"placeholder_2","placeholder":"subtitle","text":"[用最短路径证明：能运行、可解释、可复核]","textPreview":"[用最短路径证明：能运行、可解释、可复核]","textChars":21,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/65wbm9wf","slide":10,"text":"10","textPreview":"10","textChars":2,"textLines":1,"bbox":[1110,646,98,28]}
+{"kind":"notes","id":"nt/1txadx","slide":10,"text":"模板提示：演示章节与正式录屏保持同一顺序，避免评委重新建立心智模型。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/atlxt1","slide":11,"title":"[十分钟演示只走一条主线]","textShapes":17}
+{"kind":"textbox","id":"sh/g7i9cvy5","slide":11,"name":"placeholder_1","placeholder":"title","text":"[十分钟演示只走一条主线]","textPreview":"[十分钟演示只走一条主线]","textChars":13,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/f69s3qx0","slide":11,"name":"placeholder_2","placeholder":"body","text":"[四步以内：输入 → 处理 → 结果 → 证据；每步只给一个动作]","textPreview":"[四步以内：输入 → 处理 → 结果 → 证据；每步只给一个动作]","textChars":33,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/e50ralgf","slide":11,"name":"section-11","text":"演示与验证","textPreview":"演示与验证","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/t4ra10fu","slide":11,"name":"page-11","text":"11","textPreview":"11","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/s3i98vy9","slide":11,"name":"story-1","bbox":[72,292,228,202]}
+{"kind":"textbox","id":"sh/r2pszqho","slide":11,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[92,312,52,34]}
+{"kind":"textbox","id":"sh/61gr6lg3","slide":11,"text":"[选择案例]","textPreview":"[选择案例]","textChars":6,"textLines":1,"bbox":[92,370,188,36]}
+{"kind":"textbox","id":"sh/d0badkfy","slide":11,"text":"[操作]\n[画面]\n[讲解句]","textPreview":"[操作] | [画面] | [讲解句]","textChars":15,"textLines":3,"bbox":[92,418,188,62]}
+{"kind":"shape","id":"sh/cz2tkfyd","slide":11,"name":"story-2","bbox":[358,320,228,202]}
+{"kind":"textbox","id":"sh/apcj2xo3","slide":11,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[378,340,52,34]}
+{"kind":"textbox","id":"sh/bqlkv258","slide":11,"text":"[触发分析]","textPreview":"[触发分析]","textChars":6,"textLines":1,"bbox":[378,398,188,36]}
+{"kind":"textbox","id":"sh/cru1476t","slide":11,"text":"[操作]\n[画面]\n[讲解句]","textPreview":"[操作] | [画面] | [讲解句]","textChars":15,"textLines":3,"bbox":[378,446,188,62]}
+{"kind":"shape","id":"sh/xs32xcne","slide":11,"name":"story-3","bbox":[644,292,228,202]}
+{"kind":"textbox","id":"sh/2lsjydor","slide":11,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[664,312,52,34]}
+{"kind":"textbox","id":"sh/nmlkri5c","slide":11,"text":"[查看图谱]","textPreview":"[查看图谱]","textChars":6,"textLines":1,"bbox":[664,370,188,36]}
+{"kind":"textbox","id":"sh/onu10n6x","slide":11,"text":"[操作]\n[画面]\n[讲解句]","textPreview":"[操作] | [画面] | [讲解句]","textChars":15,"textLines":3,"bbox":[664,418,188,62]}
+{"kind":"shape","id":"sh/po32tsni","slide":11,"name":"story-4","bbox":[930,320,228,202]}
+{"kind":"textbox","id":"sh/6hwjahov","slide":11,"text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[950,340,52,34]}
+{"kind":"textbox","id":"sh/7i5k3m5g","slide":11,"text":"[核验证据]","textPreview":"[核验证据]","textChars":6,"textLines":1,"bbox":[950,398,188,36]}
+{"kind":"textbox","id":"sh/32xgvel8","slide":11,"text":"[操作]\n[画面]\n[讲解句]","textPreview":"[操作] | [画面] | [讲解句]","textChars":15,"textLines":3,"bbox":[950,446,188,62]}
+{"kind":"shape","id":"sh/i1oz294n","slide":11,"bbox":[98,552,1080,0]}
+{"kind":"textbox","id":"sh/54zyxo3y","slide":11,"text":"[录屏与现场演示共用此顺序]","textPreview":"[录屏与现场演示共用此顺序]","textChars":14,"textLines":1,"bbox":[420,570,440,24]}
+{"kind":"notes","id":"nt/atlxt1","slide":11,"text":"模板提示：正式录屏总时长受限时，保持四步主线比完整遍历菜单更有效。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf\n- https://www.ycombinator.com/blog/guide-to-demo-day-pitches/\n- https://gamma.app/templates/demo-day-presentation-cevg9d4kn2op15i"}
+{"kind":"slide","id":"sl/g9oi6g","slide":12,"title":"[先让评委看见产品，再解释细节]","textShapes":6}
+{"kind":"textbox","id":"sh/rihcj2ds","slide":12,"name":"placeholder_1","placeholder":"title","text":"[先让评委看见产品，再解释细节]","textPreview":"[先让评委看见产品，再解释细节]","textChars":16,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/sjqdcned","slide":12,"name":"placeholder_3","placeholder":"body","text":"[侧边最多三条标注]\n\n[标注 01]\n[标注 02]\n[标注 03]","textPreview":"[侧边最多三条标注] |  | [标注 01] | [标注 02] | [标注 03]","textChars":35,"textLines":5,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/dkzulsvy","slide":12,"name":"section-12","text":"演示与验证","textPreview":"演示与验证","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/el8vexw3","slide":12,"name":"page-12","text":"12","textPreview":"12","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"textbox","id":"sh/fmhcn2do","slide":12,"name":"placeholder_2","placeholder":"picture","text":"[替换为核心产品截图 / 演示定格帧]","textPreview":"[替换为核心产品截图 / 演示定格帧]","textChars":19,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"shape","id":"sh/0nadg7e9","slide":12,"name":"browser-topbar","bbox":[94,178,848,38]}
+{"kind":"shape","id":"sh/1ojupcvu","slide":12,"bbox":[112,191,10,10]}
+{"kind":"shape","id":"sh/upob2dwz","slide":12,"bbox":[134,191,10,10]}
+{"kind":"shape","id":"sh/vqxcbidk","slide":12,"bbox":[156,191,10,10]}
+{"kind":"textbox","id":"sh/761snm5s","slide":12,"text":"[应用 / 页面名称]","textPreview":"[应用 / 页面名称]","textChars":11,"textLines":1,"bbox":[200,187,620,18]}
+{"kind":"notes","id":"nt/g9oi6g","slide":12,"text":"模板提示：截图页只允许一张主图；侧边标注用于带评委看，不复述整个界面。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/rwg82e","slide":13,"title":"[所有结论都回到可复核证据]","textShapes":15}
+{"kind":"textbox","id":"sh/94zulsjq","slide":13,"name":"placeholder_1","placeholder":"title","text":"[所有结论都回到可复核证据]","textPreview":"[所有结论都回到可复核证据]","textChars":14,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/m18bqdkz","slide":13,"name":"placeholder_2","placeholder":"body","text":"[只呈现正式锁定结果；每个结论必须能回到数据、截图或测试记录]","textPreview":"[只呈现正式锁定结果；每个结论必须能回到数据、截图或测试记录]","textChars":31,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/n2hcji1k","slide":13,"name":"section-13","text":"演示与验证","textPreview":"演示与验证","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/w7qtgn2h","slide":13,"name":"page-13","text":"13","textPreview":"13","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/x8jupsjm","slide":13,"bbox":[72,280,252,208]}
+{"kind":"textbox","id":"sh/a58bexkb","slide":13,"text":"[填写正式结果]","textPreview":"[填写正式结果]","textChars":8,"textLines":1,"bbox":[94,318,208,58]}
+{"kind":"textbox","id":"sh/b6hcn21w","slide":13,"text":"[核心指标 A]","textPreview":"[核心指标 A]","textChars":8,"textLines":1,"bbox":[94,400,208,30]}
+{"kind":"textbox","id":"sh/kvadk72d","slide":13,"text":"[口径 / 样本 / 时间]","textPreview":"[口径 / 样本 / 时间]","textChars":14,"textLines":1,"bbox":[94,446,208,22]}
+{"kind":"shape","id":"sh/lwjutcjy","slide":13,"bbox":[364,280,252,208]}
+{"kind":"textbox","id":"sh/98zax872","slide":13,"text":"[填写正式结果]","textPreview":"[填写正式结果]","textChars":8,"textLines":1,"bbox":[386,318,208,58]}
+{"kind":"textbox","id":"sh/87q9o36h","slide":13,"text":"[核心指标 B]","textPreview":"[核心指标 B]","textChars":8,"textLines":1,"bbox":[386,400,208,30]}
+{"kind":"textbox","id":"sh/nmxsvipw","slide":13,"text":"[口径 / 样本 / 时间]","textPreview":"[口径 / 样本 / 时间]","textChars":14,"textLines":1,"bbox":[386,446,208,22]}
+{"kind":"shape","id":"sh/mlormdob","slide":13,"bbox":[656,280,252,208]}
+{"kind":"textbox","id":"sh/xcza1sny","slide":13,"text":"[填写正式结果]","textPreview":"[填写正式结果]","textChars":8,"textLines":1,"bbox":[678,318,208,58]}
+{"kind":"textbox","id":"sh/wbq9sn6t","slide":13,"text":"[核心指标 C]","textPreview":"[核心指标 C]","textChars":8,"textLines":1,"bbox":[678,400,208,30]}
+{"kind":"textbox","id":"sh/vahszi58","slide":13,"text":"[口径 / 样本 / 时间]","textPreview":"[口径 / 样本 / 时间]","textChars":14,"textLines":1,"bbox":[678,446,208,22]}
+{"kind":"shape","id":"sh/a98rqdon","slide":13,"bbox":[948,280,260,300]}
+{"kind":"textbox","id":"sh/dgfqpo7u","slide":13,"text":"证据登记","textPreview":"证据登记","textChars":4,"textLines":1,"bbox":[974,312,208,34]}
+{"kind":"textbox","id":"sh/cf69gj69","slide":13,"text":"[测试报告]\n[截图 / 视频时间码]\n[数据来源]\n[复核方式]","textPreview":"[测试报告] | [截图 / 视频时间码] | [数据来源] | [复核方式]","textChars":33,"textLines":4,"bbox":[974,374,208,150]}
+{"kind":"notes","id":"nt/rwg82e","slide":13,"text":"模板提示：这一页在最后一次验证完成前保持占位状态；只填写已经锁定、口径明确的正式结果。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/v5pek7","slide":14,"title":"[四个评分维度，各自都有一页答案]","textShapes":20}
+{"kind":"textbox","id":"sh/qdwr2xkb","slide":14,"name":"placeholder_1","placeholder":"title","text":"[四个评分维度，各自都有一页答案]","textPreview":"[四个评分维度，各自都有一页答案]","textChars":17,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/dgnaxsj2","slide":14,"name":"placeholder_2","placeholder":"body","text":"[每个评分维度只绑定最强证据，不重复堆同一结果]","textPreview":"[每个评分维度只绑定最强证据，不重复堆同一结果]","textChars":24,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/cfe94n2h","slide":14,"name":"section-14","text":"演示与验证","textPreview":"演示与验证","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/zi5sz218","slide":14,"name":"page-14","text":"14","textPreview":"14","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/yhwr6xkn","slide":14,"bbox":[72,270,1136,62]}
+{"kind":"textbox","id":"sh/lk7a1cjy","slide":14,"text":"完整性","textPreview":"完整性","textChars":3,"textLines":1,"bbox":[92,285,126,32]}
+{"kind":"textbox","id":"sh/kje9872t","slide":14,"text":"[权重]","textPreview":"[权重]","textChars":4,"textLines":1,"bbox":[246,289,92,24]}
+{"kind":"textbox","id":"sh/7mps3m14","slide":14,"text":"[本页最强证据]","textPreview":"[本页最强证据]","textChars":8,"textLines":1,"bbox":[378,288,430,26]}
+{"kind":"textbox","id":"sh/mlgrah0j","slide":14,"text":"[对应页码 / 演示时间码]","textPreview":"[对应页码 / 演示时间码]","textChars":14,"textLines":1,"bbox":[872,290,294,22]}
+{"kind":"shape","id":"sh/wnet8f2x","slide":14,"bbox":[72,352,1136,62]}
+{"kind":"textbox","id":"sh/xonuhkji","slide":14,"text":"技术创新","textPreview":"技术创新","textChars":4,"textLines":1,"bbox":[92,367,126,32]}
+{"kind":"textbox","id":"sh/alwb65k7","slide":14,"text":"[权重]","textPreview":"[权重]","textChars":4,"textLines":1,"bbox":[246,371,92,24]}
+{"kind":"textbox","id":"sh/bm5cfa1c","slide":14,"text":"[本页最强证据]","textPreview":"[本页最强证据]","textChars":8,"textLines":1,"bbox":[378,370,430,26]}
+{"kind":"textbox","id":"sh/kbytcz29","slide":14,"text":"[对应页码 / 演示时间码]","textPreview":"[对应页码 / 演示时间码]","textChars":14,"textLines":1,"bbox":[872,372,294,22]}
+{"kind":"shape","id":"sh/lc7ulkju","slide":14,"bbox":[72,434,1136,62]}
+{"kind":"textbox","id":"sh/y9wbapk3","slide":14,"text":"用户体验","textPreview":"用户体验","textChars":4,"textLines":1,"bbox":[92,449,126,32]}
+{"kind":"textbox","id":"sh/japcju1o","slide":14,"text":"[权重]","textPreview":"[权重]","textChars":4,"textLines":1,"bbox":[246,453,92,24]}
+{"kind":"textbox","id":"sh/8fydgzi5","slide":14,"text":"[本页最强证据]","textPreview":"[本页最强证据]","textChars":8,"textLines":1,"bbox":[378,452,430,26]}
+{"kind":"textbox","id":"sh/tg7up4jq","slide":14,"text":"[对应页码 / 演示时间码]","textPreview":"[对应页码 / 演示时间码]","textChars":14,"textLines":1,"bbox":[872,454,294,22]}
+{"kind":"shape","id":"sh/1wnut4bu","slide":14,"bbox":[72,516,1136,62]}
+{"kind":"textbox","id":"sh/gvut0za9","slide":14,"text":"实用价值","textPreview":"实用价值","textChars":4,"textLines":1,"bbox":[92,531,126,32]}
+{"kind":"textbox","id":"sh/fulcruto","slide":14,"text":"[权重]","textPreview":"[权重]","textChars":4,"textLines":1,"bbox":[246,535,92,24]}
+{"kind":"textbox","id":"sh/u9cbypsj","slide":14,"text":"[本页最强证据]","textPreview":"[本页最强证据]","textChars":8,"textLines":1,"bbox":[378,534,430,26]}
+{"kind":"textbox","id":"sh/p0nux4b6","slide":14,"text":"[对应页码 / 演示时间码]","textPreview":"[对应页码 / 演示时间码]","textChars":14,"textLines":1,"bbox":[872,536,294,22]}
+{"kind":"notes","id":"nt/v5pek7","slide":14,"text":"模板提示：评分对照页用于最终校验，不替代正文。正式版本填入权重、证据页和演示时间码。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}
+{"kind":"slide","id":"sl/g8a5jv","slide":15,"title":"[从比赛作品走向持续演进的研究与应用系统]","textShapes":11}
+{"kind":"textbox","id":"sh/pofahsvy","slide":15,"name":"placeholder_1","placeholder":"title","text":"[从比赛作品走向持续演进的研究与应用系统]","textPreview":"[从比赛作品走向持续演进的研究与应用系统]","textChars":21,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/2lobmdcn","slide":15,"name":"placeholder_2","placeholder":"body","text":"[从当前可用能力，过渡到研究深化与真实应用场景]","textPreview":"[从当前可用能力，过渡到研究深化与真实应用场景]","textChars":24,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/3mxsfids","slide":15,"name":"section-15","text":"价值与落地","textPreview":"价值与落地","textChars":5,"textLines":1,"bbox":[930,679,160,18]}
+{"kind":"textbox","id":"sh/gj6tknuh","slide":15,"name":"page-15","text":"15","textPreview":"15","textChars":2,"textLines":1,"bbox":[1112,676,96,22]}
+{"kind":"shape","id":"sh/hkfad8v2","slide":15,"bbox":[72,330,310,206]}
+{"kind":"textbox","id":"sh/uh4ridwb","slide":15,"text":"现在","textPreview":"现在","textChars":2,"textLines":1,"bbox":[96,356,262,32]}
+{"kind":"textbox","id":"sh/fidsbidw","slide":15,"text":"[当前可用能力]\n[已验证场景]","textPreview":"[当前可用能力] | [已验证场景]","textChars":16,"textLines":2,"bbox":[96,412,262,74]}
+{"kind":"shape","id":"sh/sfm9g3e5","slide":15,"bbox":[420,286,350,250]}
+{"kind":"textbox","id":"sh/tgva98vq","slide":15,"text":"下一步","textPreview":"下一步","textChars":3,"textLines":1,"bbox":[444,312,302,32]}
+{"kind":"textbox","id":"sh/5wz6d4n6","slide":15,"text":"[研究深化]\n[数据与模型迭代]","textPreview":"[研究深化] | [数据与模型迭代]","textChars":16,"textLines":2,"bbox":[444,368,302,74]}
+{"kind":"shape","id":"sh/4vq54zml","slide":15,"bbox":[808,242,400,294]}
+{"kind":"textbox","id":"sh/3ux4bu50","slide":15,"text":"长期","textPreview":"长期","textChars":2,"textLines":1,"bbox":[832,268,352,32]}
+{"kind":"textbox","id":"sh/iton2p4f","slide":15,"text":"[真实应用]\n[持续演化与决策闭环]","textPreview":"[真实应用] | [持续演化与决策闭环]","textChars":18,"textLines":2,"bbox":[832,324,352,74]}
+{"kind":"shape","id":"sh/hsfm9knu","slide":15,"bbox":[110,578,1056,0]}
+{"kind":"textbox","id":"sh/gr650fm9","slide":15,"text":"[贯穿：数据治理 / 评估体系 / 人机协同]","textPreview":"[贯穿：数据治理 / 评估体系 / 人机协同]","textChars":23,"textLines":1,"bbox":[384,594,512,24]}
+{"kind":"notes","id":"nt/g8a5jv","slide":15,"text":"模板提示：路线图只表达价值递进，不承诺尚未完成的结果或日期。\n[Sources]\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf\n- https://sequoiacap.com/article/writing-a-business-plan"}
+{"kind":"slide","id":"sl/85cl0j","slide":16,"title":"[最后只留一句可复述的话]","textShapes":3}
+{"kind":"textbox","id":"sh/szy9gbq5","slide":16,"name":"placeholder_1","placeholder":"title","text":"[最后只留一句可复述的话]","textPreview":"[最后只留一句可复述的话]","textChars":13,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/rypsn690","slide":16,"name":"placeholder_2","placeholder":"subtitle","text":"[下一步行动 / 联系方式 / Q&A]","textPreview":"[下一步行动 / 联系方式 / Q&A]","textChars":20,"textLines":1,"bbox":[0,0,0,0]}
+{"kind":"textbox","id":"sh/1o7atg72","slide":16,"text":"16","textPreview":"16","textChars":2,"textLines":1,"bbox":[1110,646,98,28]}
+{"kind":"image","id":"im/bet87mhc","slide":16,"name":"","alt":"ARTIFEX 品牌图形","bbox":[936,210,244,244]}
+{"kind":"notes","id":"nt/85cl0j","slide":16,"text":"模板提示：结尾不新增信息，只回扣核心主张并给出下一步。\n[Sources]\n- https://www.ycombinator.com/blog/guide-to-demo-day-pitches/\n- https://sequoiacap.com/article/writing-a-business-plan\n- https://gamma.app/templates/demo-day-presentation-cevg9d4kn2op15i\n- C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf"}

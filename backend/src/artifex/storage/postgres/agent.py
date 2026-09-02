@@ -615,11 +615,13 @@ class AgentControlRepository:
         workspace_id: str,
         actor_type: str,
         actor_id: str,
+        include_archived: bool,
+        before_pinned: bool | None,
         before_updated_at: datetime | None,
         before_session_id: str | None,
         limit: int,
     ) -> tuple[AgentSession, ...]:
-        """Page one owner's Sessions newest-first with a keyset cursor.
+        """Page one owner's Sessions, pinned first then newest, with a keyset.
 
         ``updated_at`` moves whenever a Run appends to the Session, so an
         offset cursor would skip or repeat rows between page loads. The
@@ -630,17 +632,35 @@ class AgentControlRepository:
             AgentSession.workspace_id == workspace_id,
             AgentSession.owner_actor_type == actor_type,
             AgentSession.owner_actor_id == actor_id,
+            (
+                AgentSession.archived_at.is_not(None)
+                if include_archived
+                else AgentSession.archived_at.is_(None)
+            ),
         )
         if before_updated_at is not None and before_session_id is not None:
-            statement = statement.where(
+            activity_before = (
                 (AgentSession.updated_at < before_updated_at)
                 | (
                     (AgentSession.updated_at == before_updated_at)
                     & (AgentSession.session_id < before_session_id)
                 )
             )
+            if before_pinned:
+                statement = statement.where(
+                    (
+                        AgentSession.pinned_at.is_not(None)
+                        & activity_before
+                    )
+                    | AgentSession.pinned_at.is_(None)
+                )
+            else:
+                statement = statement.where(
+                    AgentSession.pinned_at.is_(None) & activity_before
+                )
         result = await self._session.scalars(
             statement.order_by(
+                AgentSession.pinned_at.is_not(None).desc(),
                 AgentSession.updated_at.desc(),
                 AgentSession.session_id.desc(),
             ).limit(limit)

@@ -12,7 +12,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { labelBudgetByTier, resolveLodPlan, resolveLodTier } from './lod.ts'
+import {
+  denseSmallLabelBudget,
+  labelBudgetByTier,
+  resolveLodPlan,
+  resolveLodTier,
+} from './lod.ts'
 
 const budgetPath = join(
   import.meta.dirname,
@@ -93,11 +98,16 @@ describe('PERFORMANCE_BUDGET.md 与图谱 LOD 实现', () => {
     }
   })
 
-  it('标签预算与契约一致：S 档不限量，M/L 档 48 个', () => {
+  it('标签预算与契约一致：小图不限量，密集 S 档 32 个，M/L 档 48 个', () => {
     assert.equal(
       resolveLodPlan({ nodeCount: 100, scale: 2 }).labelBudget,
       Number.POSITIVE_INFINITY,
-      'S 档明确写着「无降级，所见即全量」',
+      '120 个以内的小图应显示全部标签',
+    )
+    assert.equal(tierById.get('S')?.labelBudget, denseSmallLabelBudget)
+    assert.equal(
+      resolveLodPlan({ nodeCount: 299, scale: 1 }).labelBudget,
+      denseSmallLabelBudget,
     )
     for (const id of ['M', 'L'] as const) {
       assert.equal(tierById.get(id)?.labelBudget, labelBudgetByTier)

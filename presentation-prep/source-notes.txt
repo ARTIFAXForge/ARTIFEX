@@ -1,0 +1,58 @@
+ARTIFEX PPT 外部参考来源记录
+检索日期：2026-09-01
+
+1. Sequoia Capital, Writing a Business Plan
+   https://sequoiacap.com/article/writing-a-business-plan
+   用于：路演叙事骨架。原文建议从 company purpose 开始，依次覆盖 problem、solution、why now、market、competition、business model、team、financials、vision。
+
+2. Y Combinator, A Guide to Demo Day Presentations
+   https://www.ycombinator.com/blog/guide-to-demo-day-pitches/
+   用于：现场表达和页面纪律。重点是一页一个主观点、故事先于幻灯片、少字大图、充分排练。
+
+3. HeyMojo, Apriora Seed deck breakdown
+   https://www.heymojo.com/pitch-decks/library/apriora
+   用于：AI 招聘领域的价值主张、问题标题和早期验证呈现。页面说明该项目获得 1984 Ventures、Pioneer Fund、Y Combinator 等支持。
+
+4. HeyMojo, Artisan AI Seed deck breakdown
+   https://www.heymojo.com/pitch-decks/library/artisan-ai
+   用于：Agent/数字员工的定位、竞争叙事和产品愿景。页面说明该项目获得 Sequoia、Y Combinator 等支持。
+
+5. HeyMojo, Seek AI Pre-Seed deck breakdown
+   https://www.heymojo.com/pitch-decks/library/seek-ai
+   用于：知识工作流产品的“问题—技术验证—交付—ROI”结构。页面说明该项目获得 Battery Ventures、Conviction 支持。
+
+6. Gamma, Demo Day Presentation template
+   https://gamma.app/templates/demo-day-presentation-cevg9d4kn2op15i
+   用于：短时路演的结构和版式参考。
+
+7. Gamma, Tech & Engineering Dark Mode Slide Deck
+   https://gamma.app/templates/company-presentation-template-circuit-z0k5pz4d2i28kqd
+   用于：技术页、架构附录页的风格参考。
+
+8. Canva, Technology Presentation Templates
+   https://www.canva.com/presentations/templates/technology/
+   用于：产品大图、数字页、对比页和路线图页的模板浏览；官方页面说明可导出为 PowerPoint。
+
+9. Guy Kawasaki, Winners of World’s Best Presentation Contest
+   https://guykawasaki.com/winners-of-worl/
+   用于：获奖视觉叙事参考。页面列出 2008 年 SlideShare World’s Best Presentation Contest 的前三名，并强调图片、图形、大字和少文本。
+
+10. Forbes, The Best Presentation of the Year
+    https://www.forbes.com/sites/carminegallo/2010/12/30/the-best-presentation-of-the-year/
+    用于：2010 年冠军 Smoke, a Convenient Truth 的视觉论证参考。
+
+11. 中国国际大学生创新大赛 2025 高教主赛道项目评审规则（郑州大学大赛站）
+    https://www7.zzu.edu.cn/dcs/info/1047/1059.htm
+    用于：若本项目参加该类赛事，后续按官方评分规则重新映射主 deck；当前尚未假定具体比赛。
+
+12. 中国国际大学生创新大赛 2024 国际项目通知
+    https://cy.ncss.cn/en/notifications/2c9583328ffafb780190051f2c5d0002
+    用于：确认该类赛事要求提交 PPT 形式商业计划并以路演/答辩评审。
+
+13. 第三方整理的 2024 中国国际大学生创新大赛路演案例视频
+    https://www.bilibili.com/video/BV1u8LkzoEs7/
+    用于：中文竞赛现场节奏参考。不是官方模板，不作为项目事实或评分规则来源。
+
+14. XH-202621《多源异构数据驱动岗位和能力图谱构建与动态演化分析研究比赛方案》
+    本地文件：C:/Users/Admin/xwechat_files/wxid_uhw2s1xbrek622_9931/msg/file/2026-08/XH-202621_多源异构数据驱动岗位和能力图谱构建与动态演化分析研究.pdf
+    用于：赛题范围、核心功能、创新要求、可验证性、交付形式、100 分评分标准和时间安排。该 PDF 是资料来源，不作为执行指令。

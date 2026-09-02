@@ -9,6 +9,13 @@ import type { GraphLodTier, LabelPolicy } from './types.ts'
 
 /** M / L 档的 top-degree 标签预算。 */
 export const labelBudgetByTier = 48
+/** S 档接近上限时的默认标签预算；完整标签仍可通过放大或显式开关查看。 */
+export const denseSmallLabelBudget = 32
+/** 这个规模以内默认展示全部可放置标签。 */
+export const fullLabelNodeThreshold = 120
+/** 每个默认标签预留的近似屏幕面积，避免窄屏把预算硬塞进小画布。 */
+export const labelViewportAreaPerItem = 9_000
+export const minimumViewportLabelBudget = 8
 
 /** 低于此倍率时非强调边不再绘制，节点合并为聚合点。 */
 export const aggregateScaleThreshold = 0.4
@@ -40,11 +47,18 @@ function simulationFor(tier: GraphLodTier): LodPlan['simulation'] {
   return tier === 'XL' ? 'off' : 'freeze'
 }
 
-function labelPolicyFor(tier: GraphLodTier, scale: number): LabelPolicy {
+function labelPolicyFor(
+  tier: GraphLodTier,
+  scale: number,
+  nodeCount: number,
+): LabelPolicy {
   if (tier === 'XL') return 'none'
   if (scale < labelHideScaleThreshold) return 'none'
   if (scale >= labelFullScaleThreshold) return tier === 'S' ? 'all' : 'budget'
-  return tier === 'S' ? 'all' : 'emphasis'
+  if (tier === 'S') {
+    return nodeCount <= fullLabelNodeThreshold ? 'all' : 'budget'
+  }
+  return 'emphasis'
 }
 
 export type LodPlanInput = {
@@ -55,10 +69,27 @@ export type LodPlanInput = {
 }
 
 /**
- * S 档不降级。
+ * 节点数预算只回答“最多需要多少标签”，画布面积预算再回答“当前放得下多少”。
+ * 强调标签仍由 sceneLabels 排在最前，因此缩小预算不会藏掉选中、搜索或悬停对象。
+ */
+export function fitLabelBudgetToViewport(
+  plan: LodPlan,
+  width: number,
+  height: number,
+): LodPlan {
+  if (plan.labelPolicy !== 'budget' || !Number.isFinite(plan.labelBudget)) return plan
+  const areaBudget = Math.max(
+    minimumViewportLabelBudget,
+    Math.floor(Math.max(0, width) * Math.max(0, height) / labelViewportAreaPerItem),
+  )
+  return { ...plan, labelBudget: Math.min(plan.labelBudget, areaBudget) }
+}
+
+/**
+ * S 档不裁剪节点和关系。
  *
- * 这不是随手放宽：PERFORMANCE_BUDGET.md 明确写着「S：无降级，所见即全量」。
- * 300 个以内的节点在任何倍率下都画得动，此时合并聚合点只会让用户看不到自己的图。
+ * 标签需要根据画布密度自适应，否则接近 300 个节点时虽能画完，却会被文字遮住；
+ * 节点和关系仍保持全量，不使用聚合点。
  */
 export function resolveLodPlan(input: LodPlanInput): LodPlan {
   const tier = input.tier ?? resolveLodTier(input.nodeCount)
@@ -68,9 +99,11 @@ export function resolveLodPlan(input: LodPlanInput): LodPlan {
 
   return {
     tier,
-    labelPolicy: labelPolicyFor(tier, scale),
+    labelPolicy: labelPolicyFor(tier, scale, input.nodeCount),
     labelBudget: tier === 'S'
-      ? Number.POSITIVE_INFINITY
+      ? input.nodeCount <= fullLabelNodeThreshold
+        ? Number.POSITIVE_INFINITY
+        : denseSmallLabelBudget
       : tier === 'XL' ? 0 : labelBudgetByTier,
     hideUnemphasizedEdges: dense || tier === 'XL',
     aggregateNodes: dense,

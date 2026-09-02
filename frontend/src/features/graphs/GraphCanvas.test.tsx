@@ -123,6 +123,7 @@ describe('GraphCanvas 工具条与筛选', () => {
     render(
       <GraphCanvas snapshot={snapshot} allowDisclosureModeSwitch allowColorModeSwitch />,
     )
+    await user.click(screen.getByRole('button', { name: '显示设置' }))
 
     const overviewMode = screen.getByRole('button', { name: '星云全景' })
     const progressiveMode = screen.getByRole('button', { name: '逐层展开' })
@@ -151,6 +152,7 @@ describe('GraphCanvas 工具条与筛选', () => {
   it('一次只开一个筛选菜单，Esc 关闭并把焦点还给触发器', async () => {
     const user = userEvent.setup()
     render(<GraphCanvas snapshot={snapshot} />)
+    await user.click(screen.getByRole('button', { name: '筛选' }))
 
     const kindsTrigger = screen.getByRole('button', { name: /节点类型\s*全部/ })
     const levelsTrigger = screen.getByRole('button', { name: /岗位级别\s*全部/ })
@@ -177,6 +179,7 @@ describe('GraphCanvas 工具条与筛选', () => {
   it('缩放按乘法步进，重置回到 100%', async () => {
     const user = userEvent.setup()
     render(<GraphCanvas snapshot={snapshot} />)
+    await user.click(screen.getByRole('button', { name: '显示设置' }))
 
     const zoomOutput = screen.getByLabelText('当前缩放比例')
     expect(zoomOutput).toHaveTextContent('100%')

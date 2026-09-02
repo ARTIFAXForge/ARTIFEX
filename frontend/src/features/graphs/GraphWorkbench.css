@@ -1,20 +1,18 @@
 /*
- * 三区常驻工作台。
+ * 图谱工作台外壳。
  *
- * 行 1 是跨全宽的 TopBar，行 2 是 ContextRail | GraphStage | Inspector。
- * 断点与 GraphsPage.css 保持同一套：≥1280 三栏并列，960–1279 Inspector 覆盖式
- * 滑入，768–959 ContextRail 抽屉化，<768 单列。
+ * 行 1 是事实来源与层级路径，行 2 是图谱舞台。视图、搜索与筛选都由舞台内部
+ * 的单一工具条负责；旧 ContextRail 与工具条重复了一整套控件，还把 1440px 下的
+ * 实际画布压到不足 500px，因此不再占用常驻列。
  */
 .graph-workbench {
   display: grid;
   flex: 1 1 auto;
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns:
-    clamp(280px, var(--graphs-rail-width, 320px), 420px)
-    minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    'topbar topbar'
-    'rail stage';
+    'topbar'
+    'stage';
   width: 100%;
   min-block-size: 0;
   block-size: 100%;
@@ -210,19 +208,7 @@
   min-block-size: 0;
 }
 
-/* 960–1279：与桌面同为两列，右侧不再有独立面板。 */
-@media (min-width: 960px) and (max-width: 1279px) {
-  .graph-workbench {
-    grid-template-columns:
-      clamp(280px, var(--graphs-rail-width, 320px), 420px)
-      minmax(0, 1fr);
-    grid-template-areas:
-      'topbar topbar'
-      'rail stage';
-  }
-  }
-
-/* 768–959：ContextRail 抽屉化。 */
+/* 768–959：继续保持单列，避免舞台被重复的上下文列挤压。 */
 @media (min-width: 768px) and (max-width: 959px) {
   .graph-workbench {
     grid-template-columns: minmax(0, 1fr);
@@ -230,29 +216,15 @@
       'topbar'
       'stage';
   }
-
-  .graph-workbench__rail {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    z-index: 3;
-    inline-size: min(320px, 85vw);
-    background: var(--rw-surface-strong, canvas);
-  }
 }
 
-/* <768：单列，上下文栏与画布纵向排开。 */
+/* <768：单列，页面高度全部留给主内容。 */
 @media (max-width: 767px) {
   .graph-workbench {
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'topbar'
-      'rail'
       'stage';
-  }
-
-  .graph-workbench__rail-resizer {
-    display: none;
   }
 }
