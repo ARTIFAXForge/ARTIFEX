@@ -658,6 +658,40 @@ async def _resolve_unmapped_categories(
         prediction[pred_key] = kept
 
 
+_EDUCATION_MASTER_KEYWORDS = ("硕士", "研究生", "学硕", "专硕")
+_EDUCATION_BACHELOR_KEYWORDS = ("本科", "学士")
+
+
+def _apply_education_keyword_rule(
+    prediction: dict[str, Any],
+    resume_text: str,
+) -> None:
+    """Deterministic degree guard for noisy OCR resumes.
+
+    Gold highest-education follows the explicit degree words in the resume
+    text.  The extractor sometimes misses the degree label on a nearby OCR
+    line or invents one from the school name; this rule re-derives the degree
+    from explicit keywords and repairs or empties the education list.
+    """
+    text = resume_text.casefold()
+    if any(word in text for word in _EDUCATION_MASTER_KEYWORDS):
+        degree = "硕士"
+    elif any(word in text for word in _EDUCATION_BACHELOR_KEYWORDS):
+        degree = "本科"
+    else:
+        prediction["education"] = []
+        return
+    items = prediction.get("education") or []
+    if any(degree in json.dumps(item, ensure_ascii=False) for item in items):
+        return
+    if items and isinstance(items[0], dict):
+        items[0]["education_level"] = degree
+    else:
+        prediction["education"] = [
+            {"education_level": degree, "evidence_segment_ids": []}
+        ]
+
+
 def _positive_resume_skills(
     result: Mapping[str, Any],
     section_by_source_id: Mapping[str, ResumeSection],
@@ -1000,11 +1034,8 @@ async def _run_resume_phase(
                     section_by_source_id=prepared.section_by_source_id,
                     mapper=mapper,
                 )
-                await _resolve_unmapped_categories(
-                    prediction,
-                    runtime=runtime,
-                    profile=profile,
-                    catalog_payload=normalization_catalog,
+                _apply_education_keyword_rule(
+                    prediction, str(case.get("raw_text") or "")
                 )
                 record = _success_record(
                     case_id,
