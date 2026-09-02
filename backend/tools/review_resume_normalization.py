@@ -109,7 +109,6 @@ def _apply(
 
 
 async def _run(args: argparse.Namespace) -> None:
-    root = Path(args.repository_root).resolve()
     input_path = Path(args.inputs).resolve()
     pred_path = Path(args.predictions).resolve()
     taxonomy_path = Path(args.taxonomy).resolve()

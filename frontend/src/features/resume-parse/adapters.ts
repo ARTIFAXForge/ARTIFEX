@@ -386,7 +386,7 @@ export function toReviewResume(
     work_experience_years: '工作年限',
     degree: '最高学历',
   }
-  const rawFields = Array.isArray(review.basic_fields)
+  const rawFields: FreeRecord[] = Array.isArray(review.basic_fields)
     ? (review.basic_fields as FreeRecord[])
     : reviewFieldOverrides
       ? Object.entries(reviewFieldOverrides).flatMap(([key, value]) => {
