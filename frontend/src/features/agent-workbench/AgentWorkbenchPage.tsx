@@ -583,20 +583,33 @@ function AgentWorkbenchPageContent({
   useEffect(() => {
     let disposed = false
     let timer: number | null = null
+    let inFlight = false
+
+    const scheduleNext = (): void => {
+      if (disposed) return
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        void poll()
+      }, 30_000)
+    }
 
     const poll = async (): Promise<void> => {
+      // 同一时刻只允许一条 30 秒定时链：切回前台只是提前跑这一轮，不再叠加新链。
+      if (disposed || inFlight) return
+      inFlight = true
       try {
         const page = await listAgentNotifications({ unreadOnly: true, limit: 50 })
         if (disposed) return
         const unseen = page.items.filter(
           (item) => !deliveredNotificationIdsRef.current.has(item.notification_id),
         )
-        for (const item of page.items) {
-          deliveredNotificationIdsRef.current.add(item.notification_id)
-          void markAgentNotificationRead(item.notification_id).catch(() => undefined)
-        }
+        // 一轮只呈现最新一条，也只把这一条标记已读；其余留在未读队列里，下一轮继续
+        // 呈现，而不是整页标记已读后静默丢掉。
         const latest = unseen[0]
         if (latest) {
+          deliveredNotificationIdsRef.current.add(latest.notification_id)
+          void markAgentNotificationRead(latest.notification_id).catch(() => undefined)
           const boundary = `${latest.run_id}:${latest.kind}`
           if (boundary !== locallyDeliveredBoundaryRef.current) {
             const enabled = {
@@ -626,12 +639,19 @@ function AgentWorkbenchPageContent({
       } catch {
         // Notification delivery is best-effort and must never block the workbench.
       } finally {
-        if (!disposed) timer = window.setTimeout(() => void poll(), 30_000)
+        inFlight = false
+        scheduleNext()
       }
     }
 
     const pollWhenVisible = (): void => {
-      if (document.visibilityState === 'visible') void poll()
+      if (document.visibilityState !== 'visible' || inFlight) return
+      // 取消排队中的那一轮，改为立刻跑：链还是同一条。
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+      void poll()
     }
     void poll()
     document.addEventListener('visibilitychange', pollWhenVisible)

@@ -437,14 +437,10 @@ function WorkbenchApp({
                 section: 'agent',
                 ...(runId ? { agentRunId: runId } : {}),
               }
-              if (options?.replace) {
-                window.history.replaceState(
-                  window.history.state,
-                  '',
-                  getWorkspaceRouteHref(nextRoute),
-                )
-              }
-              commitRoute(nextRoute)
+              // replace 是「同一页面里换了个 run」：只换地址栏，不走过场骨架、不抢焦点、
+              // 不记最近访问。此前 replace 意图只改了 history，随后仍按 push 语义提交，
+              // 每轮对话都会闪一次骨架并把焦点从输入框抢走。
+              commitRoute(nextRoute, options)
             }}
           />
         )

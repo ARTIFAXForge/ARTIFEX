@@ -176,6 +176,9 @@ export class AgentEventStream {
   private cancelRetry: (() => void) | null = null
   private cursorValue: number
   private attempt = 0
+  // 连续收到 1008/resync 的次数；成功 ready 后清零。用来识别「恢复了游标却仍被要求
+  // 重同步」的紧密循环。
+  private resyncStreak = 0
   private closed = false
   private status: AgentStreamStatus = 'idle'
 
@@ -256,6 +259,7 @@ export class AgentEventStream {
 
     if (frame.type === 'connection.ready') {
       this.attempt = 0
+      this.resyncStreak = 0
       this.setStatus('open')
       return
     }
@@ -290,6 +294,7 @@ export class AgentEventStream {
       return
     }
     if (action === 'resync') {
+      this.resyncStreak += 1
       void this.recoverThenReopen()
       return
     }
@@ -298,10 +303,17 @@ export class AgentEventStream {
 
   private async recoverThenReopen(): Promise<void> {
     this.setStatus('recovering')
+    const cursorBefore = this.cursorValue
     try {
       const recoveredCursor = await this.options.recover(this.cursorValue)
       if (this.closed) return
       this.setCursor(recoveredCursor)
+      if (this.cursorValue <= cursorBefore || this.resyncStreak > 1) {
+        // HTTP 恢复没能推进游标，或服务端连续第二次要求重同步：立刻重连只会再吃
+        // 一次 1008，形成零延迟的紧密循环。按普通断线的指数退避等一等再试。
+        this.retryLater()
+        return
+      }
       this.attempt = 0
       this.open()
     } catch {

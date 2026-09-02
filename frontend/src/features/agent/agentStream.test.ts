@@ -295,6 +295,41 @@ describe('agent event stream', () => {
     assert.ok(harness.sockets[1].url.includes('after_sequence=1042'))
   })
 
+  it('backs off instead of reconnecting immediately when recovery cannot advance the cursor', async () => {
+    const harness = makeHarness({ afterSequence: 1_000, recover: async () => 1_000 })
+    harness.stream.start()
+    harness.sockets[0].serverClose(1008)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    assert.deepEqual(harness.recoverCalls, [1_000])
+    // 游标没动就不能马上重开：同一个 after_sequence 只会再换来一次 1008。
+    assert.equal(harness.sockets.length, 1)
+    assert.equal(harness.statuses.at(-1), 'reconnecting')
+    harness.runPendingRetry()
+    assert.equal(harness.sockets.length, 2)
+  })
+
+  it('backs off when the server keeps demanding a resync', async () => {
+    let head = 1_000
+    const harness = makeHarness({ afterSequence: 1_000, recover: async () => (head += 10) })
+    harness.stream.start()
+    harness.sockets[0].serverClose(1008)
+    await Promise.resolve()
+    await Promise.resolve()
+    // 第一次 resync 恢复后立刻重开
+    assert.equal(harness.sockets.length, 2)
+
+    harness.sockets[1].serverClose(1008)
+    await Promise.resolve()
+    await Promise.resolve()
+    // 连续第二次 resync：等退避计时器，而不是零延迟循环
+    assert.equal(harness.sockets.length, 2)
+    assert.equal(harness.statuses.at(-1), 'reconnecting')
+    harness.runPendingRetry()
+    assert.equal(harness.sockets.length, 3)
+  })
+
   it('stops for good when the session or the permission is rejected', () => {
     for (const [code, expected] of [[4401, 'unauthorized'], [4403, 'forbidden']] as const) {
       const harness = makeHarness()
