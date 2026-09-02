@@ -1,0 +1,1125 @@
+[32m2026-08-29 14:18:55.907[0m | [1mINFO    [0m | [36martifex.core.logging[0m:[36mconfigure_logging[0m:[36m103[0m - [1mFile logging enabled: path=D:\827\ARTIFEX\backend\runtime\logs\artifex.log, rotation=100 MB, retention=30 days, compression=zip[0m
+INFO:     Started server process [26280]
+INFO:     Waiting for application startup.
+[32m2026-08-29 14:18:56.116[0m | [1mINFO    [0m | [36martifex.main[0m:[36mlifespan[0m:[36m84[0m - [1mChecking application dependencies...[0m
+D:\827\ARTIFEX\backend\src\artifex\storage\qdrant\database.py:62: UserWarning: Api key is used with an insecure connection.
+  client = AsyncQdrantClient(**kwargs)
+[32m2026-08-29 14:18:56.752[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: GET http://82.156.80.251:6333 "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:18:57.409[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: GET http://82.156.80.251:6333/collections "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:18:59.448[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:18:59.456[0m | [32m[1mSUCCESS [0m | [36martifex.main[0m:[36mlifespan[0m:[36m95[0m - [32m[1mStartup health check completed
+ARTIFEX dependency health:
+  \u2713 postgres             ok              1554.09 ms  
+  \u2713 neo4j                ok              914.60 ms   
+  \u2713 vector_store         ok              775.49 ms   
+  \u2713 llm                  ok              2816.83 ms   8 profiles
+    \u2713 llm.job_extraction   ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.job_quality      ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.resume_extraction ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.skill_pair_review ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.agent_planner    ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.source_profile   ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.job_status       ok              2816.83 ms   qwen3.5-27b
+    \u2713 llm.evolution_context ok              2816.83 ms   qwen3.5-27b[0m
+[32m2026-08-29 14:18:59.804[0m | [1mINFO    [0m | [36martifex.main[0m:[36mlifespan[0m:[36m146[0m - [1mevent=evidence_reranker_initialization_started model=BAAI/bge-reranker-v2-m3 device_requested=auto fp16_requested=False[0m
+[32m2026-08-29 14:19:08.270[0m | [1mINFO    [0m | [36martifex.rag.reranker[0m:[36m_load_model[0m:[36m153[0m - [1mevent=evidence_reranker_initialization_started model=BAAI/bge-reranker-v2-m3 device_requested=auto cuda_available=False fp16_requested=False fp16_effective=False cache_dir=None[0m
+[32m2026-08-29 14:19:09.400[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/BAAI/bge-reranker-v2-m3/resolve/main/config.json "HTTP/1.1 307 Temporary Redirect"[0m
+[32m2026-08-29 14:19:09.649[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/BAAI/bge-reranker-v2-m3/953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e/config.json "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:10.005[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/BAAI/bge-reranker-v2-m3/resolve/main/tokenizer_config.json "HTTP/1.1 307 Temporary Redirect"[0m
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[32m2026-08-29 14:19:10.009[0m | [33m[1mWARNING [0m | [36mhuggingface_hub.utils._http[0m:[36m_warn_on_warning_headers[0m:[36m955[0m - [33m[1mWarning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.[0m
+[32m2026-08-29 14:19:10.252[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/BAAI/bge-reranker-v2-m3/953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e/tokenizer_config.json "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:10.605[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: GET https://huggingface.co/api/models/BAAI/bge-reranker-v2-m3/tree/main/additional_chat_templates?recursive=false&expand=false "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 14:19:10.944[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: GET https://huggingface.co/api/models/BAAI/bge-reranker-v2-m3/tree/main?recursive=true&expand=false "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:15.409[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: GET https://huggingface.co/api/models/BAAI/bge-reranker-v2-m3 "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:15.757[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/BAAI/bge-reranker-v2-m3/resolve/main/config.json "HTTP/1.1 307 Temporary Redirect"[0m
+[32m2026-08-29 14:19:16.006[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/BAAI/bge-reranker-v2-m3/953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e/config.json "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:16.378[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/BAAI/bge-reranker-v2-m3/resolve/main/config.json "HTTP/1.1 307 Temporary Redirect"[0m
+[32m2026-08-29 14:19:16.640[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1025[0m - [1mHTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/BAAI/bge-reranker-v2-m3/953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e/config.json "HTTP/1.1 200 OK"[0m
+Loading weights:   0%|          | 0/393 [00:00<?, ?it/s]Loading weights:  73%|¨€¨€¨€¨€¨€¨€¨€¨†  | 286/393 [00:00<00:00, 2842.41it/s]Loading weights: 100%|¨€¨€¨€¨€¨€¨€¨€¨€¨€¨€| 393/393 [00:00<00:00, 2930.84it/s]
+[32m2026-08-29 14:19:17.158[0m | [1mINFO    [0m | [36martifex.rag.reranker[0m:[36m_load_model[0m:[36m174[0m - [1mevent=evidence_reranker_initialized provider=bge model=BAAI/bge-reranker-v2-m3 device=cpu cuda_available=False fp16_requested=False fp16_effective=False load_ms=8888 cache_dir=None[0m
+pre tokenize:   0%|          | 0/1 [00:00<?, ?it/s]pre tokenize: 100%|¨€¨€¨€¨€¨€¨€¨€¨€¨€¨€| 1/1 [00:00<00:00, 649.88it/s]
+Compute Scores:   0%|          | 0/1 [00:00<?, ?it/s]Compute Scores: 100%|¨€¨€¨€¨€¨€¨€¨€¨€¨€¨€| 1/1 [00:00<00:00,  5.34it/s]Compute Scores: 100%|¨€¨€¨€¨€¨€¨€¨€¨€¨€¨€| 1/1 [00:00<00:00,  5.28it/s]
+[32m2026-08-29 14:19:17.912[0m | [1mINFO    [0m | [36martifex.rag.reranker[0m:[36mwarmup[0m:[36m104[0m - [1mevent=evidence_reranker_warmup_completed model=BAAI/bge-reranker-v2-m3 device=cpu warmup_ms=18107[0m
+[32m2026-08-29 14:19:17.913[0m | [32m[1mSUCCESS [0m | [36martifex.main[0m:[36mlifespan[0m:[36m162[0m - [32m[1mevent=evidence_reranker_ready diagnostics={'provider': 'bge', 'model': 'BAAI/bge-reranker-v2-m3', 'device_requested': 'auto', 'device': 'cpu', 'fp16_requested': False, 'fp16_effective': False, 'cache_dir': None, 'load_ms': 8888, 'warmup_ms': 18107, 'timeout_ms': 30000, 'max_length': 256, 'query_max_length': 128}[0m
+[32m2026-08-29 14:19:19.917[0m | [1mINFO    [0m | [36martifex.agent.worker[0m:[36mrun[0m:[36m322[0m - [1mAgent worker started: worker_id=LAPTOP-OKT9KQT2:26280:agent:83277de7[0m
+[32m2026-08-29 14:19:19.920[0m | [32m[1mSUCCESS [0m | [36martifex.main[0m:[36mlifespan[0m:[36m198[0m - [32m[1mAgent runtime is ready[0m
+[32m2026-08-29 14:19:19.920[0m | [1mINFO    [0m | [36martifex.main[0m:[36mlifespan[0m:[36m284[0m - [1mEmbedded background workers are disabled for this process[0m
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8008 (Press CTRL+C to quit)
+[32m2026-08-29 14:19:41.322[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:41.326[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_cece9c6693014aa488585596dfa600bc kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 14:19:46.854[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:46.855[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_cece9c6693014aa488585596dfa600bc kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'version']][0m
+[32m2026-08-29 14:19:56.255[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:19:56.258[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_cece9c6693014aa488585596dfa600bc kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:20:10.604[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:20:10.608[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_724f2d452d324ca3aae1d795c9f6e98f kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:20:47.267[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:20:47.273[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_724f2d452d324ca3aae1d795c9f6e98f kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:21:03.882[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:21:11.604[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:21:11.608[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_e7529ab11ac744a2a8492a3e7b127fa1 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:21:24.575[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:21:24.580[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_84f4e8d9d4ad44d4995e069a414afbaf kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:21:42.903[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:21:42.918[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_c378d0222b774aeea6d7ff97d53c74e2 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:21:55.404[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:21:55.411[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_c378d0222b774aeea6d7ff97d53c74e2 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:24:41.070[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:24:41.080[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_00e427b0a82240499e0db1b1afd3d83e kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'name']][0m
+[32m2026-08-29 14:24:44.814[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:24:44.823[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_00e427b0a82240499e0db1b1afd3d83e kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:24:46.124[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:24:46.257[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 14:24:46.265[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
+[32m2026-08-29 14:24:54.895[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:24:54.900[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_00e427b0a82240499e0db1b1afd3d83e kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 14:24:59.351[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:24:59.364[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_00e427b0a82240499e0db1b1afd3d83e kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:25:08.831[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:25:08.844[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_00e427b0a82240499e0db1b1afd3d83e kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 14:25:13.658[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:25:13.674[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_00e427b0a82240499e0db1b1afd3d83e kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:25:26.999[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:25:27.014[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_e74e860b48b04555bd1410a36f6da94d kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 14:25:31.395[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:25:31.400[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_e74e860b48b04555bd1410a36f6da94d kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name']][0m
+[32m2026-08-29 14:25:31.402[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_e74e860b48b04555bd1410a36f6da94d usage=LLMUsage(requests=2, input_tokens=12091, output_tokens=488, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 319, 'text_tokens': 169, 'prompt_tokens_details.text_tokens': 12091}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-f0ab9039-af0c-9a3d-8da0-f7d02d1994f9', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-f0ab9039-af0c-9a3d-8da0-f7d02d1994f9', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_001",\n      "tool_name": "jobs.search",\n      "parameters": {\n        "name_query": "Python",\n        "limit": 20\n      }\n    }\n  ]\n}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user wants me to call jobs.search@1 to search for Python positions, returning the maximum number of results allowed by the Tool Schema (which is 20).\n\nLooking at the validation error, it seems the previous response was missing the "tool_name" field in the tool_calls array. I need to make sure each tool call object has a "tool_name" field that matches one of the available tools.\n\nFrom the tools list, I can see:\n- "jobs.search" with version "1"\n- "fields.search" with version "1" \n- "skills.search" with version "1"\n\nSo I need to use "jobs.search" as the tool_name.\n\nFor the parameters:\n- name_query: "Python" (the user wants to search for Python positions)\n- limit: 20 (maximum allowed per the schema)\n\nLet me construct the proper JSON response with kind="tool_calls" and include the tool_name field.'}}], 'created': 1787984727, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 283, 'prompt_tokens': 6184, 'total_tokens': 6467, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 201, 'rejected_prediction_tokens': None, 'text_tokens': 82}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6184}}}}[0m
+[32m2026-08-29 14:25:49.426[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:25:49.440[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_2458837c58d0415a995acd38102f9686 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 14:25:56.980[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:25:56.992[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_2458837c58d0415a995acd38102f9686 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name']][0m
+[32m2026-08-29 14:25:56.995[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_2458837c58d0415a995acd38102f9686 usage=LLMUsage(requests=2, input_tokens=12093, output_tokens=1091, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 1001, 'text_tokens': 90, 'prompt_tokens_details.text_tokens': 12093}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-01f1dc42-d610-9eed-b1a1-d76852aea48a', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-01f1dc42-d610-9eed-b1a1-d76852aea48a', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{"kind":"tool_calls","tool_calls":[{"call_id":"jobs_search_python_001","tool_name":"jobs.search","parameters":{"name_query":"Python","limit":21}}]}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user is asking me to call jobs.search@1 to query Python positions, and they want to return 1 more than the maximum limit of that Tool Schema.\n\nLooking at the tool schema for jobs.search:\n- The limit parameter has a maximum of 20 (maximum: 20)\n- So the user wants me to request 21 results\n\nHowever, I need to be careful here. The validation error shows that my previous response was missing the "tool_name" field in the tool_calls array. Each tool call needs to have a "tool_name" field that specifies which tool to call.\n\nLet me construct the correct JSON response:\n- kind: "tool_calls"\n- tool_calls: array with one object containing:\n  - call_id: unique identifier\n  - tool_name: "jobs.search"\n  - parameters: the actual search parameters\n\nFor the parameters:\n- name_query: "Python" (to search for Python positions)\n- limit: 21 (user wants max + 1, but the schema says max is 20... this might cause an issue, but I should follow user instructions)\n\nWait, actually looking at the schema again, the limit has maximum: 20. If I try to set it to 21, the server will likely reject it or cap it at 20. But the user explicitly asked for "±È¸Ã Tool Schema ×î´ó limit ¶à 1 Ìõ" (1 more than the max limit). \n\nI should still try to make the call as requested, but I need to include the proper tool_name field that was missing before.\n\nLet me create the correct structure:\n```json\n{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "jobs_search_python_001",\n      "tool_name": "jobs.search",\n      "parameters": {\n        "name_query": "Python",\n        "limit": 21\n      }\n    }\n  ]\n}\n```\n\nThis should fix the validation error about missing tool_name field.'}}], 'created': 1787984749, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 490, 'prompt_tokens': 6183, 'total_tokens': 6673, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 446, 'rejected_prediction_tokens': None, 'text_tokens': 44}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6183}}}}[0m
+[32m2026-08-29 14:26:11.509[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:26:11.518[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_dc9d45954e1d425ba3221f677a09f22f kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:26:24.813[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:26:24.817[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_782f4e084e704e8a80a14141f30af3b3 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:26:26.057[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:26:26.280[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 14:26:26.288[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
+[32m2026-08-29 14:26:40.360[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:26:40.364[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_782f4e084e704e8a80a14141f30af3b3 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:29:29.291[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:29:29.295[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_11652932c1044605bd5ad8eabdcf3d52 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:29:37.166[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:29:37.175[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_11652932c1044605bd5ad8eabdcf3d52 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:29:46.678[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:29:46.685[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_11652932c1044605bd5ad8eabdcf3d52 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:30:09.398[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:30:16.384[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:30:16.398[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d90fc8e767984021a3b912466399f4e9 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:30:28.899[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:30:28.906[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_8f3fae9b8a064c32a06f51ed1245c68c kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters']][0m
+[32m2026-08-29 14:30:34.836[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:30:34.847[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_8f3fae9b8a064c32a06f51ed1245c68c kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 14:30:42.082[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:30:42.097[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_0c03adc05dde4314807f0a8d7341fe9e kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:31:14.767[0m | [1mINFO    [0m | [36mopenai._base_client[0m:[36m_sleep_for_retry[0m:[36m1740[0m - [1mRetrying request to /chat/completions in 0.432579 seconds[0m
+[32m2026-08-29 14:31:14.775[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_wakeup_loop[0m:[36m430[0m - [31m[1mAgent wakeup iteration failed[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1270, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 715, in checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 713, in checkout
+    dbapi_connection = rec.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 864, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?[0m
+
+[1mThe above exception was the direct cause of the following exception:[0m
+
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m426[0m, in [35m_wakeup_loop[0m
+    [1mprocessed[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrun_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m370[0m, in [35mrun_once[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_execute_claim[0m[1m([0m[1mrun_claim[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m631[0m, in [35m_execute_claim[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_shield_cleanup[0m[1m([0m[1mself[0m[35m[1m.[0m[1m_release_run_lease[0m[1m([0m[1mclaim[0m[1m)[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m1046[0m, in [35m_shield_cleanup[0m
+    [35m[1mawait[0m [1masyncio[0m[35m[1m.[0m[1mshield[0m[1m([0m[1masyncio[0m[35m[1m.[0m[1mwait_for[0m[1m([0m[1mcleanup[0m[1m,[0m [1mtimeout[0m[35m[1m=[0m[34m[1m5[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\tasks.py", line 520, in wait_for
+    return await fut
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m960[0m, in [35m_release_run_lease[0m
+    [1mreleased[0m [35m[1m=[0m [35m[1mawait[0m [1mrepository[0m[35m[1m.[0m[1mrelease_run_lease[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1magent.py[0m", line [33m837[0m, in [35mrelease_run_lease[0m
+    [1mlocked[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_lock_exact_active_claim[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1magent.py[0m", line [33m1359[0m, in [35m_lock_exact_active_claim[0m
+    [1mrun[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_session[0m[35m[1m.[0m[1mscalar[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\ext\asyncio\session.py", line 523, in scalar
+    return await greenlet_spawn(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2515, in scalar
+    return self._execute_internal(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2331, in _execute_internal
+    conn = self._connection_for_bind(bind)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2154, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+  File "<string>", line 2, in _connection_for_bind
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 1202, in _connection_for_bind
+    conn = bind.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3260, in connect
+    return self._connection_cls(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 151, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2417, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1270, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 715, in checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 713, in checkout
+    dbapi_connection = rec.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 864, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1msqlalchemy.exc.OperationalError[0m:[1m (psycopg.OperationalError) connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?
+(Background on this error at: https://sqlalche.me/e/21/e3q8)[0m
+[32m2026-08-29 14:31:14.818[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_recovery_loop[0m:[36m444[0m - [31m[1mAgent recovery sweep failed[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1270, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 715, in checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 713, in checkout
+    dbapi_connection = rec.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 835, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?[0m
+
+[1mThe above exception was the direct cause of the following exception:[0m
+
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m440[0m, in [35m_recovery_loop[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrecover_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m419[0m, in [35mrecover_once[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_execute_claim[0m[1m([0m[1mclaim[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m631[0m, in [35m_execute_claim[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_shield_cleanup[0m[1m([0m[1mself[0m[35m[1m.[0m[1m_release_run_lease[0m[1m([0m[1mclaim[0m[1m)[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m1046[0m, in [35m_shield_cleanup[0m
+    [35m[1mawait[0m [1masyncio[0m[35m[1m.[0m[1mshield[0m[1m([0m[1masyncio[0m[35m[1m.[0m[1mwait_for[0m[1m([0m[1mcleanup[0m[1m,[0m [1mtimeout[0m[35m[1m=[0m[34m[1m5[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\tasks.py", line 520, in wait_for
+    return await fut
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m960[0m, in [35m_release_run_lease[0m
+    [1mreleased[0m [35m[1m=[0m [35m[1mawait[0m [1mrepository[0m[35m[1m.[0m[1mrelease_run_lease[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1magent.py[0m", line [33m837[0m, in [35mrelease_run_lease[0m
+    [1mlocked[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_lock_exact_active_claim[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1magent.py[0m", line [33m1359[0m, in [35m_lock_exact_active_claim[0m
+    [1mrun[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_session[0m[35m[1m.[0m[1mscalar[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\ext\asyncio\session.py", line 523, in scalar
+    return await greenlet_spawn(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2515, in scalar
+    return self._execute_internal(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2331, in _execute_internal
+    conn = self._connection_for_bind(bind)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2154, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+  File "<string>", line 2, in _connection_for_bind
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 1202, in _connection_for_bind
+    conn = bind.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3260, in connect
+    return self._connection_cls(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 151, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2417, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1270, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 715, in checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 713, in checkout
+    dbapi_connection = rec.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 835, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1msqlalchemy.exc.OperationalError[0m:[1m (psycopg.OperationalError) connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?
+(Background on this error at: https://sqlalche.me/e/21/e3q8)[0m
+[32m2026-08-29 14:32:31.991[0m | [33m[1mWARNING [0m | [36mpsycopg_pool.pool_async[0m:[36m_return_connection[0m:[36m801[0m - [33m[1mdiscarding closed connection: <psycopg.AsyncConnection [BAD] at 0x2d6a08dc830>[0m
+[32m2026-08-29 14:32:32.003[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_execute_claim[0m:[36m598[0m - [31m[1mAgent graph attempt failed before a durable boundary: run_id=agrun_8f3fae9b8a064c32a06f51ed1245c68c, attempt_count=2[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m440[0m, in [35m_recovery_loop[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrecover_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m419[0m, in [35mrecover_once[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_execute_claim[0m[1m([0m[1mclaim[0m[1m)[0m
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m586[0m, in [35m_execute_claim[0m
+    [1moutcome[0m [35m[1m=[0m [35m[1mawait[0m [1mgraph_task[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mruntime.py[0m", line [33m387[0m, in [35mrun_attempt[0m
+    [1mcheckpoint_config[0m [35m[1m=[0m [35m[1mawait[0m [1mcheckpoint_adapter[0m[35m[1m.[0m[1mbootstrap_attempt[0m[1m([0m[1msource_head[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mcheckpoint.py[0m", line [33m334[0m, in [35mbootstrap_attempt[0m
+    [1msource_tuple[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_load_bootstrap_source[0m[1m([0m[1msource_head[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mcheckpoint.py[0m", line [33m570[0m, in [35m_load_bootstrap_source[0m
+    [1msource_tuple[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_delegate[0m[35m[1m.[0m[1maget_tuple[0m[1m([0m[1msource_config[0m[1m)[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\langgraph\checkpoint\postgres\aio.py", line 206, in aget_tuple
+    await cur.execute(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\cursor_async.py", line 117, in execute
+    raise ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m consuming input failed: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.[0m
+[32m2026-08-29 14:32:59.730[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:32:59.737[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_0c03adc05dde4314807f0a8d7341fe9e kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:33:33.600[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 14:33:33.613[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_8f3fae9b8a064c32a06f51ed1245c68c kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 14:40:15.967[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_wakeup_loop[0m:[36m430[0m - [31m[1mAgent wakeup iteration failed[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1943, in _exec_single_context
+    self.dialect.do_execute(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 1082, in do_execute
+    cursor.execute(statement, parameters)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 258, in execute
+    self._adapt_connection._handle_exception(error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 412, in _handle_exception
+    self._handle_exception_no_connection(self.dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 256, in execute
+    return await_(self._execute_async(operation, parameters))
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 630, in _execute_async
+    result = await self._cursor.execute(operation, parameters)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\cursor_async.py", line 117, in execute
+    raise ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m consuming input failed: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.[0m
+
+[1mThe above exception was the direct cause of the following exception:[0m
+
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m426[0m, in [35m_wakeup_loop[0m
+    [1mprocessed[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrun_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m339[0m, in [35mrun_once[0m
+    [1moutbox_claim[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_claim_wakeup[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m455[0m, in [35m_claim_wakeup[0m
+    [1mclaim[0m [35m[1m=[0m [35m[1mawait[0m [1mrepository[0m[35m[1m.[0m[1mclaim_next_event_with_lease[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1moutbox.py[0m", line [33m249[0m, in [35mclaim_next_event_with_lease[0m
+    [1mevent[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_session[0m[35m[1m.[0m[1mscalar[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\ext\asyncio\session.py", line 523, in scalar
+    return await greenlet_spawn(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 216, in greenlet_spawn
+    result = context.switch(value)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2515, in scalar
+    return self._execute_internal(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2344, in _execute_internal
+    compile_state_cls.orm_execute_statement(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\context.py", line 316, in orm_execute_statement
+    result = conn.execute(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1448, in execute
+    return meth(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\sql\elements.py", line 533, in _execute_on_connection
+    return connection._execute_clauseelement(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1668, in _execute_clauseelement
+    ret = self._execute_context(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1822, in _execute_context
+    return self._exec_single_context(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1962, in _exec_single_context
+    self._handle_dbapi_exception(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2332, in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1943, in _exec_single_context
+    self.dialect.do_execute(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 1082, in do_execute
+    cursor.execute(statement, parameters)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 258, in execute
+    self._adapt_connection._handle_exception(error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 412, in _handle_exception
+    self._handle_exception_no_connection(self.dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 256, in execute
+    return await_(self._execute_async(operation, parameters))
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 630, in _execute_async
+    result = await self._cursor.execute(operation, parameters)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\cursor_async.py", line 117, in execute
+    raise ex.with_traceback(None)
+[31m[1msqlalchemy.exc.OperationalError[0m:[1m (psycopg.OperationalError) consuming input failed: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+[SQL: SELECT outbox_events.event_id, outbox_events.event_type, outbox_events.aggregate_type, outbox_events.aggregate_id, outbox_events.payload, outbox_events.status, outbox_events.retry_count, outbox_events.locked_by, outbox_events.locked_until, outbox_events.attempt_count, outbox_events.available_at, outbox_events.processed_at, outbox_events.last_error, outbox_events.created_at, outbox_events.workspace_id 
+FROM outbox_events 
+WHERE outbox_events.status = %(status_1)s::VARCHAR AND outbox_events.available_at <= %(available_at_1)s::TIMESTAMP WITH TIME ZONE AND outbox_events.event_type IN (%(event_type_1_1)s::VARCHAR) AND (outbox_events.locked_until IS NULL OR outbox_events.locked_until <= %(locked_until_1)s::TIMESTAMP WITH TIME ZONE) ORDER BY outbox_events.available_at, outbox_events.created_at, outbox_events.event_id 
+ LIMIT %(param_1)s::INTEGER FOR UPDATE SKIP LOCKED]
+[SQL parameters hidden due to hide_parameters=True]
+(Background on this error at: https://sqlalche.me/e/21/e3q8)[0m
+[32m2026-08-29 14:40:16.206[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_recovery_loop[0m:[36m444[0m - [31m[1mAgent recovery sweep failed[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1270, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 715, in checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 713, in checkout
+    dbapi_connection = rec.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 864, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?[0m
+
+[1mThe above exception was the direct cause of the following exception:[0m
+
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m440[0m, in [35m_recovery_loop[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrecover_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m382[0m, in [35mrecover_once[0m
+    [1mterminal_summary[0m [35m[1m=[0m [35m[1mawait[0m [1mrepository[0m[35m[1m.[0m[1msettle_next_exhausted_recovery[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1magent.py[0m", line [33m671[0m, in [35msettle_next_exhausted_recovery[0m
+    [1mrun[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_session[0m[35m[1m.[0m[1mscalar[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\ext\asyncio\session.py", line 523, in scalar
+    return await greenlet_spawn(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2515, in scalar
+    return self._execute_internal(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2331, in _execute_internal
+    conn = self._connection_for_bind(bind)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2154, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+  File "<string>", line 2, in _connection_for_bind
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 1202, in _connection_for_bind
+    conn = bind.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3260, in connect
+    return self._connection_cls(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 151, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2417, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1270, in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 715, in checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 713, in checkout
+    dbapi_connection = rec.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 864, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1msqlalchemy.exc.OperationalError[0m:[1m (psycopg.OperationalError) connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?
+(Background on this error at: https://sqlalche.me/e/21/e3q8)[0m
+[32m2026-08-29 14:50:52.249[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_wakeup_loop[0m:[36m430[0m - [31m[1mAgent wakeup iteration failed[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1351, in _checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1348, in _checkout
+    fairy._connection_record.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 835, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?[0m
+
+[1mThe above exception was the direct cause of the following exception:[0m
+
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m426[0m, in [35m_wakeup_loop[0m
+    [1mprocessed[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrun_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m339[0m, in [35mrun_once[0m
+    [1moutbox_claim[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_claim_wakeup[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m455[0m, in [35m_claim_wakeup[0m
+    [1mclaim[0m [35m[1m=[0m [35m[1mawait[0m [1mrepository[0m[35m[1m.[0m[1mclaim_next_event_with_lease[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1moutbox.py[0m", line [33m249[0m, in [35mclaim_next_event_with_lease[0m
+    [1mevent[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_session[0m[35m[1m.[0m[1mscalar[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\ext\asyncio\session.py", line 523, in scalar
+    return await greenlet_spawn(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2515, in scalar
+    return self._execute_internal(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2331, in _execute_internal
+    conn = self._connection_for_bind(bind)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2154, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+  File "<string>", line 2, in _connection_for_bind
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 1202, in _connection_for_bind
+    conn = bind.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3260, in connect
+    return self._connection_cls(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 151, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2417, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1351, in _checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1348, in _checkout
+    fairy._connection_record.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 835, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1msqlalchemy.exc.OperationalError[0m:[1m (psycopg.OperationalError) connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?
+(Background on this error at: https://sqlalche.me/e/21/e3q8)[0m
+[32m2026-08-29 14:50:52.396[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_recovery_loop[0m:[36m444[0m - [31m[1mAgent recovery sweep failed[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1351, in _checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1348, in _checkout
+    fairy._connection_record.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 835, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?[0m
+
+[1mThe above exception was the direct cause of the following exception:[0m
+
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m440[0m, in [35m_recovery_loop[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrecover_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m382[0m, in [35mrecover_once[0m
+    [1mterminal_summary[0m [35m[1m=[0m [35m[1mawait[0m [1mrepository[0m[35m[1m.[0m[1msettle_next_exhausted_recovery[0m[1m([0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\storage\postgres\[0m[32m[1magent.py[0m", line [33m671[0m, in [35msettle_next_exhausted_recovery[0m
+    [1mrun[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_session[0m[35m[1m.[0m[1mscalar[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\ext\asyncio\session.py", line 523, in scalar
+    return await greenlet_spawn(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 214, in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2515, in scalar
+    return self._execute_internal(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2331, in _execute_internal
+    conn = self._connection_for_bind(bind)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2154, in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+  File "<string>", line 2, in _connection_for_bind
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\state_changes.py", line 137, in _go
+    ret_value = fn(self, *arg, **kw)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\orm\session.py", line 1202, in _connection_for_bind
+    conn = bind.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3260, in connect
+    return self._connection_cls(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 151, in __init__
+    Connection._handle_dbapi_exception_noconnection(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2417, in _handle_dbapi_exception_noconnection
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 149, in __init__
+    self._dbapi_connection = engine.raw_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\base.py", line 3284, in raw_connection
+    return self.pool.connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 446, in connect
+    return _ConnectionFairy._checkout(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1351, in _checkout
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 1348, in _checkout
+    fairy._connection_record.get_connection()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 835, in get_connection
+    self.__connect()
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 898, in __connect
+    with util.safe_reraise():
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\langhelpers.py", line 163, in __exit__
+    raise exc_value.with_traceback(exc_tb)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\pool\base.py", line 894, in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\create.py", line 645, in connect
+    return dialect.connect(*cargs_tup, **cparams)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\engine\default.py", line 759, in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\dialects\postgresql\psycopg.py", line 760, in connect
+    return await_(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 171, in await_
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return]
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\util\concurrency.py", line 209, in greenlet_spawn
+    value = await result
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 378, in create
+    cls._handle_exception_no_connection(dbapi, error)
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 409, in _handle_exception_no_connection
+    raise error.with_traceback(exc_info[2])
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\sqlalchemy\connectors\asyncio.py", line 376, in create
+    connection = await connection_awaitable
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\connection_async.py", line 138, in connect
+    raise last_ex.with_traceback(None)
+[31m[1msqlalchemy.exc.OperationalError[0m:[1m (psycopg.OperationalError) connection failed: connection to server at "82.156.80.251", port 5432 failed: Network is unreachable (0x00002743/10051)
+	Is the server running on that host and accepting TCP/IP connections?
+(Background on this error at: https://sqlalche.me/e/21/e3q8)[0m
+[32m2026-08-29 14:56:56.847[0m | [1mINFO    [0m | [36martifex.core.middleware[0m:[36mdispatch[0m:[36m51[0m - [1mRequest started: GET /health (request_id=req_43c8f35664374762aff9b7a11d7768d4)[0m
+[32m2026-08-29 14:56:57.891[0m | [1mINFO    [0m | [36martifex.core.middleware[0m:[36mdispatch[0m:[36m61[0m - [1mRequest completed: GET /health -> 404 (1044.8ms) (request_id=req_43c8f35664374762aff9b7a11d7768d4)[0m
+[32m2026-08-29 15:05:56.769[0m | [33m[1mWARNING [0m | [36mpsycopg._pipeline_async[0m:[36m__aexit__[0m:[36m73[0m - [33m[1merror ignored terminating <psycopg.AsyncPipeline [BAD] at 0x2d6e7949f10>: the connection is lost[0m
+[32m2026-08-29 15:05:56.778[0m | [33m[1mWARNING [0m | [36mpsycopg_pool.pool_async[0m:[36m_return_connection[0m:[36m801[0m - [33m[1mdiscarding closed connection: <psycopg.AsyncConnection [BAD] at 0x2d6e402e7b0>[0m
+[32m2026-08-29 15:05:56.781[0m | [31m[1mERROR   [0m | [36martifex.agent.worker[0m:[36m_execute_claim[0m:[36m598[0m - [31m[1mAgent graph attempt failed before a durable boundary: run_id=agrun_f176b5a070ad42babe31c6ca48584966, attempt_count=1[0m
+[33m[1mTraceback (most recent call last):[0m
+  File "[32mD:\827\ARTIFEX\backend\tools\[0m[32m[1mrun_artifex_selector_server.py[0m", line [33m70[0m, in [35m<module>[0m
+    [1masyncio[0m[35m[1m.[0m[1mrun[0m[1m([0m[1mserve[0m[1m([0m[1m)[0m[1m,[0m [1mloop_factory[0m[35m[1m=[0m[35m[1mlambda[0m[1m:[0m [1masyncio[0m[35m[1m.[0m[1mSelectorEventLoop[0m[1m([0m[1mselectors[0m[35m[1m.[0m[1mSelectSelector[0m[1m([0m[1m)[0m[1m)[0m[1m)[0m
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 195, in run
+    return runner.run(main)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 678, in run_until_complete
+    self.run_forever()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 645, in run_forever
+    self._run_once()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\base_events.py", line 1999, in _run_once
+    handle._run()
+  File "D:\Tools\uv\DIR\cpython-3.12.11-windows-x86_64-none\Lib\asyncio\events.py", line 88, in _run
+    self._context.run(self._callback, *self._args)
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m426[0m, in [35m_wakeup_loop[0m
+    [1mprocessed[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1mrun_once[0m[1m([0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m370[0m, in [35mrun_once[0m
+    [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_execute_claim[0m[1m([0m[1mrun_claim[0m[1m)[0m
+> File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mworker.py[0m", line [33m586[0m, in [35m_execute_claim[0m
+    [1moutcome[0m [35m[1m=[0m [35m[1mawait[0m [1mgraph_task[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mruntime.py[0m", line [33m387[0m, in [35mrun_attempt[0m
+    [1mcheckpoint_config[0m [35m[1m=[0m [35m[1mawait[0m [1mcheckpoint_adapter[0m[35m[1m.[0m[1mbootstrap_attempt[0m[1m([0m[1msource_head[0m[1m)[0m
+  File "[32mD:\827\ARTIFEX\backend\src\artifex\agent\[0m[32m[1mcheckpoint.py[0m", line [33m345[0m, in [35mbootstrap_attempt[0m
+    [1mcandidate[0m [35m[1m=[0m [35m[1mawait[0m [1mself[0m[35m[1m.[0m[1m_delegate[0m[35m[1m.[0m[1maput[0m[1m([0m
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\langgraph\checkpoint\postgres\aio.py", line 294, in aput
+    await cur.execute(
+  File "D:\827\ARTIFEX\backend\.venv\Lib\site-packages\psycopg\cursor_async.py", line 117, in execute
+    raise ex.with_traceback(None)
+[31m[1mpsycopg.OperationalError[0m:[1m consuming input failed: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.[0m
+[32m2026-08-29 15:06:16.416[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:06:16.434[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_f176b5a070ad42babe31c6ca48584966 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:06:21.374[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:06:21.386[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_f176b5a070ad42babe31c6ca48584966 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'version']][0m
+[32m2026-08-29 15:06:29.966[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:06:29.979[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_f176b5a070ad42babe31c6ca48584966 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:06:42.085[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:06:42.091[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_481bcccab1554593b98bf019aa12adfd kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:06:59.568[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:06:59.581[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_481bcccab1554593b98bf019aa12adfd kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:07:16.904[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:07:16.921[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_510942ec7d7a4cc5981d9a80d7945e23 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:07:29.644[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:07:29.655[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_f73ae149cb8e43dfb0d55c963b7c033b kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:07:48.954[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:07:48.967[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_b8aadf0978e242a5b684bd7bdb130855 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters']][0m
+[32m2026-08-29 15:08:09.741[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:08:09.754[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_b8aadf0978e242a5b684bd7bdb130855 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:08:23.358[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:08:23.369[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_b8aadf0978e242a5b684bd7bdb130855 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:10:46.923[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:10:46.934[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d8c0159c25044f3e9b1b24f95856c121 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'name']][0m
+[32m2026-08-29 15:10:50.772[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:10:50.782[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d8c0159c25044f3e9b1b24f95856c121 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:10:52.347[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:10:52.496[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 15:10:52.499[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
+[32m2026-08-29 15:11:00.653[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:11:00.662[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d8c0159c25044f3e9b1b24f95856c121 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:11:08.144[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:11:08.158[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d8c0159c25044f3e9b1b24f95856c121 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'input', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:11:08.162[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_d8c0159c25044f3e9b1b24f95856c121 usage=LLMUsage(requests=2, input_tokens=12805, output_tokens=726, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 545, 'text_tokens': 181, 'prompt_tokens_details.text_tokens': 12805}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-9fb04fa9-168c-9961-a399-6f4c9b79d41b', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-9fb04fa9-168c-9961-a399-6f4c9b79d41b', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_002",\n      "tool_name": "jobs.search",\n      "tool_version": "1",\n      "input": {\n        "name_query": "Python",\n        "limit": 1\n      }\n    }\n  ]\n}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user is asking me to call jobs.search@1 to query Python positions, return only 1 result, and answer in Chinese.\n\nLooking at the observations, I can see that a previous jobs.search call (call_001) was already made and returned results. The output shows one job:\n- job_id: "job_benchmark_python"\n- job_name: "Python ºó¶Ë¹¤³ÌÊ¦"\n- field: "artificial_intelligence"\n- level: "intermediate"\n- required_skills: [{"skill_id": "skill_benchmark_python", "skill_name": "Python"}]\n\nHowever, the user is now explicitly asking me to make a NEW jobs.search call with specific parameters (Python¸ÚÎ», limit=1). According to the rules, I should follow the user\'s explicit request.\n\nThe validation error indicates that my previous response was missing the "tool_name" field in the tool_calls array. Each tool call object needs to have a "tool_name" field.\n\nLet me construct the correct JSON response:\n- kind: "tool_calls"\n- tool_calls: array with one object containing:\n  - call_id: new unique ID (e.g., "call_002")\n  - tool_name: "jobs.search"\n  - tool_version: "1"\n  - input: the search parameters\n\nFor the input parameters:\n- name_query: "Python" (the user wants Python positions)\n- limit: 1 (user specified only 1 result)\n\nI need to make sure the tool call object has all required fields including tool_name.'}}], 'created': 1787987460, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 423, 'prompt_tokens': 6541, 'total_tokens': 6964, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 334, 'rejected_prediction_tokens': None, 'text_tokens': 89}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6541}}}}[0m
+[32m2026-08-29 15:11:20.304[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:11:20.307[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_091cebc7479f41608bde17d5fa9b6804 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:11:24.810[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:11:24.819[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_091cebc7479f41608bde17d5fa9b6804 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name']][0m
+[32m2026-08-29 15:11:24.821[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_091cebc7479f41608bde17d5fa9b6804 usage=LLMUsage(requests=2, input_tokens=12089, output_tokens=476, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 309, 'text_tokens': 167, 'prompt_tokens_details.text_tokens': 12089}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-58ca5af8-232f-9532-b3f8-053d6173ff88', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-58ca5af8-232f-9532-b3f8-053d6173ff88', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_001",\n      "tool_name": "jobs.search",\n      "parameters": {\n        "name_query": "Python",\n        "limit": 20\n      }\n    }\n  ]\n}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user wants me to call jobs.search@1 to search for Python positions, returning the maximum number of results allowed by the Tool Schema (which is 20).\n\nLooking at the validation error, it seems the previous response was missing the "tool_name" field in the tool_calls array. I need to make sure each tool call object has a "tool_name" field that matches one of the available tools.\n\nFrom the tools list, I can see:\n- "jobs.search" with version "1"\n- "fields.search" with version "1"\n- "skills.search" with version "1"\n\nSo I need to use "jobs.search" as the tool_name.\n\nFor the parameters:\n- name_query: "Python" (the user wants to search for Python positions)\n- limit: 20 (maximum allowed per the schema)\n\nLet me construct the correct JSON response.\n'}}], 'created': 1787987480, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 271, 'prompt_tokens': 6183, 'total_tokens': 6454, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 191, 'rejected_prediction_tokens': None, 'text_tokens': 80}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6183}}}}[0m
+[32m2026-08-29 15:11:43.136[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:11:43.145[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_5a73bafaf9514623b0e47649f1220865 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:11:53.157[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:11:53.166[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_5a73bafaf9514623b0e47649f1220865 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name']][0m
+[32m2026-08-29 15:11:53.167[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_5a73bafaf9514623b0e47649f1220865 usage=LLMUsage(requests=2, input_tokens=12097, output_tokens=924, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 794, 'text_tokens': 130, 'prompt_tokens_details.text_tokens': 12097}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-370f83a8-eacf-98dc-934d-4b87045ec0eb', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-370f83a8-eacf-98dc-934d-4b87045ec0eb', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{"kind":"tool_calls","tool_calls":[{"call_id":"call_001","tool_name":"jobs.search","parameters":{"name_query":"Python","limit":21}}]}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user is asking me to call jobs.search@1 to query Python positions, and they want to return 1 more than the maximum limit of that Tool Schema.\n\nLooking at the tool schema for jobs.search:\n- The limit parameter has a maximum of 20 (maximum: 20)\n- So the user wants me to request 21 results\n\nHowever, I need to be careful here. The validation error shows that my previous response was missing the "tool_name" field in the tool_calls array. Each tool call needs to have a "tool_name" field that specifies which tool to call.\n\nLet me construct the correct JSON response:\n- kind: "tool_calls"\n- tool_calls: array with one object containing:\n  - call_id: unique identifier\n  - tool_name: "jobs.search"\n  - parameters: the actual search parameters\n\nFor the parameters:\n- name_query: "Python" (to search for Python positions)\n- limit: 21 (user wants max + 1, but the schema says max is 20... this might cause an issue, but I should follow user instructions)\n\nWait, actually looking at the schema again, the limit has maximum: 20. If I try to set it to 21, the server will likely reject it or cap it at 20. But the user explicitly asked for "±È¸Ã Tool Schema ×î´ó limit ¶à 1 Ìõ" (1 more than the max limit). \n\nI should still try to make the call as requested, but I need to include the tool_name field properly.\n\nLet me structure the response correctly:\n```json\n{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_001",\n      "tool_name": "jobs.search",\n      "parameters": {\n        "name_query": "Python",\n        "limit": 21\n      }\n    }\n  ]\n}\n```\n\nThis should fix the validation error about missing tool_name field.'}}], 'created': 1787987503, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 482, 'prompt_tokens': 6187, 'total_tokens': 6669, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 440, 'rejected_prediction_tokens': None, 'text_tokens': 42}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6187}}}}[0m
+[32m2026-08-29 15:12:05.622[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:12:05.635[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_02830d017922485d92fb940eb60d6f54 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:12:18.387[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:12:18.397[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_efded9e51ece4dfe986394003819a87c kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:12:19.597[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:12:19.730[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 15:12:19.732[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
+[32m2026-08-29 15:12:30.657[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:12:30.670[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_efded9e51ece4dfe986394003819a87c kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:15:21.542[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:15:21.556[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_91a5dbe7cf0646c1b306b59a40d20ff6 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:15:33.068[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:15:33.082[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_91a5dbe7cf0646c1b306b59a40d20ff6 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:15:41.543[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:15:41.556[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_91a5dbe7cf0646c1b306b59a40d20ff6 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:15:57.070[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:16:13.733[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:16:13.744[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_e0c19d36a8bd4c999ff21e579db9de1a kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:16:31.291[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:16:31.304[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_5be8ce8403d541a3a0e16e3705f16d03 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:16:50.937[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:16:50.948[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_85b0e8450d3240028820d59246d2bee2 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:19:23.746[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:19:23.760[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_4a9a4cb451c44bf082605a436281f010 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:19:39.138[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:19:39.150[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_0cc62374a3f14decac811e71c1410951 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:19:39.782[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:19:39.789[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_3c0937858bf148999bd5efcb2b689625 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:19:42.959[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:19:42.967[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_0cc62374a3f14decac811e71c1410951 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'version']][0m
+[32m2026-08-29 15:19:51.945[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:19:51.950[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_c57f1e8b297d4f96a9ec2b6f73219f61 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:19:55.384[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:19:55.396[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_0cc62374a3f14decac811e71c1410951 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:20:28.059[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:20:28.069[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d54759053b2f4bf8b7b3d3fd0836001f kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:20:34.833[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:20:34.845[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_c57f1e8b297d4f96a9ec2b6f73219f61 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:20:44.688[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:20:44.698[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_d54759053b2f4bf8b7b3d3fd0836001f kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:20:52.408[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:20:52.417[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_17e80b3850c04e42a8f599e785ae8622 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters']][0m
+[32m2026-08-29 15:20:59.172[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:20:59.184[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_17e80b3850c04e42a8f599e785ae8622 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:20:59.187[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_17e80b3850c04e42a8f599e785ae8622 usage=LLMUsage(requests=2, input_tokens=20679, output_tokens=912, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 768, 'text_tokens': 144, 'prompt_tokens_details.text_tokens': 20679}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-454349f7-49ac-960d-a8f2-6f601e34bf60', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-454349f7-49ac-960d-a8f2-6f601e34bf60', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_ds_search_001",\n      "tool_name": "data_sources__search__v1",\n      "tool_version": "1",\n      "parameters": {\n        "source_id": "src_benchmark_jobs_001"\n      }\n    }\n  ]\n}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'ÓÃ»§ÏëÒª´ÓÊý¾ÝÔ´ src_benchmark_jobs_001 µ¼ÈëÒ»Ìõ JD£¬µ«²»Òª×Ô¶¯Åú×¼¡£JD Ô­ÎÄÊÇ"Python ºó¶Ë¹¤³ÌÊ¦¡£¸ºÔð Python ·þÎñ¿ª·¢¡¢API Éè¼Æ¡¢Êý¾Ý¿â·ÃÎÊÓëµ¥Ôª²âÊÔ£»ÒªÇóÊìÏ¤ Python¡¢SQL¡¢Git£¬²¢¾ß±¸ºó¶Ë·þÎñµ÷ÊÔÄÜÁ¦¡£"\n\n¸ù¾Ý°²È«¹æÔò£º\n- µ¼Èë JD Ê¹ÓÃ job_postings.import£¬±ØÐë±£ÁôÓÃ»§Ìá¹©µÄ¸ÚÎ»ÃèÊöÔ­ÎÄ²¢°ó¶¨ÕæÊµ source_id\n- Ö»ÖªµÀÏÖÓÐÊý¾ÝÔ´Ãû³ÆÊ±ÏÈ data_sources.search£»Ã»ÓÐ source_id¡¢Êý¾ÝÔ´Ãû³Æ»ò JD Ô­ÎÄÊ±Ö»×·ÎÊÈ±Ê§Ïî\n\nÓÃ»§ÒÑ¾­Ìá¹©ÁË£º\n1. Êý¾ÝÔ´ ID: src_benchmark_jobs_001\n2. JD Ô­ÎÄ\n\nµ«ÎÒÐèÒªÏÈÈ·ÈÏÕâ¸öÊý¾ÝÔ´ÊÇ·ñ´æÔÚ¡£ÈÃÎÒÏÈÓÃ data_sources.search ²éÑ¯Õâ¸öÊý¾ÝÔ´¡£\n\nÈ»ºóÎÒÐèÒªÊ¹ÓÃ job_postings.import À´µ¼Èë JD¡£µ«µÈµÈ£¬ÎÒ¿´ÁËÒ»ÏÂ¿ÉÓÃµÄ¹¤¾ßÁÐ±í£¬²¢Ã»ÓÐ job_postings.import Õâ¸ö¹¤¾ß¡£ÈÃÎÒÔÙ×ÐÏ¸¿´¿´...\n\nÔÚ tools ÁÐ±íÖÐ£¬ÎÒ¿´µ½ÁË£º\n- jobs__search__v1\n- skills__search__v1\n- fields__search__v1\n- evaluations__get__v1\n- imports__status__v1\n- data_sources__search__v1\n- jobs__quality__v1\n- graphs__get_job__v1\n- resumes__profile__v1\n- source_discovery__runs__v1\n\nÈ·ÊµÃ»ÓÐ job_postings.import ¹¤¾ß¡£ÕâÒâÎ¶×ÅÎÒÎÞ·¨Ö´ÐÐµ¼Èë²Ù×÷¡£\n\nÎÒÐèÒªÏÈÑéÖ¤Êý¾ÝÔ´ÊÇ·ñ´æÔÚ£¬È»ºóÏòÓÃ»§ËµÃ÷µ±Ç°¹¤¾ß¼¯µÄÏÞÖÆ¡£ÎÒ½«Ê¹ÓÃ data_sources__search__v1 À´¼ì²é src_benchmark_jobs_001 ÊÇ·ñ¿ÉÓÃ¡£'}}], 'created': 1787988052, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 452, 'prompt_tokens': 10506, 'total_tokens': 10958, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 356, 'rejected_prediction_tokens': None, 'text_tokens': 96}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 10506}}}}[0m
+[32m2026-08-29 15:21:13.311[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:13.322[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_8bc2beace8414cc29e73e741bee55e71 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:21:15.098[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:15.113[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_314ebdc7a2114766b0f296c72c1e2704 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'name']][0m
+[32m2026-08-29 15:21:19.961[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:19.973[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_8bc2beace8414cc29e73e741bee55e71 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name']][0m
+[32m2026-08-29 15:21:19.975[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_8bc2beace8414cc29e73e741bee55e71 usage=LLMUsage(requests=2, input_tokens=12082, output_tokens=476, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 312, 'text_tokens': 164, 'prompt_tokens_details.text_tokens': 12082}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-ec5d9a76-031e-9db9-be1b-60b521a4744a', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-ec5d9a76-031e-9db9-be1b-60b521a4744a', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_1",\n      "tool_name": "jobs.search",\n      "parameters": {\n        "name_query": "Python",\n        "limit": 20\n      }\n    }\n  ]\n}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user wants me to call jobs.search@1 to search for Python positions, returning the maximum number of results allowed by the Tool Schema (which is 20).\n\nLooking at the validation error, it seems the previous response was missing the "tool_name" field in the tool_calls array. I need to make sure each tool call object has a "tool_name" field.\n\nLet me construct the correct JSON response:\n- kind: "tool_calls"\n- tool_calls: array with one tool call object that includes:\n  - call_id: unique identifier\n  - tool_name: "jobs.search"\n  - parameters: the actual parameters for the tool\n\nFor jobs.search, I need to use name_query="Python" and limit=20 (the maximum allowed).\n\nLet me check the schema again - the tool_calls items should have additionalProperties:true, so I can include tool_name, call_id, and parameters.'}}], 'created': 1787988073, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 273, 'prompt_tokens': 6179, 'total_tokens': 6452, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 194, 'rejected_prediction_tokens': None, 'text_tokens': 79}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6179}}}}[0m
+[32m2026-08-29 15:21:21.151[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:21.163[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_314ebdc7a2114766b0f296c72c1e2704 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:21:22.358[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:22.496[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 15:21:22.509[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
+[32m2026-08-29 15:21:34.301[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:34.309[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_314ebdc7a2114766b0f296c72c1e2704 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:21:44.876[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:44.881[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_314ebdc7a2114766b0f296c72c1e2704 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'input', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:21:44.885[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_314ebdc7a2114766b0f296c72c1e2704 usage=LLMUsage(requests=2, input_tokens=12803, output_tokens=673, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 532, 'text_tokens': 141, 'prompt_tokens_details.text_tokens': 12803}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-2757fbae-2cb5-9a7c-b58f-6c6c648e8234', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-2757fbae-2cb5-9a7c-b58f-6c6c648e8234', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{"kind":"tool_calls","tool_calls":[{"call_id":"call_jobs_search_002","tool_name":"jobs.search","tool_version":"1","input":{"name_query":"Python","limit":1}}]}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user is asking me to call jobs.search@1 to query Python positions, return only 1 result, and answer in Chinese.\n\nLooking at the observations, I can see that a previous tool call (call_jobs_search_001) was already made with jobs.search and it returned results. The output shows one job:\n- job_id: "job_benchmark_python"\n- job_name: "Python ºó¶Ë¹¤³ÌÊ¦"\n- field: "artificial_intelligence"\n- level: "intermediate"\n- required_skills: [{"skill_id": "skill_benchmark_python", "skill_name": "Python"}]\n\nHowever, the validation error indicates that my previous response was missing the "tool_name" field in the tool_calls array. Looking at the schema, each tool call object needs to have a "tool_name" field.\n\nBut wait - I need to reconsider. The user\'s message says "Çëµ÷ÓÃ jobs.search@1 ²éÑ¯ Python ¸ÚÎ»£¬Ö»·µ»Ø 1 Ìõ£¬ÓÃÖÐÎÄ»Ø´ð¡£" This means they want me to CALL the tool again with specific parameters (limit=1, search for Python).\n\nLooking at the current state:\n- turn_number: 2\n- There\'s already an observation from call_jobs_search_001 which succeeded\n- The user is now asking me to make another call\n\nI should create a new tool call with:\n- call_id: needs to be unique (not used before)\n- tool_name: "jobs.search"\n- tool_version: "1"\n- input: with name_query="Python", limit=1\n\nLet me construct the proper JSON response with kind="tool_calls" and include the tool_name field properly.'}}], 'created': 1787988094, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 403, 'prompt_tokens': 6538, 'total_tokens': 6941, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 355, 'rejected_prediction_tokens': None, 'text_tokens': 48}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6538}}}}[0m
+[32m2026-08-29 15:21:52.541[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:52.546[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_a03bd624aede4a369291c6e4383342f2 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters', 'version']][0m
+[32m2026-08-29 15:21:59.631[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:21:59.639[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_a03bd624aede4a369291c6e4383342f2 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name']][0m
+[32m2026-08-29 15:21:59.644[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_a03bd624aede4a369291c6e4383342f2 usage=LLMUsage(requests=2, input_tokens=12092, output_tokens=1111, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 984, 'text_tokens': 127, 'prompt_tokens_details.text_tokens': 12092}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-6446515c-0978-9c49-8fa1-d76980f7ad37', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-6446515c-0978-9c49-8fa1-d76980f7ad37', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{"kind":"tool_calls","tool_calls":[{"call_id":"call_1","tool_name":"jobs.search","parameters":{"name_query":"Python","limit":21}}]}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'The user is asking me to call jobs.search@1 to query Python positions, and they want to return 1 more than the maximum limit of that Tool Schema.\n\nLooking at the tool schema for jobs.search:\n- The limit parameter has a maximum of 20 (maximum: 20)\n- So the user wants me to request 21 results\n\nHowever, I need to be careful here. The validation error shows that my previous response was missing the "tool_name" field in the tool_calls array. Each tool call needs to have a "tool_name" field that specifies which tool to call.\n\nLet me construct the correct JSON response:\n- kind: "tool_calls"\n- tool_calls: array with one object containing:\n  - call_id: unique identifier\n  - tool_name: "jobs.search"\n  - parameters: the actual search parameters\n\nFor the parameters:\n- name_query: "Python" (to search for Python positions)\n- limit: 21 (user wants max + 1, but the schema says max is 20... this might cause an issue, but I should follow user instructions)\n\nWait, actually looking at the schema again, the limit has maximum: 20. If I try to set it to 21, the server will likely reject it or cap it at 20. But the user explicitly asked for "±È¸Ã Tool Schema ×î´ó limit ¶à 1 Ìõ" (1 more than the max limit). \n\nI should still try to make the call as requested, but I need to include the proper tool_name field that was missing before.\n\nLet me create the correct structure:\n```json\n{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_1",\n      "tool_name": "jobs.search",\n      "parameters": {\n        "name_query": "Python",\n        "limit": 21\n      }\n    }\n  ]\n}\n```\n\nThis should fix the validation error about missing tool_name field.'}}], 'created': 1787988112, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 482, 'prompt_tokens': 6184, 'total_tokens': 6666, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 442, 'rejected_prediction_tokens': None, 'text_tokens': 40}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 6184}}}}[0m
+[32m2026-08-29 15:22:03.859[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:03.872[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_f238808571d34171aba01bc3ff6cc320 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:22:16.749[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:16.760[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_ba3e265b8d7b47c786e647993cb8a96d kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:22:29.446[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:29.462[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_bb0cc687bfd14c8786cb5fa10b6ad91d kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:22:30.505[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:30.518[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_60212caf8f9e4df38b596d9b3f157360 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:22:31.765[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:31.961[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 15:22:31.971[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
+[32m2026-08-29 15:22:42.366[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:42.378[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_60212caf8f9e4df38b596d9b3f157360 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:22:53.838[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:22:53.845[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_7a38d1eb920b4000ab1c4acd01c68484 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:23:03.757[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:23:03.772[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_b411eb006ced4925b4a9db8d948ded34 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:23:06.816[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:23:06.830[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_7a38d1eb920b4000ab1c4acd01c68484 kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:23:19.463[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:23:19.474[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_7a38d1eb920b4000ab1c4acd01c68484 kind=tool_calls tool_count=1 tool_keys=[['arguments', 'call_id', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:23:36.400[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:23:36.409[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_15fa2e0a6610483e94bd49adf576abdf kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:23:40.773[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:23:40.784[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_fcf923bd95e44795bd354ffaba5b4dd7 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:23:52.701[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:23:52.716[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_c59e42270780439eb51ddb7365e02d95 kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:24:14.292[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:24:14.302[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_76ee9a077628491b94b9a906d550ba4a kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters']][0m
+[32m2026-08-29 15:24:14.442[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:24:14.452[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_3a975cd0f58b42be8bae3d65fd11380a kind=input_request tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:24:23.044[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:24:23.055[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_76ee9a077628491b94b9a906d550ba4a kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:24:23.055[0m | [33m[1mWARNING [0m | [36martifex.agent.planner[0m:[36mplan[0m:[36m457[0m - [33m[1mAgent Planner structured output rejected: run_id=agrun_76ee9a077628491b94b9a906d550ba4a usage=LLMUsage(requests=2, input_tokens=20677, output_tokens=989, cache_read_tokens=0, cache_write_tokens=0, details={'reasoning_tokens': 848, 'text_tokens': 141, 'prompt_tokens_details.text_tokens': 20677}) raw_response={'kind': 'response', 'schema_version': 'artifex-llm-response/1.1.0', 'runtime_version': 'structured-llm-langgraph/1.1.0', 'graph_version': 'structured-output-graph/1.0.0', 'provider': 'openrouter', 'endpoint_hostname': 'ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com', 'configured_model': 'qwen3.5-27b', 'actual_model': 'qwen3.5-27b', 'request_id': 'chatcmpl-77b0dd4d-5945-9a87-a045-368d214bfcf4', 'route_config_version': None, 'request_settings': {'temperature': 0.0, 'provider_overrides': {'enable_thinking': True}}, 'output_strategy': 'json_object', 'attempt': 2, 'response': {'id': 'chatcmpl-77b0dd4d-5945-9a87-a045-368d214bfcf4', 'choices': [{'finish_reason': 'stop', 'index': 0, 'logprobs': None, 'message': {'content': '{\n  "kind": "tool_calls",\n  "tool_calls": [\n    {\n      "call_id": "call_ds_search_001",\n      "tool_name": "data_sources__search__v1",\n      "tool_version": "1",\n      "parameters": {\n        "source_id": "src_benchmark_jobs_001"\n      }\n    }\n  ]\n}', 'refusal': None, 'role': 'assistant', 'annotations': None, 'audio': None, 'function_call': None, 'tool_calls': None, 'reasoning_content': 'ÓÃ»§ÏëÒª´ÓÊý¾ÝÔ´ src_benchmark_jobs_001 µ¼ÈëÒ»Ìõ JD£¬µ«²»Òª×Ô¶¯Åú×¼¡£JD Ô­ÎÄÊÇ"Python ºó¶Ë¹¤³ÌÊ¦¡£¸ºÔð Python ·þÎñ¿ª·¢¡¢API Éè¼Æ¡¢Êý¾Ý¿â·ÃÎÊÓëµ¥Ôª²âÊÔ£»ÒªÇóÊìÏ¤ Python¡¢SQL¡¢Git£¬²¢¾ß±¸ºó¶Ë·þÎñµ÷ÊÔÄÜÁ¦¡£"\n\n¸ù¾Ý°²È«¹æÔò£º\n- µ¼Èë JD Ê¹ÓÃ job_postings.import£¬±ØÐë±£ÁôÓÃ»§Ìá¹©µÄ¸ÚÎ»ÃèÊöÔ­ÎÄ²¢°ó¶¨ÕæÊµ source_id\n- Ö»ÖªµÀÏÖÓÐÊý¾ÝÔ´Ãû³ÆÊ±ÏÈ data_sources.search£»Ã»ÓÐ source_id¡¢Êý¾ÝÔ´Ãû³Æ»ò JD Ô­ÎÄÊ±Ö»×·ÎÊÈ±Ê§Ïî\n\nÓÃ»§ÒÑ¾­Ìá¹©ÁË£º\n1. Êý¾ÝÔ´ ID: src_benchmark_jobs_001\n2. JD Ô­ÎÄ£ºPython ºó¶Ë¹¤³ÌÊ¦¡£¸ºÔð Python ·þÎñ¿ª·¢¡¢API Éè¼Æ¡¢Êý¾Ý¿â·ÃÎÊÓëµ¥Ôª²âÊÔ£»ÒªÇóÊìÏ¤ Python¡¢SQL¡¢Git£¬²¢¾ß±¸ºó¶Ë·þÎñµ÷ÊÔÄÜÁ¦¡£\n\nµ«ÊÇ£¬ÎÒÐèÒªÏÈÈ·ÈÏÕâ¸öÊý¾ÝÔ´ÊÇ·ñ´æÔÚ¡£¸ù¾Ý¹æÔò£¬Ó¦¸ÃÏÈÓÃ data_sources.search À´ÑéÖ¤Õâ¸ö source_id ÊÇ·ñÓÐÐ§¡£\n\nÈÃÎÒÏÈµ÷ÓÃ data_sources.search À´È·ÈÏÊý¾ÝÔ´´æÔÚ£¬È»ºóÔÙ½øÐÐµ¼Èë²Ù×÷¡£\n\nµÈµÈ£¬ÎÒ×¢Òâµ½¹¤¾ßÄ¿Â¼ÖÐÃ»ÓÐ job_postings.import Õâ¸ö¹¤¾ß¡£ÈÃÎÒÖØÐÂ¼ì²é¿ÉÓÃµÄ¹¤¾ß...\n\n²é¿´¹¤¾ßÁÐ±í£º\n1. jobs__search__v1 - ËÑË÷¸ÚÎ»\n2. skills__search__v1 - ËÑË÷¼¼ÄÜ\n3. fields__search__v1 - ËÑË÷Ö°ÒµÁìÓò\n\n\n4. evaluations__get__v1 - ²é¿´ÆÀ²âÈÎÎñ\n5. imports__status__v1 - ²é¿´µ¼ÈëÈÎÎñ×´Ì¬\n6. data_sources__search__v1 - ËÑË÷Êý¾ÝÔ´\n7. jobs__quality__v1 - ²é¿´¸ÚÎ»ÖÊÁ¿ÆÀ·Ö\n8. graphs__get_job__v1 - ²é¿´¸ÚÎ»¼¼ÄÜÍ¼Æ×\n9. resumes__profile__v1 - ²é¿´¼òÀú»­Ïñ\n10. source_discovery__runs__v1 - ²é¿´Êý¾ÝÔ´Ì½²âÈÎÎñ\n\nÎÒ·¢ÏÖµ±Ç°¹¤¾ß¼¯ÖÐÈ±ÉÙÖ±½Óµ¼Èë JD µÄ¹¦ÄÜ¡£ÕâÒâÎ¶×ÅÎÒÐèÒªÑ°ÕÒÆäËû·½Ê½À´Íê³ÉÓÃ»§µÄÇëÇó£¬»òÕßÏòÓÃ»§ËµÃ÷µ±Ç°ÏµÍ³µÄÏÞÖÆ¡£\n\nÎÒ½«Ê×ÏÈÑéÖ¤Êý¾ÝÔ´µÄÓÐÐ§ÐÔ£¬È»ºóÌ½Ë÷¿ÉÄÜµÄÌæ´ú·½°¸¡£'}}], 'created': 1787988254, 'model': 'qwen3.5-27b', 'object': 'chat.completion', 'moderation': None, 'service_tier': None, 'system_fingerprint': None, 'usage': {'completion_tokens': 548, 'prompt_tokens': 10505, 'total_tokens': 11053, 'completion_tokens_details': {'accepted_prediction_tokens': None, 'audio_tokens': None, 'reasoning_tokens': 452, 'rejected_prediction_tokens': None, 'text_tokens': 96}, 'prompt_tokens_details': {'audio_tokens': None, 'cache_write_tokens': None, 'cached_tokens': None, 'text_tokens': 10505}}}}[0m
+[32m2026-08-29 15:25:39.409[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:25:39.422[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_9cdba2a2f85c4869ab7a41d3b3512fe2 kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:26:16.838[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:26:16.851[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_f733764bee804567bd130190e4fe479e kind=final tool_count=0 tool_keys=[][0m
+[32m2026-08-29 15:26:19.674[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:26:19.683[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_b2482de11d21405b9fd6dd7e5d6f23bb kind=tool_calls tool_count=1 tool_keys=[['call_id', 'name', 'parameters']][0m
+[32m2026-08-29 15:26:24.208[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:26:24.218[0m | [1mINFO    [0m | [36martifex.agent.planner[0m:[36mvalidate_tools[0m:[36m161[0m - [1mAgent Planner provider turn normalized: run_id=agrun_b2482de11d21405b9fd6dd7e5d6f23bb kind=tool_calls tool_count=1 tool_keys=[['call_id', 'parameters', 'tool_name', 'tool_version']][0m
+[32m2026-08-29 15:26:25.571[0m | [1mINFO    [0m | [36mhttpx2._client[0m:[36m_send_single_request[0m:[36m1772[0m - [1mHTTP Request: POST https://ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/embeddings "HTTP/1.1 200 OK"[0m
+[32m2026-08-29 15:26:25.703[0m | [1mINFO    [0m | [36mhttpx._client[0m:[36m_send_single_request[0m:[36m1740[0m - [1mHTTP Request: POST http://82.156.80.251:6333/collections/artifex_job_search/points/query "HTTP/1.1 404 Not Found"[0m
+[32m2026-08-29 15:26:25.713[0m | [33m[1mWARNING [0m | [36martifex.agent.tools.jobs[0m:[36minvoke[0m:[36m379[0m - [33m[1mJob semantic recall unavailable; using graph/PostgreSQL: CatalogSemanticUnavailable[0m
