@@ -13,6 +13,7 @@ import socket
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm.attributes import flag_modified
 
 from artifex.agent.contracts import (
@@ -766,10 +767,7 @@ class RunControlService:
         if already_pinned != pinned:
             session.pinned_at = datetime.now(UTC) if pinned else None
             # Pinning is sidebar metadata, not conversation activity.
-            # 赋回原值不会进 UPDATE 语句（ORM 看不到变化），onupdate=func.now() 仍会改写；
-            # 标记为已修改才能把原值显式写进 SET 子句，压住 onupdate。
-            session.updated_at = activity_at
-            flag_modified(session, "updated_at")
+            _keep_activity_timestamp(session, activity_at)
             await self._repository.flush()
         return _session_result(session, updated_at=activity_at)
 
@@ -809,8 +807,7 @@ class RunControlService:
         if archived:
             session.pinned_at = None
         # Archiving changes discoverability only; retain the activity timestamp.
-        session.updated_at = activity_at
-        flag_modified(session, "updated_at")
+        _keep_activity_timestamp(session, activity_at)
         await self._repository.flush()
         return _session_result(session, updated_at=activity_at)
 
@@ -1892,6 +1889,21 @@ _TERMINAL_RUN_STATUSES = frozenset(
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex}"
+
+
+def _keep_activity_timestamp(session: AgentSession, activity_at: datetime) -> None:
+    """Write ``updated_at`` back unchanged and pin it into the UPDATE statement.
+
+    Assigning the loaded value leaves the attribute clean, so the column stays out
+    of the UPDATE and ``onupdate=func.now()`` overwrites it anyway. Flagging it as
+    modified puts the original value into the SET clause, which suppresses the
+    onupdate default. Unit tests hand in plain stand-ins; only mapped instances
+    can be flagged.
+    """
+
+    session.updated_at = activity_at
+    if sa_inspect(session, raiseerr=False) is not None:
+        flag_modified(session, "updated_at")
 
 
 def _session_result(
