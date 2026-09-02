@@ -81,7 +81,7 @@ const isDesktopPreview =
 const dataItems: ResourceItem[] = [
   { section: 'data-sources', label: '数据源', icon: Database, badge: 'JD' },
   { section: 'imports', label: '导入运行', icon: Download },
-  { section: 'resumes', label: '解析记录', icon: FileUser },
+  { section: 'resumes', label: '人才库', icon: FileUser },
 ]
 
 const knowledgeItems: ResourceItem[] = [

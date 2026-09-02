@@ -132,14 +132,17 @@ export type ReviewPage = {
 }
 
 /**
- * 证据在页面上的位置。一个 segment 可能被多个技能引用，因此 skill_ids 是数组；
- * 为空表示这块原文没有被任何技能引用（仍可展示，但不参与联动）。
+ * 证据在页面上的位置。一个 segment 可能被多个校对项引用，因此 item_ids 是数组；
+ * 为空表示这块原文没有被任何编辑项引用（仍可展示，但不参与联动）。
  */
 export type ReviewEvidenceRegion = {
   segment_id: string
   page_no: number
   rect: { left: number; top: number; width: number; height: number }
+  /** 关联的技能 id；兼容旧调用。 */
   skill_ids: string[]
+  /** 关联的全部校对项 id（技能、经历、教育、项目、字段）。 */
+  item_ids: string[]
   /** 被引用技能里是否存在待确认项，决定高亮配色。 */
   state: 'high' | 'review'
 }
@@ -163,6 +166,7 @@ export type ReviewField = {
    */
   derived: boolean
   block_id: string
+  evidence_segment_ids: string[]
 }
 
 export type ReviewItemStatus = 'pending' | 'confirmed'
@@ -183,6 +187,7 @@ export type ReviewExperience = {
   origin: ReviewItemOrigin
   warning: string | null
   block_id: string
+  evidence_segment_ids: string[]
 }
 
 export type ReviewEducation = {
@@ -194,6 +199,7 @@ export type ReviewEducation = {
   status: ReviewItemStatus
   origin: ReviewItemOrigin
   warning: string | null
+  evidence_segment_ids: string[]
 }
 
 /** 项目经历与工作/教育经历共用一套校对语义。 */

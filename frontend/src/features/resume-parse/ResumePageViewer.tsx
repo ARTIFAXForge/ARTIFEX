@@ -24,14 +24,18 @@ const layoutSourceNotesEn: Record<ReviewLayoutSource, string> = {
   ocr: 'Coordinates were inferred by OCR and may be offset; verify against the source.',
 }
 
+function linkedItemIds(region: ReviewEvidenceRegion): string[] {
+  return region.item_ids.length ? region.item_ids : region.skill_ids
+}
+
 type Props = {
   resumeId: string
   pages: ReviewPage[]
   regions: ReviewEvidenceRegion[]
   layoutSource: ReviewLayoutSource | null
-  /** 当前选中的技能；其对应的框会高亮并自动滚入视野。 */
-  activeSkillId: string | null
-  onSelectSkill: (skillId: string) => void
+  /** 当前选中的校对项；其对应的框会高亮并自动滚入视野。 */
+  activeItemId: string | null
+  onSelectItem: (itemId: string) => void
 }
 
 export function ResumePageViewer({
@@ -39,8 +43,8 @@ export function ResumePageViewer({
   pages,
   regions,
   layoutSource,
-  activeSkillId,
-  onSelectSkill,
+  activeItemId,
+  onSelectItem,
 }: Props) {
   const { english, text } = useUiLanguage()
   /**
@@ -56,19 +60,19 @@ export function ResumePageViewer({
 
   const activeRegion = useMemo(
     () =>
-      activeSkillId === null
+      activeItemId === null
         ? undefined
-        : regions.find((region) => region.skill_ids.includes(activeSkillId)),
-    [regions, activeSkillId],
+        : regions.find((region) => linkedItemIds(region).includes(activeItemId)),
+    [regions, activeItemId],
   )
 
   const pageNo =
-    manualPage !== null && manualPage.forSkillId === activeSkillId
+    manualPage !== null && manualPage.forSkillId === activeItemId
       ? manualPage.pageNo
       : (activeRegion?.page_no ?? pages[0]?.page_no ?? 1)
 
   const setPageNo = (next: number) =>
-    setManualPage({ pageNo: next, forSkillId: activeSkillId })
+    setManualPage({ pageNo: next, forSkillId: activeItemId })
 
   const page = useMemo(
     () => pages.find((item) => item.page_no === pageNo) ?? pages[0] ?? null,
@@ -157,9 +161,10 @@ export function ResumePageViewer({
         )}
 
         {pageRegions.map((region) => {
+          const itemIds = linkedItemIds(region)
           const active =
-            activeSkillId !== null && region.skill_ids.includes(activeSkillId)
-          const selectable = region.skill_ids.length > 0
+            activeItemId !== null && itemIds.includes(activeItemId)
+          const selectable = itemIds.length > 0
           const className = [
             'rpx-pageview__box',
             `is-${region.state}`,
@@ -177,22 +182,22 @@ export function ResumePageViewer({
               }}
               type="button"
               className={className}
-              // 没有技能引用这块原文时它只是位置提示，不该抢焦点。
+              // 没有校对项引用这块原文时它只是位置提示，不该抢焦点。
               tabIndex={selectable ? 0 : -1}
               aria-hidden={selectable ? undefined : true}
               aria-pressed={selectable ? active : undefined}
               aria-label={
                 selectable
                   ? text(
-                    `第 ${region.page_no} 页的证据区域，关联 ${region.skill_ids.length} 项技能`,
-                    `Evidence region on page ${region.page_no}, linked to ${region.skill_ids.length} skills`,
+                    `第 ${region.page_no} 页的证据区域，关联 ${itemIds.length} 项`,
+                    `Evidence region on page ${region.page_no}, linked to ${itemIds.length} items`,
                   )
                   : undefined
               }
               disabled={!selectable}
               onClick={() => {
-                const first = region.skill_ids[0]
-                if (first) onSelectSkill(first)
+                const first = itemIds[0]
+                if (first) onSelectItem(first)
               }}
               style={{
                 left: `${region.rect.left * 100}%`,

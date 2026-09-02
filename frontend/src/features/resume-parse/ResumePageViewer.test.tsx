@@ -20,6 +20,7 @@ const regions: ReviewEvidenceRegion[] = [
     page_no: 1,
     rect: { left: 0.1, top: 0.2, width: 0.5, height: 0.04 },
     skill_ids: ['skill_cpp'],
+    item_ids: ['skill_cpp'],
     state: 'review',
   },
   {
@@ -27,6 +28,7 @@ const regions: ReviewEvidenceRegion[] = [
     page_no: 1,
     rect: { left: 0.1, top: 0.3, width: 0.4, height: 0.03 },
     skill_ids: [],
+    item_ids: [],
     state: 'high',
   },
   {
@@ -34,24 +36,25 @@ const regions: ReviewEvidenceRegion[] = [
     page_no: 2,
     rect: { left: 0.2, top: 0.5, width: 0.3, height: 0.03 },
     skill_ids: ['skill_qt'],
+    item_ids: ['skill_qt', 'exp_0'],
     state: 'high',
   },
 ]
 
 function renderViewer(overrides: Partial<Parameters<typeof ResumePageViewer>[0]> = {}) {
-  const onSelectSkill = vi.fn()
+  const onSelectItem = vi.fn()
   render(
     <ResumePageViewer
       resumeId="resume_1"
       pages={pages}
       regions={regions}
       layoutSource="ocr"
-      activeSkillId={null}
-      onSelectSkill={onSelectSkill}
+      activeItemId={null}
+      onSelectItem={onSelectItem}
       {...overrides}
     />,
   )
-  return { onSelectSkill }
+  return { onSelectItem }
 }
 
 beforeEach(() => {
@@ -67,7 +70,7 @@ describe('ResumePageViewer', () => {
     renderViewer()
 
     const box = screen.getByRole('button', {
-      name: /第 1 页的证据区域，关联 1 项技能/,
+      name: /第 1 页的证据区域，关联 1 项/,
     })
     expect(box.style.left).toBe('10%')
     expect(box.style.top).toBe('20%')
@@ -83,14 +86,25 @@ describe('ResumePageViewer', () => {
     expect(screen.getByText('第 1 / 2 页')).toBeTruthy()
   })
 
-  it('selects the skill a box belongs to when the box is clicked', () => {
-    const { onSelectSkill } = renderViewer()
+  it('selects the item a box belongs to when the box is clicked', () => {
+    const { onSelectItem } = renderViewer()
 
     fireEvent.click(
       screen.getByRole('button', { name: /第 1 页的证据区域/ }),
     )
 
-    expect(onSelectSkill).toHaveBeenCalledWith('skill_cpp')
+    expect(onSelectItem).toHaveBeenCalledWith('skill_cpp')
+  })
+
+  it('highlights experience evidence when that item is focused', async () => {
+    renderViewer({ activeItemId: 'exp_0' })
+
+    await waitFor(() => {
+      expect(screen.getByText('第 2 / 2 页')).toBeTruthy()
+    })
+    expect(screen.getByRole('button', { name: /第 2 页的证据区域/ })).toHaveClass(
+      'is-active',
+    )
   })
 
   it('does not offer a region no skill actually cites', () => {
@@ -104,7 +118,7 @@ describe('ResumePageViewer', () => {
   })
 
   it('follows the selected skill onto the page its evidence sits on', async () => {
-    renderViewer({ activeSkillId: 'skill_qt' })
+    renderViewer({ activeItemId: 'skill_qt' })
 
     // skill_qt 的证据在第 2 页，视图要自己跳过去。
     await waitFor(() => {
@@ -126,7 +140,7 @@ describe('ResumePageViewer', () => {
   })
 
   it('still shows the boxes when a page has no rendered image', async () => {
-    renderViewer({ activeSkillId: 'skill_qt' })
+    renderViewer({ activeItemId: 'skill_qt' })
 
     await waitFor(() => {
       expect(screen.getByText('第 2 / 2 页')).toBeTruthy()

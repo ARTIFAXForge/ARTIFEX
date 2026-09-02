@@ -92,6 +92,17 @@ describe('workspace section wiring', () => {
     }
   })
 
+  it('keeps the removed talent-library page out of navigation and maps old URLs', () => {
+    assert.equal(
+      navigationGroups
+        .flatMap((group) => group.items)
+        .some((item) => item.id === 'talent'),
+      false,
+    )
+    assert.equal(getWorkspaceRoute('/app/talent').section, 'resumes')
+    assert.equal(workspaceSectionLabels.resumes, '人才库')
+  })
+
   it('keeps the removed emerging-jobs page out of navigation and routing', () => {
     assert.equal(
       navigationGroups

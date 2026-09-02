@@ -19,9 +19,9 @@
   --cw-title: var(--n-900);
   display: grid;
   grid-template-areas:
-    'records canvas inspector'
-    'status status status';
-  grid-template-columns: var(--cw-context-rail-width) minmax(510px, 1fr) minmax(272px, 304px);
+    'records canvas'
+    'status status';
+  grid-template-columns: var(--cw-context-rail-width) minmax(510px, 1fr);
   grid-template-rows: minmax(0, 1fr) 27px;
   position: relative;
   min-width: 0;
@@ -29,10 +29,6 @@
   color: var(--cw-strong);
   background: var(--cw-page);
   font-size: var(--text-sm);
-}
-
-.cw-workbench[data-inspector-collapsed='true'] {
-  grid-template-columns: var(--cw-context-rail-width) minmax(510px, 1fr) 0;
 }
 
 .cw-workbench,
@@ -84,75 +80,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-}
-
-.cw-inspector {
-  grid-area: inspector;
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  background: var(--cw-page);
-  border-left: 1px solid var(--cw-line);
-  overflow: hidden;
-}
-
-.cw-workbench[data-inspector-collapsed='true'] .cw-inspector {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 4;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  background: color-mix(in srgb, var(--cw-face) 94%, transparent);
-  border: 1px solid var(--cw-line-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--elevation-raised);
-  overflow: hidden;
-}
-
-.cw-inspector-content {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-}
-
-.cw-workbench[data-inspector-collapsed='true'] .cw-inspector-content {
-  display: none;
-}
-
-.cw-inspector-toggle {
-  position: absolute;
-  top: 10px;
-  right: 9px;
-  z-index: 1;
-  display: inline-grid;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  place-items: center;
-  color: var(--cw-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-}
-
-.cw-inspector-toggle:hover {
-  color: var(--cw-title);
-  background: var(--cw-soft);
-}
-
-.cw-workbench[data-inspector-collapsed='true'] .cw-inspector-toggle {
-  position: static;
-  width: 100%;
-  height: 100%;
-  color: var(--cw-copy);
-  border-radius: inherit;
 }
 
 .cw-statusbar {
@@ -1064,6 +991,12 @@
   line-height: 1.65;
 }
 
+.cw-skill-evidence {
+  margin: 0 0 4px;
+  padding: 12px 14px 16px;
+  border-top: 1px solid var(--cw-line);
+}
+
 .cw-inspector-actions {
   margin-top: var(--space-4);
 }
@@ -1303,11 +1236,7 @@
   }
 
   .cw-workbench {
-    grid-template-columns: var(--cw-context-rail-width) minmax(470px, 1fr) 270px;
-  }
-
-  .cw-workbench[data-inspector-collapsed='true'] {
-    grid-template-columns: var(--cw-context-rail-width) minmax(470px, 1fr) 0;
+    grid-template-columns: var(--cw-context-rail-width) minmax(470px, 1fr);
   }
 
   .cw-detail-canvas,
@@ -1333,14 +1262,10 @@
     position: relative;
   }
 
-  .cw-workbench[data-inspector-collapsed='true'] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .cw-mobile-switch {
     grid-area: mobile;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 5px;
     background: var(--cw-recessed);
     border-bottom: 1px solid var(--cw-line);
@@ -1365,45 +1290,18 @@
     font-weight: 650;
   }
 
-  .cw-record-rail,
-  .cw-inspector {
+  .cw-record-rail {
     display: none;
     grid-area: canvas;
     z-index: 3;
     border: 0;
   }
 
-  .cw-workbench[data-inspector-collapsed='true'] .cw-inspector-content {
+  .cw-workbench[data-mobile-pane='records'] .cw-record-rail {
     display: flex;
   }
 
-  .cw-workbench[data-inspector-collapsed='true'] .cw-inspector {
-    position: relative;
-    inset: auto;
-    width: auto;
-    height: auto;
-    min-width: 0;
-    min-height: 0;
-    background: var(--cw-page);
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  .cw-inspector-toggle {
-    display: none;
-  }
-
-  .cw-inspector-header {
-    padding-right: 15px;
-  }
-
-  .cw-workbench[data-mobile-pane='records'] .cw-record-rail,
-  .cw-workbench[data-mobile-pane='inspector'] .cw-inspector {
-    display: flex;
-  }
-
-  .cw-workbench[data-mobile-pane='records'] .cw-canvas,
-  .cw-workbench[data-mobile-pane='inspector'] .cw-canvas {
+  .cw-workbench[data-mobile-pane='records'] .cw-canvas {
     visibility: hidden;
   }
 

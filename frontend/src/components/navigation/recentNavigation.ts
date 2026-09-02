@@ -18,7 +18,6 @@ const workspaceSections = new Set<WorkspaceSection>([
   'parse',
   'resumes',
   'matching',
-  'talent',
   'jobs',
   'fields',
   'skills',
@@ -36,6 +35,12 @@ function isWorkspaceSection(value: unknown): value is WorkspaceSection {
     typeof value === 'string' &&
     workspaceSections.has(value as WorkspaceSection)
   )
+}
+
+/** 旧人才库入口已并入当前人才库（原解析记录）。 */
+function normalizeWorkspaceSection(value: unknown): WorkspaceSection | null {
+  if (value === 'talent') return 'resumes'
+  return isWorkspaceSection(value) ? value : null
 }
 
 /**
@@ -75,13 +80,19 @@ function migrateLegacyEntries(): RecentNavigationEntry[] {
 
   const migratedAt = Date.now()
 
-  return parsedValue
-    .filter(isWorkspaceSection)
-    .slice(0, maximumRecentEntries)
-    .map((section, index) => ({
+  const seen = new Set<WorkspaceSection>()
+  const entries: RecentNavigationEntry[] = []
+  for (const value of parsedValue) {
+    const section = normalizeWorkspaceSection(value)
+    if (!section || seen.has(section)) continue
+    seen.add(section)
+    entries.push({
       section,
-      visitedAt: migratedAt - index,
-    }))
+      visitedAt: migratedAt - entries.length,
+    })
+    if (entries.length >= maximumRecentEntries) break
+  }
+  return entries
 }
 
 export function readRecentNavigationEntries(): RecentNavigationEntry[] {
@@ -105,7 +116,19 @@ export function readRecentNavigationEntries(): RecentNavigationEntry[] {
     }
 
     return parsedValue
-      .filter(isRecentNavigationEntry)
+      .flatMap((value) => {
+        if (!value || typeof value !== 'object') return []
+        const candidate = value as Partial<RecentNavigationEntry>
+        const section = normalizeWorkspaceSection(candidate.section)
+        if (
+          section === null ||
+          typeof candidate.visitedAt !== 'number' ||
+          !Number.isFinite(candidate.visitedAt)
+        ) {
+          return []
+        }
+        return [{ section, visitedAt: candidate.visitedAt }]
+      })
       .sort((left, right) => right.visitedAt - left.visitedAt)
       .slice(0, maximumRecentEntries)
   } catch {

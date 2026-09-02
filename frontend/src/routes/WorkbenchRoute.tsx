@@ -56,9 +56,7 @@ const JobsPage = lazy(() => import('../features/jobs/JobsPage').then((module) =>
 const JobVersionManagementPage = lazy(() => import('../features/jobs/JobVersionManagementPage').then((module) => ({ default: module.JobVersionManagementPage })))
 const CandidateWorkflowPage = lazy(() => import('../features/candidate-workflow/CandidateWorkflowPage').then((module) => ({ default: module.CandidateWorkflowPage })))
 const ResumeParsePage = lazy(() => import('../features/resume-parse/ResumeParsePage').then((module) => ({ default: module.ResumeParsePage })))
-const TalentLibraryPage = lazy(() => import('../features/resume-parse/TalentLibraryPage').then((module) => ({ default: module.TalentLibraryPage })))
-const TalentProfilePage = lazy(() => import('../features/resume-parse/TalentProfilePage').then((module) => ({ default: module.TalentProfilePage })))
-const ResumeEditPage = lazy(() => import('../features/resume-parse/ResumeEditPage').then((module) => ({ default: module.ResumeEditPage })))
+const ReviewView = lazy(() => import('../features/resume-parse/ReviewView').then((module) => ({ default: module.ReviewView })))
 const ResumeVersionManagementPage = lazy(() => import('../features/resume-parse/ResumeVersionManagementPage').then((module) => ({ default: module.ResumeVersionManagementPage })))
 const MatchReportPage = lazy(() => import('../features/resume-parse/MatchReportPage').then((module) => ({ default: module.MatchReportPage })))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })))
@@ -498,73 +496,63 @@ function WorkbenchApp({
               commitRoute({ section: 'parse', parseView })
             }
             onOpenTalent={(talentId) =>
-              commitRoute({ section: 'talent', talentId })
+              commitRoute({ section: 'resumes', resumeId: talentId })
             }
             onUploadPendingChange={handleResumeUploadPendingChange}
           />
         )
-      case 'talent':
+      case 'resumes':
         if (route.matchReportId) {
           return (
             <MatchReportPage
               key={route.matchReportId}
               reportId={route.matchReportId}
               onOpenTalent={(talentId) =>
-                commitRoute({ section: 'talent', talentId })
+                commitRoute({ section: 'resumes', resumeId: talentId })
               }
             />
           )
         }
-        if (route.talentId && route.talentEdit) {
+        if (route.resumeEdit && route.resumeId) {
           return (
-            <ResumeEditPage
-              key={`${route.talentId}-edit`}
-              talentId={route.talentId}
-              canEdit={can('data.manage')}
-              onBack={() => commitRoute({ section: 'talent', talentId: route.talentId })}
-              onSaved={() => commitRoute({ section: 'talent', talentId: route.talentId })}
-              onOpenVersions={() => commitRoute({ section: 'talent', talentId: route.talentId, talentVersions: true })}
+            <ReviewView
+              key={route.resumeId}
+              resumeId={route.resumeId}
+              canManage={can('data.manage')}
+              backLabel={english ? 'Talent pool' : '人才库'}
+              onBackToQueue={() =>
+                commitRoute({ section: 'resumes', resumeId: route.resumeId })
+              }
+              onOpenReview={(reviewResumeId) =>
+                commitRoute({
+                  section: 'resumes',
+                  resumeId: reviewResumeId,
+                  resumeEdit: true,
+                })
+              }
+              onOpenTalent={(talentId) =>
+                commitRoute({ section: 'resumes', resumeId: talentId })
+              }
             />
           )
         }
-        if (route.talentId && route.talentVersions) {
+        if (route.resumeVersions && route.resumeId) {
           return (
             <ResumeVersionManagementPage
-              key={`${route.talentId}-versions`}
-              talentId={route.talentId}
+              key={`${route.resumeId}-versions`}
+              talentId={route.resumeId}
               canEdit={can('data.manage')}
-              onBack={() => commitRoute({ section: 'talent', talentId: route.talentId })}
-              onEdit={() => commitRoute({ section: 'talent', talentId: route.talentId, talentEdit: true })}
+              onBack={() => commitRoute({ section: 'resumes', resumeId: route.resumeId })}
+              onEdit={() =>
+                commitRoute({
+                  section: 'resumes',
+                  resumeId: route.resumeId,
+                  resumeEdit: true,
+                })
+              }
             />
           )
         }
-        return route.talentId ? (
-          <TalentProfilePage
-            key={route.talentId}
-            talentId={route.talentId}
-            canEdit={can('data.manage')}
-            canAnalyze={can('analysis.run')}
-            onBack={() => commitRoute({ section: 'talent' })}
-            onEdit={() => commitRoute({ section: 'talent', talentId: route.talentId, talentEdit: true })}
-            onOpenVersions={() => commitRoute({ section: 'talent', talentId: route.talentId, talentVersions: true })}
-            onOpenReport={(matchReportId) =>
-              commitRoute({ section: 'talent', matchReportId })
-            }
-          />
-        ) : (
-          <TalentLibraryPage
-            onOpenProfile={(talentId) =>
-              commitRoute({ section: 'talent', talentId })
-            }
-            onOpenReport={(matchReportId) =>
-              commitRoute({ section: 'talent', matchReportId })
-            }
-            onOpenParse={() =>
-              commitRoute({ section: 'parse', parseView: 'import' })
-            }
-          />
-        )
-      case 'resumes':
         return (
           <CandidateWorkflowPage
             surface="resumes"
@@ -577,6 +565,12 @@ function WorkbenchApp({
             onResumeClosed={() => commitRoute({ section: 'resumes' })}
             onOpenParse={() =>
               commitRoute({ section: 'parse', parseView: 'import' })
+            }
+            onOpenReview={(resumeId) =>
+              commitRoute({ section: 'resumes', resumeId, resumeEdit: true })
+            }
+            onOpenVersions={(resumeId) =>
+              commitRoute({ section: 'resumes', resumeId, resumeVersions: true })
             }
             onMatchSelected={(matchId) => commitRoute({ section: 'matching', matchId })}
             onMatchClosed={() => commitRoute({ section: 'matching' })}
@@ -875,7 +869,7 @@ function WorkbenchApp({
         <main
           ref={workspaceContentRef}
           id="workspace-content"
-          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'resumes' || activeSection === 'matching' ? ' workspace-content--candidate' : ''}${activeSection === 'parse' || activeSection === 'talent' ? ' workspace-content--rpx' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
+          className={`workspace-content workspace-content--with-rail${activeSection === 'agent' ? ' workspace-content--agent' : ''}${activeSection === 'graphs' ? ' workspace-content--graphs' : ''}${activeSection === 'matching' || (activeSection === 'resumes' && !route.matchReportId && !route.resumeEdit && !route.resumeVersions) ? ' workspace-content--candidate' : ''}${activeSection === 'parse' || Boolean(route.matchReportId || route.resumeEdit || route.resumeVersions) ? ' workspace-content--rpx' : ''}${isContentTransitioning ? ' is-transitioning' : ''}`}
           aria-hidden={isNavigationOpen || undefined}
           inert={isNavigationOpen || undefined}
           aria-busy={isContentTransitioning || undefined}

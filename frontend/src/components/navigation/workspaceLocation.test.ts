@@ -20,11 +20,10 @@ import {
   getParseMobileHref,
   getParseQueueHref,
   getParseReviewHref,
+  getResumeEditHref,
   getResumeHref,
+  getResumeVersionsHref,
   getSettingsHref,
-  getTalentProfileHref,
-  getTalentEditHref,
-  getTalentVersionsHref,
   getWorkspaceHref,
   getWorkspaceRouteHref,
   getWorkspaceRoute,
@@ -128,18 +127,13 @@ describe('workspace location helpers', () => {
       getWorkspaceRouteHref({ section: 'parse', parseView: 'mobile' }),
       '/app/parse/mobile',
     )
-    assert.equal(getParseReviewHref('简历/01'), '/app/parse/review/%E7%AE%80%E5%8E%86%2F01')
+    assert.equal(
+      getParseReviewHref('简历/01'),
+      '/app/resources/resumes/%E7%AE%80%E5%8E%86%2F01/edit',
+    )
     assert.deepEqual(
       getWorkspaceRoute('/app/parse/review/%E7%AE%80%E5%8E%86%2F01'),
-      { section: 'talent', talentId: '简历/01', talentEdit: true },
-    )
-    assert.equal(
-      getWorkspaceRouteHref({
-        section: 'talent',
-        talentId: '简历/01',
-        talentEdit: true,
-      }),
-      '/app/talent/%E7%AE%80%E5%8E%86%2F01/edit',
+      { section: 'resumes', resumeId: '简历/01', resumeEdit: true },
     )
     assert.deepEqual(getWorkspaceRoute('/app/parse/unknown'), {
       section: 'dashboard',
@@ -147,39 +141,53 @@ describe('workspace location helpers', () => {
     })
   })
 
-  it('round-trips the talent library and match report routes', () => {
-    assert.equal(getWorkspaceHref('talent'), '/app/talent')
-    assert.deepEqual(getWorkspaceRoute('/app/talent'), { section: 'talent' })
-    assert.equal(getTalentProfileHref('1024'), '/app/talent/1024/profile')
-    assert.equal(getTalentEditHref('1024'), '/app/talent/1024/edit')
-    assert.equal(getTalentVersionsHref('1024'), '/app/talent/1024/versions')
+  it('maps legacy talent-library URLs onto the current talent pool', () => {
+    assert.deepEqual(getWorkspaceRoute('/app/talent'), { section: 'resumes' })
     assert.deepEqual(
-      getWorkspaceRoute('/app/talent/1024/profile'),
-      { section: 'talent', talentId: '1024' },
+      getWorkspaceRoute('/app/talent/1024/edit'),
+      { section: 'resumes', resumeId: '1024', resumeEdit: true },
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/talent/1024/versions'),
+      { section: 'resumes', resumeId: '1024', resumeVersions: true },
     )
     assert.equal(
-      getWorkspaceRouteHref({ section: 'talent', talentId: '1024' }),
-      '/app/talent/1024/profile',
+      getResumeVersionsHref('1024'),
+      '/app/resources/resumes/1024/versions',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/talent/1024/profile'),
+      { section: 'resumes', resumeId: '1024' },
     )
     assert.deepEqual(getWorkspaceRoute('/app/talent/1024'), {
       section: 'dashboard',
       isNotFound: true,
     })
-    // 匹配报告归属人才线：它只从人才库 / 人才画像进入，走的是简历工作台那套
-    // 视觉。挂在 matching 下会让同一个入口按来路渲染出两套设计。
+    assert.equal(getWorkspaceSectionFromSearch('?section=talent'), 'resumes')
+    assert.equal(
+      getResumeEditHref('简历/01'),
+      '/app/resources/resumes/%E7%AE%80%E5%8E%86%2F01/edit',
+    )
+    assert.deepEqual(
+      getWorkspaceRoute('/app/resources/resumes/%E7%AE%80%E5%8E%86%2F01/edit'),
+      { section: 'resumes', resumeId: '简历/01', resumeEdit: true },
+    )
+    assert.equal(
+      getWorkspaceRouteHref({
+        section: 'resumes',
+        resumeId: '简历/01',
+        resumeEdit: true,
+      }),
+      '/app/resources/resumes/%E7%AE%80%E5%8E%86%2F01/edit',
+    )
     assert.equal(getMatchReportHref('2088'), '/app/match/report/2088')
     assert.deepEqual(
       getWorkspaceRoute('/app/match/report/2088'),
-      { section: 'talent', matchReportId: '2088' },
+      { section: 'resumes', matchReportId: '2088' },
     )
     assert.equal(
-      getWorkspaceRouteHref({ section: 'talent', matchReportId: '2088' }),
+      getWorkspaceRouteHref({ section: 'resumes', matchReportId: '2088' }),
       '/app/match/report/2088',
-    )
-    // 人才画像与报告是人才线上的两个页面，各自有自己的地址。
-    assert.equal(
-      getWorkspaceRouteHref({ section: 'talent', talentId: 't_1' }),
-      '/app/talent/t_1/profile',
     )
   })
 
@@ -619,6 +627,10 @@ describe('workspace location helpers', () => {
       isNotFound: true,
     })
     assert.deepEqual(getWorkspaceRoute('/app/resources/resumes/resume_1/extra'), {
+      section: 'dashboard',
+      isNotFound: true,
+    })
+    assert.deepEqual(getWorkspaceRoute('/app/resources/resumes/resume_1/edit/extra'), {
       section: 'dashboard',
       isNotFound: true,
     })

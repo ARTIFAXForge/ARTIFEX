@@ -22,7 +22,8 @@
 
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
 }
 
 .rpx-review__error-action {
@@ -91,23 +92,26 @@
   padding: 7px 18px;
 }
 
-/* ———— 主体双栏 ———— */
+/* ———— 主体双栏：左原件、右编辑，各自滚动 ———— */
 
 .rpx-review__body {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1fr);
   flex: 1;
-  min-height: 620px;
+  min-height: 0;
+  overflow: hidden;
 }
 
-/* ———— 左栏 46%：简历原文 ———— */
+/* ———— 左栏：简历原件 ———— */
 
 .rpx-review__doc {
-  width: 46%;
-  flex-shrink: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   border-right: 1px solid var(--rpx-sep);
-  background: var(--rpx-panel);
-  padding: 16px 20px;
+  background: var(--rpx-canvas);
+  padding: 16px 18px 24px;
 }
 
 .rpx-review__doc-toolbar {
@@ -129,9 +133,22 @@
 /* ———— 右栏 54%：结构化结果 ———— */
 
 .rpx-review__panel {
-  flex: 1;
   min-width: 0;
-  padding: 16px 22px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 22px 28px;
+}
+
+.rpx-review__panel-head {
+  margin: 0 0 12px;
+}
+
+.rpx-review__panel-hint {
+  margin: 4px 0 0;
+  color: var(--rpx-faint);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 /* 分组卡：1px #eeeee9，radius 8，组头 bg #fafaf8 */
@@ -212,6 +229,10 @@
   background: var(--rpx-panel);
 }
 
+.rpx-review__field.is-active {
+  background: var(--rpx-review-amber-veil);
+}
+
 .rpx-review__field-label {
   width: 52px;
   flex-shrink: 0;
@@ -254,7 +275,8 @@
   cursor: pointer;
 }
 
-.rpx-review__exp.is-active {
+.rpx-review__exp.is-active,
+.rpx-review__edu.is-active {
   border-color: var(--rpx-amber-line);
   background: var(--rpx-amber-bg);
 }
@@ -656,9 +678,28 @@
   outline-offset: 1px;
 }
 
-/* 没有技能引用的区域只是位置提示，不可点、不抢焦点。 */
+/* 没有校对项引用的区域只是位置提示，不可点、不抢焦点。 */
 .rpx-pageview__box.is-inert {
   cursor: default;
   border-style: dashed;
   opacity: 0.55;
+}
+
+@media (max-width: 980px) {
+  .rpx-review__body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+
+  .rpx-review__doc {
+    max-height: 46vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--rpx-sep);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rpx-pageview__box {
+    transition: none;
+  }
 }

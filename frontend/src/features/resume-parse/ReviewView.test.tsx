@@ -6,6 +6,7 @@ import {
   addReviewProfileItem,
   addReviewSkill,
   confirmResume,
+  fetchResumePageImage,
   getReviewResume,
   patchReviewItem,
 } from './api.ts'
@@ -18,6 +19,7 @@ vi.mock('./api.ts', () => ({
   addReviewProfileItem: vi.fn(),
   addReviewSkill: vi.fn(),
   confirmResume: vi.fn(),
+  fetchResumePageImage: vi.fn(),
 }))
 
 function makeReviewResume(): ReviewResume {
@@ -54,8 +56,8 @@ function makeReviewResume(): ReviewResume {
       },
     ],
     basic_fields: [
-      { key: 'years', label: '工作年限', value: '1 年', confidence: null, confirmed: true, derived: false, block_id: 'b_basic' },
-      { key: 'degree', label: '最高学历', value: '硕士', confidence: null, confirmed: true, derived: false, block_id: 'b_basic' },
+      { key: 'years', label: '工作年限', value: '1 年', confidence: null, confirmed: true, derived: false, block_id: 'b_basic', evidence_segment_ids: [] },
+      { key: 'degree', label: '最高学历', value: '硕士', confidence: null, confirmed: true, derived: false, block_id: 'b_basic', evidence_segment_ids: [] },
     ],
     experiences: [
       {
@@ -68,6 +70,7 @@ function makeReviewResume(): ReviewResume {
         origin: 'extracted',
         warning: null,
         block_id: 'b_exp',
+        evidence_segment_ids: ['seg_exp'],
       },
     ],
     educations: [
@@ -80,6 +83,7 @@ function makeReviewResume(): ReviewResume {
         origin: 'extracted',
         warning: null,
         block_id: 'b_edu',
+        evidence_segment_ids: [],
       },
     ],
     projects: [
@@ -92,6 +96,7 @@ function makeReviewResume(): ReviewResume {
         origin: 'extracted',
         warning: null,
         block_id: 'b_proj',
+        evidence_segment_ids: [],
       },
     ],
     unreviewed_count: 1,
@@ -289,8 +294,8 @@ describe('ReviewView（真实后端视图模型）', () => {
   it('经历和项目段数是派生字段，不提供直接修改或确认入口', async () => {
     const review = makeReviewResume()
     review.basic_fields.push(
-      { key: 'experiences', label: '工作经历', value: '1 段', confidence: null, confirmed: true, derived: true, block_id: 'b_basic' },
-      { key: 'projects', label: '项目经历', value: '1 段', confidence: null, confirmed: true, derived: true, block_id: 'b_basic' },
+      { key: 'experiences', label: '工作经历', value: '1 段', confidence: null, confirmed: true, derived: true, block_id: 'b_basic', evidence_segment_ids: [] },
+      { key: 'projects', label: '项目经历', value: '1 段', confidence: null, confirmed: true, derived: true, block_id: 'b_basic', evidence_segment_ids: [] },
     )
     vi.mocked(getReviewResume).mockResolvedValue(review)
     renderView()
@@ -720,5 +725,39 @@ describe('ReviewView（真实后端视图模型）', () => {
         expected_revision: 7,
       })
     })
+  })
+
+  it('左右对照：点击编辑项会在原件上框选对应证据', async () => {
+    const review = makeReviewResume()
+    review.pages = [{ page_no: 1, width: 595, height: 842, image_available: true }]
+    review.layout_source = 'digital_pdf'
+    review.regions = [
+      {
+        segment_id: 'seg_exp',
+        page_no: 1,
+        rect: { left: 0.1, top: 0.2, width: 0.5, height: 0.05 },
+        skill_ids: [],
+        item_ids: ['exp_0'],
+        state: 'high',
+      },
+    ]
+    vi.mocked(getReviewResume).mockResolvedValue(review)
+    vi.mocked(fetchResumePageImage).mockResolvedValue(
+      new Blob([new Uint8Array([1, 2])], { type: 'image/webp' }),
+    )
+    globalThis.URL.createObjectURL = vi.fn(() => 'blob:page-1')
+    globalThis.URL.revokeObjectURL = vi.fn()
+
+    renderView()
+
+    expect(await screen.findByRole('region', { name: '简历原件' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '编辑简历' })).toBeVisible()
+
+    const box = await screen.findByRole('button', { name: /第 1 页的证据区域/ })
+    expect(box).not.toHaveClass('is-active')
+
+    fireEvent.click(screen.getByText('讯智科技 · 算法实习生'))
+
+    expect(box).toHaveClass('is-active')
   })
 })

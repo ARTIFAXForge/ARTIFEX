@@ -26,9 +26,11 @@ export type ReviewViewProps = {
   resumeId: string
   canManage: boolean
   onBackToQueue: () => void
+  /** 覆盖返回按钮文案。人才库编辑入口需要回到人才库，而不是解析队列。 */
+  backLabel?: string
   /** 「上一份 / 下一份」在待校对队列内连续处理。 */
   onOpenReview: (resumeId: string) => void
-  /** 最后一份确认完成后进入对应人才画像。 */
+  /** 最后一份确认完成后进入对应人才档案。 */
   onOpenTalent: (talentId: string) => void
 }
 
@@ -89,13 +91,14 @@ function isDerivedCountField(field: ReviewField): boolean {
 /**
  * 真实后端校对工作台。
  *
- * 左栏展示服务端证据片段；右栏字段、经历和技能的确认、修改、移除与
- * 人工补充都通过校对 API 写入服务端版本。
+ * 左右对照：左栏是简历原件（页面标注或原文片段），右栏是可编辑的结构化结果。
+ * 点击右侧任一编辑项时，左栏自动框选对应证据。
  */
 export function ReviewView({
   resumeId,
   canManage,
   onBackToQueue,
+  backLabel,
   onOpenReview,
   onOpenTalent,
 }: ReviewViewProps) {
@@ -106,6 +109,7 @@ export function ReviewView({
   const [reloadToken, setReloadToken] = useState(0)
   const [pendingCount, setPendingCount] = useState(0)
   const [activeSkillId, setActiveSkillId] = useState<string | null>(null)
+  const [activeItemId, setActiveItemId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [inlineError, setInlineError] = useState('')
@@ -153,6 +157,9 @@ export function ReviewView({
         setActiveSkillId(
           firstPending?.id ?? data.anchors[0]?.skill_id ?? skills[0]?.id ?? null,
         )
+        setActiveItemId(
+          firstPending?.id ?? data.anchors[0]?.skill_id ?? skills[0]?.id ?? null,
+        )
         setEditingSkillId(null)
         setEditingFieldKey(null)
         setEditingExperienceId(null)
@@ -185,17 +192,34 @@ export function ReviewView({
     return map
   }, [resume])
 
-  const selectFromAnchor = (skillId: string) => {
-    setActiveSkillId(skillId)
+  const skillIdSet = useMemo(() => {
+    const ids = new Set<string>()
+    for (const group of resume?.skill_groups ?? []) {
+      for (const skill of group.skills) ids.add(skill.id)
+    }
+    return ids
+  }, [resume])
+
+  const focusItem = (itemId: string) => {
+    setActiveItemId(itemId)
     setEditingSkillId(null)
-    scrollElementIntoView(skillRefs.current.get(skillId))
+    if (hasPagePreview) setDocMode('page')
+    if (skillIdSet.has(itemId)) {
+      setActiveSkillId(itemId)
+      const anchorId = firstAnchorIdBySkill.get(itemId)
+      if (anchorId) scrollElementIntoView(anchorRefs.current.get(anchorId))
+      scrollElementIntoView(skillRefs.current.get(itemId))
+      return
+    }
+    setActiveSkillId(null)
+  }
+
+  const selectFromAnchor = (skillId: string) => {
+    focusItem(skillId)
   }
 
   const selectFromSkill = (skillId: string) => {
-    setActiveSkillId(skillId)
-    setEditingSkillId(null)
-    const anchorId = firstAnchorIdBySkill.get(skillId)
-    if (anchorId) scrollElementIntoView(anchorRefs.current.get(anchorId))
+    focusItem(skillId)
   }
 
   /** 重新拉取最新内容；冲突后必须走这里，绝不能把本地状态当权威。 */
@@ -616,7 +640,7 @@ export function ReviewView({
     <div className="rpx rpx-review">
       <header className="rpx-review__topbar">
         <button type="button" className="rpx-review__back" onClick={onBackToQueue}>
-          ‹ {text('解析队列', 'Parsing queue')}
+          ‹ {backLabel ?? text('解析队列', 'Parsing queue')}
         </button>
         <h1 className="rpx-review__file">{resume.file_name}</h1>
         {resume.candidate_name && (
@@ -672,10 +696,10 @@ export function ReviewView({
       </header>
 
       <div className="rpx-review__body">
-        <section className="rpx-review__doc" aria-label={text('原文证据', 'Source evidence')}>
+        <section className="rpx-review__doc" aria-label={text('简历原件', 'Original resume')}>
           <div className="rpx-review__doc-toolbar">
             <h2 className="rpx-review__doc-title">
-              {hasPagePreview ? text('简历页面', 'Resume pages') : text('原文证据片段', 'Source evidence excerpts')}
+              {hasPagePreview ? text('简历原件', 'Original resume') : text('原文证据片段', 'Source evidence excerpts')}
             </h2>
             {hasPagePreview && (
               <div className="rpx-review__doc-tabs" role="tablist">
@@ -711,8 +735,8 @@ export function ReviewView({
               pages={resume.pages}
               regions={resume.regions}
               layoutSource={resume.layout_source}
-              activeSkillId={activeSkillId}
-              onSelectSkill={selectFromAnchor}
+              activeItemId={activeItemId}
+              onSelectItem={focusItem}
             />
           ) : resume.anchors.length === 0 ? (
             <p className="rpx-loading">{text('当前解析结果没有可展示的原文证据。', 'The current parse result has no source evidence to display.')}</p>
@@ -753,7 +777,13 @@ export function ReviewView({
           )}
         </section>
 
-        <section className="rpx-review__panel" aria-label={text('结构化结果', 'Structured results')}>
+        <section className="rpx-review__panel" aria-label={text('编辑简历', 'Edit resume')}>
+          <header className="rpx-review__panel-head">
+            <h2 className="rpx-review__doc-title">{text('编辑简历', 'Edit resume')}</h2>
+            <p className="rpx-review__panel-hint">
+              {text('点击一项即可在左侧原件上框选对应证据。', 'Select an item to highlight its evidence on the original resume.')}
+            </p>
+          </header>
           <section className="rpx-review__card" aria-label={text('基本信息', 'Basic information')}>
             <header className="rpx-review__card-head">
               <h2 className="rpx-review__card-title">{text('基本信息', 'Basic information')}</h2>
@@ -761,7 +791,11 @@ export function ReviewView({
             </header>
             <div className="rpx-review__fields">
               {resume.basic_fields.map((field) => (
-                <div key={field.key} className="rpx-review__field">
+                <div
+                  key={field.key}
+                  className={`rpx-review__field${activeItemId === field.key ? ' is-active' : ''}`}
+                  onClick={() => focusItem(field.key)}
+                >
                   <span className="rpx-review__field-label">{field.label}</span>
                   {editingFieldKey === field.key && !isDerivedCountField(field) ? (
                     <input
@@ -796,9 +830,11 @@ export function ReviewView({
                         type="button"
                         className="rpx-review__mini-btn"
                         disabled={!canManage || busyId !== null}
-                        onClick={() => {
+                        onClick={(event) => {
+                          event.stopPropagation()
                           setEditingFieldKey(field.key)
                           setEditingValue(field.value)
+                          focusItem(field.key)
                         }}
                       >{text('修改', 'Edit')}</button>
                       {!field.confirmed && (
@@ -838,7 +874,10 @@ export function ReviewView({
               ) : (
                 resume.experiences.map((experience) => (
                   <div key={experience.id}>
-                    <div className="rpx-review__exp">
+                    <div
+                      className={`rpx-review__exp${activeItemId === experience.id ? ' is-active' : ''}`}
+                      onClick={() => focusItem(experience.id)}
+                    >
                       {editingExperienceId === experience.id ? (
                         <input
                           className="rpx-review__exp-input"
@@ -874,9 +913,11 @@ export function ReviewView({
                             type="button"
                             className="rpx-review__mini-btn"
                             disabled={!canManage || busyId !== null}
-                            onClick={() => {
+                            onClick={(event) => {
+                              event.stopPropagation()
                               setEditingExperienceId(experience.id)
                               setEditingValue(experience.title)
+                              focusItem(experience.id)
                             }}
                           >{text('修改', 'Edit')}</button>
                           {experience.status === 'pending' && (
@@ -954,7 +995,11 @@ export function ReviewView({
                 <p className="rpx-loading">{text('未提取到教育经历', 'No education extracted')}</p>
               ) : (
                 resume.educations.map((education) => (
-                  <div key={education.id} className="rpx-review__edu">
+                  <div
+                    key={education.id}
+                    className={`rpx-review__edu${activeItemId === education.id ? ' is-active' : ''}`}
+                    onClick={() => focusItem(education.id)}
+                  >
                     {editingEducationId === education.id ? (
                       <input
                         className="rpx-review__exp-input"
@@ -990,9 +1035,11 @@ export function ReviewView({
                           type="button"
                           className="rpx-review__mini-btn"
                           disabled={!canManage || busyId !== null}
-                          onClick={() => {
+                          onClick={(event) => {
+                            event.stopPropagation()
                             setEditingEducationId(education.id)
                             setEditingValue(education.title)
+                            focusItem(education.id)
                           }}
                         >{text('修改', 'Edit')}</button>
                         {education.status !== 'confirmed' && (
@@ -1069,7 +1116,11 @@ export function ReviewView({
                 <p className="rpx-loading">{text('未提取到项目经历', 'No project experience extracted')}</p>
               ) : (
                 resume.projects.map((project) => (
-                  <div key={project.id} className="rpx-review__edu">
+                  <div
+                    key={project.id}
+                    className={`rpx-review__edu${activeItemId === project.id ? ' is-active' : ''}`}
+                    onClick={() => focusItem(project.id)}
+                  >
                     {editingProjectId === project.id ? (
                       <input
                         className="rpx-review__exp-input"
@@ -1105,9 +1156,11 @@ export function ReviewView({
                           type="button"
                           className="rpx-review__mini-btn"
                           disabled={!canManage || busyId !== null}
-                          onClick={() => {
+                          onClick={(event) => {
+                            event.stopPropagation()
                             setEditingProjectId(project.id)
                             setEditingValue(project.title)
+                            focusItem(project.id)
                           }}
                         >{text('修改', 'Edit')}</button>
                         {project.status !== 'confirmed' && (

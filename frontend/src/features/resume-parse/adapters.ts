@@ -9,6 +9,8 @@
 
 import { skillCategoryLabels } from '../graphs/graphAxis.ts'
 import type {
+  CandidateExperienceEpisode,
+  CandidateProfile,
   CandidateResumeSkill,
   ResumeDetail,
 } from '../candidate-workflow/types.ts'
@@ -104,6 +106,60 @@ function reviewItemOrigin(record: FreeRecord): ReviewItemOrigin {
   return dictText(record, ['origin']) === 'manual' ? 'manual' : 'extracted'
 }
 
+function stringIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+function addItemId(
+  map: Map<string, string[]>,
+  segmentId: string,
+  itemId: string,
+): void {
+  const bucket = map.get(segmentId) ?? []
+  if (!bucket.includes(itemId)) bucket.push(itemId)
+  map.set(segmentId, bucket)
+}
+
+function episodeSegmentIds(
+  profile: CandidateProfile | null | undefined,
+  title: string,
+  types: CandidateExperienceEpisode['episode_type'][],
+): string[] {
+  const episodes = profile?.evidence_profile?.episodes ?? []
+  const tokens = title
+    .split(/[·•|,/]/)
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length >= 2)
+  if (!tokens.length) return []
+  const ranked = episodes
+    .filter((episode) => types.includes(episode.episode_type))
+    .map((episode) => {
+      const hay = [episode.title, episode.organization ?? '', episode.role ?? '']
+        .join(' ')
+        .toLowerCase()
+      return {
+        episode,
+        hits: tokens.filter((token) => hay.includes(token)).length,
+      }
+    })
+    .filter((entry) => entry.hits > 0)
+    .sort((left, right) => right.hits - left.hits)
+  return ranked[0]?.episode.evidence_segment_ids ?? []
+}
+
+function withEpisodeEvidence<T extends { title: string; evidence_segment_ids: string[] }>(
+  items: T[],
+  profile: CandidateProfile | null | undefined,
+  types: CandidateExperienceEpisode['episode_type'][],
+): T[] {
+  return items.map((item) => {
+    if (item.evidence_segment_ids.length) return item
+    const inferred = episodeSegmentIds(profile, item.title, types)
+    return inferred.length ? { ...item, evidence_segment_ids: inferred } : item
+  })
+}
+
 export function toReviewExperience(
   record: FreeRecord,
   index: number,
@@ -126,6 +182,7 @@ export function toReviewExperience(
     origin: reviewItemOrigin(record),
     warning: dictText(record, ['review_warning', 'warning']),
     block_id: dictText(record, ['block_id']) ?? 'b_exp',
+    evidence_segment_ids: stringIds(record.evidence_segment_ids),
   }
 }
 
@@ -152,6 +209,7 @@ export function toReviewEducation(
     status: reviewItemStatus(record),
     origin: reviewItemOrigin(record),
     warning: dictText(record, ['review_warning', 'warning']),
+    evidence_segment_ids: stringIds(record.evidence_segment_ids),
   }
 }
 
@@ -176,6 +234,7 @@ export function toReviewProject(
     status: reviewItemStatus(record),
     origin: reviewItemOrigin(record),
     warning: dictText(record, ['review_warning', 'warning']),
+    evidence_segment_ids: stringIds(record.evidence_segment_ids),
   }
 }
 
@@ -357,6 +416,7 @@ export function toReviewResume(
       confirmed: recordBoolean(field, ['confirmed']) ?? false,
       derived,
       block_id: dictText(field, ['block_id']) ?? 'b_basic',
+      evidence_segment_ids: stringIds(field.evidence_segment_ids),
     }]
   })
   // 后端不再回传 basic_fields 时才走本地兜底（老响应）。这些兜底行都是从画像
@@ -369,6 +429,7 @@ export function toReviewResume(
     confirmed: false,
     derived: false,
     block_id: 'b_basic',
+    evidence_segment_ids: [],
   })
   const degree = deriveDegree(profile.education)
   if (degree && rawFields.length === 0) {
@@ -380,6 +441,7 @@ export function toReviewResume(
       confirmed: false,
       derived: false,
       block_id: 'b_basic',
+      evidence_segment_ids: [],
     })
   }
   if (rawFields.length === 0) basicFields.push({
@@ -390,6 +452,7 @@ export function toReviewResume(
     confirmed: true,
     derived: true,
     block_id: 'b_exp',
+    evidence_segment_ids: [],
   })
   if (rawFields.length === 0) basicFields.push({
     key: 'projects',
@@ -399,6 +462,7 @@ export function toReviewResume(
     confirmed: true,
     derived: true,
     block_id: 'b_proj',
+    evidence_segment_ids: [],
   })
 
   const rawExperiences = Array.isArray(review.experiences)
@@ -410,9 +474,21 @@ export function toReviewResume(
   const rawProjects = Array.isArray(review.projects)
     ? (review.projects as FreeRecord[])
     : profile.project_experiences
-  const experiences = rawExperiences.map(toReviewExperience)
-  const educations = rawEducations.map(toReviewEducation)
-  const projects = rawProjects.map(toReviewProject)
+  const experiences = withEpisodeEvidence(
+    rawExperiences.map(toReviewExperience),
+    profile,
+    ['work', 'internship'],
+  )
+  const educations = withEpisodeEvidence(
+    rawEducations.map(toReviewEducation),
+    profile,
+    ['academic_course'],
+  )
+  const projects = withEpisodeEvidence(
+    rawProjects.map(toReviewProject),
+    profile,
+    ['project', 'research', 'competition', 'open_source'],
+  )
   const rawBlocks = Array.isArray(review.blocks)
     ? (review.blocks as FreeRecord[])
     : []
@@ -440,14 +516,26 @@ export function toReviewResume(
     }]
   })
   // 页面预览与坐标标注：后端按 segment 给出归一化位置，这里把它和引用了该
-  // segment 的技能连起来，实现「点框选技能 / 选技能高亮框」的双向联动。
+  // segment 的校对项连起来，实现「点编辑项框选原件 / 点框选中编辑项」。
   const skillIdsBySegment = new Map<string, string[]>()
+  const itemIdsBySegment = new Map<string, string[]>()
   for (const entry of entries) {
     for (const segmentId of entry.source.evidence_segment_ids) {
-      const bucket = skillIdsBySegment.get(segmentId) ?? []
-      bucket.push(entry.view.id)
-      skillIdsBySegment.set(segmentId, bucket)
+      addItemId(skillIdsBySegment, segmentId, entry.view.id)
+      addItemId(itemIdsBySegment, segmentId, entry.view.id)
     }
+  }
+  for (const item of experiences) {
+    for (const segmentId of item.evidence_segment_ids) addItemId(itemIdsBySegment, segmentId, item.id)
+  }
+  for (const item of educations) {
+    for (const segmentId of item.evidence_segment_ids) addItemId(itemIdsBySegment, segmentId, item.id)
+  }
+  for (const item of projects) {
+    for (const segmentId of item.evidence_segment_ids) addItemId(itemIdsBySegment, segmentId, item.id)
+  }
+  for (const field of basicFields) {
+    for (const segmentId of field.evidence_segment_ids) addItemId(itemIdsBySegment, segmentId, field.key)
   }
   const pendingSkillIds = new Set(
     entries
@@ -463,6 +551,7 @@ export function toReviewResume(
   const regions: ReviewEvidenceRegion[] = (detail.evidence_boxes ?? []).map(
     (box) => {
       const skillIds = skillIdsBySegment.get(box.segment_id) ?? []
+      const itemIds = itemIdsBySegment.get(box.segment_id) ?? skillIds
       return {
         segment_id: box.segment_id,
         page_no: box.page_no,
@@ -473,6 +562,7 @@ export function toReviewResume(
           height: box.height,
         },
         skill_ids: skillIds,
+        item_ids: itemIds,
         state: skillIds.some((id) => pendingSkillIds.has(id))
           ? 'review'
           : 'high',

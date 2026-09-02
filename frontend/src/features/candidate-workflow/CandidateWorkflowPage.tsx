@@ -13,9 +13,9 @@ import {
   Info,
   Layers3,
   ListFilter,
+  History,
   LoaderCircle,
-  PanelRightClose,
-  PanelRightOpen,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -85,8 +85,10 @@ type CandidateWorkflowPageProps = {
   canAnalyze?: boolean
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
-  /** 解析记录只读；新文件上传在「简历解析」，这里只提供跳转。 */
+  /** 上传仍在「简历解析」；校对从人才库「编辑简历」进入。 */
   onOpenParse?: () => void
+  onOpenReview?: (resumeId: string) => void
+  onOpenVersions?: (resumeId: string) => void
   onMatchSelected: (matchId: string) => void
   onMatchClosed: () => void
   onOpenResume?: (resumeId: string) => void
@@ -96,34 +98,9 @@ type CandidateWorkflowPageProps = {
   onViewChange?: (view: DevelopmentPlanView) => void
 }
 
-type MobilePane = 'records' | 'work' | 'inspector'
+type MobilePane = 'records' | 'work'
 type ResumeDisposition = 'unknown' | 'active' | 'archived'
 type MatchWorkspaceView = 'diagnosis' | 'recommendations'
-
-const inspectorCollapsedStorageKey =
-  'artifex.candidate-workflow.inspector-collapsed.v1'
-
-function readInspectorCollapsedPreference(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    return window.localStorage.getItem(inspectorCollapsedStorageKey) === 'true'
-  } catch {
-    return false
-  }
-}
-
-function writeInspectorCollapsedPreference(collapsed: boolean): void {
-  if (typeof window === 'undefined') return
-  try {
-    if (collapsed) {
-      window.localStorage.setItem(inspectorCollapsedStorageKey, 'true')
-    } else {
-      window.localStorage.removeItem(inspectorCollapsedStorageKey)
-    }
-  } catch {
-    // Local display preferences are optional and never affect business state.
-  }
-}
 
 const terminalResumeStatuses = new Set<ResumeParseStatus>([
   'succeeded',
@@ -393,71 +370,29 @@ function EmptyPanel({
 function CandidateWorkspaceFrame({
   records,
   children,
-  inspector,
   status,
   mobilePane,
   onMobilePaneChange,
 }: {
   records: ReactNode
   children: ReactNode
-  inspector: ReactNode
   status: ReactNode
   mobilePane: MobilePane
   onMobilePaneChange: (pane: MobilePane) => void
 }) {
   const { text } = useUiLanguage()
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(
-    readInspectorCollapsedPreference,
-  )
-
-  useEffect(() => {
-    writeInspectorCollapsedPreference(inspectorCollapsed)
-  }, [inspectorCollapsed])
-
-  const toggleInspector = () => {
-    setInspectorCollapsed((current) => !current)
-  }
-
-  const inspectorToggleLabel = inspectorCollapsed
-    ? text('展开详情检查器', 'Expand detail inspector')
-    : text('收起详情检查器', 'Collapse detail inspector')
 
   return (
     <div
       className="cw-workbench"
       data-mobile-pane={mobilePane}
-      data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}
     >
       <nav className="cw-mobile-switch" aria-label={text('工作区面板', 'Workspace panels')}>
         <button type="button" className={mobilePane === 'records' ? 'is-active' : undefined} onClick={() => onMobilePaneChange('records')}><ListFilter size={15} />{text('记录', 'Records')}</button>
         <button type="button" className={mobilePane === 'work' ? 'is-active' : undefined} onClick={() => onMobilePaneChange('work')}><Layers3 size={15} />{text('工作区', 'Workspace')}</button>
-        <button type="button" className={mobilePane === 'inspector' ? 'is-active' : undefined} onClick={() => onMobilePaneChange('inspector')}><PanelRightOpen size={15} />{text('检查器', 'Inspector')}</button>
       </nav>
       <aside className="cw-record-rail" aria-label={text('记录列表', 'Record list')}>{records}</aside>
       <main className="cw-canvas">{children}</main>
-      <aside className="cw-inspector" aria-label={text('详情检查器', 'Detail inspector')}>
-        <button
-          type="button"
-          className="cw-inspector-toggle"
-          aria-controls="candidate-workflow-inspector-content"
-          aria-expanded={!inspectorCollapsed}
-          aria-label={inspectorToggleLabel}
-          title={inspectorToggleLabel}
-          onClick={toggleInspector}
-        >
-          {inspectorCollapsed ? (
-            <PanelRightOpen size={16} />
-          ) : (
-            <PanelRightClose size={16} />
-          )}
-        </button>
-        <div
-          id="candidate-workflow-inspector-content"
-          className="cw-inspector-content"
-        >
-          {inspector}
-        </div>
-      </aside>
       <footer className="cw-statusbar">{status}</footer>
     </div>
   )
@@ -482,10 +417,6 @@ function RailHeader({
       {action}
     </div>
   )
-}
-
-function InspectorHeader({ eyebrow, title }: { eyebrow: string; title: string }) {
-  return <header className="cw-inspector-header"><span>{eyebrow}</span><h2>{title}</h2></header>
 }
 
 function SegmentedTabs<T extends string>({
@@ -526,13 +457,17 @@ function ResumeWorkspace({
   onResumeSelected,
   onResumeClosed,
   onOpenParse,
+  onOpenReview,
+  onOpenVersions,
 }: {
   initialResumeId?: string
   canManageResumes: boolean
   onResumeSelected: (resumeId: string) => void
   onResumeClosed: () => void
-  /** 上传属于「简历解析」，这里只负责把人送过去。 */
+  /** 上传仍在「简历解析」。 */
   onOpenParse: () => void
+  onOpenReview?: (resumeId: string) => void
+  onOpenVersions?: (resumeId: string) => void
 }) {
   const { english, text } = useUiLanguage()
   const visibleStatusLabels: Record<ResumeParseStatus | MatchStatus, string> = english
@@ -567,7 +502,6 @@ function ResumeWorkspace({
   const [detailError, setDetailError] = useState<unknown>(null)
   const [detailVersion, setDetailVersion] = useState(0)
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null)
-  const [inspectorTab, setInspectorTab] = useState<'evidence' | 'structure' | 'file'>('evidence')
   const [disposition, setDisposition] = useState<ResumeDisposition>('unknown')
   const [mutation, setMutation] = useState<'archive' | 'restore' | 'delete' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -667,11 +601,6 @@ function ResumeWorkspace({
       ? loadedVersions.items
       : []
 
-  const selectedSkill = useMemo(() => {
-    const skills = detail?.candidate_profile?.skills ?? []
-    return skills.find((skill) => (skill.resume_skill_id ?? skill.skill_name) === selectedSkillId) ?? skills[0] ?? null
-  }, [detail, selectedSkillId])
-
   const selectResume = useCallback((resumeId: string) => {
     setView('detail')
     setMobilePane('work')
@@ -719,7 +648,7 @@ function ResumeWorkspace({
 
   const records = (
     <>
-      <RailHeader eyebrow={text('候选人材料', 'Candidate materials')} title={text('解析记录', 'Parsed resumes')} count={total} />
+      <RailHeader eyebrow={text('候选人材料', 'Candidate materials')} title={text('人才库', 'Talent pool')} count={total} />
       <div className="cw-rail-filters">
         <label className="cw-search-field"><Search size={14} aria-hidden="true" /><input value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1) }} placeholder={text('文件名', 'File name')} aria-label={text('搜索简历记录', 'Search resume records')} /></label>
         <ThemedSelect value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as ResumeParseStatus | ''); setPage(1) }} aria-label={text('筛选解析状态', 'Filter parsing status')}>
@@ -739,8 +668,8 @@ function ResumeWorkspace({
             <strong>{getResumeLabel(item, items)}</strong>
           </button>
         ))}
-        {listLoading && !items.length ? <LoadingLine label={text('读取解析记录', 'Loading parsed resumes')} /> : null}
-        {!listLoading && !items.length && !listError ? <p className="cw-rail-empty">{text('还没有符合条件的解析记录。', 'No parsed resumes match the current filters.')}</p> : null}
+        {listLoading && !items.length ? <LoadingLine label={text('读取人才库', 'Loading talent pool')} /> : null}
+        {!listLoading && !items.length && !listError ? <p className="cw-rail-empty">{text('还没有符合条件的候选人。', 'No candidates match the current filters.')}</p> : null}
       </div>
       <RecordPager page={page} hasNext={hasNext} onChange={setPage} />
     </>
@@ -750,34 +679,36 @@ function ResumeWorkspace({
     <div className="cw-canvas-state">
       <EmptyPanel
         icon={<FileSearch size={19} />}
-        title={text('选择一条解析记录', 'Select a parsed resume')}
-        description={text('这里是已入库简历的档案：查看历史版本、证据链，以及归档与恢复。上传新简历请到「简历解析」；内容修改请从人才详情进入编辑器。', 'This archive contains parsed resumes, version history, and evidence chains. Use Resume Parsing for uploads and the talent detail editor for changes.')}
+        title={text('选择一位候选人', 'Select a candidate')}
+        description={text('这里是已入库候选人档案：编辑简历、查看历史版本与证据链，以及归档与恢复。要上传新简历，请到「简历解析」。', 'This is the ingested candidate archive: edit resumes, review version history and evidence, and manage archive state. Use Resume Parsing to upload new files.')}
         action={<Button variant="primary" onClick={onOpenParse}><ArrowRight size={14} />{text('前往简历解析', 'Open Resume Parsing')}</Button>}
       />
     </div>
   ) : detailError && !detail ? (
-    <div className="cw-canvas-state"><EmptyPanel icon={<CircleAlert size={19} />} title={text('无法打开解析记录', 'Could not open parsed resume')} description={errorText(detailError, english)} action={<Button onClick={() => setDetailVersion((value) => value + 1)}>{text('重新读取', 'Reload')}</Button>} /></div>
+    <div className="cw-canvas-state"><EmptyPanel icon={<CircleAlert size={19} />} title={text('无法打开候选人档案', 'Could not open candidate record')} description={errorText(detailError, english)} action={<Button onClick={() => setDetailVersion((value) => value + 1)}>{text('重新读取', 'Reload')}</Button>} /></div>
   ) : detailLoading && !detail ? (
     <div className="cw-canvas-state"><LoadingLine label={text('读取解析结果', 'Loading parsing result')} /></div>
   ) : detail ? (
     <ResumeDetailCanvas
       detail={detail} error={detailError} disposition={disposition} mutation={mutation} confirmDelete={confirmDelete} canManageResumes={canManageResumes} selectedSkillId={selectedSkillId} versions={versions}
-      onSelectSkill={(skillId) => { setSelectedSkillId(skillId); setInspectorTab('evidence'); setMobilePane('inspector') }}
+      onSelectSkill={setSelectedSkillId}
+      onOpenReview={onOpenReview}
+      onOpenVersions={onOpenVersions}
       onRefresh={() => setDetailVersion((value) => value + 1)} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} onRequestDelete={() => setConfirmDelete(true)} onCancelDelete={() => setConfirmDelete(false)} onDelete={() => void handleDelete()}
     />
   ) : (
-    <div className="cw-canvas-state"><EmptyPanel icon={<FileSearch size={19} />} title={text('选择一条解析记录', 'Select a parsed resume')} description={text('从左侧打开一条已有记录。', 'Open an existing record from the left rail.')} /></div>
+    <div className="cw-canvas-state"><EmptyPanel icon={<FileSearch size={19} />} title={text('选择一位候选人', 'Select a candidate')} description={text('从左侧打开一条已有记录。', 'Open an existing record from the left rail.')} /></div>
   )
 
   return (
-    <CandidateWorkspaceFrame records={records} mobilePane={mobilePane} onMobilePaneChange={setMobilePane} inspector={<ResumeInspector detail={detail} selectedSkill={selectedSkill} tab={inspectorTab} disposition={disposition} mutation={mutation} canManageResumes={canManageResumes} onTabChange={setInspectorTab} onArchive={() => void handleDisposition('archive')} onRestore={() => void handleDisposition('restore')} />} status={<span>{detail ? visibleStatusLabels[detail.parse_status] : text(`${total} 条记录`, `${total} records`)}</span>}>
+    <CandidateWorkspaceFrame records={records} mobilePane={mobilePane} onMobilePaneChange={setMobilePane} status={<span>{detail ? visibleStatusLabels[detail.parse_status] : text(`${total} 条记录`, `${total} records`)}</span>}>
       {canvas}
     </CandidateWorkspaceFrame>
   )
 }
 
 function ResumeDetailCanvas({
-  detail, error, disposition, mutation, confirmDelete, canManageResumes, selectedSkillId, versions, onSelectSkill, onRefresh, onArchive, onRestore, onRequestDelete, onCancelDelete, onDelete,
+  detail, error, disposition, mutation, confirmDelete, canManageResumes, selectedSkillId, versions, onSelectSkill, onOpenReview, onOpenVersions, onRefresh, onArchive, onRestore, onRequestDelete, onCancelDelete, onDelete,
 }: {
   detail: ResumeDetail
   error: unknown
@@ -788,6 +719,8 @@ function ResumeDetailCanvas({
   selectedSkillId: string | null
   versions: ResumeVersionSummary[]
   onSelectSkill: (skillId: string) => void
+  onOpenReview?: (resumeId: string) => void
+  onOpenVersions?: (resumeId: string) => void
   onRefresh: () => void
   onArchive: () => void
   onRestore: () => void
@@ -800,49 +733,39 @@ function ResumeDetailCanvas({
   const skills = profile?.skills ?? []
   const warnings = [...detail.warnings, ...(profile?.warnings ?? [])]
   const stageState = detail.parse_status
+  const selectedSkill = skills.find((skill) => (skill.resume_skill_id ?? skill.skill_name) === selectedSkillId) ?? null
+  const canEdit = Boolean(onOpenReview) && canManageResumes && mutation === null && disposition !== 'archived'
+  const scrollToVersions = () => {
+    if (onOpenVersions) {
+      onOpenVersions(detail.resume_id)
+      return
+    }
+    const target = document.getElementById('resume-versions')
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'start' })
+    }
+  }
   return (
     <div className="cw-detail-canvas">
-      <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} />{disposition !== 'unknown' ? <span>{disposition === 'archived' ? text('已归档', 'Archived') : text('活跃', 'Active')}</span> : null}</div><h1>{detail.file_name}</h1></div><div className="cw-header-actions"><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />{text('刷新', 'Refresh')}</Button><Button variant="primary" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? text('归档中', 'Archiving') : text('归档', 'Archive')}</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition !== 'archived'} onClick={onRestore}><RotateCcw size={14} />{mutation === 'restore' ? text('恢复中', 'Restoring') : text('恢复', 'Restore')}</Button></div></header>
+      <header className="cw-canvas-header"><div><div className="cw-kicker-line"><StatusBadge status={detail.parse_status} />{disposition !== 'unknown' ? <span>{disposition === 'archived' ? text('已归档', 'Archived') : text('活跃', 'Active')}</span> : null}</div><h1>{detail.file_name}</h1></div><div className="cw-header-actions">{onOpenReview ? <Button variant="primary" disabled={!canEdit} onClick={() => onOpenReview(detail.resume_id)}><Pencil size={14} />{text('编辑简历', 'Edit resume')}</Button> : null}<Button variant="quiet" onClick={scrollToVersions}><History size={14} />{text('版本管理', 'Version history')}</Button><Button variant="quiet" onClick={onRefresh}><RefreshCw size={14} />{text('刷新', 'Refresh')}</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{mutation === 'archive' ? text('归档中', 'Archiving') : text('归档', 'Archive')}</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition !== 'archived'} onClick={onRestore}><RotateCcw size={14} />{mutation === 'restore' ? text('恢复中', 'Restoring') : text('恢复', 'Restore')}</Button></div></header>
       {error ? <Notice tone="danger">{errorText(error, english)}</Notice> : null}
       {detail.archived_at ? <Notice tone="warning">{text(`这条记录已于 ${formatDate(detail.archived_at)} 归档，为只读档案。恢复后才能继续编辑并发布新版本。`, `This record was archived at ${formatDate(detail.archived_at, true)} and is read-only. Restore it before editing and publishing a new version.`)}</Notice> : null}
-      {confirmDelete ? <Notice tone="danger" action={<div className="cw-inline-actions"><button type="button" onClick={onCancelDelete}>{text('取消', 'Cancel')}</button><button type="button" onClick={onDelete} disabled={mutation === 'delete'}>{mutation === 'delete' ? text('删除中', 'Deleting') : text('确认删除', 'Delete')}</button></div>}>{text(`删除后这条解析记录无法从当前界面恢复。确认删除“${detail.file_name}”？`, `This parsed resume cannot be recovered from this screen after deletion. Delete “${detail.file_name}”?`)}</Notice> : null}
+      {confirmDelete ? <Notice tone="danger" action={<div className="cw-inline-actions"><button type="button" onClick={onCancelDelete}>{text('取消', 'Cancel')}</button><button type="button" onClick={onDelete} disabled={mutation === 'delete'}>{mutation === 'delete' ? text('删除中', 'Deleting') : text('确认删除', 'Delete')}</button></div>}>{text(`删除后这条档案无法从当前界面恢复。确认删除“${detail.file_name}”？`, `This record cannot be recovered from this screen after deletion. Delete “${detail.file_name}”?`)}</Notice> : null}
       <section className="cw-metric-row" aria-label={text('解析摘要', 'Parsing summary')}><div><span>{text('技能', 'Skills')}</span><strong>{skills.length}</strong><small>{text('已提取', 'Extracted')}</small></div><div><span>{text('工作年限', 'Experience')}</span><strong>{profile ? profile.work_experience_years.toFixed(1) : text('暂无', 'N/A')}</strong><small>{text('年', 'years')}</small></div><div><span>{text('项目', 'Projects')}</span><strong>{profile?.project_experiences.length ?? text('暂无', 'N/A')}</strong><small>{text('条经历', 'entries')}</small></div><div><span>{text('整体置信度', 'Overall confidence')}</span><strong>{formatScore(profile?.overall_confidence, english)}</strong><small>{text('结构化提取', 'Structured extraction')}</small></div><div><span>{text('警告', 'Warnings')}</span><strong>{warnings.length}</strong><small>{text('需关注', 'Needs attention')}</small></div></section>
       <section className="cw-process-band">
         <div className="cw-section-title"><div><span>{text('处理状态', 'Processing status')}</span><h2>{text('解析进度', 'Parsing progress')}</h2></div></div>
         <div className="cw-stages"><div className="is-complete"><span><Check size={13} /></span><strong>{text('上传受理', 'Upload accepted')}</strong><small>{text('已受理', 'Accepted')}</small></div><div className={stageState === 'pending' ? 'is-pending' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-complete'}><span>{stageState === 'pending' ? '2' : stageState === 'failed' || stageState === 'cancelled' ? '!' : <Check size={13} />}</span><strong>{text('结构提取', 'Structure extraction')}</strong><small>{text('提取简历结构', 'Extract resume structure')}</small></div><div className={stageState === 'succeeded' ? 'is-complete' : stageState === 'running' ? 'is-current' : stageState === 'failed' || stageState === 'cancelled' ? 'is-error' : 'is-pending'}><span>{stageState === 'succeeded' ? <Check size={13} /> : '3'}</span><strong>{text('技能解析', 'Skill resolution')}</strong><small>{stageState === 'running' ? text('处理中', 'Processing') : text('识别技能证据', 'Resolve skill evidence')}</small></div></div>
       </section>
-      <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('技能与证据', 'Skills and evidence')}</span><h2>{text('解析技能表', 'Parsed skills')}</h2></div><small>{text('点击一行查看右侧证据', 'Select a row to inspect evidence')}</small></div>
+      <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('技能与证据', 'Skills and evidence')}</span><h2>{text('解析技能表', 'Parsed skills')}</h2></div><small>{text('点击一行查看证据', 'Select a row to inspect evidence')}</small></div>
         {skills.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>{text('技能', 'Skill')}</th><th>{text('分类', 'Category')}</th><th>{text('水平', 'Level')}</th><th>{text('经验', 'Experience')}</th><th>{text('解析状态', 'Resolution')}</th><th>{text('置信度', 'Confidence')}</th></tr></thead><tbody>{skills.map((skill) => { const key = skill.resume_skill_id ?? skill.skill_name; return <tr key={key} className={selectedSkillId === key ? 'is-selected' : undefined} onClick={() => onSelectSkill(key)}><td><button type="button" onClick={() => onSelectSkill(key)}><strong>{skill.skill_name}</strong></button></td><td>{skill.category ? getSkillCategoryLabel(skill.category, language) : text('未分类', 'Uncategorized')}</td><td>{skill.level ?? text('未提供', 'Not provided')}</td><td>{formatMonths(skill.experience_months, english)}</td><td><span className={`cw-resolution cw-resolution--${skill.resolution_status}`}>{(english ? resolutionStatusLabelsEn : resolutionStatusLabels)[skill.resolution_status]}</span></td><td><strong>{formatScore(skill.confidence, english)}</strong></td></tr>})}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={detail.parse_status === 'succeeded' ? text('没有提取到技能', 'No skills extracted') : text('等待解析结果', 'Waiting for parsing result')} description={detail.parse_status === 'succeeded' ? text('解析完成，但没有发现技能。', 'Parsing completed but found no skills.') : text('解析完成后显示在这里。', 'Results will appear after parsing completes.')} />}
+        {selectedSkill ? <div className="cw-skill-evidence"><dl className="cw-inspector-facts"><div><dt>{text('解析状态', 'Resolution status')}</dt><dd>{(english ? resolutionStatusLabelsEn : resolutionStatusLabels)[selectedSkill.resolution_status]}</dd></div><div><dt>{text('解析方法', 'Resolution method')}</dt><dd>{selectedSkill.resolution_method ? (english ? resolutionMethodLabelsEn : resolutionMethodLabels)[selectedSkill.resolution_method] : text('未返回', 'Not returned')}</dd></div><div><dt>{text('置信度', 'Confidence')}</dt><dd>{formatScore(selectedSkill.confidence, english)}</dd></div></dl><section className="cw-evidence-block"><span>{text('候选原文证据', 'Candidate source evidence')}</span><p>{selectedSkill.evidence_text || text('未返回这项技能的证据文本。', 'No evidence text was returned for this skill.')}</p></section></div> : null}
       </section>
-      <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('解析历史', 'Parsing history')}</span><h2>{text('历史版本', 'Versions')}</h2></div><small>{text('解析、编辑与恢复都会留下不可覆盖的版本', 'Parsing, editing, and restoring create immutable versions')}</small></div>
+      <section id="resume-versions" className="cw-data-section"><div className="cw-section-title"><div><span>{text('解析历史', 'Parsing history')}</span><h2>{text('版本管理', 'Version history')}</h2></div><small>{text('解析、编辑与恢复都会留下不可覆盖的版本', 'Parsing, editing, and restoring create immutable versions')}</small></div>
         {versions.length ? <div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>{text('版本', 'Version')}</th><th>{text('触发方式', 'Trigger')}</th><th>{text('状态', 'Status')}</th><th>{text('整体置信度', 'Overall confidence')}</th><th>{text('完成时间', 'Completed at')}</th></tr></thead><tbody>{versions.map((version) => <tr key={version.parse_run_id}><td><strong>v{version.run_no}</strong></td><td>{(english ? versionTriggerLabelsEn : versionTriggerLabels)[version.trigger ?? 'upload']}</td><td><StatusBadge status={version.parse_status} /></td><td>{formatScore(version.overall_confidence, english)}</td><td>{version.finished_at ? formatDate(version.finished_at, english) : text('未完成', 'Not completed')}</td></tr>)}</tbody></table></div> : <EmptyPanel icon={<FileSearch size={18} />} title={text('没有可显示的版本', 'No versions to display')} description={text('解析版本读取失败或这条记录尚未产生解析运行。', 'Version history is unavailable or this record has not produced a parsing run.')} />}
       </section>
       {profile?.evidence_profile?.episodes.length ? <section className="cw-data-section"><div className="cw-section-title"><div><span>{text('项目、实习与工作经历', 'Project, internship, and work experience')}</span><h2>{text('真实交付经历与能力声明', 'Delivery experience and capability claims')}</h2></div><small>{profile.evidence_profile.capability_claims.length} {text('条证据支持的能力声明', 'evidence-backed capability claims')}</small></div><div className="cw-table-wrap"><table className="cw-data-table"><thead><tr><th>{text('经历', 'Experience')}</th><th>{text('个人动作与责任', 'Actions and responsibility')}</th><th>{text('技术使用方式', 'Technology usage')}</th><th>{text('证据', 'Evidence')}</th></tr></thead><tbody>{profile.evidence_profile.episodes.map((episode) => <tr key={episode.episode_id}><td><strong>{episode.title}</strong><small>{(english ? episodeTypeLabelsEn : episodeTypeLabels)[episode.episode_type] ?? text('其他经历', 'Other experience')}</small></td><td>{episode.actions.length ? episode.actions.join(text('；', '; ')) : text('材料未明确说明个人动作', 'The material does not clearly state individual actions')}</td><td>{episode.technology_usage.length ? episode.technology_usage.map((item) => item.technology).join(text('、', ', ')) : text('未识别到可核实的技术使用方式', 'No verifiable technology usage identified')}</td><td>{episode.evidence_segment_ids.length} {text('段原文', 'excerpts')}</td></tr>)}</tbody></table></div></section> : null}
       <footer className="cw-detail-actions"><div><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />{text('恢复', 'Restore')}</Button><Button variant="danger" disabled={!canManageResumes || mutation !== null} onClick={onRequestDelete}><Trash2 size={14} />{text('删除', 'Delete')}</Button></div></footer>
     </div>
-  )
-}
-
-function ResumeInspector({ detail, selectedSkill, tab, disposition, mutation, canManageResumes, onTabChange, onArchive, onRestore }: {
-  detail: ResumeDetail | null
-  selectedSkill: CandidateResumeSkill | null
-  tab: 'evidence' | 'structure' | 'file'
-  disposition: ResumeDisposition
-  mutation: 'archive' | 'restore' | 'delete' | null
-  canManageResumes: boolean
-  onTabChange: (tab: 'evidence' | 'structure' | 'file') => void
-  onArchive: () => void
-  onRestore: () => void
-}) {
-  const { english, text } = useUiLanguage()
-  if (!detail) return <><InspectorHeader eyebrow={text('检查器', 'Inspector')} title={text('解析证据', 'Parsing evidence')} /><EmptyPanel title={text('没有选中记录', 'No record selected')} description={text('选择解析记录后，这里显示真实证据与文件信息。', 'Select a parsed resume to view evidence and file details.')} /></>
-  const profile = detail.candidate_profile
-  return (
-    <><InspectorHeader eyebrow={text('简历详情', 'Resume details')} title={selectedSkill?.skill_name ?? detail.file_name} /><SegmentedTabs value={tab} onChange={onTabChange} label={text('简历检查器', 'Resume inspector')} items={[{ value: 'evidence', label: text('证据', 'Evidence') }, { value: 'structure', label: text('结构', 'Structure') }, { value: 'file', label: text('文件', 'File') }]} /><div className="cw-inspector-scroll">
-      {tab === 'evidence' ? selectedSkill ? <><dl className="cw-inspector-facts"><div><dt>{text('解析状态', 'Resolution status')}</dt><dd>{(english ? resolutionStatusLabelsEn : resolutionStatusLabels)[selectedSkill.resolution_status]}</dd></div><div><dt>{text('解析方法', 'Resolution method')}</dt><dd>{selectedSkill.resolution_method ? (english ? resolutionMethodLabelsEn : resolutionMethodLabels)[selectedSkill.resolution_method] : text('未返回', 'Not returned')}</dd></div><div><dt>{text('置信度', 'Confidence')}</dt><dd>{formatScore(selectedSkill.confidence, english)}</dd></div><div><dt>{text('岗位映射', 'Job mappings')}</dt><dd>{selectedSkill.mapped_job_skills.length}</dd></div></dl><section className="cw-evidence-block"><span>{text('候选原文证据', 'Candidate source evidence')}</span><p>{selectedSkill.evidence_text || text('未返回这项技能的证据文本。', 'No evidence text was returned for this skill.')}</p></section></> : <EmptyPanel title={text('没有技能证据', 'No skill evidence')} description={text('这条解析记录暂未返回技能项。', 'This record returned no skill items.')} /> : null}
-      {tab === 'structure' ? <dl className="cw-inspector-facts"><div><dt>{text('教育经历', 'Education')}</dt><dd>{profile?.education.length ?? 0}</dd></div><div><dt>{text('工作经历', 'Work experience')}</dt><dd>{profile?.work_experiences.length ?? 0}</dd></div><div><dt>{text('项目经历', 'Projects')}</dt><dd>{profile?.project_experiences.length ?? 0}</dd></div><div><dt>{text('可核验经历', 'Verifiable experience')}</dt><dd>{profile?.evidence_profile?.episodes.length ?? 0}</dd></div><div><dt>{text('能力声明', 'Capability claims')}</dt><dd>{profile?.evidence_profile?.capability_claims.length ?? 0}</dd></div><div><dt>{text('技能', 'Skills')}</dt><dd>{profile?.skills.length ?? 0}</dd></div></dl> : null}
-      {tab === 'file' ? <><dl className="cw-inspector-facts"><div><dt>{text('文件名', 'File name')}</dt><dd>{detail.file_name}</dd></div><div><dt>{text('服务状态', 'Service status')}</dt><dd>{english ? { pending: 'Queued', running: 'Processing', succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled' }[detail.parse_status] : statusLabels[detail.parse_status]}</dd></div><div><dt>{text('归档状态', 'Archive status')}</dt><dd>{disposition === 'unknown' ? text('未返回', 'Not returned') : disposition === 'archived' ? text('已归档', 'Archived') : text('活跃', 'Active')}</dd></div></dl>{detail.failure ? <Notice tone="danger">{detail.failure.message}</Notice> : null}{detail.warnings.map((warning, index) => <Notice key={`${warning}-${index}`} tone="warning">{warning}</Notice>)}<div className="cw-inspector-actions"><Button disabled={!canManageResumes || mutation !== null || disposition === 'archived'} onClick={onArchive}><Archive size={14} />{text('归档', 'Archive')}</Button><Button variant="quiet" disabled={!canManageResumes || mutation !== null || disposition === 'active'} onClick={onRestore}><RotateCcw size={14} />{text('恢复', 'Restore')}</Button></div></> : null}
-    </div></>
   )
 }
 
@@ -1488,8 +1411,8 @@ function RecommendationResult({ recommendation }: { recommendation: Recommendati
 }
 
 export function CandidateWorkflowPage({
-  surface, initialResumeId, initialMatchId, initialNewAnalysis = false, initialRecommendationId, initialDevelopmentView, canManageResumes = false, canAnalyze = false, onResumeSelected, onResumeClosed, onOpenParse, onMatchSelected, onMatchClosed, onOpenResume, onOpenArtifact, onStartMatching, onViewChange,
+  surface, initialResumeId, initialMatchId, initialNewAnalysis = false, initialRecommendationId, initialDevelopmentView, canManageResumes = false, canAnalyze = false, onResumeSelected, onResumeClosed, onOpenParse, onOpenReview, onOpenVersions, onMatchSelected, onMatchClosed, onOpenResume, onOpenArtifact, onStartMatching, onViewChange,
 }: CandidateWorkflowPageProps) {
-  if (surface === 'resumes') return <ResumeWorkspace initialResumeId={initialResumeId} canManageResumes={canManageResumes} onResumeSelected={onResumeSelected} onResumeClosed={onResumeClosed} onOpenParse={onOpenParse ?? (() => {})} />
+  if (surface === 'resumes') return <ResumeWorkspace initialResumeId={initialResumeId} canManageResumes={canManageResumes} onResumeSelected={onResumeSelected} onResumeClosed={onResumeClosed} onOpenParse={onOpenParse ?? (() => {})} onOpenReview={onOpenReview} onOpenVersions={onOpenVersions} />
   return <MatchingWorkspace initialMatchId={initialMatchId} initialNewAnalysis={initialNewAnalysis} initialResumeId={initialResumeId} initialRecommendationId={initialRecommendationId} initialDevelopmentView={initialDevelopmentView} canManageResumes={canManageResumes} canAnalyze={canAnalyze} onMatchSelected={onMatchSelected} onMatchClosed={onMatchClosed} onOpenResume={onOpenResume} onOpenArtifact={onOpenArtifact} onStartMatching={onStartMatching} onViewChange={onViewChange} />
 }

@@ -791,13 +791,11 @@ describe('CandidateWorkflowPage evidence-grounded matching', () => {
 })
 
 /*
- * 职责边界：解析记录 = 已入库后的只读档案。
+ * 职责边界：人才库 = 已入库候选人档案。
  *
- * 上传、校对、发起匹配都属于「简历解析」。这两个入口曾经各自都能上传、都能看
- * 技能证据、都能发起匹配，用户无从判断该用哪个。下面的用例把边界钉住，避免
- * 以后再长回去。
+ * 上传仍在「简历解析」。校对从人才库「编辑简历」进入。下面的用例把边界钉住。
  */
-describe('CandidateWorkflowPage 解析记录（只读档案）', () => {
+describe('CandidateWorkflowPage 人才库', () => {
   const summary = {
     resume_id: 'resume_archive_1',
     file_name: '已入库简历.pdf',
@@ -826,6 +824,7 @@ describe('CandidateWorkflowPage 解析记录（只读档案）', () => {
 
   function renderArchive(initialResumeId?: string) {
     const onOpenParse = vi.fn()
+    const onOpenReview = vi.fn()
     render(
       <CandidateWorkflowPage
         surface="resumes"
@@ -835,11 +834,12 @@ describe('CandidateWorkflowPage 解析记录（只读档案）', () => {
         onResumeSelected={() => undefined}
         onResumeClosed={() => undefined}
         onOpenParse={onOpenParse}
+        onOpenReview={onOpenReview}
         onMatchSelected={() => undefined}
         onMatchClosed={() => undefined}
       />,
     )
-    return { onOpenParse }
+    return { onOpenParse, onOpenReview }
   }
 
   beforeEach(() => {
@@ -866,14 +866,17 @@ describe('CandidateWorkflowPage 解析记录（只读档案）', () => {
     expect(onOpenParse).toHaveBeenCalledTimes(1)
   })
 
-  it('打开记录后不提供「开始匹配」——发起分析属于人岗匹配', async () => {
-    renderArchive(summary.resume_id)
+  it('打开记录后提供编辑简历和版本管理，不提供检查器', async () => {
+    const { onOpenReview } = renderArchive(summary.resume_id)
 
-    // 标题在画布 h1 与检查器 h2 各出现一次，取画布那个。
     await screen.findByRole('heading', { level: 1, name: '已入库简历.pdf' })
     expect(screen.queryByRole('button', { name: /开始匹配/ })).toBeNull()
-    // 归档与恢复留在档案里：它们就是档案的生命周期动作。
+    expect(screen.queryByRole('button', { name: '检查器' })).toBeNull()
+    expect(screen.queryByRole('complementary', { name: '详情检查器' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /归档/ })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /编辑简历/ }))
+    expect(onOpenReview).toHaveBeenCalledWith(summary.resume_id)
+    expect(screen.getByRole('button', { name: /版本管理/ })).toBeVisible()
   })
 
   it('活跃与已归档是互斥的两侧，切换会真的换一边查', async () => {
@@ -935,7 +938,7 @@ describe('CandidateWorkflowPage 解析记录（只读档案）', () => {
 
     renderArchive(summary.resume_id)
 
-    expect(await screen.findByRole('heading', { name: '历史版本' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '版本管理' })).toBeVisible()
     expect(screen.getByText('v2')).toBeVisible()
     expect(screen.getByText('重新解析')).toBeVisible()
     expect(screen.getByText('首次上传')).toBeVisible()

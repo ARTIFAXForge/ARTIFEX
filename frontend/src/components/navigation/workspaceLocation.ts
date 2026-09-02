@@ -80,15 +80,14 @@ export type WorkspaceRoute = {
   jobVersions?: boolean | undefined
   importTaskId?: string | undefined
   resumeId?: string | undefined
+  resumeEdit?: boolean | undefined
+  resumeVersions?: boolean | undefined
   matchId?: string | undefined
   newAnalysis?: boolean | undefined
   developmentView?: DevelopmentPlanView | undefined
   recommendationId?: string | undefined
   parseView?: ResumeParseView | undefined
   settingsTab?: SettingsTab | undefined
-  talentId?: string | undefined
-  talentEdit?: boolean | undefined
-  talentVersions?: boolean | undefined
   matchReportId?: string | undefined
   graphField?: string | undefined
   graphJobId?: string | undefined
@@ -132,7 +131,6 @@ const legacyWorkspaceSections = new Set<WorkspaceSection>([
   'parse',
   'resumes',
   'matching',
-  'talent',
   'jobs',
   'fields',
   'skills',
@@ -187,6 +185,7 @@ export function isWorkspaceSection(
 
 export function getWorkspaceSectionFromSearch(search: string): WorkspaceSection {
   const section = new URLSearchParams(search).get('section')
+  if (section === 'talent') return 'resumes'
   return isWorkspaceSection(section) ? section : 'dashboard'
 }
 
@@ -222,45 +221,48 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
       return { section: 'parse', parseView: 'mobile' }
     }
     if (segments.length === 4 && segments[2] === 'review') {
-      const reviewResumeId = decodePathSegment(segments[3])
-      return reviewResumeId
-        ? { section: 'talent', talentId: reviewResumeId, talentEdit: true }
+      const resumeId = decodePathSegment(segments[3])
+      return resumeId
+        ? { section: 'resumes', resumeId, resumeEdit: true }
         : notFound()
     }
     return notFound()
   }
 
+  /*
+   * 旧人才库地址并入当前人才库（原解析记录）。
+   * `/app/talent` 与 `/app/talent/:id/profile` 已经发出去了，不能 404。
+   */
   if (segments[1] === 'talent') {
-    if (segments.length === 2) return { section: 'talent' }
+    if (segments.length === 2) return { section: 'resumes' }
     if (segments.length === 4 && segments[3] === 'profile') {
-      const talentId = decodePathSegment(segments[2])
-      return talentId ? { section: 'talent', talentId } : notFound()
+      const resumeId = decodePathSegment(segments[2])
+      return resumeId ? { section: 'resumes', resumeId } : notFound()
     }
     if (segments.length === 4 && segments[3] === 'edit') {
-      const talentId = decodePathSegment(segments[2])
-      return talentId ? { section: 'talent', talentId, talentEdit: true } : notFound()
+      const resumeId = decodePathSegment(segments[2])
+      return resumeId ? { section: 'resumes', resumeId, resumeEdit: true } : notFound()
     }
     if (segments.length === 4 && segments[3] === 'versions') {
-      const talentId = decodePathSegment(segments[2])
-      return talentId ? { section: 'talent', talentId, talentVersions: true } : notFound()
+      const resumeId = decodePathSegment(segments[2])
+      return resumeId ? { section: 'resumes', resumeId, resumeVersions: true } : notFound()
     }
     return notFound()
   }
 
   /*
-   * 匹配报告归属人才线，不是人岗匹配。
+   * 匹配报告归属人才库，不是人岗匹配。
    *
-   * 它只会从人才库 / 人才画像点进来，读的是 /resume-workbench/match/reports/{id}，
-   * 用的也是简历工作台那套视觉。之前把它挂在 section='matching' 下，导致同一个
-   * 「人岗匹配」入口会因为你从哪儿进来而渲染出两套完全不同的设计，而且报告里
-   * 没有任何通往匹配工作台的路。人岗匹配负责「建与管分析」，人才线负责「看这个
-   * 人的匹配结果」。
+   * 它读的是 /resume-workbench/match/reports/{id}，用的也是简历工作台那套视觉。
+   * 之前把它挂在 section='matching' 下，导致同一个「人岗匹配」入口会因为你从哪儿
+   * 进来而渲染出两套完全不同的设计。人岗匹配负责「建与管分析」，人才库负责
+   * 「看这个人的匹配结果」。
    */
   if (segments[1] === 'match' && segments[2] === 'report') {
     if (segments.length !== 4) return notFound()
     const matchReportId = decodePathSegment(segments[3])
     return matchReportId
-      ? { section: 'talent', matchReportId }
+      ? { section: 'resumes', matchReportId }
       : notFound()
   }
 
@@ -293,9 +295,16 @@ export function getWorkspaceRoute(pathname: string, search = ''): WorkspaceRoute
     }
     if (segments[2] === 'resumes') {
       if (segments.length === 3) return { section: 'resumes' }
-      if (segments.length !== 4) return notFound()
       const resumeId = decodePathSegment(segments[3])
-      return resumeId ? { section: 'resumes', resumeId } : notFound()
+      if (!resumeId) return notFound()
+      if (segments.length === 4) return { section: 'resumes', resumeId }
+      if (segments.length === 5 && segments[4] === 'edit') {
+        return { section: 'resumes', resumeId, resumeEdit: true }
+      }
+      if (segments.length === 5 && segments[4] === 'versions') {
+        return { section: 'resumes', resumeId, resumeVersions: true }
+      }
+      return notFound()
     }
     if (segments[2] === 'fields' && segments.length === 3) {
       return { section: 'fields' }
@@ -473,7 +482,6 @@ export function getWorkspaceHref(
     parse: '/app/parse/import',
     resumes: '/app/resources/resumes',
     matching: '/app/analysis/matches',
-    talent: '/app/talent',
     jobs: '/app/resources/jobs',
     fields: '/app/resources/fields',
     skills: '/app/resources/skills',
@@ -511,12 +519,6 @@ export function getWorkspaceRouteHref(
     && route.settingsTab
   ) {
     pathname = getSettingsHref(route.settingsTab)
-  } else if (route.section === 'talent' && route.matchReportId) {
-    pathname = getMatchReportHref(route.matchReportId)
-  } else if (route.section === 'talent' && route.talentId) {
-    if (route.talentEdit) pathname = getTalentEditHref(route.talentId)
-    else if (route.talentVersions) pathname = getTalentVersionsHref(route.talentId)
-    else pathname = getTalentProfileHref(route.talentId)
   } else if (route.section === 'data-sources' && route.sourceId) {
     pathname = route.importTaskId
       ? getDataSourceImportTaskHref(route.sourceId, route.importTaskId)
@@ -527,8 +529,14 @@ export function getWorkspaceRouteHref(
     if (route.jobEvidenceQuality) pathname = getJobEvidenceQualityHref(route.jobId)
     else if (route.jobVersions) pathname = getJobVersionsHref(route.jobId)
     else pathname = getJobHref(route.jobId)
+  } else if (route.section === 'resumes' && route.matchReportId) {
+    pathname = getMatchReportHref(route.matchReportId)
   } else if (route.section === 'resumes' && route.resumeId) {
-    pathname = getResumeHref(route.resumeId)
+    pathname = route.resumeEdit
+      ? getResumeEditHref(route.resumeId)
+      : route.resumeVersions
+        ? getResumeVersionsHref(route.resumeId)
+        : getResumeHref(route.resumeId)
   } else if (route.section === 'matching' && route.matchId) {
     if (route.recommendationId) {
       pathname = getMatchRecommendationHref(route.matchId, route.recommendationId)
@@ -685,6 +693,10 @@ export function getResumeHref(resumeId: string): string {
   return `${getWorkspaceHref('resumes')}/${encodeURIComponent(resumeId)}`
 }
 
+export function getResumeEditHref(resumeId: string): string {
+  return `${getResumeHref(resumeId)}/edit`
+}
+
 export function getParseQueueHref(): string {
   return '/app/parse/queue'
 }
@@ -698,19 +710,11 @@ export function getParseMobileHref(): string {
 }
 
 export function getParseReviewHref(resumeId: string): string {
-  return `/app/parse/review/${encodeURIComponent(resumeId)}`
+  return getResumeEditHref(resumeId)
 }
 
-export function getTalentProfileHref(talentId: string): string {
-  return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/profile`
-}
-
-export function getTalentEditHref(talentId: string): string {
-  return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/edit`
-}
-
-export function getTalentVersionsHref(talentId: string): string {
-  return `${getWorkspaceHref('talent')}/${encodeURIComponent(talentId)}/versions`
+export function getResumeVersionsHref(resumeId: string): string {
+  return `${getResumeHref(resumeId)}/versions`
 }
 
 export function getMatchReportHref(reportId: string): string {

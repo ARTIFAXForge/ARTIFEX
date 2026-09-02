@@ -108,4 +108,42 @@ describe('resume review adapter', () => {
     assert.equal(experience.title, '新公司 · 新职位')
     assert.equal(experience.status, 'confirmed')
   })
+
+  it('links experience evidence segments onto page regions for side-by-side review', () => {
+    const withLayout: ResumeDetail = {
+      ...detail,
+      pages: [{ page_no: 1, width: 595, height: 842, image_available: true }],
+      evidence_boxes: [
+        {
+          segment_id: 'seg_exp',
+          page_no: 1,
+          left: 0.1,
+          top: 0.2,
+          width: 0.4,
+          height: 0.05,
+        },
+      ],
+      candidate_profile: {
+        ...detail.candidate_profile!,
+        work_experiences: [
+          {
+            company: '示例科技',
+            role: '算法工程师',
+            evidence_segment_ids: ['seg_exp'],
+          },
+        ],
+        evidence_profile: {
+          schema_version: '1.0.0',
+          builder_version: '1.0.0',
+          episodes: [],
+          capability_claims: [],
+          warnings: [],
+        },
+      },
+    }
+
+    const review = toReviewResume(withLayout, 0.9, null, null)
+    assert.deepEqual(review.experiences[0]?.evidence_segment_ids, ['seg_exp'])
+    assert.deepEqual(review.regions[0]?.item_ids, ['exp_0'])
+  })
 })

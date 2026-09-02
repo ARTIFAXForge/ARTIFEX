@@ -15,7 +15,6 @@ export type WorkspaceSection =
   | 'parse'
   | 'resumes'
   | 'matching'
-  | 'talent'
   | 'jobs'
   | 'fields'
   | 'skills'
@@ -63,9 +62,8 @@ export const workspaceSectionLabels: Record<WorkspaceSection, string> = {
   'data-sources': '数据源',
   imports: '导入运行',
   parse: '简历解析',
-  resumes: '解析记录',
+  resumes: '人才库',
   matching: '人岗匹配',
-  talent: '人才库',
   jobs: '岗位库',
   fields: '领域字典',
   skills: '技能库',
@@ -84,9 +82,8 @@ export const workspaceSectionLabelsEn: Record<WorkspaceSection, string> = {
   'data-sources': 'Data sources',
   imports: 'Import runs',
   parse: 'Resume parsing',
-  resumes: 'Parse records',
+  resumes: 'Talent pool',
   matching: 'Job matching',
-  talent: 'Talent pool',
   jobs: 'Job catalog',
   fields: 'Domain dictionary',
   skills: 'Skills catalog',
@@ -105,9 +102,8 @@ export const workspaceSectionDescriptionsEn: Record<WorkspaceSection, string> = 
   'data-sources': 'Manage job data sources, licensing, and trust levels',
   imports: 'Track import progress, inspect item errors, and retry failures',
   parse: 'Upload resumes, monitor parsing, review fields, and confirm ingestion',
-  resumes: 'Review read-only parsed records, versions, evidence, and archive state',
+  resumes: 'Review ingested candidates, edit resumes, inspect versions and evidence, and manage archive state',
   matching: 'Diagnose job fit, capability gaps, and development plans',
-  talent: 'Search candidate profiles, inspect evidence, and start match diagnostics',
   jobs: 'Review, create, and update job versions',
   fields: 'Manage occupation-field codes and publication status',
   skills: 'Manage skills, aliases, and merge relationships',
@@ -138,7 +134,6 @@ export const workspaceSectionGroups: Record<WorkspaceSection, string> = {
   parse: '候选人',
   resumes: '候选人',
   matching: '候选人',
-  talent: '候选人',
   fields: '治理',
   skills: '治理',
   'extraction-runs': '治理',
@@ -159,7 +154,6 @@ export const workspaceSectionGroupsEn: Record<WorkspaceSection, string> = {
   parse: 'Candidates',
   resumes: 'Candidates',
   matching: 'Candidates',
-  talent: 'Candidates',
   fields: 'Governance',
   skills: 'Governance',
   'extraction-runs': 'Governance',
@@ -176,7 +170,7 @@ export const workspaceSectionGroupsEn: Record<WorkspaceSection, string> = {
  * 岗位线遵循：
  *   选择数据源 → 提交 JD → 查看导入状态与条目 → 处理失败 → 查看岗位
  *   → 核验证据 → 查看图谱。
- * 候选人线遵循：简历解析 → 人岗匹配。
+ * 候选人线遵循：简历解析 → 人才库 → 人岗匹配。
  * 领域、技能与审计是横向治理能力。
  *
  * Agent 只是一种介入这些对象工作流的方式。当前运行端只能使用固定的
@@ -251,6 +245,16 @@ export const navigationGroups: NavigationGroup[] = [
         permission: 'data.manage',
       },
       {
+        id: 'resumes',
+        label: '人才库',
+        description: '已入库候选人：编辑简历、历史版本、证据链与归档恢复',
+        icon: 'database',
+        status: 'available',
+        section: 'resumes',
+        // GET /resumes/{id} is guarded by data.manage, not data.read.
+        permission: 'data.manage',
+      },
+      {
         id: 'matching',
         label: '人岗匹配',
         description: '诊断岗位适配度、能力差距与成长方案',
@@ -258,25 +262,6 @@ export const navigationGroups: NavigationGroup[] = [
         status: 'available',
         section: 'matching',
         permission: 'analysis.run',
-      },
-      {
-        id: 'talent',
-        label: '人才库',
-        description: '检索人才、编辑简历版本、查看技能证据并发起匹配诊断',
-        icon: 'database',
-        status: 'available',
-        section: 'talent',
-        permission: 'data.manage',
-      },
-      {
-        id: 'resumes',
-        label: '解析记录',
-        description: '入库后的只读档案：历史版本、证据链与归档恢复',
-        icon: 'history',
-        status: 'available',
-        section: 'resumes',
-        // GET /resumes/{id} is guarded by data.manage, not data.read.
-        permission: 'data.manage',
       },
     ],
   },
