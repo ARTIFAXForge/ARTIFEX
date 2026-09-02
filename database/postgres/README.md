@@ -1056,6 +1056,18 @@ CREATE INDEX ix_graph_snapshots_created_at
     `20260822_0056` 合并该分支与 main 的岗位演化分支；`20260828_0078`
     增加有界增量 JD 文本索引，`20260828_0079` 将内容关系收窄为纯自动判定、
     删除人工复核字段，并让 policy-v3 的独立抄袭信号不再阻塞综合分）。
+20. 2026-08-28 之后的后续 migration（链末端 `20260902_0094`；`5cc2f6fc2da3` 为合并
+    岗位演化分支与来源岗位分支的 merge 修订）：`20260828_0080`—`0082` 把 JD 内容关系
+    收窄为跨来源、版本化跨源分数快照并校正质量有效期窗口；`20260829_0079` 按 Run
+    索引 Agent Tool 回执；`20260830_0080` 增加 Dashboard 来源维度索引；`20260830_0081`
+    按数据源分组待复核发现；`20260830_0083` 增加简历工作台状态（`resume_reviews`、
+    技能覆盖）；`20260830_0084` 邀请生命周期与多次使用邀请链接；`20260901_0085` Agent
+    消息增量事件；`20260901_0086` 证据门控的生态技能候选与 JobVersion 血缘
+    （`ecosystem_skill_candidates` 等）；`20260901_0087` 组织级成员角色；`20260901_0088`
+    工作区创建幂等回执；`20260901_0089` 简历解析成功即直接可用并为编辑建版本；
+    `20260901_0090` 组织生命周期与审计；`20260901_0091` Agent 工作台偏好与通知收件箱；
+    `20260902_0092` 移除用户可配置的 Agent 运行预算；`20260902_0093` 用户头像；
+    `20260902_0094` Agent 会话置顶与可逆归档。
 
 简历技能使用独立的 `rskill_*` ID 体系。系统先通过标准名、别名、规范化名称和
 模糊匹配从词典召回候选，再由模型结合候选证据逐一确认；模型不能生成技能 ID。
@@ -1075,6 +1087,154 @@ CREATE INDEX ix_graph_snapshots_created_at
 匹配、推荐和兼容学习路径表由 `20260809_0028` 创建基础子项结构，并由
 `20260819_0041` 增加可持久化的聚合根，`20260827_0076` 删除时间预算字段。其余岗位演化表在相关功能
 进入开发时再单独设计和迁移。
+
+## 附录：当前 head 的完整表清单
+
+上文各小节只详细展开了核心表。下表由 `backend/src/artifex/models/` 的 SQLAlchemy 元数据生成（2026-09-03，迁移链末端 `20260902_0094`，共 137 张表）；字段、约束和索引以 ORM 模型与 `database/postgres/migrations/versions/` 为准。重新生成：
+
+```bash
+cd backend && uv run python -c "import artifex.models; from artifex.models.base import Base; print('\n'.join(sorted(Base.metadata.tables)))"
+```
+
+| 表 | ORM 模型 | 模块（`artifex/models/`） | 列数 | 模型说明 |
+| --- | --- | --- | ---: | --- |
+| `agent_action_decisions` | `AgentActionDecision` | `agent_action` | 19 |  |
+| `agent_action_requests` | `AgentActionRequest` | `agent_action` | 14 |  |
+| `agent_messages` | `AgentMessage` | `agent` | 16 |  |
+| `agent_notifications` | `AgentNotification` | `agent` | 20 | Durable cross-device inbox entry for a Run attention boundary. |
+| `agent_push_subscriptions` | `AgentPushSubscription` | `agent` | 14 | One browser Web Push subscription owned by an Agent user. |
+| `agent_run_control_receipts` | `AgentRunControlReceipt` | `agent` | 11 |  |
+| `agent_run_events` | `AgentRunEvent` | `agent` | 17 |  |
+| `agent_run_leases` | `AgentRunLease` | `agent` | 7 |  |
+| `agent_runs` | `AgentRun` | `agent` | 34 |  |
+| `agent_sessions` | `AgentSession` | `agent` | 10 |  |
+| `agent_supervision_sessions` | `AgentSupervisionSession` | `agent` | 14 |  |
+| `agent_tool_invocations` | `AgentToolInvocation` | `agent_action` | 14 |  |
+| `agent_tool_receipts` | `AgentToolReceipt` | `agent_action` | 16 |  |
+| `agent_workbench_preferences` | `AgentWorkbenchPreference` | `agent` | 10 | Server-owned Agent defaults for one actor inside one Workspace. |
+| `agent_workspace_event_streams` | `AgentWorkspaceEventStream` | `agent` | 4 |  |
+| `audit_logs` | `AuditLog` | `audit` | 11 |  |
+| `auth_identities` | `AuthIdentity` | `identity` | 18 |  |
+| `auth_login_throttles` | `AuthLoginThrottle` | `identity` | 5 |  |
+| `auth_sessions` | `AuthSession` | `identity` | 9 |  |
+| `candidate_capability_claims` | `CandidateCapabilityClaim` | `matching_evidence` | 11 |  |
+| `candidate_evidence_build_runs` | `CandidateEvidenceBuildRun` | `matching_evidence` | 13 |  |
+| `candidate_experience_episodes` | `CandidateExperienceEpisode` | `matching_evidence` | 11 |  |
+| `cleaned_job_postings` | `CleanedJobPosting` | `import_task` | 9 |  |
+| `crawl_profiles` | `CrawlProfile` | `source_discovery` | 11 |  |
+| `crawl_runs` | `CrawlRun` | `source_discovery` | 27 |  |
+| `data_source_endpoints` | `DataSourceEndpoint` | `source_discovery` | 13 |  |
+| `data_source_job_archive_states` | `DataSourceJobArchiveState` | `data_source` | 8 | Original job state captured by a data-source archive operation. |
+| `data_sources` | `DataSource` | `data_source` | 23 |  |
+| `discovery_checkpoints` | `DiscoveryCheckpoint` | `source_discovery` | 9 |  |
+| `dynamic_knowledge_documents` | `KnowledgeDocument` | `knowledge_store` | 14 |  |
+| `dynamic_knowledge_entities` | `KnowledgeEntity` | `knowledge_store` | 15 |  |
+| `dynamic_knowledge_entity_evidence` | `EntityEvidence` | `knowledge_store` | 15 |  |
+| `dynamic_knowledge_extraction_cache` | `ExtractionCache` | `knowledge_store` | 8 |  |
+| `dynamic_knowledge_ingestion_jobs` | `IngestionJob` | `knowledge_store` | 14 |  |
+| `dynamic_knowledge_relations` | `KnowledgeRelation` | `knowledge_store` | 11 |  |
+| `dynamic_knowledge_versions` | `KnowledgeVersion` | `knowledge_store` | 13 |  |
+| `ecosystem_semantic_cache` | `EcosystemSemanticCache` | `ecosystem_trend` | 10 | Optional bounded LLM adjudication cache; deterministic paths use none. |
+| `ecosystem_skill_candidate_evidence` | `EcosystemSkillCandidateEvidence` | `ecosystem_skill_candidate` | 3 | Exact ecosystem evidence supporting one candidate. |
+| `ecosystem_skill_candidate_topics` | `EcosystemSkillCandidateTopic` | `ecosystem_skill_candidate` | 3 | Topic lineage used to explain how a candidate was discovered. |
+| `ecosystem_skill_candidates` | `EcosystemSkillCandidate` | `ecosystem_skill_candidate` | 22 | A durable capability candidate promoted from ecosystem observations. |
+| `ecosystem_source_response_cache` | `EcosystemSourceResponseCache` | `ecosystem_trend` | 12 | Bounded HTTP response cache shared by repeated global scans. |
+| `ecosystem_trend_evidence` | `EcosystemTrendEvidence` | `ecosystem_trend` | 21 | Content-addressed raw evidence retained independently of topic labels. |
+| `ecosystem_trend_evidence_semantics` | `EcosystemTrendEvidenceSemantic` | `ecosystem_trend` | 17 | Grounded semantic interpretation for every collected evidence item. |
+| `ecosystem_trend_novelty_candidates` | `EcosystemTrendNoveltyCandidate` | `ecosystem_trend` | 10 | Durable unknown evidence queue; promotion never deletes its lineage. |
+| `ecosystem_trend_scan_evidence` | `EcosystemTrendScanEvidence` | `ecosystem_trend` | 2 | Audit link preserving every evidence item seen by a scan. |
+| `ecosystem_trend_scan_runs` | `EcosystemTrendScanRun` | `ecosystem_trend` | 26 | One bounded, auditable global source collection and clustering run. |
+| `ecosystem_trend_topic_aliases` | `EcosystemTrendTopicAlias` | `ecosystem_trend` | 8 | Seeded and evidence-learned names for durable topic identities. |
+| `ecosystem_trend_topic_evidence` | `EcosystemTrendTopicEvidence` | `ecosystem_trend` | 2 | Exact evidence lineage for a versioned topic snapshot. |
+| `ecosystem_trend_topic_snapshots` | `EcosystemTrendTopicSnapshot` | `ecosystem_trend` | 7 | Versioned lifecycle score for one stable capability topic. |
+| `ecosystem_trend_topics` | `EcosystemTrendTopic` | `ecosystem_trend` | 20 | Durable open-world topic identity shared by every scan snapshot. |
+| `emerging_role_candidates` | `EmergingRoleCandidate` | `emerging_role` | 15 | 一个新兴岗位候选定义（由同类新颖岗位聚类而来）。 |
+| `emerging_role_discovery_runs` | `EmergingRoleDiscoveryRun` | `emerging_role` | 10 | 一次新兴岗位发现分析的运行记录（版本化，供稳定性复算）。 |
+| `emerging_role_members` | `EmergingRoleMember` | `emerging_role` | 10 | 某个新兴岗位候选聚合到的成员岗位概念。 |
+| `emerging_role_skills` | `EmergingRoleSkill` | `emerging_role` | 8 | 新兴岗位候选聚合出的核心技能画像。 |
+| `evaluation_cases` | `EvaluationCase` | `evaluation` | 9 |  |
+| `evaluation_datasets` | `EvaluationDataset` | `evaluation` | 11 |  |
+| `evaluation_failures` | `EvaluationFailure` | `evaluation` | 10 |  |
+| `evaluation_runs` | `EvaluationRun` | `evaluation` | 17 |  |
+| `evidences` | `Evidence` | `extraction` | 14 |  |
+| `extraction_revision_idempotency` | `ExtractionRevisionIdempotency` | `extraction` | 9 |  |
+| `extraction_revisions` | `ExtractionRevision` | `extraction` | 22 |  |
+| `extraction_runs` | `ExtractionRun` | `extraction` | 23 |  |
+| `generated_job_quality_evaluations` | `GeneratedJobQualityEvaluation` | `job_quality` | 15 | Quality snapshot for an occupation concept created by the generator. |
+| `graph_projection_states` | `GraphProjectionState` | `graph_projection` | 17 | Desired/current revision for one rebuildable graph resource. |
+| `graph_snapshots` | `GraphSnapshot` | `graph_snapshot` | 14 |  |
+| `import_task_items` | `ImportTaskItem` | `import_task` | 16 |  |
+| `import_tasks` | `ImportTask` | `import_task` | 24 |  |
+| `job_candidates` | `JobCandidate` | `source_discovery` | 22 |  |
+| `job_content_corpus_members` | `JobContentCorpusMember` | `job_comprehensive_quality` | 5 |  |
+| `job_content_corpus_snapshots` | `JobContentCorpusSnapshot` | `job_comprehensive_quality` | 10 |  |
+| `job_content_lexical_index_states` | `JobContentLexicalIndexState` | `job_comprehensive_quality` | 9 |  |
+| `job_content_lexical_projections` | `JobContentLexicalProjection` | `job_comprehensive_quality` | 11 |  |
+| `job_content_relations` | `JobContentRelation` | `job_comprehensive_quality` | 26 |  |
+| `job_discovery_occurrences` | `JobDiscoveryOccurrence` | `source_discovery` | 11 |  |
+| `job_embedding_projection_states` | `JobEmbeddingProjectionState` | `job_comprehensive_quality` | 15 |  |
+| `job_evolution_changes` | `JobEvolutionChange` | `evolution` | 17 | 演化分析中单条技能需求变化（契约 ``EvolutionChange`` 的落库形态）。 |
+| `job_evolution_runs` | `JobEvolutionRun` | `evolution` | 31 | 一次既有岗位能力演化分析运行（可多次分析，latest 取最新一条）。 |
+| `job_locators` | `JobLocator` | `source_discovery` | 15 |  |
+| `job_match_requirements` | `JobMatchRequirement` | `matching_evidence` | 10 |  |
+| `job_quality_evaluations` | `JobQualityEvaluation` | `job_quality` | 34 |  |
+| `job_responsibilities` | `JobResponsibility` | `job` | 7 |  |
+| `job_scenarios` | `JobScenario` | `job` | 6 |  |
+| `job_skill_evidences` | `JobSkillEvidence` | `job` | 4 |  |
+| `job_source_bindings` | `JobSourceBinding` | `source_discovery` | 12 |  |
+| `job_status_observations` | `JobStatusObservation` | `job_comprehensive_quality` | 14 |  |
+| `job_status_refresh_states` | `JobStatusRefreshState` | `job_comprehensive_quality` | 23 |  |
+| `job_success_profile_build_runs` | `JobSuccessProfileBuildRun` | `matching_evidence` | 9 |  |
+| `job_version_skill_ecosystem_evidence` | `JobVersionSkillEcosystemEvidence` | `ecosystem_skill_candidate` | 5 | Bind verified global ecosystem evidence to a workspace JobVersionSkill. |
+| `job_version_skills` | `JobVersionSkill` | `job` | 8 |  |
+| `job_version_sources` | `JobVersionSource` | `job` | 5 |  |
+| `job_versions` | `JobVersion` | `job` | 13 |  |
+| `jobs` | `Job` | `job` | 15 |  |
+| `knowledge_skill_candidates` | `SkillCandidate` | `knowledge_store` | 8 |  |
+| `knowledge_sources` | `KnowledgeSource` | `knowledge_store` | 10 |  |
+| `learning_path_progress_events` | `LearningPathProgressEvent` | `matching` | 10 |  |
+| `learning_path_steps` | `LearningPathStep` | `matching` | 11 |  |
+| `learning_paths` | `LearningPath` | `matching` | 5 |  |
+| `local_password_credentials` | `LocalPasswordCredential` | `identity` | 6 |  |
+| `match_requirement_assessments` | `MatchRequirementAssessment` | `matching_evidence` | 9 |  |
+| `match_results` | `MatchResult` | `matching` | 28 |  |
+| `occupation_fields` | `OccupationField` | `occupation_field` | 7 |  |
+| `organization_audit_logs` | `OrganizationAuditLog` | `identity` | 8 |  |
+| `organization_creation_idempotency` | `OrganizationCreationIdempotency` | `identity` | 6 |  |
+| `organization_memberships` | `OrganizationMembership` | `identity` | 4 |  |
+| `organizations` | `Organization` | `identity` | 8 |  |
+| `outbox_events` | `OutboxEvent` | `outbox` | 15 |  |
+| `raw_job_postings` | `RawJobPosting` | `raw_job_posting` | 15 |  |
+| `recommendation_items` | `RecommendationItem` | `matching` | 14 |  |
+| `recommendations` | `Recommendation` | `matching` | 5 |  |
+| `resume_job_skill_mappings` | `ResumeJobSkillMapping` | `resume` | 9 |  |
+| `resume_parse_runs` | `ResumeParseRun` | `resume` | 47 |  |
+| `resume_reviews` | `ResumeReview` | `resume` | 15 |  |
+| `resume_run_skills` | `ResumeRunSkill` | `resume` | 24 |  |
+| `resume_skill_aliases` | `ResumeSkillAlias` | `resume` | 7 |  |
+| `resume_skill_relations` | `ResumeSkillRelation` | `resume` | 7 |  |
+| `resume_skill_review_candidates` | `ResumeSkillReviewCandidate` | `resume` | 13 |  |
+| `resume_skills` | `ResumeSkill` | `resume` | 11 |  |
+| `resumes` | `Resume` | `resume` | 13 |  |
+| `role_capability_candidates` | `RoleCapabilityCandidate` | `evolution` | 14 | One deterministic, reviewable item from an evolution run. |
+| `role_capability_profile_items` | `RoleCapabilityProfileItem` | `evolution` | 12 | Snapshot item; payload contains the exact statistics used at publish. |
+| `role_capability_profile_versions` | `RoleCapabilityProfileVersion` | `evolution` | 13 | Immutable published capability profile for one role concept. |
+| `role_capability_supplement_runs` | `RoleCapabilitySupplementRun` | `evolution` | 31 | A fail-closed attempt to add real JD observations for one leaf role. |
+| `role_capability_web_retrievals` | `RoleCapabilityWebRetrieval` | `evolution` | 45 | Search hit, crawl outcome, import identity, and inclusion decision. |
+| `role_taxonomy_relations` | `RoleTaxonomyRelation` | `evolution` | 7 | Explicit parent-child relation used for composition-safe aggregation. |
+| `skill_aliases` | `SkillAlias` | `skill` | 7 |  |
+| `skill_pair_reviews` | `SkillPairReviewRecord` | `skill_pair_review` | 14 |  |
+| `skill_profile_policies` | `SkillProfilePolicy` | `evolution` | 10 | Workspace-specific profile policy without mutating canonical Skill. |
+| `skills` | `Skill` | `skill` | 10 |  |
+| `sso_oauth_states` | `SSOOAuthState` | `identity` | 10 |  |
+| `user_avatars` | `UserAvatar` | `identity` | 7 |  |
+| `users` | `User` | `identity` | 8 |  |
+| `workspace_api_keys` | `WorkspaceApiKey` | `identity` | 11 |  |
+| `workspace_creation_idempotency` | `WorkspaceCreationIdempotency` | `identity` | 7 |  |
+| `workspace_invitations` | `WorkspaceInvitation` | `identity` | 12 |  |
+| `workspace_invite_links` | `WorkspaceInviteLink` | `identity` | 13 | 一码多用的加入链接：面向群发拉新，与逐个邮箱的 WorkspaceInvitation 互补。 |
+| `workspace_memberships` | `WorkspaceMembership` | `identity` | 5 |  |
+| `workspaces` | `Workspace` | `identity` | 8 |  |
 
 ## 验证要求
 
