@@ -523,16 +523,6 @@ function WorkbenchApp({
               onBackToQueue={() =>
                 commitRoute({ section: 'resumes', resumeId: route.resumeId })
               }
-              onOpenReview={(reviewResumeId) =>
-                commitRoute({
-                  section: 'resumes',
-                  resumeId: reviewResumeId,
-                  resumeEdit: true,
-                })
-              }
-              onOpenTalent={(talentId) =>
-                commitRoute({ section: 'resumes', resumeId: talentId })
-              }
             />
           )
         }

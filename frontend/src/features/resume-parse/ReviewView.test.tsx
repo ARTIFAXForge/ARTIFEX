@@ -5,7 +5,6 @@ import { ApiRequestError } from '../../api/client.ts'
 import {
   addReviewProfileItem,
   addReviewSkill,
-  confirmResume,
   fetchResumePageImage,
   getReviewResume,
   patchReviewItem,
@@ -18,7 +17,6 @@ vi.mock('./api.ts', () => ({
   patchReviewItem: vi.fn(),
   addReviewProfileItem: vi.fn(),
   addReviewSkill: vi.fn(),
-  confirmResume: vi.fn(),
   fetchResumePageImage: vi.fn(),
 }))
 
@@ -145,8 +143,6 @@ function renderView(overrides: Partial<ReviewViewProps> = {}) {
     resumeId: 'resume_1024',
     canManage: true,
     onBackToQueue: vi.fn(),
-    onOpenReview: vi.fn(),
-    onOpenTalent: vi.fn(),
     ...overrides,
   }
   return { ...render(<ReviewView {...props} />), props }
@@ -195,7 +191,8 @@ describe('ReviewView（真实后端视图模型）', () => {
 
     expect(await screen.findByText('王浩_算法实习_2026.docx')).toBeVisible()
     expect(screen.getByText('整体置信度 88.1%')).toBeVisible()
-    expect(screen.getByText('待确认 1 项')).toBeVisible()
+    expect(screen.queryByText(/待确认 \d+ 项/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/未逐项确认/)).not.toBeInTheDocument()
     // 这份 fixture 没有版面几何（DOCX），所以左栏退回纯文本证据并如实说明，
     // 既不画空白页也不编坐标。
     expect(screen.getByRole('heading', { name: '原文证据片段' })).toBeVisible()
@@ -215,9 +212,11 @@ describe('ReviewView（真实后端视图模型）', () => {
     expect(screen.queryByText(/简历原文渲染区/)).not.toBeInTheDocument()
     expect(screen.queryByText(/页 1/)).not.toBeInTheDocument()
     expect(screen.queryByText(/耗时/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '确认入库' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '确认入库' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /上一份/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /下一份/ })).not.toBeInTheDocument()
     expect(
-      screen.getByText(/确认、修改、移除与人工补充均会写入服务端/),
+      screen.getByText(/修改、移除与人工补充均会写入服务端/),
     ).toBeVisible()
   })
 
@@ -312,59 +311,6 @@ describe('ReviewView（真实后端视图模型）', () => {
     expect(projectCount).not.toBeNull()
     expect(within(experienceCount!).queryByRole('button')).not.toBeInTheDocument()
     expect(within(projectCount!).queryByRole('button')).not.toBeInTheDocument()
-  })
-
-  it('待确认字段与经历可分别确认并由服务端返回待确认计数', async () => {
-    const pending = makeReviewResume()
-    pending.pending_count = 3
-    pending.basic_fields[0] = { ...pending.basic_fields[0]!, confirmed: false }
-    pending.experiences[0] = {
-      ...pending.experiences[0]!,
-      status: 'pending',
-      warning: '结束时间需确认',
-    }
-    vi.mocked(getReviewResume).mockResolvedValue(pending)
-    vi.mocked(patchReviewItem)
-      .mockResolvedValueOnce({
-        pending_count: 2,
-        unreviewed_count: 1,
-        review_revision: 8,
-        review_status: 'pending',
-      })
-      .mockResolvedValueOnce({
-        pending_count: 1,
-        unreviewed_count: 0,
-        review_revision: 9,
-        review_status: 'pending',
-      })
-    renderView()
-    await screen.findByText('待确认 3 项')
-
-    const fields = screen.getByRole('region', { name: '基本信息' })
-    fireEvent.click(within(fields).getByRole('button', { name: '确认' }))
-    await waitFor(() => {
-      expect(patchReviewItem).toHaveBeenNthCalledWith(1, 'resume_1024', {
-        target_type: 'field',
-        target_id: 'years',
-        action: 'confirm',
-        expected_revision: 7,
-      })
-    })
-
-    const experiences = screen.getByRole('region', { name: '工作 / 实习经历' })
-    await waitFor(() => {
-      expect(within(experiences).getByRole('button', { name: '确认' })).toBeEnabled()
-    })
-    fireEvent.click(within(experiences).getByRole('button', { name: '确认' }))
-    await waitFor(() => {
-      expect(patchReviewItem).toHaveBeenNthCalledWith(2, 'resume_1024', {
-        target_type: 'experience',
-        target_id: 'exp_0',
-        action: 'confirm',
-        expected_revision: 8,
-      })
-    })
-    expect(await screen.findByText('待确认 1 项')).toBeVisible()
   })
 
   it('人工补充技能与熟练度通过 POST 写入服务端后刷新校对版本', async () => {
@@ -465,31 +411,6 @@ describe('ReviewView（真实后端视图模型）', () => {
     })
   })
 
-  it('确认技能调用 skill confirm，并按返回值同步待确认计数', async () => {
-    vi.mocked(patchReviewItem).mockResolvedValue({
-      pending_count: 0,
-      unreviewed_count: 0,
-      review_revision: 8,
-      review_status: 'pending',
-    })
-    renderView()
-    await screen.findByText('待确认 1 项')
-
-    fireEvent.click(screen.getByRole('button', { name: '确认技能' }))
-
-    await waitFor(() => {
-      expect(patchReviewItem).toHaveBeenCalledWith('resume_1024', {
-        target_type: 'skill',
-        target_id: 'skill_spark',
-        action: 'confirm',
-        expected_revision: 7,
-      })
-    })
-    expect(await screen.findByText('待确认 0 项')).toBeVisible()
-    expect(screen.getByText('人工确认')).toBeVisible()
-    expect(screen.getByRole('button', { name: '确认入库' })).toBeEnabled()
-  })
-
   it('技能改名调用 update，更新右侧技能与左侧证据标签', async () => {
     vi.mocked(patchReviewItem).mockResolvedValue({
       pending_count: 0,
@@ -498,7 +419,7 @@ describe('ReviewView（真实后端视图模型）', () => {
       review_status: 'pending',
     })
     renderView()
-    await screen.findByText('待确认 1 项')
+    await screen.findByText('王浩_算法实习_2026.docx')
 
     fireEvent.click(screen.getByRole('button', { name: '修改名称' }))
     const input = screen.getByRole('textbox', { name: '技能名称' })
@@ -530,7 +451,7 @@ describe('ReviewView（真实后端视图模型）', () => {
       review_status: 'pending',
     })
     renderView()
-    await screen.findByText('待确认 1 项')
+    await screen.findByText('王浩_算法实习_2026.docx')
 
     fireEvent.click(screen.getByRole('button', { name: '移除技能' }))
 
@@ -546,48 +467,18 @@ describe('ReviewView（真实后端视图模型）', () => {
     expect(screen.queryByRole('button', { name: /Spark：课程项目/ })).not.toBeInTheDocument()
   })
 
-  it('上一份/下一份保持可用；确认最后一份后打开人才画像', async () => {
-    const completed = makeReviewResume()
-    completed.pending_count = 0
-    completed.next_id = null
-    completed.skill_groups[0]!.skills[1] = {
-      ...completed.skill_groups[0]!.skills[1]!,
-      status: 'confirmed',
-      state: 'default',
-    }
-    vi.mocked(getReviewResume).mockResolvedValue(completed)
-    vi.mocked(confirmResume).mockResolvedValue({
-      status: 'confirmed',
-      talent_id: 'resume_1024',
-      version: 'v1',
-    })
-
-    const { props } = renderView()
-    await screen.findByText('待确认 0 项')
-
-    fireEvent.click(screen.getByRole('button', { name: '‹ 上一份' }))
-    expect(props.onOpenReview).toHaveBeenCalledWith('resume_prev')
-    expect(screen.getByRole('button', { name: '下一份 ›' })).toBeDisabled()
-
-    fireEvent.click(screen.getByRole('button', { name: '确认入库' }))
-    await waitFor(() => {
-      expect(confirmResume).toHaveBeenCalledWith('resume_1024', 7)
-      expect(props.onOpenTalent).toHaveBeenCalledWith('resume_1024')
-    })
-  })
-
-  it('无管理权限时禁用所有校对写操作', async () => {
+  it('无管理权限时禁用所有编辑写操作', async () => {
     renderView({ canManage: false })
-    await screen.findByText('待确认 1 项')
+    await screen.findByText('王浩_算法实习_2026.docx')
 
     const evidence = screen
       .getByText('关联 1 处证据')
       .closest<HTMLElement>('.rpx-review__evidence')
     expect(evidence).not.toBeNull()
-    expect(within(evidence!).getByRole('button', { name: '确认技能' })).toBeDisabled()
+    expect(within(evidence!).queryByRole('button', { name: '确认技能' })).not.toBeInTheDocument()
     expect(within(evidence!).getByRole('button', { name: '修改名称' })).toBeDisabled()
     expect(within(evidence!).getByRole('button', { name: '移除技能' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '确认入库' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '确认入库' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '＋ 添加技能' })).toBeDisabled()
   })
 
@@ -596,27 +487,18 @@ describe('ReviewView（真实后端视图模型）', () => {
       new ApiRequestError(400, 'INVALID_REVIEW_VALUE', '技能名称不合法'),
     )
     renderView()
-    await screen.findByText('待确认 1 项')
+    await screen.findByText('王浩_算法实习_2026.docx')
 
-    fireEvent.click(screen.getByRole('button', { name: '确认技能' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除技能' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('技能名称不合法')
-    expect(screen.getByText('待确认 1 项')).toBeVisible()
     expect(pendingSkillButton()).toBeVisible()
   })
 
   it('非版本冲突的 409 原样转述服务端理由，不冒充并发冲突', async () => {
     // /resumes 的 409 还用于 REVIEW_PENDING、MANUAL_ENTRY_INCOMPLETE 等情形；
     // 把它们说成「已被其他操作更新」是在编造原因。
-    const completed = makeReviewResume()
-    completed.pending_count = 0
-    completed.skill_groups[0]!.skills[1] = {
-      ...completed.skill_groups[0]!.skills[1]!,
-      status: 'confirmed',
-      state: 'default',
-    }
-    vi.mocked(getReviewResume).mockResolvedValue(completed)
-    vi.mocked(confirmResume).mockRejectedValue(
+    vi.mocked(patchReviewItem).mockRejectedValue(
       new ApiRequestError(
         409,
         'MANUAL_ENTRY_INCOMPLETE',
@@ -624,9 +506,9 @@ describe('ReviewView（真实后端视图模型）', () => {
       ),
     )
     renderView()
-    await screen.findByText('待确认 0 项')
+    await screen.findByText('王浩_算法实习_2026.docx')
 
-    fireEvent.click(screen.getByRole('button', { name: '确认入库' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除技能' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '人工录入至少需要填写姓名',
@@ -648,16 +530,15 @@ describe('ReviewView（真实后端视图模型）', () => {
       new ApiRequestError(409, 'REVIEW_CONFLICT', '校对版本已变化'),
     )
     renderView()
-    await screen.findByText('待确认 1 项')
+    await screen.findByText('王浩_算法实习_2026.docx')
 
-    fireEvent.click(screen.getByRole('button', { name: '确认技能' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除技能' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '这份简历已被其他操作更新',
     )
     // 冲突后重新拉取：界面展示的是服务端最新内容，不是本地乐观结果。
     await waitFor(() => expect(getReviewResume).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText('待确认 2 项')).toBeVisible()
 
     // 重试用的是刷新后的版本号。
     vi.mocked(patchReviewItem).mockResolvedValue({
@@ -666,18 +547,18 @@ describe('ReviewView（真实后端视图模型）', () => {
       review_revision: 12,
       review_status: 'pending',
     })
-    fireEvent.click(screen.getByRole('button', { name: '确认技能' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除技能' }))
     await waitFor(() => {
       expect(patchReviewItem).toHaveBeenLastCalledWith('resume_1024', {
         target_type: 'skill',
         target_id: 'skill_spark',
-        action: 'confirm',
+        action: 'remove',
         expected_revision: 11,
       })
     })
   })
 
-  it('项目经历可通过 project 校对端口确认与移除', async () => {
+  it('项目经历可通过 project 校对端口移除', async () => {
     vi.mocked(patchReviewItem).mockResolvedValue({
       pending_count: 1,
       unreviewed_count: 0,
@@ -687,23 +568,14 @@ describe('ReviewView（真实后端视图模型）', () => {
     renderView()
     const projects = await screen.findByRole('region', { name: '项目经历' })
 
-    fireEvent.click(within(projects).getByRole('button', { name: '确认' }))
+    expect(within(projects).queryByRole('button', { name: '确认' })).not.toBeInTheDocument()
+    fireEvent.click(within(projects).getByRole('button', { name: '移除' }))
     await waitFor(() => {
       expect(patchReviewItem).toHaveBeenCalledWith('resume_1024', {
         target_type: 'project',
         target_id: 'proj_0',
-        action: 'confirm',
-        expected_revision: 7,
-      })
-    })
-
-    fireEvent.click(within(projects).getByRole('button', { name: '移除' }))
-    await waitFor(() => {
-      expect(patchReviewItem).toHaveBeenLastCalledWith('resume_1024', {
-        target_type: 'project',
-        target_id: 'proj_0',
         action: 'remove',
-        expected_revision: 8,
+        expected_revision: 7,
       })
     })
   })

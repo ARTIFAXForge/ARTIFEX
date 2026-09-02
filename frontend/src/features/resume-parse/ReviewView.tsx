@@ -4,7 +4,6 @@ import { ApiRequestError } from '../../api/client.ts'
 import {
   addReviewProfileItem,
   addReviewSkill,
-  confirmResume,
   getReviewResume,
   patchReviewItem,
 } from './api.ts'
@@ -26,12 +25,8 @@ export type ReviewViewProps = {
   resumeId: string
   canManage: boolean
   onBackToQueue: () => void
-  /** 覆盖返回按钮文案。人才库编辑入口需要回到人才库，而不是解析队列。 */
+  /** 覆盖返回按钮文案。默认回到人才库。 */
   backLabel?: string
-  /** 「上一份 / 下一份」在待校对队列内连续处理。 */
-  onOpenReview: (resumeId: string) => void
-  /** 最后一份确认完成后进入对应人才档案。 */
-  onOpenTalent: (talentId: string) => void
 }
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -99,19 +94,15 @@ export function ReviewView({
   canManage,
   onBackToQueue,
   backLabel,
-  onOpenReview,
-  onOpenTalent,
 }: ReviewViewProps) {
   const { text } = useUiLanguage()
   const [resume, setResume] = useState<ReviewResume | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [reloadToken, setReloadToken] = useState(0)
-  const [pendingCount, setPendingCount] = useState(0)
   const [activeSkillId, setActiveSkillId] = useState<string | null>(null)
   const [activeItemId, setActiveItemId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [confirmBusy, setConfirmBusy] = useState(false)
   const [inlineError, setInlineError] = useState('')
   const [editingSkillId, setEditingSkillId] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
@@ -139,7 +130,6 @@ export function ReviewView({
    * state 读取，避免连续操作时闭包里拿到过期的版本号。
    */
   const revisionRef = useRef<number | null>(null)
-  const [unreviewedCount, setUnreviewedCount] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -151,8 +141,6 @@ export function ReviewView({
         const skills = data.skill_groups.flatMap((group) => group.skills)
         const firstPending = skills.find((skill) => skill.status === 'pending')
         setResume(data)
-        setPendingCount(data.pending_count)
-        setUnreviewedCount(data.unreviewed_count)
         revisionRef.current = data.review_revision
         setActiveSkillId(
           firstPending?.id ?? data.anchors[0]?.skill_id ?? skills[0]?.id ?? null,
@@ -239,10 +227,6 @@ export function ReviewView({
   const applyMutationResult = (result: ReviewPatchResult) => {
     if (typeof result.review_revision === 'number') {
       revisionRef.current = result.review_revision
-    }
-    setPendingCount(result.pending_count)
-    if (typeof result.unreviewed_count === 'number') {
-      setUnreviewedCount(result.unreviewed_count)
     }
     setResume((current) =>
       current
@@ -580,32 +564,6 @@ export function ReviewView({
     }
   }
 
-  const handleConfirmResume = async () => {
-    if (!resume || pendingCount > 0 || !canManage || confirmBusy) return
-    setInlineError('')
-    setConfirmBusy(true)
-    try {
-      // confirm 也参与乐观并发：期间有人改过就必须失败，而不是把一份已经
-      // 变化的简历直接入库。
-      const result = await confirmResume(resumeId, revisionRef.current)
-      revisionRef.current = result.review_revision ?? revisionRef.current
-      setResume((current) => (current ? { ...current, completed: true } : current))
-      if (resume.next_id) {
-        onOpenReview(resume.next_id)
-      } else {
-        onOpenTalent(result.talent_id)
-      }
-    } catch (error) {
-      if (isReviewConflict(error)) {
-        reloadAfterConflict()
-        return
-      }
-      setInlineError(toErrorMessage(error, '完成校对失败，请稍后重试'))
-    } finally {
-      setConfirmBusy(false)
-    }
-  }
-
   if (loading) {
     return (
       <div className="rpx rpx-review">
@@ -640,7 +598,7 @@ export function ReviewView({
     <div className="rpx rpx-review">
       <header className="rpx-review__topbar">
         <button type="button" className="rpx-review__back" onClick={onBackToQueue}>
-          ‹ {backLabel ?? text('解析队列', 'Parsing queue')}
+          ‹ {backLabel ?? text('人才库', 'Talent pool')}
         </button>
         <h1 className="rpx-review__file">{resume.file_name}</h1>
         {resume.candidate_name && (
@@ -651,47 +609,12 @@ export function ReviewView({
         <span className="rpx-badge rpx-badge--amber rpx-review__badge">
           {text('整体置信度', 'Overall confidence')} {formatPercent(resume.overall_confidence)}
         </span>
-        <span className="rpx-badge rpx-badge--amber rpx-review__badge">
-          {text(`待确认 ${pendingCount} 项`, `${pendingCount} pending confirmation`)}
-        </span>
-        {unreviewedCount > 0 && (
-          <span className="rpx-badge rpx-badge--gray rpx-review__badge">
-            {/* 未逐项确认只是提示，不阻塞入库，所以和待确认分开显示。 */}
-            {text('未逐项确认', 'Not individually reviewed')} {unreviewedCount}
-          </span>
-        )}
         <div className="rpx-review__actions">
           {inlineError && (
             <span className="rpx-review__inline-error" role="alert">
               {inlineError}
             </span>
           )}
-          <button
-            type="button"
-            className="rpx-btn"
-            disabled={!resume.prev_id}
-            onClick={() => resume.prev_id && onOpenReview(resume.prev_id)}
-          >
-            ‹ {text('上一份', 'Previous')}
-          </button>
-          <button
-            type="button"
-            className="rpx-btn"
-            disabled={!resume.next_id}
-            onClick={() => resume.next_id && onOpenReview(resume.next_id)}
-          >
-            {text('下一份', 'Next')} ›
-          </button>
-          <button
-            type="button"
-            className="rpx-btn rpx-btn--primary rpx-review__confirm-btn"
-            disabled={
-              pendingCount > 0 || !canManage || confirmBusy || resume.completed
-            }
-            onClick={() => void handleConfirmResume()}
-          >
-            {resume.completed ? text('已确认入库', 'Confirmed') : text('确认入库', 'Confirm and save')}
-          </button>
         </div>
       </header>
 
@@ -837,14 +760,6 @@ export function ReviewView({
                           focusItem(field.key)
                         }}
                       >{text('修改', 'Edit')}</button>
-                      {!field.confirmed && (
-                        <button
-                          type="button"
-                          className="rpx-review__mini-btn rpx-review__mini-btn--dark"
-                          disabled={!canManage || busyId !== null}
-                          onClick={() => void patchField(field, 'confirm')}
-                        >{text('确认', 'Confirm')}</button>
-                      )}
                     </>
                   ) : null}
                 </div>
@@ -920,14 +835,6 @@ export function ReviewView({
                               focusItem(experience.id)
                             }}
                           >{text('修改', 'Edit')}</button>
-                          {experience.status === 'pending' && (
-                            <button
-                              type="button"
-                              className="rpx-review__mini-btn rpx-review__mini-btn--dark"
-                              disabled={!canManage || busyId !== null}
-                              onClick={() => void patchExperience(experience, 'confirm')}
-                              >{text('确认', 'Confirm')}</button>
-                          )}
                           <button
                             type="button"
                             className="rpx-review__mini-btn"
@@ -1042,14 +949,6 @@ export function ReviewView({
                             focusItem(education.id)
                           }}
                         >{text('修改', 'Edit')}</button>
-                        {education.status !== 'confirmed' && (
-                          <button
-                            type="button"
-                            className="rpx-review__mini-btn rpx-review__mini-btn--dark"
-                            disabled={!canManage || busyId !== null}
-                            onClick={() => void patchEducation(education, 'confirm')}
-                          >{text('确认', 'Confirm')}</button>
-                        )}
                         <button
                           type="button"
                           className="rpx-review__mini-btn"
@@ -1163,14 +1062,6 @@ export function ReviewView({
                             focusItem(project.id)
                           }}
                         >{text('修改', 'Edit')}</button>
-                        {project.status !== 'confirmed' && (
-                          <button
-                            type="button"
-                            className="rpx-review__mini-btn rpx-review__mini-btn--dark"
-                            disabled={!canManage || busyId !== null}
-                            onClick={() => void patchProject(project, 'confirm')}
-                          >{text('确认', 'Confirm')}</button>
-                        )}
                         <button
                           type="button"
                           className="rpx-review__mini-btn"
@@ -1235,11 +1126,6 @@ export function ReviewView({
                   `${resume.skills_extracted} extracted · ${resume.skills_normalized} normalized`,
                 )}
               </span>
-              {pendingCount > 0 && (
-                <span className="rpx-review__card-count rpx-review__card-count--amber rpx-review__skill-pending rpx-mono">
-                  {pendingCount} {text('项待确认', 'pending confirmation')}
-                </span>
-              )}
             </header>
             <div className="rpx-review__skills">
               {resume.skill_groups.length === 0 ? (
@@ -1343,16 +1229,6 @@ export function ReviewView({
                             </form>
                           ) : (
                             <div className="rpx-review__evidence-actions">
-                              {activeSkill.status === 'pending' && (
-                                <button
-                                  type="button"
-                                  className="rpx-review__mini-btn rpx-review__mini-btn--dark"
-                                  disabled={!canManage || busyId === activeSkill.id}
-                                  onClick={() => void patchSkill(activeSkill, 'confirm')}
-                                >
-                                  {text('确认技能', 'Confirm skill')}
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 className="rpx-review__mini-btn"
@@ -1434,7 +1310,7 @@ export function ReviewView({
                 )}
               </div>
               <p className="rpx-review__skills-note">
-                {text('技能置信度与证据均来自真实解析结果；确认、修改、移除与人工补充均会写入服务端校对版本。', 'Skill confidence and evidence come from actual parse results; every confirmation, edit, removal, and manual addition is written to the server-side review version.')}
+                {text('技能置信度与证据均来自真实解析结果；修改、移除与人工补充均会写入服务端版本。', 'Skill confidence and evidence come from actual parse results; every edit, removal, and manual addition is written to the server-side version.')}
               </p>
             </div>
           </section>
