@@ -812,7 +812,7 @@ def test_skill_hub_scan_keeps_the_published_latest_version_scope() -> None:
             requirement="any",
             field=None,
             level="senior",
-        ).compile(compile_kwargs={"literal_binds": True})
+        )[0].compile(compile_kwargs={"literal_binds": True})
     )
 
     assert "ORDER BY job_versions_1.version DESC" in sql

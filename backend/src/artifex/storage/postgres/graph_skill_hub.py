@@ -88,8 +88,8 @@ class GraphSkillHubRepository:
         requirement: RequirementFilter,
         field: str | None,
         level: str | None,
-    ) -> Select[Any]:
-        """锚定技能的扁平扫描：每个 (岗位, 该技能) 一条。"""
+    ) -> tuple[Select[Any], Any]:
+        """锚定技能的扁平扫描：每个 (岗位, 该技能) 一条；同时交出最新版本别名。"""
         latest = aliased(JobVersion)
         conditions: list[Any] = [
             Job.workspace_id == self._workspace_id,
@@ -106,7 +106,7 @@ class GraphSkillHubRepository:
             conditions.append(Job.field == field)
         if level:
             conditions.append(Job.level == level)
-        return (
+        query = (
             select(Job, JobVersionSkill)
             .join(latest, latest.job_id == Job.job_id)
             .join(
@@ -115,6 +115,7 @@ class GraphSkillHubRepository:
             )
             .where(*conditions)
         )
+        return query, latest
 
     async def demand(
         self,
@@ -139,12 +140,13 @@ class GraphSkillHubRepository:
             ),
             else_=None,
         )
-        query = self._scan(
+        query, _latest = self._scan(
             skill_id=skill_id,
             requirement=requirement,
             field=field,
             level=level,
-        ).with_only_columns(
+        )
+        query = query.with_only_columns(
             func.count(func.distinct(Job.job_id)).label("demand_job_count"),
             func.count(func.distinct(Job.field)).label("demand_field_count"),
             func.count(func.distinct(required_job)).label("required_job_count"),
@@ -172,13 +174,14 @@ class GraphSkillHubRepository:
         field: str | None,
         level: str | None,
     ) -> list[tuple[str, int]]:
+        scan, _latest = self._scan(
+            skill_id=skill_id,
+            requirement=requirement,
+            field=field,
+            level=level,
+        )
         query = (
-            self._scan(
-                skill_id=skill_id,
-                requirement=requirement,
-                field=field,
-                level=level,
-            )
+            scan
             .with_only_columns(Job.field, func.count(func.distinct(Job.job_id)))
             .group_by(Job.field)
             .order_by(func.count(func.distinct(Job.job_id)).desc(), Job.field)
@@ -194,13 +197,14 @@ class GraphSkillHubRepository:
         field: str | None,
         level: str | None,
     ) -> list[tuple[str, int]]:
+        scan, _latest = self._scan(
+            skill_id=skill_id,
+            requirement=requirement,
+            field=field,
+            level=level,
+        )
         query = (
-            self._scan(
-                skill_id=skill_id,
-                requirement=requirement,
-                field=field,
-                level=level,
-            )
+            scan
             .with_only_columns(Job.level, func.count(func.distinct(Job.job_id)))
             .group_by(Job.level)
             .order_by(func.count(func.distinct(Job.job_id)).desc(), Job.level)
@@ -229,16 +233,17 @@ class GraphSkillHubRepository:
             .correlate(JobVersionSkill)
             .scalar_subquery()
         )
+        scan, latest = self._scan(
+            skill_id=skill_id,
+            requirement=requirement,
+            field=field,
+            level=level,
+        )
         query = (
-            self._scan(
-                skill_id=skill_id,
-                requirement=requirement,
-                field=field,
-                level=level,
-            )
+            scan
             .with_only_columns(
                 Job.job_id,
-                Job.normalized_name.label("job_name"),
+                latest.job_name.label("job_name"),
                 Job.field,
                 Job.level,
                 JobVersionSkill.requirement_type,
@@ -423,13 +428,14 @@ class GraphSkillHubRepository:
         limit: int,
     ) -> list[dict[str, Any]]:
         """证据预览：只出 text_span 短片段，source_text 原文不出接口。"""
+        scan, latest = self._scan(
+            skill_id=skill_id,
+            requirement=requirement,
+            field=field,
+            level=level,
+        )
         query = (
-            self._scan(
-                skill_id=skill_id,
-                requirement=requirement,
-                field=field,
-                level=level,
-            )
+            scan
             .join(
                 JobSkillEvidence,
                 JobSkillEvidence.job_version_skill_id
@@ -441,7 +447,7 @@ class GraphSkillHubRepository:
                 Evidence.text_span,
                 Evidence.confidence,
                 Job.job_id,
-                Job.normalized_name.label("job_name"),
+                latest.job_name.label("job_name"),
             )
             .where(
                 JobSkillEvidence.workspace_id == self._workspace_id,

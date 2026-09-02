@@ -194,7 +194,7 @@ def test_repository_scan_queries_compile_without_autocorrelation_error() -> None
     repo = object.__new__(PanoramaRepository)  # 仅测试查询编译，不连库
 
     scan_sql = str(
-        repo._scan_query(field=None, level=None, category="data_ai").compile(
+        repo._scan_query(field=None, level=None, category="data_ai")[0].compile(
             dialect=postgresql.dialect()
         )
     )

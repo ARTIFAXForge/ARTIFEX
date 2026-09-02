@@ -137,6 +137,8 @@ class PreviousProfileItem:
     requirement_level: RequirementLevel
     trend_state: TrendState = "stable"
     scope: CapabilityScope = "exact_role"
+    # 上一版画像里的可读名称；删除事件要显示它而不是机器 item_id
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -87,6 +87,7 @@ class EmergingRoleDiscoveryRepository:
                 Job.normalized_name,
                 Job.field,
                 JobVersion.job_version_id,
+                JobVersion.job_name,
                 Skill.skill_id,
                 Skill.name,
                 JobVersionSkill.requirement_type,
@@ -140,7 +141,8 @@ class EmergingRoleDiscoveryRepository:
                 JobListing(
                     job_id=job_id,
                     job_version_id=job_version_id,
-                    name=str(first.normalized_name),
+                    # 候选池展示的是可读岗位名，不是 slug 化的 normalized_name
+                    name=str(first.job_name or first.normalized_name),
                     field=str(first.field),
                     skills=tuple(skills),
                 )

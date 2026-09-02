@@ -13,6 +13,8 @@ import socket
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy.orm.attributes import flag_modified
+
 from artifex.agent.contracts import (
     AGENT_CONTRACT_VERSION,
     AgentBudget,
@@ -764,7 +766,10 @@ class RunControlService:
         if already_pinned != pinned:
             session.pinned_at = datetime.now(UTC) if pinned else None
             # Pinning is sidebar metadata, not conversation activity.
+            # 赋回原值不会进 UPDATE 语句（ORM 看不到变化），onupdate=func.now() 仍会改写；
+            # 标记为已修改才能把原值显式写进 SET 子句，压住 onupdate。
             session.updated_at = activity_at
+            flag_modified(session, "updated_at")
             await self._repository.flush()
         return _session_result(session, updated_at=activity_at)
 
@@ -805,6 +810,7 @@ class RunControlService:
             session.pinned_at = None
         # Archiving changes discoverability only; retain the activity timestamp.
         session.updated_at = activity_at
+        flag_modified(session, "updated_at")
         await self._repository.flush()
         return _session_result(session, updated_at=activity_at)
 
