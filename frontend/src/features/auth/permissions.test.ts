@@ -186,5 +186,10 @@ describe('workspace permission matrix', () => {
       describeMissingPermission('audit.read'),
       '当前角色没有该权限，仅 所有者、管理员 可执行此操作。',
     )
+    // 英文分支同样要说清是哪些角色，而不是退化成裸权限串
+    assert.equal(
+      describeMissingPermission('audit.read', true),
+      'Your current role does not have this permission; only Owner, Admin can perform this action.',
+    )
   })
 })

@@ -179,6 +179,34 @@ describe('auth redirect helpers', () => {
     assert.equal(getSSOLoginFeedback('?provider=wechat'), null)
   })
 
+  it('follows the English language preference for SSO feedback and guard errors', () => {
+    const previousWindow = Reflect.get(globalThis, 'window')
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { localStorage: { getItem: () => 'en-US' } },
+    })
+    try {
+      assert.deepEqual(
+        getSSOLoginFeedback('?sso_result=error&error=EXPIRED_SSO_STATE'),
+        {
+          tone: 'error',
+          message: 'The third-party sign-in request has expired. Start again.',
+        },
+      )
+      assert.deepEqual(
+        getSSOLoginFeedback('?sso_result=success&operation=login'),
+        {
+          tone: 'error',
+          message:
+            'Third-party authorization completed, but the sign-in session could not be restored. Sign in again.',
+        },
+      )
+    } finally {
+      if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window')
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow })
+    }
+  })
+
   it('clears one-time SSO callback parameters and preserves other state', () => {
     assert.equal(
       clearSSOCallbackParameters(

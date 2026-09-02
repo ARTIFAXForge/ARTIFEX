@@ -918,7 +918,7 @@ function SectionPermissionNotice({
       <h1>{english ? `Access denied: ${workspaceSectionLabelsEn[section]}` : `无权访问「${workspaceSectionLabels[section]}」`}</h1>
       <p>
         {permission
-          ? (english ? `Required permission: ${permission}.` : describeMissingPermission(permission))
+          ? describeMissingPermission(permission, english)
           : (english ? 'Your current role does not have this permission.' : '当前角色没有该权限。')}
       </p>
       <p className="section-permission-notice__hint">
