@@ -54,6 +54,7 @@ from artifex.storage.postgres.workspace_scope import (
     set_workspace_scope,
     set_workspace_scope_bypass,
 )
+from artifex.websearch.robots import RobotsPolicyCache, RobotsVerdict
 from artifex.websearch import (
     SearchResponse,
     WebCrawlRequest,
@@ -92,6 +93,7 @@ class RoleCapabilitySupplementWorker:
     ) -> None:
         self._session_factory = session_factory
         self._web_search = web_search
+        self._robots = RobotsPolicyCache(web_search)
         self._cleaner = cleaner
         self._settings = settings
         self._ecosystem_reviewer = ecosystem_reviewer
@@ -429,6 +431,31 @@ class RoleCapabilitySupplementWorker:
         crawl4ai_used = False
         crawl_budget_exhausted = False
         fetch_mode = "http"
+        # 主 HTTP 路径此前不看 robots.txt，只有 crawl4ai 回退路径校验；方案要求
+        # 不得绕过站点反爬，所以两条路径都先过同一份按 origin 缓存的策略。
+        robots = await self._robots.verdict(
+            target.requested_url,
+            allowed_domains=(target.source_domain,),
+        )
+        if robots in {RobotsVerdict.DISALLOWED, RobotsVerdict.FORBIDDEN}:
+            await self._update_retrieval(
+                claim,
+                target.retrieval_id,
+                {
+                    "status": CapabilityRetrievalStatus.FETCH_FAILED.value,
+                    "fetch_mode": fetch_mode,
+                    "crawl4ai_used": False,
+                    "error_code": "ROBOTS_DISALLOWED",
+                    "error_message": (
+                        "robots.txt 不允许抓取该地址"
+                        if robots is RobotsVerdict.DISALLOWED
+                        else "站点拒绝提供 robots.txt（401/403），按全站禁止处理"
+                    ),
+                    "decision_reason_codes": ["robots_disallowed"],
+                    "fetched_at": datetime.now(UTC),
+                },
+            )
+            return
         try:
             response = await self._web_search.fetch_page(
                 WebFetchRequest(
