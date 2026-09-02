@@ -239,12 +239,36 @@ def test_occupation_field_migration_seeds_current_31_field_catalog() -> None:
     assert all(description for _, _, description in fields)
 
 
+def test_organization_role_fallback_only_promotes_seeded_workspace_owner() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260901_0087_add_organization_membership_roles.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    fallback = source[source.index("# Only the seeded bootstrap") :]
+
+    assert "organization.organization_id = 'org_default'" in fallback
+    assert "workspace.workspace_id = 'ws_default'" in fallback
+
+
 def test_migration_graph_has_one_ordered_head() -> None:
     config = Config(ROOT / "backend" / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["20260901_0086"]
+    assert script.get_heads() == ["20260902_0093"]
+    assert script.get_revision("20260902_0093").down_revision == "20260902_0092"
+    assert script.get_revision("20260902_0092").down_revision == "20260901_0091"
+    assert script.get_revision("20260901_0091").down_revision == "20260901_0090"
+    assert script.get_revision("20260901_0090").down_revision == "20260901_0089"
+    assert script.get_revision("20260901_0089").down_revision == "20260901_0088"
+    assert script.get_revision("20260901_0088").down_revision == "20260901_0087"
+    assert script.get_revision("20260901_0087").down_revision == "20260901_0086"
     assert script.get_revision("20260901_0086").down_revision == "20260901_0085"
+    assert script.get_revision("20260901_0085").down_revision == "20260830_0084"
     assert script.get_revision("20260830_0084").down_revision == "20260830_0081"
     assert script.get_revision("20260830_0081").down_revision == "20260830_0080"
     assert script.get_revision("20260830_0080").down_revision == "20260829_0079"
@@ -330,6 +354,24 @@ def test_migration_graph_has_one_ordered_head() -> None:
     assert script.get_revision("20260801_0017").down_revision == "20260730_0016"
     assert script.get_revision("20260803_0018").down_revision == "20260801_0017"
     assert script.get_revision("20260727_0014").down_revision == "20260722_0012"
+
+
+def test_agent_preference_budget_removal_is_reversible() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260902_0092_remove_agent_preference_budget.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.drop_column("agent_workbench_preferences", "default_budget")' in upgrade
+    assert '"default_budget"' in downgrade
+    assert "postgresql.JSONB" in downgrade
 
 
 def test_resume_workbench_migration_preserves_reconciled_trigger_state() -> None:
@@ -1110,3 +1152,28 @@ def test_sso_identity_and_state_uniqueness_are_database_enforced() -> None:
         "provider",
     ]
     assert state_indexes["uq_sso_oauth_states_provider_code"].unique is True
+
+
+def test_organization_lifecycle_migration_is_reversible_and_audited() -> None:
+    path = (
+        ROOT
+        / "database"
+        / "postgres"
+        / "migrations"
+        / "versions"
+        / "20260901_0090_add_organization_lifecycle.py"
+    )
+    source = path.read_text(encoding="utf-8")
+    upgrade = source[source.index("def upgrade()") : source.index("def downgrade()")]
+    downgrade = source[source.index("def downgrade()") :]
+
+    assert 'op.add_column(\n        "organizations"' in upgrade
+    assert 'op.create_table(\n        "organization_creation_idempotency"' in upgrade
+    assert "uq_organization_creation_idempotency_request" in upgrade
+    assert 'sa.Column("request_digest", sa.String(length=64), nullable=False)' in upgrade
+    assert 'op.create_table(\n        "organization_audit_logs"' in upgrade
+    assert 'sa.Column("before_data", postgresql.JSONB' in upgrade
+    assert 'sa.Column("after_data", postgresql.JSONB' in upgrade
+    assert downgrade.index('op.drop_table("organization_audit_logs")') < (
+        downgrade.index('op.drop_column("organizations", "deleted_at")')
+    )

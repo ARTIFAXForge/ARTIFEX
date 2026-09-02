@@ -215,7 +215,7 @@ class ResumeParseRun(WorkspaceScoped, Base):
             name="ck_resume_parse_runs_skill_review_mode",
         ),
         CheckConstraint(
-            "trigger IN ('upload', 'retry', 'reparse')",
+            "trigger IN ('upload', 'retry', 'reparse', 'edit', 'restore')",
             name="ck_resume_parse_runs_trigger",
         ),
         CheckConstraint(
@@ -383,6 +383,7 @@ class ResumeParseRun(WorkspaceScoped, Base):
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     error_code: Mapped[str | None] = mapped_column(String(100))
     error_message: Mapped[str | None] = mapped_column(Text)
+    change_reason: Mapped[str | None] = mapped_column(String(500))
     locked_by: Mapped[str | None] = mapped_column(String(200))
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

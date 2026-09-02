@@ -17,20 +17,12 @@ export const REASONING_EFFORTS: readonly ReasoningEffort[] = [
   'max',
 ]
 
-export type AgentRunBudget = {
-  max_turns: number
-  max_llm_requests: number
-  max_tool_calls: number
-  max_repeated_action: number
-}
-
 export function buildAgentRunRequest(input: {
   workflowName: string
   workflowVersion: string
   purpose: string
   reasoningEffort: ReasoningEffort | ''
   userMessage: string
-  budget: AgentRunBudget
 }): Record<string, unknown> {
   return {
     workflow_name: input.workflowName,
@@ -41,7 +33,6 @@ export function buildAgentRunRequest(input: {
       ? { reasoning_effort: input.reasoningEffort }
       : {}),
     user_message: input.userMessage,
-    budget: input.budget,
   }
 }
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -28,6 +29,7 @@ from artifex.extraction.resume import (
 from artifex.models.job import Job
 from artifex.models.matching import MatchResult
 from artifex.models.resume import (
+    RESUME_PARSE_PROCESSING_STAGES,
     Resume,
     ResumeParseRun,
     ResumeParseStage,
@@ -105,7 +107,7 @@ class ResumeInvalidStateError(Exception):
 
 
 class ResumeReviewConflictError(ResumeInvalidStateError):
-    def __init__(self, message: str = "校对版本已变化，请刷新后重试") -> None:
+    def __init__(self, message: str = "简历版本已变化，请刷新后重试") -> None:
         super().__init__("REVIEW_CONFLICT", message)
 
 
@@ -276,6 +278,17 @@ class ResumeVersionResult:
     created_at: datetime
     finished_at: datetime | None
     current: bool
+    change_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResumeVersionMutationResult:
+    resume_id: str
+    parse_run_id: str
+    run_no: int
+    version: str
+    status: str
+    change_reason: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,7 +422,7 @@ class ResumeService:
             )
         }
         items: list[dict[str, Any]] = []
-        counts = {"all": 0, "parsing": 0, "review": 0, "confirmed": 0, "failed": 0}
+        counts = {"all": 0, "parsing": 0, "confirmed": 0, "failed": 0}
         normalized_keyword = (keyword or "").strip().casefold()
         for resume, run, review in rows:
             file_name = (
@@ -525,11 +538,11 @@ class ResumeService:
         latencies = [run.latency_ms for run in succeeded if run.latency_ms is not None]
         return {
             "parsed_count": len(today_runs),
+            "imported_count": len(succeeded),
             "success_rate": len(succeeded) / len(completed) if completed else None,
             "avg_seconds": (
                 sum(latencies) / len(latencies) / 1000 if latencies else None
             ),
-            "pending_review": await self._pending_review_total(),
             "snapshot_limit": WORKBENCH_SNAPSHOT_LIMIT,
             "snapshot_truncated": snapshot_truncated,
         }
@@ -555,9 +568,7 @@ class ResumeService:
                 .join(Resume, Resume.resume_id == ResumeParseRun.resume_id)
                 .where(
                     Resume.deleted_at.is_(None),
-                    Resume.workflow_disposition.in_(
-                        WORKBENCH_VISIBLE_DISPOSITIONS
-                    ),
+                    Resume.workflow_disposition.in_(WORKBENCH_VISIBLE_DISPOSITIONS),
                     ResumeParseRun.created_at >= start_utc,
                     ResumeParseRun.created_at < end_utc,
                 )
@@ -654,9 +665,7 @@ class ResumeService:
                 )
                 .where(
                     Resume.deleted_at.is_(None),
-                    Resume.workflow_disposition.in_(
-                        WORKBENCH_VISIBLE_DISPOSITIONS
-                    ),
+                    Resume.workflow_disposition.in_(WORKBENCH_VISIBLE_DISPOSITIONS),
                 )
                 .order_by(
                     ResumeParseRun.stage_updated_at.desc(),
@@ -769,9 +778,7 @@ class ResumeService:
                 )
                 .where(
                     Resume.deleted_at.is_(None),
-                    Resume.workflow_disposition.in_(
-                        WORKBENCH_VISIBLE_DISPOSITIONS
-                    ),
+                    Resume.workflow_disposition.in_(WORKBENCH_VISIBLE_DISPOSITIONS),
                 )
                 .order_by(
                     ResumeParseRun.stage_updated_at.desc(), Resume.resume_id.desc()
@@ -793,25 +800,14 @@ class ResumeService:
         if run.status == ResumeParseStatus.RUNNING.value:
             return "parsing"
         if run.status == ResumeParseStatus.SUCCEEDED.value:
-            return (
-                "confirmed"
-                if review is not None
-                and review.status == ResumeReviewStatus.CONFIRMED.value
-                else "review"
-            )
+            return "confirmed"
         return "failed"
 
     @staticmethod
     def _pending_count_from_rows(
         rows: list[ResumeRunSkill], review: ResumeReview | None
     ) -> int:
-        """阻塞确认入库的技能数。
-
-        这是**唯一**一处判定「哪些技能拦住入库」：队列/详情上的「待确认 N 项」
-        徽标和 confirm 的 409 门禁都必须走它。此前存在两份各自实现的副本，对
-        review_status 缺失时的处理还不一致（一份当作未复核、一份不算），一旦
-        某个调用方传进来的不是完整 ORM 行，徽标和门禁就会给出相反的结论。
-        """
+        """Return the single admission-gate count shared by badges and confirm."""
 
         if review is None:
             return 0
@@ -820,11 +816,10 @@ class ResumeService:
         return sum(
             1
             for row in rows
-            # 读不到 review_status 时按「未复核」处理：宁可多拦一次，
-            # 也不要放一条没人看过的低置信技能进人才库。
             if (getattr(row, "review_status", None) or unreviewed) == unreviewed
             and (
-                float(row.confidence) < threshold or row.resolution_status != "resolved"
+                float(row.confidence) < threshold
+                or row.resolution_status != "resolved"
             )
         )
 
@@ -1013,7 +1008,10 @@ class ResumeService:
             profile, review, candidate_name=candidate_name
         )
         experiences = self._build_review_collection(
-            profile, profile_key="work_experiences", item_prefix="exp_", block_id="b_exp"
+            profile,
+            profile_key="work_experiences",
+            item_prefix="exp_",
+            block_id="b_exp",
         )
         educations = self._build_review_collection(
             profile, profile_key="education", item_prefix="edu_", block_id="b_edu"
@@ -1122,31 +1120,411 @@ class ResumeService:
                 .order_by(ResumeParseRun.run_no.desc())
             )
         ).all()
-        return [
-            ResumeVersionResult(
-                parse_run_id=run.parse_run_id,
-                run_no=run.run_no,
-                parse_status=run.status,
-                stage=run.stage,
-                progress=float(run.progress),
-                trigger=run.trigger,
-                parent_parse_run_id=run.parent_parse_run_id,
-                review_status=review.status if review is not None else None,
-                review_revision=review.revision if review is not None else None,
-                overall_confidence=(
-                    float(run.overall_confidence)
-                    if run.overall_confidence is not None
-                    else None
-                ),
-                latency_ms=run.latency_ms,
-                error_code=run.error_code,
-                error_message=run.error_message,
-                created_at=run.created_at,
-                finished_at=run.finished_at,
-                current=index == 0,
+        versions: list[ResumeVersionResult] = []
+        current_found = False
+        for run, review in rows:
+            is_current = (
+                not current_found
+                and review is not None
+                and review.status == ResumeReviewStatus.CONFIRMED.value
+                and run.status == ResumeParseStatus.SUCCEEDED.value
             )
-            for index, (run, review) in enumerate(rows)
+            current_found = current_found or is_current
+            versions.append(
+                ResumeVersionResult(
+                    parse_run_id=run.parse_run_id,
+                    run_no=run.run_no,
+                    parse_status=run.status,
+                    stage=run.stage,
+                    progress=float(run.progress),
+                    trigger=run.trigger,
+                    parent_parse_run_id=run.parent_parse_run_id,
+                    review_status=review.status if review is not None else None,
+                    review_revision=review.revision if review is not None else None,
+                    overall_confidence=(
+                        float(run.overall_confidence)
+                        if run.overall_confidence is not None
+                        else None
+                    ),
+                    latency_ms=run.latency_ms,
+                    error_code=run.error_code,
+                    error_message=run.error_message,
+                    created_at=run.created_at,
+                    finished_at=run.finished_at,
+                    current=is_current,
+                    change_reason=getattr(run, "change_reason", None),
+                )
+            )
+        return versions
+
+    async def version_detail(self, resume_id: str, run_no: int) -> ResumeDetailResult:
+        """Return one immutable resume version for history preview."""
+
+        resume = await self._repository.get_readable(resume_id)
+        if resume is None:
+            raise ResumeNotFoundError(resume_id)
+        run = await self._session.scalar(
+            select(ResumeParseRun).where(
+                ResumeParseRun.resume_id == resume_id,
+                ResumeParseRun.run_no == run_no,
+            )
+        )
+        if not isinstance(run, ResumeParseRun):
+            raise ResumeNotFoundError(f"{resume_id}:v{run_no}")
+        return await self._detail_for_run(resume, run)
+
+    async def edit_version(
+        self,
+        *,
+        resume_id: str,
+        candidate_name: str,
+        work_experience_years: float,
+        education: list[str],
+        work_experiences: list[str],
+        project_experiences: list[str],
+        skills: list[dict[str, str | None]],
+        change_reason: str,
+        expected_parse_run_id: str,
+        actor_id: str,
+    ) -> ResumeVersionMutationResult:
+        """Publish an atomic, immutable manual edit as the next resume version."""
+
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None or resume.deleted_at is not None:
+            raise ResumeNotFoundError(resume_id)
+        latest = await self._repository.get_latest_run(resume_id, for_update=True)
+        if latest is None:
+            raise ResumeNotFoundError(resume_id)
+        latest_review = await self._get_review(latest.parse_run_id, for_update=True)
+        if (
+            latest.parse_run_id != expected_parse_run_id
+            or latest.status != ResumeParseStatus.SUCCEEDED.value
+            or latest_review is None
+            or latest_review.status != ResumeReviewStatus.CONFIRMED.value
+        ):
+            raise ResumeReviewConflictError("当前人才版本已变化，请刷新后重新编辑")
+
+        normalized_names = [
+            normalize_resume_skill_name(str(item.get("name") or "")) for item in skills
         ]
+        if any(not value for value in normalized_names):
+            raise ResumeInvalidStateError("INVALID_RESUME_EDIT", "技能名称不能为空")
+        if len(normalized_names) != len(set(normalized_names)):
+            raise ResumeInvalidStateError(
+                "INVALID_RESUME_EDIT", "同一版本不能包含重名技能"
+            )
+
+        source_rows = await self._repository.list_run_skills(latest.parse_run_id)
+        source_by_name = {
+            normalize_resume_skill_name(
+                getattr(row, "name_override", None) or row.extracted_name
+            ): row
+            for row in source_rows
+            if (
+                getattr(row, "review_status", None)
+                or ResumeRunSkillReviewStatus.UNREVIEWED.value
+            )
+            != ResumeRunSkillReviewStatus.REMOVED.value
+        }
+        skill_specs: list[dict[str, Any]] = []
+        profile_skills: list[dict[str, Any]] = []
+        for item, normalized_name in zip(skills, normalized_names, strict=True):
+            name = str(item.get("name") or "").strip()
+            level = str(item.get("level") or "").strip() or None
+            source_row = source_by_name.get(normalized_name)
+            resume_skill_id = (
+                source_row.resume_skill_id if source_row is not None else None
+            )
+            resolution_status = (
+                source_row.resolution_status
+                if source_row is not None
+                else "needs_review"
+            )
+            resolution_method = (
+                source_row.resolution_method
+                if source_row is not None
+                else "manual_review"
+            )
+            evidence_segment_ids = (
+                list(source_row.evidence_segment_ids or [])
+                if source_row is not None
+                else []
+            )
+            confidence = (
+                source_row.confidence if source_row is not None else Decimal("1")
+            )
+            spec = {
+                "resume_skill_id": resume_skill_id,
+                "canonical_skill_id": (
+                    source_row.canonical_skill_id if source_row is not None else None
+                ),
+                "review_candidate_id": None,
+                "extracted_name": name,
+                "normalized_name": normalized_name,
+                "extracted_category": (
+                    source_row.extracted_category if source_row is not None else None
+                ),
+                "level": level,
+                "experience_months": (
+                    source_row.experience_months if source_row is not None else None
+                ),
+                "confidence": confidence,
+                "evidence_segment_ids": evidence_segment_ids,
+                "resolution_status": resolution_status,
+                "resolution_method": resolution_method,
+                "review_status": ResumeRunSkillReviewStatus.CONFIRMED.value,
+                "name_override": None,
+                "level_override": None,
+                "is_manual": True,
+                "reviewed_by_actor_id": actor_id,
+            }
+            skill_specs.append(spec)
+            profile_skills.append(
+                {
+                    "resume_skill_id": resume_skill_id,
+                    "name": name,
+                    "category": spec["extracted_category"],
+                    "level": level,
+                    "experience_months": spec["experience_months"],
+                    "confidence": float(confidence),
+                    "evidence_segment_ids": evidence_segment_ids,
+                    "resolution_status": resolution_status,
+                    "resolution_method": resolution_method,
+                }
+            )
+
+        profile = json.loads(json.dumps(latest.parsed_result or {}))
+        candidate_fields = dict(profile.get("candidate_fields") or {})
+        candidate_fields["name"] = {
+            "value": candidate_name.strip(),
+            "source": "manual_edit",
+        }
+        profile.update(
+            {
+                "candidate_fields": candidate_fields,
+                "education": [
+                    {"degree": value.strip()} for value in education if value.strip()
+                ],
+                "work_experience_years": work_experience_years,
+                "work_experiences": [
+                    {"name": value.strip()}
+                    for value in work_experiences
+                    if value.strip()
+                ],
+                "project_experiences": [
+                    {"project_name": value.strip()}
+                    for value in project_experiences
+                    if value.strip()
+                ],
+                "skills": profile_skills,
+                # The evidence graph is rebuilt on demand from the edited
+                # structure. Reusing the extraction snapshot would attribute
+                # old claims to newly edited content.
+                "evidence_profile": None,
+            }
+        )
+        return await self._create_published_version(
+            resume_id=resume_id,
+            parent=latest,
+            source=latest,
+            parsed_result=profile,
+            skill_specs=skill_specs,
+            profile_overrides={},
+            confirmed_target_ids=[],
+            trigger="edit",
+            change_reason=change_reason.strip(),
+            actor_id=actor_id,
+        )
+
+    async def restore_version(
+        self,
+        *,
+        resume_id: str,
+        run_no: int,
+        change_reason: str,
+        actor_id: str,
+    ) -> ResumeVersionMutationResult:
+        """Restore a historical snapshot by publishing it as a new version."""
+
+        resume = await self._repository.get_for_update(resume_id)
+        if resume is None or resume.deleted_at is not None:
+            raise ResumeNotFoundError(resume_id)
+        parent = await self._repository.get_latest_run(resume_id, for_update=True)
+        source = await self._session.scalar(
+            select(ResumeParseRun)
+            .where(
+                ResumeParseRun.resume_id == resume_id,
+                ResumeParseRun.run_no == run_no,
+                ResumeParseRun.status == ResumeParseStatus.SUCCEEDED.value,
+            )
+            .with_for_update()
+        )
+        if parent is None or not isinstance(source, ResumeParseRun):
+            raise ResumeNotFoundError(f"{resume_id}:v{run_no}")
+        source_review = await self._get_review(source.parse_run_id, for_update=True)
+        source_rows = await self._repository.list_run_skills(source.parse_run_id)
+        skill_specs = [
+            {
+                "resume_skill_id": row.resume_skill_id,
+                "canonical_skill_id": row.canonical_skill_id,
+                "review_candidate_id": row.review_candidate_id,
+                "extracted_name": row.extracted_name,
+                "normalized_name": row.normalized_name,
+                "extracted_category": row.extracted_category,
+                "level": row.level,
+                "experience_months": row.experience_months,
+                "confidence": row.confidence,
+                "evidence_segment_ids": list(row.evidence_segment_ids or []),
+                "resolution_status": row.resolution_status,
+                "resolution_method": row.resolution_method,
+                "review_status": row.review_status,
+                "name_override": row.name_override,
+                "level_override": row.level_override,
+                "is_manual": row.is_manual,
+                "reviewed_by_actor_id": actor_id,
+            }
+            for row in source_rows
+        ]
+        return await self._create_published_version(
+            resume_id=resume_id,
+            parent=parent,
+            source=source,
+            parsed_result=json.loads(json.dumps(source.parsed_result or {})),
+            skill_specs=skill_specs,
+            profile_overrides=json.loads(
+                json.dumps(source_review.profile_overrides or {})
+            )
+            if source_review is not None
+            else {},
+            confirmed_target_ids=list(source_review.confirmed_target_ids or [])
+            if source_review is not None
+            else [],
+            trigger="restore",
+            change_reason=change_reason.strip(),
+            actor_id=actor_id,
+        )
+
+    async def _create_published_version(
+        self,
+        *,
+        resume_id: str,
+        parent: ResumeParseRun,
+        source: ResumeParseRun,
+        parsed_result: dict[str, Any],
+        skill_specs: list[dict[str, Any]],
+        profile_overrides: dict[str, Any],
+        confirmed_target_ids: list[str],
+        trigger: str,
+        change_reason: str,
+        actor_id: str,
+    ) -> ResumeVersionMutationResult:
+        if not change_reason:
+            raise ResumeInvalidStateError("INVALID_RESUME_EDIT", "请填写本次修改说明")
+        run_no = parent.run_no + 1
+        parse_run_id = f"rprun_{uuid4().hex}"
+        now = datetime.now(UTC)
+        request_variant = f"{trigger}:{run_no}"
+        fingerprint = sha256(
+            json.dumps(
+                {
+                    "parent": parent.parse_run_id,
+                    "source": source.parse_run_id,
+                    "variant": request_variant,
+                    "profile": parsed_result,
+                    "skills": [
+                        {
+                            key: str(value) if isinstance(value, Decimal) else value
+                            for key, value in spec.items()
+                            if key not in {"reviewed_by_actor_id"}
+                        }
+                        for spec in skill_specs
+                    ],
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()
+        run = ResumeParseRun(
+            parse_run_id=parse_run_id,
+            resume_id=resume_id,
+            run_no=run_no,
+            status=ResumeParseStatus.SUCCEEDED.value,
+            attempt_count=0,
+            stage=ResumeParseStage.COMPLETED.value,
+            progress=Decimal("1"),
+            completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+            stage_updated_at=now,
+            state_version=1,
+            skill_review_mode="auto",
+            target_job_id=None,
+            normalize_skills=(getattr(source, "normalize_skills", None) is not False),
+            hallucination_guard=(
+                getattr(source, "hallucination_guard", None) is not False
+            ),
+            request_variant=request_variant,
+            trigger=trigger,
+            manual_retry_count=int(getattr(parent, "manual_retry_count", None) or 0),
+            parent_parse_run_id=parent.parse_run_id,
+            source_object_key=source.source_object_key,
+            source_file_name=source.source_file_name,
+            source_content_type=source.source_content_type,
+            source_file_sha256=source.source_file_sha256,
+            source_file_size=source.source_file_size,
+            cleaning_result=json.loads(json.dumps(source.cleaning_result or {})),
+            cleaned_content_hash=source.cleaned_content_hash,
+            model_name=source.model_name,
+            parser_version=source.parser_version,
+            prompt_version=source.prompt_version,
+            schema_version=source.schema_version,
+            extractor_version=source.extractor_version,
+            extraction_fingerprint=fingerprint,
+            parsed_result=parsed_result,
+            overall_confidence=source.overall_confidence,
+            warnings=list(source.warnings or []),
+            latency_ms=0,
+            started_at=now,
+            finished_at=now,
+            change_reason=change_reason,
+        )
+        self._repository.add_parse_run(run)
+        self._session.add(
+            ResumeReview(
+                review_id=f"review_{uuid4().hex}",
+                resume_id=resume_id,
+                parse_run_id=parse_run_id,
+                status=ResumeReviewStatus.CONFIRMED.value,
+                auto_confirm_threshold=Decimal("0.9"),
+                profile_overrides=profile_overrides,
+                confirmed_target_ids=confirmed_target_ids,
+                revision=1,
+                updated_by_actor_id=actor_id,
+                confirmation_source="manual",
+                confirmed_by_actor_id=actor_id,
+                confirmed_at=now,
+            )
+        )
+        self._repository.add_run_skills(
+            [
+                ResumeRunSkill(
+                    resume_run_skill_id=f"rrskill_{uuid4().hex}",
+                    parse_run_id=parse_run_id,
+                    source_skill_index=index,
+                    reviewed_at=now,
+                    **spec,
+                )
+                for index, spec in enumerate(skill_specs)
+            ]
+        )
+        await self._repository.flush()
+        return ResumeVersionMutationResult(
+            resume_id=resume_id,
+            parse_run_id=parse_run_id,
+            run_no=run_no,
+            version=f"v{run_no}",
+            status="confirmed",
+            change_reason=change_reason,
+        )
 
     async def patch_review(
         self,
@@ -1398,9 +1776,6 @@ class ResumeService:
     ) -> ResumeConfirmResult:
         run, review = await self._lock_reviewable(resume_id)
         self._check_review_revision(review, expected_revision)
-        pending = await self._pending_count(run.parse_run_id, review)
-        if pending:
-            raise ResumeReviewPendingError(pending)
         if run.skill_review_mode == "manual":
             fields = dict((review.profile_overrides or {}).get("fields") or {})
             name_patch = fields.get("candidate_name") or fields.get("name")
@@ -1422,15 +1797,18 @@ class ResumeService:
             effective_profile = self._apply_profile_overrides(
                 dict(run.parsed_result or {}), review
             )
-            has_profile_item = any(
-                bool(effective_profile.get(key))
-                for key in (
-                    "education",
-                    "work_experiences",
-                    "project_experiences",
-                    "highest_degree",
+            has_profile_item = (
+                any(
+                    bool(effective_profile.get(key))
+                    for key in (
+                        "education",
+                        "work_experiences",
+                        "project_experiences",
+                        "highest_degree",
+                    )
                 )
-            ) or float(effective_profile.get("work_experience_years") or 0) > 0
+                or float(effective_profile.get("work_experience_years") or 0) > 0
+            )
             if not has_name or not (active_skill_count > 0 or has_profile_item):
                 raise ResumeInvalidStateError(
                     "MANUAL_ENTRY_INCOMPLETE",
@@ -1655,7 +2033,7 @@ class ResumeService:
                     stage_updated_at=now,
                     state_version=1,
                     skill_review_mode="manual",
-                    target_job_id=previous.target_job_id,
+                    target_job_id=None,
                     normalize_skills=previous.normalize_skills,
                     hallucination_guard=previous.hallucination_guard,
                     request_variant=request_variant,
@@ -1688,17 +2066,17 @@ class ResumeService:
                     review_id=f"review_{uuid4().hex}",
                     resume_id=resume_id,
                     parse_run_id=parse_run_id,
-                    status=ResumeReviewStatus.PENDING.value,
+                    status=ResumeReviewStatus.CONFIRMED.value,
                     auto_confirm_threshold=threshold,
                     profile_overrides={},
                     confirmed_target_ids=[],
-                    revision=0,
+                    revision=1,
+                    confirmation_source="auto",
+                    confirmed_at=now,
                 )
             )
             # 真正落库 manual_entry，让响应里的 status 与数据库一致。
-            resume.workflow_disposition = (
-                ResumeWorkflowDisposition.MANUAL_ENTRY.value
-            )
+            resume.workflow_disposition = ResumeWorkflowDisposition.MANUAL_ENTRY.value
             await self._repository.flush()
         except BaseException as error:
             await self._session.rollback()
@@ -1774,15 +2152,9 @@ class ResumeService:
             )
 
         run_no = previous.run_no + 1
-        effective_target_job_id = (
-            target_job_id
-            if apply_settings and target_job_supplied
-            else previous.target_job_id
-        )
-        if apply_settings and target_job_supplied:
-            effective_target_job_id = await self._validated_target_job_id(
-                effective_target_job_id
-            )
+        # Resume parsing no longer pre-associates a job. Matching remains an
+        # explicit action from the talent detail page.
+        effective_target_job_id = None
         effective_normalize_skills = (
             normalize_skills
             if apply_settings and normalize_skills is not None
@@ -1844,16 +2216,7 @@ class ResumeService:
             hallucination_guard=effective_hallucination_guard,
         )
         parse_run_id = f"rprun_{uuid4().hex}"
-        previous_review = await self._get_review(previous.parse_run_id)
-        threshold = (
-            Decimal(str(auto_confirm_threshold))
-            if apply_settings and auto_confirm_threshold is not None
-            else (
-                previous_review.auto_confirm_threshold
-                if previous_review is not None
-                else Decimal("0.9")
-            )
-        )
+        threshold = Decimal("0.9")
         try:
             if new_source is not None:
                 add_rollback_callback(
@@ -2105,7 +2468,9 @@ class ResumeService:
                 candidate_fields.pop("name", None)
             elif name_patch.get("action") == "update":
                 existing_name = candidate_fields.get("name")
-                name_field = dict(existing_name) if isinstance(existing_name, dict) else {}
+                name_field = (
+                    dict(existing_name) if isinstance(existing_name, dict) else {}
+                )
                 name_field["value"] = str(name_patch.get("value") or "").strip()
                 name_field["source"] = "manual_review"
                 candidate_fields["name"] = name_field
@@ -2127,9 +2492,7 @@ class ResumeService:
             if degree_patch.get("action") == "remove":
                 profile.pop("highest_degree", None)
             elif degree_patch.get("action") == "update":
-                profile["highest_degree"] = str(
-                    degree_patch.get("value") or ""
-                ).strip()
+                profile["highest_degree"] = str(degree_patch.get("value") or "").strip()
         confirmed_ids = frozenset(review.confirmed_target_ids or [])
         profile["work_experiences"] = _apply_profile_collection_overrides(
             profile.get("work_experiences"),
@@ -2350,9 +2713,9 @@ class ResumeService:
         # go out with the source file; otherwise a deleted resume leaves readable
         # page images behind.
         for parse_run_id, cleaning_result in await self._session.execute(
-            select(
-                ResumeParseRun.parse_run_id, ResumeParseRun.cleaning_result
-            ).where(ResumeParseRun.resume_id == resume_id)
+            select(ResumeParseRun.parse_run_id, ResumeParseRun.cleaning_result).where(
+                ResumeParseRun.resume_id == resume_id
+            )
         ):
             for page_no in _cleaning_page_numbers(cleaning_result):
                 source_keys.add(
@@ -2458,6 +2821,7 @@ class ResumeService:
             )
             != ResumeRunSkillReviewStatus.REMOVED.value
         ]
+
         def name_was_changed(row: ResumeRunSkill) -> bool:
             override = getattr(row, "name_override", None)
             return isinstance(override, str) and normalize_ontology_name(

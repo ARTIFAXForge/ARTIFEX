@@ -45,6 +45,13 @@ from artifex.agent.action_service import (
     HumanActionDecisionCommand,
 )
 from artifex.agent.operations import AgentOperationQueryService
+from artifex.agent.preferences import (
+    AgentWorkbenchPreferenceRevisionConflictError,
+    AgentWorkbenchPreferenceService,
+    AgentWorkbenchPreferencesResult,
+    UpdateAgentWorkbenchPreferencesCommand,
+    UpsertAgentPushSubscriptionCommand,
+)
 from artifex.agent.stream import (
     AgentWorkspaceEventQueryService,
     AgentWorkspaceEventReader,
@@ -65,6 +72,17 @@ from artifex.api.schemas.agent import (
     AgentHeartbeatFrame,
     AgentObservationSummaryData,
     AgentObservationSummaryResponse,
+    AgentNotificationData,
+    AgentNotificationDeliveryCapabilitiesData,
+    AgentNotificationDeliveryCapabilitiesResponse,
+    AgentNotificationPageData,
+    AgentNotificationPageResponse,
+    AgentNotificationResponse,
+    AgentNotificationPreferencesData,
+    AgentPushSubscriptionData,
+    AgentPushSubscriptionRequest,
+    AgentPushSubscriptionResponse,
+    AgentContextPreferencesData,
     AgentRolloutStateData,
     AgentRolloutStateResponse,
     AgentResyncRequiredFrame,
@@ -92,14 +110,19 @@ from artifex.api.schemas.agent import (
     AgentWorkspaceEventData,
     AgentWorkspaceEventPageData,
     AgentWorkspaceEventPageResponse,
+    AgentWorkbenchPreferencesData,
+    AgentWorkbenchPreferencesResponse,
     CreateAgentRunRequest,
     CreateAgentSessionRequest,
+    DisableAgentPushSubscriptionRequest,
     HumanActionDecisionRequest,
     SubmitAgentMessageRequest,
     UpdateAgentSessionConfigurationRequest,
+    UpdateAgentWorkbenchPreferencesRequest,
 )
 from artifex.api.schemas.data_source import ErrorResponse
 from artifex.core.middleware import request_id_var
+from artifex.core.settings import Settings
 from artifex.identity.permissions import Permission
 from artifex.identity.access import AccessRequirement, WebSocketAuthorizer
 from artifex.identity.types import Principal, WorkspaceContext
@@ -170,6 +193,237 @@ async def get_agent_configuration_capabilities(
         result,
         from_attributes=True,
     )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/preferences",
+    operation_id="getAgentWorkbenchPreferences",
+    summary="查询当前用户在工作区内的 Agent 默认设置",
+    response_model=AgentWorkbenchPreferencesResponse,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_workbench_preferences(
+    request: Request,
+    service: FromDishka[AgentWorkbenchPreferenceService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    result = await service.get(
+        workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
+    )
+    data = _workbench_preferences_data(result)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.put(
+    "/preferences",
+    operation_id="updateAgentWorkbenchPreferences",
+    summary="更新当前用户在工作区内的 Agent 默认设置",
+    response_model=AgentWorkbenchPreferencesResponse,
+    responses={status.HTTP_409_CONFLICT: conflict_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def update_agent_workbench_preferences(
+    payload: UpdateAgentWorkbenchPreferencesRequest,
+    request: Request,
+    service: FromDishka[AgentWorkbenchPreferenceService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    try:
+        result = await service.update(
+            UpdateAgentWorkbenchPreferencesCommand(
+                workspace_id=workspace.workspace_id,
+                actor_type=principal.audit_actor_type,
+                actor_id=principal.actor_id,
+                expected_revision=payload.expected_revision,
+                notifications=payload.notifications.model_dump(mode="json"),
+                history_enabled=payload.context.history_enabled,
+                history_retention_days=payload.context.history_retention_days,
+            )
+        )
+    except AgentWorkbenchPreferenceRevisionConflictError as error:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            "AGENT_PREFERENCES_REVISION_CONFLICT",
+            str(error),
+        )
+    data = _workbench_preferences_data(result)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/notifications",
+    operation_id="listAgentNotifications",
+    summary="查询当前用户的跨设备 Agent 通知",
+    response_model=AgentNotificationPageResponse,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def list_agent_notifications(
+    request: Request,
+    service: FromDishka[AgentWorkbenchPreferenceService],
+    unread_only: bool = Query(default=True),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> Any:
+    principal, workspace = _request_identity(request)
+    result = await service.list_notifications(
+        workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
+        unread_only=unread_only,
+        limit=limit,
+    )
+    data = AgentNotificationPageData(
+        items=[
+            AgentNotificationData.model_validate(item, from_attributes=True)
+            for item in result.items
+        ],
+        unread_count=result.unread_count,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.patch(
+    "/notifications/{notification_id}/read",
+    operation_id="markAgentNotificationRead",
+    summary="将一条 Agent 通知标记为已读",
+    response_model=AgentNotificationResponse,
+    responses={status.HTTP_404_NOT_FOUND: not_found_response},
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def mark_agent_notification_read(
+    notification_id: str,
+    request: Request,
+    service: FromDishka[AgentWorkbenchPreferenceService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    result = await service.mark_notification_read(
+        workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
+        notification_id=notification_id,
+    )
+    if result is None:
+        return _error(
+            status.HTTP_404_NOT_FOUND,
+            "AGENT_NOTIFICATION_NOT_FOUND",
+            "Agent 通知不存在",
+        )
+    data = AgentNotificationData.model_validate(result, from_attributes=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.get(
+    "/notification-delivery-capabilities",
+    operation_id="getAgentNotificationDeliveryCapabilities",
+    summary="查询 Agent 离线通知投递能力",
+    response_model=AgentNotificationDeliveryCapabilitiesResponse,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def get_agent_notification_delivery_capabilities(
+    request: Request,
+    settings: FromDishka[Settings],
+) -> Any:
+    _request_identity(request)
+    web_push_enabled = bool(
+        settings.agent_notification_delivery_enabled
+        and settings.agent_notification_webpush_gateway_url
+        and settings.agent_notification_webpush_public_key
+    )
+    email_enabled = bool(
+        settings.agent_notification_delivery_enabled
+        and settings.agent_notification_smtp_host
+        and settings.agent_notification_smtp_from
+    )
+    data = AgentNotificationDeliveryCapabilitiesData(
+        web_push_enabled=web_push_enabled,
+        web_push_public_key=(
+            settings.agent_notification_webpush_public_key
+            if web_push_enabled
+            else None
+        ),
+        email_enabled=email_enabled,
+    )
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.put(
+    "/push-subscription",
+    operation_id="upsertAgentPushSubscription",
+    summary="保存当前浏览器的 Agent Web Push 订阅",
+    response_model=AgentPushSubscriptionResponse,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def upsert_agent_push_subscription(
+    payload: AgentPushSubscriptionRequest,
+    request: Request,
+    service: FromDishka[AgentWorkbenchPreferenceService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    subscription_id = await service.upsert_push_subscription(
+        UpsertAgentPushSubscriptionCommand(
+            workspace_id=workspace.workspace_id,
+            actor_type=principal.audit_actor_type,
+            actor_id=principal.actor_id,
+            endpoint=payload.endpoint,
+            p256dh=payload.keys.p256dh,
+            auth=payload.keys.auth,
+            user_agent=request.headers.get("user-agent"),
+        )
+    )
+    data = AgentPushSubscriptionData(subscription_id=subscription_id, active=True)
+    return api_success(data.model_dump(mode="json"))
+
+
+@router.post(
+    "/push-subscription/disable",
+    operation_id="disableAgentPushSubscription",
+    summary="停用当前浏览器的 Agent Web Push 订阅",
+    response_model=AgentPushSubscriptionResponse,
+)
+@require_workspace(
+    Permission.AGENT_RUN,
+    allow_api_key=False,
+    allow_development=True,
+)
+async def disable_agent_push_subscription(
+    payload: DisableAgentPushSubscriptionRequest,
+    request: Request,
+    service: FromDishka[AgentWorkbenchPreferenceService],
+) -> Any:
+    principal, workspace = _request_identity(request)
+    await service.disable_push_subscription(
+        workspace_id=workspace.workspace_id,
+        actor_type=principal.audit_actor_type,
+        actor_id=principal.actor_id,
+        endpoint=payload.endpoint,
+    )
+    data = AgentPushSubscriptionData(subscription_id=None, active=False)
     return api_success(data.model_dump(mode="json"))
 
 
@@ -621,7 +875,6 @@ async def create_agent_run(
                 approval_policy=payload.approval_policy,
                 user_message=payload.user_message,
                 request_id=request_id_var.get() or None,
-                budget=payload.budget,
             )
         )
     except AgentSessionNotFoundError:
@@ -772,6 +1025,20 @@ async def get_agent_runtime_readiness(
     data = AgentRuntimeReadinessData(
         accepts_runs=readiness.accepts_runs,
         missing_components=list(readiness.missing_components),
+        checked_at=readiness.checked_at,
+        backend_version=readiness.backend_version,
+        node=readiness.node,
+        components=[
+            {
+                "component": component.component,
+                "ready": component.ready,
+                "checked_at": component.checked_at,
+                "version": component.version,
+                "reason_code": component.reason_code,
+                "detail": component.detail,
+            }
+            for component in readiness.components
+        ],
     )
     return api_success(data.model_dump(mode="json"))
 
@@ -1367,6 +1634,20 @@ def _request_identity(request: Request) -> tuple[Principal, WorkspaceContext]:
     principal: Principal = request.state.principal
     workspace: WorkspaceContext = request.state.workspace_context
     return principal, workspace
+
+
+def _workbench_preferences_data(
+    result: AgentWorkbenchPreferencesResult,
+) -> AgentWorkbenchPreferencesData:
+    return AgentWorkbenchPreferencesData(
+        revision=result.revision,
+        notifications=AgentNotificationPreferencesData(**result.notifications),
+        context=AgentContextPreferencesData(
+            history_enabled=result.history_enabled,
+            history_retention_days=result.history_retention_days,
+        ),
+        updated_at=result.updated_at,
+    )
 
 
 def _run_response(result: object) -> dict[str, object]:

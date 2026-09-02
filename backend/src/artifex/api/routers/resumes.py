@@ -30,6 +30,7 @@ from artifex.api.schemas.resume import (
     ResumeAccepted,
     ResumeConfirmResponse,
     ResumeConfirmResult as ResumeConfirmData,
+    ResumeEditRequest,
     ResumeListResponse,
     ResumeParseAcceptedResponse,
     ResumeDetail,
@@ -40,6 +41,7 @@ from artifex.api.schemas.resume import (
     ResumeParseSettings,
     ResumeProgressResponse,
     ResumeProfileItemCreateRequest,
+    ResumeRestoreRequest,
     ResumeReviewMutation,
     ResumeReviewMutationResponse,
     ResumeReviewPatchRequest,
@@ -49,6 +51,8 @@ from artifex.api.schemas.resume import (
     ResumeVersion,
     ResumeVersionsData,
     ResumeVersionsResponse,
+    ResumeVersionMutation,
+    ResumeVersionMutationResponse,
     ResumeWorkflowResponse,
     ResumeWorkflowResult as ResumeWorkflowData,
 )
@@ -156,10 +160,8 @@ async def parse_resume(
     file: Annotated[UploadFile | None, File()] = None,
     files: Annotated[list[UploadFile] | None, File()] = None,
     settings: Annotated[str | None, Form()] = None,
-    target_job_id: Annotated[str | None, Form(max_length=200)] = None,
     normalize_skills: Annotated[bool, Form()] = True,
     hallucination_guard: Annotated[bool, Form()] = True,
-    auto_confirm_threshold: Annotated[float, Form(gt=0, le=1)] = 0.9,
 ) -> Any:
     if settings is not None:
         try:
@@ -169,10 +171,8 @@ async def parse_resume(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content=api_error("VALIDATION_ERROR", "settings 必须是合法解析设置"),
             )
-        target_job_id = parsed_settings.target_job_id
         normalize_skills = parsed_settings.normalize_skills
         hallucination_guard = parsed_settings.hallucination_guard
-        auto_confirm_threshold = parsed_settings.auto_confirm_threshold
 
     uploads = list(files or [])
     batch_mode = bool(uploads)
@@ -198,10 +198,8 @@ async def parse_resume(
                 file_name=upload.filename,
                 declared_content_type=upload.content_type,
                 content=content,
-                target_job_id=target_job_id,
                 normalize_skills=normalize_skills,
                 hallucination_guard=hallucination_guard,
-                auto_confirm_threshold=auto_confirm_threshold,
                 isolated=batch_mode,
             )
         except (
@@ -324,6 +322,143 @@ async def list_resume_versions(
         total=len(versions),
     )
     return api_success(data.model_dump(mode="json"))
+
+
+def _resume_detail_data(result: Any) -> ResumeDetail:
+    return ResumeDetail(
+        resume_id=result.resume_id,
+        file_name=result.file_name,
+        parse_status=result.parse_status,
+        candidate_profile=result.candidate_profile,
+        warnings=result.warnings,
+        failure=result.failure,
+        pending_count=result.pending_count,
+        review_status=result.review_status,
+        review_revision=result.review_revision,
+        confirmation_source=result.confirmation_source,
+        latest_run=(
+            ResumeRunState(**asdict(result.latest_run))
+            if result.latest_run is not None
+            else None
+        ),
+        candidate_name=result.candidate_name,
+        basic_fields=result.basic_fields or [],
+        experiences=result.experiences or [],
+        educations=result.educations or [],
+        projects=result.projects or [],
+        unreviewed_count=result.unreviewed_count,
+        pages=[ResumePreviewPage(**page) for page in result.pages],
+        evidence_boxes=[ResumeEvidenceBox(**box) for box in result.evidence_boxes],
+        layout_source=result.layout_source,
+        archived_at=result.archived_at,
+    )
+
+
+@router.get(
+    "/{resume_id}/versions/{run_no}",
+    operation_id="getResumeVersion",
+    response_model=ResumeParseResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}},
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def get_resume_version(
+    resume_id: str,
+    service: FromDishka[ResumeService],
+    run_no: int = Path(ge=1),
+) -> Any:
+    try:
+        result = await service.version_detail(resume_id, run_no)
+    except ResumeNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("RESUME_VERSION_NOT_FOUND", "简历版本不存在"),
+        )
+    return api_success(_resume_detail_data(result).model_dump(mode="json"))
+
+
+@router.post(
+    "/{resume_id}/versions",
+    operation_id="createResumeEditVersion",
+    response_model=ResumeVersionMutationResponse,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def create_resume_edit_version(
+    resume_id: str,
+    payload: ResumeEditRequest,
+    request: Request,
+    service: FromDishka[ResumeService],
+) -> Any:
+    try:
+        result = await service.edit_version(
+            resume_id=resume_id,
+            candidate_name=payload.candidate_name,
+            work_experience_years=payload.work_experience_years,
+            education=payload.education,
+            work_experiences=payload.work_experiences,
+            project_experiences=payload.project_experiences,
+            skills=[item.model_dump() for item in payload.skills],
+            change_reason=payload.change_reason,
+            expected_parse_run_id=payload.expected_parse_run_id,
+            actor_id=request.state.principal.actor_id,
+        )
+    except ResumeNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("RESUME_NOT_FOUND", "简历不存在"),
+        )
+    except ResumeReviewConflictError as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error(error.code, str(error)),
+        )
+    except ResumeInvalidStateError as error:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=api_error(error.code, str(error)),
+        )
+    return api_success(ResumeVersionMutation(**asdict(result)).model_dump(mode="json"))
+
+
+@router.post(
+    "/{resume_id}/versions/{run_no}/restore",
+    operation_id="restoreResumeVersion",
+    response_model=ResumeVersionMutationResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_409_CONFLICT: {"model": ErrorResponse},
+    },
+)
+@require_workspace(Permission.DATA_MANAGE)
+async def restore_resume_version(
+    resume_id: str,
+    payload: ResumeRestoreRequest,
+    request: Request,
+    service: FromDishka[ResumeService],
+    run_no: int = Path(ge=1),
+) -> Any:
+    try:
+        result = await service.restore_version(
+            resume_id=resume_id,
+            run_no=run_no,
+            change_reason=payload.change_reason,
+            actor_id=request.state.principal.actor_id,
+        )
+    except ResumeNotFoundError:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content=api_error("RESUME_VERSION_NOT_FOUND", "简历版本不存在"),
+        )
+    except (ResumeConflictError, ResumeReviewConflictError) as error:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=api_error("RESUME_CONFLICT", str(error) or "版本恢复冲突"),
+        )
+    return api_success(ResumeVersionMutation(**asdict(result)).model_dump(mode="json"))
 
 
 @router.patch(
@@ -579,19 +714,14 @@ async def reparse_resume(
     service: FromDishka[ResumeService],
     file: Annotated[UploadFile | None, File()] = None,
     settings: Annotated[str | None, Form()] = None,
-    target_job_id: Annotated[str | None, Form(max_length=200)] = None,
     normalize_skills: Annotated[bool | None, Form()] = None,
     hallucination_guard: Annotated[bool | None, Form()] = None,
-    auto_confirm_threshold: Annotated[float | None, Form(gt=0, le=1)] = None,
 ) -> Any:
-    target_job_supplied = target_job_id is not None
     apply_settings = any(
         value is not None
         for value in (
-            target_job_id,
             normalize_skills,
             hallucination_guard,
-            auto_confirm_threshold,
         )
     )
     if settings is not None:
@@ -602,11 +732,8 @@ async def reparse_resume(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content=api_error("VALIDATION_ERROR", "settings 必须是合法解析设置"),
             )
-        target_job_id = parsed_settings.target_job_id
-        target_job_supplied = True
         normalize_skills = parsed_settings.normalize_skills
         hallucination_guard = parsed_settings.hallucination_guard
-        auto_confirm_threshold = parsed_settings.auto_confirm_threshold
         apply_settings = True
     content = (
         await file.read(service.max_file_size_bytes + 1) if file is not None else None
@@ -616,11 +743,8 @@ async def reparse_resume(
             resume_id,
             file_name=file.filename if file is not None else None,
             content=content,
-            target_job_id=target_job_id,
-            target_job_supplied=target_job_supplied,
             normalize_skills=normalize_skills,
             hallucination_guard=hallucination_guard,
-            auto_confirm_threshold=auto_confirm_threshold,
             apply_settings=apply_settings,
         )
     except ResumeNotFoundError:
@@ -765,34 +889,7 @@ async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
             status_code=status.HTTP_404_NOT_FOUND,
             content=api_error("RESUME_NOT_FOUND", "简历不存在"),
         )
-    data = ResumeDetail(
-        resume_id=result.resume_id,
-        file_name=result.file_name,
-        parse_status=result.parse_status,
-        candidate_profile=result.candidate_profile,
-        warnings=result.warnings,
-        failure=result.failure,
-        pending_count=result.pending_count,
-        review_status=result.review_status,
-        review_revision=result.review_revision,
-        latest_run=(
-            ResumeRunState(**asdict(result.latest_run))
-            if result.latest_run is not None
-            else None
-        ),
-        candidate_name=result.candidate_name,
-        basic_fields=result.basic_fields or [],
-        experiences=result.experiences or [],
-        educations=result.educations or [],
-        projects=result.projects or [],
-        unreviewed_count=result.unreviewed_count,
-        pages=[ResumePreviewPage(**page) for page in result.pages],
-        evidence_boxes=[
-            ResumeEvidenceBox(**box) for box in result.evidence_boxes
-        ],
-        layout_source=result.layout_source,
-        archived_at=result.archived_at,
-    )
+    data = _resume_detail_data(result)
     return api_success(data.model_dump(mode="json"))
 
 
@@ -802,7 +899,9 @@ async def get_resume(resume_id: str, service: FromDishka[ResumeService]) -> Any:
     response_class=Response,
     responses={
         status.HTTP_200_OK: {
-            "content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}},
+            "content": {
+                "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            },
             "description": "该页的预览图（WebP）。",
         },
         status.HTTP_404_NOT_FOUND: {

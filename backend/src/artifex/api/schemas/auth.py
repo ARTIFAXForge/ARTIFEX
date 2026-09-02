@@ -178,6 +178,7 @@ class CurrentUserData(BaseModel):
     user_id: str
     email: EmailStr | None
     display_name: str
+    avatar_url: str | None
     bootstrap_restricted: bool
     workspaces: list[WorkspaceAccessItem]
 
@@ -185,6 +186,20 @@ class CurrentUserData(BaseModel):
 class CurrentUserResponse(BaseModel):
     success: Literal[True]
     data: CurrentUserData
+    error: None
+    meta: ApiMeta
+
+
+class UserAvatarData(BaseModel):
+    avatar_url: str
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+    size_bytes: int
+    updated_at: datetime
+
+
+class UserAvatarResponse(BaseModel):
+    success: Literal[True]
+    data: UserAvatarData
     error: None
     meta: ApiMeta
 
@@ -203,4 +218,5 @@ __all__ = [
     "SSOIdentitiesResponse",
     "SSOUnbindResponse",
     "SessionResponse",
+    "UserAvatarResponse",
 ]

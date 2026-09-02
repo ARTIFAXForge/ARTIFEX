@@ -21,6 +21,7 @@ const workspace: WorkspaceAccessItem = {
   organization_id: 'org_1',
   organization_name: '示例组织',
   role: 'owner',
+  reviewer_can_run_agent: false,
 }
 
 const user: CurrentUser = {
@@ -28,6 +29,7 @@ const user: CurrentUser = {
   user_id: 'user_1',
   email: 'owner@example.com',
   display_name: '预览管理员',
+  avatar_url: null,
   bootstrap_restricted: false,
   workspaces: [workspace],
 }
@@ -35,6 +37,7 @@ const user: CurrentUser = {
 describe('UserMenu SSO 回调所有权', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.localStorage.clear()
     vi.mocked(consumeSSOBindingCallback).mockReturnValue({
       feedback: { tone: 'success', message: '钉钉账号已绑定。', provider: 'dingtalk' },
       verificationProvider: 'dingtalk',
@@ -45,10 +48,7 @@ describe('UserMenu SSO 回调所有权', () => {
   it('响应式壳层的两个菜单只由指定实例消费一次回调', async () => {
     const common = {
       user,
-      currentWorkspace: workspace,
-      switchingWorkspaceId: null,
       isLogoutPending: false,
-      onSwitchWorkspace: vi.fn().mockResolvedValue(undefined),
       onLogout: vi.fn().mockResolvedValue(undefined),
     }
 
@@ -63,5 +63,22 @@ describe('UserMenu SSO 回调所有权', () => {
       expect(consumeSSOBindingCallback).toHaveBeenCalledTimes(1)
     })
     expect(screen.getByRole('dialog', { name: '账号与登录方式' })).toBeVisible()
+    expect(screen.queryByText('切换工作区')).toBeNull()
+  })
+
+  it('账号菜单读取账号保存的头像', () => {
+    const avatar = '/api/v1/auth/me/avatar?v=3'
+
+    render(
+      <UserMenu
+        user={{ ...user, avatar_url: avatar }}
+        isLogoutPending={false}
+        onLogout={vi.fn().mockResolvedValue(undefined)}
+        handleSSOBindingCallback={false}
+      />,
+    )
+
+    const trigger = screen.getByRole('button', { name: '账号菜单：预览管理员' })
+    expect(trigger.querySelector('img')).toHaveAttribute('src', avatar)
   })
 })

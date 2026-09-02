@@ -148,14 +148,20 @@ def main(
 ) -> int:
     args = parse_args(argv)
     try:
-        readiness = asyncio.run(
-            setup_runner(
-                conninfo_loader(),
-                connect_timeout=args.connect_timeout_seconds,
-                probe_timeout=args.probe_timeout_seconds,
-                close_timeout=args.close_timeout_seconds,
-            )
+        operation = setup_runner(
+            conninfo_loader(),
+            connect_timeout=args.connect_timeout_seconds,
+            probe_timeout=args.probe_timeout_seconds,
+            close_timeout=args.close_timeout_seconds,
         )
+        if sys.platform == "win32":
+            # psycopg's async implementation requires a selector-based loop on
+            # Windows. Scope it to this CLI invocation so importing this module
+            # cannot change the test runner's process-wide loop policy.
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                readiness = runner.run(operation)
+        else:
+            readiness = asyncio.run(operation)
     except Exception as error:
         print(f"Agent checkpoint setup failed: {type(error).__name__}", file=sys.stderr)
         return 1

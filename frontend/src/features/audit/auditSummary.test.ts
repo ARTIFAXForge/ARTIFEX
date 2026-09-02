@@ -140,6 +140,32 @@ describe('audit log human-readable summaries', () => {
     assert.equal(bulkWithoutTarget.outcome, '已记录')
   })
 
+  it('summarizes workspace lifecycle events in both languages', () => {
+    const created = makeAuditItem({
+      action: 'workspace.created',
+      resource_type: 'workspace',
+      resource_id: 'ws_research',
+      after_data: { organization_id: 'org_example', name: 'Research' },
+    })
+    const createdZh = getAuditSummary(created)
+    const createdEn = getAuditSummary(created, 'en-US')
+
+    assert.equal(createdZh.description, '创建工作区「Research」')
+    assert.equal(createdZh.outcome, 'created')
+    assert.equal(createdZh.tone, 'success')
+    assert.equal(createdEn.description, 'Created workspace “Research”')
+
+    const deleted = getAuditSummary(makeAuditItem({
+      action: 'workspace.deleted',
+      resource_type: 'workspace',
+      resource_id: 'ws_research',
+      before_data: { organization_id: 'org_example', name: 'Research' },
+      after_data: { deleted_at: '2026-09-01T10:30:00+08:00' },
+    }))
+    assert.equal(deleted.description, '删除工作区「Research」')
+    assert.equal(deleted.outcome, 'deleted')
+  })
+
   it('handles successful, unclassified and detail-free auth events', () => {
     const success = getAuditSummary(makeAuditItem({
       action: 'auth.password.login',

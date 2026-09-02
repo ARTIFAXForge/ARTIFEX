@@ -13,10 +13,13 @@ from artifex.models.identity import (
     AuthSession,
     LocalPasswordCredential,
     Organization,
+    OrganizationCreationIdempotency,
     OrganizationMembership,
     User,
+    UserAvatar,
     Workspace,
     WorkspaceApiKey,
+    WorkspaceCreationIdempotency,
     WorkspaceInvitation,
     WorkspaceInviteLink,
     WorkspaceMembership,
@@ -44,6 +47,12 @@ class SessionRecord:
 class WorkspaceAccessRecord:
     workspace: Workspace
     membership: WorkspaceMembership
+
+
+@dataclass(frozen=True, slots=True)
+class OrganizationAccessRecord:
+    organization: Organization
+    membership: OrganizationMembership
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +110,62 @@ class IdentityRepository:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
 
+    async def get_user_avatar(
+        self,
+        user_id: str,
+        *,
+        for_update: bool = False,
+    ) -> UserAvatar | None:
+        statement = select(UserAvatar).where(UserAvatar.user_id == user_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_user_avatar_updated_at(self, user_id: str) -> datetime | None:
+        return await self._session.scalar(
+            select(UserAvatar.updated_at).where(UserAvatar.user_id == user_id)
+        )
+
+    async def upsert_user_avatar(
+        self,
+        *,
+        user_id: str,
+        content_type: str,
+        content: bytes,
+        checksum_sha256: str,
+    ) -> UserAvatar:
+        statement = (
+            insert(UserAvatar)
+            .values(
+                user_id=user_id,
+                content_type=content_type,
+                content=content,
+                size_bytes=len(content),
+                checksum_sha256=checksum_sha256,
+            )
+            .on_conflict_do_update(
+                index_elements=[UserAvatar.user_id],
+                set_={
+                    "content_type": content_type,
+                    "content": content,
+                    "size_bytes": len(content),
+                    "checksum_sha256": checksum_sha256,
+                    "updated_at": func.now(),
+                },
+            )
+            .returning(UserAvatar)
+        )
+        avatar = await self._session.scalar(statement)
+        if avatar is None:  # pragma: no cover - PostgreSQL RETURNING is authoritative.
+            raise RuntimeError("头像保存后未返回记录")
+        return avatar
+
+    async def delete_user_avatar(self, user_id: str) -> bool:
+        result = await self._session.execute(
+            delete(UserAvatar).where(UserAvatar.user_id == user_id)
+        )
+        return bool(result.rowcount)
+
     async def lock_email_identity(self, email_normalized: str) -> None:
         await self._session.execute(
             text(
@@ -125,6 +190,41 @@ class IdentityRepository:
         await self._session.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:binding_key, 0))"),
             {"binding_key": f"sso-binding:{user_id}:{provider}"},
+        )
+
+    async def lock_workspace_creation(
+        self,
+        organization_id: str,
+        user_id: str,
+        idempotency_key: str,
+    ) -> None:
+        await self._session.execute(
+            text(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended(:workspace_creation_key, 0))"
+            ),
+            {
+                "workspace_creation_key": (
+                    f"workspace-create:{organization_id}:{user_id}:{idempotency_key}"
+                )
+            },
+        )
+
+    async def lock_organization_creation(
+        self,
+        user_id: str,
+        idempotency_key: str,
+    ) -> None:
+        await self._session.execute(
+            text(
+                "SELECT pg_advisory_xact_lock("
+                "hashtextextended(:organization_creation_key, 0))"
+            ),
+            {
+                "organization_creation_key": (
+                    f"organization-create:{user_id}:{idempotency_key}"
+                )
+            },
         )
 
     async def get_external_identity(
@@ -258,12 +358,17 @@ class IdentityRepository:
         statement = (
             select(Workspace, WorkspaceMembership)
             .join(
+                Organization,
+                Organization.organization_id == Workspace.organization_id,
+            )
+            .join(
                 WorkspaceMembership,
                 WorkspaceMembership.workspace_id == Workspace.workspace_id,
             )
             .where(
                 Workspace.workspace_id == workspace_id,
                 Workspace.deleted_at.is_(None),
+                Organization.deleted_at.is_(None),
                 WorkspaceMembership.user_id == user_id,
             )
         )
@@ -279,7 +384,17 @@ class IdentityRepository:
         for_update: bool = False,
         include_deleted: bool = False,
     ) -> Workspace | None:
-        statement = select(Workspace).where(Workspace.workspace_id == workspace_id)
+        statement = (
+            select(Workspace)
+            .join(
+                Organization,
+                Organization.organization_id == Workspace.organization_id,
+            )
+            .where(
+                Workspace.workspace_id == workspace_id,
+                Organization.deleted_at.is_(None),
+            )
+        )
         if not include_deleted:
             statement = statement.where(Workspace.deleted_at.is_(None))
         if for_update:
@@ -291,10 +406,13 @@ class IdentityRepository:
         organization_id: str,
         *,
         for_update: bool = False,
+        include_deleted: bool = False,
     ) -> Organization | None:
         statement = select(Organization).where(
             Organization.organization_id == organization_id
         )
+        if not include_deleted:
+            statement = statement.where(Organization.deleted_at.is_(None))
         if for_update:
             statement = statement.with_for_update()
         return await self._session.scalar(statement)
@@ -337,13 +455,112 @@ class IdentityRepository:
         self,
         organization_id: str,
         user_id: str,
+        *,
+        for_update: bool = False,
     ) -> OrganizationMembership | None:
+        statement = select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.user_id == user_id,
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self._session.scalar(statement)
+
+    async def get_workspace_creation_idempotency(
+        self,
+        organization_id: str,
+        user_id: str,
+        idempotency_key: str,
+    ) -> WorkspaceCreationIdempotency | None:
         return await self._session.scalar(
-            select(OrganizationMembership).where(
-                OrganizationMembership.organization_id == organization_id,
-                OrganizationMembership.user_id == user_id,
+            select(WorkspaceCreationIdempotency).where(
+                WorkspaceCreationIdempotency.organization_id == organization_id,
+                WorkspaceCreationIdempotency.created_by_user_id == user_id,
+                WorkspaceCreationIdempotency.idempotency_key == idempotency_key,
             )
         )
+
+    async def get_organization_creation_idempotency(
+        self,
+        user_id: str,
+        idempotency_key: str,
+    ) -> OrganizationCreationIdempotency | None:
+        return await self._session.scalar(
+            select(OrganizationCreationIdempotency).where(
+                OrganizationCreationIdempotency.created_by_user_id == user_id,
+                OrganizationCreationIdempotency.idempotency_key == idempotency_key,
+            )
+        )
+
+    async def list_user_organizations(
+        self,
+        user_id: str,
+    ) -> tuple[OrganizationAccessRecord, ...]:
+        statement = (
+            select(Organization, OrganizationMembership)
+            .join(
+                OrganizationMembership,
+                OrganizationMembership.organization_id == Organization.organization_id,
+            )
+            .where(
+                OrganizationMembership.user_id == user_id,
+                Organization.deleted_at.is_(None),
+            )
+            .order_by(Organization.name, Organization.organization_id)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return tuple(OrganizationAccessRecord(*row) for row in rows)
+
+    async def list_organization_workspaces(
+        self,
+        organization_id: str,
+    ) -> tuple[Workspace, ...]:
+        rows = await self._session.scalars(
+            select(Workspace)
+            .where(
+                Workspace.organization_id == organization_id,
+                Workspace.deleted_at.is_(None),
+            )
+            .order_by(Workspace.name, Workspace.workspace_id)
+        )
+        return tuple(rows)
+
+    async def list_organization_workspaces_for_user(
+        self,
+        organization_id: str,
+        user_id: str,
+    ) -> tuple[OrganizationWorkspaceRow, ...]:
+        statement = (
+            select(Organization, Workspace, WorkspaceMembership.role)
+            .join(Workspace, Workspace.organization_id == Organization.organization_id)
+            .join(
+                WorkspaceMembership,
+                WorkspaceMembership.workspace_id == Workspace.workspace_id,
+            )
+            .where(
+                Organization.organization_id == organization_id,
+                Organization.deleted_at.is_(None),
+                Workspace.deleted_at.is_(None),
+                WorkspaceMembership.user_id == user_id,
+            )
+            .order_by(Workspace.name, Workspace.workspace_id)
+        )
+        rows = (await self._session.execute(statement)).all()
+        return tuple(OrganizationWorkspaceRow(*row) for row in rows)
+
+    async def count_active_organization_workspaces(
+        self,
+        organization_id: str,
+    ) -> int:
+        count = await self._session.scalar(
+            select(func.count())
+            .select_from(Workspace)
+            .where(
+                Workspace.organization_id == organization_id,
+                Workspace.deleted_at.is_(None),
+            )
+        )
+        return int(count or 0)
 
     async def get_api_key_by_token_hash(
         self,
@@ -352,7 +569,15 @@ class IdentityRepository:
         statement = (
             select(WorkspaceApiKey, Workspace)
             .join(Workspace, Workspace.workspace_id == WorkspaceApiKey.workspace_id)
-            .where(WorkspaceApiKey.token_hash == token_hash)
+            .join(
+                Organization,
+                Organization.organization_id == Workspace.organization_id,
+            )
+            .where(
+                WorkspaceApiKey.token_hash == token_hash,
+                Workspace.deleted_at.is_(None),
+                Organization.deleted_at.is_(None),
+            )
         )
         row = (await self._session.execute(statement)).one_or_none()
         if row is None:
@@ -373,6 +598,7 @@ class IdentityRepository:
             .where(
                 WorkspaceMembership.user_id == user_id,
                 Workspace.deleted_at.is_(None),
+                Organization.deleted_at.is_(None),
             )
             .order_by(Organization.name, Workspace.name)
         )
@@ -628,6 +854,7 @@ __all__ = [
     "IdentityRepository",
     "LoginThrottleRepository",
     "LocalLoginRecord",
+    "OrganizationAccessRecord",
     "OrganizationWorkspaceRow",
     "SessionRecord",
     "WorkspaceAccessRecord",

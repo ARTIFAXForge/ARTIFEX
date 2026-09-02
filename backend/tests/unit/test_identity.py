@@ -21,6 +21,7 @@ from starlette.websockets import WebSocket
 from artifex.core.auth_methods import AuthMethod, AuthMethodPolicy
 from artifex.core.settings import Settings
 from artifex.api.routers.auth import get_current_user
+from artifex.api.routers.workspaces import create_workspace as create_workspace_endpoint
 from artifex.identity.access import (
     AccessRequirement,
     RequestAuthorizer,
@@ -30,6 +31,7 @@ from artifex.api.schemas.auth import CurrentUserResponse, LoginRequest
 from artifex.api.schemas.workspace import (
     ChangeMemberRoleRequest,
     CreateApiKeyRequest,
+    CreateWorkspaceRequest,
     UpdateWorkspaceRequest,
 )
 from artifex.identity.auth import (
@@ -44,7 +46,14 @@ from artifex.identity.bootstrap import (
     BootstrapCredentialsLogHandler,
     OwnerBootstrapService,
 )
-from artifex.identity.permissions import Permission, WorkspaceRole, role_has_permission
+from artifex.identity.permissions import (
+    OrganizationPermission,
+    OrganizationRole,
+    Permission,
+    WorkspaceRole,
+    organization_role_has_permission,
+    role_has_permission,
+)
 from artifex.identity.security import (
     InvalidPasswordError,
     PasswordHasher,
@@ -54,14 +63,21 @@ from artifex.identity.security import (
 )
 from artifex.identity.types import Principal
 from artifex.identity.workspaces import (
+    OrganizationConflictError,
+    OrganizationIdempotencyConflictError,
+    OrganizationNotFoundError,
+    OrganizationPermissionDeniedError,
     WorkspaceConflictError,
+    WorkspaceIdempotencyConflictError,
     WorkspaceNotFoundError,
+    WorkspacePermissionDeniedError,
+    WorkspaceRequestValidationError,
     WorkspaceService,
     invitation_status,
     invite_link_status,
 )
 from artifex.main import create_app
-from artifex.models.base import Base, DEFAULT_WORKSPACE_ID
+from artifex.models.base import Base, DEFAULT_ORGANIZATION_ID, DEFAULT_WORKSPACE_ID
 from artifex.models.data_source import DataSource
 from artifex.models.identity import (
     AuthIdentity,
@@ -69,17 +85,22 @@ from artifex.models.identity import (
     AuthSession,
     LocalPasswordCredential,
     Organization,
+    OrganizationAuditLog,
+    OrganizationCreationIdempotency,
     OrganizationMembership,
     User,
     Workspace,
+    WorkspaceCreationIdempotency,
     WorkspaceInvitation,
     WorkspaceInviteLink,
     WorkspaceMembership,
 )
+from artifex.storage.postgres.audit import AuditLogRepository
 from artifex.storage.postgres.identity import (
     IdentityRepository,
     LoginThrottleRepository,
     LocalLoginRecord,
+    OrganizationAccessRecord,
     OrganizationWorkspaceRow,
     SessionRecord,
     WorkspaceAccessRecord,
@@ -138,6 +159,27 @@ def test_permission_matrix_matches_product_roles(role: WorkspaceRole) -> None:
     assert actual == EXPECTED_PERMISSIONS[role]
 
 
+@pytest.mark.parametrize(
+    ("role", "allowed"),
+    (
+        (OrganizationRole.OWNER, True),
+        (OrganizationRole.ADMIN, True),
+        (OrganizationRole.MEMBER, False),
+    ),
+)
+def test_only_organization_owner_or_admin_can_create_workspaces(
+    role: OrganizationRole,
+    allowed: bool,
+) -> None:
+    assert (
+        organization_role_has_permission(
+            role,
+            OrganizationPermission.WORKSPACE_CREATE,
+        )
+        is allowed
+    )
+
+
 def test_identity_throttle_and_invitation_constraints_are_registered() -> None:
     assert "auth_login_throttles" in Base.metadata.tables
     invitation_table = Base.metadata.tables["workspace_invitations"]
@@ -174,6 +216,17 @@ def test_update_workspace_request_requires_non_null_change(
         UpdateWorkspaceRequest.model_validate(payload)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    ({}, {"name": ""}, {"name": "Research", "organization_id": "org_1"}),
+)
+def test_create_workspace_request_requires_only_a_non_empty_name(
+    payload: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        CreateWorkspaceRequest.model_validate(payload)
+
+
 def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
     user = User(
         user_id="usr_reviewer",
@@ -196,6 +249,9 @@ def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
     )
     repository = MagicMock(spec=IdentityRepository)
     repository.get_user = AsyncMock(return_value=user)
+    repository.get_user_avatar_updated_at = AsyncMock(
+        return_value=datetime(2026, 9, 2, 1, 2, 3, tzinfo=UTC)
+    )
     workspace_service = MagicMock(spec=WorkspaceService)
     workspace_service.list_for_user = AsyncMock(
         return_value=(
@@ -226,6 +282,7 @@ def test_current_user_workspace_exposes_reviewer_agent_flag() -> None:
 
     assert response.data.workspaces[0].role is WorkspaceRole.REVIEWER
     assert response.data.workspaces[0].reviewer_can_run_agent is True
+    assert response.data.avatar_url == "/api/v1/auth/me/avatar?v=1788310923000000"
 
 
 def test_passwords_use_argon2id_and_email_is_normalized() -> None:
@@ -506,6 +563,127 @@ def test_bootstrap_marks_existing_workspace_owner_without_printing() -> None:
     assert organization.initial_owner_generated_at is not None
     repository.flush.assert_awaited_once_with()
     assert repository.add.call_count == 0
+
+
+def test_new_organization_can_be_created_without_a_workspace() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    field_repository = MagicMock()
+    field_repository.clone_published_catalog = AsyncMock(return_value=31)
+    service = WorkspaceService(repository, field_repository, _settings())
+
+    result = asyncio.run(
+        service.create_organization(
+            user_id="usr_owner",
+            organization_name="Example Org",
+        )
+    )
+
+    assert result.workspace is None
+    assert result.replayed is False
+    assert result.role is OrganizationRole.OWNER
+    added = [
+        instance
+        for repository_call in repository.add.call_args_list
+        for instance in repository_call.args
+    ]
+    assert any(isinstance(instance, Organization) for instance in added)
+    assert any(isinstance(instance, OrganizationMembership) for instance in added)
+    assert any(isinstance(instance, OrganizationAuditLog) for instance in added)
+    assert not any(isinstance(instance, Workspace) for instance in added)
+    field_repository.clone_published_catalog.assert_not_awaited()
+    assert repository.flush.await_count == 2
+
+
+def test_organization_creation_is_idempotent_when_a_key_is_supplied() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    repository.get_organization_creation_idempotency = AsyncMock(return_value=None)
+    repository.lock_organization_creation = AsyncMock()
+    field_repository = MagicMock()
+    field_repository.clone_published_catalog = AsyncMock(return_value=31)
+    service = WorkspaceService(repository, field_repository, _settings())
+    arguments = {
+        "user_id": "usr_owner",
+        "organization_name": "Example Org",
+        "idempotency_key": "create-org-1",
+    }
+
+    first = asyncio.run(service.create_organization(**arguments))
+    receipt = next(
+        instance
+        for repository_call in repository.add.call_args_list
+        for instance in repository_call.args
+        if isinstance(instance, OrganizationCreationIdempotency)
+    )
+    membership = OrganizationMembership(
+        organization_id=first.organization.organization_id,
+        user_id="usr_owner",
+        role=OrganizationRole.OWNER.value,
+    )
+    repository.get_organization_creation_idempotency.return_value = receipt
+    repository.get_organization = AsyncMock(return_value=first.organization)
+    repository.get_organization_membership = AsyncMock(return_value=membership)
+    add_count = repository.add.call_count
+
+    replay = asyncio.run(service.create_organization(**arguments))
+
+    assert replay.organization is first.organization
+    assert replay.workspace is None
+    assert replay.replayed is True
+    assert repository.add.call_count == add_count
+    with pytest.raises(OrganizationIdempotencyConflictError):
+        asyncio.run(
+            service.create_organization(
+                **{**arguments, "organization_name": "Different Org"}
+            )
+        )
+    assert repository.add.call_count == add_count
+
+
+def test_legacy_organization_creation_replay_does_not_depend_on_first_workspace() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    organization = Organization(
+        organization_id="org_replayed",
+        name="Example Org",
+        slug="example-org",
+    )
+    membership = OrganizationMembership(
+        organization_id=organization.organization_id,
+        user_id="usr_owner",
+        role=OrganizationRole.OWNER.value,
+    )
+    receipt = OrganizationCreationIdempotency(
+        idempotency_id="oci_replayed",
+        created_by_user_id="usr_owner",
+        idempotency_key="create-org-legacy",
+        request_digest=WorkspaceService._organization_creation_digest(
+            "Example Org",
+            "Initial Workspace",
+        ),
+        organization_id=organization.organization_id,
+    )
+    repository.lock_organization_creation = AsyncMock()
+    repository.get_organization_creation_idempotency = AsyncMock(
+        return_value=receipt
+    )
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_organization_membership = AsyncMock(return_value=membership)
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    replay = asyncio.run(
+        service.create_organization(
+            user_id="usr_owner",
+            organization_name="Example Org",
+            workspace_name="Initial Workspace",
+            idempotency_key="create-org-legacy",
+        )
+    )
+
+    assert replay.organization is organization
+    assert replay.workspace is None
+    assert replay.replayed is True
+    repository.list_organization_workspaces_for_user.assert_not_awaited()
 
 
 def test_bootstrap_credentials_print_after_uvicorn_startup_log() -> None:
@@ -1580,6 +1758,66 @@ def test_workspace_scope_rejects_cross_scope_core_writes() -> None:
         assert source.workspace_id == "ws_1"
 
 
+def test_user_organization_listing_keeps_an_empty_organization() -> None:
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(
+        engine,
+        tables=[
+            User.__table__,
+            Organization.__table__,
+            OrganizationMembership.__table__,
+        ],
+    )
+
+    with Session(engine) as session:
+        user = User(
+            user_id="usr_owner",
+            email="owner@example.com",
+            email_normalized="owner@example.com",
+            display_name="Owner",
+        )
+        organization = Organization(
+            organization_id="org_empty",
+            name="Empty Organization",
+            slug="empty-organization",
+            created_by_user_id=user.user_id,
+        )
+        session.add_all(
+            [
+                user,
+                organization,
+                OrganizationMembership(
+                    organization_id=organization.organization_id,
+                    user_id=user.user_id,
+                    role=OrganizationRole.OWNER.value,
+                ),
+            ]
+        )
+        session.commit()
+
+        async_session = MagicMock(spec=AsyncSession)
+        async_session.execute = AsyncMock(side_effect=session.execute)
+        repository = IdentityRepository(async_session)
+        records = asyncio.run(repository.list_user_organizations(user.user_id))
+        record_organization_id = records[0].organization.organization_id
+        record_role = records[0].membership.role
+        organization.deleted_at = datetime.now(UTC)
+        session.commit()
+        hidden_records = asyncio.run(
+            repository.list_user_organizations(user.user_id)
+        )
+
+    assert records == (
+        OrganizationAccessRecord(
+            organization=organization,
+            membership=records[0].membership,
+        ),
+    )
+    assert record_organization_id == "org_empty"
+    assert record_role == OrganizationRole.OWNER.value
+    assert hidden_records == ()
+
+
 def test_new_organization_clones_published_default_field_catalog() -> None:
     repository = MagicMock(spec=IdentityRepository)
     repository.flush = AsyncMock()
@@ -1599,7 +1837,7 @@ def test_new_organization_clones_published_default_field_catalog() -> None:
         source_workspace_id="ws_default",
         target_workspace_id=result.workspace.workspace_id,
     )
-    repository.flush.assert_awaited_once_with()
+    assert repository.flush.await_count == 2
 
 
 def test_new_organization_fails_when_default_field_catalog_is_missing() -> None:
@@ -1619,6 +1857,512 @@ def test_new_organization_fails_when_default_field_catalog_is_missing() -> None:
         )
 
 
+def test_new_organization_records_the_first_workspace_audit() -> None:
+    repository = MagicMock(spec=IdentityRepository)
+    repository.flush = AsyncMock()
+    field_repository = MagicMock()
+    field_repository.clone_published_catalog = AsyncMock(return_value=31)
+    audit_repository = MagicMock(spec=AuditLogRepository)
+    service = WorkspaceService(
+        repository,
+        field_repository,
+        _settings(),
+        audit_repository,
+    )
+
+    result = asyncio.run(
+        service.create_organization(
+            user_id="usr_owner",
+            organization_name="Example Org",
+            workspace_name="Production",
+            request_id="req_org",
+        )
+    )
+
+    repository.set_workspace_scope.assert_called_once_with(
+        result.workspace.workspace_id
+    )
+    audit_repository.record_workspace_created.assert_called_once_with(
+        workspace_id=result.workspace.workspace_id,
+        organization_id=result.organization.organization_id,
+        name="Production",
+        actor_id="usr_owner",
+        request_id="req_org",
+    )
+    assert repository.flush.await_count == 2
+
+
+def _workspace_creation_service(
+    *,
+    organization_role: OrganizationRole | None,
+) -> tuple[WorkspaceService, MagicMock, MagicMock, Organization]:
+    organization = Organization(
+        organization_id="org_1",
+        name="Example Org",
+        slug="example-org",
+    )
+    membership = (
+        OrganizationMembership(
+            organization_id=organization.organization_id,
+            user_id="usr_creator",
+            role=organization_role.value,
+        )
+        if organization_role is not None
+        else None
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_organization_membership = AsyncMock(return_value=membership)
+    repository.lock_workspace_creation = AsyncMock()
+    repository.get_workspace_creation_idempotency = AsyncMock(return_value=None)
+    repository.flush = AsyncMock()
+    field_repository = MagicMock()
+    field_repository.clone_published_catalog = AsyncMock(return_value=31)
+    return (
+        WorkspaceService(repository, field_repository, _settings()),
+        repository,
+        field_repository,
+        organization,
+    )
+
+
+@pytest.mark.parametrize(
+    "organization_role",
+    (OrganizationRole.OWNER, OrganizationRole.ADMIN),
+)
+def test_organization_owner_and_admin_can_create_a_workspace(
+    organization_role: OrganizationRole,
+) -> None:
+    service, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=organization_role
+    )
+
+    created = asyncio.run(
+        service.create_workspace(
+            organization_id=organization.organization_id,
+            user_id="usr_creator",
+            name="Research",
+            idempotency_key="create-workspace-1",
+        )
+    )
+
+    assert created.replayed is False
+    assert created.workspace.organization_id == organization.organization_id
+    assert created.workspace.name == "Research"
+    added = [
+        instance
+        for repository_call in repository.add.call_args_list
+        for instance in repository_call.args
+    ]
+    owner_membership = next(
+        instance for instance in added if isinstance(instance, WorkspaceMembership)
+    )
+    assert owner_membership.workspace_id == created.workspace.workspace_id
+    assert owner_membership.user_id == "usr_creator"
+    assert owner_membership.role == WorkspaceRole.OWNER.value
+    idempotency = next(
+        instance
+        for instance in added
+        if isinstance(instance, WorkspaceCreationIdempotency)
+    )
+    assert idempotency.organization_id == organization.organization_id
+    assert idempotency.created_by_user_id == "usr_creator"
+    assert idempotency.idempotency_key == "create-workspace-1"
+    assert idempotency.workspace_id == created.workspace.workspace_id
+    field_repository.clone_published_catalog.assert_awaited_once_with(
+        source_workspace_id=DEFAULT_WORKSPACE_ID,
+        target_workspace_id=created.workspace.workspace_id,
+    )
+    assert repository.flush.await_count == 2
+
+
+def test_workspace_creation_sets_scope_and_records_the_audit_event() -> None:
+    _, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=OrganizationRole.OWNER
+    )
+    audit_repository = MagicMock(spec=AuditLogRepository)
+    service = WorkspaceService(
+        repository,
+        field_repository,
+        _settings(),
+        audit_repository,
+    )
+
+    created = asyncio.run(
+        service.create_workspace(
+            organization_id=organization.organization_id,
+            user_id="usr_creator",
+            name="Research",
+            idempotency_key="create-workspace-audit",
+            request_id="req_1",
+        )
+    )
+
+    repository.set_workspace_scope.assert_called_once_with(
+        created.workspace.workspace_id
+    )
+    audit_repository.record_workspace_created.assert_called_once_with(
+        workspace_id=created.workspace.workspace_id,
+        organization_id=organization.organization_id,
+        name="Research",
+        actor_id="usr_creator",
+        request_id="req_1",
+    )
+
+
+def test_organization_member_cannot_create_a_workspace() -> None:
+    service, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=OrganizationRole.MEMBER
+    )
+
+    with pytest.raises(OrganizationPermissionDeniedError):
+        asyncio.run(
+            service.create_workspace(
+                organization_id=organization.organization_id,
+                user_id="usr_creator",
+                name="Research",
+                idempotency_key="create-workspace-denied",
+            )
+        )
+
+    repository.get_organization_membership.assert_awaited_once_with(
+        organization.organization_id,
+        "usr_creator",
+        for_update=True,
+    )
+    repository.lock_workspace_creation.assert_not_awaited()
+    repository.add.assert_not_called()
+    field_repository.clone_published_catalog.assert_not_awaited()
+
+
+def test_cross_organization_user_is_hidden_as_not_found() -> None:
+    service, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=None
+    )
+
+    with pytest.raises(OrganizationNotFoundError):
+        asyncio.run(
+            service.create_workspace(
+                organization_id=organization.organization_id,
+                user_id="usr_creator",
+                name="Research",
+                idempotency_key="create-workspace-hidden",
+            )
+        )
+
+    repository.lock_workspace_creation.assert_not_awaited()
+    repository.add.assert_not_called()
+    field_repository.clone_published_catalog.assert_not_awaited()
+
+
+def test_workspace_creation_is_idempotent_and_rejects_payload_reuse() -> None:
+    service, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=OrganizationRole.OWNER
+    )
+    arguments = {
+        "organization_id": organization.organization_id,
+        "user_id": "usr_creator",
+        "name": "Research",
+        "idempotency_key": "create-workspace-replay",
+    }
+
+    first = asyncio.run(service.create_workspace(**arguments))
+    idempotency = next(
+        instance
+        for repository_call in repository.add.call_args_list
+        for instance in repository_call.args
+        if isinstance(instance, WorkspaceCreationIdempotency)
+    )
+    repository.get_workspace_creation_idempotency.return_value = idempotency
+    repository.get_workspace = AsyncMock(return_value=first.workspace)
+    repository.get_membership = AsyncMock(
+        return_value=WorkspaceMembership(
+            workspace_id=first.workspace.workspace_id,
+            user_id="usr_creator",
+            role=WorkspaceRole.ADMIN.value,
+        )
+    )
+
+    replay = asyncio.run(service.create_workspace(**arguments))
+
+    assert replay.replayed is True
+    assert replay.workspace is first.workspace
+    assert replay.role is WorkspaceRole.ADMIN
+    assert repository.add.call_count == 3
+    field_repository.clone_published_catalog.assert_awaited_once()
+    repository.get_membership.return_value = None
+    with pytest.raises(WorkspacePermissionDeniedError):
+        asyncio.run(service.create_workspace(**arguments))
+    assert repository.add.call_count == 3
+    field_repository.clone_published_catalog.assert_awaited_once()
+    with pytest.raises(WorkspaceIdempotencyConflictError):
+        asyncio.run(
+            service.create_workspace(**{**arguments, "name": "A Different Workspace"})
+        )
+    assert repository.add.call_count == 3
+    field_repository.clone_published_catalog.assert_awaited_once()
+
+
+def test_blank_idempotency_key_is_rejected_before_authorization() -> None:
+    service, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=OrganizationRole.OWNER
+    )
+
+    with pytest.raises(WorkspaceRequestValidationError, match="不能为空"):
+        asyncio.run(
+            service.create_workspace(
+                organization_id=organization.organization_id,
+                user_id="usr_creator",
+                name="Research",
+                idempotency_key="   ",
+            )
+        )
+
+    repository.get_organization.assert_not_awaited()
+    field_repository.clone_published_catalog.assert_not_awaited()
+
+
+def test_workspace_creation_endpoint_maps_invalid_idempotency_key_to_400() -> None:
+    request = _request(method="POST", cookie="")
+    request.state.principal = Principal(
+        auth_kind="session",
+        actor_id="usr_owner",
+        user_id="usr_owner",
+        session_id="ses_1",
+    )
+    service = MagicMock(spec=WorkspaceService)
+    service.create_workspace = AsyncMock(
+        side_effect=WorkspaceRequestValidationError("Idempotency-Key 不能为空")
+    )
+
+    with pytest.raises(HTTPException) as error_info:
+        asyncio.run(
+            create_workspace_endpoint(
+                organization_id="org_1",
+                payload=CreateWorkspaceRequest(name="Research"),
+                request=request,
+                service=service,
+                idempotency_key="   ",
+            )
+        )
+
+    assert error_info.value.status_code == 400
+
+
+def test_workspace_creation_does_not_recreate_a_deleted_idempotent_target() -> None:
+    service, repository, field_repository, organization = _workspace_creation_service(
+        organization_role=OrganizationRole.OWNER
+    )
+    arguments = {
+        "organization_id": organization.organization_id,
+        "user_id": "usr_creator",
+        "name": "Research",
+        "idempotency_key": "create-workspace-deleted-replay",
+    }
+    first = asyncio.run(service.create_workspace(**arguments))
+    idempotency = next(
+        instance
+        for repository_call in repository.add.call_args_list
+        for instance in repository_call.args
+        if isinstance(instance, WorkspaceCreationIdempotency)
+    )
+    first.workspace.deleted_at = datetime.now(UTC)
+    repository.get_workspace_creation_idempotency.return_value = idempotency
+    repository.get_workspace = AsyncMock(return_value=first.workspace)
+
+    with pytest.raises(WorkspaceIdempotencyConflictError, match="已被删除"):
+        asyncio.run(service.create_workspace(**arguments))
+
+    assert repository.add.call_count == 3
+    field_repository.clone_published_catalog.assert_awaited_once()
+
+
+def test_organization_listing_includes_an_organization_without_workspaces() -> None:
+    organization = Organization(
+        organization_id="org_empty",
+        name="Empty Organization",
+        slug="empty-organization",
+    )
+    membership = OrganizationMembership(
+        organization_id=organization.organization_id,
+        user_id="usr_owner",
+        role=OrganizationRole.OWNER.value,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.list_user_organizations = AsyncMock(
+        return_value=(OrganizationAccessRecord(organization, membership),)
+    )
+    repository.list_user_workspaces = AsyncMock(return_value=())
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    result = asyncio.run(service.list_organizations_for_user("usr_owner"))
+
+    assert len(result) == 1
+    assert result[0].organization is organization
+    assert result[0].role is OrganizationRole.OWNER
+    assert result[0].can_create_workspace is True
+    assert result[0].workspaces == ()
+
+
+def test_organization_membership_does_not_grant_workspace_membership() -> None:
+    organization = Organization(
+        organization_id="org_1",
+        name="Example Org",
+        slug="example-org",
+    )
+    membership = OrganizationMembership(
+        organization_id=organization.organization_id,
+        user_id="usr_member",
+        role=OrganizationRole.MEMBER.value,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_organization_membership = AsyncMock(return_value=membership)
+    repository.list_organization_workspaces_for_user = AsyncMock(return_value=())
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    access = asyncio.run(
+        service.get_organization_for_user(organization.organization_id, "usr_member")
+    )
+
+    assert access.role is OrganizationRole.MEMBER
+    assert access.can_create_workspace is False
+    assert access.workspaces == ()
+
+
+def test_organization_admin_can_rename_and_member_cannot() -> None:
+    organization = Organization(
+        organization_id="org_1",
+        name="Before",
+        slug="example-org",
+    )
+    membership = OrganizationMembership(
+        organization_id=organization.organization_id,
+        user_id="usr_admin",
+        role=OrganizationRole.ADMIN.value,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_organization_membership = AsyncMock(return_value=membership)
+    repository.list_organization_workspaces_for_user = AsyncMock(return_value=())
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    result = asyncio.run(
+        service.update_organization(
+            organization.organization_id,
+            "usr_admin",
+            name="After",
+            request_id="req_update_org",
+        )
+    )
+
+    assert result.organization.name == "After"
+    audit = next(
+        instance
+        for repository_call in repository.add.call_args_list
+        for instance in repository_call.args
+        if isinstance(instance, OrganizationAuditLog)
+    )
+    assert audit.action == "organization.updated"
+    assert audit.before_data["name"] == "Before"
+    assert audit.after_data["name"] == "After"
+    membership.role = OrganizationRole.MEMBER.value
+    add_count = repository.add.call_count
+    with pytest.raises(OrganizationPermissionDeniedError):
+        asyncio.run(
+            service.update_organization(
+                organization.organization_id,
+                "usr_admin",
+                name="Denied",
+            )
+        )
+    assert repository.add.call_count == add_count
+    assert organization.name == "After"
+
+
+def test_organization_delete_requires_owner_confirmation_and_no_workspaces() -> None:
+    organization = Organization(
+        organization_id="org_1",
+        name="Example Org",
+        slug="example-org",
+    )
+    membership = OrganizationMembership(
+        organization_id=organization.organization_id,
+        user_id="usr_owner",
+        role=OrganizationRole.OWNER.value,
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_organization_membership = AsyncMock(return_value=membership)
+    repository.count_active_organization_workspaces = AsyncMock(return_value=1)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(OrganizationConflictError, match="确认名称"):
+        asyncio.run(
+            service.delete_organization(
+                organization.organization_id,
+                "usr_owner",
+                confirmation_name="Wrong",
+            )
+        )
+    repository.count_active_organization_workspaces.assert_not_awaited()
+    with pytest.raises(OrganizationConflictError, match="Workspace"):
+        asyncio.run(
+            service.delete_organization(
+                organization.organization_id,
+                "usr_owner",
+                confirmation_name=organization.name,
+            )
+        )
+    assert organization.deleted_at is None
+
+    repository.count_active_organization_workspaces.return_value = 0
+    asyncio.run(
+        service.delete_organization(
+            organization.organization_id,
+            "usr_owner",
+            confirmation_name=organization.name,
+            request_id="req_delete_org",
+        )
+    )
+
+    assert organization.deleted_at is not None
+    audit = next(
+        instance
+        for repository_call in reversed(repository.add.call_args_list)
+        for instance in repository_call.args
+        if isinstance(instance, OrganizationAuditLog)
+    )
+    assert audit.action == "organization.deleted"
+    assert audit.after_data["deleted_at"] == organization.deleted_at.isoformat()
+    repository.flush.assert_awaited_once_with()
+
+
+def test_default_organization_delete_hides_resource_from_non_member() -> None:
+    organization = Organization(
+        organization_id=DEFAULT_ORGANIZATION_ID,
+        name="Default Organization",
+        slug="default",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_organization = AsyncMock(return_value=organization)
+    repository.get_organization_membership = AsyncMock(return_value=None)
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(OrganizationNotFoundError):
+        asyncio.run(
+            service.delete_organization(
+                organization.organization_id,
+                "usr_outsider",
+                confirmation_name=organization.name,
+            )
+        )
+
+    repository.count_active_organization_workspaces.assert_not_awaited()
+
+
 def test_default_workspace_cannot_be_deleted() -> None:
     workspace = Workspace(
         workspace_id=DEFAULT_WORKSPACE_ID,
@@ -1631,10 +2375,154 @@ def test_default_workspace_cannot_be_deleted() -> None:
     service = WorkspaceService(repository, MagicMock(), _settings())
 
     with pytest.raises(WorkspaceConflictError, match="默认 Workspace"):
-        asyncio.run(service.delete_workspace(DEFAULT_WORKSPACE_ID))
+        asyncio.run(
+            service.delete_workspace(
+                DEFAULT_WORKSPACE_ID,
+                user_id="usr_owner",
+            )
+        )
 
     assert workspace.deleted_at is None
     repository.get_workspace.assert_not_awaited()
+
+
+def test_last_active_workspace_in_an_organization_can_be_deleted() -> None:
+    workspace = Workspace(
+        workspace_id="ws_only",
+        organization_id="org_1",
+        name="Only Workspace",
+        slug="only-workspace",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_organization = AsyncMock(
+        return_value=Organization(
+            organization_id=workspace.organization_id,
+            name="Example Org",
+            slug="example-org",
+        )
+    )
+    repository.get_membership = AsyncMock(
+        return_value=WorkspaceMembership(
+            workspace_id=workspace.workspace_id,
+            user_id="usr_owner",
+            role=WorkspaceRole.OWNER.value,
+        )
+    )
+    repository.count_active_organization_workspaces = AsyncMock(return_value=1)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    asyncio.run(
+        service.delete_workspace(
+            workspace.workspace_id,
+            user_id="usr_owner",
+        )
+    )
+
+    assert workspace.deleted_at is not None
+    repository.count_active_organization_workspaces.assert_not_awaited()
+    repository.flush.assert_awaited_once_with()
+
+
+def test_workspace_delete_rechecks_owner_under_lock() -> None:
+    workspace = Workspace(
+        workspace_id="ws_two",
+        organization_id="org_1",
+        name="Second Workspace",
+        slug="second-workspace",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_organization = AsyncMock(
+        return_value=Organization(
+            organization_id=workspace.organization_id,
+            name="Example Org",
+            slug="example-org",
+        )
+    )
+    repository.get_membership = AsyncMock(
+        return_value=WorkspaceMembership(
+            workspace_id=workspace.workspace_id,
+            user_id="usr_old_owner",
+            role=WorkspaceRole.ADMIN.value,
+        )
+    )
+    repository.count_active_organization_workspaces = AsyncMock(return_value=2)
+    repository.flush = AsyncMock()
+    service = WorkspaceService(repository, MagicMock(), _settings())
+
+    with pytest.raises(WorkspacePermissionDeniedError):
+        asyncio.run(
+            service.delete_workspace(
+                workspace.workspace_id,
+                user_id="usr_old_owner",
+            )
+        )
+
+    assert workspace.deleted_at is None
+    repository.get_membership.assert_awaited_once_with(
+        workspace.workspace_id,
+        "usr_old_owner",
+        for_update=True,
+    )
+    repository.count_active_organization_workspaces.assert_not_awaited()
+    repository.flush.assert_not_awaited()
+
+
+def test_workspace_delete_records_a_scoped_tombstone_audit() -> None:
+    workspace = Workspace(
+        workspace_id="ws_two",
+        organization_id="org_1",
+        name="Second Workspace",
+        slug="second-workspace",
+    )
+    repository = MagicMock(spec=IdentityRepository)
+    repository.get_workspace = AsyncMock(return_value=workspace)
+    repository.get_organization = AsyncMock(
+        return_value=Organization(
+            organization_id=workspace.organization_id,
+            name="Example Org",
+            slug="example-org",
+        )
+    )
+    repository.get_membership = AsyncMock(
+        return_value=WorkspaceMembership(
+            workspace_id=workspace.workspace_id,
+            user_id="usr_owner",
+            role=WorkspaceRole.OWNER.value,
+        )
+    )
+    repository.count_active_organization_workspaces = AsyncMock(return_value=2)
+    repository.flush = AsyncMock()
+    audit_repository = MagicMock(spec=AuditLogRepository)
+    service = WorkspaceService(
+        repository,
+        MagicMock(),
+        _settings(),
+        audit_repository,
+    )
+
+    asyncio.run(
+        service.delete_workspace(
+            workspace.workspace_id,
+            user_id="usr_owner",
+            request_id="req_2",
+        )
+    )
+
+    assert workspace.deleted_at is not None
+    repository.set_workspace_scope.assert_called_once_with(workspace.workspace_id)
+    call_kwargs = audit_repository.record_workspace_deleted.call_args.kwargs
+    assert call_kwargs == {
+        "workspace_id": workspace.workspace_id,
+        "organization_id": workspace.organization_id,
+        "name": workspace.name,
+        "actor_id": "usr_owner",
+        "deleted_at": workspace.deleted_at,
+        "request_id": "req_2",
+    }
+    repository.flush.assert_awaited_once_with()
 
 
 def _workspace_transfer_service(
@@ -2274,6 +3162,25 @@ def test_runtime_openapi_exposes_auth_schemes_and_server_side_actors() -> None:
     assert schema["paths"]["/api/v1/workspaces/{workspace_id}"]["patch"][
         "security"
     ] == [{"SessionCookie": []}]
+    create_workspace_operation = schema["paths"][
+        "/api/v1/organizations/{organization_id}/workspaces"
+    ]["post"]
+    assert create_workspace_operation["security"] == [{"SessionCookie": []}]
+    assert {
+        parameter["name"]: (parameter["in"], parameter.get("required", False))
+        for parameter in create_workspace_operation["parameters"]
+    } == {
+        "organization_id": ("path", True),
+        "Idempotency-Key": ("header", True),
+    }
+    assert set(create_workspace_operation["responses"]) >= {
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+    }
     assert schema["components"]["schemas"]["LoginRequest"][
         "additionalProperties"
     ] is False

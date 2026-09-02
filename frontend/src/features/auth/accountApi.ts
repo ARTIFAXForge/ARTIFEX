@@ -2,8 +2,12 @@ import { apiRequest } from '../../api/client.ts'
 import type {
   SSOAuthorizationData,
   SSOProvider,
-  WorkspaceRole,
 } from './api.ts'
+import type {
+  CreateOrganizationData,
+  CreateOrganizationInput,
+  OrganizationSummary,
+} from '../organizations/types.ts'
 
 export const SSO_BINDING_PENDING_STORAGE_KEY =
   'artifex.auth.sso-binding-pending'
@@ -36,34 +40,10 @@ export type SSOUnbindData = {
   removed: boolean
 }
 
-export type CreateOrganizationInput = {
-  organization_name: string
-  workspace_name: string
-}
-
-export type OrganizationWorkspace = {
-  workspace_id: string
-  organization_id: string
-  name: string
-  slug: string
-  reviewer_can_run_agent: boolean
-  role: WorkspaceRole | null
-}
-
-export type CreatedOrganization = {
-  organization_id: string
-  name: string
-  slug: string
-  workspaces: OrganizationWorkspace[]
-}
-
-export type CreateOrganizationData = {
-  organization: CreatedOrganization
-}
+export type CreatedOrganization = OrganizationSummary
 
 export type CreateOrganizationValues = {
   organizationName: string
-  workspaceName: string
 }
 
 export type CreateOrganizationErrors = Partial<
@@ -194,19 +174,12 @@ export function validateCreateOrganization(
   values: CreateOrganizationValues,
 ): CreateOrganizationValidation {
   const organizationName = values.organizationName.trim()
-  const workspaceName = values.workspaceName.trim()
   const errors: CreateOrganizationErrors = {}
 
   if (!organizationName) {
     errors.organizationName = '请输入组织名称。'
   } else if (organizationName.length > 200) {
     errors.organizationName = '组织名称不能超过 200 个字符。'
-  }
-
-  if (!workspaceName) {
-    errors.workspaceName = '请输入首个工作区名称。'
-  } else if (workspaceName.length > 200) {
-    errors.workspaceName = '工作区名称不能超过 200 个字符。'
   }
 
   if (Object.keys(errors).length > 0) {
@@ -217,7 +190,6 @@ export function validateCreateOrganization(
     valid: true,
     input: {
       organization_name: organizationName,
-      workspace_name: workspaceName,
     },
     errors: {},
   }
@@ -371,12 +343,13 @@ export function consumeSSOBindingCallback(
 
 export function createOrganization(
   input: CreateOrganizationInput,
-  signal?: AbortSignal,
+  options: { idempotencyKey: string; signal?: AbortSignal },
 ) {
   return apiRequest<CreateOrganizationData>('/organizations', {
     method: 'POST',
+    headers: { 'Idempotency-Key': options.idempotencyKey },
     body: JSON.stringify(input),
-    signal,
+    signal: options.signal,
   })
 }
 

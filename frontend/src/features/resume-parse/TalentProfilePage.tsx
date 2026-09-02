@@ -22,8 +22,11 @@ import { useUiLanguage } from '../../i18n/uiLanguage.ts'
 
 export type TalentProfilePageProps = {
   talentId: string
+  canEdit: boolean
   canAnalyze: boolean
   onBack: () => void
+  onEdit: () => void
+  onOpenVersions: () => void
   onOpenReport: (reportId: string) => void
 }
 
@@ -72,8 +75,11 @@ function downloadBlob(fileName: string, blob: Blob): void {
  */
 export function TalentProfilePage({
   talentId,
+  canEdit,
   canAnalyze,
   onBack,
+  onEdit,
+  onOpenVersions,
   onOpenReport,
 }: TalentProfilePageProps) {
   const { english, text } = useUiLanguage()
@@ -241,6 +247,17 @@ export function TalentProfilePage({
           )}
         </div>
         <div className="rpx-profile__actions">
+          <button
+            type="button"
+            className="rpx-btn rpx-btn--primary"
+            disabled={!canEdit}
+            onClick={onEdit}
+          >
+            {text('编辑简历', 'Edit resume')}
+          </button>
+          <button type="button" className="rpx-btn" onClick={onOpenVersions}>
+            {text('版本管理', 'Version management')}
+          </button>
           <button
             type="button"
             className="rpx-btn"

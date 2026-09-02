@@ -179,6 +179,10 @@ class _FakeSession:
         self.statement = statement
         return _ExecuteResult([] if self.execute_called else self.row)
 
+    async def scalar(self, statement: object) -> object | None:
+        self.statement = statement
+        return None
+
     async def rollback(self) -> None:
         self.rollback_count += 1
 

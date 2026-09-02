@@ -27,7 +27,7 @@ from artifex.models.resume import (
 )
 
 
-QueueStatus = Literal["waiting", "parsing", "review", "confirmed", "failed"]
+QueueStatus = Literal["waiting", "parsing", "confirmed", "failed"]
 GapRequirement = Literal["must", "bonus"]
 
 
@@ -65,7 +65,6 @@ class ResumeWorkbenchQueueItem(BaseModel):
 class ResumeWorkbenchQueueCounts(BaseModel):
     all: int = Field(ge=0)
     parsing: int = Field(ge=0)
-    review: int = Field(ge=0)
     confirmed: int = Field(ge=0)
     failed: int = Field(ge=0)
 
@@ -95,9 +94,9 @@ class ResumeWorkbenchQueueResponse(BaseModel):
 
 class ResumeWorkbenchTodayStats(BaseModel):
     parsed_count: int = Field(ge=0)
+    imported_count: int = Field(ge=0)
     success_rate: float | None = Field(ge=0, le=1)
     avg_seconds: float | None = Field(ge=0)
-    pending_review: int = Field(ge=0)
     snapshot_limit: int = Field(ge=0)
     snapshot_truncated: bool
 

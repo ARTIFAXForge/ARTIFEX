@@ -25,6 +25,7 @@ type WorkspaceAccess = {
   workspace_id: string
   workspace_name: string
   role: string
+  reviewer_can_run_agent: boolean
 }
 
 type CurrentUserData = {
@@ -32,8 +33,32 @@ type CurrentUserData = {
   user_id: string
   email: string | null
   display_name: string
+  avatar_url: string | null
   bootstrap_restricted: boolean
   workspaces: WorkspaceAccess[]
+}
+
+type UserAvatarData = {
+  avatar_url: string
+  content_type: 'image/jpeg' | 'image/png' | 'image/webp'
+  size_bytes: number
+  updated_at: string
+}
+
+type OrganizationListItem = {
+  organization_id: string
+  name: string
+  slug: string
+  role: 'owner' | 'admin' | 'member'
+  can_create_workspace: boolean
+  workspaces: Array<{
+    workspace_id: string
+    organization_id: string
+    name: string
+    slug: string
+    reviewer_can_run_agent: boolean
+    role: string | null
+  }>
 }
 
 type AuthMethodsData = {
@@ -399,6 +424,10 @@ test('preview auth uses a real cookie, restores the session, scopes workspaces a
   assert.equal(recovered.payload.data.auth_kind, 'session')
   assert.equal(recovered.payload.data.email, previewOwner.email)
   assert.equal(recovered.payload.data.workspaces.length, 2)
+  assert.equal(
+    recovered.payload.data.workspaces[0]?.reviewer_can_run_agent,
+    false,
+  )
 
   const noSession = await request<unknown>(baseUrl, '/data-sources', {
     headers: { 'X-Workspace-ID': login.auth.workspaceId },
@@ -468,6 +497,52 @@ test('preview auth uses a real cookie, restores the session, scopes workspaces a
     },
   })
   assert.equal(afterLogoutBusiness.response.status, 401)
+})
+
+test('preview persists the account avatar and exposes it through current user', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+  const { auth } = await loginPreview(baseUrl)
+  const formData = new FormData()
+  formData.append(
+    'file',
+    new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }),
+    'avatar.png',
+  )
+
+  const uploaded = await request<UserAvatarData>(
+    baseUrl,
+    '/auth/me/avatar',
+    authenticatedInit(auth, { method: 'PUT', body: formData }),
+  )
+
+  assert.equal(uploaded.response.status, 200)
+  assert.equal(uploaded.payload.data.content_type, 'image/png')
+  assert.match(uploaded.payload.data.avatar_url, /^\/api\/v1\/auth\/me\/avatar\?v=/)
+
+  const me = await request<CurrentUserData>(
+    baseUrl,
+    '/auth/me',
+    authenticatedInit(auth),
+  )
+  assert.equal(me.payload.data.avatar_url, uploaded.payload.data.avatar_url)
+
+  const image = await fetch(`${baseUrl}/auth/me/avatar`, authenticatedInit(auth))
+  assert.equal(image.status, 200)
+  assert.equal(image.headers.get('content-type'), 'image/png')
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), new Uint8Array([137, 80, 78, 71]))
+
+  const removed = await fetch(
+    `${baseUrl}/auth/me/avatar`,
+    authenticatedInit(auth, { method: 'DELETE' }),
+  )
+  assert.equal(removed.status, 204)
+  const afterDelete = await request<CurrentUserData>(
+    baseUrl,
+    '/auth/me',
+    authenticatedInit(auth),
+  )
+  assert.equal(afterDelete.payload.data.avatar_url, null)
 })
 
 test('preview login returns Retry-After on the sixth failed attempt', async (context) => {
@@ -739,6 +814,105 @@ test('preview lets an authenticated account create its first organization withou
   assert.equal(me.response.status, 200)
   assert.equal(me.payload.data.workspaces[0]?.organization_name, '新组织')
   assert.equal(me.payload.data.workspaces[0]?.workspace_name, '岗位研究')
+})
+
+test('preview lists Organization permissions and creates another workspace idempotently', async (context) => {
+  const { baseUrl, child } = await startPreviewServer()
+  context.after(() => child.kill())
+
+  const owner = await loginPreview(baseUrl)
+  const reviewer = await loginPreview(baseUrl, previewReviewer)
+  const organizations = await request<OrganizationListItem[]>(
+    baseUrl,
+    '/organizations',
+    { headers: { Cookie: owner.auth.cookie } },
+  )
+  assert.equal(organizations.response.status, 200)
+  const organization = organizations.payload.data.find(
+    (candidate) => candidate.organization_id === 'org_preview',
+  )
+  assert.equal(organization?.role, 'owner')
+  assert.equal(organization?.can_create_workspace, true)
+  assert.equal(organization?.workspaces.length, 2)
+
+  const reviewerOrganizations = await request<OrganizationListItem[]>(
+    baseUrl,
+    '/organizations',
+    { headers: { Cookie: reviewer.auth.cookie } },
+  )
+  assert.equal(reviewerOrganizations.payload.data[0]?.role, 'member')
+  assert.equal(
+    reviewerOrganizations.payload.data[0]?.can_create_workspace,
+    false,
+  )
+
+  const missingKey = await businessRequest<unknown>(
+    baseUrl,
+    '/organizations/org_preview/workspaces',
+    owner.auth,
+    {
+      method: 'POST',
+      body: JSON.stringify({ name: '缺少幂等键' }),
+    },
+  )
+  assert.equal(missingKey.response.status, 400)
+
+  const forbidden = await businessRequest<unknown>(
+    baseUrl,
+    '/organizations/org_preview/workspaces',
+    reviewer.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'workspace-create-forbidden' },
+      body: JSON.stringify({ name: '无权创建' }),
+    },
+  )
+  assert.equal(forbidden.response.status, 403)
+
+  const createOptions = {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'workspace-create-1' },
+    body: JSON.stringify({ name: '  校园招聘  ' }),
+  }
+  const created = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    '/organizations/org_preview/workspaces',
+    owner.auth,
+    createOptions,
+  )
+  assert.equal(created.response.status, 201)
+  assert.equal(created.payload.data.name, '校园招聘')
+  assert.equal(created.payload.data.role, 'owner')
+
+  const replay = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    '/organizations/org_preview/workspaces',
+    owner.auth,
+    createOptions,
+  )
+  assert.equal(replay.response.status, 201)
+  assert.equal(replay.payload.data.workspace_id, created.payload.data.workspace_id)
+
+  const conflict = await businessRequest<unknown>(
+    baseUrl,
+    '/organizations/org_preview/workspaces',
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'workspace-create-1' },
+      body: JSON.stringify({ name: '另一个名称' }),
+    },
+  )
+  assert.equal(conflict.response.status, 409)
+
+  const me = await request<CurrentUserData>(baseUrl, '/auth/me', {
+    headers: { Cookie: owner.auth.cookie },
+  })
+  assert.ok(
+    me.payload.data.workspaces.some(
+      (workspace) => workspace.workspace_id === created.payload.data.workspace_id,
+    ),
+  )
 })
 
 test('preview accepts a one-time workspace invitation and establishes a session', async (context) => {
@@ -1415,10 +1589,8 @@ test('preview resume single upload mirrors ResumeAccepted and validates settings
     }),
   )
   formData.append('settings', JSON.stringify({
-    target_job_id: null,
     normalize_skills: true,
     hallucination_guard: true,
-    auto_confirm_threshold: 0.9,
   }))
 
   const accepted = await businessRequest<{
@@ -1466,10 +1638,8 @@ test('preview resume single upload mirrors ResumeAccepted and validates settings
 
   const standaloneForm = new FormData()
   standaloneForm.append('file', new File(['FastAPI'], 'standalone-settings.txt'))
-  standaloneForm.append('target_job_id', '  job_ai_application_engineer  ')
   standaloneForm.append('normalize_skills', 'false')
   standaloneForm.append('hallucination_guard', 'false')
-  standaloneForm.append('auto_confirm_threshold', '0.75')
   const standalone = await businessRequest<{
     resume_id: string
   }>(baseUrl, '/resumes/parse', owner.auth, {
@@ -1479,50 +1649,16 @@ test('preview resume single upload mirrors ResumeAccepted and validates settings
   assert.equal(standalone.response.status, 202)
   const standaloneDetail = await businessRequest<{
     latest_run: {
-      target_job_id: string | null
       normalize_skills: boolean
       hallucination_guard: boolean
-      auto_confirm_threshold: number
     }
   }>(
     baseUrl,
     `/resumes/${encodeURIComponent(standalone.payload.data.resume_id)}`,
     owner.auth,
   )
-  assert.equal(standaloneDetail.payload.data.latest_run.target_job_id, 'job_ai_application_engineer')
   assert.equal(standaloneDetail.payload.data.latest_run.normalize_skills, false)
   assert.equal(standaloneDetail.payload.data.latest_run.hallucination_guard, false)
-  assert.equal(standaloneDetail.payload.data.latest_run.auto_confirm_threshold, 0.75)
-
-  const missingTargetForm = new FormData()
-  missingTargetForm.append('file', new File(['resume'], 'missing-target.txt'))
-  missingTargetForm.append('settings', JSON.stringify({ target_job_id: 'job_missing' }))
-  const missingTarget = await businessRequest<unknown>(
-    baseUrl,
-    '/resumes/parse',
-    owner.auth,
-    { method: 'POST', body: missingTargetForm },
-  )
-  assert.equal(missingTarget.response.status, 400)
-  assert.equal(missingTarget.payload.error?.code, 'INVALID_RESUME_FILE')
-  assert.equal(
-    missingTarget.payload.error?.message,
-    '目标岗位不存在或不属于当前工作区',
-  )
-
-  const foreignTargetForm = new FormData()
-  foreignTargetForm.append('file', new File(['resume'], 'foreign-target.txt'))
-  foreignTargetForm.append('settings', JSON.stringify({
-    target_job_id: 'job_ai_application_engineer',
-  }))
-  const foreignTarget = await businessRequest<unknown>(
-    baseUrl,
-    '/resumes/parse',
-    { ...owner.auth, workspaceId: 'ws_preview_sandbox' },
-    { method: 'POST', body: foreignTargetForm },
-  )
-  assert.equal(foreignTarget.response.status, 400)
-  assert.equal(foreignTarget.payload.error?.code, 'INVALID_RESUME_FILE')
 
   const foreignWorkspace = await businessRequest<unknown>(
     baseUrl,
@@ -1688,10 +1824,8 @@ test('preview resume batch receipt supports partial rejection and workbench aggr
   formData.append('files', new File(['Python'], 'accepted.txt', { type: 'text/plain' }))
   formData.append('files', new File([], 'empty.txt', { type: 'text/plain' }))
   formData.append('settings', JSON.stringify({
-    target_job_id: null,
     normalize_skills: true,
     hallucination_guard: true,
-    auto_confirm_threshold: 0.9,
   }))
   const receipt = await businessRequest<{
     accepted: number
@@ -1738,17 +1872,17 @@ test('preview resume batch receipt supports partial rejection and workbench aggr
 
   const initialStats = await businessRequest<{
     parsed_count: number
+    imported_count: number
     success_rate: number | null
     avg_seconds: number | null
-    pending_review: number
     snapshot_limit: number
     snapshot_truncated: boolean
   }>(baseUrl, '/resume-workbench/stats/today', owner.auth)
   assert.equal(initialStats.response.status, 200)
   assert.equal(initialStats.payload.data.parsed_count, 1)
+  assert.equal(initialStats.payload.data.imported_count, 0)
   assert.equal(initialStats.payload.data.success_rate, null)
   assert.equal(initialStats.payload.data.avg_seconds, null)
-  assert.equal(initialStats.payload.data.pending_review, 0)
   assert.equal(initialStats.payload.data.snapshot_limit, 500)
   assert.equal(initialStats.payload.data.snapshot_truncated, false)
 
@@ -1762,7 +1896,7 @@ test('preview resume batch receipt supports partial rejection and workbench aggr
       review_status: string | null
       review_revision: number | null
     }>
-    counts: { all: number; parsing: number; review: number }
+    counts: { all: number; parsing: number; confirmed: number }
     total: number
     snapshot_limit: number
     snapshot_truncated: boolean
@@ -1782,11 +1916,11 @@ test('preview resume batch receipt supports partial rejection and workbench aggr
 
   const secondQueue = await businessRequest<{
     items: Array<{ status: string }>
-    counts: { parsing: number; review: number }
+    counts: { parsing: number; confirmed: number }
   }>(baseUrl, '/resume-workbench/queue?page=1&page_size=20', owner.auth)
   assert.equal(secondQueue.payload.data.items[0]?.status, 'parsing')
   assert.equal(secondQueue.payload.data.counts.parsing, 1)
-  assert.equal(secondQueue.payload.data.counts.review, 0)
+  assert.equal(secondQueue.payload.data.counts.confirmed, 0)
 
   const resumeId = receipt.payload.data.items[0]?.resume_id
   assert.ok(resumeId)
@@ -1877,7 +2011,7 @@ test('preview resume lifecycle settles from elapsed time without read-triggered 
   const succeeded = await businessRequest<{
     parse_status: string
     candidate_profile: { skills: Array<{ evidence_text: string }> }
-    latest_run: { retryable: boolean }
+    latest_run: { parse_run_id: string; retryable: boolean }
   }>(
     baseUrl,
     `/resumes/${encodeURIComponent(accepted.payload.data.resume_id)}`,
@@ -1890,23 +2024,77 @@ test('preview resume lifecycle settles from elapsed time without read-triggered 
 
   const completedQueue = await businessRequest<{
     items: Array<{ status: string }>
-    counts: { review: number }
+    counts: { confirmed: number }
   }>(baseUrl, '/resume-workbench/queue?page=1&page_size=20', owner.auth)
-  assert.equal(completedQueue.payload.data.items[0]?.status, 'review')
-  assert.equal(completedQueue.payload.data.counts.review, 1)
+  assert.equal(completedQueue.payload.data.items[0]?.status, 'confirmed')
+  assert.equal(completedQueue.payload.data.counts.confirmed, 1)
 
   const completedStats = await businessRequest<{
     parsed_count: number
+    imported_count: number
     success_rate: number | null
     avg_seconds: number | null
-    pending_review: number
     snapshot_limit: number
   }>(baseUrl, '/resume-workbench/stats/today', owner.auth)
   assert.equal(completedStats.payload.data.parsed_count, 1)
+  assert.equal(completedStats.payload.data.imported_count, 1)
   assert.equal(completedStats.payload.data.success_rate, 1)
   assert.equal(completedStats.payload.data.avg_seconds, 4.2)
-  assert.equal(completedStats.payload.data.pending_review, 1)
   assert.equal(completedStats.payload.data.snapshot_limit, 500)
+
+  const talents = await businessRequest<{
+    items: Array<{ id: string; name: string }>
+    total: number
+  }>(baseUrl, '/resume-workbench/talents?page=1&page_size=20', owner.auth)
+  assert.equal(talents.payload.data.total, 1)
+  assert.equal(talents.payload.data.items[0]?.id, accepted.payload.data.resume_id)
+
+  const resumeId = accepted.payload.data.resume_id
+  const profile = await businessRequest<{
+    id: string
+    status_label: string
+    versions: Array<{ version: string; current: boolean }>
+  }>(baseUrl, `/resume-workbench/talents/${encodeURIComponent(resumeId)}`, owner.auth)
+  assert.equal(profile.payload.data.status_label, '已入库')
+  assert.equal(profile.payload.data.versions[0]?.version, 'v1')
+  assert.equal(profile.payload.data.versions[0]?.current, true)
+
+  const edited = await businessRequest<{
+    parse_run_id: string
+    run_no: number
+    version: string
+    status: string
+  }>(baseUrl, `/resumes/${encodeURIComponent(resumeId)}/versions`, owner.auth, {
+    method: 'POST',
+    body: JSON.stringify({
+      candidate_name: '编辑后的候选人',
+      work_experience_years: 2,
+      education: ['示例大学 · 本科'],
+      work_experiences: ['示例公司 · 后端工程师'],
+      project_experiences: ['知识图谱问答系统'],
+      skills: [{ name: 'Python', level: 'advanced' }],
+      change_reason: '补充最新履历',
+      expected_parse_run_id: succeeded.payload.data.latest_run.parse_run_id,
+    }),
+  })
+  assert.equal(edited.response.status, 201)
+  assert.equal(edited.payload.data.version, 'v2')
+  assert.equal(edited.payload.data.status, 'confirmed')
+
+  const versionOne = await businessRequest<{
+    latest_run: { run_no: number }
+  }>(baseUrl, `/resumes/${encodeURIComponent(resumeId)}/versions/1`, owner.auth)
+  assert.equal(versionOne.payload.data.latest_run.run_no, 1)
+
+  const restored = await businessRequest<{ version: string; status: string }>(
+    baseUrl,
+    `/resumes/${encodeURIComponent(resumeId)}/versions/1/restore`,
+    owner.auth,
+    { method: 'POST', body: JSON.stringify({ change_reason: '恢复初始解析内容' }) },
+  )
+  assert.equal(restored.response.status, 201)
+  assert.equal(restored.payload.data.version, 'v3')
+  assert.equal(restored.payload.data.status, 'confirmed')
 })
 
 test('preview resume aggregate snapshots report the fixed 500-record cap and truncation', async (context) => {
@@ -1954,15 +2142,15 @@ test('preview resume aggregate snapshots report the fixed 500-record cap and tru
 
   const stats = await businessRequest<{
     parsed_count: number
+    imported_count: number
     success_rate: number | null
-    pending_review: number
     snapshot_limit: number
     snapshot_truncated: boolean
   }>(baseUrl, '/resume-workbench/stats/today', owner.auth)
   assert.equal(stats.response.status, 200)
   assert.equal(stats.payload.data.parsed_count, 500)
+  assert.equal(stats.payload.data.imported_count, 0)
   assert.equal(stats.payload.data.success_rate, null)
-  assert.equal(stats.payload.data.pending_review, 0)
   assert.equal(stats.payload.data.snapshot_limit, 500)
   assert.equal(stats.payload.data.snapshot_truncated, true)
 })
@@ -2240,6 +2428,25 @@ test('preview workspace governance gates on role, issues one-time secrets and se
   )
   assert.equal(renamed.response.status, 200)
   assert.equal(renamed.payload.data.name, '岗位研究（改名）')
+
+  const reviewerEnabled = await businessRequest<WorkspaceDetailData>(
+    baseUrl,
+    `/workspaces/${workspaceId}`,
+    owner.auth,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ reviewer_can_run_agent: true }),
+    },
+  )
+  assert.equal(reviewerEnabled.response.status, 200)
+  assert.equal(reviewerEnabled.payload.data.reviewer_can_run_agent, true)
+  const reviewerMe = await request<CurrentUserData>(baseUrl, '/auth/me', {
+    headers: { Cookie: reviewer.auth.cookie },
+  })
+  assert.equal(
+    reviewerMe.payload.data.workspaces[0]?.reviewer_can_run_agent,
+    true,
+  )
 
   const rejectedUpdate = await businessRequest<unknown>(
     baseUrl,
@@ -3350,6 +3557,24 @@ test('preview agent runs gate on agent.run, honour idempotency and stream cursor
     },
   )
   assert.equal(rejectedMode.response.status, 400)
+
+  const rejectedBudgetOverride = await businessRequest<unknown>(
+    baseUrl,
+    `/agent/sessions/${sessionId}/runs`,
+    owner.auth,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'key-budget-override' },
+      body: JSON.stringify({
+        workflow_name: 'job_research',
+        workflow_version: '1',
+        purpose: 'x',
+        user_message: 'x',
+        budget: { max_turns: 1 },
+      }),
+    },
+  )
+  assert.equal(rejectedBudgetOverride.response.status, 400)
 
   const created = await businessRequest<AgentRunData>(
     baseUrl,

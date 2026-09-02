@@ -129,6 +129,28 @@ describe('navigation permission gating', () => {
     }
   })
 
+  it('shows Agent to a reviewer only when the workspace enables the exception', () => {
+    const disabledSections = getNavigationGroupsForRole('reviewer')
+      .flatMap((group) => group.items)
+      .map((item) => item.section)
+    const enabledSections = getNavigationGroupsForRole(
+      'reviewer',
+      undefined,
+      { reviewerCanRunAgent: true },
+    )
+      .flatMap((group) => group.items)
+      .map((item) => item.section)
+
+    assert.ok(!disabledSections.includes('agent'))
+    assert.ok(enabledSections.includes('agent'))
+    assert.equal(
+      canRoleReachSection('reviewer', 'agent', {
+        reviewerCanRunAgent: true,
+      }),
+      true,
+    )
+  })
+
   it('hides matching from a role without analysis.run', () => {
     const sections = getNavigationGroupsForRole('viewer')
       .flatMap((group) => group.items)

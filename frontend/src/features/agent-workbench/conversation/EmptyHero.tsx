@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ChevronDown, FolderOpen } from 'lucide-react'
 import { useAgentWorkbenchLanguage } from '../i18n'
+import { ParticleLogo } from './ParticleLogo'
 import './conversation.css'
 
 export type EmptyHeroProps = {
@@ -18,11 +19,14 @@ export function EmptyHero({
   const { text } = useAgentWorkbenchLanguage()
   return (
     <div className="dsh-hero">
-      <div className="dsh-hero__headline">
-        <span className="dsh-hero__brand" aria-hidden="true">
-          <img src="/artifex-agent-mark.png" alt="" />
-        </span>
-        <span className="dsh-hero__title">{text('洞察岗位未来', 'See the future of work')}</span>
+      <div className="dsh-hero__welcome">
+        <ParticleLogo />
+        <h1 className="dsh-hero__tagline">
+          {text(
+            '今天，想从哪个岗位开始探索？',
+            'Which role would you like to explore today?',
+          )}
+        </h1>
       </div>
       <div className="dsh-hero__workspace-row">
         {onOpenWorkspacePicker !== undefined ? (

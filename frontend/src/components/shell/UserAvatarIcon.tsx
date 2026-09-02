@@ -1,4 +1,18 @@
-export function UserAvatarIcon() {
+import { useUserAvatar } from '../../features/settings/userAvatarPreference'
+
+export function UserAvatarIcon({
+  userId,
+  serverAvatarUrl,
+}: {
+  userId: string
+  serverAvatarUrl: string | null
+}) {
+  const avatarUrl = useUserAvatar(userId, serverAvatarUrl)
+
+  if (avatarUrl) {
+    return <img src={avatarUrl} alt="" aria-hidden="true" />
+  }
+
   return (
     <svg
       viewBox="0 0 24 24"

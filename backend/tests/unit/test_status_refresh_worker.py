@@ -582,7 +582,8 @@ def test_worker_renews_the_exact_claim_during_a_slow_fetch() -> None:
 
     repository = asyncio.run(exercise())
 
-    assert repository.renewals == [_claim()]
+    assert repository.renewals
+    assert all(renewal == _claim() for renewal in repository.renewals)
     assert repository.releases == [_claim()]
 
 

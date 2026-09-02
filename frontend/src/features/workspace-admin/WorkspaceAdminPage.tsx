@@ -1,21 +1,25 @@
 import { ThemedSelect } from '../../components/forms/ThemedSelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
+  Building2,
   KeyRound,
   Link2,
   MailPlus,
+  Plus,
   RefreshCw,
   TriangleAlert,
   Users,
 } from 'lucide-react'
 import { ApiRequestError } from '../../api/client'
-import { ResourceDrawer, ResourceEmpty, ResourceFeedback } from '../../components/workspace/ResourceWorkspace'
+import { ResourceDrawer, ResourceEmpty, ResourceFeedback, ResourceModal } from '../../components/workspace/ResourceWorkspace'
+import { CreateWorkspaceDrawer } from '../organizations/CreateWorkspaceDrawer'
 import { useLanguagePreference } from '../settings/useLanguagePreference'
 import {
   changeWorkspaceMemberRole,
   createWorkspaceApiKey,
   createWorkspaceInviteLink,
   deleteWorkspace,
+  getOrganizations,
   getWorkspaceApiKeys,
   getWorkspaceInvitations,
   getWorkspaceInviteLinks,
@@ -59,6 +63,7 @@ import type {
   AssignableWorkspaceRole,
   BatchInvitationResult,
   InviteLinkRole,
+  OrganizationSummary,
   WorkspaceApiKey,
   WorkspaceApiKeyCreated,
   WorkspaceInvitation,
@@ -75,6 +80,7 @@ type LoadState<T> =
   | { status: 'error'; message: string }
 
 type Dialog =
+  | { kind: 'create-workspace' }
   | { kind: 'invite' }
   | { kind: 'batch-invite' }
   | { kind: 'invite-link' }
@@ -159,13 +165,16 @@ function describeApiKeyStateLocalized(
 function localizeFormErrors(
   errors: Record<string, string> | null,
   english: boolean,
+  nameKind: 'api-key' | 'workspace' = 'api-key',
 ): Record<string, string> {
   if (!errors || !english) return errors ?? {}
   const messages: Record<string, string> = {
     email: 'Enter a valid invitee email address.',
     emails: `Enter valid email addresses for up to ${INVITE_BATCH_MAX_EMAILS} people.`,
     role: 'Select a role.',
-    name: 'Enter a key name of no more than 200 characters.',
+    name: nameKind === 'workspace'
+      ? 'Enter a workspace name of no more than 200 characters.'
+      : 'Enter a key name of no more than 200 characters.',
     label: 'Enter a purpose label of no more than 200 characters.',
     maxUses: 'Enter an integer from 1 to 1000, or leave this blank.',
     expiresAt: 'Enter a valid expiration time in the future.',
@@ -176,6 +185,8 @@ function localizeFormErrors(
 }
 
 export type WorkspaceAdminPageProps = {
+  organizationId: string
+  organizationName: string
   workspaceId: string
   workspaceName: string
   /** Mirrors member.manage on the server. */
@@ -187,10 +198,13 @@ export type WorkspaceAdminPageProps = {
   /** Mirrors workspace.delete (owner only). */
   canDelete: boolean
   /** Lets the shell refresh /auth/me after the workspace changes or disappears. */
-  onWorkspaceChanged: () => void
+  onWorkspaceChanged: () => void | Promise<void>
+  onSwitchWorkspace?: (workspaceId: string) => Promise<void>
 }
 
 export function WorkspaceAdminPage({
+  organizationId,
+  organizationName,
   workspaceId,
   workspaceName,
   canManageMembers,
@@ -198,6 +212,7 @@ export function WorkspaceAdminPage({
   canTransfer,
   canDelete,
   onWorkspaceChanged,
+  onSwitchWorkspace,
 }: WorkspaceAdminPageProps) {
   const language = useLanguagePreference()
   const english = language === 'en-US'
@@ -215,6 +230,9 @@ export function WorkspaceAdminPage({
   const [keysState, setKeysState] = useState<LoadState<WorkspaceApiKey[]>>(
     canManageApiKeys ? { status: 'loading' } : { status: 'success', data: [] },
   )
+  const [organizationsState, setOrganizationsState] = useState<
+    LoadState<OrganizationSummary[]>
+  >({ status: 'loading' })
   const [version, setVersion] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
@@ -230,6 +248,24 @@ export function WorkspaceAdminPage({
     useState<WorkspaceInviteLinkCreated | null>(null)
   const [issuedApiKey, setIssuedApiKey] =
     useState<WorkspaceApiKeyCreated | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+
+    void getOrganizations(controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        setOrganizationsState({ status: 'success', data })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setOrganizationsState({
+          status: 'error',
+          message: getErrorMessage(error, english),
+        })
+      })
+
+    return () => controller.abort()
+  }, [organizationId, version, english])
 
   useEffect(() => {
     if (!canManageMembers) return
@@ -304,6 +340,7 @@ export function WorkspaceAdminPage({
   }, [workspaceId, version, canManageApiKeys, english])
 
   const reload = useCallback(() => {
+    setOrganizationsState({ status: 'loading' })
     if (canManageMembers) {
       setMembersState({ status: 'loading' })
       setInvitationsState({ status: 'loading' })
@@ -331,8 +368,25 @@ export function WorkspaceAdminPage({
       await action()
       setFeedback(successMessage)
       closeDialog()
-      if (options.refreshShell) onWorkspaceChanged()
+      if (options.refreshShell) void onWorkspaceChanged()
       reload()
+    } catch (error) {
+      setActionError(getErrorMessage(error, english))
+      setPendingAction(false)
+    }
+  }
+
+  async function deleteCurrentWorkspace() {
+    if (pendingAction) return
+    setPendingAction(true)
+    setActionError(null)
+    try {
+      await deleteWorkspace(workspaceId)
+      setFeedback(english
+        ? `Workspace “${workspaceName}” deleted.`
+        : `工作区「${workspaceName}」已删除。`)
+      closeDialog()
+      await onWorkspaceChanged()
     } catch (error) {
       setActionError(getErrorMessage(error, english))
       setPendingAction(false)
@@ -385,6 +439,13 @@ export function WorkspaceAdminPage({
     invitationsState.status === 'success' ? invitationsState.data : []
   const inviteLinks =
     inviteLinksState.status === 'success' ? inviteLinksState.data : []
+  const organization = organizationsState.status === 'success'
+    ? organizationsState.data.find(
+        (candidate) => candidate.organization_id === organizationId,
+      ) ?? null
+    : null
+  const canCreateWorkspace = organization?.can_create_workspace === true
+  const organizationDisplayName = organization?.name ?? organizationName
   const funnel = summariseInvitationFunnel(invitations)
 
   return (
@@ -409,6 +470,67 @@ export function WorkspaceAdminPage({
           {feedback}
         </ResourceFeedback>
       )}
+
+      <section
+        className="workspace-admin__panel"
+        aria-labelledby="workspace-admin-workspaces"
+      >
+        <div className="workspace-admin__panel-head">
+          <h2 id="workspace-admin-workspaces">
+            <Building2 size={16} aria-hidden="true" />
+            {english ? 'Workspaces' : '工作区'}
+          </h2>
+          {canCreateWorkspace && (
+            <button
+              className="rw-button rw-button--primary"
+              type="button"
+              onClick={() => {
+                setFeedback(null)
+                setDialog({ kind: 'create-workspace' })
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+              {english ? 'New workspace' : '新建工作区'}
+            </button>
+          )}
+        </div>
+        {organizationsState.status === 'loading' && (
+          <p className="workspace-admin__hint" role="status">
+            {english
+              ? 'Checking Organization permissions…'
+              : '正在检查 Organization 权限……'}
+          </p>
+        )}
+        {organizationsState.status === 'error' && (
+          <ResourceFeedback
+            tone="error"
+            title={english
+              ? 'Organization permissions unavailable'
+              : 'Organization 权限不可用'}
+            action={(
+              <button className="rw-button" type="button" onClick={reload}>
+                {english ? 'Retry' : '重试'}
+              </button>
+            )}
+          >
+            {organizationsState.message}
+          </ResourceFeedback>
+        )}
+        {organizationsState.status === 'success' && canCreateWorkspace && (
+          <p className="workspace-admin__hint">
+            {english
+              ? `Create another isolated workspace in ${organizationDisplayName}. You will become its owner.`
+              : `在「${organizationDisplayName}」中创建一个相互隔离的工作区；创建后你会成为所有者。`}
+          </p>
+        )}
+        {organizationsState.status === 'success' && !canCreateWorkspace && (
+          <p className="workspace-admin__hint">
+            {english
+              ? 'Your Organization role does not allow creating workspaces.'
+              : '当前 Organization 角色不能创建工作区。'}
+          </p>
+        )}
+      </section>
 
       {canManageMembers && (
         <section className="workspace-admin__panel" aria-labelledby="workspace-admin-members">
@@ -541,7 +663,7 @@ export function WorkspaceAdminPage({
               {english ? 'Invitations' : '邀请'}
             </h2>
             <button
-              className="rw-button"
+              className="rw-button rw-button--primary"
               type="button"
               onClick={() => {
                 setFeedback(null)
@@ -997,6 +1119,23 @@ export function WorkspaceAdminPage({
         </section>
       )}
 
+      {dialog?.kind === 'create-workspace' && (
+        <CreateWorkspaceDrawer
+          organizationId={organizationId}
+          organizationName={organizationDisplayName}
+          onClose={closeDialog}
+          onEnterWorkspace={async (createdWorkspaceId) => {
+            if (!onSwitchWorkspace) {
+              throw new Error(english
+                ? 'The workspace switcher is unavailable. Refresh the page and enter the new workspace from the switcher.'
+                : '工作区切换器暂不可用。请刷新页面后从切换器进入新工作区。')
+            }
+            await onSwitchWorkspace(createdWorkspaceId)
+          }}
+          onStayCurrent={onWorkspaceChanged}
+        />
+      )}
+
       {dialog?.kind === 'invite' && (
         <InviteMemberDrawer
           english={english}
@@ -1240,15 +1379,7 @@ export function WorkspaceAdminPage({
           pending={pendingAction}
           actionError={actionError}
           onClose={closeDialog}
-          onConfirm={() =>
-            runAction(
-              () => deleteWorkspace(workspaceId),
-              english
-                ? `Workspace “${workspaceName}” deleted.`
-                : `工作区「${workspaceName}」已删除。`,
-              { refreshShell: true },
-            )
-          }
+          onConfirm={() => void deleteCurrentWorkspace()}
         />
       )}
     </section>
@@ -1817,12 +1948,12 @@ function DeleteWorkspaceDrawer({
   const confirmed = isDeleteConfirmationValid(typed, workspaceName)
 
   return (
-    <ResourceDrawer
+    <ResourceModal
       eyebrow={english ? 'Irreversible action' : '不可逆操作'}
       title={english ? 'Delete workspace' : '删除工作区'}
       description={english
-        ? 'This cannot be undone. Every resource in the workspace will become inaccessible.'
-        : '删除后无法恢复，其中的全部资源都会不可访问。'}
+        ? 'Every resource will become inaccessible and cannot be restored in the product.'
+        : '删除后全部资源都会不可访问，当前产品内无法恢复。'}
       onClose={onClose}
     >
       <form
@@ -1853,11 +1984,11 @@ function DeleteWorkspaceDrawer({
           >
             {pending
               ? (english ? 'Deleting…' : '删除中…')
-              : (english ? 'Delete permanently' : '永久删除')}
+              : (english ? 'Delete workspace' : '删除工作区')}
           </button>
         </footer>
       </form>
-    </ResourceDrawer>
+    </ResourceModal>
   )
 }
 

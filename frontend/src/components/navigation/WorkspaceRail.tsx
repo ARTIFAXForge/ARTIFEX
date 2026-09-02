@@ -3,6 +3,7 @@ import type {
   WorkspaceAccessItem,
 } from '../../features/auth/api'
 import { UserMenu } from '../../features/auth/UserMenu'
+import { OrganizationWorkspaceSwitcher } from '../../features/organizations/OrganizationWorkspaceSwitcher.tsx'
 import { useLanguagePreference } from '../../features/settings/useLanguagePreference'
 import { NavigationIcon } from './NavigationIcon'
 import {
@@ -22,6 +23,7 @@ type WorkspaceRailProps = {
   isNavigationOpen: boolean
   onSelectSection: (section: WorkspaceSection) => void
   onSwitchWorkspace: (workspaceId: string) => Promise<void>
+  onWorkspacesChanged: () => void | Promise<void>
   onLogout: () => Promise<void>
 }
 
@@ -134,15 +136,20 @@ export function WorkspaceRail({
   isNavigationOpen,
   onSelectSection,
   onSwitchWorkspace,
+  onWorkspacesChanged,
   onLogout,
 }: WorkspaceRailProps) {
   const english = useLanguagePreference() === 'en-US'
-  const visibleGroups = getNavigationGroupsForRole(currentWorkspace.role)
+  const visibleGroups = getNavigationGroupsForRole(
+    currentWorkspace.role,
+    undefined,
+    { reviewerCanRunAgent: currentWorkspace.reviewer_can_run_agent },
+  )
   const pinnedGroups = visibleGroups.filter((group) => group.pinned)
   const mainGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement !== 'utility',
   )
-  /* 工作区管理是团队作用域，放在主导航底部；个人偏好只留在账号菜单。 */
+  /* 工作区管理是团队作用域，放在主导航底部；个人设置只留在账号菜单。 */
   const utilityGroups = visibleGroups.filter(
     (group) => !group.pinned && group.placement === 'utility',
   )
@@ -154,15 +161,12 @@ export function WorkspaceRail({
       aria-hidden={isNavigationOpen || undefined}
       inert={isNavigationOpen || undefined}
     >
-      <div className="workspace-navigation__identity">
-        <span className="workspace-navigation__mark" aria-hidden="true">
-          <img src="/artifex-agent-mark.png" alt="" />
-        </span>
-        <span className="workspace-navigation__workspace">
-          <strong>{currentWorkspace.workspace_name}</strong>
-          <small>{currentWorkspace.organization_name}</small>
-        </span>
-      </div>
+      <OrganizationWorkspaceSwitcher
+        currentWorkspace={currentWorkspace}
+        switchingWorkspaceId={switchingWorkspaceId}
+        onSwitchWorkspace={onSwitchWorkspace}
+        onWorkspacesChanged={onWorkspacesChanged}
+      />
 
       {pinnedGroups.length > 0 && (
         <nav
@@ -217,10 +221,7 @@ export function WorkspaceRail({
         <UserMenu
           placement="rail"
           user={user}
-          currentWorkspace={currentWorkspace}
-          switchingWorkspaceId={switchingWorkspaceId}
           isLogoutPending={isLogoutPending}
-          onSwitchWorkspace={onSwitchWorkspace}
           onLogout={onLogout}
           onOpenSettings={() => onSelectSection('preferences')}
         />

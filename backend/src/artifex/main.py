@@ -28,6 +28,7 @@ from artifex.api.schemas.agent import (
 )
 from artifex.agent.checkpoint_postgres import AgentCheckpointSaverResource
 from artifex.agent.control import AgentRuntimeReadiness
+from artifex.agent.notification_delivery import AgentNotificationDeliveryWorker
 from artifex.agent.worker import AgentWorker
 from artifex.core.health import (
     HealthCheckService,
@@ -76,6 +77,7 @@ async def lifespan(
     role_capability_supplement_worker: RoleCapabilitySupplementWorker | None = None
     ecosystem_trend_scan_worker: EcosystemTrendScanWorker | None = None
     agent_worker: AgentWorker | None = None
+    agent_notification_delivery_worker: AgentNotificationDeliveryWorker | None = None
     agent_readiness: AgentRuntimeReadiness | None = None
     bootstrap_credentials_handler: BootstrapCredentialsLogHandler | None = None
     worker_tasks: list[asyncio.Task[None]] = []
@@ -163,7 +165,10 @@ async def lifespan(
                     reranker_provider.diagnostics(),
                 )
         agent_readiness = await container.get(AgentRuntimeReadiness)
-        agent_readiness.mark_not_ready()
+        agent_readiness.mark_not_ready(
+            reason_code="startup_probe_pending",
+            detail="Agent 运行时正在执行启动检测",
+        )
         if settings.agent_worker_enabled:
             checkpoint_resource = await container.get(AgentCheckpointSaverResource)
             # This is a read-only readiness probe. The schema is installed only
@@ -196,7 +201,21 @@ async def lifespan(
             )
             logger.success("Agent runtime is ready")
         else:
+            agent_readiness.mark_not_ready(
+                reason_code="worker_disabled",
+                detail="部署配置未启用 Agent worker",
+            )
             logger.info("Agent worker is disabled; durable Run API remains unavailable")
+        if settings.agent_notification_delivery_enabled:
+            agent_notification_delivery_worker = await container.get(
+                AgentNotificationDeliveryWorker
+            )
+            worker_tasks.append(
+                asyncio.create_task(
+                    agent_notification_delivery_worker.run(),
+                    name="artifex-agent-notification-delivery-worker",
+                )
+            )
         if settings.embedded_workers_enabled:
             import_worker = await container.get(ImportWorker)
             job_quality_scoring_worker = await container.get(JobQualityScoringWorker)
@@ -286,9 +305,14 @@ async def lifespan(
     finally:
         try:
             if agent_readiness is not None:
-                agent_readiness.mark_not_ready()
+                agent_readiness.mark_not_ready(
+                    reason_code="application_stopping",
+                    detail="应用正在停止 Agent 运行时",
+                )
             if agent_worker is not None:
                 agent_worker.stop()
+            if agent_notification_delivery_worker is not None:
+                agent_notification_delivery_worker.stop()
             if bootstrap_credentials_handler is not None:
                 logging.getLogger().removeHandler(bootstrap_credentials_handler)
                 bootstrap_credentials_handler.close()
@@ -357,10 +381,17 @@ def _fail_agent_readiness_on_worker_exit(
 ) -> None:
     """A stopped AgentWorker can no longer justify accepting durable Runs."""
 
-    readiness.mark_not_ready()
+    error = None if task.cancelled() else task.exception()
+    readiness.mark_not_ready(
+        reason_code=("worker_cancelled" if task.cancelled() else "worker_exited"),
+        detail=(
+            "Agent worker 已停止"
+            if error is None
+            else f"Agent worker 异常退出：{type(error).__name__}"
+        ),
+    )
     if task.cancelled():
         return
-    error = task.exception()
     if error is not None:
         logger.error(
             "Agent worker exited unexpectedly: error_type={}",

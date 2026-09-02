@@ -48,9 +48,7 @@
 
 .account-security-panel__header p,
 .account-security-panel__header h2,
-.account-security-panel__header span,
-.account-security-panel__section-heading h3,
-.account-security-panel__section-heading p {
+.account-security-panel__section-heading h3 {
   margin: 0;
 }
 
@@ -66,14 +64,6 @@
   font-size: 18px;
   font-weight: 650;
   line-height: 26px;
-}
-
-.account-security-panel__header div > span {
-  display: block;
-  margin-top: 4px;
-  color: var(--artifex-text-secondary);
-  font-size: 12px;
-  line-height: 19px;
 }
 
 .account-security-panel__close,
@@ -150,7 +140,7 @@
 }
 
 .account-security-panel__section-heading {
-  min-height: 66px;
+  min-height: 50px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -164,13 +154,6 @@
   font-size: 13px;
   font-weight: 650;
   line-height: 20px;
-}
-
-.account-security-panel__section-heading p {
-  margin-top: 2px;
-  color: var(--artifex-text-secondary);
-  font-size: 11px;
-  line-height: 17px;
 }
 
 .account-security-panel__refresh,
@@ -249,6 +232,13 @@
   background: var(--artifex-brand-light);
   border: 1px solid var(--artifex-border);
   border-radius: 10px;
+}
+
+.account-security-panel__method-icon img {
+  display: block;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
 }
 
 .account-security-panel__method-copy,

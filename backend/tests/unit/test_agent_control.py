@@ -114,7 +114,6 @@ def _run_command(**overrides: object) -> CreateAgentRunCommand:
         "mode": SupervisionMode.ASK_ME,
         "user_message": "请分析候选人与岗位",
         "request_id": "request_001",
-        "budget": AgentBudget(),
     }
     values.update(overrides)
     return CreateAgentRunCommand(**values)  # type: ignore[arg-type]
@@ -707,6 +706,17 @@ def test_create_run_persists_one_atomic_bundle_and_wakeup() -> None:
         actor_id="user_001",
         for_update=True,
     )
+
+
+def test_create_run_uses_system_owned_default_budget() -> None:
+    repository = _repository()
+    outbox = _outbox()
+    repository.get_session_for_owner.return_value = _session()
+
+    asyncio.run(_service(repository, outbox).create_run(_run_command()))
+
+    run, _, _, _ = _capture_bundle(repository)
+    assert run.budget_limits == AgentBudget().model_dump(mode="json")
 
 
 def test_create_run_persists_requested_and_effective_reasoning_effort() -> None:

@@ -1533,7 +1533,7 @@ def test_service_reparse_with_new_file_inherits_and_overrides_settings() -> None
     assert result.run_no == 2
     assert new_run.parent_parse_run_id == previous.parse_run_id
     assert new_run.trigger == "reparse"
-    assert new_run.target_job_id == "job_updated"
+    assert new_run.target_job_id is None
     assert new_run.normalize_skills is False
     assert new_run.hallucination_guard is False
     assert new_run.source_object_key == "resumes/resume_001/versions/2/source.txt"
@@ -1541,7 +1541,7 @@ def test_service_reparse_with_new_file_inherits_and_overrides_settings() -> None
     assert new_run.source_content_type == "text/plain"
     assert new_run.source_file_sha256 == sha256(updated_content).hexdigest()
     assert new_run.source_file_size == len(updated_content)
-    assert new_review.auto_confirm_threshold == Decimal("0.78")
+    assert new_review.auto_confirm_threshold == Decimal("0.9")
     storage.version_object_key.assert_called_once_with(
         resume.resume_id,
         2,
@@ -1560,6 +1560,111 @@ def test_service_reparse_with_new_file_inherits_and_overrides_settings() -> None
     storage.delete.assert_not_awaited()
     asyncio.run(run_rollback_callbacks(session))
     storage.delete.assert_awaited_once_with(new_run.source_object_key)
+
+
+def test_service_edit_publishes_an_immutable_confirmed_version() -> None:
+    resume = Resume(
+        resume_id="resume_edit",
+        original_file_name="candidate.txt",
+        detected_content_type="text/plain",
+        file_size=10,
+        file_sha256="a" * 64,
+        object_key="resumes/resume_edit/source.txt",
+    )
+    latest = ResumeParseRun(
+        parse_run_id="rprun_edit_v1",
+        resume_id=resume.resume_id,
+        run_no=1,
+        status=ResumeParseStatus.SUCCEEDED.value,
+        stage=ResumeParseStage.COMPLETED.value,
+        progress=Decimal("1"),
+        completed_stages=list(RESUME_PARSE_PROCESSING_STAGES),
+        stage_updated_at=datetime.now(UTC),
+        state_version=1,
+        attempt_count=1,
+        skill_review_mode="auto",
+        target_job_id=None,
+        normalize_skills=True,
+        hallucination_guard=True,
+        request_variant="",
+        trigger="upload",
+        source_object_key=resume.object_key,
+        source_file_name=resume.original_file_name,
+        source_content_type=resume.detected_content_type,
+        source_file_sha256=resume.file_sha256,
+        source_file_size=resume.file_size,
+        model_name="test-model",
+        parser_version="resume-cleaner/1.0.0",
+        prompt_version="1.0.0",
+        schema_version="1.0.0",
+        extractor_version="llm-resume-extractor/1.0.0",
+        extraction_fingerprint="b" * 64,
+        parsed_result={
+            "schema_version": "1.0.0",
+            "candidate_fields": {},
+            "education": [],
+            "work_experience_years": 1.0,
+            "work_experiences": [],
+            "project_experiences": [],
+            "skills": [],
+            "overall_confidence": 0.9,
+            "warnings": [],
+        },
+        overall_confidence=Decimal("0.9"),
+        warnings=[],
+    )
+    latest_review = ResumeReview(
+        review_id="review_edit_v1",
+        resume_id=resume.resume_id,
+        parse_run_id=latest.parse_run_id,
+        status="confirmed",
+        auto_confirm_threshold=Decimal("0.9"),
+        profile_overrides={},
+        confirmed_target_ids=[],
+        revision=1,
+        confirmation_source="auto",
+    )
+    repository = MagicMock(spec=ResumeRepository)
+    repository.get_for_update = AsyncMock(return_value=resume)
+    repository.get_latest_run = AsyncMock(return_value=latest)
+    repository.list_run_skills = AsyncMock(return_value=[])
+    repository.flush = AsyncMock()
+    service, _, _, session = make_service(repository=repository)
+    session.scalar = AsyncMock(return_value=latest_review)
+
+    result = asyncio.run(
+        service.edit_version(
+            resume_id=resume.resume_id,
+            candidate_name="张明",
+            work_experience_years=3.5,
+            education=["示例大学 · 本科"],
+            work_experiences=["示例科技 · 工程师"],
+            project_experiences=["检索平台"],
+            skills=[{"name": "Python", "level": "熟练"}],
+            change_reason="补充近期经历",
+            expected_parse_run_id=latest.parse_run_id,
+            actor_id="actor_editor",
+        )
+    )
+
+    published = repository.add_parse_run.call_args.args[0]
+    review = session.add.call_args.args[0]
+    skills = repository.add_run_skills.call_args.args[0]
+    assert result.version == "v2"
+    assert published.parent_parse_run_id == latest.parse_run_id
+    assert published.trigger == "edit"
+    assert published.change_reason == "补充近期经历"
+    assert published.target_job_id is None
+    assert published.parsed_result["candidate_fields"]["name"]["value"] == "张明"
+    assert published.parsed_result["work_experience_years"] == 3.5
+    assert review.status == "confirmed"
+    assert review.confirmation_source == "manual"
+    assert len(skills) == 1
+    assert skills[0].extracted_name == "Python"
+    assert skills[0].level == "熟练"
+    # Editing never mutates the source run.
+    assert latest.trigger == "upload"
+    assert latest.change_reason is None
 
 
 @pytest.mark.parametrize(
@@ -2077,10 +2182,8 @@ def test_parse_endpoint_accepts_files_with_one_shared_json_settings_payload() ->
     ]
     settings = json.dumps(
         {
-            "target_job_id": "job_backend",
             "normalize_skills": False,
             "hallucination_guard": False,
-            "auto_confirm_threshold": 0.81,
         }
     )
 
@@ -2114,20 +2217,16 @@ def test_parse_endpoint_accepts_files_with_one_shared_json_settings_payload() ->
             file_name="alice.txt",
             declared_content_type=None,
             content=b"Alice Python",
-            target_job_id="job_backend",
             normalize_skills=False,
             hallucination_guard=False,
-            auto_confirm_threshold=0.81,
             isolated=True,
         ),
         call(
             file_name="broken.txt",
             declared_content_type=None,
             content=b"broken",
-            target_job_id="job_backend",
             normalize_skills=False,
             hallucination_guard=False,
-            auto_confirm_threshold=0.81,
             isolated=True,
         ),
     ]
@@ -2422,6 +2521,7 @@ def test_resume_delete_locks_active_record_and_removes_all_version_sources() -> 
         object_key="resumes/resume_001/source.txt",
     )
     repository.get_for_update = AsyncMock(return_value=resume)
+
     async def hard_delete(_resume: Resume) -> None:
         assert session.add.call_count == 1
 
@@ -2592,10 +2692,8 @@ def test_openapi_declares_async_resume_contract() -> None:
         "file",
         "files",
         "settings",
-        "target_job_id",
         "normalize_skills",
         "hallucination_guard",
-        "auto_confirm_threshold",
     }
 
 

@@ -405,18 +405,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const switchWorkspace = useCallback(
     async (workspaceId: string) => {
       if (!user) return
-      const nextWorkspace = user.workspaces.find(
-        (workspace) => workspace.workspace_id === workspaceId,
-      )
-      if (!nextWorkspace) {
-        throw new Error(authText('当前账号无权访问该工作区。', 'This account does not have access to the workspace.'))
-      }
-      if (nextWorkspace.workspace_id === currentWorkspaceRef.current?.workspace_id) {
-        return
-      }
+      if (workspaceId === currentWorkspaceRef.current?.workspace_id) return
 
       setSwitchingWorkspaceId(workspaceId)
       try {
+        let nextUser = user
+        let nextWorkspace = nextUser.workspaces.find(
+          (workspace) => workspace.workspace_id === workspaceId,
+        )
+
+        // A newly created Workspace is not present in the render-time /auth/me
+        // snapshot yet. Refresh only when needed, then switch the authoritative
+        // context without issuing the creation request again.
+        if (!nextWorkspace) {
+          nextUser = await getCurrentUser()
+          nextWorkspace = nextUser.workspaces.find(
+            (workspace) => workspace.workspace_id === workspaceId,
+          )
+        }
+        if (!nextWorkspace) {
+          throw new Error(authText('当前账号无权访问该工作区。', 'This account does not have access to the workspace.'))
+        }
+
+        setUser(nextUser)
         applyRequestContext(csrfTokenRef.current, nextWorkspace)
         writeWorkspacePreference(storage, workspaceId)
         setCurrentWorkspace(nextWorkspace)

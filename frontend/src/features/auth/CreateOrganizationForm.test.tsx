@@ -20,30 +20,22 @@ const createdOrganization = {
     organization_id: 'org_1',
     name: '智造人才研究院',
     slug: 'smart-manufacturing',
-    workspaces: [
-      {
-        workspace_id: 'ws_1',
-        organization_id: 'org_1',
-        name: '岗位研究',
-        slug: 'jobs',
-        reviewer_can_run_agent: false,
-        role: 'owner' as const,
-      },
-    ],
+    role: 'owner' as const,
+    can_create_workspace: true,
+    workspaces: [],
   },
 }
 
 describe('CreateOrganizationForm', () => {
-  it('shows both required-field errors without issuing a request', async () => {
+  it('shows the required-field error without issuing a request', async () => {
     const user = userEvent.setup()
     render(<CreateOrganizationForm onCreated={vi.fn()} />)
 
     await user.click(
-      screen.getByRole('button', { name: '创建组织与工作区' }),
+      screen.getByRole('button', { name: '创建组织' }),
     )
 
     expect(screen.getByText('请输入组织名称。')).toBeVisible()
-    expect(screen.getByText('请输入首个工作区名称。')).toBeVisible()
     await waitFor(() => {
       expect(screen.getByLabelText(/组织名称/)).toHaveFocus()
     })
@@ -57,24 +49,22 @@ describe('CreateOrganizationForm', () => {
     render(<CreateOrganizationForm onCreated={onCreated} />)
 
     await user.type(screen.getByLabelText(/组织名称/), '  智造人才研究院  ')
-    await user.type(screen.getByLabelText(/首个工作区名称/), '  岗位研究  ')
     await user.click(
-      screen.getByRole('button', { name: '创建组织与工作区' }),
+      screen.getByRole('button', { name: '创建组织' }),
     )
 
     await waitFor(() => {
       expect(createOrganization).toHaveBeenCalledWith(
         {
           organization_name: '智造人才研究院',
-          workspace_name: '岗位研究',
         },
-        expect.any(AbortSignal),
+        {
+          idempotencyKey: expect.stringMatching(/^artifex-organization-create-/),
+          signal: expect.any(AbortSignal),
+        },
       )
     })
     expect(onCreated).toHaveBeenCalledWith(createdOrganization.organization)
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '组织“智造人才研究院”已创建。',
-    )
   })
 
   it('suppresses duplicate submissions while the request is pending', async () => {
@@ -92,7 +82,6 @@ describe('CreateOrganizationForm', () => {
     )
 
     await user.type(screen.getByLabelText(/组织名称/), '智造人才研究院')
-    await user.type(screen.getByLabelText(/首个工作区名称/), '岗位研究')
     const form = container.querySelector('form')
     expect(form).not.toBeNull()
 

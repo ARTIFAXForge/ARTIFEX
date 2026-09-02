@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -29,6 +30,7 @@ WORKSPACE_ROLES = (
     "analyst",
     "viewer",
 )
+ORGANIZATION_ROLES = ("owner", "admin", "member")
 API_KEY_ROLES = ("data_manager", "reviewer", "analyst", "viewer")
 # 与 API Key 同样的收窄：可群发的凭据一律不带 owner / admin。
 INVITE_LINK_ROLES = ("data_manager", "reviewer", "analyst", "viewer")
@@ -55,6 +57,37 @@ class User(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="active", server_default="active"
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class UserAvatar(Base):
+    __tablename__ = "user_avatars"
+    __table_args__ = (
+        CheckConstraint(
+            "content_type IN ('image/jpeg', 'image/png', 'image/webp')",
+            name="ck_user_avatars_content_type",
+        ),
+        CheckConstraint(
+            "size_bytes > 0 AND size_bytes <= 1048576",
+            name="ck_user_avatars_size_bytes",
+        ),
+    )
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    content_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    checksum_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -200,6 +233,9 @@ class Organization(Base):
     initial_owner_generated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -213,6 +249,12 @@ class Organization(Base):
 
 class OrganizationMembership(Base):
     __tablename__ = "organization_memberships"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'member')",
+            name="ck_organization_memberships_role",
+        ),
+    )
 
     organization_id: Mapped[str] = mapped_column(
         ForeignKey("organizations.organization_id", ondelete="CASCADE"),
@@ -221,7 +263,68 @@ class OrganizationMembership(Base):
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
     )
+    role: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="member", server_default="member"
+    )
     joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class OrganizationCreationIdempotency(Base):
+    __tablename__ = "organization_creation_idempotency"
+    __table_args__ = (
+        UniqueConstraint(
+            "created_by_user_id",
+            "idempotency_key",
+            name="uq_organization_creation_idempotency_request",
+        ),
+        UniqueConstraint(
+            "organization_id",
+            name="uq_organization_creation_idempotency_organization_id",
+        ),
+    )
+
+    idempotency_id: Mapped[str] = mapped_column(String, primary_key=True)
+    created_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.organization_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class OrganizationAuditLog(Base):
+    __tablename__ = "organization_audit_logs"
+    __table_args__ = (
+        Index(
+            "ix_organization_audit_logs_organization_created",
+            "organization_id",
+            "created_at",
+        ),
+    )
+
+    audit_id: Mapped[str] = mapped_column(String, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.organization_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    actor_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"),
+        index=True,
+    )
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    before_data: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    after_data: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
@@ -254,6 +357,41 @@ class Workspace(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class WorkspaceCreationIdempotency(Base):
+    __tablename__ = "workspace_creation_idempotency"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "created_by_user_id",
+            "idempotency_key",
+            name="uq_workspace_creation_idempotency_request",
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            name="uq_workspace_creation_idempotency_workspace_id",
+        ),
+    )
+
+    idempotency_id: Mapped[str] = mapped_column(String, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.organization_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(
+        ForeignKey("workspaces.workspace_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
@@ -483,12 +621,16 @@ __all__ = [
     "AuthSession",
     "LocalPasswordCredential",
     "Organization",
+    "OrganizationAuditLog",
+    "OrganizationCreationIdempotency",
     "OrganizationMembership",
+    "ORGANIZATION_ROLES",
     "SSOOAuthState",
     "User",
     "WORKSPACE_ROLES",
     "Workspace",
     "WorkspaceApiKey",
+    "WorkspaceCreationIdempotency",
     "WorkspaceInvitation",
     "WorkspaceInviteLink",
     "WorkspaceMembership",

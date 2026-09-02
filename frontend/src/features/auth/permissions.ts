@@ -8,9 +8,10 @@ import type { WorkspaceRole } from './api.ts'
  * exists so the interface can converge before a request is sent, instead of
  * offering controls that are guaranteed to answer 403.
  *
- * `GET /auth/me` currently returns only a role per workspace, so the matrix has
- * to be duplicated here. Once the server sends an explicit permission list the
- * lookup below should read it instead, and this table can be deleted.
+ * `GET /auth/me` currently returns the role plus the workspace-level
+ * `reviewer_can_run_agent` exception, so the matrix has to be duplicated here.
+ * Once the server sends an explicit permission list the lookup below should
+ * read it instead, and this table can be deleted.
  */
 export type Permission =
   | 'workspace.read'
@@ -62,11 +63,23 @@ export const permissionRoles: Record<Permission, readonly WorkspaceRole[]> = {
   'api_key.manage': ownerAdmin,
 }
 
+export type WorkspacePermissionOverrides = {
+  reviewerCanRunAgent?: boolean
+}
+
 export function roleHasPermission(
   role: WorkspaceRole | null | undefined,
   permission: Permission,
+  overrides: WorkspacePermissionOverrides = {},
 ): boolean {
   if (!role) return false
+  if (
+    permission === 'agent.run'
+    && role === 'reviewer'
+    && overrides.reviewerCanRunAgent === true
+  ) {
+    return true
+  }
   return permissionRoles[permission].includes(role)
 }
 

@@ -208,6 +208,177 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /agent/preferences:
+    get:
+      tags: [agent]
+      summary: 查询当前用户在工作区内的 Agent 默认设置
+      operationId: getAgentWorkbenchPreferences
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      responses:
+        "200":
+          description: Agent 工作台默认设置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWorkbenchPreferencesResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    put:
+      tags: [agent]
+      summary: 更新当前用户在工作区内的 Agent 默认设置
+      operationId: updateAgentWorkbenchPreferences
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentWorkbenchPreferencesRequest"
+      responses:
+        "200":
+          description: Agent 工作台默认设置已更新
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWorkbenchPreferencesResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+
+  /agent/notifications:
+    get:
+      tags: [agent]
+      summary: 查询当前用户的跨设备 Agent 通知
+      operationId: listAgentNotifications
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - name: unread_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Agent 通知列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNotificationPageResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /agent/notifications/{notification_id}/read:
+    patch:
+      tags: [agent]
+      summary: 将一条 Agent 通知标记为已读
+      operationId: markAgentNotificationRead
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: 已读 Agent 通知
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNotificationResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /agent/notification-delivery-capabilities:
+    get:
+      tags: [agent]
+      summary: 查询 Agent 离线通知投递能力
+      operationId: getAgentNotificationDeliveryCapabilities
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      responses:
+        "200":
+          description: Agent 离线通知投递能力
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentNotificationDeliveryCapabilitiesResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /agent/push-subscription:
+    put:
+      tags: [agent]
+      summary: 保存当前浏览器的 Agent Web Push 订阅
+      operationId: upsertAgentPushSubscription
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentPushSubscriptionRequest"
+      responses:
+        "200":
+          description: Agent Web Push 订阅已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPushSubscriptionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /agent/push-subscription/disable:
+    post:
+      tags: [agent]
+      summary: 停用当前浏览器的 Agent Web Push 订阅
+      operationId: disableAgentPushSubscription
+      security:
+        - SessionCookie: []
+          WorkspaceHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisableAgentPushSubscriptionRequest"
+      responses:
+        "200":
+          description: Agent Web Push 订阅已停用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPushSubscriptionResponse"
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /agent/sessions:
     post:
       tags: [agent]
@@ -1258,6 +1429,94 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /auth/me/avatar:
+    get:
+      tags: [authentication]
+      summary: 读取当前账号头像
+      operationId: getCurrentUserAvatar
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: 当前账号头像
+          headers:
+            ETag:
+              schema: {type: string}
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+        "304":
+          description: 头像内容未变化
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [authentication]
+      summary: 上传或替换当前账号头像
+      description: 仅接受 PNG、JPEG 或 WebP；上传体最大 1 MB。
+      operationId: uploadCurrentUserAvatar
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: 头像已保存
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserAvatarResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: 头像超过 1 MB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "415":
+          description: 头像类型不受支持或与内容不匹配
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: 头像内容无法读取
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [authentication]
+      summary: 删除当前账号头像
+      operationId: deleteCurrentUserAvatar
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: 头像已删除或原本不存在
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /auth/bootstrap/complete:
     post:
       tags: [authentication]
@@ -1462,6 +1721,7 @@ paths:
     get:
       tags: [organizations]
       summary: 查询当前账号的 Organization 与 Workspace
+      description: Organization 会完整返回；其中 workspaces 仅列出当前账号拥有 WorkspaceMembership 的活跃 Workspace。
       operationId: listOrganizations
       security:
         - SessionCookie: []
@@ -1474,12 +1734,23 @@ paths:
                 $ref: "#/components/schemas/OrganizationListResponse"
     post:
       tags: [organizations]
-      summary: 创建 Organization 及首个 Workspace
+      summary: 创建 Organization
+      description: >-
+        默认只创建 Organization 和 owner 成员关系。workspace_name 是旧客户端的
+        兼容字段；提供时仍在同一事务中创建首个 Workspace 并初始化岗位领域目录。
+        Idempotency-Key 在当前账号范围内唯一；相同 key 和请求安全重放，不同请求返回 409。
       operationId: createOrganization
       security:
         - SessionCookie: []
       parameters:
         - $ref: "#/components/parameters/CsrfToken"
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
       requestBody:
         required: true
         content:
@@ -1495,6 +1766,157 @@ paths:
                 $ref: "#/components/schemas/OrganizationCreatedResponse"
         "400":
           $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /organizations/{organization_id}:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      tags: [organizations]
+      summary: 查询 Organization
+      description: 非成员统一返回 404；workspaces 只包含当前账号实际加入的活跃 Workspace。
+      operationId: getOrganization
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: Organization 信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [organizations]
+      summary: 修改 Organization
+      description: 仅 Organization owner 或 admin 可以修改。
+      operationId: updateOrganization
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationRequest"
+      responses:
+        "200":
+          description: Organization 已更新
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [organizations]
+      summary: 删除 Organization
+      description: >-
+        仅 owner 可以操作；请求体必须提交当前名称确认，且 Organization 下不能有
+        活跃 Workspace。删除采用软删除，随后所有列表和访问入口都视为不存在。
+      operationId: deleteOrganization
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteOrganizationRequest"
+      responses:
+        "204":
+          description: Organization 已软删除
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /organizations/{organization_id}/workspaces:
+    get:
+      tags: [organizations]
+      summary: 查询当前账号可访问的 Organization Workspace
+      operationId: listOrganizationWorkspaces
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
+      responses:
+        "200":
+          description: 当前账号拥有 WorkspaceMembership 的活跃 Workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationWorkspaceListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [organizations]
+      summary: 在已有 Organization 中创建 Workspace
+      description: |
+        仅 Organization owner 或 admin 可以创建。创建者成为新 Workspace 的 owner，
+        并在同一事务中从默认 Workspace 克隆已发布岗位领域目录。
+        Idempotency-Key 在 Organization、当前账号和本操作范围内唯一；使用相同 key
+        重放相同请求时返回同一个 Workspace，使用相同 key 提交不同请求时返回 409；
+        若原 Workspace 已被删除，也返回 409，不会以旧 key 创建替代 Workspace。
+        若创建者已失去原 Workspace 的成员关系，重放返回 403 且不返回 Workspace 元数据。
+      operationId: createWorkspace
+      security:
+        - SessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
+        - $ref: "#/components/parameters/CsrfToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkspaceRequest"
+      responses:
+        "201":
+          description: 请求成功；首次创建时当前账号成为 Workspace owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /workspaces/{workspace_id}:
     parameters:
@@ -1545,6 +1967,7 @@ paths:
     delete:
       tags: [organizations]
       summary: 删除 Workspace
+      description: Organization 至少保留一个活跃 Workspace；删除最后一个时返回 409。
       operationId: deleteWorkspace
       security:
         - SessionCookie: []
@@ -5213,21 +5636,13 @@ paths:
                     format: binary
                 settings:
                   type: [string, "null"]
-                  description: JSON 编码的本批解析设置，优先于同名独立表单字段
-                target_job_id:
-                  type: [string, "null"]
-                  maxLength: 200
+                  description: JSON 编码的本批解析设置，仅包含 normalize_skills 与 hallucination_guard
                 normalize_skills:
                   type: boolean
                   default: true
                 hallucination_guard:
                   type: boolean
                   default: true
-                auto_confirm_threshold:
-                  type: number
-                  exclusiveMinimum: 0
-                  maximum: 1
-                  default: 0.9
       responses:
         "202":
           description: 简历解析任务已受理
@@ -5375,11 +5790,99 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+    post:
+      tags: [resumes]
+      summary: 编辑简历并发布新版本
+      operationId: createResumeEditVersion
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResumeEditRequest"
+      responses:
+        "200":
+          description: 编辑已作为不可变的新版本发布并直接入库
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeVersionMutationResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /resumes/{resume_id}/versions/{run_no}:
+    get:
+      tags: [resumes]
+      summary: 查询指定简历版本快照
+      operationId: getResumeVersion
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+        - name: run_no
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: 指定版本的完整结构化快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeParseResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resumes/{resume_id}/versions/{run_no}/restore:
+    post:
+      tags: [resumes]
+      summary: 将历史简历快照恢复为新版本
+      operationId: restoreResumeVersion
+      parameters:
+        - $ref: "#/components/parameters/ResumeId"
+        - name: run_no
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResumeRestoreRequest"
+      responses:
+        "200":
+          description: 历史快照已复制为新的当前版本，原历史不被覆盖
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResumeVersionMutationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /resumes/{resume_id}/fields:
     patch:
       tags: [resumes]
       summary: 校对简历字段、经历或技能
+      deprecated: true
       operationId: patchResumeReviewItem
       parameters:
         - $ref: "#/components/parameters/ResumeId"
@@ -5411,6 +5914,7 @@ paths:
     post:
       tags: [resumes]
       summary: 人工补录简历技能
+      deprecated: true
       operationId: addResumeReviewSkill
       parameters:
         - $ref: "#/components/parameters/ResumeId"
@@ -5453,6 +5957,7 @@ paths:
     post:
       tags: [resumes]
       summary: 人工补录简历经历条目
+      deprecated: true
       operationId: addResumeReviewProfileItem
       parameters:
         - $ref: "#/components/parameters/ResumeId"
@@ -5492,6 +5997,7 @@ paths:
     post:
       tags: [resumes]
       summary: 确认简历校对结果入库
+      deprecated: true
       operationId: confirmResumeReview
       parameters:
         - $ref: "#/components/parameters/ResumeId"
@@ -5560,18 +6066,11 @@ paths:
                   description: 可选的新源文件；不提供时复用上一版本文件
                 settings:
                   type: [string, "null"]
-                  description: JSON 编码的解析设置
-                target_job_id:
-                  type: [string, "null"]
-                  maxLength: 200
+                  description: JSON 编码的解析设置，仅包含 normalize_skills 与 hallucination_guard
                 normalize_skills:
                   type: [boolean, "null"]
                 hallucination_guard:
                   type: [boolean, "null"]
-                auto_confirm_threshold:
-                  type: [number, "null"]
-                  exclusiveMinimum: 0
-                  maximum: 1
       responses:
         "202":
           description: 已创建重新解析版本
@@ -6390,6 +6889,13 @@ components:
       schema:
         type: string
         minLength: 1
+    OrganizationId:
+      name: organization_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
     UserId:
       name: user_id
       in: path
@@ -6430,7 +6936,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: 在当前 Workspace、Agent 资源与 actor 范围内标识一次写请求
+      description: 在目标租户或资源、具体写操作与 actor 范围内标识一次写请求
       schema:
         type: string
         minLength: 1
@@ -7565,6 +8071,10 @@ components:
         - run.manual_repair
         - run.manual_repair_summary
 
+    AgentNotificationKind:
+      type: string
+      enum: [waiting_input, waiting_approval, completed, failed]
+
     AgentBudget:
       type: object
       additionalProperties: false
@@ -7589,6 +8099,202 @@ components:
           minimum: 1
           maximum: 20
           default: 2
+
+    AgentNotificationPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - desktop
+        - web_push
+        - email
+        - sound
+        - tab_badge
+        - waiting_input
+        - waiting_approval
+        - completed
+        - failed
+      properties:
+        desktop: {type: boolean}
+        web_push: {type: boolean}
+        email: {type: boolean}
+        sound: {type: boolean}
+        tab_badge: {type: boolean}
+        waiting_input: {type: boolean}
+        waiting_approval: {type: boolean}
+        completed: {type: boolean}
+        failed: {type: boolean}
+
+    AgentContextPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required: [history_enabled, history_retention_days]
+      properties:
+        history_enabled: {type: boolean}
+        history_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+
+    UpdateAgentWorkbenchPreferencesRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, notifications, context]
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+        notifications:
+          $ref: "#/components/schemas/AgentNotificationPreferencesRequest"
+        context:
+          $ref: "#/components/schemas/AgentContextPreferencesRequest"
+
+    AgentNotificationPreferencesData:
+      type: object
+      additionalProperties: false
+      required:
+        - desktop
+        - web_push
+        - email
+        - sound
+        - tab_badge
+        - waiting_input
+        - waiting_approval
+        - completed
+        - failed
+      properties:
+        desktop: {type: boolean}
+        web_push: {type: boolean}
+        email: {type: boolean}
+        sound: {type: boolean}
+        tab_badge: {type: boolean}
+        waiting_input: {type: boolean}
+        waiting_approval: {type: boolean}
+        completed: {type: boolean}
+        failed: {type: boolean}
+
+    AgentContextPreferencesData:
+      type: object
+      additionalProperties: false
+      required: [history_enabled, history_retention_days]
+      properties:
+        history_enabled: {type: boolean}
+        history_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+
+    AgentWorkbenchPreferencesData:
+      type: object
+      additionalProperties: false
+      required: [revision, notifications, context, updated_at]
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+        notifications:
+          $ref: "#/components/schemas/AgentNotificationPreferencesData"
+        context:
+          $ref: "#/components/schemas/AgentContextPreferencesData"
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+
+    AgentNotificationData:
+      type: object
+      additionalProperties: false
+      required:
+        - notification_id
+        - run_id
+        - session_id
+        - kind
+        - source_event_sequence
+        - title
+        - body
+        - read_at
+        - created_at
+      properties:
+        notification_id: {type: string}
+        run_id: {type: string}
+        session_id: {type: string}
+        kind:
+          $ref: "#/components/schemas/AgentNotificationKind"
+        source_event_sequence:
+          type: integer
+          minimum: 1
+        title: {type: string}
+        body: {type: string}
+        read_at:
+          type: [string, "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    AgentNotificationPageData:
+      type: object
+      additionalProperties: false
+      required: [items, unread_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentNotificationData"
+        unread_count:
+          type: integer
+          minimum: 0
+
+    AgentNotificationDeliveryCapabilitiesData:
+      type: object
+      additionalProperties: false
+      required: [web_push_enabled, web_push_public_key, email_enabled]
+      properties:
+        web_push_enabled: {type: boolean}
+        web_push_public_key: {type: [string, "null"]}
+        email_enabled: {type: boolean}
+
+    AgentPushSubscriptionKeysRequest:
+      type: object
+      additionalProperties: false
+      required: [p256dh, auth]
+      properties:
+        p256dh:
+          type: string
+          minLength: 1
+          maxLength: 500
+        auth:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    AgentPushSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        keys:
+          $ref: "#/components/schemas/AgentPushSubscriptionKeysRequest"
+
+    DisableAgentPushSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          minLength: 1
+          maxLength: 4096
+
+    AgentPushSubscriptionData:
+      type: object
+      additionalProperties: false
+      required: [subscription_id, active]
+      properties:
+        subscription_id: {type: [string, "null"]}
+        active: {type: boolean}
 
     AgentBudgetUsage:
       type: object
@@ -7697,8 +8403,6 @@ components:
           type: string
           minLength: 1
           maxLength: 20000
-        budget:
-          $ref: "#/components/schemas/AgentBudget"
 
     AgentRunControlRequest:
       type: object
@@ -8552,7 +9256,13 @@ components:
     AgentRuntimeReadinessData:
       type: object
       additionalProperties: false
-      required: [accepts_runs, missing_components]
+      required:
+        - accepts_runs
+        - missing_components
+        - checked_at
+        - backend_version
+        - node
+        - components
       properties:
         accepts_runs:
           type: boolean
@@ -8565,6 +9275,40 @@ components:
           items:
             type: string
             enum: [agent_worker, postgres_checkpointer, run_lease]
+        checked_at:
+          type: string
+          format: date-time
+        backend_version:
+          type: string
+        node:
+          type: string
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRuntimeComponentData"
+
+    AgentRuntimeComponentData:
+      type: object
+      additionalProperties: false
+      required:
+        - component
+        - ready
+        - checked_at
+        - version
+        - reason_code
+        - detail
+      properties:
+        component:
+          type: string
+          enum: [agent_worker, postgres_checkpointer, run_lease]
+        ready:
+          type: boolean
+        checked_at:
+          type: string
+          format: date-time
+        version: {type: [string, "null"]}
+        reason_code: {type: [string, "null"]}
+        detail: {type: [string, "null"]}
 
     AgentRuntimeReadinessResponse:
       allOf:
@@ -8573,6 +9317,46 @@ components:
           properties:
             data:
               $ref: "#/components/schemas/AgentRuntimeReadinessData"
+
+    AgentWorkbenchPreferencesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentWorkbenchPreferencesData"
+
+    AgentNotificationPageResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentNotificationPageData"
+
+    AgentNotificationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentNotificationData"
+
+    AgentNotificationDeliveryCapabilitiesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentNotificationDeliveryCapabilitiesData"
+
+    AgentPushSubscriptionResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/AgentPushSubscriptionData"
 
     AgentRolloutStateData:
       type: object
@@ -8785,6 +9569,10 @@ components:
     WorkspaceRole:
       type: string
       enum: [owner, admin, data_manager, reviewer, analyst, viewer]
+
+    OrganizationRole:
+      type: string
+      enum: [owner, admin, member]
 
     AssignableWorkspaceRole:
       type: string
@@ -9080,7 +9868,7 @@ components:
           properties:
             data:
               type: object
-              required: [auth_kind, user_id, email, display_name, bootstrap_restricted, workspaces]
+              required: [auth_kind, user_id, email, display_name, avatar_url, bootstrap_restricted, workspaces]
               properties:
                 auth_kind:
                   type: string
@@ -9094,6 +9882,9 @@ components:
                   description: SSO 账号尚未设置真实本地邮箱时为 null
                 display_name:
                   type: string
+                avatar_url:
+                  type: [string, "null"]
+                  description: 带版本号的当前账号头像读取地址；尚未设置时为 null
                 bootstrap_restricted:
                   type: boolean
                 workspaces:
@@ -9101,16 +9892,73 @@ components:
                   items:
                     $ref: "#/components/schemas/WorkspaceAccessItem"
 
+    UserAvatarResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: object
+              additionalProperties: false
+              required: [avatar_url, content_type, size_bytes, updated_at]
+              properties:
+                avatar_url:
+                  type: string
+                content_type:
+                  type: string
+                  enum: [image/jpeg, image/png, image/webp]
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 1048576
+                updated_at:
+                  type: string
+                  format: date-time
+
     CreateOrganizationRequest:
       type: object
       additionalProperties: false
-      required: [organization_name, workspace_name]
+      required: [organization_name]
       properties:
         organization_name:
           type: string
           minLength: 1
           maxLength: 200
         workspace_name:
+          deprecated: true
+          description: 兼容旧版客户端；新客户端应在创建组织后单独创建 Workspace
+          anyOf:
+            - type: string
+              minLength: 1
+              maxLength: 200
+            - type: "null"
+
+    UpdateOrganizationRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    DeleteOrganizationRequest:
+      type: object
+      additionalProperties: false
+      required: [confirmation_name]
+      properties:
+        confirmation_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    CreateWorkspaceRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
           type: string
           minLength: 1
           maxLength: 200
@@ -9268,7 +10116,13 @@ components:
     OrganizationData:
       type: object
       additionalProperties: false
-      required: [organization_id, name, slug, workspaces]
+      required:
+        - organization_id
+        - name
+        - slug
+        - role
+        - can_create_workspace
+        - workspaces
       properties:
         organization_id:
           type: string
@@ -9276,8 +10130,14 @@ components:
           type: string
         slug:
           type: string
+        role:
+          $ref: "#/components/schemas/OrganizationRole"
+        can_create_workspace:
+          type: boolean
+          description: 当前账号是否可以在此 Organization 中创建 Workspace
         workspaces:
           type: array
+          description: 当前账号拥有 WorkspaceMembership 的活跃 Workspace
           items:
             $ref: "#/components/schemas/WorkspaceData"
 
@@ -9302,6 +10162,24 @@ components:
               properties:
                 organization:
                   $ref: "#/components/schemas/OrganizationData"
+
+    OrganizationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/OrganizationData"
+
+    OrganizationWorkspaceListResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: "#/components/schemas/WorkspaceData"
 
     WorkspaceResponse:
       allOf:
@@ -18013,7 +18891,7 @@ components:
 
     ResumeRunState:
       type: object
-      required: [parse_run_id, run_no, parse_status, stage, stage_label, progress, completed_stages, stage_updated_at, state_version, attempt_count, retry_count, max_retries, retryable, started_at, finished_at, review_status, target_job_id, normalize_skills, hallucination_guard, auto_confirm_threshold, trigger]
+      required: [parse_run_id, run_no, parse_status, stage, stage_label, progress, completed_stages, stage_updated_at, state_version, attempt_count, retry_count, max_retries, retryable, started_at, finished_at, review_status, normalize_skills, hallucination_guard, trigger]
       properties:
         parse_run_id:
           type: string
@@ -18068,19 +18946,13 @@ components:
         review_revision:
           type: [integer, "null"]
           minimum: 0
-        target_job_id:
-          type: [string, "null"]
         normalize_skills:
           type: boolean
         hallucination_guard:
           type: boolean
-        auto_confirm_threshold:
-          type: number
-          minimum: 0
-          maximum: 1
         trigger:
           type: string
-          enum: [upload, retry, reparse]
+          enum: [upload, retry, reparse, edit, restore]
 
     ResumeProgressResponse:
       allOf:
@@ -18109,7 +18981,7 @@ components:
           maximum: 1
         trigger:
           type: string
-          enum: [upload, retry, reparse]
+          enum: [upload, retry, reparse, edit, restore]
         parent_parse_run_id:
           type: [string, "null"]
         review_status:
@@ -18139,6 +19011,70 @@ components:
           format: date-time
         current:
           type: boolean
+        change_reason:
+          type: [string, "null"]
+          maxLength: 500
+
+    ResumeEditSkill:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        level: {type: [string, "null"], maxLength: 30}
+
+    ResumeEditRequest:
+      type: object
+      additionalProperties: false
+      required: [candidate_name, work_experience_years, change_reason, expected_parse_run_id]
+      properties:
+        candidate_name: {type: string, minLength: 1, maxLength: 200}
+        work_experience_years: {type: number, minimum: 0, maximum: 100}
+        education:
+          type: array
+          maxItems: 100
+          items: {type: string}
+        work_experiences:
+          type: array
+          maxItems: 100
+          items: {type: string}
+        project_experiences:
+          type: array
+          maxItems: 100
+          items: {type: string}
+        skills:
+          type: array
+          maxItems: 300
+          items:
+            $ref: "#/components/schemas/ResumeEditSkill"
+        change_reason: {type: string, minLength: 1, maxLength: 500}
+        expected_parse_run_id: {type: string, minLength: 1, maxLength: 64}
+
+    ResumeRestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [change_reason]
+      properties:
+        change_reason: {type: string, minLength: 1, maxLength: 500}
+
+    ResumeVersionMutation:
+      type: object
+      required: [resume_id, parse_run_id, run_no, version, status, change_reason]
+      properties:
+        resume_id: {type: string}
+        parse_run_id: {type: string}
+        run_no: {type: integer, minimum: 1}
+        version: {type: string}
+        status: {type: string, const: confirmed}
+        change_reason: {type: string}
+
+    ResumeVersionMutationResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiSuccess"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ResumeVersionMutation"
 
     ResumeVersionsData:
       type: object
@@ -18270,7 +19206,7 @@ components:
     ResumeWorkbenchTodayStats:
       type: object
       additionalProperties: false
-      required: [parsed_count, success_rate, avg_seconds, pending_review, snapshot_limit, snapshot_truncated]
+      required: [parsed_count, imported_count, success_rate, avg_seconds, snapshot_limit, snapshot_truncated]
       properties:
         parsed_count:
           type: integer
@@ -18278,6 +19214,10 @@ components:
           description: >-
             今日创建的解析运行数。以运行为单位，同一份简历当天的
             retry / reparse 各计一次
+        imported_count:
+          type: integer
+          minimum: 0
+          description: 今日解析成功并直接写入人才库的版本数
         success_rate:
           type: [number, "null"]
           minimum: 0
@@ -18287,9 +19227,6 @@ components:
           type: [number, "null"]
           minimum: 0
           description: 今日成功运行的平均耗时秒数；没有可用耗时样本时为 null
-        pending_review:
-          type: integer
-          minimum: 0
         snapshot_limit:
           type: integer
           minimum: 0
@@ -18298,7 +19235,7 @@ components:
           type: boolean
           description: >-
             当日运行数超过 snapshot_limit 时为 true。parsed_count / success_rate /
-            avg_seconds 只覆盖快照内的运行；pending_review 始终是全量精确计数
+            avg_seconds / imported_count 只覆盖快照内的运行
 
     ResumeWorkbenchTodayStatsResponse:
       allOf:
@@ -18350,7 +19287,7 @@ components:
           description: 解析或校对得到的候选人姓名；未识别出姓名时为 null
         status:
           type: string
-          enum: [waiting, parsing, review, confirmed, failed]
+          enum: [waiting, parsing, confirmed, failed]
         progress:
           type: number
           minimum: 0
@@ -18371,7 +19308,7 @@ components:
         low_confidence_count:
           type: [integer, "null"]
           minimum: 0
-          description: 仅解析成功的运行统计待校对项，其余状态为 null
+          description: 解析成功后为 0；低置信提示不再阻塞入库
         skill_count:
           type: integer
           minimum: 0
@@ -18398,16 +19335,13 @@ components:
     ResumeWorkbenchQueueCounts:
       type: object
       additionalProperties: false
-      required: [all, parsing, review, confirmed, failed]
+      required: [all, parsing, confirmed, failed]
       description: 关键词与状态过滤之前的全量分状态计数；parsing 合并 waiting 与 parsing
       properties:
         all:
           type: integer
           minimum: 0
         parsing:
-          type: integer
-          minimum: 0
-        review:
           type: integer
           minimum: 0
         confirmed:

@@ -26,6 +26,7 @@ type GlobalNavigationPanelProps = {
   recentCountLabel: string
   returnFocusRef: RefObject<HTMLButtonElement | null>
   role: WorkspaceRole | null
+  reviewerCanRunAgent: boolean
 }
 
 export function GlobalNavigationPanel({
@@ -37,6 +38,7 @@ export function GlobalNavigationPanel({
   recentCountLabel,
   returnFocusRef,
   role,
+  reviewerCanRunAgent,
 }: GlobalNavigationPanelProps) {
   const { english, text } = useUiLanguage()
   const [query, setQuery] = useState('')
@@ -49,7 +51,9 @@ export function GlobalNavigationPanel({
     )
 
   const filteredGroups = useMemo(() => {
-    const visibleGroups = getNavigationGroupsForRole(role).map((group) => ({
+    const visibleGroups = getNavigationGroupsForRole(role, undefined, {
+      reviewerCanRunAgent,
+    }).map((group) => ({
       ...group,
       label: english ? navigationGroupLabelsEn[group.id] ?? group.label : group.label,
       items: group.items.map((item) => item.section && english
@@ -76,7 +80,7 @@ export function GlobalNavigationPanel({
 
       return items.length > 0 ? [{ ...group, items }] : []
     })
-  }, [english, query, role])
+  }, [english, query, reviewerCanRunAgent, role])
 
   function selectItem(item: NavigationItem) {
     if (item.status !== 'available' || !item.section) {

@@ -51,7 +51,6 @@ import {
   formatJson,
   REASONING_EFFORTS,
   readInputQuestions,
-  toIntegerAtLeast,
   updatePendingMessagesByRun,
   type AgentInputQuestion,
   type ReasoningEffort,
@@ -578,10 +577,6 @@ export function AgentTestPage({
   const [reasoningEffort, setReasoningEffort] = useState<
     ReasoningEffort | ''
   >('')
-  const [maxTurns, setMaxTurns] = useState(8)
-  const [maxLlmRequests, setMaxLlmRequests] = useState(12)
-  const [maxToolCalls, setMaxToolCalls] = useState(16)
-  const [maxRepeatedAction, setMaxRepeatedAction] = useState(2)
 
   const [session, setSession] = useState<AgentSession | null>(null)
   const [run, setRun] = useState<AgentRun | null>(null)
@@ -1246,12 +1241,6 @@ export function AgentTestPage({
           purpose: purpose.trim(),
           reasoningEffort,
           userMessage,
-          budget: {
-            max_turns: maxTurns,
-            max_llm_requests: maxLlmRequests,
-            max_tool_calls: maxToolCalls,
-            max_repeated_action: maxRepeatedAction,
-          },
         }),
         { 'Idempotency-Key': createAgentId('run') },
       )
@@ -1263,10 +1252,6 @@ export function AgentTestPage({
   }, [
     connectSocket,
     executeRequest,
-    maxLlmRequests,
-    maxRepeatedAction,
-    maxToolCalls,
-    maxTurns,
     purpose,
     reasoningEffort,
     runBusyAction,
@@ -2039,19 +2024,13 @@ export function AgentTestPage({
                   </section>
 
                   <details className="agent-chat-disclosure" open>
-                    <summary><span><Settings2 size={14} aria-hidden="true" />{text('高级 Run 参数', 'Advanced run parameters')}</span><span>workflow / budget</span></summary>
+                    <summary><span><Settings2 size={14} aria-hidden="true" />{text('高级 Run 参数', 'Advanced run parameters')}</span><span>workflow</span></summary>
                     <div className="agent-chat-field-grid">
                       <label className="agent-chat-field"><span>workflow_name</span><input value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} /></label>
                       <label className="agent-chat-field"><span>workflow_version</span><input value={workflowVersion} onChange={(event) => setWorkflowVersion(event.target.value)} /></label>
                       <label className="agent-chat-field agent-chat-field--full"><span>purpose</span><input value={purpose} onChange={(event) => setPurpose(event.target.value)} /></label>
                       <label className="agent-chat-field agent-chat-field--full"><span>user_message</span><textarea rows={4} value={userMessage} onChange={(event) => setUserMessage(event.target.value)} /></label>
                       <label className="agent-chat-field agent-chat-field--full"><span>reasoning_effort</span><ThemedSelect value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value as ReasoningEffort | '')}><option value="">profile default</option>{REASONING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}</ThemedSelect><small>{text('显式档位必须由模型原生支持，不会自动降档。', 'An explicit effort level must be supported by the model; it will not be downgraded automatically.')}</small></label>
-                    </div>
-                    <div className="agent-chat-budget-grid">
-                      <label className="agent-chat-field"><span>max_turns</span><input type="number" min={1} value={maxTurns} onChange={(event) => setMaxTurns(toIntegerAtLeast(event.target.value, 1, 1))} /></label>
-                      <label className="agent-chat-field"><span>max_llm_requests</span><input type="number" min={1} value={maxLlmRequests} onChange={(event) => setMaxLlmRequests(toIntegerAtLeast(event.target.value, 1, 1))} /></label>
-                      <label className="agent-chat-field"><span>max_tool_calls</span><input type="number" min={0} value={maxToolCalls} onChange={(event) => setMaxToolCalls(toIntegerAtLeast(event.target.value, 0, 0))} /></label>
-                      <label className="agent-chat-field"><span>max_repeated_action</span><input type="number" min={1} value={maxRepeatedAction} onChange={(event) => setMaxRepeatedAction(toIntegerAtLeast(event.target.value, 1, 1))} /></label>
                     </div>
                   </details>
                 </div>

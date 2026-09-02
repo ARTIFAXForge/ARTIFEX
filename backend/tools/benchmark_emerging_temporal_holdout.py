@@ -250,7 +250,7 @@ def _jaccard(a: frozenset, b: frozenset) -> float:
 
 def _cluster_pseudo_candidates(listings: tuple[JobListing, ...], clusters) -> list[dict]:
     """把任意一个簇当作伪候选：核心技能 = 过半成员 required 的技能。"""
-    by_id = {l.job_id: l for l in listings}
+    by_id = {listing.job_id: listing for listing in listings}
     out: list[dict] = []
     for cluster in clusters:
         members = [by_id[m.job_id.split(":")[0]] for m in cluster] if cluster and hasattr(cluster[0], "job_id") and ":" in cluster[0].job_id else list(cluster)
@@ -330,7 +330,7 @@ def phase_evaluate(args: argparse.Namespace) -> None:
     from artifex.discovery.cluster import cluster_listings
 
     clusters = cluster_listings(w1, min_pair_similarity=0.35, title_ratio=0.35)
-    by_id = {l.job_id: l for l in w1}
+    by_id = {listing.job_id: listing for listing in w1}
     baseline_clusters = []
     seen_keys = {(c["name"], tuple(sorted(c["core"]))) for c in novel_candidates}
     for cluster in clusters:
@@ -361,11 +361,11 @@ def phase_evaluate(args: argparse.Namespace) -> None:
         )
 
     w2_by_field: dict[str, list[frozenset]] = {}
-    for l in w2:
-        w2_by_field.setdefault(l.field, []).append(l.required_skill_ids())
+    for listing in w2:
+        w2_by_field.setdefault(listing.field, []).append(listing.required_skill_ids())
     w1_by_field: dict[str, list[JobListing]] = {}
-    for l in w1:
-        w1_by_field.setdefault(l.field, []).append(l)
+    for listing in w1:
+        w1_by_field.setdefault(listing.field, []).append(listing)
 
     for cand in novel_candidates + baseline_clusters:
         cand.update(_materialize(cand["core"], w2_by_field.get(cand["field"], [])))

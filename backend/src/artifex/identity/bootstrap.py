@@ -197,6 +197,7 @@ class OwnerBootstrapService:
                         OrganizationMembership(
                             organization_id=organization.organization_id,
                             user_id=user_id,
+                            role="owner",
                         ),
                         WorkspaceMembership(
                             workspace_id=workspace.workspace_id,

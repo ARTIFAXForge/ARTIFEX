@@ -6,7 +6,6 @@ import {
   useState,
 } from 'react'
 import {
-  KeyRound,
   Link2,
   LoaderCircle,
   RefreshCw,
@@ -16,6 +15,9 @@ import {
 } from 'lucide-react'
 
 import { ApiRequestError } from '../../api/client'
+import dingtalkIcon from '../../assets/icons/auth-dingtalk.svg'
+import feishuIcon from '../../assets/icons/auth-feishu.svg'
+import wechatIcon from '../../assets/icons/auth-wechat.svg'
 import { useUiLanguage } from '../../i18n/uiLanguage'
 import type { SSOProvider } from './api'
 import {
@@ -41,6 +43,12 @@ export type AccountSecurityPanelProps = {
 type PendingAction = {
   provider: SSOProvider
   kind: 'bind' | 'unbind'
+}
+
+const ssoProviderIcons: Record<SSOProvider, string> = {
+  feishu: feishuIcon,
+  dingtalk: dingtalkIcon,
+  wechat: wechatIcon,
 }
 
 function getSessionStorage(): AccountStorage | null {
@@ -96,7 +104,6 @@ export function AccountSecurityPanel({
   const listRequestRef = useRef<AbortController | null>(null)
   const actionRequestRef = useRef<AbortController | null>(null)
   const titleId = useId()
-  const descriptionId = useId()
   const [identities, setIdentities] = useState<SSOIdentityItem[]>([])
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(
     'loading',
@@ -265,7 +272,6 @@ export function AccountSecurityPanel({
       ref={dialogRef}
       className="account-security-panel"
       aria-labelledby={titleId}
-      aria-describedby={descriptionId}
       onClick={(event) => {
         if (event.target === event.currentTarget && !isActionPending) {
           event.currentTarget.close()
@@ -284,9 +290,6 @@ export function AccountSecurityPanel({
           <div>
             <p>{text('账号安全', 'Account security')}</p>
             <h2 id={titleId}>{text('账号与登录方式', 'Account and sign-in methods')}</h2>
-            <span id={descriptionId}>
-              {text('管理可用于登录当前 ARTIFEX 账号的第三方身份。', 'Manage third-party identities that can sign in to this ARTIFEX account.')}
-            </span>
           </div>
           <button
             className="account-security-panel__close"
@@ -352,7 +355,6 @@ export function AccountSecurityPanel({
             <div className="account-security-panel__section-heading">
               <div>
                 <h3 id={`${titleId}-methods`}>{text('第三方登录', 'Third-party sign-in')}</h3>
-                <p>{text('绑定后可直接使用对应组织账号进入工作台。', 'Connect an organization account to sign in directly.')}</p>
               </div>
               {loadState === 'ready' && (
                 <button
@@ -401,7 +403,13 @@ export function AccountSecurityPanel({
                   return (
                     <li key={identity.provider} className="account-security-panel__method">
                       <span className="account-security-panel__method-icon" aria-hidden="true">
-                        <KeyRound size={17} strokeWidth={1.8} />
+                        <img
+                          src={ssoProviderIcons[identity.provider]}
+                          alt=""
+                          width="22"
+                          height="22"
+                          decoding="async"
+                        />
                       </span>
                       <span className="account-security-panel__method-copy">
                         <span className="account-security-panel__method-title">

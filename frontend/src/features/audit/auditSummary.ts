@@ -60,7 +60,10 @@ function readOutcome(item: AuditLogItem, english: boolean): string {
 
   switch (item.action) {
     case 'extraction_revision.created':
+    case 'workspace.created':
       return 'created'
+    case 'workspace.deleted':
+      return 'deleted'
     case 'review_status.bulk_set':
       return readString(item.after_data, 'target_status') ?? (english ? 'recorded' : '已记录')
     default:
@@ -110,6 +113,30 @@ export function getAuditSummary(
   const outcome = readOutcome(item, english)
 
   switch (item.action) {
+    case 'workspace.created': {
+      const workspaceName = readString(item.after_data, 'name')
+      return {
+        label: english ? 'Workspace created' : '创建工作区',
+        description: workspaceName
+          ? english ? `Created workspace “${workspaceName}”` : `创建工作区「${workspaceName}」`
+          : english ? 'Created a workspace' : '创建工作区',
+        outcome,
+        tone: getTone(outcome),
+        reason: null,
+      }
+    }
+    case 'workspace.deleted': {
+      const workspaceName = readString(item.before_data, 'name')
+      return {
+        label: english ? 'Workspace deleted' : '删除工作区',
+        description: workspaceName
+          ? english ? `Deleted workspace “${workspaceName}”` : `删除工作区「${workspaceName}」`
+          : english ? 'Deleted a workspace' : '删除工作区',
+        outcome,
+        tone: getTone(outcome),
+        reason: null,
+      }
+    }
     case 'skill.merge': {
       const mergedCount = readArrayLength(item.before_data, 'merged_skill_ids')
       const description =

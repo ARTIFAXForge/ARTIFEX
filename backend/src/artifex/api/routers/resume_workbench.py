@@ -76,7 +76,7 @@ async def get_queue(
     service: FromDishka[ResumeService],
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    status_filter: Literal["parsing", "review", "confirmed", "failed"] | None = Query(
+    status_filter: Literal["parsing", "confirmed", "failed"] | None = Query(
         default=None, alias="status"
     ),
     keyword: str | None = Query(default=None, max_length=200),
@@ -266,7 +266,7 @@ async def get_talent(
         {
             "id": detail.resume_id,
             "name": detail.candidate_name or Path(detail.file_name).stem,
-            "status_label": "已确认入库",
+            "status_label": "已入库",
             "confidence": (
                 float(raw_confidence) if raw_confidence is not None else None
             ),

@@ -6,6 +6,7 @@ import {
   addReviewSkill,
   cancelParseItem,
   confirmResume,
+  createResumeEditVersion,
   createManualEntry,
   createMatchReport,
   deleteParseItem,
@@ -13,6 +14,7 @@ import {
   getMatchReport,
   getParseQueue,
   getResumeVersions,
+  getResumeVersion,
   getTalentProfile,
   getTalents,
   getTodayStats,
@@ -20,6 +22,7 @@ import {
   patchReviewItem,
   reparseResume,
   resetResumeParseApiCache,
+  restoreResumeVersion,
   retryParseItem,
   searchGraphJobs,
   uploadParseFiles,
@@ -180,7 +183,7 @@ describe('resume-parse real backend integration', () => {
           error: null,
         },
       ],
-      counts: { all: 6, parsing: 2, review: 1, confirmed: 2, failed: 1 },
+      counts: { all: 6, parsing: 2, confirmed: 3, failed: 1 },
       page: 2,
       page_size: 5,
       total: 2,
@@ -190,16 +193,16 @@ describe('resume-parse real backend integration', () => {
     }
     const statsResponse = {
       parsed_count: 12,
+      imported_count: 11,
       success_rate: 0.92,
       avg_seconds: 4.6,
-      pending_review: 3,
       snapshot_limit: 100,
       snapshot_truncated: false,
     }
     stubFetch((url) => {
       if (
         url ===
-        '/api/v1/resume-workbench/queue?page=2&page_size=5&status=review&keyword=%E5%BC%A0+%E6%98%8E'
+        '/api/v1/resume-workbench/queue?page=2&page_size=5&status=confirmed&keyword=%E5%BC%A0+%E6%98%8E'
       ) {
         return success(queueResponse)
       }
@@ -210,7 +213,7 @@ describe('resume-parse real backend integration', () => {
     })
 
     const queue = await getParseQueue({
-      status: 'review',
+      status: 'confirmed',
       keyword: '  张 明  ',
       page: 2,
       pageSize: 5,
@@ -223,7 +226,7 @@ describe('resume-parse real backend integration', () => {
       requests.map(({ url, method }) => ({ url, method })),
       [
         {
-          url: '/api/v1/resume-workbench/queue?page=2&page_size=5&status=review&keyword=%E5%BC%A0+%E6%98%8E',
+          url: '/api/v1/resume-workbench/queue?page=2&page_size=5&status=confirmed&keyword=%E5%BC%A0+%E6%98%8E',
           method: 'GET',
         },
         { url: '/api/v1/resume-workbench/stats/today', method: 'GET' },
@@ -239,10 +242,8 @@ describe('resume-parse real backend integration', () => {
       const files = body.getAll('files')
       assert.deepEqual(files.map((entry) => (entry as File).name), ['甲.pdf', '乙.txt'])
       assert.deepEqual(JSON.parse(String(body.get('settings'))), {
-        target_job_id: 'job_llm',
         normalize_skills: true,
         hallucination_guard: true,
-        auto_confirm_threshold: 0.9,
       })
       return success(
         {
@@ -263,11 +264,8 @@ describe('resume-parse real backend integration', () => {
     ]
 
     const receipt = await uploadParseFiles(files, {
-      target_job_id: 'job_llm',
-      target_job_name: '大模型算法工程师',
       normalize_skills: true,
       hallucination_guard: true,
-      auto_confirm_threshold: 0.9,
     })
 
     assert.deepEqual(receipt, {
@@ -302,11 +300,8 @@ describe('resume-parse real backend integration', () => {
     const receipt = await uploadParseFiles(
       [new File(['bad'], '坏.pdf'), new File(['%PDF-'], '好.pdf')],
       {
-        target_job_id: null,
-        target_job_name: null,
         normalize_skills: true,
         hallucination_guard: true,
-        auto_confirm_threshold: 0.9,
       },
     )
 
@@ -385,10 +380,8 @@ describe('resume-parse real backend integration', () => {
         assert.ok(body instanceof FormData)
         assert.equal((body.get('file') as File).name, '新版.pdf')
         assert.deepEqual(JSON.parse(String(body.get('settings'))), {
-          target_job_id: null,
           normalize_skills: true,
           hallucination_guard: true,
-          auto_confirm_threshold: 0.88,
         })
         return success({
           resume_id: 'resume/1',
@@ -428,11 +421,8 @@ describe('resume-parse real backend integration', () => {
       'resume/1',
       new File(['%PDF-'], '新版.pdf'),
       {
-        target_job_id: null,
-        target_job_name: null,
         normalize_skills: true,
         hallucination_guard: true,
-        auto_confirm_threshold: 0.88,
       },
     )
     const manualEntry = await createManualEntry('resume/1')
@@ -440,6 +430,7 @@ describe('resume-parse real backend integration', () => {
     assert.deepEqual(versions, [
       {
         parse_run_id: 'run_3',
+        run_no: 3,
         version: 'v3',
         date: '2026-08-28T00:00:00Z',
         confidence: 0.94,
@@ -468,6 +459,55 @@ describe('resume-parse real backend integration', () => {
     )
   })
 
+  it('creates, previews and restores immutable edit versions', async () => {
+    stubFetch((url, init) => {
+      if (url === '/api/v1/resumes/resume%2F1/versions' && init.method === 'POST') {
+        assert.deepEqual(JSON.parse(String(init.body)), {
+          candidate_name: '张明',
+          work_experience_years: 3,
+          education: ['示例大学 · 本科'],
+          work_experiences: ['示例科技 · 工程师'],
+          project_experiences: ['检索平台'],
+          skills: [{ name: 'Python', level: '熟练' }],
+          change_reason: '更新近期经历',
+          expected_parse_run_id: 'run_3',
+        })
+        return success({
+          resume_id: 'resume/1', parse_run_id: 'run_4', run_no: 4,
+          version: 'v4', status: 'confirmed', change_reason: '更新近期经历',
+        })
+      }
+      if (url === '/api/v1/resumes/resume%2F1/versions/4') {
+        return success({ resume_id: 'resume/1', candidate_name: '张明' })
+      }
+      if (url === '/api/v1/resumes/resume%2F1/versions/2/restore') {
+        assert.deepEqual(JSON.parse(String(init.body)), { change_reason: '恢复历史内容' })
+        return success({
+          resume_id: 'resume/1', parse_run_id: 'run_5', run_no: 5,
+          version: 'v5', status: 'confirmed', change_reason: '恢复历史内容',
+        })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    })
+
+    const created = await createResumeEditVersion('resume/1', {
+      candidate_name: '张明',
+      work_experience_years: 3,
+      education: ['示例大学 · 本科'],
+      work_experiences: ['示例科技 · 工程师'],
+      project_experiences: ['检索平台'],
+      skills: [{ name: 'Python', level: '熟练' }],
+      change_reason: '更新近期经历',
+      expected_parse_run_id: 'run_3',
+    })
+    const preview = await getResumeVersion('resume/1', 4)
+    const restored = await restoreResumeVersion('resume/1', 2, '恢复历史内容')
+
+    assert.equal(created.version, 'v4')
+    assert.equal(preview.candidate_name, '张明')
+    assert.equal(restored.version, 'v5')
+  })
+
   it('only includes reparse settings in multipart when explicitly supplied', async () => {
     stubFetch((url, init) => {
       const body = init.body
@@ -484,10 +524,8 @@ describe('resume-parse real backend integration', () => {
       if (url === '/api/v1/resumes/resume%2Fwith-settings/reparse') {
         assert.equal(body.has('file'), false)
         assert.deepEqual(JSON.parse(String(body.get('settings'))), {
-          target_job_id: 'job_1',
           normalize_skills: false,
           hallucination_guard: true,
-          auto_confirm_threshold: 0.91,
         })
         return success({
           resume_id: 'resume/with-settings',
@@ -506,11 +544,8 @@ describe('resume-parse real backend integration', () => {
       'resume/with-settings',
       undefined,
       {
-        target_job_id: 'job_1',
-        target_job_name: '大模型算法工程师',
         normalize_skills: false,
         hallucination_guard: true,
-        auto_confirm_threshold: 0.91,
       },
     )
 

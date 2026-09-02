@@ -4,10 +4,7 @@ import { Building2, Check, LoaderCircle, Plus, X } from 'lucide-react'
 import { CreateOrganizationForm } from '../../auth/CreateOrganizationForm'
 import type { CreatedOrganization } from '../../auth/accountApi'
 import type { WorkspaceAccessItem } from '../../auth/api'
-import {
-  writeWorkspacePreference,
-  type SessionMetadataStorage,
-} from '../../auth/authState'
+import { CreateWorkspaceDrawer } from '../../organizations/CreateWorkspaceDrawer'
 import { agentWorkspaceRoleLabel, useAgentWorkbenchLanguage } from '../i18n'
 import './workspaceDialog.css'
 
@@ -23,14 +20,6 @@ export type WorkspaceDialogProps = {
   onClose: () => void
 }
 
-function getSessionStorage(): SessionMetadataStorage | null {
-  try {
-    return window.sessionStorage
-  } catch {
-    return null
-  }
-}
-
 export function WorkspaceDialog({
   initialMode,
   workspaces,
@@ -44,7 +33,8 @@ export function WorkspaceDialog({
   const dialog = useRef<HTMLDivElement | null>(null)
   const [mode, setMode] = useState<WorkspaceDialogMode>(initialMode)
   const [error, setError] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
+  const [createdOrganization, setCreatedOrganization] = useState<CreatedOrganization | null>(null)
+  const [creatingFirstWorkspace, setCreatingFirstWorkspace] = useState(false)
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => dialog.current?.focus())
@@ -62,7 +52,6 @@ export function WorkspaceDialog({
 
   async function switchWorkspace(workspaceId: string): Promise<void> {
     if (
-      refreshing ||
       switchingWorkspaceId !== null ||
       workspaceId === currentWorkspaceId
     ) {
@@ -80,27 +69,20 @@ export function WorkspaceDialog({
   async function handleCreated(
     organization: CreatedOrganization,
   ): Promise<void> {
-    const workspaceId = organization.workspaces[0]?.workspace_id
-    if (!workspaceId) {
-      setError(text('组织已创建，但服务端没有返回可切换的工作区。', 'The organization was created, but the service did not return a workspace to switch to.'))
-      return
-    }
-
-    /*
-     * AuthProvider 恢复账号时会读取同一份偏好并验证它确实属于当前用户。
-     * 先写偏好、再刷新 /auth/me，可让新建后直接进入新工作区，同时不绕开
-     * 原有权限校验，也不复制一套工作区切换状态。
-     */
-    writeWorkspacePreference(getSessionStorage(), workspaceId)
-    setRefreshing(true)
     setError(null)
-    try {
-      await onWorkspacesChanged()
-      onClose()
-    } catch {
-      setRefreshing(false)
-      setError(text('工作区已创建，但账号权限列表刷新失败，请稍后重新打开。', 'The workspace was created, but access could not be refreshed. Reopen this window later.'))
-    }
+    setCreatedOrganization(organization)
+  }
+
+  if (createdOrganization && creatingFirstWorkspace) {
+    return (
+      <CreateWorkspaceDrawer
+        organizationId={createdOrganization.organization_id}
+        organizationName={createdOrganization.name}
+        onClose={onClose}
+        onEnterWorkspace={onSwitchWorkspace}
+        onStayCurrent={onWorkspacesChanged}
+      />
+    )
   }
 
   return (
@@ -116,13 +98,13 @@ export function WorkspaceDialog({
         role="dialog"
         aria-modal="true"
         aria-label={text('工作区', 'Workspace')}
-        aria-busy={refreshing || switchingWorkspaceId !== null || undefined}
+        aria-busy={switchingWorkspaceId !== null || undefined}
         tabIndex={-1}
       >
         <header className="dsh-workspace-dialog__header">
           <div>
             <span>{text('ARTIFEX 工作区', 'ARTIFEX workspace')}</span>
-            <h2>{mode === 'pick' ? text('切换工作区', 'Switch workspace') : text('创建工作区', 'Create workspace')}</h2>
+            <h2>{mode === 'pick' ? text('切换工作区', 'Switch workspace') : text('创建 Organization', 'Create organization')}</h2>
           </div>
           <button type="button" aria-label={text('关闭工作区窗口', 'Close workspace window')} onClick={onClose}>
             <X size={17} />
@@ -187,15 +169,22 @@ export function WorkspaceDialog({
               }}
             >
               <Plus size={15} />
-              {text('创建新组织与工作区', 'Create organization and workspace')}
+              {text('创建新 Organization', 'Create organization')}
             </button>
           </div>
         ) : (
           <div className="dsh-workspace-dialog__form">
-            {refreshing ? (
-              <div className="dsh-workspace-dialog__refreshing" role="status">
-                <LoaderCircle className="is-spinning" size={20} />
-                {text('正在刷新工作区权限…', 'Refreshing workspace access…')}
+            {createdOrganization ? (
+              <div className="dsh-workspace-dialog__organization-created">
+                <Building2 size={24} aria-hidden="true" />
+                <strong>{text(`Organization「${createdOrganization.name}」已创建`, `Organization “${createdOrganization.name}” was created`)}</strong>
+                <p>{text('没有自动创建工作区。你可以现在创建首个工作区，也可以稍后处理。', 'No workspace was created automatically. Create the first one now or do it later.')}</p>
+                <div>
+                  <button type="button" onClick={onClose}>{text('稍后创建', 'Create later')}</button>
+                  <button className="is-primary" type="button" onClick={() => setCreatingFirstWorkspace(true)}>
+                    {text('创建首个工作区', 'Create first workspace')}
+                  </button>
+                </div>
               </div>
             ) : (
               <CreateOrganizationForm

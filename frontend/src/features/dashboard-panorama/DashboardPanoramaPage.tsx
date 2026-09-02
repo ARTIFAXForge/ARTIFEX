@@ -1636,7 +1636,7 @@ export function DashboardPanoramaPage({
               <RefreshCw size={14} aria-hidden="true" />
               {text('刷新', 'Refresh')}
             </button>
-            {canRunAgent && canRoleReachSection(role, 'agent') && (
+            {canRunAgent && (
               <button
                 className="rw-button"
                 type="button"

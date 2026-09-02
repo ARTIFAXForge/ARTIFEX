@@ -60,14 +60,15 @@ function parseBackendMatrix(source: string): BackendMatrix {
   const aliases = new Map<string, Set<string>>()
   aliases.set('_ALL_ROLES', new Set(roles.values()))
   for (const name of ['_OWNER_ADMIN', '_DATA_EDITORS']) {
-    const block = new RegExp(`${name} = frozenset\\(([\\s\\S]*?)\\)\\n`).exec(
-      source,
-    )
+    const block = new RegExp(
+      `^${name} = frozenset\\(([\\s\\S]*?)\\)\\n`,
+      'm',
+    ).exec(source)
     assert.ok(block, `未能在后端源码中找到别名 ${name}`)
     aliases.set(name, readRoleSet(block[1]))
   }
 
-  const matrixBlock = /PERMISSION_ROLES[^=]*= \{\n([\s\S]*?)\n\}\n/.exec(source)
+  const matrixBlock = /^PERMISSION_ROLES[^=]*= \{\n([\s\S]*?)\n\}\n/m.exec(source)
   assert.ok(matrixBlock, '未能在后端源码中找到 PERMISSION_ROLES')
 
   const matrix: BackendMatrix = new Map()
@@ -155,9 +156,27 @@ describe('workspace permission matrix', () => {
     assert.equal(roleHasPermission('owner', 'workspace.transfer'), true)
   })
 
-  it('keeps reviewer outside agent.run but inside analysis.run', () => {
+  it('grants reviewer agent.run only when the workspace exception is enabled', () => {
     assert.equal(roleHasPermission('reviewer', 'analysis.run'), true)
     assert.equal(roleHasPermission('reviewer', 'agent.run'), false)
+    assert.equal(
+      roleHasPermission('reviewer', 'agent.run', {
+        reviewerCanRunAgent: true,
+      }),
+      true,
+    )
+    assert.equal(
+      roleHasPermission('reviewer', 'agent.configure', {
+        reviewerCanRunAgent: true,
+      }),
+      false,
+    )
+    assert.equal(
+      roleHasPermission('viewer', 'agent.run', {
+        reviewerCanRunAgent: true,
+      }),
+      false,
+    )
     assert.equal(roleHasPermission('analyst', 'agent.run'), true)
     assert.equal(roleHasPermission('viewer', 'analysis.run'), false)
   })

@@ -1,0 +1,39 @@
+.resume-version { max-width: 1320px; margin: 0 auto; padding: 24px 28px 48px; }
+.resume-version__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.resume-version__header > div > span { color: var(--rpx-muted); font: 11px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; }
+.resume-version__header h1 { margin: 6px 0 0; font-size: 28px; }
+.resume-version__workspace { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 18px; }
+.resume-version__timeline,
+.resume-version__detail { border: 1px solid var(--rpx-border); border-radius: 12px; background: var(--rpx-surface-1); overflow: hidden; }
+.resume-version__timeline-head { display: flex; justify-content: space-between; padding: 18px; border-bottom: 1px solid var(--rpx-border); }
+.resume-version__timeline-head h2 { margin: 0; font-size: 16px; }
+.resume-version__timeline article { position: relative; border-bottom: 1px solid var(--rpx-sep); }
+.resume-version__timeline article.is-selected { background: var(--rpx-canvas); box-shadow: inset 3px 0 var(--rpx-accent); }
+.resume-version__select { width: 100%; padding: 16px 18px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.resume-version__select > span { display: flex; align-items: center; gap: 8px; }
+.resume-version__select em { padding: 2px 6px; border-radius: 10px; background: var(--rpx-green-bg); color: var(--rpx-green); font-size: 10px; font-style: normal; }
+.resume-version__select small { display: block; margin-top: 6px; color: var(--rpx-muted); }
+.resume-version__select p { margin: 7px 64px 0 0; color: var(--rpx-ink-2); }
+.resume-version__restore { position: absolute; right: 14px; bottom: 13px; border: 0; background: transparent; color: var(--rpx-accent); cursor: pointer; }
+.resume-version__preview { padding: 24px; }
+.resume-version__preview > header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 18px; border-bottom: 1px solid var(--rpx-border); }
+.resume-version__preview > header span { color: var(--rpx-muted); font: 10px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .12em; }
+.resume-version__preview h2 { margin: 5px 0 0; }
+.resume-version__preview > header > strong { font: 20px/1 ui-monospace, Consolas, monospace; }
+.resume-version__preview dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 18px 0; }
+.resume-version__preview dl div { padding: 10px 14px; border-right: 1px solid var(--rpx-border); }
+.resume-version__preview dl div:last-child { border: 0; }
+.resume-version__preview dt { color: var(--rpx-muted); font-size: 11px; }
+.resume-version__preview dd { margin: 5px 0 0; font-weight: 650; }
+.resume-version__preview section { padding: 14px 0; border-top: 1px solid var(--rpx-sep); }
+.resume-version__preview h3 { margin: 0 0 9px; font-size: 14px; }
+.resume-version__preview li { margin: 6px 0; line-height: 1.5; }
+.resume-version__skills { display: flex; flex-wrap: wrap; gap: 7px; }
+.resume-version__skills span { padding: 5px 9px; border: 1px solid var(--rpx-border); border-radius: 999px; background: var(--rpx-canvas); }
+.resume-version__dialog { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--rpx-ink) 42%, transparent); }
+.resume-version__dialog > div { width: min(520px, 100%); padding: 24px; border-radius: 12px; background: var(--rpx-surface-1); }
+.resume-version__dialog h2 { margin-top: 0; }
+.resume-version__dialog label { display: grid; gap: 7px; }
+.resume-version__dialog textarea { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid var(--rpx-border); border-radius: 8px; background: var(--rpx-canvas); color: var(--rpx-ink); }
+.resume-version__dialog footer { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
+@media (max-width: 820px) { .resume-version { padding: 18px 14px 36px; } .resume-version__workspace { grid-template-columns: 1fr; } .resume-version__preview dl { grid-template-columns: 1fr; } .resume-version__preview dl div { border-right: 0; border-bottom: 1px solid var(--rpx-border); } }

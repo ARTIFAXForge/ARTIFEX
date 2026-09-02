@@ -19,6 +19,7 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
 import re
+import sys
 from typing import Final
 
 from sqlalchemy import func, or_, select, text
@@ -575,7 +576,15 @@ async def async_main(argv: Sequence[str] | None = None) -> int:
 
 
 def main() -> None:
-    raise SystemExit(asyncio.run(async_main()))
+    if sys.platform == "win32":
+        # psycopg's async implementation is incompatible with ProactorEventLoop.
+        # Keep the selector loop local to the CLI instead of mutating the
+        # process-wide policy when tests import this module.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            result = runner.run(async_main())
+    else:
+        result = asyncio.run(async_main())
+    raise SystemExit(result)
 
 
 if __name__ == "__main__":

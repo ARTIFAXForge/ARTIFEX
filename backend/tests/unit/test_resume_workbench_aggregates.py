@@ -286,8 +286,7 @@ def test_queue_maps_every_status_bucket_and_pages_inside_one_snapshot() -> None:
     assert data["counts"] == {
         "all": 4,
         "parsing": 1,
-        "review": 1,
-        "confirmed": 1,
+        "confirmed": 2,
         "failed": 1,
     }
     assert [item["id"] for item in data["items"]] == ["resume_wait", "resume_review"]
@@ -297,8 +296,8 @@ def test_queue_maps_every_status_bucket_and_pages_inside_one_snapshot() -> None:
     assert data["snapshot_truncated"] is False
 
     review_item = data["items"][1]
-    assert review_item["status"] == "review"
-    # 被移除的技能不计入技能数；低于阈值的未复核技能计入待确认。
+    assert review_item["status"] == "confirmed"
+    # 被移除的技能不计入技能数；其余未审核的低置信技能继续阻塞确认。
     assert review_item["skill_count"] == 1
     assert review_item["low_confidence_count"] == 1
     assert data["items"][0]["queue_position"] == 1
@@ -347,7 +346,7 @@ def test_queue_keyword_and_status_filters_narrow_the_page_without_touching_count
     assert by_keyword["counts"]["all"] == 2
 
     by_status = asyncio.run(
-        service.workbench_queue(page=1, page_size=20, status_filter="review")
+        service.workbench_queue(page=1, page_size=20, status_filter="confirmed")
     )
     assert [item["id"] for item in by_status["items"]] == ["resume_a"]
 
@@ -423,10 +422,9 @@ def test_today_stats_counts_every_run_of_the_day_in_the_request_timezone() -> No
         data = asyncio.run(service.workbench_today_stats(SHANGHAI))
 
     assert data["parsed_count"] == 2
+    assert data["imported_count"] == 1
     assert data["success_rate"] == 0.5
     assert data["avg_seconds"] == 8.0
-    # 待校对是一条精确 count，不受今日窗口或快照上限影响。
-    assert data["pending_review"] == 1
     assert data["snapshot_limit"] == WORKBENCH_SNAPSHOT_LIMIT
     assert data["snapshot_truncated"] is False
 
@@ -434,6 +432,7 @@ def test_today_stats_counts_every_run_of_the_day_in_the_request_timezone() -> No
     compiled = str(session.execute.await_args.args[0])
     assert "resume_parse_runs.created_at >=" in compiled
     assert "resume_parse_runs.created_at <" in compiled
+    session.scalar.assert_not_awaited()
 
 
 def test_today_stats_counts_each_retry_of_the_same_resume_separately() -> None:
@@ -510,9 +509,7 @@ def test_today_stats_rejects_invalid_timezones_as_domain_errors(
     with pytest.raises(InvalidResumeFileError):
         asyncio.run(service.workbench_today_stats(timezone_name))
 
-    response = asyncio.run(
-        get_today_stats(service=service, timezone=timezone_name)
-    )
+    response = asyncio.run(get_today_stats(service=service, timezone=timezone_name))
     assert isinstance(response, JSONResponse)
     assert response.status_code == 400
     assert _json(response)["error"]["code"] == "INVALID_TIMEZONE"
@@ -651,9 +648,7 @@ def test_talent_snapshot_query_stays_workspace_scoped() -> None:
     asyncio.run(service.workbench_talents())
 
     statement = session.execute.await_args.args[0]
-    entities = [
-        description["entity"] for description in statement.column_descriptions
-    ]
+    entities = [description["entity"] for description in statement.column_descriptions]
     assert entities and all(
         isinstance(entity, type) and issubclass(entity, WorkspaceScoped)
         for entity in entities
@@ -816,9 +811,7 @@ def test_ignore_guard_protects_confirmed_talents_and_running_parses() -> None:
 
     with pytest.raises(ResumeInvalidStateError) as confirmed_error:
         asyncio.run(
-            service.set_disposition(
-                "resume_1", ResumeWorkflowDisposition.IGNORED
-            )
+            service.set_disposition("resume_1", ResumeWorkflowDisposition.IGNORED)
         )
     assert confirmed_error.value.code == "IGNORE_NOT_ALLOWED"
 
@@ -839,9 +832,7 @@ def test_ignore_guard_protects_confirmed_talents_and_running_parses() -> None:
     service._repository.get_latest_run = AsyncMock(return_value=running_run)
     with pytest.raises(ResumeInvalidStateError):
         asyncio.run(
-            service.set_disposition(
-                "resume_1", ResumeWorkflowDisposition.IGNORED
-            )
+            service.set_disposition("resume_1", ResumeWorkflowDisposition.IGNORED)
         )
 
     failed_run = _run(

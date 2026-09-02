@@ -821,7 +821,7 @@ const resumeSettleMs = Math.max(
   1,
   Number(process.env.ARTIFEX_PREVIEW_RESUME_SETTLE_MS ?? '250') || 250,
 )
-const resumeQueueStatuses = new Set(['parsing', 'review', 'confirmed', 'failed'])
+const resumeQueueStatuses = new Set(['parsing', 'confirmed', 'failed'])
 const maxDocxArchiveEntries = 2048
 const maxDocxMemberBytes = 32 * 1024 * 1024
 const maxDocxUncompressedBytes = 64 * 1024 * 1024
@@ -1002,6 +1002,7 @@ const workspaceRecords = new Map([
     reviewer_can_run_agent: false,
   }],
 ])
+const workspaceCreationIdempotency = new Map()
 const workspaceApiKeys = new Map()
 // 一码多用的加入链接。真服务端只存哈希，这里存明文是为了 preview 能用同一条码走通
 // 「创建 → 分发 → 加入」；对外仍然只在创建与轮换时回明文。
@@ -1149,7 +1150,7 @@ const agentAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_AUTOPLAY === '1'
 const agentActionAutoplayEnabled = process.env.ARTIFEX_PREVIEW_AGENT_ACTIONS === '1'
 const agentRunRequestFields = new Set([
   'workflow_name', 'workflow_version', 'purpose', 'mode', 'model',
-  'reasoning_effort', 'approval_policy', 'user_message', 'budget',
+  'reasoning_effort', 'approval_policy', 'user_message',
 ])
 const agentConfigurationFields = new Set([
   'model', 'reasoning_effort', 'permission_mode', 'approval_policy',
@@ -1299,7 +1300,6 @@ function agentRunRequestSignature(sessionId, body) {
     reasoning_effort: body.reasoning_effort ?? null,
     approval_policy: body.approval_policy ?? null,
     user_message: body.user_message.trim(),
-    budget: { ...defaultAgentBudget, ...(body.budget ?? {}) },
   })
 }
 
@@ -1636,6 +1636,46 @@ function workspaceResponseData(record, role) {
     reviewer_can_run_agent: record.reviewer_can_run_agent,
     role: role ?? null,
   }
+}
+
+function organizationAccessForUser(user, organizationId) {
+  const memberships = user.workspaces.filter(
+    (workspace) => workspace.organization_id === organizationId,
+  )
+  if (memberships.length === 0) return null
+  const role = memberships.some((workspace) => workspace.role === 'owner')
+    ? 'owner'
+    : memberships.some((workspace) => workspace.role === 'admin')
+      ? 'admin'
+      : 'member'
+  return {
+    role,
+    can_create_workspace: role === 'owner' || role === 'admin',
+    organization_name: memberships[0].organization_name,
+  }
+}
+
+function organizationListForUser(user) {
+  const organizationIds = [
+    ...new Set(user.workspaces.map((workspace) => workspace.organization_id)),
+  ]
+  return organizationIds.map((organizationId) => {
+    const access = organizationAccessForUser(user, organizationId)
+    const workspaces = user.workspaces.flatMap((membership) => {
+      if (membership.organization_id !== organizationId) return []
+      const record = workspaceRecords.get(membership.workspace_id)
+      return record ? [workspaceResponseData(record, membership.role)] : []
+    })
+    const name = access?.organization_name ?? organizationId
+    return {
+      organization_id: organizationId,
+      name,
+      slug: name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || organizationId,
+      role: access?.role ?? 'member',
+      can_create_workspace: access?.can_create_workspace ?? false,
+      workspaces,
+    }
+  })
 }
 
 function addPreviewUser(user) {
@@ -2295,6 +2335,9 @@ function previewResumeDetail(record, atMs = Date.now()) {
     ...record.detail,
     parse_status: succeeded ? 'succeeded' : 'running',
     candidate_profile: succeeded ? record.candidate_profile : null,
+    candidate_name: succeeded
+      ? (record.candidate_name ?? previewResumeCandidateName(record.detail.file_name, record.candidate_profile))
+      : null,
     warnings: succeeded ? record.warnings : [],
     latest_run: {
       ...record.detail.latest_run,
@@ -2314,14 +2357,143 @@ function previewResumeDetail(record, atMs = Date.now()) {
       started_at: record.submitted_at,
       finished_at: succeeded ? record.ready_at : null,
       latency_ms: succeeded ? 4200 : null,
+      review_status: succeeded ? 'confirmed' : 'pending',
+      review_revision: succeeded ? 1 : 0,
     },
+    review_status: succeeded ? 'confirmed' : 'pending',
+    review_revision: succeeded ? 1 : 0,
+    confirmation_source: succeeded ? 'auto' : null,
+    pending_count: succeeded ? 0 : null,
+  }
+}
+
+function ensurePreviewResumeVersions(record) {
+  if (Array.isArray(record.versions) && record.versions.length > 0) return record.versions
+  const snapshot = previewResumeDetail(record, Math.max(Date.now(), record.ready_at_ms))
+  const initial = {
+    parse_run_id: record.parse_run_id,
+    run_no: 1,
+    parse_status: 'succeeded',
+    created_at: record.submitted_at,
+    finished_at: record.ready_at,
+    overall_confidence: snapshot.candidate_profile?.overall_confidence ?? null,
+    review_status: 'confirmed',
+    trigger: 'upload',
+    change_reason: null,
+    snapshot: structuredClone(snapshot),
+  }
+  record.versions = [initial]
+  return record.versions
+}
+
+function previewResumeVersionSummary(record, version) {
+  return {
+    parse_run_id: version.parse_run_id,
+    run_no: version.run_no,
+    parse_status: version.parse_status,
+    created_at: version.created_at,
+    finished_at: version.finished_at,
+    overall_confidence: version.overall_confidence,
+    review_status: version.review_status,
+    trigger: version.trigger,
+    change_reason: version.change_reason,
+    current: version.parse_run_id === record.parse_run_id,
+  }
+}
+
+function previewEditedSkill(skill, index) {
+  return {
+    resume_run_skill_id: `preview_edit_skill_${index + 1}`,
+    resume_skill_id: null,
+    skill_name: skill.name.trim(),
+    category: null,
+    level: skill.level?.trim() || null,
+    experience_months: null,
+    confidence: 1,
+    evidence_segment_ids: [],
+    evidence_text: '人工编辑版本',
+    resolution_status: 'unresolved',
+    resolution_method: null,
+    mapped_job_skills: [],
+    review_status: 'confirmed',
+    manually_confirmed: true,
+    is_manual: true,
+  }
+}
+
+function publishPreviewResumeVersion(record, source, changeReason, trigger, candidateName, profile) {
+  const versions = ensurePreviewResumeVersions(record)
+  const runNo = Math.max(...versions.map((version) => version.run_no)) + 1
+  const parseRunId = nextId('rprun')
+  const timestamp = now()
+  record.parse_run_id = parseRunId
+  record.submitted_at = timestamp
+  record.submitted_at_ms = Date.now()
+  record.ready_at = timestamp
+  record.ready_at_ms = record.submitted_at_ms
+  record.candidate_name = candidateName
+  record.candidate_profile = structuredClone(profile)
+  record.warnings = []
+  record.detail = {
+    ...structuredClone(source),
+    parse_status: 'succeeded',
+    candidate_profile: structuredClone(profile),
+    candidate_name: candidateName,
+    warnings: [],
+    failure: null,
+    pending_count: 0,
+    review_status: 'confirmed',
+    review_revision: 1,
+    confirmation_source: 'auto',
+    latest_run: {
+      ...structuredClone(source.latest_run ?? {}),
+      parse_run_id: parseRunId,
+      run_no: runNo,
+      parse_status: 'succeeded',
+      stage: 'completed',
+      stage_label: '已保存为新版本',
+      progress: 1,
+      completed_stages: ['completed'],
+      stage_updated_at: timestamp,
+      state_version: 1,
+      attempt_count: 1,
+      retry_count: 0,
+      retryable: false,
+      latency_ms: 0,
+      started_at: timestamp,
+      finished_at: timestamp,
+      review_status: 'confirmed',
+      review_revision: 1,
+      trigger,
+    },
+  }
+  const snapshot = previewResumeDetail(record)
+  versions.push({
+    parse_run_id: parseRunId,
+    run_no: runNo,
+    parse_status: 'succeeded',
+    created_at: timestamp,
+    finished_at: timestamp,
+    overall_confidence: profile.overall_confidence ?? null,
+    review_status: 'confirmed',
+    trigger,
+    change_reason: changeReason,
+    snapshot: structuredClone(snapshot),
+  })
+  return {
+    resume_id: record.detail.resume_id,
+    parse_run_id: parseRunId,
+    run_no: runNo,
+    version: `v${runNo}`,
+    status: 'confirmed',
+    change_reason: changeReason,
   }
 }
 
 function previewResumeQueueItem(resumeId, record, atMs = Date.now()) {
   const detail = previewResumeDetail(record, atMs)
   const succeeded = detail.parse_status === 'succeeded'
-  const status = succeeded ? 'review' : 'parsing'
+  const status = succeeded ? 'confirmed' : 'parsing'
   const profile = succeeded ? record.candidate_profile : null
   const skills = profile?.skills ?? []
   return {
@@ -2332,22 +2504,19 @@ function previewResumeQueueItem(resumeId, record, atMs = Date.now()) {
     file_type: record.detail.file_name.split('.').pop()?.toLowerCase() ?? '',
     candidate_name: previewResumeCandidateName(record.detail.file_name, profile),
     status,
-    progress: status === 'review' ? 1 : 0.56,
-    stage: status === 'review' ? 'completed' : 'llm_extraction',
-    stage_label: status === 'review' ? '解析完成' : '正在提取结构化信息',
+    progress: status === 'confirmed' ? 1 : 0.56,
+    stage: status === 'confirmed' ? 'completed' : 'llm_extraction',
+    stage_label: status === 'confirmed' ? '解析完成并已入库' : '正在提取结构化信息',
     // The preview starts work immediately. Just like the real service, only a
     // genuinely queued `waiting` run has a queue position; a running task does not.
     queue_position: null,
     confidence: succeeded ? profile?.overall_confidence ?? null : null,
-    low_confidence_count: succeeded
-      ? skills.filter((skill) => Number(skill.confidence ?? 0) < 0.9).length
-      : null,
+    low_confidence_count: succeeded ? 0 : null,
     skill_count: skills.length,
     submitted_at: record.submitted_at,
-    talent_id: null,
-    // ResumeService creates the review row in the same transaction as the run.
-    review_status: 'pending',
-    review_revision: 0,
+    talent_id: succeeded ? resumeId : null,
+    review_status: succeeded ? 'confirmed' : 'pending',
+    review_revision: succeeded ? 1 : 0,
     error: null,
   }
 }
@@ -2524,10 +2693,8 @@ async function readRequestBody(request) {
       settings,
       settings_supplied: rawSettings !== null,
       settings_invalid: settingsInvalid,
-      target_job_id: formData.get('target_job_id'),
       normalize_skills: formData.get('normalize_skills'),
       hallucination_guard: formData.get('hallucination_guard'),
-      auto_confirm_threshold: formData.get('auto_confirm_threshold'),
     }
   }
 
@@ -2545,28 +2712,12 @@ function isRequestObject(value) {
 function isValidResumeParseSettings(value) {
   if (!isRequestObject(value)) return false
   const allowedFields = new Set([
-    'target_job_id',
     'normalize_skills',
     'hallucination_guard',
-    'auto_confirm_threshold',
   ])
   if (Object.keys(value).some((field) => !allowedFields.has(field))) return false
-  if (
-    'target_job_id' in value
-    && value.target_job_id !== null
-    && (typeof value.target_job_id !== 'string' || value.target_job_id.length > 200)
-  ) return false
   if ('normalize_skills' in value && typeof value.normalize_skills !== 'boolean') return false
   if ('hallucination_guard' in value && typeof value.hallucination_guard !== 'boolean') return false
-  if (
-    'auto_confirm_threshold' in value
-    && (
-      typeof value.auto_confirm_threshold !== 'number'
-      || !Number.isFinite(value.auto_confirm_threshold)
-      || value.auto_confirm_threshold <= 0
-      || value.auto_confirm_threshold > 1
-    )
-  ) return false
   return true
 }
 
@@ -2592,44 +2743,42 @@ function resolvePreviewResumeParseSettings(body) {
     return {
       valid: true,
       settings: {
-        target_job_id: body.settings.target_job_id ?? null,
         normalize_skills: body.settings.normalize_skills ?? true,
         hallucination_guard: body.settings.hallucination_guard ?? true,
-        auto_confirm_threshold: body.settings.auto_confirm_threshold ?? 0.9,
       },
     }
   }
 
-  const targetJobId = body?.target_job_id
-  if (
-    targetJobId !== null
-    && targetJobId !== undefined
-    && (typeof targetJobId !== 'string' || targetJobId.length > 200)
-  ) return { valid: false, settings: null }
   const normalizeSkills = parsePreviewFormBoolean(body?.normalize_skills ?? null, true)
   const hallucinationGuard = parsePreviewFormBoolean(body?.hallucination_guard ?? null, true)
-  const rawThreshold = body?.auto_confirm_threshold
-  const threshold = rawThreshold === null || rawThreshold === undefined
-    ? 0.9
-    : typeof rawThreshold === 'string' && rawThreshold.trim() !== ''
-      ? Number(rawThreshold)
-      : Number.NaN
   if (
     !normalizeSkills.valid
     || !hallucinationGuard.valid
-    || !Number.isFinite(threshold)
-    || threshold <= 0
-    || threshold > 1
   ) return { valid: false, settings: null }
   return {
     valid: true,
     settings: {
-      target_job_id: targetJobId ?? null,
       normalize_skills: normalizeSkills.value,
       hallucination_guard: hallucinationGuard.value,
-      auto_confirm_threshold: threshold,
     },
   }
+}
+
+function previewTalentSkillLevel(level) {
+  const value = String(level ?? '').toLocaleLowerCase()
+  if (['expert', 'advanced', '精通', '高级'].includes(value)) return 3
+  if (['intermediate', 'proficient', '中级', '熟练'].includes(value)) return 2
+  return 1
+}
+
+function previewTalentMatches(resumeId, workspaceId) {
+  return [...matches.values()]
+    .filter((match) => (
+      match.workspace_id === workspaceId
+      && match.resume_id === resumeId
+      && match.status === 'succeeded'
+    ))
+    .sort((left, right) => right.created_at.localeCompare(left.created_at))
 }
 
 function startsWithBytes(content, signature) {
@@ -3907,9 +4056,79 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         user_id: identity.user.user_id,
         email: identity.user.email,
         display_name: identity.user.display_name,
+        avatar_url: identity.user.avatar
+          ? `/api/v1/auth/me/avatar?v=${identity.user.avatar.version}`
+          : null,
         bootstrap_restricted: identity.session.bootstrap_restricted,
-        workspaces: identity.user.workspaces,
+        workspaces: identity.user.workspaces.map((workspace) => ({
+          ...workspace,
+          reviewer_can_run_agent:
+            workspaceRecords.get(workspace.workspace_id)?.reviewer_can_run_agent
+            ?? false,
+        })),
       }, 'req_preview_auth_me'),
+    }
+  }
+
+  if (parts.join('/') === 'auth/me/avatar') {
+    const identity = currentSession(request)
+    if (identity.status) return identity
+
+    if (method === 'GET') {
+      if (!identity.user.avatar) {
+        return fail(404, 'HTTP_404', '尚未设置头像', 'req_preview_avatar_missing')
+      }
+      const etag = `"${identity.user.avatar.version}"`
+      if (request.headers['if-none-match'] === etag) {
+        return {
+          status: 304,
+          headers: { ETag: etag, 'Cache-Control': 'private, max-age=31536000, immutable' },
+        }
+      }
+      return {
+        status: 200,
+        binary: identity.user.avatar.content,
+        headers: {
+          'Content-Type': identity.user.avatar.content_type,
+          'Cache-Control': 'private, max-age=31536000, immutable',
+          ETag: etag,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }
+    }
+
+    const csrfError = requireCsrf(request, identity.session)
+    if (csrfError) return csrfError
+    if (method === 'DELETE') {
+      delete identity.user.avatar
+      return { status: 204 }
+    }
+    if (method === 'PUT') {
+      const file = body?.file
+      if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        return fail(415, 'HTTP_415', '头像仅支持 PNG、JPEG 或 WebP', 'req_preview_avatar_type')
+      }
+      if (!file.size || file.size > 1024 * 1024) {
+        return fail(413, 'HTTP_413', '头像大小不能超过 1 MB', 'req_preview_avatar_size')
+      }
+      const updatedAt = now()
+      const version = Date.parse(updatedAt)
+      identity.user.avatar = {
+        content: file.content,
+        content_type: file.type,
+        size_bytes: file.size,
+        updated_at: updatedAt,
+        version,
+      }
+      return {
+        status: 200,
+        body: ok({
+          avatar_url: `/api/v1/auth/me/avatar?v=${version}`,
+          content_type: file.type,
+          size_bytes: file.size,
+          updated_at: updatedAt,
+        }, 'req_preview_avatar_upload'),
+      }
     }
   }
 
@@ -4135,6 +4354,21 @@ function handleRoute(method, pathname, requestUrl, body, request) {
     }
   }
 
+  if (method === 'GET' && parts.join('/') === 'organizations') {
+    const identity = currentSession(request)
+    if (identity.status) return identity
+    if (identity.session.bootstrap_restricted) {
+      return fail(403, 'HTTP_403', '首次登录必须先完成 owner 账号初始化', 'req_preview_organization_restricted')
+    }
+    return {
+      status: 200,
+      body: ok(
+        organizationListForUser(identity.user),
+        'req_preview_organizations',
+      ),
+    }
+  }
+
   if (method === 'POST' && parts.join('/') === 'organizations') {
     const identity = currentSession(request)
     if (identity.status) return identity
@@ -4169,6 +4403,13 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       workspace_name: workspaceName,
       role: 'owner',
     }
+    workspaceRecords.set(workspaceId, {
+      workspace_id: workspaceId,
+      organization_id: organizationId,
+      name: workspaceName,
+      slug: workspaceName.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || workspaceId,
+      reviewer_can_run_agent: false,
+    })
     identity.user.workspaces.push(workspaceAccess)
     return {
       status: 201,
@@ -4191,6 +4432,102 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           },
         },
         'req_preview_organization_created',
+      ),
+    }
+  }
+
+  if (
+    method === 'POST'
+    && parts[0] === 'organizations'
+    && parts[1]
+    && parts[2] === 'workspaces'
+    && parts.length === 3
+  ) {
+    const identity = currentSession(request)
+    if (identity.status) return identity
+    const csrfError = requireCsrf(request, identity.session)
+    if (csrfError) return csrfError
+    if (identity.session.bootstrap_restricted) {
+      return fail(403, 'HTTP_403', '首次登录必须先完成 owner 账号初始化', 'req_preview_workspace_create_restricted')
+    }
+
+    const organizationId = parts[1]
+    const organizationAccess = organizationAccessForUser(
+      identity.user,
+      organizationId,
+    )
+    if (!organizationAccess) {
+      return fail(404, 'HTTP_404', 'Organization 不存在', 'req_preview_workspace_create_missing')
+    }
+    if (!organizationAccess.can_create_workspace) {
+      return fail(403, 'HTTP_403', '当前 Organization 角色不能创建 Workspace', 'req_preview_workspace_create_forbidden')
+    }
+    if (
+      body === null
+      || typeof body !== 'object'
+      || Array.isArray(body)
+      || Object.keys(body).some((field) => field !== 'name')
+      || typeof body.name !== 'string'
+      || !body.name.trim()
+      || body.name.trim().length > 200
+    ) {
+      return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_workspace_create_validation')
+    }
+    const idempotencyKey = request.headers['idempotency-key']
+    if (
+      typeof idempotencyKey !== 'string'
+      || !idempotencyKey.trim()
+      || idempotencyKey.trim().length > 200
+    ) {
+      return fail(400, 'VALIDATION_ERROR', '缺少或非法的 Idempotency-Key', 'req_preview_workspace_create_idempotency')
+    }
+
+    const name = body.name.trim()
+    const scope = JSON.stringify([
+      organizationId,
+      identity.user.user_id,
+      idempotencyKey.trim(),
+    ])
+    const replay = workspaceCreationIdempotency.get(scope)
+    if (replay) {
+      if (replay.name !== name) {
+        return fail(409, 'HTTP_409', '同一 Idempotency-Key 已用于不同的创建请求', 'req_preview_workspace_create_conflict')
+      }
+      const replayedRecord = workspaceRecords.get(replay.workspace_id)
+      if (!replayedRecord) {
+        return fail(409, 'HTTP_409', '该幂等请求创建的 Workspace 已被删除', 'req_preview_workspace_create_deleted')
+      }
+      return {
+        status: 201,
+        body: ok(
+          workspaceResponseData(replayedRecord, 'owner'),
+          'req_preview_workspace_create_replay',
+        ),
+      }
+    }
+
+    const workspaceId = nextId('ws')
+    const record = {
+      workspace_id: workspaceId,
+      organization_id: organizationId,
+      name,
+      slug: name.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || workspaceId,
+      reviewer_can_run_agent: false,
+    }
+    workspaceRecords.set(workspaceId, record)
+    identity.user.workspaces.push({
+      organization_id: organizationId,
+      organization_name: organizationAccess.organization_name,
+      workspace_id: workspaceId,
+      workspace_name: name,
+      role: 'owner',
+    })
+    workspaceCreationIdempotency.set(scope, { workspace_id: workspaceId, name })
+    return {
+      status: 201,
+      body: ok(
+        workspaceResponseData(record, 'owner'),
+        'req_preview_workspace_created',
       ),
     }
   }
@@ -4526,6 +4863,132 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return fail(403, 'HTTP_403', '当前工作区角色没有管理简历的权限', 'req_preview_resume_workbench_forbidden')
     }
 
+    if (method === 'GET' && parts.join('/') === 'resume-workbench/talents') {
+      const currentMs = Date.now()
+      const keyword = (requestUrl.searchParams.get('keyword') ?? '').trim().toLocaleLowerCase()
+      const skillFilter = (requestUrl.searchParams.get('skill') ?? '').trim().toLocaleLowerCase()
+      const jobFilter = (requestUrl.searchParams.get('job') ?? '').trim().toLocaleLowerCase()
+      const items = workspaceResumeEntries
+        .filter(([, record]) => previewResumeSucceeded(record, currentMs))
+        .map(([resumeId, record]) => {
+          const detail = previewResumeDetail(record, currentMs)
+          const skills = detail.candidate_profile?.skills ?? []
+          const latestMatch = previewTalentMatches(resumeId, access.workspace.workspace_id)[0]
+          const targetJob = latestMatch
+            ? (getMatchingJob(latestMatch.target_job_id)?.job_name ?? latestMatch.target_job_id)
+            : null
+          return {
+            id: resumeId,
+            name: detail.candidate_name ?? previewResumeCandidateName(detail.file_name, detail.candidate_profile),
+            target_job: targetJob,
+            top_skills: skills.slice(0, 5).map((skill) => skill.skill_name),
+            skill_total: skills.length,
+            confidence: detail.candidate_profile?.overall_confidence ?? null,
+            manual_confirmed: false,
+            last_score: latestMatch ? Math.round(clampScore(latestMatch.overall_score) * 100) : null,
+            imported_at: record.ready_at,
+          }
+        })
+        .filter((item) => (
+          (!keyword || item.name?.toLocaleLowerCase().includes(keyword))
+          && (!skillFilter || item.top_skills.some((skill) => skill.toLocaleLowerCase().includes(skillFilter)))
+          && (!jobFilter || item.target_job?.toLocaleLowerCase().includes(jobFilter))
+        ))
+        .sort((left, right) => right.imported_at.localeCompare(left.imported_at))
+      return {
+        status: 200,
+        body: ok({
+          ...pageData(items, requestUrl),
+          snapshot_limit: resumeWorkbenchSnapshotLimit,
+          snapshot_truncated: false,
+          match_snapshot_limit: resumeWorkbenchSnapshotLimit,
+          match_snapshot_truncated: false,
+        }, 'req_preview_resume_workbench_talents'),
+      }
+    }
+
+    if (method === 'GET' && parts[1] === 'talents' && parts[2] && parts.length === 3) {
+      const record = resumes.get(parts[2])
+      if (
+        !record
+        || record.workspace_id !== access.workspace.workspace_id
+        || !previewResumeSucceeded(record)
+      ) {
+        return fail(404, 'RESUME_NOT_FOUND', '简历不存在', 'req_preview_resume_workbench_talent_missing')
+      }
+      const detail = previewResumeDetail(record)
+      const profile = detail.candidate_profile
+      const grouped = new Map()
+      for (const skill of profile?.skills ?? []) {
+        const label = skill.category || '其他技能'
+        const values = grouped.get(label) ?? []
+        values.push({
+          name: skill.skill_name,
+          level: previewTalentSkillLevel(skill.level),
+          evidence_count: skill.evidence_segment_ids?.length ?? 0,
+          evidence_snippet: skill.evidence_text || null,
+          normalization_path: (skill.mapped_job_skills ?? []).map((mapping) => mapping.skill_id),
+        })
+        grouped.set(label, values)
+      }
+      const education = profile?.education ?? []
+      const firstEducation = education[0] ?? {}
+      const degree = typeof firstEducation.degree === 'string'
+        ? firstEducation.degree
+        : null
+      const years = profile?.work_experience_years ?? null
+      const versions = ensurePreviewResumeVersions(record)
+      const history = previewTalentMatches(parts[2], access.workspace.workspace_id)
+      const latestMatch = history[0] ?? null
+      const targetJob = latestMatch
+        ? (getMatchingJob(latestMatch.target_job_id)?.job_name ?? latestMatch.target_job_id)
+        : null
+      return {
+        status: 200,
+        body: ok({
+          id: parts[2],
+          name: detail.candidate_name ?? previewResumeCandidateName(detail.file_name, profile),
+          status_label: '已入库',
+          confidence: profile?.overall_confidence ?? null,
+          manual_confirmed: false,
+          degree,
+          years_label: years === null ? '工作年限未知' : `${years} 年经验`,
+          work_experience_years: years,
+          city: null,
+          target_job: targetJob,
+          skill_total: profile?.skills?.length ?? 0,
+          skill_groups: [...grouped.entries()].map(([label, skills]) => ({ label, skills })),
+          versions: [...versions]
+            .sort((left, right) => right.run_no - left.run_no)
+            .map((version) => ({
+              version: `v${version.run_no}`,
+              date: version.created_at,
+              confidence: version.overall_confidence,
+              current: version.parse_run_id === record.parse_run_id,
+              parse_run_id: version.parse_run_id,
+              status: version.parse_status,
+            })),
+          history_reports: history.map((match) => ({
+            report_id: match.match_id,
+            job_name: getMatchingJob(match.target_job_id)?.job_name ?? match.target_job_id,
+            score: Math.round(clampScore(match.overall_score) * 100),
+            date: match.created_at,
+          })),
+          history_truncated: false,
+          history_limit: 100,
+          latest_report: latestMatch ? {
+            report_id: latestMatch.match_id,
+            score: Math.round(clampScore(latestMatch.overall_score) * 100),
+            job_name: targetJob,
+            missing: latestMatch.missing_skills?.length ?? 0,
+            improve: (latestMatch.matched_skills ?? []).filter((skill) => skill.score < 0.75).length,
+            owned: (latestMatch.matched_skills ?? []).filter((skill) => skill.score >= 0.75).length
+              + (latestMatch.advantage_skills?.length ?? 0),
+          } : null,
+        }, 'req_preview_resume_workbench_talent'),
+      }
+    }
+
     if (method === 'GET' && parts.join('/') === 'resume-workbench/queue') {
       const pageQuery = previewIntegerQuery(requestUrl, 'page', 1, 1)
       const pageSizeQuery = previewIntegerQuery(requestUrl, 'page_size', 20, 1, 100)
@@ -4554,7 +5017,6 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const counts = {
         all: allItems.length,
         parsing: allItems.filter((item) => item.status === 'waiting' || item.status === 'parsing').length,
-        review: allItems.filter((item) => item.status === 'review').length,
         confirmed: allItems.filter((item) => item.status === 'confirmed').length,
         failed: allItems.filter((item) => item.status === 'failed').length,
       }
@@ -4612,17 +5074,15 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         .slice(0, resumeWorkbenchSnapshotLimit)
         .map(([resumeId, record]) => previewResumeQueueItem(resumeId, record, currentMs))
       const completed = items.filter((item) =>
-        item.status === 'review' || item.status === 'confirmed' || item.status === 'failed')
-      const succeeded = completed.filter((item) =>
-        item.status === 'review' || item.status === 'confirmed')
+        item.status === 'confirmed' || item.status === 'failed')
+      const succeeded = completed.filter((item) => item.status === 'confirmed')
       return {
         status: 200,
         body: ok({
           parsed_count: items.length,
+          imported_count: succeeded.length,
           success_rate: completed.length === 0 ? null : succeeded.length / completed.length,
           avg_seconds: succeeded.length === 0 ? null : 4.2,
-          pending_review: workspaceResumeEntries.filter(([, record]) =>
-            previewResumeSucceeded(record, currentMs)).length,
           snapshot_limit: resumeWorkbenchSnapshotLimit,
           snapshot_truncated: snapshotTruncated,
         }, 'req_preview_resume_workbench_stats'),
@@ -4644,17 +5104,6 @@ function handleRoute(method, pathname, requestUrl, body, request) {
           'settings 必须是合法解析设置',
           'req_preview_resume_settings_validation',
         )
-      }
-      const targetJobValidation = previewTargetJobError(
-        access.workspace.workspace_id,
-        parsedSettings.settings.target_job_id,
-      )
-      const targetJobError = targetJobValidation !== null
-        && !('normalized' in targetJobValidation)
-        ? targetJobValidation
-        : null
-      if (targetJobValidation !== null && 'normalized' in targetJobValidation) {
-        parsedSettings.settings.target_job_id = targetJobValidation.normalized
       }
       const batchMode = Array.isArray(body?.files) && body.files.length > 0
       const uploadedFiles = [
@@ -4680,9 +5129,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       const rejected = []
       const accepted = []
       for (const file of uploadedFiles) {
-        // ResumeService validates the file before resolving target_job_id, so a
-        // malformed file keeps its more specific error when both are invalid.
-        const uploadError = previewResumeUploadError(file) ?? targetJobError
+        const uploadError = previewResumeUploadError(file)
         if (uploadError !== null) {
           if (!batchMode) {
             return fail(
@@ -4773,6 +5220,100 @@ function handleRoute(method, pathname, requestUrl, body, request) {
       return {
         status: 202,
         body: ok(data, 'req_preview_resume_accepted'),
+      }
+    }
+
+    if (parts[1] && parts[2] === 'versions') {
+      const record = resumes.get(parts[1])
+      if (!record || record.workspace_id !== access.workspace.workspace_id) {
+        return fail(404, 'RESUME_NOT_FOUND', '简历解析结果不存在', 'req_preview_resume_missing')
+      }
+      if (!previewResumeSucceeded(record)) {
+        return fail(409, 'RESUME_PARSE_NOT_READY', '简历尚未完成解析', 'req_preview_resume_not_ready')
+      }
+      const versions = ensurePreviewResumeVersions(record)
+
+      if (parts.length === 3 && method === 'GET') {
+        const items = [...versions]
+          .sort((left, right) => right.run_no - left.run_no)
+          .map((version) => previewResumeVersionSummary(record, version))
+        return { status: 200, body: ok({ items }, 'req_preview_resume_versions') }
+      }
+
+      if (parts.length === 3 && method === 'POST') {
+        const valid = isRequestObject(body)
+          && typeof body.candidate_name === 'string'
+          && Boolean(body.candidate_name.trim())
+          && typeof body.work_experience_years === 'number'
+          && Number.isFinite(body.work_experience_years)
+          && body.work_experience_years >= 0
+          && Array.isArray(body.education)
+          && body.education.every((item) => typeof item === 'string')
+          && Array.isArray(body.work_experiences)
+          && body.work_experiences.every((item) => typeof item === 'string')
+          && Array.isArray(body.project_experiences)
+          && body.project_experiences.every((item) => typeof item === 'string')
+          && Array.isArray(body.skills)
+          && body.skills.every((skill) => (
+            isRequestObject(skill)
+            && typeof skill.name === 'string'
+            && Boolean(skill.name.trim())
+            && (skill.level === null || typeof skill.level === 'string')
+          ))
+          && typeof body.change_reason === 'string'
+          && Boolean(body.change_reason.trim())
+          && typeof body.expected_parse_run_id === 'string'
+        if (!valid) {
+          return fail(400, 'VALIDATION_ERROR', '请求参数不合法', 'req_preview_resume_edit_validation')
+        }
+        if (body.expected_parse_run_id !== record.parse_run_id) {
+          return fail(409, 'RESUME_VERSION_CONFLICT', '当前简历版本已变化，请刷新后重试', 'req_preview_resume_edit_conflict')
+        }
+        const current = previewResumeDetail(record)
+        const profile = {
+          ...structuredClone(current.candidate_profile),
+          education: body.education.map((text) => ({ text: text.trim() })).filter((item) => item.text),
+          work_experience_years: body.work_experience_years,
+          work_experiences: body.work_experiences.map((text) => ({ text: text.trim() })).filter((item) => item.text),
+          project_experiences: body.project_experiences.map((text) => ({ text: text.trim() })).filter((item) => item.text),
+          skills: body.skills.map(previewEditedSkill),
+          warnings: [],
+        }
+        const mutation = publishPreviewResumeVersion(
+          record,
+          current,
+          body.change_reason.trim(),
+          'edit',
+          body.candidate_name.trim(),
+          profile,
+        )
+        return { status: 201, body: ok(mutation, 'req_preview_resume_edited') }
+      }
+
+      const requestedRunNo = Number(parts[3])
+      const version = Number.isInteger(requestedRunNo)
+        ? versions.find((item) => item.run_no === requestedRunNo)
+        : null
+      if (!version) {
+        return fail(404, 'RESUME_VERSION_NOT_FOUND', '简历版本不存在', 'req_preview_resume_version_missing')
+      }
+      if (parts.length === 4 && method === 'GET') {
+        return { status: 200, body: ok(structuredClone(version.snapshot), 'req_preview_resume_version') }
+      }
+      if (parts.length === 5 && parts[4] === 'restore' && method === 'POST') {
+        if (!isRequestObject(body) || typeof body.change_reason !== 'string' || !body.change_reason.trim()) {
+          return fail(400, 'VALIDATION_ERROR', '恢复说明不能为空', 'req_preview_resume_restore_validation')
+        }
+        const source = structuredClone(version.snapshot)
+        const mutation = publishPreviewResumeVersion(
+          record,
+          source,
+          body.change_reason.trim(),
+          'restore',
+          source.candidate_name ?? previewResumeCandidateName(source.file_name, source.candidate_profile),
+          source.candidate_profile,
+        )
+        return { status: 201, body: ok(mutation, 'req_preview_resume_restored') }
       }
     }
 
@@ -5955,7 +6496,7 @@ function handleRoute(method, pathname, requestUrl, body, request) {
         pending_action_id: null,
         pending_action_version: null,
         checkpoint_version: null,
-        budget_limits: { ...defaultAgentBudget, ...(body.budget ?? {}) },
+        budget_limits: { ...defaultAgentBudget },
         budget_usage: { turns: 0, llm_requests: 0, input_tokens: 0, output_tokens: 0, tool_calls: 0 },
         terminal_reason: null,
         error_code: null,
@@ -6898,6 +7439,11 @@ function sendEmpty(response, statusCode, headers = {}) {
   response.end()
 }
 
+function sendBinary(response, statusCode, payload, headers = {}) {
+  response.writeHead(statusCode, { 'Cache-Control': 'no-store', ...headers })
+  response.end(payload)
+}
+
 const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url ?? '/', `http://${host}:${port}`)
   let body = {}
@@ -6909,7 +7455,8 @@ const server = createServer(async (request, response) => {
         ...result.headers,
         Location: result.redirect,
       })
-    } else if (result.body === undefined) sendEmpty(response, result.status ?? 204, result.headers)
+    } else if (result.binary !== undefined) sendBinary(response, result.status ?? 200, result.binary, result.headers)
+    else if (result.body === undefined) sendEmpty(response, result.status ?? 204, result.headers)
     else sendJson(response, result.status ?? 200, result.body, result.headers)
   } catch (error) {
     console.error(error)

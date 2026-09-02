@@ -55,6 +55,7 @@ const currentUser: CurrentUser = {
   user_id: 'user-1',
   email: 'owner@example.com',
   display_name: 'Owner',
+  avatar_url: null,
   bootstrap_restricted: false,
   workspaces: [
     {
@@ -63,6 +64,7 @@ const currentUser: CurrentUser = {
       workspace_id: 'workspace-1',
       workspace_name: 'Operations',
       role: 'owner',
+      reviewer_can_run_agent: false,
     },
   ],
 }
@@ -101,12 +103,18 @@ function AuthProbe() {
       <output aria-label="Current user">
         {auth.user?.user_id ?? 'none'}
       </output>
+      <output aria-label="Current workspace">
+        {auth.currentWorkspace?.workspace_id ?? 'none'}
+      </output>
       <output aria-label="Login outcome">{loginOutcome}</output>
       <button type="button" onClick={login}>
         Sign in through context
       </button>
       <button type="button" onClick={() => void auth.logout()}>
         Sign out through context
+      </button>
+      <button type="button" onClick={() => void auth.switchWorkspace('workspace-2')}>
+        Switch to newly created workspace
       </button>
     </>
   )
@@ -262,6 +270,38 @@ describe('AuthProvider session restoration', () => {
       'unauthenticated',
     )
     expect(screen.getByLabelText('Current user')).toHaveTextContent('none')
+  })
+
+  it('refreshes /auth/me before entering a newly created workspace missing from the stale snapshot', async () => {
+    document.cookie = 'artifex_csrf=restored-csrf-token; Path=/'
+    mockedGetAuthMethods.mockResolvedValue(passwordMethods)
+    mockedGetCurrentUser
+      .mockResolvedValueOnce(currentUser)
+      .mockResolvedValueOnce({
+        ...currentUser,
+        workspaces: [
+          ...currentUser.workspaces,
+          {
+            organization_id: 'organization-1',
+            organization_name: 'ARTIFEX',
+            workspace_id: 'workspace-2',
+            workspace_name: 'Research',
+            role: 'owner',
+            reviewer_can_run_agent: false,
+          },
+        ],
+      })
+
+    renderProvider()
+    await expectStatus('authenticated')
+    expect(screen.getByLabelText('Current workspace')).toHaveTextContent('workspace-1')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to newly created workspace' }))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Current workspace')).toHaveTextContent('workspace-2')
+    })
+    expect(mockedGetCurrentUser).toHaveBeenCalledTimes(2)
   })
 })
 

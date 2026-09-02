@@ -228,7 +228,7 @@
   color: var(--rpx-faint);
 }
 
-/* 操作列：加粗「去校对 →」；取消 / 展开为文本按钮，hover 变绿 */
+/* 操作列：入库后突出「查看人才 →」；取消 / 展开为文本按钮。 */
 .rpx-queue__op-strong {
   font-weight: 600;
 }

@@ -1,28 +1,24 @@
 /**
  * 解析设置的**本机偏好**存储。
  *
- * 每一次解析真正生效的设置由后端持久化在对应的 parse run 上（含自动入库阈值，
- * 一旦创建就不再随本地设置变化）。这里存的只是「这台浏览器上，下次打开导入页
+ * 每一次解析真正生效的设置由后端持久化在对应的 parse run 上。这里存的只是
+ * 「这台浏览器上，下次打开导入页
  * 时的默认勾选」——它不是服务端设置，也不跨设备同步。需要跨设备的用户级默认时
  * 必须新增后端存储，不能把 localStorage 假装成服务端配置。
  *
- * 键按 workspace 隔离：同一台机器切换工作区后，不应把上一个工作区的目标岗位
- * 带过去（岗位 id 在另一个工作区根本不存在）。
+ * 键按 workspace 隔离，避免一个工作区的解析偏好影响另一个工作区。
  */
 
 import { getApiRequestContext } from '../../api/client.ts'
 import type { ParseSettings } from './types.ts'
 
 export const defaultParseSettings: ParseSettings = {
-  target_job_id: null,
-  target_job_name: null,
   normalize_skills: true,
   hallucination_guard: true,
-  auto_confirm_threshold: 0.9,
 }
 
 /** 带版本号，形状变更时旧值直接失效而不是被误读。 */
-const storageKeyPrefix = 'artifex.resume-parse.settings.v2'
+const storageKeyPrefix = 'artifex.resume-parse.settings.v3'
 
 /** 没有活跃工作区时用一个独立的键，避免污染任何真实工作区的偏好。 */
 export function parseSettingsStorageKey(workspaceId?: string | null): string {
@@ -48,20 +44,8 @@ function storage(): Storage | null {
   }
 }
 
-function nullableText(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null
-}
-
 function boolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback
-}
-
-/** 阈值来自用户输入，回读时重新夹到 0–1，避免历史脏值让整页判断失真。 */
-function threshold(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return defaultParseSettings.auto_confirm_threshold
-  }
-  return Math.min(1, Math.max(0, value))
 }
 
 /** 读不到与读出错在这一层都等价于「没有存过」。 */
@@ -96,8 +80,6 @@ export function readParseSettings(workspaceId?: string | null): ParseSettings {
   }
   const record = parsed as Record<string, unknown>
   return {
-    target_job_id: nullableText(record.target_job_id),
-    target_job_name: nullableText(record.target_job_name),
     normalize_skills: boolean(
       record.normalize_skills,
       defaultParseSettings.normalize_skills,
@@ -106,7 +88,6 @@ export function readParseSettings(workspaceId?: string | null): ParseSettings {
       record.hallucination_guard,
       defaultParseSettings.hallucination_guard,
     ),
-    auto_confirm_threshold: threshold(record.auto_confirm_threshold),
   }
 }
 

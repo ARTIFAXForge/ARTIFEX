@@ -44,6 +44,7 @@ export type WorkspaceAccessItem = {
   workspace_id: string
   workspace_name: string
   role: WorkspaceRole
+  reviewer_can_run_agent: boolean
 }
 
 export type CurrentUser = {
@@ -51,8 +52,16 @@ export type CurrentUser = {
   user_id: string
   email: string | null
   display_name: string
+  avatar_url: string | null
   bootstrap_restricted: boolean
   workspaces: WorkspaceAccessItem[]
+}
+
+export type UserAvatarData = {
+  avatar_url: string
+  content_type: 'image/jpeg' | 'image/png' | 'image/webp'
+  size_bytes: number
+  updated_at: string
 }
 
 export type LoginInput = {
@@ -117,6 +126,24 @@ export function getCurrentUser(signal?: AbortSignal) {
   return apiRequest<CurrentUser>('/auth/me', {
     signal,
     suppressUnauthorizedHandler: true,
+  })
+}
+
+export function uploadCurrentUserAvatar(file: File, signal?: AbortSignal) {
+  const body = new FormData()
+  body.append('file', file)
+  return apiRequest<UserAvatarData>('/auth/me/avatar', {
+    method: 'PUT',
+    body,
+    signal,
+  })
+}
+
+export function deleteCurrentUserAvatar(signal?: AbortSignal) {
+  return apiRequest('/auth/me/avatar', {
+    method: 'DELETE',
+    responseType: 'empty',
+    signal,
   })
 }
 

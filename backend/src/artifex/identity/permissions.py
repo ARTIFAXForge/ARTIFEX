@@ -3,6 +3,20 @@ from __future__ import annotations
 from enum import StrEnum
 
 
+class OrganizationRole(StrEnum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    MEMBER = "member"
+
+
+class OrganizationPermission(StrEnum):
+    ORGANIZATION_READ = "organization.read"
+    ORGANIZATION_CONFIGURE = "organization.configure"
+    ORGANIZATION_DELETE = "organization.delete"
+    MEMBER_MANAGE = "member.manage"
+    WORKSPACE_CREATE = "workspace.create"
+
+
 class WorkspaceRole(StrEnum):
     OWNER = "owner"
     ADMIN = "admin"
@@ -59,6 +73,19 @@ class Permission(StrEnum):
     API_KEY_MANAGE = "api_key.manage"
 
 
+_ALL_ORGANIZATION_ROLES = frozenset(OrganizationRole)
+_ORGANIZATION_OWNER_ADMIN = frozenset({OrganizationRole.OWNER, OrganizationRole.ADMIN})
+
+ORGANIZATION_PERMISSION_ROLES: dict[
+    OrganizationPermission, frozenset[OrganizationRole]
+] = {
+    OrganizationPermission.ORGANIZATION_READ: _ALL_ORGANIZATION_ROLES,
+    OrganizationPermission.ORGANIZATION_CONFIGURE: _ORGANIZATION_OWNER_ADMIN,
+    OrganizationPermission.ORGANIZATION_DELETE: frozenset({OrganizationRole.OWNER}),
+    OrganizationPermission.MEMBER_MANAGE: _ORGANIZATION_OWNER_ADMIN,
+    OrganizationPermission.WORKSPACE_CREATE: _ORGANIZATION_OWNER_ADMIN,
+}
+
 _ALL_ROLES = frozenset(WorkspaceRole)
 _OWNER_ADMIN = frozenset({WorkspaceRole.OWNER, WorkspaceRole.ADMIN})
 _DATA_EDITORS = frozenset(
@@ -102,6 +129,13 @@ PERMISSION_ROLES: dict[Permission, frozenset[WorkspaceRole]] = {
 }
 
 
+def organization_role_has_permission(
+    role: OrganizationRole,
+    permission: OrganizationPermission,
+) -> bool:
+    return role in ORGANIZATION_PERMISSION_ROLES[permission]
+
+
 def role_has_permission(
     role: WorkspaceRole,
     permission: Permission,
@@ -118,11 +152,15 @@ def role_has_permission(
 
 
 __all__ = [
+    "ORGANIZATION_PERMISSION_ROLES",
     "PERMISSION_ROLES",
     "ApiKeyRole",
     "AssignableWorkspaceRole",
     "InviteLinkRole",
+    "OrganizationPermission",
+    "OrganizationRole",
     "Permission",
     "WorkspaceRole",
+    "organization_role_has_permission",
     "role_has_permission",
 ]

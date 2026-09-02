@@ -131,16 +131,14 @@ export type ResumeRunMetadata = {
   state_version?: number
   review_status?: 'pending' | 'confirmed'
   review_revision?: number
-  target_job_id?: string | null
   normalize_skills?: boolean
   hallucination_guard?: boolean
-  auto_confirm_threshold?: number
   latency_ms?: number | null
   started_at?: string | null
   finished_at?: string | null
   created_at?: string
   updated_at?: string
-  trigger?: 'upload' | 'retry' | 'reparse'
+  trigger?: 'upload' | 'retry' | 'reparse' | 'edit' | 'restore'
 }
 
 export type ResumeAccepted = {
@@ -264,7 +262,8 @@ export type ResumeVersionSummary = {
   finished_at?: string | null
   overall_confidence?: number | null
   review_status?: 'pending' | 'confirmed' | null
-  trigger?: 'upload' | 'retry' | 'reparse'
+  trigger?: 'upload' | 'retry' | 'reparse' | 'edit' | 'restore'
+  change_reason?: string | null
 }
 
 export type ResumePage = {

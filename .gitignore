@@ -36,3 +36,5 @@ node_modules/
 .trae/
 /backend/runtime/resumes/
 /runtime/
+/tmp/
+~$*.pptx

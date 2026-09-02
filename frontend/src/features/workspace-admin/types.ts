@@ -1,5 +1,12 @@
 import type { WorkspaceRole } from '../auth/api.ts'
 
+export type {
+  CreateWorkspaceInput,
+  OrganizationRole,
+  OrganizationSummary,
+  WorkspaceDetail,
+} from '../organizations/types.ts'
+
 /**
  * Mirrors AssignableWorkspaceRole in backend/src/artifex/identity/permissions.py.
  * Ownership moves through the transfer endpoint, so `owner` is never assignable
@@ -9,15 +16,6 @@ export type AssignableWorkspaceRole = Exclude<WorkspaceRole, 'owner'>
 
 /** Mirrors ApiKeyRole: keys never carry owner or admin authority. */
 export type ApiKeyRole = 'data_manager' | 'reviewer' | 'analyst' | 'viewer'
-
-export type WorkspaceDetail = {
-  workspace_id: string
-  organization_id: string
-  name: string
-  slug: string
-  reviewer_can_run_agent: boolean
-  role: WorkspaceRole | null
-}
 
 export type WorkspaceMember = {
   user_id: string
@@ -112,6 +110,7 @@ export type UpdateWorkspaceInput = {
   name?: string
   reviewer_can_run_agent?: boolean
 }
+
 
 export type InviteMemberInput = {
   email: string

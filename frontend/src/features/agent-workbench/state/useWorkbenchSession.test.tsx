@@ -93,7 +93,11 @@ describe('useWorkbenchSession adapter', () => {
     await act(async () => {
       await result.current.send('同一条消息', configuration)
     })
-    expect(submit).toHaveBeenCalledWith('同一条消息', undefined, configuration)
+    expect(submit).toHaveBeenCalledWith(
+      '同一条消息',
+      undefined,
+      configuration,
+    )
   })
 
   it('uses selectSession for a Session that has never created a Run', async () => {
