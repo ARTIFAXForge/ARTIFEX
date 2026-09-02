@@ -9,7 +9,33 @@ const recentNavigationStorageKey = 'artifex:recent-navigation:v2'
 const legacyRecentNavigationStorageKey = 'artifex:recent-navigation:v1'
 const recentNavigationHiddenStorageKey =
   'artifex:recent-navigation:hidden:v1'
+const recentNavigationScopeIndexKey = 'artifex:recent-navigation:v2:scopes'
 const maximumRecentEntries = 12
+
+/** 按用户 + 工作区作用域分键；不带作用域时沿用全局键（旧数据/兼容）。 */
+function entriesStorageKey(scope?: string): string {
+  return scope ? `${recentNavigationStorageKey}:${scope}` : recentNavigationStorageKey
+}
+
+function readScopeIndex(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(recentNavigationScopeIndexKey) ?? '[]',
+    )
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function rememberScope(scope: string): void {
+  const scopes = readScopeIndex()
+  if (scopes.includes(scope)) return
+  window.localStorage.setItem(
+    recentNavigationScopeIndexKey,
+    JSON.stringify([...scopes, scope]),
+  )
+}
 const workspaceSections = new Set<WorkspaceSection>([
   'dashboard',
   'agent',
@@ -95,18 +121,17 @@ function migrateLegacyEntries(): RecentNavigationEntry[] {
   return entries
 }
 
-export function readRecentNavigationEntries(): RecentNavigationEntry[] {
+export function readRecentNavigationEntries(scope?: string): RecentNavigationEntry[] {
   if (typeof window === 'undefined') {
     return []
   }
 
   try {
-    const storedValue = window.localStorage.getItem(
-      recentNavigationStorageKey,
-    )
+    const storedValue = window.localStorage.getItem(entriesStorageKey(scope))
 
     if (!storedValue) {
-      return migrateLegacyEntries()
+      // 旧的全局记录不知道属于谁，不迁移进任何一个用户的作用域。
+      return scope ? [] : migrateLegacyEntries()
     }
 
     const parsedValue: unknown = JSON.parse(storedValue)
@@ -149,6 +174,7 @@ export function addRecentNavigationEntry(
 
 export function writeRecentNavigationEntries(
   entries: RecentNavigationEntry[],
+  scope?: string,
 ): void {
   if (typeof window === 'undefined') {
     return
@@ -156,24 +182,43 @@ export function writeRecentNavigationEntries(
 
   try {
     window.localStorage.setItem(
-      recentNavigationStorageKey,
+      entriesStorageKey(scope),
       JSON.stringify(entries.slice(0, maximumRecentEntries)),
     )
+    if (scope) rememberScope(scope)
   } catch {
     // 本地存储不可用时保留当前会话内的 React 状态。
   }
 }
 
-export function clearRecentNavigationEntries(): void {
+export function clearRecentNavigationEntries(scope?: string): void {
   if (typeof window === 'undefined') {
     return
   }
 
   try {
+    window.localStorage.removeItem(entriesStorageKey(scope))
+    if (!scope) window.localStorage.removeItem(legacyRecentNavigationStorageKey)
+  } catch {
+    // 本地存储不可用时仍允许清空当前会话内的 React 状态。
+  }
+}
+
+/** 登出时调用：清掉这台设备上所有用户/工作区作用域的最近访问记录。 */
+export function clearAllRecentNavigationEntries(): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  try {
+    for (const scope of readScopeIndex()) {
+      window.localStorage.removeItem(entriesStorageKey(scope))
+    }
+    window.localStorage.removeItem(recentNavigationScopeIndexKey)
     window.localStorage.removeItem(recentNavigationStorageKey)
     window.localStorage.removeItem(legacyRecentNavigationStorageKey)
   } catch {
-    // 本地存储不可用时仍允许清空当前会话内的 React 状态。
+    // 本地存储不可用时无事可做。
   }
 }
 

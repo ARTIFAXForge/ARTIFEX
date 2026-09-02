@@ -21,7 +21,8 @@ type ImportJobPostingsFormProps = {
     source_id: string
     name: string
   }
-  onAccepted: () => void
+  /** 提交被受理后回调；抽屉随即关闭，摘要交给父页面展示，否则会随本组件同帧卸载。 */
+  onAccepted: (summary: ImportAcceptedSummary) => void
 }
 
 type SubmitState = 'idle' | 'submitting' | 'error'
@@ -355,6 +356,12 @@ function getErrorMessage(
   return fallbackMessage
 }
 
+export type ImportAcceptedSummary = {
+  submittedCount: number
+  acceptedCount: number
+  rejectedCount: number
+}
+
 export function ImportJobPostingsForm({
   source,
   onAccepted,
@@ -527,7 +534,11 @@ export function ImportJobPostingsForm({
         }
       }
 
-      onAccepted()
+      onAccepted({
+        submittedCount: items.length,
+        acceptedCount: task.accepted_count,
+        rejectedCount: task.rejected_count,
+      })
     } catch (error: unknown) {
       if (controller.signal.aborted) {
         return

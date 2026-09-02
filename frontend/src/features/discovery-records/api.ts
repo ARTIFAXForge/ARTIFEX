@@ -111,6 +111,8 @@ export type GetDiscoveryRunRecordsOptions = {
   status?: DiscoveryRunStatus
   sourceId?: string
   keyword?: string
+  /** RFC 3339; only runs created at or after this instant (`created_from`). */
+  createdFrom?: string
   signal?: AbortSignal
 }
 
@@ -231,6 +233,7 @@ export async function getDiscoveryRunRecords(
   if (options.status) query.set('status', options.status)
   if (options.sourceId) query.set('source_id', options.sourceId)
   if (options.keyword?.trim()) query.set('keyword', options.keyword.trim())
+  if (options.createdFrom) query.set('created_from', options.createdFrom)
 
   const data = await apiRequest<unknown>(
     `/discovery-runs?${query.toString()}`,

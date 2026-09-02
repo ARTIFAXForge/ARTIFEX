@@ -1,4 +1,5 @@
 import { ThemedSelect } from '../../components/forms/ThemedSelect'
+import type { InsightWindowDays } from '../../components/navigation/workspaceLocation.ts'
 import {
   useEffect,
   useState,
@@ -48,6 +49,8 @@ export type DiscoveryRecordsPageProps = {
   /** 来自路由的下钻参数：从待关注事项或岗位动态跳过来时预置筛选。 */
   initialSourceId?: string
   initialStatus?: DiscoveryRunStatusFilter
+  /** 深链 `?window=` 解析结果：只看首次发现于最近 N 天内的运行。 */
+  initialWindowDays?: InsightWindowDays
 }
 
 type RecordsState =
@@ -64,6 +67,7 @@ type AppliedFilters = {
   keyword: string
   sourceId: string
   status: DiscoveryRunStatus | ''
+  windowDays?: InsightWindowDays
 }
 
 const runStatusLabels: Record<DiscoveryRunStatus, string> = {
@@ -284,6 +288,7 @@ function DiscoveryRunRow({ record }: { record: DiscoveryRunRecord }) {
 export function DiscoveryRecordsPage({
   initialSourceId,
   initialStatus,
+  initialWindowDays,
 }: DiscoveryRecordsPageProps = {}) {
   const { english, text } = useUiLanguage()
   const visibleStatusLabels: Record<DiscoveryRunStatus, string> = english ? {
@@ -298,6 +303,7 @@ export function DiscoveryRecordsPage({
     keyword: '',
     sourceId: initialSourceId ?? '',
     status: initialStatus ?? '',
+    ...(initialWindowDays !== undefined ? { windowDays: initialWindowDays } : {}),
   })
   const [page, setPage] = useState(1)
   const [requestVersion, setRequestVersion] = useState(0)
@@ -323,6 +329,10 @@ export function DiscoveryRecordsPage({
       keyword: filters.keyword || undefined,
       sourceId: filters.sourceId || undefined,
       status: filters.status || undefined,
+      // 此前深链里的 window 被解析、回写地址栏，却从没进过请求：筛选静默失效
+      createdFrom: filters.windowDays !== undefined
+        ? new Date(Date.now() - filters.windowDays * 86_400_000).toISOString()
+        : undefined,
       signal: controller.signal,
     })
       .then((data) => setState({ status: 'success', data }))
@@ -334,17 +344,21 @@ export function DiscoveryRecordsPage({
   }, [english, filters, page, requestVersion])
 
   const hasActiveFilters =
-    filters.keyword !== '' || filters.sourceId !== '' || filters.status !== ''
+    filters.keyword !== '' ||
+    filters.sourceId !== '' ||
+    filters.status !== '' ||
+    filters.windowDays !== undefined
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setPage(1)
     setState({ status: 'loading' })
-    setFilters({
+    setFilters((current) => ({
       keyword: keywordInput.trim(),
       sourceId: sourceInput,
       status: statusInput,
-    })
+      ...(current.windowDays !== undefined ? { windowDays: current.windowDays } : {}),
+    }))
   }
 
   function clearFilters() {
@@ -423,6 +437,11 @@ export function DiscoveryRecordsPage({
         </label>
 
         <div className="rw-inline-actions">
+          {filters.windowDays !== undefined && (
+            <span className="discovery-records-window">
+              {text(`首次发现于最近 ${filters.windowDays} 天`, `First discovered in the last ${filters.windowDays} days`)}
+            </span>
+          )}
           {hasActiveFilters && (
             <button className="rw-button rw-button--quiet" type="button" onClick={clearFilters}>
               {text('清除', 'Clear')}

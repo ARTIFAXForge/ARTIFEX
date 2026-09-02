@@ -516,12 +516,30 @@ export function DataSourcesPage({
 
     async function pollRuns(): Promise<void> {
       try {
-        const results = await Promise.all(
+        // 逐个运行独立查询：一个失败不能把其余在跟踪的运行一起丢掉，否则它们的
+        // 完成通知会永久丢失；失败的那个下一轮再查。
+        const settled = await Promise.allSettled(
           entries.map(async (entry) => ({
             entry,
             run: await getDiscoveryRun(entry.runId, controller.signal),
           })),
         )
+        if (controller.signal.aborted) {
+          return
+        }
+        const results = settled.flatMap((outcome) =>
+          outcome.status === 'fulfilled' ? [outcome.value] : [],
+        )
+        const failure = settled.find(
+          (outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected',
+        )
+        if (failure && results.length === 0) {
+          setFeedback({
+            tone: 'error',
+            title: text('读取运行状态失败', 'Could not read run status'),
+            message: getErrorMessage(failure.reason, english),
+          })
+        }
 
         let hasStateChange = false
         let shouldRefreshSources = false

@@ -184,6 +184,11 @@
   --graph-axis-6: #a46767;
   --graph-axis-7: #4e718d;
   --graph-axis-8: #826b55;
+  /* 验收数据有 9 个技能类目，8 个令牌必然撞色；再补 4 个色相拉开的令牌 */
+  --graph-axis-9: #c2506e;
+  --graph-axis-10: #3f8f5a;
+  --graph-axis-11: #b58a1f;
+  --graph-axis-12: #5a5fb8;
 }
 
 /* Accent palettes are global tokens, not settings-dialog component styles. */
@@ -315,6 +320,10 @@
     --graph-axis-6: #d18a8a;
     --graph-axis-7: #8fb0c9;
     --graph-axis-8: #c1a58a;
+    --graph-axis-9: #e08aa3;
+    --graph-axis-10: #7bc794;
+    --graph-axis-11: #dbb556;
+    --graph-axis-12: #9a9ee6;
   }
 
   :root:not([data-theme='light'])[data-artifex-accent='graphite'] {
@@ -437,6 +446,10 @@
   --graph-axis-6: #d18a8a;
   --graph-axis-7: #8fb0c9;
   --graph-axis-8: #c1a58a;
+  --graph-axis-9: #e08aa3;
+  --graph-axis-10: #7bc794;
+  --graph-axis-11: #dbb556;
+  --graph-axis-12: #9a9ee6;
 }
 
 :root[data-theme='dark'][data-artifex-accent='graphite'] {

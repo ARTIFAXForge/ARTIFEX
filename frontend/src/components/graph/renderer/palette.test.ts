@@ -12,7 +12,7 @@ import {
 } from './palette.ts'
 
 test('令牌清单覆盖全部 --graph-* 令牌，含八条着色轴和关系线', () => {
-  assert.equal(graphTokenNames.length, 25)
+  assert.equal(graphTokenNames.length, 29)
   assert.equal(
     graphTokenNames.every((name) => name.startsWith('--graph-')),
     true,
@@ -75,7 +75,7 @@ test('无 DOM 环境下的默认调色板仍然完整可用', () => {
 test('轴取色对越界与零序号退回按类型着色', () => {
   const palette = defaultGraphPalette()
   assert.equal(axisColor(palette, 1, '#fallback'), palette.axis[0])
-  assert.equal(axisColor(palette, graphAxisTokenCount, '#fallback'), palette.axis[7])
+  assert.equal(axisColor(palette, graphAxisTokenCount, '#fallback'), palette.axis[graphAxisTokenCount - 1])
   // 序号超过 8 时循环复用，与 graphAxisTokenIndex 的取模口径一致。
   assert.equal(axisColor(palette, graphAxisTokenCount + 1, '#fallback'), palette.axis[0])
   assert.equal(axisColor(palette, 0, '#fallback'), '#fallback')

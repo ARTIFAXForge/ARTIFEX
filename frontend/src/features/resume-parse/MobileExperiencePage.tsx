@@ -49,7 +49,29 @@ export function MobileExperiencePage({
 
   useEffect(() => {
     const controller = new AbortController()
+    let timer: number | null = null
+    let inFlight = false
+    let failures = 0
+    let hasActiveItems = true
+
+    // 有在途解析时 3 秒一轮，没有就放慢到 15 秒；连续失败按次数指数退避，封顶 30 秒；
+    // 标签页在后台时不发请求，切回前台立即补一轮。
+    const schedule = (): void => {
+      if (controller.signal.aborted) return
+      if (timer !== null) window.clearTimeout(timer)
+      const base = hasActiveItems ? 3_000 : 15_000
+      timer = window.setTimeout(() => {
+        timer = null
+        void refresh()
+      }, Math.min(base * 2 ** failures, 30_000))
+    }
     const refresh = async () => {
+      if (controller.signal.aborted || inFlight) return
+      if (document.visibilityState === 'hidden') {
+        schedule()
+        return
+      }
+      inFlight = true
       try {
         const page = await getParseQueue({
           page: 1,
@@ -58,19 +80,37 @@ export function MobileExperiencePage({
         })
         setRecent(page.items)
         setError('')
+        failures = 0
+        hasActiveItems = page.items.some(
+          (item) => item.status === 'waiting' || item.status === 'parsing',
+        )
       } catch (cause) {
         if (!controller.signal.aborted) {
+          failures += 1
           setError(requestError(cause, text('最近解析记录加载失败。', 'Unable to load recent parses.')))
         }
       } finally {
-        if (!controller.signal.aborted) setLoading(false)
+        inFlight = false
+        if (!controller.signal.aborted) {
+          setLoading(false)
+          schedule()
+        }
       }
     }
+    const refreshWhenVisible = (): void => {
+      if (document.visibilityState !== 'visible') return
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+      void refresh()
+    }
     void refresh()
-    const timer = window.setInterval(() => void refresh(), 3_000)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
       controller.abort()
-      window.clearInterval(timer)
+      if (timer !== null) window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
     }
   }, [text])
 

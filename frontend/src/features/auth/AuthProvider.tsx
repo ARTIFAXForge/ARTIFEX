@@ -1,3 +1,4 @@
+import { clearAllRecentNavigationEntries } from '../../components/navigation/recentNavigation.ts'
 import {
   useCallback,
   useEffect,
@@ -444,9 +445,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await logoutCurrentSession()
       clearAuthenticatedState()
+      clearAllRecentNavigationEntries()
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 401) {
         clearAuthenticatedState()
+        clearAllRecentNavigationEntries()
         return
       }
       setIsLogoutPending(false)

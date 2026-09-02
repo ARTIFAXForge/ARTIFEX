@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 
 import {
   addRecentNavigationEntry,
+  clearAllRecentNavigationEntries,
   clearRecentNavigationEntries,
   isRecentNavigationEntry,
   readRecentNavigationEntries,
@@ -69,6 +70,28 @@ describe('recent navigation persistence', () => {
     storage.throwOnRead = true
     assert.deepEqual(readRecentNavigationEntries(), [])
     assert.equal(readRecentNavigationHidden(), false)
+  })
+
+  it('keeps entries per user and workspace scope and wipes every scope on logout', () => {
+    const storage = new MemoryStorage()
+    installWindow(storage)
+
+    writeRecentNavigationEntries([{ section: 'jobs', visitedAt: 1 }], 'user_a:ws_1')
+    writeRecentNavigationEntries([{ section: 'skills', visitedAt: 2 }], 'user_b:ws_1')
+
+    assert.deepEqual(readRecentNavigationEntries('user_a:ws_1'), [{ section: 'jobs', visitedAt: 1 }])
+    assert.deepEqual(readRecentNavigationEntries('user_b:ws_1'), [{ section: 'skills', visitedAt: 2 }])
+    // 另一个账号/工作区看不到，未指定作用域的旧入口也看不到
+    assert.deepEqual(readRecentNavigationEntries('user_a:ws_2'), [])
+    assert.deepEqual(readRecentNavigationEntries(), [])
+
+    clearRecentNavigationEntries('user_a:ws_1')
+    assert.deepEqual(readRecentNavigationEntries('user_a:ws_1'), [])
+    assert.deepEqual(readRecentNavigationEntries('user_b:ws_1'), [{ section: 'skills', visitedAt: 2 }])
+
+    clearAllRecentNavigationEntries()
+    assert.deepEqual(readRecentNavigationEntries('user_b:ws_1'), [])
+    assert.equal(storage.values.size, 0)
   })
 
   it('migrates valid legacy sections and caps the stored history', () => {

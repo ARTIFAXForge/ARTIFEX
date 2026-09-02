@@ -505,13 +505,19 @@ export function JobVersionManagementPage({
     setRestoreError(null)
 
     try {
-      const current = await getCurrentExtraction(jobId, controller.signal)
+      // If-Match 必须用用户打开页面时看到的当前修订号，而不是此刻再拉一次：重新拉取会让
+      // 服务端的 409 乐观并发守卫永远打不中——别人刚发布的修订会被无声覆盖。
+      const expectedCurrent = pageState.status === 'success' ? pageState.data.current : null
+      if (!expectedCurrent) {
+        setRestoreError(text('当前内容修订未知，请刷新页面后重试。', 'The current revision is unknown. Reload the page and try again.'))
+        return
+      }
       await restoreExtractionRevision(
         jobId,
         restoreTarget.revision_no,
         { reason: restoreReason.trim() || `${text('恢复修订', 'Restore revision')} ${restoreTarget.revision_no}` },
         {
-          revisionNo: current.revision_no,
+          revisionNo: expectedCurrent.revision_no,
           idempotencyKey: createIdempotencyKey(),
           signal: controller.signal,
         },

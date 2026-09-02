@@ -116,6 +116,19 @@ describe('DiscoveryRecordsPage', () => {
     expect(screen.getByRole('button', { name: '重新加载' })).toBeVisible()
   })
 
+  it('honours the ?window= deep link as a created_from filter and shows it', async () => {
+    render(<DiscoveryRecordsPage initialWindowDays={7} />)
+
+    // 此前 window 被路由解析并回写地址栏，却从未进过请求：深链筛选静默失效。
+    await waitFor(() =>
+      expect(getDiscoveryRunRecords).toHaveBeenCalledWith(
+        expect.objectContaining({ createdFrom: expect.any(String) }),
+      ),
+    )
+    expect(screen.getByText('首次发现于最近 7 天')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '清除' })).toBeInTheDocument()
+  })
+
   it('filters runs by visible source name and run status', async () => {
     const user = userEvent.setup()
     render(<DiscoveryRecordsPage />)

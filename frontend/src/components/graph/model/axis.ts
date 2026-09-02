@@ -22,7 +22,8 @@ import {
 
 export type GraphExplorerView = 'technology' | 'level'
 
-const axisTokenCount = 8
+// 与 renderer/palette.ts 的 graphAxisTokenCount 及 tokens.css 的 --graph-axis-N 一致。
+const axisTokenCount = 12
 
 export type GraphAxisLegendItem = {
   key: string

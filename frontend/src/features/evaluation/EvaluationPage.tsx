@@ -276,8 +276,12 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
             label={text('评测集分页', 'Evaluation dataset pagination')}
           />
 
-          <div aria-live="polite">
-            {selected === null && runId === undefined && (
+        </>
+      )}
+
+      {/* 评测结果深链不依赖数据集列表：空库、加载中或列表出错时也要能打开一次评测结果。 */}
+      <div aria-live="polite">
+            {datasets.status === 'ready' && items.length > 0 && selected === null && runId === undefined && (
               <p className="evaluation-page__hint">
                 {text('从上表选择一个评测集即可发起评测，或直接打开一次已有评测的结果链接。', 'Select a dataset above to start an evaluation, or open a saved evaluation result link directly.')}
               </p>
@@ -340,9 +344,7 @@ export function EvaluationPage({ runId, canRun = false, onOpenRun }: EvaluationP
                 english={english}
               />
             )}
-          </div>
-        </>
-      )}
+      </div>
     </section>
   )
 }

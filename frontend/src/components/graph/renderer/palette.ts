@@ -26,7 +26,7 @@ export type GraphPalette = {
   muted: string
   highlight: string
   selected: string
-  /** 索引 0 对应 `--graph-axis-1`，共 8 项。 */
+  /** 索引 0 对应 `--graph-axis-1`，共 12 项。 */
   axis: string[]
   edge: string
   edgeMuted: string
@@ -39,9 +39,9 @@ export type GraphPalette = {
 
 export type TokenReader = (name: string) => string | null | undefined
 
-export const graphAxisTokenCount = 8
+export const graphAxisTokenCount = 12
 
-/** 25 个 `--graph-*` 令牌，与 src/styles/tokens.css 一一对应。 */
+/** 29 个 `--graph-*` 令牌，与 src/styles/tokens.css 一一对应。 */
 export const graphTokenNames: readonly string[] = [
   '--graph-surface-page',
   '--graph-surface-canvas',
@@ -68,6 +68,10 @@ export const graphTokenNames: readonly string[] = [
   '--graph-axis-6',
   '--graph-axis-7',
   '--graph-axis-8',
+  '--graph-axis-9',
+  '--graph-axis-10',
+  '--graph-axis-11',
+  '--graph-axis-12',
 ]
 
 /** 连线与文字借用的中性 / 字体令牌，同样只在帧外读取。 */
