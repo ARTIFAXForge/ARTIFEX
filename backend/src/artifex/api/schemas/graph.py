@@ -231,6 +231,10 @@ class DashboardGraphData(BaseModel):
 # 图导航共用的枚举：node_kinds / rel_types 用 Neo4j 标签与关系类型的原样大小写，
 # node_type / edge_type 沿用 Dashboard 图既有的小写形态。
 GraphNodeKind = Literal["Job", "Field", "Skill", "Evidence", "Source"]
+# 搜索与分面（search_graph_nodes / count_graph_node_facet）只对 Job / Field / Skill
+# 建了锚点，Evidence / Source 传进去永远得到空结果；这两条路径的 node_kinds 只接受
+# 前三种，邻域展开（read_node_neighbors）仍支持全部五种标签。
+GraphSearchNodeKind = Literal["Job", "Field", "Skill"]
 GraphNodeType = Literal["job", "field", "skill", "evidence", "source"]
 GraphRelType = Literal[
     "REQUIRES",
@@ -868,6 +872,7 @@ __all__ = [
     "GraphNodeSearchData",
     "GraphNodeSearchResponse",
     "GraphNodeType",
+    "GraphSearchNodeKind",
     "GraphProjectionFailureItem",
     "GraphRelType",
     "JobEvidenceEdge",

@@ -23,6 +23,7 @@ from artifex.api.schemas.graph import (
     GraphNeighborsData,
     GraphNeighborsResponse,
     GraphNodeKind,
+    GraphSearchNodeKind,
     GraphNodeSearchData,
     GraphNodeSearchResponse,
     GraphProjectionFailureItem,
@@ -217,7 +218,7 @@ async def get_dashboard_graph(
 async def search_graph_nodes(
     service: FromDishka[GraphService],
     q: str | None = Query(default=None, min_length=1, max_length=200),
-    node_kinds: list[GraphNodeKind] | None = Query(default=None),
+    node_kinds: list[GraphSearchNodeKind] | None = Query(default=None),
     field: str | None = Query(default=None, min_length=1, max_length=64),
     level: JobLevel | None = Query(default=None),
     category: SkillCategory | None = Query(default=None),
@@ -361,7 +362,7 @@ async def get_graph_node_neighbors(
 async def get_graph_facets(
     service: FromDishka[GraphService],
     q: str | None = Query(default=None, min_length=1, max_length=200),
-    node_kinds: list[GraphNodeKind] | None = Query(default=None),
+    node_kinds: list[GraphSearchNodeKind] | None = Query(default=None),
     rel_types: list[GraphRelType] | None = Query(default=None),
     field: str | None = Query(default=None, min_length=1, max_length=64),
     level: JobLevel | None = Query(default=None),
