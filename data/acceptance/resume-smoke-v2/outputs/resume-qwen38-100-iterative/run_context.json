@@ -1,0 +1,57 @@
+{
+  "concurrency": {
+    "jd": 4,
+    "resume": 4
+  },
+  "dataset_dir": "D:\\827\\ARTIFEX\\data\\acceptance\\resume-smoke-v2",
+  "dataset_id": "resume-smoke-v2",
+  "dataset_version": "1.0.0",
+  "git": {
+    "branch": "feature/resume-quality",
+    "commit": "f02cd109df1448f7ffb17a18d6096f3d037a2154",
+    "dirty": true
+  },
+  "human_review_used": false,
+  "limits": {
+    "jd": null,
+    "matching": null,
+    "resume": 100
+  },
+  "profiles": {
+    "jd": {
+      "base_url_hostname": "ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com",
+      "max_output_tokens": 10000,
+      "max_retries": 2,
+      "model": "qwen3.8-27b",
+      "profile_id": "xh-202621-qwen-jd",
+      "provider_id": "qwen",
+      "reasoning_effort": null,
+      "temperature": 0.0,
+      "thinking_enabled": null,
+      "timeout_seconds": 300.0
+    },
+    "resume": {
+      "base_url_hostname": "ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com",
+      "max_output_tokens": 16000,
+      "max_retries": 2,
+      "model": "qwen3.8-27b",
+      "profile_id": "xh-202621-qwen-resume",
+      "provider_id": "qwen",
+      "reasoning_effort": null,
+      "temperature": 0.0,
+      "thinking_enabled": null,
+      "timeout_seconds": 300.0
+    }
+  },
+  "requested_phases": [
+    "resume"
+  ],
+  "resume_input_mode": "public_dataset_text_baseline",
+  "resume_segment_id_mode": "hashed",
+  "retry_failed": false,
+  "schema_version": "xh-202621-live-run/1.0.0",
+  "semantic_projection": "frozen-exact-or-unique-longest-containment/1.0.0",
+  "started_at": "2026-08-30T19:59:24.554472+08:00",
+  "status": "running",
+  "taxonomy_sha256": "5f83345565aa17cf525c70ee857b0a71aecc7b8516cf32d237ed8e3db504eb15"
+}

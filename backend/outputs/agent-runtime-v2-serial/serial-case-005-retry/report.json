@@ -1,0 +1,41 @@
+{
+  "schema_version": "artifex-agent-v2-live-report/1.0",
+  "generated_at": "2026-08-29T05:35:04.559260+00:00",
+  "cases_file": "..\\benchmarks\\agent\\live\\artifex_runtime_live_cases_v2_50.jsonl",
+  "total": 1,
+  "passed": 0,
+  "executed": 1,
+  "not_executed": 0,
+  "cases": [
+    {
+      "case_id": "live_selection_read_then_write_001",
+      "run_id": "agrun_588827b27afe4257b75fdaa2c09db75c",
+      "expected_status": "waiting_decision",
+      "actual_status": "failed",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 26.72,
+      "status": "failed",
+      "error_code": "PLANNER_OUTPUT_INVALID",
+      "checkpoint_head_version": 4,
+      "budget_state": {
+        "turns": 1,
+        "tool_calls": 0,
+        "tool_counts": {},
+        "input_tokens": 7881,
+        "llm_requests": 2,
+        "output_tokens": 1568,
+        "signature_counts": {}
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.failed"
+      ],
+      "actions": [],
+      "invocations": []
+    }
+  ]
+}

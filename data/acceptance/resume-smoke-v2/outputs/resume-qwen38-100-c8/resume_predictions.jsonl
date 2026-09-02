@@ -1,0 +1,32 @@
+{"case_id": "resume_001", "metadata": {"elapsed_seconds": 210.835, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_002", "metadata": {"elapsed_seconds": 205.5, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_003", "metadata": {"elapsed_seconds": 206.878, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_004", "metadata": {"elapsed_seconds": 209.721, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_005", "metadata": {"elapsed_seconds": 206.905, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_006", "metadata": {"elapsed_seconds": 207.65, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_007", "metadata": {"elapsed_seconds": 205.691, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_008", "metadata": {"elapsed_seconds": 202.752, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_009", "metadata": {"elapsed_seconds": 203.311, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_010", "metadata": {"elapsed_seconds": 206.117, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_011", "metadata": {"elapsed_seconds": 207.53, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_012", "metadata": {"elapsed_seconds": 208.627, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_013", "metadata": {"elapsed_seconds": 205.327, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_014", "metadata": {"elapsed_seconds": 202.841, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_015", "metadata": {"elapsed_seconds": 206.242, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_016", "metadata": {"elapsed_seconds": 202.071, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_017", "metadata": {"elapsed_seconds": 196.546, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_018", "metadata": {"elapsed_seconds": 206.564, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_019", "metadata": {"elapsed_seconds": 200.641, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_020", "metadata": {"elapsed_seconds": 203.385, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_021", "metadata": {"elapsed_seconds": 203.674, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_022", "metadata": {"elapsed_seconds": 199.866, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_023", "metadata": {"elapsed_seconds": 205.119, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_024", "metadata": {"elapsed_seconds": 202.657, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_025", "metadata": {"elapsed_seconds": 202.257, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_026", "metadata": {"elapsed_seconds": 201.867, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_027", "metadata": {"elapsed_seconds": 204.739, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_028", "metadata": {"elapsed_seconds": 201.359, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_030", "metadata": {"elapsed_seconds": 203.543, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_031", "metadata": {"elapsed_seconds": 200.066, "error": "LLM 简历抽取超时：完整调用超过 196 秒", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_032", "metadata": {"elapsed_seconds": 195.986, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_033", "metadata": {"elapsed_seconds": 193.741, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}

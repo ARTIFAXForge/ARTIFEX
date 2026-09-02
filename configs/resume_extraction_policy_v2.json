@@ -1,0 +1,31 @@
+{
+  "pipeline_version": "v2_structured",
+  "skills": {
+    "candidate_required": true,
+    "allow_discovered": true,
+    "require_evidence": true,
+    "same_candidate_evidence_only": true
+  },
+  "work_roles": {
+    "allowed_experience_types": ["employment", "internship"],
+    "exclude_student_activity": true
+  },
+  "projects": {
+    "allowed_experience_types": ["project", "research", "course_project", "competition", "open_source", "operation"],
+    "one_item_per_block": true
+  },
+  "education": {
+    "explicit_only": true,
+    "infer_from_school": false
+  },
+  "work_experience": {
+    "eligible_types": ["employment", "internship"],
+    "merge_overlapping_intervals": true,
+    "date_granularity": "month"
+  },
+  "evidence": {
+    "same_block_only": true,
+    "require_fact_segment": true,
+    "allow_heading_only": false
+  }
+}

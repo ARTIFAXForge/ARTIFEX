@@ -1,0 +1,50 @@
+{
+  "schema_version": "artifex-agent-v2-live-report/1.0",
+  "generated_at": "2026-08-29T05:39:29.849630+00:00",
+  "cases_file": "..\\benchmarks\\agent\\live\\artifex_runtime_live_cases_v2_50.jsonl",
+  "total": 1,
+  "passed": 0,
+  "executed": 1,
+  "not_executed": 0,
+  "cases": [
+    {
+      "case_id": "live_selection_read_then_write_001",
+      "run_id": "agrun_2d06642f1d224e21bff41fa5bdeb258d",
+      "expected_status": "waiting_decision",
+      "actual_status": "waiting_input",
+      "passed": false,
+      "result_category": "fail_agent",
+      "approved_count": 0,
+      "elapsed_seconds": 181.67,
+      "status": "waiting_input",
+      "error_code": null,
+      "checkpoint_head_version": 6,
+      "budget_state": {
+        "turns": 2,
+        "tool_calls": 1,
+        "tool_counts": {
+          "data_sources.search@1": 1
+        },
+        "input_tokens": 20628,
+        "llm_requests": 2,
+        "output_tokens": 811,
+        "signature_counts": {
+          "e18d2a564cf2972885cee2363688331f072cfa36aa88bf97a7bc7e23435719fb": 1
+        }
+      },
+      "events": [
+        "run.created",
+        "run.started",
+        "run.progress",
+        "run.tool_called",
+        "run.tool_result",
+        "run.progress",
+        "run.progress",
+        "run.progress",
+        "run.input_requested"
+      ],
+      "actions": [],
+      "invocations": []
+    }
+  ]
+}
