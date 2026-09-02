@@ -147,6 +147,12 @@ ARTIFEX_EMBEDDED_WORKERS_ENABLED=false
 ARTIFEX_EMBEDDING_IMAGE=<与目标硬件匹配并固定 digest 的 TEI 镜像>
 ```
 
+`.env.example` 默认打开 `ARTIFEX_ECOSYSTEM_TREND_SCANNER_ENABLED=true`（17 源生态趋势扫描，
+新技能/新岗位发现的数据来源）并把 `ARTIFEX_MATCHING_SEMANTIC_RETRIEVAL_MODE` 设为 `active`
+（语义召回参与匹配；`shadow` 只算分不参与结果）。容器不允许访问公网时把前者改为 `false`。
+backend 镜像的 HEALTHCHECK `start-period` 为 240s：启动依赖检查会真实调用每个 LLM profile，
+单个 profile 最长 `timeout × (max_retries + 1)`（出厂 180s），这段时间内 `/api/v1/health` 尚未应答。
+
 生产 API 可以横向扩容，但只能保留一个显式启用 `ARTIFEX_EMBEDDED_WORKERS_ENABLED=true`
 的 Worker-bearing 后端实例，避免每个 API 副本重复放大 LLM 并发。启用
 `ARTIFEX_AGENT_WORKER_ENABLED=true` 前，必须确认 `migration` 已完成 Checkpoint schema。
