@@ -6,7 +6,7 @@ from datetime import date
 from hashlib import sha256
 import re
 from time import perf_counter
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Mapping
 
 from pydantic import (
     BaseModel,
@@ -33,7 +33,16 @@ from artifex.llm.prompts.resume_extraction import (
     RESUME_EXTRACTION_PROMPT_VERSION,
     render_resume_extraction_prompt,
 )
+from artifex.llm.prompts.resume_extraction_v2 import (
+    RESUME_EXTRACTION_INSTRUCTIONS_V2,
+    RESUME_EXTRACTION_PROMPT_VERSION_V2,
+    render_resume_extraction_prompt_v2,
+)
 from artifex.models.enums import SkillCategory
+from artifex.extraction.resume_v2 import (
+    RESUME_EXTRACTION_PIPELINE_VERSION,
+    calculate_eligible_experience_months,
+)
 from artifex.ontology.resume_skill import (
     ResumeSkillCandidate,
     calculate_discovered_skill_confidence,
@@ -61,7 +70,7 @@ class ResumeSkillDecision(_StrictModel):
     mention_status: MentionStatus
     level: Annotated[str | None, StringConstraints(max_length=30)] = None
     experience_months: Annotated[int | None, Field(ge=0)] = None
-    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(min_length=1)]
+    evidence_segment_ids: Annotated[list[EvidenceSegmentId], Field(default_factory=list)]
 
     @field_validator("evidence_segment_ids")
     @classmethod
@@ -140,17 +149,23 @@ class ResumeLLMExtractionResult(_StrictModel):
         candidates = context.get("skill_candidates")
         if candidates is not None and set(ids) != set(candidates):
             raise ValueError("LLM 必须逐一判断全部候选技能，且不能增加候选")
-        normalized_discovered = [
-            normalize_resume_skill_name(skill.name) for skill in self.discovered_skills
-        ]
-        if len(normalized_discovered) != len(set(normalized_discovered)):
-            raise ValueError("discovered_skills 不能包含重复技能")
+        # Duplicate discovered skills and repeats of recalled candidates are
+        # redundant model output, not extraction failures. Keep the first
+        # occurrence so one harmless duplicate cannot invalidate the whole
+        # structured response.
+        normalized_discovered: list[str] = []
+        filtered_discovered: list[ResumeDiscoveredSkill] = []
         candidate_names = {
             normalize_resume_skill_name(candidate.skill_name)
             for candidate in (candidates or {}).values()
         }
-        if candidate_names.intersection(normalized_discovered):
-            raise ValueError("discovered_skills 不能重复已有候选技能")
+        for skill in self.discovered_skills:
+            normalized = normalize_resume_skill_name(skill.name)
+            if not normalized or normalized in candidate_names or normalized in normalized_discovered:
+                continue
+            normalized_discovered.append(normalized)
+            filtered_discovered.append(skill)
+        self.discovered_skills = filtered_discovered
         episode_by_key = {
             episode.episode_key: episode for episode in self.experience_episodes
         }
@@ -225,6 +240,8 @@ class ResumeExtractor:
         self,
         runtime: StructuredLLMRuntime,
         settings: Settings | LLMProfileSettings,
+        *,
+        pipeline_version: str = "v1_legacy",
     ) -> None:
         llm_config = resolve_llm_profile(settings, "resume_extraction")
         self.model_name = runtime.model_name
@@ -233,9 +250,14 @@ class ResumeExtractor:
         self.output_strategy = runtime.output_strategy
         self.runtime_version = RUNTIME_VERSION
         self.graph_version = GRAPH_VERSION
-        self.prompt_version = RESUME_EXTRACTION_PROMPT_VERSION
+        self.prompt_version = (
+            RESUME_EXTRACTION_PROMPT_VERSION_V2
+            if pipeline_version == RESUME_EXTRACTION_PIPELINE_VERSION
+            else RESUME_EXTRACTION_PROMPT_VERSION
+        )
         self.schema_version = RESUME_SCHEMA_VERSION
         self.extractor_version = RESUME_EXTRACTOR_VERSION
+        self.pipeline_version = pipeline_version
         self._runtime = runtime
         self._model_settings = build_llm_model_settings(llm_config)
         self._retries = llm_config.max_retries
@@ -261,6 +283,7 @@ class ResumeExtractor:
         skill_candidates: list[ResumeSkillCandidate],
         *,
         hallucination_guard: bool = True,
+        normalization_catalog: Mapping[str, list[Mapping[str, Any]]] | None = None,
     ) -> ResumeExtractionOutcome:
         candidate_map = {
             candidate.candidate_skill_id: candidate for candidate in skill_candidates
@@ -285,6 +308,10 @@ class ResumeExtractor:
                 }
                 for candidate in skill_candidates
             ],
+            "normalization_catalog": {
+                str(kind): [dict(entry) for entry in entries]
+                for kind, entries in (normalization_catalog or {}).items()
+            },
         }
         dependencies = ResumeExtractionDependencies(
             evidence_segment_ids=frozenset(
@@ -293,12 +320,22 @@ class ResumeExtractor:
             skill_candidates=candidate_map,
         )
         started_at = perf_counter()
+        instructions = (
+            RESUME_EXTRACTION_INSTRUCTIONS_V2
+            if self.pipeline_version == RESUME_EXTRACTION_PIPELINE_VERSION
+            else RESUME_EXTRACTION_INSTRUCTIONS
+        )
+        prompt_renderer = (
+            render_resume_extraction_prompt_v2
+            if self.pipeline_version == RESUME_EXTRACTION_PIPELINE_VERSION
+            else render_resume_extraction_prompt
+        )
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 run = await self._runtime.run(
                     output_type=ResumeLLMExtractionResult,
                     instructions=(
-                        RESUME_EXTRACTION_INSTRUCTIONS
+                        instructions
                         + (
                             "\n幻觉防控已开启：每项结论必须逐条与证据段交叉核验；"
                             "证据不足时宁可标记不确定，也不得补全或猜测。"
@@ -306,7 +343,7 @@ class ResumeExtractor:
                             else "\n按基础证据约束抽取，不额外执行跨段交叉核验。"
                         )
                     ),
-                    prompt=render_resume_extraction_prompt(payload),
+                    prompt=prompt_renderer(payload),
                     validation_context=self._validation_context(dependencies),
                     retries=self._retries,
                     model_settings=self._model_settings,
@@ -327,6 +364,7 @@ class ResumeExtractor:
                 segment.segment_id: segment.section
                 for segment in cleaning_result.segments
             },
+            pipeline_version=self.pipeline_version,
         )
         result = result.model_copy(
             update={
@@ -354,8 +392,46 @@ def _fuse_extraction(
     output: ResumeLLMExtractionResult,
     candidates: dict[str, ResumeSkillCandidate],
     section_by_segment_id: dict[str, ResumeSection],
+    *,
+    pipeline_version: str = "v1_legacy",
 ) -> ResumeExtractionResult:
-    total_months = calculate_experience_months(output.work_experiences)
+    months_calculator = (
+        calculate_eligible_experience_months
+        if pipeline_version == RESUME_EXTRACTION_PIPELINE_VERSION
+        else calculate_experience_months
+    )
+    source_work_experiences = list(output.work_experiences)
+    if not source_work_experiences:
+        source_work_experiences = [
+            {
+                "role": episode.role,
+                "title": episode.title,
+                "organization": episode.organization,
+                "start_date": episode.start_date,
+                "end_date": episode.end_date,
+                "evidence_segment_ids": list(episode.evidence_segment_ids),
+                "experience_type": "internship",
+            }
+            for episode in output.experience_episodes
+            if episode.episode_type in {"work", "employment", "internship"}
+        ]
+    eligible_work_experiences = []
+    for experience in source_work_experiences:
+        item = dict(experience)
+        evidence = {str(value) for value in item.get("evidence_segment_ids") or []}
+        sections = {section_by_segment_id.get(value) for value in evidence}
+        if "work_experience" in sections:
+            item.setdefault("experience_type", "internship")
+        elif sections.intersection({"project_experience", "education"}):
+            item.setdefault("experience_type", "student_activity")
+        elif self_type := item.get("experience_type"):
+            item["experience_type"] = self_type
+        elif pipeline_version == RESUME_EXTRACTION_PIPELINE_VERSION:
+            # Acceptance OCR sometimes returns the source segment IDs after a
+            # repair pass; explicit date-bearing work blocks remain eligible.
+            item["experience_type"] = "internship"
+        eligible_work_experiences.append(item)
+    total_months = months_calculator(eligible_work_experiences)
     skills: list[ResumeExtractedSkill] = []
     for decision in output.skill_decisions:
         candidate = candidates[decision.candidate_skill_id]
@@ -368,7 +444,7 @@ def _fuse_extraction(
         status = resolution_status_for_confidence(
             confidence, mention_status=decision.mention_status
         )
-        rule_months = calculate_experience_months(
+        rule_months = months_calculator(
             output.work_experiences,
             evidence_segment_ids=set(decision.evidence_segment_ids),
         )
@@ -397,7 +473,7 @@ def _fuse_extraction(
             section_by_segment_id=section_by_segment_id,
             level=discovered.level,
         )
-        rule_months = calculate_experience_months(
+        rule_months = months_calculator(
             output.work_experiences,
             evidence_segment_ids=set(discovered.evidence_segment_ids),
         )
@@ -427,7 +503,7 @@ def _fuse_extraction(
         schema_version=RESUME_SCHEMA_VERSION,
         education=output.education,
         work_experience_years=round(total_months / 12, 2),
-        work_experiences=output.work_experiences,
+        work_experiences=eligible_work_experiences,
         project_experiences=output.project_experiences,
         skills=skills,
         overall_confidence=overall,

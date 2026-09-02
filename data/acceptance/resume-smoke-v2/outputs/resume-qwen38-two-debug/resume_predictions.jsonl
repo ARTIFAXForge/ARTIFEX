@@ -1,0 +1,2 @@
+{"case_id": "resume_001", "metadata": {"elapsed_seconds": 191.768, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}
+{"case_id": "resume_002", "metadata": {"elapsed_seconds": 187.655, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "status": "failed"}, "prediction": {}}

@@ -94,6 +94,11 @@ _TOGGLE_REASONING_EFFORTS = (
     ReasoningEffort.OFF,
     ReasoningEffort.HIGH,
 )
+_ZAI_GLM5_REASONING_EFFORTS = (
+    ReasoningEffort.OFF,
+    ReasoningEffort.HIGH,
+    ReasoningEffort.MAX,
+)
 _DEEPSEEK_REASONING_EFFORTS = (
     ReasoningEffort.OFF,
     ReasoningEffort.HIGH,
@@ -355,8 +360,10 @@ def _supported_reasoning_efforts(
         )
     if backend == "zai":
         return (
-            _TOGGLE_REASONING_EFFORTS
-            if normalized_name.startswith(("glm-5", "glm-4.7", "glm-4.6", "glm-4.5"))
+            _ZAI_GLM5_REASONING_EFFORTS
+            if normalized_name.startswith("glm-5")
+            else _TOGGLE_REASONING_EFFORTS
+            if normalized_name.startswith(("glm-4.7", "glm-4.6", "glm-4.5"))
             else ()
         )
     if backend == "alibaba":
@@ -577,6 +584,16 @@ def _reasoning_effort_model_settings(
         return {"extra_body": {"reasoning": {"effort": wire_effort}}}
     if backend == "ollama":
         return {"extra_body": {"reasoning_effort": wire_effort}}
+    if backend == "zai":
+        return {
+            "extra_body": {
+                "thinking": {
+                    "type": "enabled" if enabled else "disabled",
+                    "clear_thinking": False,
+                }
+            },
+            "reasoning_effort": wire_effort,
+        }
     if backend == "alibaba":
         body: dict[str, Any] = {"enable_thinking": enabled}
         if enabled and (

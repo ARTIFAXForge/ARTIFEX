@@ -1,0 +1,72 @@
+{
+  "concurrency": {
+    "jd": 4,
+    "resume": 2
+  },
+  "counts": {
+    "resume": {
+      "failed": 32,
+      "succeeded": 0,
+      "total": 32
+    }
+  },
+  "dataset_dir": "D:\\827\\ARTIFEX\\data\\acceptance\\resume-smoke-v2",
+  "dataset_id": "resume-smoke-v2",
+  "dataset_version": "1.0.0",
+  "elapsed_seconds": 0.219,
+  "finished_at": "2026-08-30T18:17:47.762211+08:00",
+  "git": {
+    "branch": "feature/resume-quality",
+    "commit": "f02cd109df1448f7ffb17a18d6096f3d037a2154",
+    "dirty": true
+  },
+  "human_review_used": false,
+  "limits": {
+    "jd": null,
+    "matching": null,
+    "resume": 2
+  },
+  "prediction_paths": {
+    "resume": "D:\\827\\ARTIFEX\\data\\acceptance\\resume-smoke-v2\\outputs\\resume-qwen38-100-c8\\resume_predictions.jsonl"
+  },
+  "prediction_sha256": {
+    "resume": "791a1827aa0dc010febc31b3add0d0c0b242aa408806da761e23e8591c352272"
+  },
+  "profiles": {
+    "jd": {
+      "base_url_hostname": "ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com",
+      "max_output_tokens": 10000,
+      "max_retries": 2,
+      "model": "qwen3.8-flash",
+      "profile_id": "xh-202621-qwen-jd",
+      "provider_id": "qwen",
+      "reasoning_effort": null,
+      "temperature": 0.0,
+      "thinking_enabled": null,
+      "timeout_seconds": 300.0
+    },
+    "resume": {
+      "base_url_hostname": "ws-fxo2fd6qbswl21ej.cn-beijing.maas.aliyuncs.com",
+      "max_output_tokens": 16000,
+      "max_retries": 2,
+      "model": "qwen3.8-flash",
+      "profile_id": "xh-202621-qwen-resume",
+      "provider_id": "qwen",
+      "reasoning_effort": null,
+      "temperature": 0.0,
+      "thinking_enabled": null,
+      "timeout_seconds": 300.0
+    }
+  },
+  "requested_phases": [
+    "resume"
+  ],
+  "resume_input_mode": "public_dataset_text_baseline",
+  "resume_segment_id_mode": "hashed",
+  "retry_failed": false,
+  "schema_version": "xh-202621-live-run/1.0.0",
+  "semantic_projection": "frozen-exact-or-unique-longest-containment/1.0.0",
+  "started_at": "2026-08-30T18:17:47.543536+08:00",
+  "status": "predictions_locked",
+  "taxonomy_sha256": "5f83345565aa17cf525c70ee857b0a71aecc7b8516cf32d237ed8e3db504eb15"
+}

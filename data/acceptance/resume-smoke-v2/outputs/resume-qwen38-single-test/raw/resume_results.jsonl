@@ -1,0 +1,1 @@
+{"case_id": "resume_001", "elapsed_seconds": 186.275, "error": "LLM 简历抽取失败：APITimeoutError: Request timed out.", "error_type": "ResumeExtractionError", "prediction": {}, "status": "failed"}

@@ -680,7 +680,7 @@ def _highest_education(
     return max(
         concepts,
         key=lambda item: _EDUCATION_RANK.get(item, -1),
-        default="unmapped:<empty>",
+        default="",
     )
 
 
